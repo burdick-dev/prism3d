@@ -2,8 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
-import { history, printer } from "../../__tests__/fixtures";
-import type { NozzleInfo } from "../../data/details";
+import { history, printer, x1cModel } from "../../__tests__/fixtures";
+import { type NozzleInfo, noDetails } from "../../data/details";
 import type { Printer, Slot } from "../../data/printers";
 import { notices, type Outcome } from "../../data/requests";
 import { PrinterCard } from "../printer-card";
@@ -186,6 +186,35 @@ describe("a temperature tile's panel, setting", () => {
 });
 
 describe("a temperature tile's panel, more", () => {
+  test("a monitoring card without an editor keeps chamber readings and shows a disabled air duct", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({ "GET /api/printers/1/history": { body: history() } });
+    render(
+      <PrinterCard
+        printer={printer({
+          model: x1cModel,
+          developer_mode: "off",
+          chamber_temp: 41,
+          details: { ...noDetails, air_duct: { mode: 0, modes: [0, 1] } },
+        })}
+      />,
+    );
+    expect(screen.getByText("Developer Mode is off")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Monitoring only/ })).toBeNull();
+    await user.click(tile(/^Chamber/));
+    const shown = within(screen.getByRole("dialog", { name: "Chamber" }));
+    expect(shown.getByText("41°")).toBeTruthy();
+    expect(shown.getByText(/Readings keep updating/)).toBeTruthy();
+    expect(shown.queryByRole("button", { name: "Open Edit printer" })).toBeNull();
+    await user.click(shown.getByText("Details"));
+    const duct = shown.getByRole<HTMLButtonElement>("button", { name: "Air duct: Exhaust" });
+    expect(duct.disabled).toBe(true);
+    expect(duct.getAttribute("title")).toBeNull();
+    await user.click(duct);
+    expect(shown.queryByRole("alert")).toBeNull();
+    expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
+  });
+
   test("one is open at a time; its own tile, the close button, or pressing elsewhere closes it", async () => {
     const user = userEvent.setup();
     card(h2c());

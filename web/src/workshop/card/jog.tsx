@@ -1,5 +1,5 @@
 import "./jog.css";
-import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Motion } from "../data/details";
 import type { Axis } from "../data/printer-api";
 import type { Outcome } from "../data/requests";
@@ -39,14 +39,48 @@ export function JogControl({
   onHome: Home;
   disabled?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   const [step, setStep] = useState(() => (motion.steps.includes(10) ? 10 : (motion.steps[0] ?? 1)));
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  async function send(request: () => Promise<Outcome>) {
+    if (sending || disabled) return;
+    setSending(true);
+    setNotice(null);
+    const outcome = await request();
+    setSending(false);
+    if (!outcome.ok) setNotice(outcome.notice);
+  }
+  return (
+    <MoveDisclosure disabled={disabled} onTrigger={() => setNotice(null)}>
+      <JogPad
+        motion={motion}
+        busy={sending}
+        step={step}
+        onStep={setStep}
+        onJog={(axis, distance) => void send(() => onJog(axis, distance))}
+        onHome={() => void send(onHome)}
+      />
+      {notice ? <p role="alert">{notice}</p> : null}
+    </MoveDisclosure>
+  );
+}
+
+/** The trigger and popover share visibility, while a temporary lock leaves their open state alone. */
+function MoveDisclosure({
+  disabled,
+  onTrigger,
+  children,
+}: {
+  disabled: boolean;
+  onTrigger: () => void;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const expanded = open && !disabled;
   const anchor = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const { shift, flipped, room } = usePlacement(open, panel, "above");
+  const { shift, flipped, room } = usePlacement(expanded, panel, "above");
 
   useEffect(() => {
     if (!open) return;
@@ -67,15 +101,6 @@ export function JogControl({
       close();
     }
   }
-  async function send(request: () => Promise<Outcome>) {
-    if (sending || disabled) return;
-    setSending(true);
-    setNotice(null);
-    const outcome = await request();
-    setSending(false);
-    if (!outcome.ok) setNotice(outcome.notice);
-  }
-
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape is handled once for the button and its panel.
     <div ref={anchor} className="jog-anchor" onKeyDown={onKey}>
@@ -83,16 +108,16 @@ export function JogControl({
         ref={trigger}
         type="button"
         className="jog-open"
-        aria-expanded={open && !disabled}
+        aria-expanded={expanded}
         disabled={disabled}
         onClick={() => {
-          setNotice(null);
-          setOpen(!open);
+          onTrigger();
+          setOpen((wasOpen) => !wasOpen);
         }}
       >
         Move
       </button>
-      {open && !disabled ? (
+      {expanded ? (
         <div
           ref={panel}
           role="dialog"
@@ -101,15 +126,7 @@ export function JogControl({
           style={{ "--shift": `${shift}px`, "--room": room === undefined ? undefined : `${room}px` } as CSSProperties}
         >
           <h4>Move the toolhead</h4>
-          <JogPad
-            motion={motion}
-            busy={sending}
-            step={step}
-            onStep={setStep}
-            onJog={(axis, distance) => void send(() => onJog(axis, distance))}
-            onHome={() => void send(onHome)}
-          />
-          {notice ? <p role="alert">{notice}</p> : null}
+          {children}
         </div>
       ) : null}
     </div>

@@ -33,7 +33,7 @@ use super::inputs::sent_location;
 use super::models;
 use super::plate;
 use super::plate_image;
-use super::protocol::{BambuControls, Protocol, Target};
+use super::protocol::{BambuControls, Target};
 use super::store;
 use super::view::PrinterView;
 use crate::app::AppState;
@@ -211,24 +211,16 @@ async fn edit(
     let reconnect = connection.address != existing.address
         || connection.token != existing.token
         || connection.serial != existing.serial;
-    let choice = body
-        .bambu_controls
-        .filter(|_| existing.protocol == Protocol::Bambu);
-    let withdraw = !reconnect && choice == Some(BambuControls::MonitoringOnly);
-    let access = if reconnect || choice.is_some() && !withdraw {
-        bambu_setup::verify_save(&state, existing.protocol, connection.target(), choice).await?
-    } else {
-        None
-    };
-    if body.connection_revision.is_none()
-        && access.is_some_and(|(_, controls)| controls == BambuControls::Manual)
-    {
-        // A blank access code means "keep the saved one". Bind manual consent to the saved
-        // connection the editor actually saw, not a replacement another tab saved before now.
-        return Err(ApiError::Conflict("printer_changed"));
-    }
+    let permission = bambu_setup::edit_permission(
+        &state,
+        &connection,
+        reconnect,
+        body.bambu_controls,
+        body.connection_revision,
+    )
+    .await?;
     let restart =
-        reconnect || access.is_some() || withdraw || connection.door_sensor != existing.door_sensor;
+        reconnect || permission.is_some() || connection.door_sensor != existing.door_sensor;
     let camera = camera
         .as_ref()
         .map(|camera| camera.as_ref().map(url::Url::as_str));
@@ -241,10 +233,8 @@ async fn edit(
         camera,
         revision: existing.revision,
         restart_as: restart.then(Uuid::new_v4),
-        developer_mode: access.map(|(mode, _)| mode),
-        bambu_manual: access
-            .map(|(_, controls)| controls == BambuControls::Manual)
-            .or(withdraw.then_some(false)),
+        developer_mode: permission.as_ref().and_then(|change| change.mode),
+        bambu_manual: permission.map(|change| change.manual),
     };
     apply_edit(&state, id, changes, &connection).await?;
     Ok(StatusCode::NO_CONTENT)

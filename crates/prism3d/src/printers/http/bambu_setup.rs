@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::{inputs, store};
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
+use crate::printers::bambu;
 use crate::printers::protocol::{BambuControls, DeveloperMode, ProbeError, Protocol, Target};
 
 #[derive(Deserialize)]
@@ -26,22 +27,16 @@ pub(super) struct Checked {
     developer_mode: DeveloperMode,
 }
 
-pub(super) async fn add_check(
-    State(state): State<AppState>,
-    Json(body): Json<Draft>,
-) -> ApiResult<Json<Checked>> {
+pub(super) async fn add_check(Json(body): Json<Draft>) -> ApiResult<Json<Checked>> {
     let address = Protocol::Bambu
         .normalize_address(body.address.as_deref().unwrap_or_default())
         .map_err(|_| ApiError::Refused("address"))?;
-    check(
-        &state,
-        Target {
-            address: &address,
-            username: None,
-            serial: inputs::entered(body.serial.as_deref()),
-            secret: inputs::entered(body.token.as_deref()),
-        },
-    )
+    check(Target {
+        address: &address,
+        username: None,
+        serial: inputs::entered(body.serial.as_deref()),
+        secret: inputs::entered(body.token.as_deref()),
+    })
     .await
 }
 
@@ -61,15 +56,12 @@ pub(super) async fn edit_check(
         .map_err(|_| ApiError::Refused("address"))?;
     let token = inputs::edited_token(body.token.as_deref(), body.forget_token, &existing.token);
     let serial = inputs::edited_serial(body.serial.as_deref(), &existing.serial);
-    check(
-        &state,
-        Target {
-            address: &address,
-            username: existing.username.as_deref(),
-            serial: serial.as_deref(),
-            secret: token.as_deref(),
-        },
-    )
+    check(Target {
+        address: &address,
+        username: existing.username.as_deref(),
+        serial: serial.as_deref(),
+        secret: token.as_deref(),
+    })
     .await
 }
 
@@ -85,13 +77,51 @@ pub(super) fn check_revision(
     Ok(())
 }
 
-async fn check(state: &AppState, target: Target<'_>) -> ApiResult<Json<Checked>> {
-    let developer_mode = Protocol::Bambu
-        .probe(&state.http, target)
-        .await
-        .map_err(refused)?
-        .expect("Bambu probes always classify Developer Mode");
+async fn check(target: Target<'_>) -> ApiResult<Json<Checked>> {
+    let developer_mode = bambu::probe(target).await.map_err(refused)?;
     Ok(Json(Checked { developer_mode }))
+}
+
+pub(super) struct PermissionChange {
+    /// Withdrawal keeps the last observation; a successful probe replaces it.
+    pub(super) mode: Option<DeveloperMode>,
+    pub(super) manual: bool,
+}
+
+/// Verify changed credentials for any protocol and decide whether to update Bambu consent.
+pub(super) async fn edit_permission(
+    state: &AppState,
+    connection: &store::Connection,
+    reconnect: bool,
+    choice: Option<BambuControls>,
+    seen_revision: Option<Uuid>,
+) -> ApiResult<Option<PermissionChange>> {
+    let choice = choice.filter(|_| connection.protocol == Protocol::Bambu);
+    match (reconnect, choice) {
+        (false, None) => return Ok(None),
+        // A person can withdraw consent even when the saved printer isn't responding.
+        (false, Some(BambuControls::MonitoringOnly)) => {
+            return Ok(Some(PermissionChange {
+                mode: None,
+                manual: false,
+            }));
+        }
+        _ => {}
+    }
+    let Some((mode, controls)) =
+        verify_save(state, connection.protocol, connection.target(), choice).await?
+    else {
+        return Ok(None);
+    };
+    let manual = controls == BambuControls::Manual;
+    if manual && seen_revision.is_none() {
+        // A blank access code keeps the saved one; bind consent to the connection the editor saw.
+        return Err(ApiError::Conflict("printer_changed"));
+    }
+    Ok(Some(PermissionChange {
+        mode: Some(mode),
+        manual,
+    }))
 }
 
 pub(super) async fn verify_save(

@@ -67,6 +67,58 @@ test("offers both views even when the workshop has no printers", async () => {
   expect(view("Cards").getAttribute("aria-pressed")).toBe("false");
 });
 
+test("compacting one card keeps the fleet in Cards and leaves quick actions available", async () => {
+  const { user } = openFleet();
+  const hide = await screen.findByRole("button", { name: "Hide details, Atlas" });
+  expect(hide.getAttribute("aria-expanded")).toBe("true");
+  await user.click(hide);
+
+  const atlasCard = card("Atlas");
+  expect(view("Cards").getAttribute("aria-pressed")).toBe("true");
+  expect(hide.getAttribute("aria-expanded")).toBe("false");
+  expect(atlasCard.queryByRole("heading", { name: "Temperatures" })).toBeNull();
+  expect(atlasCard.getByText("Door open")).toBeTruthy();
+  expect(atlasCard.getByText("62%")).toBeTruthy();
+  expect(atlasCard.getByRole("button", { name: "Resume" })).toBeTruthy();
+  expect(atlasCard.getByRole("button", { name: "Stop" })).toBeTruthy();
+  expect(card("Core One").getByRole("heading", { name: "Temperatures" })).toBeTruthy();
+
+  await user.click(atlasCard.getByRole("button", { name: "Show details, Atlas" }));
+  expect(atlasCard.getByRole("heading", { name: "Temperatures" })).toBeTruthy();
+});
+
+test("Cards and Compact remember different choices for the same printer through filtering", async () => {
+  const { user } = openFleet();
+  await user.click(await screen.findByRole("button", { name: "Hide details, Core One" }));
+  const hideOffline = screen.getByRole("checkbox", { name: "Hide offline" });
+  await user.click(hideOffline);
+  expect(screen.queryByRole("heading", { name: "Core One" })).toBeNull();
+  await user.click(hideOffline);
+  expect(card("Core One").getByText("Offline", { exact: true })).toBeTruthy();
+  expect(card("Core One").queryByRole("heading", { name: "Temperatures" })).toBeNull();
+
+  await user.click(view("Compact"));
+  await user.click(card("Core One").getByRole("button", { name: "Show details, Core One" }));
+  expect(card("Core One").getByRole("heading", { name: "Temperatures" })).toBeTruthy();
+  await user.click(view("Cards"));
+  expect(card("Core One").queryByRole("heading", { name: "Temperatures" })).toBeNull();
+  await user.click(view("Compact"));
+  expect(card("Core One").getByRole("heading", { name: "Temperatures" })).toBeTruthy();
+});
+
+test("compacting and reopening a card leaves its live camera alone", async () => {
+  const { user } = openFleet([{ ...atlas, camera: { kind: "mjpeg", shown: "/webcam/" } }]);
+  const camera = await screen.findByRole("button", { name: "Camera on Atlas" });
+  expect(camera.getAttribute("aria-pressed")).toBe("false");
+  await user.click(camera);
+  const feed = screen.getByRole("img", { name: "Live camera" });
+  await user.click(screen.getByRole("button", { name: "Hide details, Atlas" }));
+  expect(screen.getByRole("img", { name: "Live camera" })).toBe(feed);
+  await user.click(screen.getByRole("button", { name: "Show details, Atlas" }));
+  expect(screen.getByRole("img", { name: "Live camera" })).toBe(feed);
+  expect(camera.getAttribute("aria-pressed")).toBe("true");
+});
+
 test("Compact disclosures are independent and keep their state through filtering and mode changes", async () => {
   const { api, user, stream } = openFleet();
   await screen.findByRole("heading", { name: "Atlas" });
@@ -97,7 +149,7 @@ test("Compact disclosures are independent and keep their state through filtering
   await user.click(screen.getByRole("checkbox", { name: "Hide offline" }));
   expect(screen.queryByRole("heading", { name: "Core One" })).toBeNull();
   await user.click(view("Cards"));
-  expect(screen.queryByRole("button", { name: /details, / })).toBeNull();
+  expect(card("Atlas").getByRole("button", { name: "Hide details, Atlas" })).toBeTruthy();
   await user.click(view("Compact"));
   await user.click(screen.getByRole("checkbox", { name: "Hide offline" }));
   expect(card("Atlas").getByRole("button", { name: "Hide details, Atlas" })).toBeTruthy();
@@ -114,12 +166,29 @@ test("a new fleet visit uses the saved default, and temporary choices never writ
   await user.click(card("Atlas").getByRole("button", { name: "Show details, Atlas" }));
   await user.click(view("Cards"));
   expect(view("Cards").getAttribute("aria-pressed")).toBe("true");
+  await user.click(card("Atlas").getByRole("button", { name: "Hide details, Atlas" }));
   mounted.unmount();
 
   render(<WorkshopScreen />);
   await screen.findByRole("button", { name: "Show details, Atlas" });
   expect(view("Compact").getAttribute("aria-pressed")).toBe("true");
+  await user.click(view("Cards"));
+  expect(card("Atlas").getByRole("button", { name: "Hide details, Atlas" })).toBeTruthy();
   expect(api.sent("PUT", "/api/printers/display-preference")).toHaveLength(0);
+});
+
+test("restoring a cached visit resets the per-printer choices in both layouts", async () => {
+  const { user } = openFleet([atlas], "cards");
+  await user.click(await screen.findByRole("button", { name: "Hide details, Atlas" }));
+  await user.click(view("Compact"));
+  await user.click(screen.getByRole("button", { name: "Show details, Atlas" }));
+
+  // Deliver the event to the mounted fleet; the DOM test doesn't simulate browser history.
+  await act(async () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expect(view("Cards").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Hide details, Atlas" })).toBeTruthy();
+  await user.click(view("Compact"));
+  expect(screen.getByRole("button", { name: "Show details, Atlas" })).toBeTruthy();
 });
 
 test("a slow preference read doesn't overwrite a layout selected on the fleet", async () => {
@@ -159,14 +228,14 @@ test("a late Compact default keeps a heater panel open to show the command refus
   expect(view("Cards").getAttribute("aria-pressed")).toBe("true");
 });
 
-test("switching layouts keeps focus on the selector even if clicking it did not move focus first", async () => {
-  openFleet([atlas], "compact");
-  const disclosure = await screen.findByRole("button", { name: "Show details, Atlas" });
-  disclosure.focus();
+test("switching layouts keeps focus on the selector even when the focused reading disappears", async () => {
+  openFleet([{ ...atlas, job_state: "standby", settable: ["bed"] }]);
+  const reading = await screen.findByRole("button", { name: /Bed 60°/ });
+  reading.focus();
 
   // Some browsers activate a clicked button without first moving focus to it.
-  const cards = view("Cards");
-  act(() => cards.click());
-  expect(disclosure.isConnected).toBe(false);
-  expect(document.activeElement === cards).toBe(true);
+  const compact = view("Compact");
+  act(() => compact.click());
+  expect(reading.isConnected).toBe(false);
+  expect(document.activeElement === compact).toBe(true);
 });

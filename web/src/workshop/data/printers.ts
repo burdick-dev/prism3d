@@ -67,6 +67,9 @@ export type Camera = {
   shown: string;
 };
 
+export type DeveloperMode = "on" | "off" | "unverified";
+export type BambuControls = "verified" | "monitoring_only" | "manual";
+
 export type Printer = {
   id: string;
   name: string;
@@ -90,6 +93,9 @@ export type Printer = {
   has_token: boolean;
   /** A Bambu printer's serial number. */
   serial?: string | null;
+  /** The last mode reported by the Bambu connection, independent of a person's confirmation. */
+  developer_mode?: DeveloperMode;
+  bambu_controls?: BambuControls;
   details?: Details;
   /** The errors the printer reports, in Prism3D's words, most serious first. */
   errors?: PrinterError[];
@@ -187,16 +193,25 @@ export function slotLabel(slot: Slot) {
 
 export type Control = "pause" | "resume" | "stop" | "light_on" | "light_off";
 
+export function bambuControls(printer: Printer): BambuControls | undefined {
+  if (printer.model.protocol !== "bambu") return;
+  if (printer.developer_mode === "off") return "monitoring_only";
+  return printer.bambu_controls ?? "monitoring_only";
+}
+
 /** Pause while printing, Resume while paused, Stop in either; offline, those of its last job, disabled. */
 export function availableControls(printer: Printer) {
   const online = reach(printer) !== "offline";
   const job = printer.job_state;
+  const access = bambuControls(printer);
   return {
     pause: job === "printing",
     resume: job === "paused",
     stop: job === "printing" || job === "paused",
     light: online && printer.light_on !== null,
     online,
+    monitoring: access === "monitoring_only",
+    automatic: access === undefined || access === "verified",
   };
 }
 

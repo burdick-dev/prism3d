@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useCanFloatCamera } from "../cameras/camera-viewport";
-import type { Printer } from "./printers";
+import { availableControls, type Printer } from "./printers";
 
 /**
  * Which cameras are being watched on the printers page (Figma frames 26 and 27). A watched
@@ -88,7 +88,7 @@ export function useCameraViews(switchLight: SwitchLight): CameraViews {
     } else {
       next.add(printer.id);
       // `null` is a printer with no light Prism3D can switch.
-      if (printer.light_on === false) {
+      if (printer.light_on === false && availableControls(printer).automatic) {
         lit.current.set(printer.id, printer);
         send(printer, "light_on");
       }

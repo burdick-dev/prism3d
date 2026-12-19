@@ -47,7 +47,7 @@ export function WorkshopScreen() {
   const display = useFleetDisplay();
   // The light follows a feed outside `run`, so a write already under way doesn't stop it.
   const cameras = useCameraViews(async (printer, which, leaving) => {
-    const outcome = await controlPrinter(printer, which, leaving);
+    const outcome = await controlPrinter(printer, which, { keepalive: leaving, automatic: true });
     if (leaving) return;
     if (!outcome.ok) setFlash(outcome.notice);
     void reload();

@@ -21,7 +21,7 @@ export function SlotSpoolBox({
   answer: SlotSpool;
   place: SlotPlace | null;
   /** Opens the dialog that chooses a spool for a slot with no tag. */
-  onAssign: (place: SlotPlace) => void;
+  onAssign?: (place: SlotPlace) => void;
 }) {
   if (answer.state === "reading") {
     return (
@@ -36,7 +36,7 @@ export function SlotSpoolBox({
     return (
       <div className="spool">
         <p>Not in your spools yet. No spool has this slot's RFID tag.</p>
-        <a href={addFromSlotHref(slot, printerId, unit)}>Add this spool →</a>
+        {onAssign ? <a href={addFromSlotHref(slot, printerId, unit)}>Add this spool →</a> : null}
       </div>
     );
   }
@@ -45,8 +45,8 @@ export function SlotSpoolBox({
       <p>
         {slot.loaded ? "No RFID tag, so this slot can't be matched to a spool yet." : "No spool is assigned to it."}
       </p>
-      {place ? <AssignButton place={place} onAssign={onAssign} label="Assign a spool…" /> : null}
-      <a href={addFromSlotHref(slot, printerId, unit)}>Add a spool →</a>
+      {place && onAssign ? <AssignButton place={place} onAssign={onAssign} label="Assign a spool…" /> : null}
+      {onAssign ? <a href={addFromSlotHref(slot, printerId, unit)}>Add a spool →</a> : null}
     </div>
   );
 }
@@ -61,7 +61,7 @@ function Found({
   slot: Slot;
   spool: TaggedSpool;
   place: SlotPlace | null;
-  onAssign: (place: SlotPlace) => void;
+  onAssign?: (place: SlotPlace) => void;
 }) {
   return (
     <div className="spool">
@@ -72,7 +72,9 @@ function Found({
         <span className="spool-code"> · {spool.code}</span> · {Math.round(spool.remaining_weight_grams)} g left
       </p>
       <a href={`/filament/spools/${spool.code}`}>Open spool →</a>
-      {!slot.tag && place ? <AssignButton place={place} onAssign={onAssign} label="Assign a different spool" /> : null}
+      {!slot.tag && place && onAssign ? (
+        <AssignButton place={place} onAssign={onAssign} label="Assign a different spool" />
+      ) : null}
     </div>
   );
 }

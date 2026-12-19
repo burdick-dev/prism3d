@@ -3,10 +3,11 @@ import type { PrinterError } from "../data/errors";
 import { heaterSeries } from "../data/history";
 import { chamberRows, nozzleRows, panelReading, panelTitle, type Row } from "../data/panel-text";
 import { heaterChoices, offOnly } from "../data/presets";
-import type { Printer } from "../data/printers";
+import { bambuControls, type Printer } from "../data/printers";
 import type { Reading } from "../data/readings";
 import { notices, type Outcome } from "../data/requests";
 import { AirDuctToggle } from "./air-duct-toggle";
+import { MonitoringDetail } from "./control-access";
 import { PanelHistory, PanelMore } from "./history";
 import { Panel, PanelValue } from "./panel";
 import { PlaceMessage } from "./place-message";
@@ -15,6 +16,7 @@ import { SetTarget } from "./set-target";
 export type HeaterActions = {
   onSetTemperature?: (heater: string, target: number) => Promise<Outcome>;
   onSetAirDuct?: (mode: number) => Promise<Outcome>;
+  onEdit?: () => void;
 };
 
 /**
@@ -51,6 +53,12 @@ export function HeaterPanel({
           <PanelValue value={reading.value} unit="°" reading={panelReading(reading, heated)} />
           {message ? <PlaceMessage error={message} /> : null}
           <PanelHistory printerId={printer.id} series={heaterSeries(reading)} name={seriesName} unit="°" />
+          {bambuControls(printer) === "monitoring_only" ? (
+            <MonitoringDetail
+              detail="Temperature can’t be set from Prism3D while this printer is monitoring only."
+              onEdit={actions.onEdit}
+            />
+          ) : null}
           <HeaterMore
             printer={printer}
             reading={reading}
@@ -102,7 +110,7 @@ function HeaterMore({
   return (
     <PanelMore title={setTemperature ? "Details and Set temperature" : "Details"}>
       {rows.length > 0 ? <PanelRows rows={rows} /> : null}
-      {duct && onSetAirDuct ? <AirDuctToggle duct={duct} idle={idle} onSet={onSetAirDuct} /> : null}
+      {duct ? <AirDuctToggle duct={duct} idle={idle} onSet={onSetAirDuct} /> : null}
       {setTemperature && heater ? (
         <SetTarget
           name="Set temperature"
@@ -128,7 +136,8 @@ function setChoices(printer: Printer, heater: string, target: number | null | un
 /** The chamber's air duct, when the printer has one and Prism3D can switch it. */
 function chamberDuct(printer: Printer, chamber: boolean, actions: HeaterActions) {
   const onSetAirDuct = chamber ? actions.onSetAirDuct : undefined;
-  const duct: AirDuct | null = (onSetAirDuct && printer.details?.air_duct) || null;
+  const show = chamber && (onSetAirDuct || bambuControls(printer) === "monitoring_only");
+  const duct: AirDuct | null = (show && printer.details?.air_duct) || null;
   return { duct, onSetAirDuct };
 }
 

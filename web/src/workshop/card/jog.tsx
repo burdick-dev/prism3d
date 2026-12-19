@@ -28,7 +28,17 @@ const arrows: Arrow[] = [
  * sends one move of the chosen step; until the printer reports an axis homed only Home moves it,
  * and extruding waits for a hot nozzle. Escape, or a press outside, closes the panel.
  */
-export function JogControl({ motion, onJog, onHome }: { motion: Motion; onJog: Jog; onHome: Home }) {
+export function JogControl({
+  motion,
+  onJog,
+  onHome,
+  disabled = false,
+}: {
+  motion: Motion;
+  onJog: Jog;
+  onHome: Home;
+  disabled?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState(() => (motion.steps.includes(10) ? 10 : (motion.steps[0] ?? 1)));
   const [sending, setSending] = useState(false);
@@ -58,7 +68,7 @@ export function JogControl({ motion, onJog, onHome }: { motion: Motion; onJog: J
     }
   }
   async function send(request: () => Promise<Outcome>) {
-    if (sending) return;
+    if (sending || disabled) return;
     setSending(true);
     setNotice(null);
     const outcome = await request();
@@ -73,7 +83,8 @@ export function JogControl({ motion, onJog, onHome }: { motion: Motion; onJog: J
         ref={trigger}
         type="button"
         className="jog-open"
-        aria-expanded={open}
+        aria-expanded={open && !disabled}
+        disabled={disabled}
         onClick={() => {
           setNotice(null);
           setOpen(!open);
@@ -81,7 +92,7 @@ export function JogControl({ motion, onJog, onHome }: { motion: Motion; onJog: J
       >
         Move
       </button>
-      {open ? (
+      {open && !disabled ? (
         <div
           ref={panel}
           role="dialog"

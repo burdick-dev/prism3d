@@ -1,23 +1,27 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { Button } from "../../ui";
 import type { Library, Project } from "../data/library-api";
 import { fileCount, projectDescription, projectPlates, projectSource } from "../data/project-presentation";
 import { useLibrary } from "../data/use-library";
-import { DISCOVER, projectAddress } from "../location";
+import { DISCOVER, projectAddress, type ReturnPoint, useReturnFocus } from "../location";
 import { ProjectLink } from "../project-link";
 import { RevisionPolicies } from "../revision-policies";
 import { ImportLink, LibraryHeading, LibraryReadFeedback, NoStorageLocation } from "./parts";
 import { ProjectCover } from "./project-cover";
 
-export function LibraryPage({ focus }: { focus: boolean }) {
+type Filter = { query: string; setQuery: (query: string) => void };
+
+export function LibraryPage({ focus, point, ...filter }: Filter & { focus: boolean; point?: ReturnPoint }) {
   const library = useLibrary();
+  const data = library.data;
+  useReturnFocus(point, !!data);
   return (
     <>
       <LibraryHeading
-        title="Library"
+        title="Projects"
         detail="Browse the projects you’ve saved."
         focus={focus}
-        action={library.data?.storage_configured && <ImportLink />}
+        action={data?.storage_configured && <ImportLink />}
       />
       <LibraryReadFeedback
         query={library}
@@ -25,24 +29,22 @@ export function LibraryPage({ focus }: { focus: boolean }) {
         failure="Could not load the Library."
         stale="Could not refresh the Library. Saved projects shown may be out of date."
       />
-      <LibraryContents library={library.data} />
+      {data && <LibraryContents library={data} {...filter} />}
     </>
   );
 }
 
-function LibraryContents({ library }: { library?: Library }) {
-  if (!library) return null;
+function LibraryContents({ library, ...filter }: Filter & { library: Library }) {
   return (
     <>
       {library.storage_configured === false && <NoStorageLocation />}
       <RevisionPolicies library />
-      <SavedProjects projects={library.projects} canImport={library.storage_configured === true} />
+      <SavedProjects projects={library.projects} canImport={library.storage_configured} {...filter} />
     </>
   );
 }
 
-function SavedProjects({ projects, canImport }: { projects: Project[]; canImport: boolean }) {
-  const [query, setQuery] = useState("");
+function SavedProjects({ projects, canImport, query, setQuery }: Filter & { projects: Project[]; canImport: boolean }) {
   const search = useRef<HTMLInputElement>(null);
   const needle = query.trim().toLowerCase();
   const matches = projects.filter(({ title, creator, license, source_url }) =>
@@ -111,7 +113,7 @@ function EmptyLibrary({ canImport }: { canImport: boolean }) {
           ? "Import a 3MF file from your device to keep it in your Library."
           : "Once a storage location is configured, you can import a 3MF file from your device."}
       </p>
-      <ProjectLink className="project-chip" href={DISCOVER}>
+      <ProjectLink className="project-chip" href={DISCOVER} returnKey="empty-discover">
         Go to Discover
       </ProjectLink>
     </section>

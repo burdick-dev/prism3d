@@ -23,7 +23,7 @@ test("submits only on request with the selected domains and offers the original 
     },
   });
   const user = openPage();
-  const sections = within(screen.getByRole("navigation", { name: "Projects" }));
+  const sections = within(screen.getByRole("navigation", { name: "Library" }));
   expect(sections.getByRole("link", { name: "Discover" }).getAttribute("aria-current")).toBe("page");
   const input = await screen.findByRole("searchbox", { name: "Search model sites" });
   await user.type(input, " cable guide ");

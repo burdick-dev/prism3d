@@ -65,6 +65,7 @@ jobs:
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       web: ${{ steps.filter.outputs.web }}
+      coverage-toolchain: ${{ steps.coverage-toolchain.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,6 +109,17 @@ jobs:
           echo "web=$web" >> "$GITHUB_OUTPUT"
           echo "Rust build required: $rust"
           echo "Web tests required: $web"
+      # A failed-jobs rerun keeps this successful job's outputs and the successful
+      # shards' profiles, even if stable has moved to a different LLVM version.
+      - name: Resolve stable once for Rust coverage
+        id: coverage-toolchain
+        if: steps.filter.outputs.rust == 'true'
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          version=$(rustc +stable --version)
+          read -r _ release _ <<< "$version"
+          [[ "$release" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$release" >> "$GITHUB_OUTPUT"
 
   rust-lint:
     needs: changes
@@ -146,6 +158,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust-coverage
+        with:
+          toolchain: ${{ needs.changes.outputs.coverage-toolchain }}
       - name: Restore coverage dependencies built by main
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -165,13 +179,15 @@ jobs:
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
   rust-build:
-    needs: rust-shard
+    needs: [changes, rust-shard]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust-coverage
+        with:
+          toolchain: ${{ needs.changes.outputs.coverage-toolchain }}
       - name: Fetch all four shards
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

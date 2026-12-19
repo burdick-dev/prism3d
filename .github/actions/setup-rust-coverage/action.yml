@@ -1,12 +1,22 @@
 name: Set up Rust coverage
 description: Install matching LLVM tools for collecting and combining Rust test coverage.
+inputs:
+  toolchain:
+    description: Exact Rust release for a PR run, or stable for the single main job.
+    required: true
 runs:
   using: composite
   steps:
     - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
       with:
-        toolchain: stable
+        toolchain: ${{ inputs.toolchain }}
         components: llvm-tools-preview
+    # The checkout's rust-toolchain.toml would otherwise override rustup's default.
+    - name: Select the coverage toolchain in this checkout
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+      run: rustup override set "$TOOLCHAIN"
     - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
       with:
         tool: cargo-llvm-cov@0.9.4

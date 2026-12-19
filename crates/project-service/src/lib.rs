@@ -1,6 +1,7 @@
 //! Project service startup and routing.
 
 mod config;
+mod designs;
 mod discover;
 mod library;
 pub mod three_mf;
@@ -66,6 +67,7 @@ pub async fn start_configured(
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
     let router = router
+        .merge(designs::routes(pool.clone()))
         .merge(library::routes(pool.clone(), &config))
         .merge(discover::routes(pool, config)?);
     let listener = TcpListener::bind(bind)

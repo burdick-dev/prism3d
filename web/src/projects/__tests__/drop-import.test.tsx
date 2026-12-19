@@ -88,15 +88,17 @@ test("only the selected result resumes an interrupted import, even without a sni
   expect(first.getByRole("button", { name: "Import this model" })).toBeTruthy();
   await user.click(selected.getByRole("button", { name: "Resume import" }));
   expect(screen.getByText(saved.file_name)).toBeTruthy();
-  api.route(`POST ${library}`, { status: 200, body: { ...saved, source_url: other.url } });
+  const original = api.sent("POST", library)[0].body as FormData;
+  const path = `${library}/receipts/${original.get("import_id")}`;
+  api.route(`GET ${path}`, { status: 200, body: { ...saved, source_url: other.url } });
   await user.click(screen.getByRole("button", { name: "Retry import" }));
   expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
-  const [original, retry] = api.sent("POST", library).map(({ body }) => body as FormData);
-  expect(retry.get("import_id")).toBe(original.get("import_id"));
-  expect(retry.get("source_url")).toBe(other.url);
-  expect(retry.get("search_title")).toBe(other.title);
-  expect(retry.has("search_snippet")).toBe(false);
-  expect(retry.has("search_thumbnail_url")).toBe(false);
+  expect(api.sent("GET", path)).toHaveLength(1);
+  expect(api.sent("POST", library)).toHaveLength(1);
+  expect(original.get("source_url")).toBe(other.url);
+  expect(original.get("search_title")).toBe(other.title);
+  expect(original.has("search_snippet")).toBe(false);
+  expect(original.has("search_thumbnail_url")).toBe(false);
 });
 
 test("the dialog keeps the selected listing link and can be dismissed without uploading", async () => {
@@ -187,7 +189,7 @@ test("dropping a file saves immediately with the result context and opens the co
   await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
 });
 
-test("file picker and interrupted retry keep the original upload ID and file", async () => {
+test("an interrupted picker upload recovers its receipt without resending the file", async () => {
   const { api, user } = beginImport([workshop, archive]);
   await user.selectOptions(await screen.findByRole("combobox", { name: "Save to" }), archive.id);
   api.route(`POST ${library}`, { status: 502 });
@@ -197,18 +199,18 @@ test("file picker and interrupted retry keep the original upload ID and file", a
   expect(screen.getByText(saved.file_name)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Choose file" })).toBeNull();
   expect(screen.getByText(archive.name)).toBeTruthy();
-  api.route(`POST ${library}`, {
+  const first = api.sent("POST", library)[0].body as FormData;
+  api.route(`GET ${library}/receipts/${first.get("import_id")}`, {
     status: 200,
     body: { ...saved, location_id: archive.id, location_name: archive.name },
   });
   await user.click(screen.getByRole("button", { name: "Retry import" }));
   await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
   const requests = api.sent("POST", library).map((request) => request.body as FormData);
-  expect(requests).toHaveLength(2);
+  expect(requests).toHaveLength(1);
   expect(requests[0].get("import_id")).toBeTruthy();
-  expect(requests[1].get("import_id")).toBe(requests[0].get("import_id"));
-  expect(requests.map((body) => body.get("location_id"))).toEqual([archive.id, archive.id]);
-  expect((requests[1].get("file") as File).name).toBe(saved.file_name);
+  expect(first.get("location_id")).toBe(archive.id);
+  expect((first.get("file") as File).name).toBe(saved.file_name);
 });
 
 test("invalid drops stay in the same dialog and do not fetch links or submit files", async () => {

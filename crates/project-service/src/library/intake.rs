@@ -152,7 +152,7 @@ async fn import(state: Library, profile: Profile, body: Body, mode: Mode) -> Rep
         .map_err(Failure::File)?;
     let file_name = upload.file_name.clone();
     let original = with_codec(lease.clone(), move || {
-        StagedOriginal::stage(file, file_name, limits)
+        StagedOriginal::capture(file, file_name, limits)
     })
     .await
     .map_err(Failure::File)?;

@@ -10,7 +10,7 @@ pub(super) struct Library {
 
 impl Library {
     pub(super) async fn start(storage: &Rustfs) -> Self {
-        let api = Api::start(storage.config(BUCKET)).await;
+        let api = Api::start(storage.config()).await;
         let writer = Uuid::new_v4();
         let upload = form(Uuid::new_v4(), "Desk bracket", SOURCE, fixture());
         let imported = response_json(api.import(writer, upload).await, 201).await;
@@ -149,7 +149,7 @@ async fn distinct_files_share_bytes_but_keep_their_own_revision_trees() {
     let objects = storage
         .s3
         .list_objects_v2()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .prefix("parts/sha256/")
         .send()
         .await

@@ -186,7 +186,7 @@ async fn automatic_edits_require_a_current_policy_and_leave_untracked_files_for_
 }
 
 async fn reviewed_assembly(storage: &Rustfs) -> (Library, Value) {
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let mut group = rights::selection(local::location(&api, writer).await);
     let entries = group["entries"].as_array_mut().unwrap();

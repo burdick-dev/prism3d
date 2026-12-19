@@ -261,7 +261,7 @@ async fn assert_working_copy(directory: &Path, copy: Uuid) {
 #[tokio::test]
 async fn restore_at_the_current_location_copies_only_frozen_files_and_their_inputs() {
     let storage = Rustfs::start().await;
-    let setup = moves::LibraryMove::start(&storage, &storage.endpoint).await;
+    let setup = moves::LibraryMove::start(&storage, &storage.server.endpoint).await;
     let mut case = Library {
         id: project_id(&setup.project),
         api: setup.api,

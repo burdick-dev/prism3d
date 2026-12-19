@@ -46,7 +46,7 @@ async fn private_blobs(storage: &Rustfs) -> Vec<String> {
     let list = storage
         .s3
         .list_objects_v2()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .send()
         .await
         .unwrap();
@@ -60,7 +60,7 @@ async fn private_blobs(storage: &Rustfs) -> Vec<String> {
 #[tokio::test]
 async fn capture_freezes_the_display_title_but_a_restored_title_is_explicit() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let title = "café print";
     let form = form(Uuid::new_v4(), title, SOURCE, presentation::rich_fixture());

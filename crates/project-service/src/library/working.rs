@@ -204,7 +204,7 @@ struct Working {
     location_revision: Uuid,
     generation: i64,
     folders: sqlx::types::Json<SupportFolders>,
-    source_url: String,
+    source_url: Option<String>,
     creator: Option<String>,
     license: Option<String>,
     ready: bool,

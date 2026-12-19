@@ -3,7 +3,7 @@ import { Button } from "../../ui";
 import { RevisionMap, revisionGroups } from "../browser/revision-map";
 import type { FileRevision, ProjectFile } from "../data/file-api";
 import { type Project, projectDownload } from "../data/library-api";
-import { projectPlates, projectSize } from "../data/project-presentation";
+import { isPrintProject, projectPlates, projectSize } from "../data/project-presentation";
 import { PreviewAction } from "../preview/preview-action";
 import { TraceAction } from "../trace/trace-action";
 import { Lineage, useLineage } from "./lineage";
@@ -70,7 +70,7 @@ function RevisionRow({ project, file, revision, number, parent }: RowProps) {
       <div className="project-result-heading">
         <div>
           {imported ? (
-            <FileHeading project={project} />
+            <FileHeading project={project} origin={revision.origin} />
           ) : (
             <UploadHeading revision={revision} number={number} parent={parent} />
           )}
@@ -91,8 +91,9 @@ function FileTitle({ name }: { name: string }) {
   return <Heading className="library-subtitle">{name}</Heading>;
 }
 
-function revisionSummary(number: number, parent: number | undefined, origin: FileRevision["origin"]) {
-  const ancestry = parent ? `From revision ${parent}` : origin === "local_upload" && "Local upload";
+function revisionSummary(number: number, parent?: number, origin?: FileRevision["origin"]) {
+  const local = origin === "own_design" ? "Own design" : origin === "local_upload" && "Local upload";
+  const ancestry = parent ? `From revision ${parent}` : local;
   return [`Revision ${number}`, ancestry].filter(Boolean).join(" · ");
 }
 
@@ -159,6 +160,7 @@ export function ImportedFile({ project }: { project: Project }) {
 
 function ImportDownloads({ project }: { project: Project }) {
   const rebuiltId = useId();
+  if (!isPrintProject(project)) return <OriginalDownload project={project} />;
   return (
     <>
       <OriginalDownload project={project} />
@@ -177,11 +179,11 @@ function ImportDownloads({ project }: { project: Project }) {
   );
 }
 
-function FileHeading({ project }: { project: Project }) {
+function FileHeading({ project, origin }: { project: Project; origin?: FileRevision["origin"] }) {
   const profile = project.details?.profile_title?.trim();
   const facts = [
     profile && project.file_name,
-    "Revision 1",
+    revisionSummary(1, undefined, origin),
     !project.original && projectSize(project.details?.file_size),
     projectPlates(project.details?.plate_count),
   ];
@@ -197,7 +199,8 @@ function OriginalDownload({ project }: { project: Project }) {
   const originalId = useId();
   const { original } = project;
   if (!original) return null;
-  const label = original.file_name === project.file_name ? "the imported 3MF" : original.file_name;
+  const samePackage = isPrintProject(project) && original.file_name === project.file_name;
+  const label = samePackage ? "the imported 3MF" : original.file_name;
   return (
     <div className="library-file-row">
       <div>

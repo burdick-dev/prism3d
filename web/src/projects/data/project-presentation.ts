@@ -7,7 +7,24 @@ const siteNames = new Map([
   ["thingiverse.com", "Thingiverse"],
 ]);
 
-export function projectSource(source: string) {
+// Older Library responses always described a 3MF and omitted the kind.
+export function isPrintProject({ kind = "print" }: Project) {
+  return kind === "print";
+}
+
+export function presentProject(project: Project): Project {
+  if (!isPrintProject(project)) return { ...project, details: null, details_pending: false, discovery: null };
+  return project.source_url === null ? { ...project, discovery: null } : project;
+}
+
+const labels = { source: "Source", mesh: "Mesh", exchange: "Exchange", print: "3MF" };
+
+export function projectKind({ kind = "print" }: Project) {
+  return labels[kind];
+}
+
+export function projectSource(source: string | null) {
+  if (source === null) return { name: "Local file", href: undefined };
   const url = webUrl(source);
   const host = url?.hostname.replace(/^www\./, "");
   return { href: url?.href, name: host ? (siteNames.get(host) ?? host) : source };

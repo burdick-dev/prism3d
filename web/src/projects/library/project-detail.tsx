@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { type Fragment, FragmentFeedback, projectFragment, useProjectFragment } from "../browser/fragment";
 import type { ProjectHistory } from "../data/file-api";
 import { LibraryReadError, type Project } from "../data/library-api";
-import { fileCount, projectDescription, projectSource } from "../data/project-presentation";
+import { fileCount, projectDescription, projectKind, projectSource } from "../data/project-presentation";
 import { useProject, useProjectFiles } from "../data/use-library";
 import { type Directory, useWorkingDirectory } from "../data/working-directory";
 import { ADD_DESIGN, type ReturnPoint, useReturnFocus, WORKSPACE } from "../location";
@@ -110,7 +110,7 @@ function ProjectAttribution({ project, focus }: { project: Project; focus: boole
     <>
       <div className="library-tags">
         <span>{source.name}</span>
-        <span>3MF</span>
+        <span>{projectKind(project)}</span>
       </div>
       <LibraryHeading
         title={project.title}

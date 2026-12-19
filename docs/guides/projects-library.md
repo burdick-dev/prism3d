@@ -10,6 +10,16 @@ Compose creates a private RustFS bucket for the Library and manages its local cr
 
 **Upgrading an existing Library:** keep the same deployment settings, keys and mounts. Projects registers the existing destination as the default and binds existing projects to it without copying their files. Don't remove or change an existing `PROJECT_S3_*` destination to switch buckets. A mismatched destination is unavailable, not a replacement for the original. Back up Postgres and storage before upgrading, and upgrade all Projects instances together.
 
+## Upgrading to local designs
+
+Projects applies migration 14 before it starts listening. **Do not run old and new Projects instances together.** An old reader expects every project to have a listing URL. A single project without one can prevent it from loading a member's entire Library.
+
+1. Pause imports and edits, including edits to working files. Drain requests and stop all old Projects instances. Capture a consistent, restorable backup of Postgres, every managed bucket and folder, working directories, storage keys and the configuration that binds them. Coordinate other writers to the shared database when taking or restoring a backup.
+2. Start the upgraded service with the same database, keys and storage bindings. Upgrade the other Projects instances and web assets together. Before reopening writes, check the configured locations, open an existing project and verify a known download.
+3. If the upgrade fails, keep writes paused and preserve the upgraded database and matching storage. **Prefer a forward fix** that understands migration 14. An older binary will reject the newer migration history even before the first local save. Do not edit `_project_migrations`, restore the old constraints or invent URLs to make old readers work.
+
+If reverting is unavoidable, first back up the current state separately. Restore the coordinated pre-upgrade backup with its matching services, storage bindings and keys. This loses later writes in the restored system, including other workshop changes if Postgres is shared. Blobs alone cannot recover project membership, revision history, receipts or snapshots. Keep the upgraded backup for recovery with a compatible release.
+
 ## Find your projects
 
 The former **Projects** menu entry is now two destinations. Choose **Library → Projects** (`/projects/library`) to browse saved projects or **Library → Discover** to search model sites. Existing `/projects`, `/projects/` and `/projects/discover` bookmarks still open Discover. Import and individual project links keep their destinations.
@@ -71,6 +81,10 @@ Opening a project saved before this feature starts reading its embedded details 
 If Library says storage is unavailable, run `docker compose ps -a projects rustfs` and `docker compose logs project-storage-init rustfs`. If an existing credential pair is incomplete, RustFS refuses to serve the bucket. Restore the original credentials from backup; Compose does not replace them. Discover still starts and its [search keys](discover.md) are separate. `docker compose up --wait` reports the failed storage startup even when Discover is available.
 
 The `projects_blobs` Compose volume holds the files and Postgres holds the Library records. Back up both and keep the `project_storage_keys` credentials volume with the workshop. Don't run `docker compose down -v` on a workshop you want to keep.
+
+### Projects without a listing
+
+The Projects API can also start a project from your own CAD, exchange, mesh or 3MF file. The **Import 3MF** screen still expects a listing. Projects created without one have no external listing link. A STEP file, for example, has **Download original**, not a rebuilt 3MF. You can add representations, save revisions, capture a snapshot or link the project to My Designs just as you can for an imported 3MF.
 
 ## Browse a project's files
 

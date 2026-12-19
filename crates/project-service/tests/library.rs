@@ -11,6 +11,10 @@ mod external;
 mod inbox;
 #[path = "library/lineage.rs"]
 mod lineage;
+#[path = "library/local.rs"]
+mod local;
+#[path = "library/local_lifecycle.rs"]
+mod local_lifecycle;
 #[path = "library/mesh.rs"]
 mod mesh;
 #[path = "library/moves.rs"]

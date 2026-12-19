@@ -17,6 +17,6 @@ export function shared(total: number, spools: number): number {
   const { units, scale } = decimal(total);
   const divisor = scale * BigInt(spools);
   const cents = (2n * units * 100n + divisor) / (2n * divisor);
-  // Whole units and cents apart, so a total past 2^53 cents keeps its precision and doesn't overflow.
-  return Math.sign(total) * (Number(cents / 100n) + Number(cents % 100n) / 100);
+  // Read once as a decimal, so a total past 2^53 cents neither overflows nor drops its cents.
+  return Math.sign(total) * Number(`${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`);
 }

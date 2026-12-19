@@ -86,7 +86,7 @@ export function selectionProblem(
   return checkSources(history, selected);
 }
 
-function checkSources(history: ProjectHistory | undefined, ids: string[]) {
+export function checkSources(history: ProjectHistory | undefined, ids: string[]) {
   if (!ids.length) return;
   const revisions = history && sources(history, ids);
   if (!revisions) return "Reload the project to check remix permission.";

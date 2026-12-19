@@ -101,14 +101,21 @@ async fn import(
         return Ok((StatusCode::OK, Json(receipt)));
     }
     let backend = settings::backend(&mut tx, &state, request.plan.location_id).await?;
-    let (request, staged) = process(with_codec(lease.clone(), move || {
-        let files = input.sources.stage(&request.plan.entries, limits)?;
-        let embedded = request
-            .plan
-            .initial_file(&files)
-            .and_then(|file| file.embedded.clone());
-        Ok((request, Staged { files, embedded }))
-    }))
+    let mut sources = input.sources;
+    let (request, staged) = process(async {
+        sources
+            .resolve_inboxes(&state, profile, &request.plan.entries)
+            .await?;
+        with_codec(lease.clone(), move || {
+            let files = sources.stage(&request.plan.entries, limits)?;
+            let embedded = request
+                .plan
+                .initial_file(&files)
+                .and_then(|file| file.embedded.clone());
+            Ok((request, Staged { files, embedded }))
+        })
+        .await
+    })
     .await?;
     request.check_targets(&mut tx, &staged.files).await?;
     store_group(&staged.files, |file| file.store(&backend, limits, &lease)).await?;

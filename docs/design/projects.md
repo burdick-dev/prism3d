@@ -32,7 +32,7 @@ Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=
 
 ## Library intake beyond one 3MF
 
-These are behavioral requirements for [#33](https://github.com/burdick-dev/prism3d/issues/33), not approval of new screens. Use the [active design process](README.md#which-designs-to-use). The approved single-3MF flow below remains the current path. Do not extend its immediate upload behavior to a selection that needs grouping, attribution or permission review.
+These are behavioral requirements for [#33](https://github.com/burdick-dev/prism3d/issues/33), not approval of new screens. Use the [active design process](README.md#which-designs-to-use). The approved single-3MF flow below describes today's behavior. When [reviewed intake ships](../development/library-intake.md#transition-from-immediate-3mf-uploads), it replaces step 4 even for one valid 3MF: dropping or choosing a file starts review, not upload. Keep the listing and selection available while the person supplies missing evidence or chooses to save only the link.
 
 - A locally authored design can start without a community account, a source URL or a printer. A saved URL is a private reference, not a download. Keep **Open on site** separate from choosing a completed file.
 - Before a transfer, show what leaves the device, where it will be stored and who can access it. Distinguish a device-only action from a server folder. If a use is not authorized, explain which entry prevents it and offer only available, permitted alternatives.

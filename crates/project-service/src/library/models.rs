@@ -52,7 +52,11 @@ pub(super) async fn require(
 
 fn name(body: Result<Json<Name>, JsonRejection>) -> Result<String, ApiError> {
     let Json(request) = body.map_err(|_| ApiError::invalid("Provide a model name."))?;
-    let name = request.name.trim();
+    valid_name(&request.name)
+}
+
+pub(super) fn valid_name(value: &str) -> Result<String, ApiError> {
+    let name = value.trim();
     if !(1..=80).contains(&name.chars().count()) || name.chars().any(char::is_control) {
         return Err(ApiError::invalid("Use a model name of 1 to 80 characters."));
     }
@@ -78,17 +82,25 @@ pub(super) async fn create(
 ) -> Result<(StatusCode, Json<Model>), ApiError> {
     let Path(project) = path.map_err(|_| ApiError::not_found())?;
     let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
-    let model = sqlx::query_as(
+    let model = insert(&mut tx, project, &name(body)?).await?;
+    super::working::commit(&state, tx, project, None, None).await?;
+    Ok((StatusCode::CREATED, Json(model)))
+}
+
+pub(super) async fn insert(
+    tx: &mut PgTransaction<'_>,
+    project: Uuid,
+    name: &str,
+) -> Result<Model, ApiError> {
+    sqlx::query_as(
         "insert into project_models (project_id, id, name) values ($1, gen_random_uuid(), $2)
          returning id, name",
     )
     .bind(project)
-    .bind(name(body)?)
-    .fetch_one(&mut *tx)
+    .bind(name)
+    .fetch_one(&mut **tx)
     .await
-    .map_err(model_error)?;
-    super::working::commit(&state, tx, project, None, None).await?;
-    Ok((StatusCode::CREATED, Json(model)))
+    .map_err(model_error)
 }
 
 pub(super) async fn rename(

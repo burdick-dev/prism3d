@@ -66,7 +66,9 @@ function countsOf(line: InvoiceLine, edit: Edit): InvoiceLine {
 /** The line as the review shows it with `edit` applied. */
 export function edited(line: InvoiceLine, edit: Edit = {}): InvoiceLine {
   // The file gives a line that is not filament a pack of 1, so turned on it is one spool each.
-  return countsOf(matchOf(kindOf(line, edit.filament), line, edit.color), edit);
+  const kinded = kindOf(line, edit.filament);
+  // A line left out stays out, whatever color was chosen for it before.
+  return countsOf(isFilament(kinded) ? matchOf(kinded, line, edit.color) : kinded, edit);
 }
 
 /** The review's lines with the changes applied. */

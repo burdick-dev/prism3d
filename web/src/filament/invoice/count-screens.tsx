@@ -6,14 +6,16 @@ import { Columns } from "./intake";
 import { identity, twoDigits } from "./line-card";
 import type { LineScreenProps } from "./line-screens";
 import { shared } from "./money";
-import { countFrom, Stepper } from "./stepper";
+import { countFrom, MAX_SPOOLS, Stepper, spoolsUpTo } from "./stepper";
 
 type Draft = { pack: number; quantity: number };
 
-/** The counts typed so far, or null while either is not a whole number from 1. */
+const TOO_MANY = `Enter whole numbers from 1, for at most ${MAX_SPOOLS.toLocaleString("en")} spools.`;
+
+/** The counts typed so far, or null while either is not a count or they make too many spools. */
 function draftOf(pack: string, quantity: string): Draft | null {
-  const counts = { pack: countFrom(pack), quantity: countFrom(quantity) };
-  return counts.pack !== null && counts.quantity !== null ? (counts as Draft) : null;
+  const counts = { pack: countFrom(pack) ?? 0, quantity: countFrom(quantity) ?? 0 };
+  return spoolsUpTo(counts.pack, counts.quantity) ? counts : null;
 }
 
 /** The review's spools with the line's draft in place of its spools. */
@@ -27,7 +29,7 @@ function eachText(line: InvoiceLine, spools: number, currency: string | null): s
 }
 
 function Worked({ line, draft, currency }: { line: InvoiceLine; draft: Draft | null; currency: string | null }) {
-  if (!draft) return <p>Enter whole numbers from 1.</p>;
+  if (!draft) return <p>{TOO_MANY}</p>;
   const spools = draft.pack * draft.quantity;
   return (
     <>
@@ -119,6 +121,7 @@ const currentCount = (line: InvoiceLine) =>
 export function HowManySpools({ line, original, currency, onCount, onClose }: CountProps) {
   const [value, setValue] = useState(String(line.pack ?? ""));
   const count = countFrom(value);
+  const fits = count !== null && spoolsUpTo(count, line.quantity) !== null;
   return (
     <Columns
       main={
@@ -134,7 +137,7 @@ export function HowManySpools({ line, original, currency, onCount, onClose }: Co
           <p>Enter the number of rolls in the pack. Reducing the count removes rows from the end.</p>
           <Stepper label="Spools" value={value} onChange={setValue} />
           <CountActions
-            onSave={count === null ? null : () => onCount(count)}
+            onSave={fits ? () => onCount(count) : null}
             onClear={clearable(line, original) ? () => onCount(null) : null}
             onClose={onClose}
           />

@@ -55,6 +55,7 @@ pub(super) struct Save<'a> {
     project: Uuid,
     profile: Uuid,
     source: Source,
+    source_url: Option<String>,
     parent: Option<Uuid>,
     model: Option<Uuid>,
     derivation: Option<Derivation>,
@@ -77,6 +78,7 @@ impl<'a> Save<'a> {
             parent,
             // The group, not a client-supplied per-file save ID, owns replay.
             source: Source::Grouped(Uuid::new_v4()),
+            source_url: None,
             derivation: None,
         }
     }
@@ -119,6 +121,7 @@ pub(super) async fn save(
                 .save_id
                 .ok_or_else(|| ApiError::invalid("A save ID is required."))?,
         ),
+        source_url: input.fields.source_url,
         parent: input.fields.parent,
         model: input.fields.model,
         derivation: input.fields.derivation,
@@ -166,6 +169,7 @@ pub(super) async fn external(
         source: Source::External {
             automatic: actor.automatic,
         },
+        source_url: None,
         file: &file,
         parent,
         model,
@@ -189,6 +193,7 @@ struct Input {
 #[derive(Default)]
 struct Fields {
     save_id: Option<Uuid>,
+    source_url: Option<String>,
     parent: Option<Uuid>,
     model: Option<Uuid>,
     derivation: Option<Derivation>,
@@ -202,6 +207,11 @@ impl Fields {
         match field.name() {
             Some("save_id") if self.save_id.is_none() => {
                 self.save_id = Some(parse_id(&upload::read_text(field).await?)?);
+            }
+            Some("source_url") if self.source_url.is_none() => {
+                let url = upload::read_text(field).await?;
+                super::rights::validate_address(&url)?;
+                self.source_url = Some(url);
             }
             Some("parent_revision_id") if self.parent.is_none() => {
                 self.parent = Some(parse_id(&upload::read_text(field).await?)?);

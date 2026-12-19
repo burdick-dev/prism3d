@@ -1,10 +1,12 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { Banner, Button, Field, Select } from "../../ui";
+import { Banner, Button, Select } from "../../ui";
 import { FileRejected, type FileRevision } from "../data/file-api";
+import { listingProblem } from "../data/import-file";
 import { selectionProblem } from "../data/intake-rights";
 import type { Project } from "../data/library-api";
 import { newSaveId } from "../data/upload";
 import { useSaveFile } from "../data/use-library";
+import { DownloadFields } from "./download-fields";
 import { useFileDialog } from "./file-dialogs";
 import { InputPicker, useInputPicker } from "./input-picker";
 import "../../confirm-dialog.css";
@@ -22,7 +24,8 @@ function operation({ project, parent }: FileActionProps) {
       trigger: "Add file",
       style: "project-open",
       hint: "One file up to 64 MiB.",
-      description: <>Add a CAD, STEP, STL, 3MF, G-code or supporting file to {project.title}.</>,
+      description: () =>
+        `Add a separate file to ${project.title}. To update a file, use Save revision on the earlier save.`,
     };
   }
   const label = `${parent.revision.file_name}, revision ${parent.number}`;
@@ -31,9 +34,9 @@ function operation({ project, parent }: FileActionProps) {
     trigger: `Save revision from ${label}`,
     style: "project-chip",
     hint: "Keep the same extension. Up to 64 MiB.",
-    description: (
+    description: (current = label) => (
       <>
-        From <strong>{label}</strong>. All earlier revisions stay available.
+        From <strong>{current}</strong>. All earlier revisions stay available.
       </>
     ),
   };
@@ -71,6 +74,8 @@ function useFileAttempt({ project, parent }: FileActionProps) {
   const picker = useInputPicker(project, parent?.revision.id);
   const [model, setModel] = useState("");
   const [file, setFile] = useState<File>();
+  const [listing, setListing] = useState("");
+  const source_url = listing.trim();
   const fileError = selectionProblem(picker, parent?.revision, file);
 
   function upload(selected: File) {
@@ -80,6 +85,7 @@ function useFileAttempt({ project, parent }: FileActionProps) {
         id: project.id,
         save_id: newSaveId(),
         file: selected,
+        source_url,
         parent_revision_id: parent?.revision.id,
         model_id: model,
         derivation: picker.derivation,
@@ -92,15 +98,14 @@ function useFileAttempt({ project, parent }: FileActionProps) {
     picker,
     model,
     setModel,
-    setFile,
-    fileError,
+    fields: { file, setFile, listing, setListing, fileError, urlError: listingProblem(source_url) },
     ...retryPolicy(save),
     upload: file && (() => upload(file)),
   };
 }
 
-function fileSubmission({ fileError, picker, save, upload, reset }: ReturnType<typeof useFileAttempt>) {
-  const problem = fileError || picker.problem;
+function fileSubmission({ fields, picker, save, upload, reset }: ReturnType<typeof useFileAttempt>) {
+  const problem = [fields.fileError, fields.urlError, picker.problem].find(Boolean);
   return { submit: problem ? undefined : upload, reset, message: problem || save.error?.message };
 }
 
@@ -115,15 +120,13 @@ function FileDialog({ project, parent, op, dismiss }: DialogProps) {
       {...fileSubmission(attempt)}
       dismiss={dismiss}
     >
-      <p>{op.description}</p>
-      <Field
-        type="file"
-        label="Project file"
+      <p>{op.description(picker.current?.label)}</p>
+      <DownloadFields
+        {...attempt.fields}
+        history={picker.history}
+        parent={parent?.revision}
         hint={op.hint}
-        required
         disabled={locked}
-        aria-invalid={!!attempt.fileError}
-        onChange={(event) => attempt.setFile(event.currentTarget.files?.[0])}
       />
       {!parent && <ModelPicker attempt={attempt} />}
       <InputPicker picker={picker} disabled={locked} />

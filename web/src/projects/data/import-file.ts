@@ -1,4 +1,12 @@
+import { webUrl } from "./web-url";
+
 const maxFileBytes = 64 * 1024 * 1024;
+
+export function listingProblem(value: string) {
+  if (!value) return;
+  if (!webUrl(value)) return "Enter an HTTP or HTTPS listing URL without credentials.";
+  if (new TextEncoder().encode(value).length > 4096) return "Use a shorter listing URL (up to 4,096 bytes).";
+}
 
 function extension(name: string) {
   const dot = name.lastIndexOf(".");

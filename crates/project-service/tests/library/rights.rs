@@ -361,8 +361,60 @@ async fn a_legacy_listing_and_a_later_3mf_keep_their_own_claims() {
         next["attribution"]["embedded"]["license"],
         "Embedded license"
     );
+    assert_eq!(
+        next["attribution"]["embedded"]["profile_title"],
+        "Large and small"
+    );
     assert_eq!(next["attribution"]["user"], json!({}));
     assert!(next["permissions"].is_null());
+}
+
+#[tokio::test]
+async fn an_updated_download_keeps_its_own_listing_and_exact_older_parent() {
+    let storage = Rustfs::start().await;
+    let (api, writer, mut plan) = start(&storage).await;
+    plan["destination"]["initial_entry_id"] = plan["entries"][1]["id"].clone();
+    let receipt = submit(&api, writer, &plan, 201).await;
+    let case = open(api, writer, &receipt).await;
+    let root = &receipt["entries"][1];
+    let parent = Some(uuid(&root["revision_id"]));
+    let before = case.files(writer).await;
+    let original = &file(&before, &root["file_id"])["revisions"][0];
+    assert_eq!(original["permissions"]["basis"], "permission");
+    assert_eq!(original["attribution"]["user"]["source_url"], SOURCE);
+    let edit = upload(Uuid::new_v4(), "edit.3mf", &fixture(), parent);
+    let sibling = case.save(edit, 201).await;
+
+    let url = "https://models.example/listing?id=12#profileId-42";
+    let save_id = Uuid::new_v4();
+    let request = || upload(save_id, "updated.3mf", &fixture(), parent);
+    let saved = case.save(request().text("source_url", url), 201).await;
+    assert_eq!(saved["file_id"], root["file_id"]);
+    assert_eq!(
+        case.save(request().text("source_url", url), 200).await,
+        saved
+    );
+    case.save(request().text("source_url", SOURCE), 409).await;
+    case.save(request(), 409).await;
+
+    let after = case.files(writer).await;
+    let history = &file(&after, &root["file_id"])["revisions"];
+    assert_eq!(history.as_array().unwrap().len(), 3);
+    assert_eq!(history[0]["attribution"], original["attribution"]);
+    assert_eq!(history[0]["permissions"], original["permissions"]);
+    assert_eq!(history[1]["id"], sibling["revision_id"]);
+    assert_eq!(history[1]["attribution"]["user"], json!({}));
+    assert!(history[1]["permissions"].is_null());
+    let updated = &history[2];
+    assert_eq!(updated["id"], saved["revision_id"]);
+    assert_eq!(updated["parent_revision_id"], root["revision_id"]);
+    assert_eq!(updated["origin"], "parent");
+    assert_eq!(updated["attribution"]["method"], "device");
+    assert_eq!(updated["attribution"]["user"], json!({"source_url":url}));
+    assert_eq!(updated["attribution"]["embedded"], json!({}));
+    assert!(updated["permissions"].is_null());
+    let detail = case.api.get(&format!("/{}", case.id), Some(writer)).await;
+    assert_eq!(response_json(detail, 200).await, case.imported);
 }
 
 #[tokio::test]

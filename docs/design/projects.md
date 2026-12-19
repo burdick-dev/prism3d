@@ -71,6 +71,8 @@ Keep one Library row per project. Count logical files, not revisions. Preserve t
 
 **Add file** creates a separate file even if its name or bytes match an existing file. **Save revision** starts from the chosen revision, never an implicit latest revision. Don't infer a parent from a filename. Let readers download earlier revisions. Only writers see save actions. Keep the selected file and save ID for retry after a lost response. Saving G-code does not start a print.
 
+In those dialogs, keep the listing optional and specific to the selected download. Compare it locally with this project's saves, including older branches. Distinguish a matching name, listing and original bytes. Show the model and revision, distinguish duplicate labels and keep the chosen parent clear even if a different profile matches. Never silently switch actions, copy the parent's listing or transfer bytes to find matches. Keep the listing on an uncertain retry, but clear it if the person changes the selected file.
+
 ## Model groups and exact inputs
 
 Show named models with their files, and a **Project files** group for unassigned items. Keep empty models available for new uploads. Let writers create and rename models and change a file's group without duplicating the file or changing history. The original 3MF remains downloadable and the project stays listed even if the file is unassigned.

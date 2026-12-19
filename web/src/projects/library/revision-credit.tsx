@@ -42,6 +42,7 @@ function Attribution({ attribution }: Pick<RevisionRights, "attribution">) {
       <p>
         Acquired: <bdi>{method}</bdi> · <time dateTime={acquired_at}>{acquired_at}</time>
       </p>
+      {embedded.profile_title && <p>Embedded profile: {embedded.profile_title}</p>}
       <table>
         <thead>
           <tr>

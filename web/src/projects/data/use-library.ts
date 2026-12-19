@@ -1,6 +1,9 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 import {
+  FileRejected,
   type FileRevision,
+  type FileSave,
   getProjectFiles,
   type ProjectHistory,
   pinRevision,
@@ -70,8 +73,23 @@ export async function refreshProjectFiles(client: QueryClient, id: string) {
 
 export function useSaveFile() {
   const client = useQueryClient();
+  const uncertain = useRef<string | null>(null);
   return useMutation({
-    mutationFn: saveFile,
+    mutationFn: async (attempt: FileSave) => {
+      try {
+        await saveFile(attempt);
+      } catch (error) {
+        // A rejection on replay cannot rule out a previous commit. An older
+        // service, for example, can reject new fields before looking up the ID.
+        if (uncertain.current === attempt.save_id) {
+          throw new Error(
+            "The earlier save may have succeeded. Retry this save or check the project before starting over.",
+          );
+        }
+        if (!(error instanceof FileRejected)) uncertain.current = attempt.save_id;
+        throw error;
+      }
+    },
     networkMode: "always",
     gcTime: 0,
     onSuccess: (_, { id }) => {

@@ -154,7 +154,8 @@ function Cards({
   cameras,
 }: CardsProps & { shown: Printer[] }) {
   const grid = useRef<HTMLElement>(null);
-  useMasonry(grid, shown.map((printer) => printer.id).join(" "));
+  // A layout switch can replace every child without changing the printer IDs.
+  useMasonry(grid, `${display.layout}:${shown.map((printer) => printer.id).join(" ")}`);
   return (
     <section
       ref={grid}

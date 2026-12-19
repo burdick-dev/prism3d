@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { CameraSurface } from "../card/camera";
 import type { FeedLight } from "../card/feed-controls";
 import type { CameraPlayback } from "../data/camera-fleet";
@@ -29,11 +29,13 @@ export function CameraTile({
   showCard,
   collapse,
 }: PlaybackProps & { light: FeedLight; showCard: () => void; collapse: () => void }) {
-  const staticFeed = useRef<HTMLDivElement>(null);
-  const overlay = (feed: RefObject<HTMLDivElement | null>, media?: ReactNode) => (
+  const tile = useRef<HTMLElement>(null);
+  // Fullscreen belongs to the tile, not to the media which can become live or fall back to a snapshot.
+  const screen = useFullScreen(tile);
+  const overlay = (media?: ReactNode) => (
     <TileOverlay
       printer={printer}
-      feed={feed}
+      screen={screen}
       playback={playback}
       light={light}
       play={play}
@@ -43,15 +45,12 @@ export function CameraTile({
     />
   );
   return (
-    <article className="camera-tile">
+    <article className="camera-tile" ref={tile}>
       {playback === "live" ? (
-        <CameraSurface printerId={printer.id} camera={camera} zoomable={false} overlay={({ feed }) => overlay(feed)} />
+        <CameraSurface printerId={printer.id} camera={camera} zoomable={false} overlay={() => overlay()} />
       ) : (
-        <div ref={staticFeed} className={`camera-feed camera-${playback}`}>
-          {overlay(
-            staticFeed,
-            <CameraPlaybackView printer={printer} playback={playback} interval={interval} play={play} />,
-          )}
+        <div className={`camera-feed camera-${playback}`}>
+          {overlay(<CameraPlaybackView printer={printer} playback={playback} interval={interval} play={play} />)}
         </div>
       )}
     </article>
@@ -60,7 +59,7 @@ export function CameraTile({
 
 function TileOverlay({
   printer,
-  feed,
+  screen,
   playback,
   light,
   play,
@@ -69,7 +68,7 @@ function TileOverlay({
   media,
 }: {
   printer: Printer;
-  feed: RefObject<HTMLDivElement | null>;
+  screen: ReturnType<typeof useFullScreen>;
   playback: CameraPlayback;
   light: FeedLight;
   play: () => void;
@@ -79,7 +78,6 @@ function TileOverlay({
 }) {
   const views = useCameraViewsHere();
   const canFloat = useCanFloatCamera();
-  const screen = useFullScreen(feed);
   const { id, name } = printer;
   const floating = playback === "floating";
   return (
@@ -88,7 +86,7 @@ function TileOverlay({
         <CameraNotice printer={printer} open={showCard} />
       </CameraIdentity>
       <CameraTileActions>
-        {canFloat && views ? (
+        {canFloat && views && !screen.full ? (
           <CameraTileAction
             icon="float"
             focusTarget="float"

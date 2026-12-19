@@ -58,6 +58,8 @@ async fn a_saved_key_lists_models_for_its_owner_only() {
     let (status, listed) = workshop.models(&ada, "mine", keyless.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(ids(&listed), ["claude-sonnet-5-5", "claude-text"]);
+    let blank = json!({ "kind": "anthropic", "key": " " });
+    assert_eq!(workshop.models(&ada, "mine", blank).await.0, StatusCode::OK);
 
     let (status, refused) = workshop.models(&grace, "mine", keyless.clone()).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);

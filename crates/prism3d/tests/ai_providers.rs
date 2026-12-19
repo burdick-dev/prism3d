@@ -162,6 +162,7 @@ async fn only_a_signed_in_profile_reads_or_sets_a_provider() {
     let client = common::client();
     let read = client.get(&workshop.url).send().await.expect("read");
     assert_eq!(read.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(read.headers()[header::CACHE_CONTROL], "no-store");
     let save = client
         .put(format!("{}/server", workshop.url))
         .json(&anthropic(Some(KEY)))
@@ -285,6 +286,9 @@ async fn a_key_is_kept_for_the_same_provider_and_dropped_for_another() {
     workshop.put(&ada, "server", anthropic(Some(KEY))).await;
     let (_, kept) = workshop.put(&ada, "server", anthropic(None)).await;
     assert_eq!(kept["server"]["has_key"], true);
+    let (status, blank) = workshop.put(&ada, "server", anthropic(Some("  "))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(blank["server"]["has_key"], true);
     let openai = json!({ "kind": "openai", "model": "gpt-5" });
     let (status, refused) = workshop.put(&ada, "server", openai).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -321,12 +325,29 @@ async fn without_a_settings_key_no_key_is_saved() {
     assert_eq!(workshop.read(&ada).await["keeps_keys"], false);
     let (status, refused) = workshop.put(&ada, "server", anthropic(Some(KEY))).await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert!(
-        refused["error"]
-            .as_str()
-            .unwrap()
-            .contains("PRISM3D_SETTINGS_KEY_FILE")
-    );
+    assert!(refused["error"].as_str().unwrap().contains("settings key"));
     let local = workshop.local("v1", None);
     assert_eq!(workshop.put(&ada, "mine", local).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_settings_key_other_than_the_one_keys_were_sealed_with_seals_nothing() {
+    let db = common::database().await;
+    let first = settings_key();
+    let second = prism3d::SettingsKey::from_hex(&"6b".repeat(32));
+    let checked = |key: Option<prism3d::SettingsKey>| prism3d::checked_settings_key(&db.pool, key);
+    assert!(checked(None).await.expect("checked").is_none());
+    assert!(checked(first.clone()).await.expect("checked").is_some());
+    // With no key saved, a new settings key replaces the old one.
+    assert!(checked(second.clone()).await.expect("checked").is_some());
+    assert!(checked(first.clone()).await.expect("checked").is_some());
+
+    let workshop = Workshop::new(&db.pool, first.clone()).await;
+    let ada = workshop.person("Ada").await;
+    assert_eq!(
+        workshop.put(&ada, "server", anthropic(Some(KEY))).await.0,
+        StatusCode::OK
+    );
+    assert!(checked(second).await.expect("checked").is_none());
+    assert!(checked(first).await.expect("checked").is_some());
 }

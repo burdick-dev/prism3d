@@ -10,7 +10,8 @@ create table ai_providers (
     model text not null check (length(btrim(model)) between 1 and 200),
     -- Only an OpenAI-compatible provider has an address; the native ones have their own.
     address text,
-    -- The host the person confirmed for an address on their network, as host or host:port.
+    -- The host the person confirmed for an address on their network, as the address names it: with
+    -- its port when it has one.
     confirmed_host text,
     sealed_key bytea,
     updated_at timestamptz not null default now(),
@@ -20,3 +21,10 @@ create table ai_providers (
 
 create unique index ai_providers_server on ai_providers ((profile_id is null)) where profile_id is null;
 create unique index ai_providers_profile on ai_providers (profile_id) where profile_id is not null;
+
+-- A value only the deployment's settings key opens. At start, a key that does not open it while
+-- keys are saved is not the one they were sealed with, and no new key is sealed with it.
+create table ai_settings_key_check (
+    only_row boolean primary key default true check (only_row),
+    sealed bytea not null
+);

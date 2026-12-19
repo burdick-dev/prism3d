@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
-import { Banner, Button } from "../../ui";
+import { Banner } from "../../ui";
 import { SettingsHeading } from "../heading";
-import { day, lastPasskey, lastProfile, type NewInvite, type Person, signInFirst } from "./people";
+import { Invite } from "./invite";
+import { lastPasskey, lastProfile, type Person, type ShownCode } from "./people";
 import "./people.css";
 import { invite, makeCode, remove, rename, type Screen } from "./requests";
 import { type Handlers, MadeCode, Rows } from "./rows";
@@ -14,12 +15,10 @@ type Removal = { title: string; body: string; path: string; last: string };
 type Write = <T>(work: () => Promise<T>) => Promise<T | undefined>;
 
 export function People() {
-  const { list, error, notice, setNotice, created, code, screen } = usePeopleScreen();
+  const people = usePeopleScreen();
+  const { error, notice, setNotice, screen } = people;
   const { busy, write } = useWrite(() => setNotice(null));
   const [removing, setRemoving] = useState<Removal | null>(null);
-  const signedIn = Boolean(list?.you);
-  const handlers = handlersFor(screen, write, list?.you ?? null, setRemoving);
-  const codeFor = list?.people.find((person) => person.id === code?.for)?.name ?? "";
 
   return (
     <section className="settings-card people">
@@ -28,11 +27,7 @@ export function People() {
         chose.
       </SettingsHeading>
       <Banners messages={[error, removing ? null : notice]} />
-      {list ? <Rows list={list} busy={busy} signedIn={signedIn} handlers={handlers} /> : null}
-      {code ? <MadeCode shown={code} name={codeFor} /> : null}
-      {list ? (
-        <Invite signedIn={signedIn} busy={busy} created={created} onInvite={() => void write(() => invite(screen))} />
-      ) : null}
+      <PeopleRoster state={people} busy={busy} write={write} setRemoving={setRemoving} />
       {removing ? (
         <RemoveDialog
           removing={removing}
@@ -51,6 +46,35 @@ export function People() {
       ) : null}
     </section>
   );
+}
+
+function PeopleRoster({
+  state: { list, created, code, screen },
+  busy,
+  write,
+  setRemoving,
+}: {
+  state: Pick<ReturnType<typeof usePeopleScreen>, "list" | "created" | "code" | "screen">;
+  busy: boolean;
+  write: Write;
+  setRemoving: (removal: Removal | null) => void;
+}) {
+  if (!list) return null;
+  const signedIn = Boolean(list.you);
+  const handlers = handlersFor(screen, write, list.you, setRemoving);
+  return (
+    <>
+      <Rows list={list} busy={busy} signedIn={signedIn} handlers={handlers} />
+      <DeviceCode code={code} people={list.people} />
+      <Invite signedIn={signedIn} busy={busy} created={created} onInvite={() => void write(() => invite(screen))} />
+    </>
+  );
+}
+
+function DeviceCode({ code, people }: { code: ShownCode | null; people: Person[] }) {
+  if (!code) return null;
+  const person = people.find((entry) => entry.id === code.for);
+  return <MadeCode shown={code} name={person?.name ?? ""} />;
 }
 
 function handlersFor(
@@ -114,58 +138,6 @@ function RemoveDialog({
     >
       {removing.body}
     </ConfirmDialog>
-  );
-}
-
-/** Keep the one-time result next to its action and reveal it after the list refreshes. */
-function Invite({
-  signedIn,
-  busy,
-  created,
-  onInvite,
-}: {
-  signedIn: boolean;
-  busy: boolean;
-  created: NewInvite | null;
-  onInvite: () => void;
-}) {
-  const result = useRef<HTMLDivElement>(null);
-  const requestFocus = useRef<Element | null>(null);
-  useEffect(() => {
-    if (!created || busy) return;
-    // Reveal the result without stealing focus or scrolling away from a control the caller moved to.
-    if (document.activeElement === requestFocus.current) {
-      result.current?.scrollIntoView({ block: "nearest" });
-    }
-    requestFocus.current = null;
-  }, [created, busy]);
-
-  if (!signedIn) return <p className="hint">{signInFirst}</p>;
-  return (
-    <>
-      <div className="actions">
-        <Button
-          type="button"
-          aria-disabled={busy || undefined}
-          onClick={() => {
-            if (busy) return;
-            requestFocus.current = document.activeElement;
-            onInvite();
-          }}
-        >
-          Create invite code
-        </Button>
-      </div>
-      {created ? (
-        <div className="invite-code" role="status" ref={result}>
-          <p>
-            Give this code to the person you are inviting. It works once, until {day(created.expires_at)}, and is not
-            shown again.
-          </p>
-          <code>{created.code}</code>
-        </div>
-      ) : null}
-    </>
   );
 }
 

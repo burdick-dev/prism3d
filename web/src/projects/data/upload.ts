@@ -1,4 +1,8 @@
-export { newId as newSaveId } from "./id";
+import { newId } from "./id";
+
+export function newSaveId() {
+  return newId();
+}
 
 // Allow the service's 120 s upload and 180 s storage limits plus processing time.
 export const saveTimeoutMs = 330_000;

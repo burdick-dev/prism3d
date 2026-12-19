@@ -30,9 +30,10 @@ export function useNarrowMenu() {
     }
     function resize() {
       if (viewport.matches) return;
-      // The width control survives either desktop width; the main links keep their own focus.
+      // Desktop CSS can blur a phone-only control before this listener runs.
       const active = document.activeElement;
-      if (active === button.current || active === settingsLink.current) {
+      const lostFocus = [document.body, button.current, settingsLink.current].some((element) => element === active);
+      if (lostFocus) {
         widthButton.current?.focus({ preventScroll: true });
       }
       setOpen(false);

@@ -228,7 +228,12 @@ describe("the shell's menu button", () => {
   });
 });
 
-test.each(["Settings", "Close", "Library"])("resizing the open phone menu preserves focus from %s", async (name) => {
+test.each([
+  ["the Settings link", "Settings", false],
+  ["the Settings link after the browser blurs it", "Settings", true],
+  ["the Close button", "Close", false],
+  ["the Library link", "Library", false],
+] as const)("resizing the open phone menu preserves focus from %s", async (_, name, blur) => {
   const { happyDOM, innerWidth } = window as unknown as GlobalWindow;
   const user = userEvent.setup();
   happyDOM.setViewport({ width: 390 });
@@ -241,6 +246,8 @@ test.each(["Settings", "Close", "Library"])("resizing the open phone menu preser
     act(() => happyDOM.setViewport({ width: 400 }));
     expect(screen.getByRole("button", { name: "Close" }).getAttribute("aria-expanded")).toBe("true");
 
+    // The desktop CSS can hide a focused phone-only control before matchMedia notifies the hook.
+    if (blur) act(() => focused.blur());
     act(() => happyDOM.setViewport({ width: 1280 }));
     expect(screen.getByRole("button", { name: "Menu" }).getAttribute("aria-expanded")).toBe("false");
     const expected = name === "Library" ? focused : screen.getByRole("button", { name: "Collapse sidebar" });

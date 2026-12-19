@@ -1,0 +1,142 @@
+/* Add from invoice (#361, Figma 729:202–729:241): a main column and a context column. */
+.add-from-invoice {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 980px;
+}
+
+.invoice-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 582fr) minmax(0, 378fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.invoice-main,
+.invoice-context,
+.invoice-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.invoice-lines {
+  gap: 13px;
+}
+
+.invoice-card,
+.invoice-line {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.invoice-line {
+  gap: 11px;
+  padding: 18px 15px;
+}
+
+.invoice-card h2 {
+  font: var(--type-card-title);
+}
+
+.invoice-eyebrow {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+.invoice-note,
+.invoice-identity span,
+.invoice-count {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.invoice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.invoice-actions .pill {
+  min-height: 44px;
+}
+
+.invoice-repeat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--sunken);
+}
+
+.invoice-repeat span {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.invoice-line-body {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.invoice-line .swatch,
+.invoice-swatch-unknown {
+  flex: none;
+  border-radius: 12px;
+}
+
+.invoice-swatch-unknown {
+  width: 54px;
+  height: 54px;
+  border: 2px dashed var(--field);
+  background: var(--bg);
+}
+
+.invoice-line[data-kind="not_filament"] .invoice-line-body {
+  opacity: 0.6;
+}
+
+.invoice-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.invoice-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.invoice-fields div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.invoice-fields dt {
+  color: var(--muted);
+}
+
+.invoice-fields dd {
+  font: var(--type-body-strong);
+  text-align: right;
+}
+
+@media (max-width: 719px) {
+  .invoice-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}

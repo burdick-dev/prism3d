@@ -19,7 +19,12 @@ type Step =
   | { kind: "problem"; problem: InvoiceProblem }
   | { kind: "review"; name: string; review: InvoiceReview };
 
-type Actions = { onFile: (file: File) => void; onCancel: () => void; onAgain: () => void };
+type Actions = {
+  onFile: (file: File) => void;
+  onCancel: () => void;
+  onAgain: () => void;
+  onTitle: (title: string | null) => void;
+};
 
 const tooLarge: InvoiceProblem = { code: "too_large", error: "The file is larger than 16 MB." };
 
@@ -50,13 +55,17 @@ const views: Views = {
   choose: (_, { onFile }) => <Choose onFile={onFile} />,
   reading: (step, { onCancel }) => <Reading name={step.name} onCancel={onCancel} />,
   problem: (step, { onAgain }) => <ProblemView problem={step.problem} onAgain={onAgain} />,
-  review: (step, { onAgain }) => <Review name={step.name} review={step.review} onAgain={onAgain} />,
+  review: (step, { onAgain, onTitle }) => (
+    <Review name={step.name} review={step.review} onAgain={onAgain} onTitle={onTitle} />
+  ),
 };
 
 function StepView({ step, actions }: { step: Step; actions: Actions }) {
   const view = views[step.kind] as (step: Step, actions: Actions) => ReactNode;
   return view(step, actions);
 }
+
+const stepTitle = (step: Step) => (step.kind === "review" ? "Review purchase" : "Add from invoice");
 
 /**
  * Add from invoice (#361, Figma 729:202–729:241): one purchase document is read by the filament
@@ -65,12 +74,19 @@ function StepView({ step, actions }: { step: Step; actions: Actions }) {
  */
 export function AddFromInvoice() {
   const [step, setStep] = useState<Step>({ kind: "choose" });
+  // A screen the review opens names the page; null is the step's own title.
+  const [title, setTitle] = useState<string | null>(null);
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const reading = useRef<AbortController | null>(null);
   useEffect(() => () => reading.current?.abort(), []);
 
   function show(next: Step) {
     setStep(next);
+    retitle(null);
+  }
+
+  function retitle(next: string | null) {
+    setTitle(next);
     heading.current?.focus();
   }
 
@@ -95,12 +111,13 @@ export function AddFromInvoice() {
       show({ kind: "choose" });
     },
     onAgain: () => show({ kind: "choose" }),
+    onTitle: retitle,
   };
   return (
     <div className="add-from-invoice">
       <header className="filament-header">
         <h1 ref={heading} tabIndex={-1}>
-          {step.kind === "review" ? "Review purchase" : "Add from invoice"}
+          {title ?? stepTitle(step)}
         </h1>
       </header>
       <StepView step={step} actions={actions} />

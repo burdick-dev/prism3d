@@ -3,38 +3,82 @@ import { counted } from "../data/format";
 import { dayOf, type InvoiceLine, type InvoiceReview, money } from "../data/invoice";
 import { mySpoolsAddress } from "../data/remembered-search";
 import { Link } from "../link";
-import { type Counts, countOf, isBundle, spoolsToAdd, uncounted } from "./bundle";
 import { BundleCard } from "./bundle-card";
+import { type Edit, type Edits, editedLines, isBundle, type Screen, spoolsOf, totalOf, withCount } from "./edits";
 import { Columns } from "./intake";
 import { LineCard } from "./line-card";
+import { type ScreenContext, ScreenView, titles } from "./review-screens";
 
 const readers: Record<InvoiceReview["vendor"], string> = {
   bambu_lab: "Bambu Lab parser · No AI",
   prusa: "Prusa parser · No AI",
 };
 
+type Props = {
+  name: string;
+  review: InvoiceReview;
+  onAgain: () => void;
+  /** Names the page for a screen the review opens, or back to the review with null. */
+  onTitle: (title: string | null) => void;
+};
+
 /**
- * 02 Review (Figma 729:235–729:239): what the file would add, line by line, with the order's
- * details and the spools and money it comes to. A repeat of an order already added is said once.
- * A bundle's count, once entered or changed, counts in the summary.
+ * 02 Review (Figma 729:235–729:249 and the bundle review): what the file would add, line by line,
+ * with the order's details and the spools and money it comes to. A line's match, counts and kind,
+ * and each bundle spool's color, are changed on a screen of their own; nothing is stored. A repeat
+ * of an order already added is said once.
  */
-export function Review({ name, review, onAgain }: { name: string; review: InvoiceReview; onAgain: () => void }) {
-  const [counts, setCounts] = useState<Counts>({});
-  const card = (line: InvoiceLine, at: number) => {
-    const currency = review.order.currency;
-    if (!isBundle(line)) return <LineCard key={at} at={at} line={line} currency={currency} />;
-    const onCount = (count: number) => setCounts((was) => ({ ...was, [at]: count }));
-    return (
+export function Review({ name, review, onAgain, onTitle }: Props) {
+  const [edits, setEdits] = useState<Edits>({});
+  const [screen, setScreen] = useState<Screen | null>(null);
+  // The bundle shown open; it stays open while its screens come and go.
+  const [open, setOpen] = useState(() => review.lines.findIndex(isBundle));
+  const lines = editedLines(review, edits);
+  const go = (next: Screen | null) => {
+    setScreen(next);
+    onTitle(next && titles[next.kind]);
+  };
+  const save = (at: number, edit: (was: Edit | undefined) => Edit) => {
+    setEdits((was) => ({ ...was, [at]: edit(was[at]) }));
+    go(null);
+  };
+  const context: ScreenContext = {
+    review,
+    lines,
+    edits,
+    change: (at, edit) => save(at, (was) => ({ ...was, ...edit })),
+    count: (at, pack) => save(at, (was) => withCount(was, pack, lines[at].quantity)),
+    close: () => go(null),
+  };
+  if (screen) return <ScreenView screen={screen} context={context} />;
+  return <Lines {...{ name, review, lines, edits, open, onAgain }} onOpen={setOpen} onScreen={go} />;
+}
+
+type LinesProps = {
+  name: string;
+  review: InvoiceReview;
+  lines: InvoiceLine[];
+  edits: Edits;
+  open: number;
+  onAgain: () => void;
+  onOpen: (at: number) => void;
+  onScreen: (screen: Screen) => void;
+};
+
+function Lines({ name, review, lines, edits, open, onAgain, onOpen, onScreen }: LinesProps) {
+  const currency = review.order.currency;
+  const card = (line: InvoiceLine, at: number) =>
+    isBundle(line) ? (
       <BundleCard
         key={at}
-        at={at}
-        line={line}
-        currency={currency}
-        count={countOf(counts, at, line)}
-        onCount={onCount}
+        {...{ at, line, currency, onScreen }}
+        edit={edits[at]}
+        open={open === at}
+        onOpen={() => onOpen(at)}
       />
+    ) : (
+      <LineCard key={at} at={at} line={line} currency={currency} onScreen={onScreen} />
     );
-  };
   return (
     <>
       {review.repeat ? <Repeat added={review.repeat.added_on} /> : null}
@@ -44,14 +88,14 @@ export function Review({ name, review, onAgain }: { name: string; review: Invoic
             <h2 id="invoice-lines" className="invoice-eyebrow">
               {readers[review.vendor]} · {name}
             </h2>
-            {/* The lines never change while shown, so their place identifies them. */}
-            {review.lines.map(card)}
+            {/* The file's lines never change while shown, so their place identifies them. */}
+            {lines.map(card)}
           </section>
         }
         context={
           <>
             <OrderDetails order={review.order} />
-            <Summary review={review} counts={counts} onAgain={onAgain} />
+            <Summary lines={lines} currency={currency} onAgain={onAgain} />
           </>
         }
       />
@@ -90,26 +134,27 @@ function OrderDetails({ order }: { order: InvoiceReview["order"] }) {
   );
 }
 
-type SummaryProps = { review: InvoiceReview; counts: Counts; onAgain: () => void };
+type SummaryProps = { lines: InvoiceLine[]; currency: string | null; onAgain: () => void };
 
-function Summary({ review, counts, onAgain }: SummaryProps) {
+function Summary({ lines, currency, onAgain }: SummaryProps) {
+  const uncounted = lines.flatMap((line, at) => (isBundle(line) && line.pack === null ? [at] : []));
   return (
     <section className="invoice-card" aria-labelledby="invoice-summary">
       <h2 id="invoice-summary">Import summary</h2>
       <dl className="invoice-fields">
         <div>
           <dt>Spools to add</dt>
-          <dd>{counted(spoolsToAdd(review, counts), "spool", "spools")}</dd>
+          <dd>{counted(spoolsOf(lines), "spool", "spools")}</dd>
         </div>
         <div>
           <dt>Net merchandise</dt>
-          <dd>{money(review.total, review.order.currency)}</dd>
+          <dd>{money(totalOf(lines), currency)}</dd>
         </div>
       </dl>
       <p className="invoice-note">Promotions included. No tax or shipping.</p>
-      {uncounted(review, counts).map((at) => (
+      {uncounted.map((at) => (
         // Two bundles can share a name; the line's place tells them apart.
-        <p key={at}>{review.lines[at].name} isn’t counted until you enter the quantity.</p>
+        <p key={at}>{lines[at].name} isn’t counted until you enter the quantity.</p>
       ))}
       <p className="invoice-note">You can import unmatched rolls and choose the filament later.</p>
       <div className="invoice-actions">

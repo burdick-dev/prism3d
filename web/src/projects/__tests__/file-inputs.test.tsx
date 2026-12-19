@@ -178,6 +178,32 @@ test("a renamed download keeps the chosen older parent and its new listing acros
   }
 });
 
+test("a rejected replay after a lost reply cannot unlock a potentially committed download", async () => {
+  const { api, user, dialog, submit } = await addFile();
+  const url = dialog.getByLabelText<HTMLInputElement>("Listing URL (optional)");
+  await user.type(url, listing);
+  api.route(`POST ${files}`, { status: 502 });
+  await user.click(submit);
+  await dialog.findByRole("alert");
+
+  // A rolled-back service rejects the unfamiliar field before it looks up the save ID.
+  api.route(`POST ${files}`, { status: 422, body: { error: "Unexpected or repeated file field." } });
+  await user.click(dialog.getByRole("button", { name: "Retry save" }));
+  await dialog.findByRole("alert");
+  expect(url.disabled).toBe(true);
+  expect(dialog.getByLabelText<HTMLInputElement>("Project file").disabled).toBe(true);
+  expect(dialog.getByRole<HTMLSelectElement>("combobox", { name: "Model" }).disabled).toBe(true);
+  expect(dialog.getByRole("alert").textContent).toMatch(/may have succeeded/i);
+
+  api.route(`POST ${files}`, { ...saved, status: 200 });
+  await user.click(dialog.getByRole("button", { name: "Retry save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const attempts = api.sent("POST", files).map(({ body }) => body as FormData);
+  expect(attempts).toHaveLength(3);
+  expect(new Set(attempts.map((body) => body.get("save_id"))).size).toBe(1);
+  expect(attempts.map((body) => body.get("source_url"))).toEqual([listing, listing, listing]);
+});
+
 test("an invalid or oversized listing blocks transfer and can be removed for a local save", async () => {
   const { api, user, dialog, submit } = await addFile();
   const url = dialog.getByLabelText("Listing URL (optional)");

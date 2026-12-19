@@ -7,6 +7,26 @@ const NAME: &str = "bracket.step";
 const ORIGINAL: &[u8] = b"ISO-10303-21;\r\n/* bracket */\r\nEND-ISO-10303-21;\r\n";
 const EDIT: &[u8] = b"ISO-10303-21;\n/* wider bracket */\nEND-ISO-10303-21;\n";
 
+#[tokio::test]
+async fn local_retry_recovers_the_moved_project_after_its_original_location_is_removed() {
+    let storage = Rustfs::start().await;
+    let mut case = moves::LibraryMove::start(&storage, &storage.endpoint).await;
+    let id = Uuid::new_v4();
+    let archive = uuid(&case.archive);
+    let selection = || upload(id, archive, NAME, ORIGINAL);
+    let created = response_json(send(&case.api, case.writer, selection()).await, 201).await;
+    let destination = case.project["location_id"].clone();
+    case.project = created;
+    let moved = case
+        .move_to(case.writer, &case.project, &destination, 200)
+        .await;
+    let settings = settings::read(&case.api, case.writer).await;
+    let remove = json!({"action":"remove","id":case.archive,"revision":settings["revision"]});
+    settings::save(&case.api, Some(case.writer), remove, 200).await;
+    let retry = send(&case.api, case.writer, selection()).await;
+    assert_eq!(response_json(retry, 200).await, moved);
+}
+
 async fn revised_step(config: Config) -> (Library, Value) {
     let api = Api::start(config).await;
     let writer = Uuid::new_v4();

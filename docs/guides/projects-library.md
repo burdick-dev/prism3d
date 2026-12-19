@@ -10,6 +10,16 @@ Compose creates a private RustFS bucket for the Library and manages its local cr
 
 **Upgrading an existing Library:** keep the same deployment settings, keys and mounts. Projects registers the existing destination as the default and binds existing projects to it without copying their files. Don't remove or change an existing `PROJECT_S3_*` destination to switch buckets. A mismatched destination is unavailable, not a replacement for the original. Back up Postgres and storage before upgrading, and upgrade all Projects instances together.
 
+## Upgrading to local designs
+
+Projects applies migration 14 before it starts listening. **Do not run old and new Projects instances together.** An old reader expects every project to have a listing URL. A single project without one can prevent it from loading a member's entire Library.
+
+1. Pause imports and edits, including edits to working files. Drain requests and stop all old Projects instances. Capture a consistent, restorable backup of Postgres, every managed bucket and folder, working directories, storage keys and the configuration that binds them. Coordinate other writers to the shared database when taking or restoring a backup.
+2. Start the upgraded service with the same database, keys and storage bindings. Upgrade the other Projects instances and web assets together. Before reopening writes, check the configured locations, open an existing project and verify a known download.
+3. If the upgrade fails, keep writes paused and preserve the upgraded database and matching storage. **Prefer a forward fix** that understands migration 14. An older binary will reject the newer migration history even before the first local save. Do not edit `_project_migrations`, restore the old constraints or invent URLs to make old readers work.
+
+If reverting is unavoidable, first back up the current state separately. Restore the coordinated pre-upgrade backup with its matching services, storage bindings and keys. This loses later writes in the restored system, including other workshop changes if Postgres is shared. Blobs alone cannot recover project membership, revision history, receipts or snapshots. Keep the upgraded backup for recovery with a compatible release.
+
 ## Find your projects
 
 The former **Projects** menu entry is now two destinations. Choose **Library → Projects** (`/projects/library`) to browse saved projects or **Library → Discover** to search model sites. Existing `/projects`, `/projects/` and `/projects/discover` bookmarks still open Discover. Import and individual project links keep their destinations.

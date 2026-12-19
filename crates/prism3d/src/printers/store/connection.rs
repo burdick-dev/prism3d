@@ -11,6 +11,7 @@ use crate::printers::protocol::Target;
 #[derive(Clone)]
 pub struct Connection {
     pub id: Uuid,
+    pub revision: Uuid,
     pub protocol: Protocol,
     pub address: String,
     pub username: Option<String>,
@@ -33,6 +34,7 @@ impl Connection {
 
 type ConnectionRow = (
     Uuid,
+    Uuid,
     String,
     String,
     Option<String>,
@@ -42,7 +44,7 @@ type ConnectionRow = (
 );
 
 fn to_connection(
-    (id, protocol, address, username, token, serial, model): ConnectionRow,
+    (id, revision, protocol, address, username, token, serial, model): ConnectionRow,
 ) -> Option<Connection> {
     let Some(protocol) = Protocol::parse(&protocol) else {
         tracing::warn!(printer = %id, %protocol, "printer uses a protocol this build does not know");
@@ -51,6 +53,7 @@ fn to_connection(
     let token = token.filter(|token| !token.trim().is_empty());
     Some(Connection {
         id,
+        revision,
         protocol,
         address,
         username,
@@ -62,7 +65,7 @@ fn to_connection(
 
 pub async fn connection(pool: &PgPool, id: Uuid) -> Result<Option<Connection>, sqlx::Error> {
     let row: Option<ConnectionRow> = sqlx::query_as(
-        "select id, protocol, address, access_user, access_token, serial, model from printers
+        "select id, connection_revision, protocol, address, access_user, access_token, serial, model from printers
          where id = $1 and address is not null",
     )
     .bind(id)
@@ -73,11 +76,39 @@ pub async fn connection(pool: &PgPool, id: Uuid) -> Result<Option<Connection>, s
 
 pub async fn connections(pool: &PgPool) -> Result<Vec<Connection>, sqlx::Error> {
     let rows: Vec<ConnectionRow> = sqlx::query_as(
-        "select id, protocol, address, access_user, access_token, serial, model from printers where address is not null",
+        "select id, connection_revision, protocol, address, access_user, access_token, serial, model from printers where address is not null",
     )
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().filter_map(to_connection).collect())
+}
+
+/// The saved consent only applies to this exact session revision.
+pub(in crate::printers) async fn manual_for(
+    pool: &PgPool,
+    printer: &Connection,
+) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar(
+        "select bambu_manual from printers where id = $1 and connection_revision = $2
+         and address = $3 and access_token is not distinct from $4 and serial is not distinct from $5",
+    )
+    .bind(printer.id)
+    .bind(printer.revision)
+    .bind(&printer.address)
+    .bind(&printer.token)
+    .bind(&printer.serial)
+    .fetch_optional(pool)
+    .await
+}
+
+/// A saved diagnosis does not count as a fresh report when the service starts.
+pub(in crate::printers) async fn reset_modes(pool: &PgPool) -> sqlx::Result<()> {
+    sqlx::query(
+        "update printers set developer_mode = 'unverified' where developer_mode in ('on', 'off')",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -86,6 +117,7 @@ mod tests {
 
     fn row(protocol: &str, token: Option<&str>, model: Option<&str>) -> ConnectionRow {
         (
+            Uuid::nil(),
             Uuid::nil(),
             protocol.to_string(),
             "192.168.1.5".to_string(),

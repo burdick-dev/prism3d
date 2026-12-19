@@ -3,6 +3,7 @@ use sqlx::types::Json;
 
 use super::Connection;
 use crate::printers::errors::DOOR_OPEN;
+use crate::printers::protocol::BambuObservation;
 use crate::printers::status::PrinterStatus;
 
 /// Saves one poll. `false` means no printer row matched: the printer was removed, or edited to
@@ -12,6 +13,7 @@ pub(in crate::printers) async fn record(
     pool: &PgPool,
     printer: &Connection,
     update: &PrinterStatus,
+    bambu: Option<BambuObservation>,
 ) -> Result<bool, sqlx::Error> {
     // A printer that does not answer says nothing new: its last job and readings stay, timed by
     // when it was last seen. A pause, resume or end first seen after it answers again happened
@@ -56,9 +58,11 @@ pub(in crate::printers) async fn record(
              light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
              details = CASE WHEN $6 THEN $15 ELSE details END,
              errors = CASE WHEN $19 THEN $20 ELSE errors END,
-             door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END
+             door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END,
+             developer_mode = coalesce($23, developer_mode),
+             bambu_manual = bambu_manual AND NOT $24
          where id = $1 and address = $16 and access_token is not distinct from $17
-           and serial is not distinct from $18",
+           and serial is not distinct from $18 and connection_revision = $22",
     )
     .bind(printer.id)
     .bind(&update.state)
@@ -81,6 +85,9 @@ pub(in crate::printers) async fn record(
     .bind(answered)
     .bind(Json(&update.errors))
     .bind(update.errors.iter().any(|error| error.message == DOOR_OPEN))
+    .bind(printer.revision)
+    .bind(bambu.map(|report| report.mode.as_str()))
+    .bind(bambu.is_some_and(|report| report.verified_seen))
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

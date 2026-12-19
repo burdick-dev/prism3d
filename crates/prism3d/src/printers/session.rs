@@ -36,6 +36,7 @@ use commands::Command;
 #[derive(Clone)]
 pub struct Sessions {
     tasks: Tasks,
+    configuration: Arc<tokio::sync::Mutex<()>>,
     every: Duration,
     history: History,
     plate_images: Pictures,
@@ -58,6 +59,7 @@ impl Sessions {
         let nudges = broadcast::channel(64).0;
         Self {
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            configuration: Arc::default(),
             every,
             history: History::default(),
             plate_images: Pictures::announcing(nudges.clone()),
@@ -67,6 +69,12 @@ impl Sessions {
             bambu_files: None,
             nudges,
         }
+    }
+
+    /// Serialize committed binding changes, session replacement, and the final Bambu publish.
+    /// No caller holds this across a network status check.
+    pub(super) fn configuration(&self) -> &tokio::sync::Mutex<()> {
+        &self.configuration
     }
 
     /// The printers whose plate image or finish photo changes, as they change.
@@ -166,6 +174,7 @@ impl Sessions {
             printer,
             every: self.every,
             tasks: self.tasks.clone(),
+            configuration: self.configuration.clone(),
             history: self.history.clone(),
             plate_images: self.plate_images.clone(),
             fetched: Fetched::default(),
@@ -203,6 +212,7 @@ struct Session {
     live: Live,
     every: Duration,
     tasks: Tasks,
+    configuration: Arc<tokio::sync::Mutex<()>>,
     history: History,
     plate_images: Pictures,
     fetched: Fetched,
@@ -224,7 +234,8 @@ impl Session {
             // A finish photo another job no longer owns is gone before this poll is shown.
             let finished = self.settle_photos(&update);
             self.keep(&update).await;
-            let pending = match store::record(&self.pool, &self.printer, &update).await {
+            let bambu = self.live.bambu_observation(reachable);
+            let pending = match store::record(&self.pool, &self.printer, &update, bambu).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
                 Ok(false) => return self.forget(),
@@ -330,6 +341,7 @@ pub async fn resume(
     http: &reqwest::Client,
     sessions: &Sessions,
 ) -> Result<(), sqlx::Error> {
+    store::reset_modes(pool).await?;
     for printer in store::connections(pool).await? {
         sessions.watch(http.clone(), pool.clone(), printer);
     }

@@ -49,7 +49,7 @@ export const printerTypes: PrinterType[] = [
   {
     protocol: "bambu",
     name: "Bambu Lab",
-    description: "X1, P, A, H2, and H3 series · LAN Only with Developer Mode",
+    description: "X1, P, A, H2, and H3 series · LAN Only",
     namePlaceholder: "e.g. X1C",
     address: { placeholder: "192.168.1.60", hint: "The printer's address on your network." },
     serial: {
@@ -61,7 +61,7 @@ export const printerTypes: PrinterType[] = [
       label: "LAN access code",
       required: true,
       placeholder: "From the printer's network settings",
-      hint: "The printer must be in LAN Only mode with Developer Mode on.",
+      hint: "The printer must be in LAN Only mode. Developer Mode is needed for controls.",
       saved: {
         placeholder: "An access code is saved",
         hint: "Leave empty to keep the saved code, or enter a new one.",

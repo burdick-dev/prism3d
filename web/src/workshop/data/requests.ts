@@ -19,6 +19,7 @@ export const notices = {
   badLocation: `Enter a location of ${locationMaxLength} characters or fewer. Nothing was saved.`,
   invalid: "Check the name, model, and address. Nothing was saved.",
   lost: "The connection was lost. Check the printer list before trying again.",
+  printerChanged: "The printer connection changed. Reopen Edit printer and check the connection again.",
   unread: "The printer list could not be read.",
   failed: "Prism3D could not save that. Try again.",
   signedOut: "Your session ended. Sign in again to continue.",
@@ -70,6 +71,7 @@ export function savedOutcome(status: number, error: string | undefined): Outcome
   if (status >= 200 && status < 300) return { ok: true };
   if (status === 401) return { ok: false, notice: notices.signedOut };
   if (status === 404) return { ok: false, notice: notices.gone, gone: true };
+  if (status === 409 && error === "printer_changed") return { ok: false, notice: notices.printerChanged };
   if (status === 422) return { ok: false, notice: refusals[error ?? "unreachable"] ?? notices.invalid };
   return { ok: false, notice: notices.failed };
 }

@@ -52,7 +52,7 @@ async function setupBambu(page: Page, mode: "off" | "unverified") {
   await page.getByLabel("Address", { exact: true }).fill("printer.example");
   await page.getByLabel("Serial number").fill("TEST-PRINTER");
   await page.getByLabel("LAN access code").fill("fixture-code");
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Check connection", exact: true }).click();
   return { commands, savedAccess: () => access };
 }
 

@@ -4,6 +4,8 @@
 //! without asking, so accepting one would let any page on the network add or re-point a
 //! printer while sign-in is off.
 
+mod bambu_setup;
+
 use axum::Json;
 use axum::Router;
 use axum::extract::Path;
@@ -17,7 +19,6 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::Model;
-use super::ProbeError;
 use super::camera;
 use super::controls;
 use super::events;
@@ -32,7 +33,7 @@ use super::inputs::sent_location;
 use super::models;
 use super::plate;
 use super::plate_image;
-use super::protocol::Target;
+use super::protocol::{BambuControls, Protocol, Target};
 use super::store;
 use super::view::PrinterView;
 use crate::app::AppState;
@@ -43,8 +44,13 @@ use crate::error::internal;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/printers", get(list).post(connect))
+        .route("/api/printers/bambu-check", post(bambu_setup::add_check))
         .route("/api/printers/events", get(events::stream))
         .route("/api/printers/{id}", post(edit).delete(remove))
+        .route(
+            "/api/printers/{id}/bambu-check",
+            post(bambu_setup::edit_check),
+        )
         .route("/api/printers/{id}/controls", post(controls::send))
         .route("/api/printers/{id}/history", get(history))
         .route("/api/printers/{id}/plate-cleared", post(plate::cleared))
@@ -102,6 +108,7 @@ struct ConnectBody {
     /// A Bambu printer's serial number.
     serial: Option<String>,
     model: Option<String>,
+    bambu_controls: Option<BambuControls>,
 }
 
 /// Saves a printer only after it answers and accepts the API key.
@@ -122,12 +129,9 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
         secret: entered(body.token.as_deref()),
         serial: entered(body.serial.as_deref()),
     };
-    model
-        .protocol
-        .probe(&state.http, target)
-        .await
-        .map_err(refused)?;
-    let id = store::insert(&state.pool, name, location, target, model)
+    let access =
+        bambu_setup::verify_save(&state, model.protocol, target, body.bambu_controls).await?;
+    let (id, revision) = store::insert(&state.pool, name, location, target, model, access)
         .await
         .map_err(internal("printer insert"))?;
     state.sessions.watch(
@@ -135,6 +139,7 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
         state.pool.clone(),
         store::Connection {
             id,
+            revision,
             protocol: model.protocol,
             address: address.clone(),
             username: target.username.map(str::to_string),
@@ -165,6 +170,8 @@ struct EditBody {
     /// Forgets the saved camera, unless a new one was entered.
     #[serde(default)]
     forget_camera: bool,
+    bambu_controls: Option<BambuControls>,
+    connection_revision: Option<Uuid>,
 }
 
 /// Saves a changed printer. A new address or key is tested first, the same as adding.
@@ -177,6 +184,7 @@ async fn edit(
         .await
         .map_err(internal("printer lookup"))?
         .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
+    bambu_setup::check_revision(&existing, body.connection_revision)?;
     let model = models::find(body.model.trim())
         .filter(|model| model.protocol == existing.protocol)
         .ok_or(ApiError::Refused("model"))?;
@@ -192,23 +200,35 @@ async fn edit(
         .normalize_address(&body.address)
         .map_err(|_| ApiError::Refused("address"))?;
     let token = inputs::edited_token(body.token.as_deref(), body.forget_token, &existing.token);
-    let username = existing.username.clone();
     let serial = inputs::edited_serial(body.serial.as_deref(), &existing.serial);
-    let target = Target {
-        address: &address,
-        username: username.as_deref(),
-        secret: token.as_deref(),
-        serial: serial.as_deref(),
+    let connection = store::Connection {
+        address,
+        token,
+        serial,
+        door_sensor: model.door_sensor,
+        ..existing.clone()
     };
-    let reconnect =
-        address != existing.address || token != existing.token || serial != existing.serial;
-    if reconnect {
-        existing
-            .protocol
-            .probe(&state.http, target)
-            .await
-            .map_err(refused)?;
+    let reconnect = connection.address != existing.address
+        || connection.token != existing.token
+        || connection.serial != existing.serial;
+    let choice = body
+        .bambu_controls
+        .filter(|_| existing.protocol == Protocol::Bambu);
+    let withdraw = !reconnect && choice == Some(BambuControls::MonitoringOnly);
+    let access = if reconnect || choice.is_some() && !withdraw {
+        bambu_setup::verify_save(&state, existing.protocol, connection.target(), choice).await?
+    } else {
+        None
+    };
+    if body.connection_revision.is_none()
+        && access.is_some_and(|(_, controls)| controls == BambuControls::Manual)
+    {
+        // A blank access code means "keep the saved one". Bind manual consent to the saved
+        // connection the editor actually saw, not a replacement another tab saved before now.
+        return Err(ApiError::Conflict("printer_changed"));
     }
+    let restart =
+        reconnect || access.is_some() || withdraw || connection.door_sensor != existing.door_sensor;
     let camera = camera
         .as_ref()
         .map(|camera| camera.as_ref().map(url::Url::as_str));
@@ -216,34 +236,56 @@ async fn edit(
         name,
         location,
         model,
-        target,
+        target: connection.target(),
         reconnect,
         camera,
+        revision: existing.revision,
+        restart_as: restart.then(Uuid::new_v4),
+        developer_mode: access.map(|(mode, _)| mode),
+        bambu_manual: access
+            .map(|(_, controls)| controls == BambuControls::Manual)
+            .or(withdraw.then_some(false)),
     };
-    let saved = save(&state.pool, id, changes).await?;
-    if !saved {
-        // Removed while the printer was being tested.
-        return Err(ApiError::Status(StatusCode::NOT_FOUND));
+    apply_edit(&state, id, changes, &connection).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn apply_edit(
+    state: &AppState,
+    id: Uuid,
+    changes: store::Changes<'_>,
+    connection: &store::Connection,
+) -> ApiResult<()> {
+    let _gate = state.sessions.configuration().lock().await;
+    let restart_as = changes.restart_as;
+    let reconnect = changes.reconnect;
+    if !save(&state.pool, id, changes).await? {
+        let exists = store::connection(&state.pool, id)
+            .await
+            .map_err(internal("printer lookup"))?
+            .is_some();
+        return Err(if exists {
+            ApiError::Conflict("printer_changed")
+        } else {
+            ApiError::Status(StatusCode::NOT_FOUND)
+        });
     }
+    let Some(revision) = restart_as else {
+        return Ok(());
+    };
     let connection = store::Connection {
-        id,
-        protocol: existing.protocol,
-        address,
-        username,
-        token,
-        serial,
-        door_sensor: model.door_sensor,
+        revision,
+        ..connection.clone()
     };
     let (http, pool) = (state.http.clone(), state.pool.clone());
     if reconnect {
         // Perhaps another machine: nothing read from the old one carries over.
         state.sessions.stop(id);
         state.sessions.watch(http, pool, connection);
-    } else if model.door_sensor != existing.door_sensor {
-        // A session raises an open door only for a model with a door sensor.
+    } else {
         state.sessions.restart(http, pool, connection);
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 /// Saves an edit. One that points the printer at what may be another machine deletes its samples
@@ -265,6 +307,7 @@ async fn save(pool: &sqlx::PgPool, id: Uuid, changes: store::Changes<'_>) -> Api
 
 /// The session is stopped only once the row is gone, so a refused delete keeps it running.
 async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    let _gate = state.sessions.configuration().lock().await;
     let removed = store::remove(&state.pool, id)
         .await
         .map_err(internal("printer removal"))?;
@@ -282,15 +325,4 @@ async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResul
 
 async fn printer_models() -> Json<&'static [Model]> {
     Json(models::MODELS)
-}
-
-fn refused(error: ProbeError) -> ApiError {
-    ApiError::Refused(match error {
-        ProbeError::NeedsToken => "token",
-        ProbeError::BadToken => "token_refused",
-        ProbeError::Unreachable => "unreachable",
-        ProbeError::NeedsSerial => "serial",
-        ProbeError::DeveloperModeOff => "developer_mode",
-        ProbeError::Silent => "silent",
-    })
 }

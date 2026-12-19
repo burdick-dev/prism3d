@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::add_profile;
 use common::profile_cookie;
 use common::read_profile_preference;
@@ -44,7 +46,7 @@ async fn save(url: &str, cookie: &str, preference: &Value) -> StatusCode {
         .json(preference)
         .send()
         .await
-        .unwrap()
+        .expect("send fleet preference PUT")
         .status()
 }
 
@@ -58,16 +60,21 @@ async fn upgrading_from_0033_keeps_saved_views_and_adds_camera_defaults() {
             .cloned()
             .collect(),
     );
-    through_display.run(&db.pool).await.unwrap();
+    through_display
+        .run(&db.pool)
+        .await
+        .expect("migrate through the fleet display preference");
     let cards = add_profile(&db.pool, "Ada").await;
     let compact = add_profile(&db.pool, "Grace").await;
     sqlx::query("update profiles set fleet_default_view = 'compact' where id = $1")
         .bind(compact)
         .execute(&db.pool)
         .await
-        .unwrap();
+        .expect("save Compact before the camera preference migration");
 
-    prism3d::migrate(&db.pool).await.unwrap();
+    prism3d::migrate(&db.pool)
+        .await
+        .expect("apply the camera preference migration");
     let new = add_profile(&db.pool, "Katherine").await;
     let provider = common::test_provider();
     let provider_id = provider.id;
@@ -171,7 +178,7 @@ async fn camera_preferences_require_a_current_session_even_in_an_open_workshop()
         .bind(removed)
         .execute(&db.pool)
         .await
-        .unwrap();
+        .expect("remove the profile before its next request");
 
     let client = common::client();
     for cookie in ["", &old_cookie] {
@@ -180,15 +187,76 @@ async fn camera_preferences_require_a_current_session_even_in_an_open_workshop()
             .header(header::COOKIE, cookie)
             .send()
             .await
-            .unwrap();
+            .expect("read camera preferences without a current session");
         assert_eq!(read.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(
             save(&url, cookie, &defaults(removed)).await,
             StatusCode::UNAUTHORIZED
         );
     }
-    let no_body = client.put(&url).send().await.unwrap();
+    let no_body = client
+        .put(&url)
+        .send()
+        .await
+        .expect("send a camera preferences PUT without a session or body");
     assert_eq!(no_body.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_camera_save_in_flight_is_rejected_when_its_profile_is_removed() {
+    let db = common::database().await;
+    let provider = common::test_provider();
+    let removed = add_profile(&db.pool, "Ada").await;
+    let remaining = add_profile(&db.pool, "Grace").await;
+    let removed_cookie = profile_cookie(provider.id, removed);
+    let remaining_cookie = profile_cookie(provider.id, remaining);
+    let url = format!("{}{CAMERAS}", serve(&db.pool, provider).await);
+    let mut preference = read_profile_preference(&url, &removed_cookie).await;
+    preference["live_feeds"] = json!("paused");
+
+    // The session check can still see the profile until this deletion commits, but the save
+    // must wait for the row lock and then find that there is nothing left to update.
+    let mut removal = db.pool.begin().await.expect("start the profile removal");
+    let blocker: i32 =
+        sqlx::query_scalar("delete from profiles where id = $1 returning pg_backend_pid()")
+            .bind(removed)
+            .fetch_one(&mut *removal)
+            .await
+            .expect("delete the profile without committing yet");
+    let (status, ()) = tokio::join!(save(&url, &removed_cookie, &preference), async {
+        wait_for_blocked_save(&db.pool, blocker).await;
+        removal.commit().await.expect("commit the profile removal");
+    });
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        read_profile_preference(&url, &remaining_cookie).await,
+        defaults(remaining)
+    );
+}
+
+async fn wait_for_blocked_save(pool: &PgPool, blocker: i32) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "select exists (
+                    select 1 from pg_stat_activity
+                    where datname = current_database() and wait_event_type = 'Lock'
+                      and $1 = any(pg_blocking_pids(pid))
+                )",
+            )
+            .bind(blocker)
+            .fetch_one(pool)
+            .await
+            .expect("check whether Postgres is waiting for the profile removal");
+            if waiting {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the camera save should reach Postgres and wait for the profile removal");
 }
 
 #[tokio::test]
@@ -219,7 +287,10 @@ async fn invalid_camera_settings_are_rejected_without_a_partial_save() {
         assert_eq!(read_profile_preference(&url, &cookie).await, initial);
     }
     let mut incomplete = initial.clone();
-    incomplete.as_object_mut().unwrap().remove("profile_scope");
+    incomplete
+        .as_object_mut()
+        .expect("camera preferences are a JSON object")
+        .remove("profile_scope");
     assert_eq!(
         save(&url, &cookie, &incomplete).await,
         StatusCode::UNPROCESSABLE_ENTITY
@@ -230,6 +301,7 @@ async fn invalid_camera_settings_are_rejected_without_a_partial_save() {
 async fn postgres_rejects_invalid_camera_settings_and_fleet_view() {
     let db = common::database().await;
     let profile = add_profile(&db.pool, "Ada").await;
+    // Each statement changes just one field on a valid row so another CHECK cannot mask it.
     for statement in [
         "update profiles set fleet_default_view = 'list' where id = $1",
         "update profiles set camera_live_feeds = 'always' where id = $1",
@@ -237,11 +309,9 @@ async fn postgres_rejects_invalid_camera_settings_and_fleet_view() {
         "update profiles set camera_max_live_feeds = 17 where id = $1",
         "update profiles set camera_snapshot_interval_seconds = 20 where id = $1",
     ] {
-        let error = sqlx::query(statement)
-            .bind(profile)
-            .execute(&db.pool)
-            .await
-            .expect_err("invalid preference");
+        let Err(error) = sqlx::query(statement).bind(profile).execute(&db.pool).await else {
+            panic!("Postgres accepted an invalid preference: {statement}");
+        };
         assert_eq!(
             error
                 .as_database_error()

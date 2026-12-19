@@ -100,7 +100,6 @@ function CardHeader({
   cameraSlot,
   headerAction,
 }: Part & { disclosure?: PrinterDisclosure; readingsId: string; cameraSlot?: CameraSlot; headerAction?: ReactNode }) {
-  const online = state !== "offline";
   return (
     <header>
       <span className="well">
@@ -113,19 +112,19 @@ function CardHeader({
         </p>
       </div>
       <div className="card-tools">
-        {online && printer.camera ? (
-          cameraSlot ? (
-            <CameraButton name={printer.name} pressed={cameraSlot.open} onToggle={cameraSlot.onToggle} />
-          ) : (
-            <CardCameraButton printer={printer} />
-          )
-        ) : null}
+        <CameraHeaderButton printer={printer} state={state} cameraSlot={cameraSlot} />
         {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
         {disclosure ? <DetailsDisclosure name={printer.name} panel={readingsId} {...disclosure} /> : null}
         {headerAction}
       </div>
     </header>
   );
+}
+
+function CameraHeaderButton({ printer, state, cameraSlot }: Part & { cameraSlot?: CameraSlot }) {
+  if (state === "offline" || !printer.camera) return null;
+  if (!cameraSlot) return <CardCameraButton printer={printer} />;
+  return <CameraButton name={printer.name} pressed={cameraSlot.open} onToggle={cameraSlot.onToggle} />;
 }
 
 /** The temperatures, toolheads, fans and filament, one under another. */

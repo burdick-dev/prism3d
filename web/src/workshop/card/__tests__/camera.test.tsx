@@ -61,6 +61,16 @@ describe("a camera Prism3D cannot show", () => {
 });
 
 describe("the feed", () => {
+  test("the first image marks the camera live without replacing the stream", () => {
+    view(mjpeg);
+    const picture = screen.getByRole("img", { name: "Live camera" });
+    expect(screen.getByRole("status").textContent).toBe("Connecting to the camera…");
+    fireEvent.load(picture);
+    expect(screen.getByText("Live")).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("img", { name: "Live camera" })).toBe(picture);
+  });
+
   test("keeps the wheel for zooming instead of scrolling the page", () => {
     const { container } = view(mjpeg);
     const feed = container.querySelector(".camera-feed") as HTMLElement;
@@ -85,5 +95,19 @@ describe("the feed", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     expect(screen.getByRole("img", { name: "Live camera" })).toBeTruthy();
     expect(screen.getByRole("status").textContent).toBe("Connecting to the camera…");
+  });
+
+  test("a failure reply from before Retry cannot replace the new picture", async () => {
+    const reply = Promise.withResolvers<{ body: { error: string } }>();
+    fakeApi({ "GET /api/printers/1/camera/failure": () => reply.promise });
+    view(mjpeg);
+    fireEvent.error(screen.getByRole("img", { name: "Live camera" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    const picture = screen.getByRole("img", { name: "Live camera" });
+    await act(async () => {
+      reply.resolve({ body: { error: "liveview" } });
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("img", { name: "Live camera" })).toBe(picture);
   });
 });

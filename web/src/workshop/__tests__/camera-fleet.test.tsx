@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { GlobalWindow } from "happy-dom";
 import { WorkshopScreen } from "../screen";
 import { printer } from "./fixtures";
 import { workshop } from "./workshop-api";
@@ -30,8 +31,10 @@ function openFleet(overrides: Record<string, unknown> = {}, printers = [atlas, l
 }
 
 function tile(name: string) {
-  const heading = screen.getByRole("heading", { name });
-  const article = heading.closest("article");
+  const article = screen
+    .getAllByRole("heading", { name })
+    .find((heading) => heading.closest("article"))
+    ?.closest("article");
   if (!article) throw new Error(`${name} is not in the fleet`);
   return within(article);
 }
@@ -171,4 +174,92 @@ test("a collapsed row keeps its notices and opens the full card from the notice 
   await user.click(tile("Atlas").getByRole("button", { name: "Collapse camera, Atlas" }));
   await user.click(tile("Atlas").getByRole("button", { name: "1 notice, Atlas" }));
   expect(tile("Atlas").getByRole("heading", { name: "Temperatures" })).toBeTruthy();
+});
+
+test("returning a paused tile from the floating window restores its feed and focus", async () => {
+  const { api, user } = openFleet({ live_feeds: "paused" });
+  await user.click(await screen.findByRole("button", { name: "Cameras" }));
+  await screen.findByRole("button", { name: "Play camera, Atlas" });
+  await user.click(tile("Atlas").getByRole("button", { name: "Float camera, Atlas" }));
+  const viewer = await screen.findByRole("region", { name: "Atlas camera" });
+  expect(within(viewer).getByRole("img", { name: "Live camera" })).toBeTruthy();
+  expect(tile("Atlas").getByText("Playing in floating view")).toBeTruthy();
+  await user.click(within(viewer).getByRole("button", { name: "Close" }));
+  expect(viewer.isConnected).toBe(false);
+  expect(tile("Atlas").getByRole("img", { name: "Live camera" })).toBeTruthy();
+  expect(document.activeElement).toBe(tile("Atlas").getByRole("button", { name: "Float camera, Atlas" }));
+  expect(api.sent("POST", "/api/printers/1/controls")).toHaveLength(0);
+
+  await user.click(tile("Atlas").getByRole("button", { name: "Float camera, Atlas" }));
+  await user.click(tile("Atlas").getByRole("button", { name: "Return floating camera, Atlas" }));
+  expect(screen.queryByRole("region", { name: "Atlas camera" })).toBeNull();
+  expect(tile("Atlas").getByRole("img", { name: "Live camera" })).toBeTruthy();
+});
+
+test("closing a floating feed whose source is filtered out returns focus to Cameras", async () => {
+  const { user } = openFleet();
+  const cameras = await screen.findByRole("button", { name: "Cameras" });
+  await user.click(cameras);
+  await screen.findAllByRole("img", { name: "Live camera" });
+  await user.click(tile("Atlas").getByRole("button", { name: "Float camera, Atlas" }));
+  await user.type(screen.getByRole("textbox", { name: "Find a printer" }), "Lab");
+  const viewer = within(screen.getByRole("region", { name: "Atlas camera" }));
+  await user.click(viewer.getByRole("button", { name: "Close" }));
+  expect(document.activeElement).toBe(cameras);
+});
+
+test("leaving Cameras docks a fleet float without switching on the ordinary card camera", async () => {
+  const { user } = openFleet();
+  await user.click(await screen.findByRole("button", { name: "Cameras" }));
+  await screen.findAllByRole("img", { name: "Live camera" });
+  await user.click(tile("Atlas").getByRole("button", { name: "Float camera, Atlas" }));
+  expect(screen.getByRole("region", { name: "Atlas camera" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Cards" }));
+  expect(screen.queryByRole("region", { name: "Atlas camera" })).toBeNull();
+  expect(tile("Atlas").getByRole("button", { name: "Camera on Atlas", pressed: false })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Cameras" }));
+  expect(tile("Atlas").getByRole("img", { name: "Live camera" })).toBeTruthy();
+});
+
+test("the full card's camera button can start and stop a paused feed", async () => {
+  const { api, user } = openFleet({ live_feeds: "paused" });
+  await user.click(await screen.findByRole("button", { name: "Cameras" }));
+  await screen.findByRole("button", { name: "Play camera, Atlas" });
+  await user.click(tile("Atlas").getByRole("button", { name: "Show full card, Atlas" }));
+  const cameraButton = tile("Atlas").getByRole("button", { name: "Camera on Atlas", pressed: false });
+  await user.click(cameraButton);
+  expect(tile("Atlas").getByRole("img", { name: "Live camera" })).toBeTruthy();
+  await user.click(cameraButton);
+  expect(tile("Atlas").queryByRole("img", { name: "Live camera" })).toBeNull();
+  await user.click(cameraButton);
+  expect(tile("Atlas").getByRole("img", { name: "Live camera" })).toBeTruthy();
+  expect(api.sent("POST", "/api/printers/1/controls")).toHaveLength(0);
+});
+
+test("narrow Cameras keeps an offer to fill the screen instead of floating", async () => {
+  const { happyDOM, innerWidth } = window as unknown as GlobalWindow;
+  happyDOM.setViewport({ width: 390 });
+  try {
+    const { user } = openFleet();
+    await user.click(await screen.findByRole("button", { name: "Cameras" }));
+    const full = tile("Atlas").getByRole("button", { name: "Full screen, Atlas" });
+    expect(tile("Atlas").queryByRole("button", { name: "Float camera, Atlas" })).toBeNull();
+    await user.click(full);
+    expect(tile("Atlas").getByRole("button", { name: "Exit full screen, Atlas" })).toBeTruthy();
+  } finally {
+    act(() => happyDOM.setViewport({ width: innerWidth }));
+  }
+});
+
+test("camera cards and rows show progress and say when a completed plate needs clearing", async () => {
+  const { user } = openFleet({}, [
+    { ...atlas, job_state: "printing", job_name: "case.3mf", job_progress: 0.4, remaining_seconds: 120 },
+    { ...core, job_state: "complete", job_ended_at: 1_700_000_000 },
+  ]);
+  await user.click(await screen.findByRole("button", { name: "Cameras" }));
+  const printing = tile("Atlas");
+  expect(printing.getByText("case.3mf")).toBeTruthy();
+  await user.click(printing.getByRole("button", { name: "Collapse camera, Atlas" }));
+  expect(tile("Atlas").getByText(/Printing · 40% ·/)).toBeTruthy();
+  expect(tile("Core").getByText(/Finished .+ · Clear the plate/)).toBeTruthy();
 });

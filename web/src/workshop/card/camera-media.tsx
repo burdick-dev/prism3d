@@ -36,27 +36,40 @@ export function FeedStatus({ state, camera, onRetry }: { state: FeedState; camer
   );
 }
 
-/** One playback attempt; retry remounts these frames without replacing the fullscreen surface. */
-export function CameraFrames({
-  printerId,
-  camera,
-  state,
-  onState,
-  zoom,
-}: {
+type AttemptProps = {
   printerId: string;
-  camera: Camera;
-  state: FeedState;
   onState: (state: FeedState) => void;
   zoom: ReturnType<typeof useZoom> | null;
-}) {
+};
+
+type FrameProps = AttemptProps & { visible: boolean };
+
+function zoomAttributes(zoom: AttemptProps["zoom"]) {
+  return zoom ? { style: { transform: zoom.transform }, ...zoom.handlers } : undefined;
+}
+
+/** One playback attempt; retry remounts these frames without replacing the fullscreen surface. */
+export function CameraFrames({ camera, state, ...attempt }: AttemptProps & { camera: Camera; state: FeedState }) {
+  const visible = state === "connecting" || state === "live";
+  if (camera.kind === "rtsp") return <RtspFrames {...attempt} visible={visible} />;
+  if (camera.kind === "mjpeg") return <MjpegFrames {...attempt} visible={visible} />;
+  return null;
+}
+
+function RtspFrames({ printerId, visible, onState, zoom }: FrameProps) {
   const video = useRef<HTMLVideoElement>(null);
-  const image = useRef<HTMLImageElement>(null);
-  const current = useRef(false);
 
   useEffect(() => {
-    if (camera.kind === "rtsp" && video.current) return playStream(printerId, video.current, onState);
-  }, [printerId, camera.kind, onState]);
+    if (video.current) return playStream(printerId, video.current, onState);
+  }, [printerId, onState]);
+
+  if (!visible) return null;
+  return <video ref={video} muted autoPlay playsInline aria-label="Live camera" {...zoomAttributes(zoom)} />;
+}
+
+function MjpegFrames({ printerId, visible, onState, zoom }: FrameProps) {
+  const image = useRef<HTMLImageElement>(null);
+  const current = useRef(false);
 
   useEffect(() => {
     const shown = image.current;
@@ -68,27 +81,24 @@ export function CameraFrames({
     };
   }, []);
 
-  if (state !== "connecting" && state !== "live") return null;
-  const style = zoom ? { transform: zoom.transform } : undefined;
-  if (camera.kind === "rtsp") {
-    return <video ref={video} muted autoPlay playsInline aria-label="Live camera" style={style} {...zoom?.handlers} />;
+  function diagnoseFailure() {
+    onState("unreachable");
+    void cameraFailure(printerId).then((result) => {
+      if (current.current) onState(result);
+    });
   }
-  if (camera.kind !== "mjpeg") return null;
+
+  // Keep the attempt mounted while the picture is hidden so its failure can still be diagnosed.
+  if (!visible) return null;
   return (
     <img
       ref={image}
       src={`/api/printers/${encodeURIComponent(printerId)}/camera/mjpeg`}
       alt="Live camera"
       draggable={false}
-      style={style}
-      {...zoom?.handlers}
+      {...zoomAttributes(zoom)}
       onLoad={() => onState("live")}
-      onError={() => {
-        onState("unreachable");
-        void cameraFailure(printerId).then((result) => {
-          if (current.current) onState(result);
-        });
-      }}
+      onError={diagnoseFailure}
     />
   );
 }

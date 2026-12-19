@@ -19,7 +19,9 @@ export function fileProblem(files: ArrayLike<Pick<File, "name" | "size">>, hasFo
   if (!files.length) return "Drop the downloaded file, not a link or image from the listing.";
   if (files.length !== 1) return "Choose one 3MF file at a time.";
   const file = files[0];
-  if (!/\.3mf$/i.test(file.name)) return "Choose a .3mf file from your device.";
+  if (/\.(part|crdownload|download)$/i.test(file.name))
+    return "Wait for the download to finish, then choose the .3mf file.";
+  if (!/\.3mf$/i.test(file.name) || !file.name.slice(0, -4).trim()) return "Choose a .3mf file from your device.";
   if (!file.size) return "This file is empty. Wait for the download to finish and try again.";
   if (file.size > maxFileBytes) return "Choose a 3MF file up to 64 MiB.";
   return null;

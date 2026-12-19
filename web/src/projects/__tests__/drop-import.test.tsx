@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
+import type { SearchResult } from "../data/api";
 import { fileProblem } from "../data/import-file";
 import { useSaveProject } from "../data/use-library";
 import { ImportDialog } from "../library/import-download";
@@ -12,7 +13,7 @@ import { archive, offline, searchPath, settings, settingsPath, storagePath, work
 const library = "/api/projects/library";
 const listing = {
   title: "CMYKW Chameleon Statue",
-  url: "https://makerworld.com/en/models/42",
+  url: "https://makerworld.com/en/models/42#profileId-123",
   domain: "makerworld.com",
   snippet: "Toolchanger Color Mixing",
   thumbnail_url: "https://imgs.search.brave.com/chameleon",
@@ -55,19 +56,24 @@ function drop(zone: HTMLElement, files: File[]) {
   return fireEvent.drop(zone, { dataTransfer: { files, items: [] } });
 }
 
-test("only the selected result resumes an interrupted import, even without a snippet or preview", async () => {
-  const other = { title: "Cable clip", url: "https://models.example/clip", domain: "models.example", snippet: null };
+async function discover(results: SearchResult[]) {
   const api = fakeApi({
     [`GET ${library}`]: { body: { storage_configured: true, projects: [] } },
     [`GET ${storagePath}`]: { body: { locations: [workshop] } },
     [`GET ${settingsPath}`]: { body: settings },
-    [`POST ${searchPath}`]: { body: { results: [listing, other] } },
-    [`POST ${library}`]: { status: 502 },
+    [`POST ${searchPath}`]: { body: { results } },
   });
   window.history.replaceState(null, "", "/projects/");
   const user = userEvent.setup();
   render(<ProjectsApp />);
   await user.type(await screen.findByRole("searchbox"), "clip{Enter}");
+  return { api, user };
+}
+
+test("only the selected result resumes an interrupted import, even without a snippet or preview", async () => {
+  const other = { title: "Cable clip", url: "https://models.example/clip", domain: "models.example", snippet: null };
+  const { api, user } = await discover([listing, other]);
+  api.route(`POST ${library}`, { status: 502 });
   const selected = within(await screen.findByRole("article", { name: other.title }));
   await user.click(selected.getByRole("button", { name: "Import this model" }));
   const dialog = within(screen.getByRole("dialog", { name: "Import from models.example" }));
@@ -97,6 +103,9 @@ test("the dialog keeps the selected listing link and can be dismissed without up
   const { api, user } = beginImport();
   expect(screen.getByRole("dialog", { name: "Import from MakerWorld" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open MakerWorld" }).getAttribute("href")).toBe(listing.url);
+  expect(screen.getByText(/print profile on MakerWorld/i)).toBeTruthy();
+  expect(screen.getByText(/permission to store/i)).toBeTruthy();
+  expect(screen.getByText(/uploads.*listing/i)).toBeTruthy();
   expect(screen.getByText(listing.title)).toBeTruthy();
   expect(screen.getByAltText("").getAttribute("src")).toBe(listing.thumbnail_url);
   expect(screen.getByText(/local copy stays/i)).toBeTruthy();
@@ -104,6 +113,48 @@ test("the dialog keeps the selected listing link and can be dismissed without up
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(window.location.pathname).toBe("/projects/");
   expect(api.sent("POST", library)).toHaveLength(0);
+});
+
+test("same-title profiles stay distinguishable through selection without changing the saved title", async () => {
+  const results = ["123", "456"].map((listing_profile_id) => ({
+    ...listing,
+    listing_profile_id,
+    url: `https://makerworld.com/en/models/42#profileId-${listing_profile_id}`,
+  }));
+  const { api, user } = await discover(results);
+  api.route(`POST ${library}`, { status: 201, body: { ...saved, source_url: results[1].url } });
+  await screen.findByRole("article", { name: `${listing.title} · Profile 123` });
+  const selected = within(screen.getByRole("article", { name: `${listing.title} · Profile 456` }));
+  await user.click(selected.getByRole("button", { name: "Import this model" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText(`${listing.title} · Profile 456`)).toBeTruthy();
+  await dialog.findByText(workshop.name);
+  drop(dialog.getByRole("group", { name: "3MF file" }), [file()]);
+  await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
+  const body = api.sent("POST", library)[0].body as FormData;
+  expect(body.get("source_url")).toBe(results[1].url);
+  expect(body.get("search_title")).toBe(listing.title);
+});
+
+test("Printables handoff never loads or forwards a community image", async () => {
+  const url = "https://www.printables.com/model/123-clip/files?lang=en";
+  const result = { ...listing, url, domain: "printables.com", thumbnail_url: "https://media.printables.com/clip" };
+  const { api, user } = await discover([result]);
+  api.route(`POST ${library}`, { status: 201, body: { ...saved, source_url: url } });
+  await user.click(await screen.findByRole("button", { name: "Import this model" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Import from Printables" }));
+  expect(dialog.getByText(/files on Printables/i)).toBeTruthy();
+  expect(dialog.getByRole("link", { name: "Open Printables" }).getAttribute("href")).toBe(url);
+  expect(screen.queryByAltText("")).toBeNull();
+  await dialog.findByText(workshop.name);
+  expect(api.sent("POST", library)).toHaveLength(0);
+  drop(dialog.getByRole("group", { name: "3MF file" }), [file()]);
+  await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
+  const body = api.sent("POST", library)[0].body as FormData;
+  expect(body.get("source_url")).toBe(url);
+  expect(body.has("search_thumbnail_url")).toBe(false);
+  expect(body.has("creator")).toBe(false);
+  expect(body.has("license")).toBe(false);
 });
 
 test("dropping a file saves immediately with the result context and opens the confirmed revision", async () => {
@@ -174,6 +225,8 @@ test("invalid drops stay in the same dialog and do not fetch links or submit fil
   expect(screen.getByRole("alert").textContent).toMatch(/\.3mf/i);
   drop(zone, [new File([], "empty.3mf")]);
   expect(screen.getByRole("alert").textContent).toMatch(/empty/i);
+  drop(zone, [new File(["partial"], "clip.3mf.crdownload")]);
+  expect(screen.getByRole("alert").textContent).toMatch(/finish/i);
   expect(api.sent("POST", library)).toHaveLength(0);
 });
 

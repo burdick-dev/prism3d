@@ -26,6 +26,7 @@ const parts = {
 <metadata name="Title">Workshop cable clip</metadata>
 <metadata name="Designer">Workshop Fixtures</metadata>
 <metadata name="License">CC BY 4.0</metadata>
+<metadata name="ProfileAuthor">Workshop Profiles</metadata>
 <metadata name="ProfileTitle">Two-material cable clip</metadata>
 <metadata name="Description">&lt;p&gt;Use the wide opening for braided cables.&lt;/p&gt;</metadata>
 <resources><object id="1" type="model"><mesh><vertices>
@@ -136,15 +137,19 @@ const untitled = {
   ),
 };
 
-async function findWallHook(page: Page, title: string) {
+const printables = { name: "Printables", domain: "printables.com", url: listing, thumbnail: preview, profile: "" };
+
+async function findWallHook(page: Page, title: string, site = printables) {
   await signIn(page);
   // A page route would miss the first navigation of the new listing tab.
   const origin = new URL(page.url()).origin;
+  const requests: string[] = [];
   await page.context().route(
     (url) => url.origin !== origin,
     (route) => {
       const url = route.request().url();
-      if (url === listing) return route.fulfill({ contentType: "text/html", body: "<title>Printables</title>" });
+      requests.push(url);
+      if (url === site.url.split("#")[0]) return route.fulfill({ contentType: "text/html", body: "Listing" });
       if (url === preview) return route.fulfill({ contentType: "image/png", body: cover });
       return route.abort();
     },
@@ -157,7 +162,7 @@ async function findWallHook(page: Page, title: string) {
         has_api_key: true,
         key_needs_replacement: false,
         credentials_available: true,
-        communities: [{ domain: "printables.com", name: "Printables", custom: false }],
+        communities: [{ domain: site.domain, name: site.name, custom: false }],
       },
     }),
   );
@@ -167,10 +172,11 @@ async function findWallHook(page: Page, title: string) {
         results: [
           {
             title,
-            url: listing,
-            domain: "printables.com",
+            url: site.url,
+            domain: site.domain,
+            listing_profile_id: site.profile || undefined,
             snippet: "Fits a narrow wall rail.",
-            thumbnail_url: preview,
+            thumbnail_url: site.thumbnail,
           },
         ],
       },
@@ -182,10 +188,46 @@ async function findWallHook(page: Page, title: string) {
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const result = page.getByRole("article", { name: title });
   const trigger = result.getByRole("button", { name: "Import this model" });
-  const dialog = page.getByRole("dialog", { name: "Import from Printables" });
+  const dialog = page.getByRole("dialog", { name: `Import from ${site.name}` });
   await expect(trigger).toBeVisible();
-  return { search, trigger, dialog };
+  return { search, trigger, dialog, requests };
 }
+
+test("MakerWorld keeps the profile link and only visits the site on a user action", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  const model = "https://makerworld.com/en/models/4321-clip";
+  const url = `${model}#profileId-8765`;
+  const site = { name: "MakerWorld", domain: "makerworld.com", url, thumbnail: `${model}/image.png`, profile: "8765" };
+  const { trigger, dialog, requests } = await findWallHook(page, "Fixture profile", site);
+  expect(requests).toEqual([]);
+  const opened = page.context().waitForEvent("page");
+  await trigger.click();
+  const tab = await opened;
+  await expect(tab).toHaveURL(url);
+  await tab.close();
+  await expect(dialog.getByText("Fixture profile · Profile 8765")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Open MakerWorld" })).toHaveAttribute("href", url);
+  await expect(dialog.getByText(/permission to store/)).toBeVisible();
+  const zone = dialog.getByRole("group", { name: "3MF file" });
+  await zone.drop({ data: { "text/uri-list": url } });
+  await expect(dialog.getByRole("alert")).toContainText("not a link");
+  await zone.drop({ files: clipFile("community.3mf") });
+  await expect(page.getByRole("link", { name: "View on MakerWorld" })).toHaveAttribute("href", url);
+  await page.reload();
+  await page.getByText("Attribution and permissions", { exact: true }).click();
+  await expect(page.getByRole("row", { name: "Creator Unknown Workshop Fixtures" })).toBeVisible();
+  await expect(page.getByRole("row", { name: "Profile author Unknown Workshop Profiles" })).toBeVisible();
+  await expect(page.getByRole("row", { name: "License Unknown CC BY 4.0" })).toBeVisible();
+  const back = page.getByRole("link", { name: "Open listing on MakerWorld" });
+  await expect(back).toHaveAttribute("href", url);
+  expect(requests).toEqual([model]);
+  const returning = page.context().waitForEvent("page");
+  await back.click();
+  const original = await returning;
+  await expect(original).toHaveURL(url);
+  expect(await original.evaluate(() => [window.opener, document.referrer])).toEqual([null, ""]);
+  expect(requests).toEqual([model, model]);
+});
 
 async function expectImportedWallHook(page: Page, title: string) {
   await expect(page).toHaveURL(/\/projects\/library\/[^/]+$/);

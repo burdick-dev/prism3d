@@ -627,6 +627,36 @@ test("an import requires a 3MF and a web URL without requiring or replacing an e
   expect(save.disabled).toBe(false);
 });
 
+test("manual handoff rejects unfinished files and ambiguous listing addresses before upload", async () => {
+  const api = fakeApi({ ...oneLocation, [`GET ${libraryApi}`]: { body: empty } });
+  const user = openPage(importPath, { applyAccept: false });
+  const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
+  const address = screen.getByLabelText("Original listing URL");
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
+  await screen.findByText(workshop.name);
+  await user.type(address, richProject.source_url);
+  for (const partial of [new File([], "clip.3mf"), new File(["incomplete"], "clip.3mf.part")]) {
+    await user.upload(file, partial);
+    expect(save.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/finish/i);
+  }
+  await user.upload(file, new File(["download"], "clip.3mf"));
+  expect(save.disabled).toBe(false);
+  for (const url of ["https://@makerworld.com/x", "https:///printables.com", "https://example.org/a\\b"]) {
+    fireEvent.change(address, { target: { value: url } });
+    expect(save.disabled).toBe(true);
+  }
+  expect(api.sent("POST", libraryApi)).toHaveLength(0);
+});
+
+test("a saved listing never uses a source site as an automatic cover fallback", async () => {
+  const discovery = { thumbnail_url: "https://imgs.search.brave.com.example.org/cover.png" };
+  fakeApi({ [`GET ${libraryApi}/proj-1`]: { body: { ...project, discovery } } });
+  openPage(projectPath);
+  await screen.findByRole("heading", { name: project.title });
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
 test("a rejected local package must be replaced before a manual save", async () => {
   fakeApi({
     ...oneLocation,

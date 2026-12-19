@@ -116,7 +116,7 @@ test("a historical input can prevent ZIP export without hiding its credits or in
   const attribution = {
     method: "download",
     acquired_at: "2026-03-09T10:00:00Z",
-    user: { creator: "River" },
+    user: { creator: "River", source_url: "https://www.printables.com/model/41" },
     embedded: { profile_author: "Sam" },
   };
   const permissions = { basis: "permission", uses: { zip_export: "restricted" } };
@@ -130,6 +130,10 @@ test("a historical input can prevent ZIP export without hiding its credits or in
   expect(older.getByRole("link", { name: /download rebuilt old.3mf/i })).toBeTruthy();
   await user.click(older.getByText(/attribution and permissions/i));
   expect(older.getByRole("row", { name: "Creator River Unknown" })).toBeTruthy();
+  const source = older.getByRole("link", { name: "Open listing on Printables" });
+  expect(source.getAttribute("href")).toBe(attribution.user.source_url);
+  expect(source.getAttribute("rel")).toContain("noreferrer");
+  expect(source.getAttribute("target")).toBe("_blank");
   expect(older.getByRole("row", { name: "Profile author Unknown Sam" })).toBeTruthy();
   expect(older.getByText(/ZIP export: restricted/)).toBeTruthy();
   const selected = within(section.getByRole("region", { name: "Clasp" }));

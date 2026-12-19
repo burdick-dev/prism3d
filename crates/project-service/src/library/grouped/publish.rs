@@ -5,7 +5,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::plan::{Destination, Entry, Target};
-use super::{ApiError, Receipt, Request, SavedEntry, Staged, StagedFile, intake, store};
+use super::{ApiError, Receipt, Request, SavedEntry, Staged, StagedFile, conflict, intake, store};
 use crate::library::{Import, files, rights};
 
 struct DestinationIds {
@@ -135,6 +135,7 @@ impl Request {
             id: entry.id,
             file_id: saved.file_id,
             revision_id: saved.revision_id,
+            model_id: None,
             member: entry.member.clone(),
             bundle_sha256: entry.member.as_ref().and(self.bundle_sha256.clone()),
         }
@@ -171,17 +172,50 @@ impl Request {
             project_id: destination.project,
             entries: Json(entries),
         };
+        receipt
+            .record(tx, self.profile, self.plan.import_id, &self.intent)
+            .await?;
+        Ok(receipt)
+    }
+}
+
+impl Receipt {
+    pub(super) async fn replay(
+        tx: &mut PgTransaction<'_>,
+        profile: Uuid,
+        id: Uuid,
+        intent: &[u8],
+    ) -> Result<Option<Self>, ApiError> {
+        let Some(record) = intake::lookup(tx, profile, id).await? else {
+            return Ok(None);
+        };
+        if record.intent_sha256.as_deref() != Some(intent) {
+            return Err(conflict());
+        }
+        Ok(Some(Self {
+            project_id: record.project_id,
+            entries: record.entries.ok_or_else(conflict)?,
+        }))
+    }
+
+    pub(super) async fn record(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        profile: Uuid,
+        id: Uuid,
+        intent: &[u8],
+    ) -> Result<(), ApiError> {
         sqlx::query(
             "insert into project_grouped_imports (profile_id,import_id,project_id,intent_sha256,entries)
              values ($1,$2,$3,$4,$5)",
         )
-        .bind(self.profile)
-        .bind(self.plan.import_id)
-        .bind(receipt.project_id)
-        .bind(self.intent.as_slice())
-        .bind(&receipt.entries)
+        .bind(profile)
+        .bind(id)
+        .bind(self.project_id)
+        .bind(intent)
+        .bind(&self.entries)
         .execute(&mut **tx)
         .await?;
-        Ok(receipt)
+        Ok(())
     }
 }

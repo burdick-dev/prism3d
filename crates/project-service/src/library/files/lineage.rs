@@ -130,33 +130,37 @@ fn description(value: Option<String>, maximum: usize) -> Result<Option<String>, 
     Ok((!text.trim().is_empty()).then_some(text))
 }
 
-/// A new revision cannot already be an ancestor of its inputs. An existing
-/// one can, including via parent links. UNION visits each ancestor only once.
-async fn check_cycle(
+/// Walk forward through edits and inputs once, under the same project lock
+/// as copy publication. A dependent cannot be an input, and a copy already
+/// froze the credit and permissions of every revision it depended on.
+async fn check_annotation(
     tx: &mut PgTransaction<'_>,
     output: Uuid,
     sources: &[Uuid],
 ) -> Result<(), ApiError> {
-    let cycle: bool = sqlx::query_scalar(
-        "with recursive edges(child, source) as not materialized (
-            select id, parent_revision_id from project_file_revisions where parent_revision_id is not null
-            union all
-            select revision_id, input_revision_id from project_revision_inputs
-         ), ancestors(id) as (
-            select unnest($1::uuid[])
+    let (cycle, copied): (bool, bool) = sqlx::query_as(
+        "with recursive affected(id) as (
+            select $1::uuid
             union
-            select edges.source from ancestors join edges on edges.child = ancestors.id
+            select e.child from affected a join project_revision_edges e on e.source=a.id
          )
-         select exists(select from ancestors where id = $2)",
+         select exists(select from affected where id=any($2)),
+                exists(select from affected a join project_file_revisions r on r.source_revision_id=a.id)",
     )
-    .bind(sources)
     .bind(output)
+    .bind(sources)
     .fetch_one(&mut **tx)
     .await?;
     if cycle {
         return Err(ApiError(
             StatusCode::CONFLICT,
             "These inputs would make the revision depend on itself.",
+        ));
+    }
+    if copied {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "A copy depends on this history. Save a new revision to record inputs.",
         ));
     }
     Ok(())
@@ -201,7 +205,7 @@ pub(in crate::library) async fn record_inputs(
     inputs
         .check_sources(&mut tx, project, Some(output.file_id))
         .await?;
-    check_cycle(&mut tx, revision, &inputs.revision_ids).await?;
+    check_annotation(&mut tx, revision, &inputs.revision_ids).await?;
     inputs
         .insert(&mut tx, project, profile.0, &output, false)
         .await?;

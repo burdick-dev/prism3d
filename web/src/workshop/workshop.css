@@ -197,7 +197,7 @@
     justify-content: flex-end;
   }
 
-  .fleet-results {
+  .fleet-result-line {
     grid-area: 2 / 1 / auto / -1;
   }
 }

@@ -148,6 +148,28 @@ test("a scan spanning a hidden tab is stale even if its reply arrives after visi
   }
 });
 
+test("an automatic permission refusal rescans before saving another eligible edit", async () => {
+  const { api } = openProject({ body: ready });
+  const other = { ...modified, file_id: "second", path: "other.obj", revision_id: "other" };
+  const changes = [modified, other];
+  const capture = { revision: "policy", paths: changes.map((item) => item.path) };
+  const after = { ...binding, changes, capture: { ...capture, paths: [other.path] } };
+  api.route(`POST ${scan}`, { body: { ...binding, changes, capture } });
+  api.route(`POST ${apply}`, () => {
+    api.route(`POST ${scan}`, { body: after });
+    api.route(`POST ${apply}`, () => {
+      api.route(`POST ${scan}`, { body: empty });
+      return { body: { file_id: other.file_id, revision_id: "next" } };
+    });
+    return { status: 403 };
+  });
+  await screen.findByText("No external changes.");
+  expect(api.sent("POST", scan).length).toBeGreaterThanOrEqual(3);
+  expect(api.sent("POST", apply).map(({ body }) => body)).toEqual(
+    changes.map((change) => ({ ...binding, change, automatic: "policy" })),
+  );
+});
+
 test("a policy captures only a due edit and does not retry a rejected automatic save", async () => {
   const { api, user } = openProject({ body: ready });
   const capture = { revision: "policy", paths: [modified.path] };

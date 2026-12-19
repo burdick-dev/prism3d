@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::{ApiError, History, Save, Saved, Source, extension, kind, models, store};
 use crate::library::policies::{Layers, Revision};
+use crate::library::rights;
 
 #[derive(sqlx::FromRow, Serialize)]
 pub(super) struct FileHistory {
@@ -32,7 +33,7 @@ pub(super) async fn history(
         "select f.id, f.model_id, f.file_name, f.kind,
             jsonb_agg(jsonb_build_object(
                 'id', r.id, 'parent_revision_id', r.parent_revision_id,
-                'derivation', lineage.derivation,
+                'derivation', lineage.derivation, 'attribution', a.attribution, 'permissions', a.permissions,
                 'file_name', coalesce(r.original->>'file_name', f.file_name),
                 'size', r.original->'size', 'sha256', r.original->'sha256',
                 'automatic', r.captured_by is not null, 'pinned', r.pinned,
@@ -44,6 +45,7 @@ pub(super) async fn history(
          join project_files f on f.project_id = member.project_id
          join project_file_revisions r on r.file_id = f.id
          left join project_revision_lineage lineage on lineage.revision_id = r.id
+         left join project_revision_attribution a on a.revision_id=r.id
          where member.profile_id = $1 and member.project_id = $2
          group by f.id order by min(r.saved_at), f.id",
     )
@@ -163,6 +165,11 @@ impl Save<'_> {
         if let Some(inputs) = &self.derivation {
             inputs.check_sources(tx, self.project, file).await?;
         }
+        let inputs = self
+            .derivation
+            .as_ref()
+            .map_or(&[][..], |d| d.revision_ids.as_slice());
+        rights::check_remix(tx, self.project, self.profile, self.parent, inputs).await?;
         Ok(file)
     }
 
@@ -203,6 +210,43 @@ impl Save<'_> {
             Some(id) => id,
             None => self.new_file(tx).await?,
         };
+        let saved = self.insert_revision(tx, file_id).await?;
+        self.record_credit(tx, saved.revision_id).await?;
+        if let Some(inputs) = &self.derivation {
+            inputs
+                .insert(tx, self.project, self.profile, &saved, true)
+                .await?;
+        }
+        Ok(saved)
+    }
+
+    async fn record_credit(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        revision: Uuid,
+    ) -> Result<(), ApiError> {
+        let method = match self.source {
+            // The group records each declaration with its matching entry.
+            Source::Grouped(_) => return Ok(()),
+            Source::External { .. } => "working_directory",
+            Source::Upload(_) => "device",
+        };
+        rights::record(
+            tx,
+            revision,
+            method,
+            None,
+            self.file.embedded.as_ref(),
+            None,
+        )
+        .await
+    }
+
+    async fn insert_revision(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        file_id: Uuid,
+    ) -> Result<Saved, ApiError> {
         let manifest = self.file.parts.as_ref().map(|p| p.manifest());
         let digest = manifest
             .map(store::manifest_digest)
@@ -217,12 +261,8 @@ impl Save<'_> {
             Source::External { automatic: false } => {
                 ("external", None, None, Some(self.profile), None)
             }
-            Source::Upload(id) => {
-                let origin = if self.parent.is_some() {
-                    "parent"
-                } else {
-                    "local_upload"
-                };
+            Source::Upload(id) | Source::Grouped(id) => {
+                let origin = self.parent.map_or("local_upload", |_| "parent");
                 (origin, Some(self.profile), Some(id), None, None)
             }
         };
@@ -249,13 +289,7 @@ impl Save<'_> {
         .bind(captured_by)
         .fetch_optional(&mut **tx)
         .await?;
-        let saved: Saved = saved.ok_or_else(save_conflict)?;
-        if let Some(inputs) = &self.derivation {
-            inputs
-                .insert(tx, self.project, self.profile, &saved, true)
-                .await?;
-        }
-        Ok(saved)
+        saved.ok_or_else(save_conflict)
     }
 }
 

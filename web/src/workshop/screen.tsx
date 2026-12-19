@@ -17,6 +17,7 @@ import {
 } from "./data/printer-api";
 import { type Control, modelsLike, type Printer } from "./data/printers";
 import { formJson, type Outcome } from "./data/requests";
+import { useFleetDisplay } from "./data/use-fleet-display";
 import { useModels } from "./data/use-models";
 import { useOneAtATime } from "./data/use-one-at-a-time";
 import { usePrinters } from "./data/use-printers";
@@ -43,6 +44,7 @@ export function WorkshopScreen() {
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
   const [fleet, setFleet] = useState(initialFleetView);
+  const display = useFleetDisplay();
   // The light follows a feed outside `run`, so a write already under way doesn't stop it.
   const cameras = useCameraViews(async (printer, which, leaving) => {
     const outcome = await controlPrinter(printer, which, leaving);
@@ -144,6 +146,7 @@ export function WorkshopScreen() {
           <Workshop
             printers={printers}
             view={fleet}
+            display={display}
             onChange={(change) => setFleet((current) => ({ ...current, ...change }))}
             onAdd={() => show({ kind: "add" })}
             actionsFor={(printer) => ({

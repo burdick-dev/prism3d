@@ -101,6 +101,43 @@ test("readers open captured groups and download exact revisions, legacy parents 
   expect(api.sent("POST", scan)).toHaveLength(0);
 });
 
+test("unreviewed historical inputs are named when their ZIP permission is unknown", async () => {
+  const { user, api, section, view } = await browse();
+  const permissions = { basis: "permission", uses: { zip_export: "allowed" } };
+  const files = saved.files.map((file) => ({ ...file, permissions }));
+  api.route(`GET ${path}/saved`, { body: { ...saved, files, zip_export: "unknown" } });
+  await user.click(view);
+  expect(await section.findByText(/ZIP export.*unknown.*historical dependency.*old.3mf, revision 1/i)).toBeTruthy();
+  expect(section.queryByRole("link", { name: "Download ZIP" })).toBeNull();
+});
+
+test("a historical input can prevent ZIP export without hiding its credits or individual download", async () => {
+  const { user, api, section, view } = await browse();
+  const attribution = {
+    method: "download",
+    acquired_at: "2026-03-09T10:00:00Z",
+    user: { creator: "River" },
+    embedded: { profile_author: "Sam" },
+  };
+  const permissions = { basis: "permission", uses: { zip_export: "restricted" } };
+  const dependencies = [{ ...original, attribution, permissions }];
+  const files = [{ ...clip, permissions: { basis: "own_design", uses: { zip_export: "allowed" } } }, plate];
+  api.route(`GET ${path}/saved`, { body: { ...saved, files, dependencies, zip_export: "restricted" } });
+  await user.click(view);
+  const older = within(await section.findByRole("region", { name: "Dependencies" }));
+  expect(section.queryAllByRole("link", { name: "Download ZIP" }).length).toBe(0);
+  expect(section.getByText(/ZIP export.*restricted.*historical dependency.*old.3mf, revision 1/i)).toBeTruthy();
+  expect(older.getByRole("link", { name: /download rebuilt old.3mf/i })).toBeTruthy();
+  await user.click(older.getByText(/attribution and permissions/i));
+  expect(older.getByRole("row", { name: "Creator River Unknown" })).toBeTruthy();
+  expect(older.getByRole("row", { name: "Profile author Unknown Sam" })).toBeTruthy();
+  expect(older.getByText(/ZIP export: restricted/)).toBeTruthy();
+  const selected = within(section.getByRole("region", { name: "Clasp" }));
+  await user.click(selected.getByText(/attribution and permissions/i));
+  expect(selected.getByText(/own design/i)).toBeTruthy();
+  expect(selected.getByText(/ZIP export: allowed/)).toBeTruthy();
+});
+
 test("a missing snapshot never displays the previous selection or upstream error text", async () => {
   const { user, api, section, view } = await browse();
   await user.click(view);

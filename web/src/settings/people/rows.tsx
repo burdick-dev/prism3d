@@ -1,16 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "../../ui";
 import { Passkeys } from "./passkeys";
-import {
-  day,
-  inviteLine,
-  type NewInvite,
-  type People,
-  type Person,
-  type ShownCode,
-  signsInWith,
-  until,
-} from "./people";
+import { inviteLine, type People, type Person, type ShownCode, signsInWith, until } from "./people";
 
 /** A row's button, shown only to someone signed in: no one else may change who is in. */
 type Change = { label: string; onClick: () => void };
@@ -94,18 +85,6 @@ function PersonRow({
         onRemove={(id) => handlers.onRemovePasskey(person, id)}
       />
     </Row>
-  );
-}
-
-export function CreatedCode({ created }: { created: NewInvite }) {
-  return (
-    <div className="invite-code" role="status">
-      <p>
-        Give this code to the person you are inviting. It works once, until {day(created.expires_at)}, and is not shown
-        again.
-      </p>
-      <code>{created.code}</code>
-    </div>
   );
 }
 

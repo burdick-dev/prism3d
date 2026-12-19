@@ -25,7 +25,7 @@ pub(super) struct Sources {
 async fn read_plan(mut field: Field<'_>) -> Result<Plan, ApiError> {
     let mut bytes = Vec::new();
     while let Some(chunk) = field.chunk().await.map_err(upload::multipart_failed)? {
-        if bytes.len() + chunk.len() > 64 * 1024 {
+        if bytes.len() + chunk.len() > crate::library::rights::REVIEW_BYTES {
             return Err(ApiError::size_limit());
         }
         bytes.extend_from_slice(&chunk);

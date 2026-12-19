@@ -10,6 +10,7 @@ mod moves;
 mod original;
 mod policies;
 mod presentation;
+mod rights;
 mod settings;
 mod snapshots;
 mod storage;
@@ -67,6 +68,7 @@ type Lease = Arc<OwnedSemaphorePermit>;
 
 struct Import {
     mode: intake::Mode,
+    method: &'static str,
     import_id: Uuid,
     location_id: Option<Uuid>,
     title: Option<String>,
@@ -106,6 +108,7 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
         .route("/api/projects/library/{id}", get(detail))
         .merge(working::routes())
         .merge(policies::routes())
+        .merge(rights::routes())
         .merge(snapshots::routes())
         .route(
             "/api/projects/library/{id}/files",

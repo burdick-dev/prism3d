@@ -100,3 +100,15 @@ and bundle digests. It does not rewrite existing receipts, revisions or files.
 Only new projects create a presentation anchor in `project_imports`. Upgrade
 all writers together using the same backup and recovery procedure: old writers
 cannot check grouped receipts when reusing an import ID.
+
+Migration 16 adds immutable credit per revision and separate usage reviews.
+It permits an `attributed_import` first revision without inventing authorship,
+a listing or a package. Existing revisions retain their recorded fields,
+cached embedded claims and save time. Acquisition method is `legacy` where
+the original route wasn't recorded. No grant is backfilled. The migration
+reads database records, not stored files or community sites.
+
+Stop all old writers before applying it: they neither record credit nor
+check usage restrictions. Protect the database and backups as private; they
+contain evidence references. Use the coordinated upgrade and recovery
+procedure above rather than downgrading a binary or deleting review rows.

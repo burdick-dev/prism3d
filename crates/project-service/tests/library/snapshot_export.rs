@@ -3,7 +3,7 @@ use super::*;
 use reqwest::Method;
 use sha2::{Digest, Sha256};
 
-async fn snapshot(api: &Api, project: Uuid, writer: Uuid) -> Uuid {
+pub(super) async fn snapshot(api: &Api, project: Uuid, writer: Uuid) -> Uuid {
     let history = api.get(&format!("/{project}/files"), Some(writer)).await;
     let generation = &response_json(history, 200).await["generation"];
     let created = api
@@ -25,7 +25,7 @@ fn download(project: Uuid, snapshot: Uuid) -> String {
 
 type Archive = ZipArchive<Cursor<Vec<u8>>>;
 
-async fn unpack(response: Response) -> (Value, Archive) {
+pub(super) async fn unpack(response: Response) -> (Value, Archive) {
     assert_eq!(response.status(), 200);
     let headers = response.headers();
     assert_eq!(headers["content-type"], "application/zip");
@@ -170,7 +170,7 @@ async fn damaged_or_missing_dependency_rejects_the_entire_zip_even_if_parts_exis
     storage
         .s3
         .delete_object()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .key(key)
         .send()
         .await
@@ -213,7 +213,7 @@ async fn legacy_packages_report_rebuilt_bytes_and_require_a_verified_manifest() 
 async fn a_move_during_export_rejects_the_spool_and_retry_uses_the_new_location() {
     let storage = Rustfs::start().await;
     let (relay, task, reading, resume) =
-        settings::gated_rustfs_relay(storage.endpoint.clone(), Method::GET).await;
+        settings::gated_rustfs_relay(storage.server.endpoint.clone(), Method::GET).await;
     let case = moves::LibraryMove::start(&storage, &relay).await;
     let project = project_id(&case.project);
     let id = snapshot(&case.api, project, case.writer).await;

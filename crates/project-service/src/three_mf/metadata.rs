@@ -37,6 +37,7 @@ pub struct Metadata {
     /// Plain text, not HTML. Render as text with newlines preserved.
     pub description: Option<String>,
     pub profile_title: Option<String>,
+    pub profile_author: Option<String>,
     pub plate_count: Option<u32>,
     pub cover: Option<Cover>,
 }

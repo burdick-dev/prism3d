@@ -1,7 +1,7 @@
 import { focusManager, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { applyChange, type Review, type Scan, scanDirectory } from "./external-api";
-import type { Project } from "./library-api";
+import { LibraryReadError, type Project } from "./library-api";
 import { refreshProjectFiles } from "./use-library";
 import { scanKey } from "./working-directory";
 
@@ -100,13 +100,27 @@ function useAttempts() {
   };
 }
 
+function isAutomaticRefusal(review: Review, error: unknown) {
+  return review.automatic && error instanceof LibraryReadError && error.status === 403;
+}
+
+async function applyObservation(id: string, scan: Scan, review: Review) {
+  try {
+    await applyChange(id, scan, review);
+  } catch (error) {
+    // The server definitively refused this automatic edit. Refresh the
+    // eligible set like a completed attempt, without retrying these bytes.
+    if (!isAutomaticRefusal(review, error)) throw error;
+  }
+}
+
 export function useExternalChanges(project: Project) {
   const client = useQueryClient();
   const writing = useRef(false);
   const beginAttempt = useAttempts();
   const [recovering, setRecovering] = useState(false);
   const apply = useMutation({
-    mutationFn: ({ scan, review }: { scan: Scan; review: Review }) => applyChange(project.id, scan, review),
+    mutationFn: ({ scan, review }: { scan: Scan; review: Review }) => applyObservation(project.id, scan, review),
     networkMode: "always",
     gcTime: 0,
     onSuccess: () => refreshProjectFiles(client, project.id),

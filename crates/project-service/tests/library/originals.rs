@@ -42,7 +42,7 @@ pub(super) async fn assert_bytes(api: &Api, profile: Uuid, project: &Value, byte
 #[tokio::test]
 async fn archives_with_identical_parts_keep_their_own_private_originals() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let receipt = Uuid::new_v4();
     let mut zip = ZipWriter::new_append(Cursor::new(fixture())).unwrap();
@@ -83,7 +83,7 @@ async fn archives_with_identical_parts_keep_their_own_private_originals() {
     let objects = storage
         .s3
         .list_objects_v2()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .prefix("parts/sha256/")
         .send()
         .await
@@ -98,7 +98,7 @@ async fn archives_with_identical_parts_keep_their_own_private_originals() {
 #[tokio::test]
 async fn damaged_original_is_not_served_reused_or_replaced_with_a_rebuild() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let upload = || form(Uuid::new_v4(), "First", SOURCE, fixture());
     let project = response_json(api.import(profile, upload()).await, 201).await;

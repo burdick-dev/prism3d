@@ -27,6 +27,8 @@ mod originals;
 mod presentation;
 #[path = "library/revisions.rs"]
 mod revisions;
+#[path = "library/rights.rs"]
+mod rights;
 #[path = "library/settings.rs"]
 mod settings;
 #[path = "library/snapshot_export.rs"]
@@ -38,7 +40,7 @@ mod working;
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use aws_sdk_s3::Client as S3;
@@ -53,10 +55,10 @@ use testcontainers::core::wait::HttpWaitStrategy;
 use testcontainers::core::{IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, GenericImage, ImageExt};
+use tokio::sync::Mutex;
 use uuid::Uuid;
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-const BUCKET: &str = "projects-library-test";
 const SOURCE: &str = "https://Models.Example:8443/listing?id=12#files";
 const FILE_NAME: &str = "café print.3mf";
 const PARTS: &[(&str, &str)] = &[
@@ -67,15 +69,26 @@ const PARTS: &[(&str, &str)] = &[
     ("Metadata/same.config", "<config/>"),
 ];
 
-struct Rustfs {
+struct RustfsServer {
     _container: ContainerAsync<GenericImage>,
-    s3: S3,
     endpoint: String,
     access: String,
     secret: String,
 }
 
-impl Rustfs {
+impl RustfsServer {
+    async fn shared() -> Arc<Self> {
+        // Only live fixtures own the container. Its buckets leave with the last fixture.
+        static SERVER: Mutex<Weak<RustfsServer>> = Mutex::const_new(Weak::new());
+        let mut cached = SERVER.lock().await;
+        if let Some(server) = cached.upgrade() {
+            return server;
+        }
+        let server = Arc::new(Self::start().await);
+        *cached = Arc::downgrade(&server);
+        server
+    }
+
     async fn start() -> Self {
         let access = Uuid::new_v4().simple().to_string();
         let secret = Uuid::new_v4().simple().to_string();
@@ -95,36 +108,63 @@ impl Rustfs {
         .await
         .expect("start disposable RustFS");
         let port = container.get_host_port_ipv4(9000).await.unwrap();
-        let endpoint = format!("http://127.0.0.1:{port}");
-        let s3 = S3::from_conf(
-            aws_sdk_s3::Config::builder()
-                .behavior_version(BehaviorVersion::latest())
-                .region(Region::new("us-east-1"))
-                .credentials_provider(Credentials::new(&access, &secret, None, None, "fixture"))
-                .endpoint_url(&endpoint)
-                .force_path_style(true)
-                .build(),
-        );
-        s3.create_bucket().bucket(BUCKET).send().await.unwrap();
         Self {
             _container: container,
-            s3,
-            endpoint,
+            endpoint: format!("http://127.0.0.1:{port}"),
             access,
             secret,
         }
     }
+}
 
-    fn config(&self, bucket: &str) -> Config {
-        self.config_at(bucket, &self.endpoint)
+struct Rustfs {
+    s3: S3,
+    bucket: String,
+    server: Arc<RustfsServer>,
+}
+
+impl Rustfs {
+    async fn start() -> Self {
+        let server = RustfsServer::shared().await;
+        // Each Tokio test has its own runtime, so don't share the client's connection pool.
+        let credentials = Credentials::new(&server.access, &server.secret, None, None, "fixture");
+        let s3 = S3::from_conf(
+            aws_sdk_s3::Config::builder()
+                .behavior_version(BehaviorVersion::latest())
+                .region(Region::new("us-east-1"))
+                .credentials_provider(credentials)
+                .endpoint_url(&server.endpoint)
+                .force_path_style(true)
+                .build(),
+        );
+        let bucket = format!("projects-{}", Uuid::new_v4().simple());
+        s3.create_bucket().bucket(&bucket).send().await.unwrap();
+        Self { s3, bucket, server }
     }
 
-    fn config_at(&self, bucket: &str, endpoint: &str) -> Config {
-        self.config_with_roots(bucket, endpoint, json!({}))
+    fn config(&self) -> Config {
+        self.config_at(&self.server.endpoint)
     }
 
-    fn config_with_roots(&self, bucket: &str, endpoint: &str, roots: Value) -> Config {
-        self.config_with_folders(bucket, endpoint, roots, json!({}))
+    fn missing_bucket(&self) -> String {
+        format!("{}-missing", self.bucket)
+    }
+
+    fn missing_bucket_config(&self) -> Config {
+        self.config_with_folders(
+            &self.missing_bucket(),
+            &self.server.endpoint,
+            json!({}),
+            json!({}),
+        )
+    }
+
+    fn config_at(&self, endpoint: &str) -> Config {
+        self.config_with_roots(endpoint, json!({}))
+    }
+
+    fn config_with_roots(&self, endpoint: &str, roots: Value) -> Config {
+        self.config_with_folders(&self.bucket, endpoint, roots, json!({}))
     }
 
     fn config_with_folders(
@@ -139,8 +179,8 @@ impl Rustfs {
                 match key {
                     "PROJECT_S3_BUCKET" => bucket,
                     "PROJECT_S3_ENDPOINT" => endpoint,
-                    "PROJECT_S3_ACCESS_KEY_ID" => &self.access,
-                    "PROJECT_S3_SECRET_ACCESS_KEY" => &self.secret,
+                    "PROJECT_S3_ACCESS_KEY_ID" => &self.server.access,
+                    "PROJECT_S3_SECRET_ACCESS_KEY" => &self.server.secret,
                     "PROJECT_STORAGE_ROOTS" => return Some(roots.to_string()),
                     "PROJECT_SUPPORT_FOLDERS" => return Some(folders.to_string()),
                     _ => return None,
@@ -150,6 +190,27 @@ impl Rustfs {
         })
         .unwrap()
     }
+}
+
+#[tokio::test]
+async fn overlapping_rustfs_fixtures_share_a_server_but_isolate_the_same_key() {
+    let first = Rustfs::start().await;
+    overwrite_blob(&first, "parts/probe", ByteStream::from_static(b"first")).await;
+    let second = Rustfs::start().await;
+    assert_eq!(first.server.endpoint, second.server.endpoint);
+    let listing = second
+        .s3
+        .list_objects_v2()
+        .bucket(&second.bucket)
+        .send()
+        .await
+        .unwrap();
+    assert!(listing.contents().is_empty());
+
+    overwrite_blob(&second, "parts/probe", ByteStream::from_static(b"second")).await;
+    assert_eq!(working::object(&first, "parts", "probe").await, b"first");
+    drop(first);
+    assert_eq!(working::object(&second, "parts", "probe").await, b"second");
 }
 
 struct Api {
@@ -272,7 +333,7 @@ async fn response_json(response: Response, status: u16) -> Value {
 #[tokio::test]
 async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let stranger = Uuid::new_v4();
     let import_id = Uuid::new_v4();
@@ -320,7 +381,7 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
     response_json(api.get(&wrong_revision, Some(profile)).await, 404).await;
 
     assert_roundtrip(api.get(&download, Some(profile)).await).await;
-    let part_key = assert_blob_storage(&storage.s3).await;
+    let part_key = assert_blob_storage(&storage).await;
     let retry = form(import_id, "Changed title must not win", SOURCE, fixture());
     assert_eq!(
         response_json(api.import(profile, retry).await, 200).await,
@@ -340,7 +401,7 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
         response_json(api.get("", Some(profile)).await, 200).await,
         mine
     );
-    assert_blob_not_overwritten(&storage.s3, &part_key).await;
+    assert_blob_not_overwritten(&storage, &part_key).await;
 
     overwrite_blob(
         &storage,
@@ -385,7 +446,7 @@ async fn overwrite_blob(storage: &Rustfs, key: &str, body: ByteStream) {
     storage
         .s3
         .put_object()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .key(key)
         .body(body)
         .send()
@@ -393,10 +454,11 @@ async fn overwrite_blob(storage: &Rustfs, key: &str, body: ByteStream) {
         .unwrap();
 }
 
-async fn assert_blob_storage(s3: &S3) -> String {
-    let listing = s3
+async fn assert_blob_storage(storage: &Rustfs) -> String {
+    let listing = storage
+        .s3
         .list_objects_v2()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .prefix("parts/sha256/")
         .send()
         .await
@@ -418,9 +480,10 @@ async fn assert_blob_storage(s3: &S3) -> String {
         assert!(keys.contains(&key.as_str()), "missing {key}");
     }
     let key = blob_key(b"<model/>");
-    let gzip = s3
+    let gzip = storage
+        .s3
         .get_object()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .key(&key)
         .send()
         .await
@@ -435,8 +498,10 @@ async fn assert_blob_storage(s3: &S3) -> String {
         .read_to_string(&mut part)
         .unwrap();
     assert!(PARTS.iter().any(|&(_, payload)| payload == part));
-    s3.put_object()
-        .bucket(BUCKET)
+    storage
+        .s3
+        .put_object()
+        .bucket(&storage.bucket)
         .key(&key)
         .body(ByteStream::from(gzip))
         .metadata("existing", "keep")
@@ -446,10 +511,11 @@ async fn assert_blob_storage(s3: &S3) -> String {
     key
 }
 
-async fn assert_blob_not_overwritten(s3: &S3, key: &str) {
-    let head = s3
+async fn assert_blob_not_overwritten(storage: &Rustfs, key: &str) {
+    let head = storage
+        .s3
         .head_object()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .key(key)
         .send()
         .await
@@ -481,7 +547,7 @@ async fn the_listing_url_is_preserved_without_making_an_http_request() {
     });
 
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let request = form(Uuid::new_v4(), "Desk bracket", &url, fixture());
     let response = api.import(Uuid::new_v4(), request).await;
     assert!(!contacted.load(Ordering::Relaxed));
@@ -492,7 +558,7 @@ async fn the_listing_url_is_preserved_without_making_an_http_request() {
 #[tokio::test]
 async fn failed_imports_leave_no_library_records_and_can_retry_the_attempt() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config("no-such-project-bucket")).await;
+    let api = Api::start(storage.missing_bucket_config()).await;
     let profile = Uuid::new_v4();
     let import_id = Uuid::new_v4();
     for url in [
@@ -512,14 +578,14 @@ async fn failed_imports_leave_no_library_records_and_can_retry_the_attempt() {
         .import(profile, form(import_id, "Desk bracket", SOURCE, fixture()))
         .await;
     let error = response_json(response, 503).await.to_string();
-    assert!(!error.contains(&storage.access));
-    assert!(!error.contains(&storage.secret));
+    assert!(!error.contains(&storage.server.access));
+    assert!(!error.contains(&storage.server.secret));
     assert_eq!(
         response_json(api.get("", Some(profile)).await, 200).await["projects"],
         json!([])
     );
 
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     sqlx::query("alter table project_file_revisions add constraint reject_import check (false)")
         .execute(api.pool())
         .await

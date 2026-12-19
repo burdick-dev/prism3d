@@ -12,7 +12,6 @@ impl LibraryMove {
     pub(super) async fn start(storage: &Rustfs, endpoint: &str) -> Self {
         let root = tempfile::tempdir().unwrap();
         let config = storage.config_with_roots(
-            BUCKET,
             endpoint,
             json!({"Archive":root.path().canonicalize().unwrap()}),
         );
@@ -155,7 +154,7 @@ impl LibraryMove {
 #[tokio::test]
 async fn moving_a_project_keeps_the_models_and_exact_inputs_of_a_layout() {
     let storage = Rustfs::start().await;
-    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let input = response_json(case.save_step(Uuid::new_v4(), None, b"geometry").await, 201).await;
     let revision = case.project["revision_id"].as_str().unwrap();
     let url = format!(
@@ -193,7 +192,7 @@ async fn moving_a_project_keeps_the_models_and_exact_inputs_of_a_layout() {
 #[tokio::test]
 async fn every_file_revision_moves_even_when_the_original_location_loses_the_bytes() {
     let storage = Rustfs::start().await;
-    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let first = response_json(case.save_step(Uuid::new_v4(), None, b"one").await, 201).await;
     let receipt = Uuid::new_v4();
     let next = response_json(case.save_step(receipt, Some(&first), b"two").await, 201).await;
@@ -236,7 +235,7 @@ async fn every_file_revision_moves_even_when_the_original_location_loses_the_byt
 async fn a_move_during_a_save_rejects_the_old_binding_and_allows_a_retry() {
     let storage = Rustfs::start().await;
     let (relay, task, reading, resume) =
-        settings::gated_rustfs_relay(storage.endpoint.clone(), reqwest::Method::GET).await;
+        settings::gated_rustfs_relay(storage.server.endpoint.clone(), reqwest::Method::GET).await;
     let case = LibraryMove::start(&storage, &relay).await;
     let first = response_json(case.save_step(Uuid::new_v4(), None, b"one").await, 201).await;
     let save_id = Uuid::new_v4();
@@ -265,7 +264,7 @@ async fn a_move_during_a_save_rejects_the_old_binding_and_allows_a_retry() {
 async fn saving_a_file_while_a_move_reads_the_source_prevents_the_switch() {
     let storage = Rustfs::start().await;
     let (relay, task, reading, resume) =
-        settings::gated_rustfs_relay(storage.endpoint.clone(), reqwest::Method::GET).await;
+        settings::gated_rustfs_relay(storage.server.endpoint.clone(), reqwest::Method::GET).await;
     let case = LibraryMove::start(&storage, &relay).await;
     let (_, first) = tokio::join!(
         case.move_to(case.writer, &case.project, &case.archive, 409),
@@ -292,7 +291,7 @@ async fn saving_a_file_while_a_move_reads_the_source_prevents_the_switch() {
 #[tokio::test]
 async fn only_writers_can_move_from_the_confirmed_source_or_replay_a_move() {
     let storage = Rustfs::start().await;
-    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let source = &case.project;
     let reader = Uuid::new_v4();
     sqlx::query(
@@ -331,7 +330,7 @@ async fn only_writers_can_move_from_the_confirmed_source_or_replay_a_move() {
 #[tokio::test]
 async fn moves_verify_originals_at_both_locations_and_can_restore_a_missing_copy() {
     let storage = Rustfs::start().await;
-    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let source = &case.project;
     let key = blob_key(&fixture());
     let damage = || overwrite_blob(&storage, &key, ByteStream::from_static(b"broken"));
@@ -366,7 +365,7 @@ fn assert_new_binding(mut expected: Value, moved: &Value) {
 async fn moving_away_and_back_invalidates_both_in_flight_and_replayed_moves() {
     let storage = Rustfs::start().await;
     let (relay, task, reading, resume) =
-        settings::gated_rustfs_relay(storage.endpoint.clone(), reqwest::Method::GET).await;
+        settings::gated_rustfs_relay(storage.server.endpoint.clone(), reqwest::Method::GET).await;
     let case = LibraryMove::start(&storage, &relay).await;
     let source = &case.project;
     let stale = || case.move_to(case.writer, source, &case.archive, 409);
@@ -395,7 +394,7 @@ async fn remove_part(storage: &Rustfs, bytes: &[u8]) {
     storage
         .s3
         .delete_object()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .key(blob_key(bytes))
         .send()
         .await
@@ -409,7 +408,7 @@ async fn a_new_revision_during_copy_blocks_the_switch_and_retry_moves_all_histor
     // original archive of the first project, so gate that exact object.
     let original = blob_key(&fixture());
     let (relay, task, reading, resume) =
-        settings::gated_relay(storage.endpoint.clone(), move |request| {
+        settings::gated_relay(storage.server.endpoint.clone(), move |request| {
             request.method() == reqwest::Method::GET && request.uri().path().ends_with(&original)
         })
         .await;
@@ -484,7 +483,7 @@ pub(super) async fn corrupt_model(storage: &Rustfs) {
 #[tokio::test]
 async fn a_bad_source_part_does_not_poison_the_immutable_destination_on_retry() {
     let storage = Rustfs::start().await;
-    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let source = &case.project;
     corrupt_model(&storage).await;
     case.move_to(case.writer, source, &case.archive, 503).await;
@@ -501,7 +500,7 @@ async fn a_bad_source_part_does_not_poison_the_immutable_destination_on_retry() 
 #[tokio::test]
 async fn a_corrupt_existing_destination_part_cannot_replace_a_working_source() {
     let storage = Rustfs::start().await;
-    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let source = &case.project["location_id"];
     let archived = case
         .move_to(case.writer, &case.project, &case.archive, 200)
@@ -519,7 +518,7 @@ async fn a_corrupt_existing_destination_part_cannot_replace_a_working_source() {
 #[tokio::test]
 async fn a_retained_revision_with_a_bad_manifest_digest_prevents_a_move() {
     let storage = Rustfs::start().await;
-    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let revision = case.retain(&case.project).await;
     sqlx::query("update project_file_revisions set manifest_sha256 = $1 where id = $2")
         .bind(&[0u8; 32][..])
@@ -537,7 +536,7 @@ async fn a_retained_revision_with_a_bad_manifest_digest_prevents_a_move() {
 async fn losing_write_access_during_copy_prevents_the_switch() {
     let storage = Rustfs::start().await;
     let (relay, task, reading, resume) =
-        settings::gated_rustfs_relay(storage.endpoint.clone(), reqwest::Method::GET).await;
+        settings::gated_rustfs_relay(storage.server.endpoint.clone(), reqwest::Method::GET).await;
     let case = LibraryMove::start(&storage, &relay).await;
     let source = &case.project;
     tokio::join!(

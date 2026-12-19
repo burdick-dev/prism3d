@@ -92,7 +92,7 @@ jobs:
               web/*)
                 web=true
                 ;;
-              .github/workflows/*|codecov.yml)
+              .github/workflows/*|.github/actions/publish-coverage/*|codecov.yml)
                 rust=true
                 web=true
                 ;;
@@ -257,31 +257,35 @@ jobs:
   # report from a run whose tests passed, so it never judges a pull request on part of its
   # coverage. A flag whose tests were skipped is carried forward from the base commit.
   coverage:
-    needs: [changes, rust, rust-build, web-build, e2e]
+    needs: [changes, scripts, lint, rust, web, e2e]
     if: >-
-      always() && needs.rust.result == 'success'
-      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-      && (needs.rust-build.result == 'success' || needs.web-build.result == 'success')
+      always() && needs.changes.result == 'success'
+      && needs.scripts.result == 'success' && needs.lint.result == 'success'
+      && needs.rust.result == 'success' && needs.web.result == 'success'
+      && needs.e2e.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      checks: read
+      statuses: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
       # Each report is fetched by name into its own folder. Fetched by a pattern, a single
       # artifact lands in the folder itself rather than one named after it.
       - name: Fetch the Rust coverage report
-        id: rust-report
-        if: needs.rust-build.result == 'success'
+        if: needs.changes.outputs.rust == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-rust
           path: ${{ runner.temp }}/coverage/rust
       - name: Fetch the web coverage report
-        id: web-report
-        if: needs.web-build.result == 'success'
+        if: needs.changes.outputs.web == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-web
@@ -289,8 +293,8 @@ jobs:
       - name: Publish coverage
         uses: ./.github/actions/publish-coverage
         with:
-          rust-report: ${{ steps.rust-report.outputs.download-path && format('{0}/lcov.info', steps.rust-report.outputs.download-path) || '' }}
-          web-report: ${{ steps.web-report.outputs.download-path && format('{0}/lcov.info', steps.web-report.outputs.download-path) || '' }}
+          rust-report: ${{ needs.changes.outputs.rust == 'true' && format('{0}/coverage/rust/lcov.info', runner.temp) || '' }}
+          web-report: ${{ needs.changes.outputs.web == 'true' && format('{0}/coverage/web/lcov.info', runner.temp) || '' }}
 
   e2e:
     needs: changes
@@ -339,6 +343,7 @@ jobs:
       - name: Report the web result
         env:
           CHANGES: ${{ needs.changes.result }}
+          REQUIRED: ${{ needs.changes.outputs.web }}
           RESULT: ${{ needs.web-build.result }}
         run: |
           set -eu
@@ -346,7 +351,43 @@ jobs:
             echo "Could not tell whether the workshop screen tests were required." >&2
             exit 1
           fi
-          case "$RESULT" in
-            success|skipped) exit 0 ;;
-            *) echo "Web test result: $RESULT" >&2; exit 1 ;;
+          case "$REQUIRED:$RESULT" in
+            true:success|false:skipped) exit 0 ;;
+            *) echo "Web required: $REQUIRED; result: $RESULT" >&2; exit 1 ;;
           esac
+
+  # This is the one GitHub Actions check Protect main should require from this workflow.
+  repository:
+    name: Repository
+    needs: [changes, scripts, lint, rust-lint, rust-shard, rust-build, rust, web-build, web, e2e, coverage]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Verify all applicable jobs completed successfully
+        shell: python
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          import json, os, sys
+
+          jobs = json.loads(os.environ["JOBS"])
+          flags = jobs["changes"]["outputs"]
+          if any(flags.get(key) not in ("true", "false") for key in ("rust", "web")):
+              sys.exit("Missing or invalid changes result")
+
+          skipped = set()
+          if flags["rust"] == "false":
+              skipped.update(["rust-lint", "rust-shard", "rust-build"])
+          if flags["web"] == "false":
+              skipped.add("web-build")
+          if flags["rust"] == flags["web"] == "false":
+              skipped.update(["e2e", "coverage"])
+
+          errors = []
+          for name, job in jobs.items():
+              expected = "skipped" if name in skipped else "success"
+              if job["result"] != expected:
+                  errors.append(f"{name}: {job['result']} (expected {expected})")
+          if errors:
+              sys.exit("\n".join(errors))

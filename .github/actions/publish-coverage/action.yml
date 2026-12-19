@@ -9,6 +9,22 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Validate all selected reports before uploading any
+      shell: bash
+      env:
+        RUST_REPORT: ${{ inputs.rust-report }}
+        WEB_REPORT: ${{ inputs.web-report }}
+      run: |
+        if [[ -z "$RUST_REPORT$WEB_REPORT" ]]; then
+          echo "::error::No coverage reports selected"
+          exit 1
+        fi
+        for report in "$RUST_REPORT" "$WEB_REPORT"; do
+          if [[ -n "$report" ]] && ! grep -q '^DA:[0-9]' "$report"; then
+            echo "::error::Missing or empty LCOV report: $report"
+            exit 1
+          fi
+        done
     - name: Upload coverage to Repowise
       shell: bash
       env:
@@ -24,11 +40,6 @@ runs:
             files+=(-F "report=@$report")
           fi
         done
-        if [ ${#files[@]} -eq 0 ]; then
-          echo "::warning::Repowise: no coverage reports found."
-          exit 0
-        fi
-
         auth=()
         if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
           token=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
@@ -47,6 +58,7 @@ runs:
       if: inputs.rust-report != ''
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-rust
         files: ${{ inputs.rust-report }}
         flags: rust
         use_oidc: true
@@ -56,15 +68,33 @@ runs:
       if: inputs.web-report != ''
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-web
         files: ${{ inputs.web-report }}
         flags: web
         use_oidc: true
         disable_search: true
         fail_ci_if_error: true
-    # codecov.yml waits for every available report before calculating statuses.
-    - name: Let Codecov process the reports
+    - name: Wait for Codecov to merge the reports
+      id: merged
+      shell: bash
+      env:
+        HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        RUST_REPORT: ${{ inputs.rust-report }}
+        WEB_REPORT: ${{ inputs.web-report }}
+      run: |
+        bun scripts/codecov.ts uploads
+        echo "since=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+    - name: Request Codecov evaluation
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
         run_command: send-notifications
         use_oidc: true
         fail_ci_if_error: true
+    - name: Require Codecov patch and project coverage
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        SINCE: ${{ steps.merged.outputs.since }}
+        GH_TOKEN: ${{ github.token }}
+      run: bun scripts/codecov.ts verdict

@@ -1,3 +1,12 @@
+.card-tools:has(.card-details-toggle) {
+  align-self: center;
+  align-items: center;
+}
+
+.card-tools:has(.card-details-toggle) .card-menu {
+  align-self: center;
+}
+
 .card-details-toggle {
   display: grid;
   flex: none;

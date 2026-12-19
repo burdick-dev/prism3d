@@ -113,7 +113,7 @@ function DefaultView({ current }: { current: FleetLayout }) {
               </button>
             ))}
           </div>
-          <Button type="button" variant="secondary" disabled={busy} onClick={close}>
+          <Button type="button" variant="secondary" className="fleet-default-cancel" disabled={busy} onClick={close}>
             Cancel
           </Button>
         </SettingsDialog>

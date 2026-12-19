@@ -1,3 +1,4 @@
+import type { FocusEvent } from "react";
 import { LIBRARY, WORKSPACE } from "./projects/paths";
 import { useIconTooltip } from "./use-icon-tooltip";
 
@@ -48,17 +49,23 @@ type LinkProps = { item: Destination; active: boolean; collapsed: boolean; onCli
 
 function SidebarLink({ item, active, collapsed, onClick }: LinkProps) {
   const tip = useIconTooltip(!collapsed);
+  const tooltipEvents = collapsed
+    ? {
+        onPointerEnter: tip.beginHover,
+        onPointerLeave: tip.endHover,
+        onFocus: (event: FocusEvent<HTMLAnchorElement>) =>
+          tip.setFocused(event.currentTarget.matches(":focus-visible")),
+        onBlur: () => tip.setFocused(false),
+        onPointerDown: tip.dismiss,
+      }
+    : undefined;
   return (
     <a
       href={item.href}
       aria-label={item.label}
       aria-current={active ? "page" : undefined}
       onClick={onClick}
-      onPointerEnter={collapsed ? tip.beginHover : undefined}
-      onPointerLeave={collapsed ? tip.endHover : undefined}
-      onFocus={collapsed ? (event) => tip.setFocused(event.currentTarget.matches(":focus-visible")) : undefined}
-      onBlur={collapsed ? () => tip.setFocused(false) : undefined}
-      onPointerDown={collapsed ? tip.dismiss : undefined}
+      {...tooltipEvents}
     >
       <SidebarIcon path={item.icon} />
       <span className="sidebar-link-label">{item.label}</span>

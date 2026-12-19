@@ -45,7 +45,11 @@ const boughtAs = { refill: "Refill", spool: "Spool" };
 function detail(line: InvoiceLine): string {
   if (line.match.kind === "not_filament") return line.detail ?? "Not added";
   if (line.match.kind !== "matched") return `${line.name} · Unmatched · AMS will skip until chosen`;
-  const parts = [line.match.color.filament, line.code, line.bought_as ? boughtAs[line.bought_as] : null];
+  return matchedDetail(line, line.match.color);
+}
+
+function matchedDetail(line: InvoiceLine, color: InvoiceColor): string {
+  const parts = [color.filament, line.code, line.bought_as ? boughtAs[line.bought_as] : null];
   return [...parts, line.net_grams ? weight(line.net_grams) : null].filter(Boolean).join(" · ");
 }
 

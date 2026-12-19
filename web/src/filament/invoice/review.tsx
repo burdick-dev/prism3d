@@ -107,8 +107,9 @@ function Summary({ review, counts, onAgain }: SummaryProps) {
         </div>
       </dl>
       <p className="invoice-note">Promotions included. No tax or shipping.</p>
-      {uncounted(review, counts).map((line) => (
-        <p key={line.name}>{line.name} isn’t counted until you enter the quantity.</p>
+      {uncounted(review, counts).map((at) => (
+        // Two bundles can share a name; the line's place tells them apart.
+        <p key={at}>{review.lines[at].name} isn’t counted until you enter the quantity.</p>
       ))}
       <p className="invoice-note">You can import unmatched rolls and choose the filament later.</p>
       <div className="invoice-actions">

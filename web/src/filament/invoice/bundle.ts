@@ -14,7 +14,9 @@ export const isBundle = (line: InvoiceLine) => line.match.kind === "bundle";
 export const countOf = (counts: Counts, at: number, line: InvoiceLine): number | null => counts[at] ?? line.pack;
 
 /** The line's total shared evenly among `spools`, half a cent rounding up, as the service does. */
-export const shared = (total: number, spools: number) => Math.round(Math.round(total * 100) / spools) / 100;
+export const shared = (total: number, spools: number) =>
+  // EPSILON keeps a half cent that floats store just under, such as 0.03 / 2, rounding up.
+  Math.round((total / spools + Number.EPSILON) * 100) / 100;
 
 /** What a bundle's own count changes in the service's `spools`, which leaves out a bundle without one. */
 function change(counts: Counts, at: number, line: InvoiceLine): number {
@@ -28,6 +30,6 @@ export function spoolsToAdd(review: InvoiceReview, counts: Counts): number {
   return bundles.reduce((sum, value) => sum + value, review.spools);
 }
 
-/** The bundles not yet counted, which the summary names. */
+/** The places of the bundles not yet counted, which the summary names. */
 export const uncounted = (review: InvoiceReview, counts: Counts) =>
-  review.lines.filter((line, at) => isBundle(line) && countOf(counts, at, line) === null);
+  review.lines.flatMap((line, at) => (isBundle(line) && countOf(counts, at, line) === null ? [at] : []));

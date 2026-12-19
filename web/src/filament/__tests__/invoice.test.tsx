@@ -385,3 +385,24 @@ test("Cancel goes back to My spools with the filters last used there", async () 
 
   expect(window.location.pathname + window.location.search).toBe("/filament/spools?q=jade");
 });
+
+test("uncounted bundles are each named until counted, even two of the same name", async () => {
+  const starter = bundle({ name: "PLA Starter Bundle", pack: null, spools: null, price_each: null, total: 0.029 });
+  const { user } = await openBundle([{ ...starter, name: "ASA Bundle", total: 2.01 }, starter, starter], 0);
+  const summary = screen.getByRole("region", { name: "Import summary" });
+  const named = () => within(summary).queryAllByText(/isn’t counted until you enter the quantity/);
+  expect(named()).toHaveLength(3);
+
+  for (const [at, name] of ["Line 01", "Line 02", "Line 03"].entries()) {
+    const card = screen.getByRole("article", { name });
+    await user.click(within(card).getByRole("button", { name: "Enter count" }));
+    await user.type(within(card).getByLabelText("Spools per bundle"), "2");
+    await user.click(within(card).getByRole("button", { name: "Save count" }));
+    expect(named()).toHaveLength(2 - at);
+  }
+
+  // Shared as the service does: divided, then half a cent rounding up.
+  expect(within(screen.getByRole("article", { name: "Line 01" })).getByText("USD 1.01")).toBeTruthy();
+  expect(within(screen.getByRole("article", { name: "Line 02" })).getByText("USD 0.01")).toBeTruthy();
+  expect(spoolsToAdd()).toBe("6 spools");
+});

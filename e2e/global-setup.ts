@@ -36,7 +36,7 @@ export default async function globalSetup(config: FullConfig) {
     // Visiting optional settings anonymously must not force sign-in or show profile controls.
     const guest = await browser.newPage({ baseURL });
     await guest.goto("/settings?category=projects");
-    await expect(guest.getByText("Projects settings are not available here.")).toBeVisible();
+    await expect(guest.getByText("Library settings are not available here.")).toBeVisible();
     await expect(guest.getByRole("heading", { name: "Appearance" })).toBeVisible();
     await guest.close();
 

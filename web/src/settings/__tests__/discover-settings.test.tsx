@@ -9,11 +9,11 @@ async function openSettings() {
   window.history.replaceState(null, "", "/settings?category=projects");
   const user = userEvent.setup();
   render(<Settings />);
-  const projects = within(await screen.findByRole("region", { name: "Projects" }));
+  const projects = within(await screen.findByRole("region", { name: "Library" }));
   return { user, projects };
 }
 
-test("the Projects category shows the provider and communities", async () => {
+test("the Library category shows the provider and communities", async () => {
   fakeApi({ [`GET ${settingsPath}`]: { body: settings } });
   const { projects } = await openSettings();
   expect(await projects.findByRole("combobox", { name: "Provider" })).toBeTruthy();
@@ -168,7 +168,7 @@ test("retrying a failed reload replaces the stale post-save error with the saved
   await user.click(await projects.findByRole("button", { name: "Remove key" }));
   expect((await projects.findByRole("alert")).textContent).toMatch(/saved, but could not be reloaded/i);
   api.route(`GET ${settingsPath}`, { body: { ...settings, provider: null, has_api_key: false } });
-  await user.click(projects.getByRole("button", { name: "Retry Projects settings" }));
+  await user.click(projects.getByRole("button", { name: "Retry Discover settings" }));
   expect(await projects.findByRole("combobox", { name: "Provider" })).toHaveProperty("value", "");
   expect(projects.queryByRole("alert")?.textContent).toBeUndefined();
   expect(projects.queryByRole("button", { name: "Remove key" })).toBeNull();
@@ -220,21 +220,21 @@ test.each([401, 403, 404, 502, 503])(
     const api = fakeApi({ [`GET ${settingsPath}`]: () => reply });
     window.history.replaceState(null, "", "/settings");
     render(<Settings />);
-    const settled = waitForElementToBeRemoved(screen.getByRole("link", { name: "Projects" }));
+    const settled = waitForElementToBeRemoved(screen.getByRole("link", { name: "Library" }));
     answer();
     await settled;
-    expect(Boolean(screen.queryByRole("region", { name: "Projects" }))).toBe(false);
+    expect(Boolean(screen.queryByRole("region", { name: "Library" }))).toBe(false);
     expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
     expect(api.navigations()).toEqual([]);
   },
 );
 
-test("an unexpected Projects settings error offers a retry", async () => {
+test("an unexpected Discover settings error offers a retry", async () => {
   const api = fakeApi({ [`GET ${settingsPath}`]: { status: 500 } });
   const { user, projects } = await openSettings();
-  expect(projects.getByText("Projects settings are unavailable.")).toBeTruthy();
+  expect(projects.getByText("Discover settings are unavailable.")).toBeTruthy();
   api.route(`GET ${settingsPath}`, { body: settings });
-  await user.click(projects.getByRole("button", { name: "Retry Projects settings" }));
+  await user.click(projects.getByRole("button", { name: "Retry Discover settings" }));
   expect(await projects.findByRole("combobox", { name: "Provider" })).toBeTruthy();
 });
 
@@ -243,7 +243,7 @@ test("a disabled API key field points the operator to the encryption-key setup g
   const { projects } = await openSettings();
   expect(await projects.findByLabelText("Web search API key")).toHaveProperty("disabled", true);
   expect(projects.getByText("PROJECT_DISCOVER_KEY")).toBeTruthy();
-  expect(projects.getByRole("link", { name: /set up projects discover/i }).getAttribute("href")).toBe(
+  expect(projects.getByRole("link", { name: /set up discover/i }).getAttribute("href")).toBe(
     "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/discover.md",
   );
 });

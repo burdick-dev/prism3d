@@ -1,7 +1,7 @@
 import { type ReactNode, useId, useState } from "react";
 import { Mark } from "./brand/mark";
 import { useNarrowMenu } from "./shell-menu";
-import { SidebarToggle, WorkshopLinks } from "./shell-navigation";
+import { SidebarHelp, SidebarToggle, WorkshopLinks } from "./shell-navigation";
 import "./shell.css";
 
 type Props = { current: string; children: ReactNode; standaloneProjects?: boolean };
@@ -43,7 +43,6 @@ export function Shell({ current, children, standaloneProjects = false }: Props) 
             <span>{standaloneProjects ? "Projects" : "Prism3D"}</span>
           </div>
           <span className="sidebar-menu-title">{standaloneProjects ? "Projects" : "Workshop"}</span>
-          <SidebarToggle collapsed={collapsed} onClick={toggleSidebar} />
           <button
             ref={menu.button}
             type="button"
@@ -62,15 +61,23 @@ export function Shell({ current, children, standaloneProjects = false }: Props) 
             )}
           </button>
         </div>
-        <nav id={navId} aria-label="Main" className="sidebar-links">
-          <WorkshopLinks
-            current={current}
-            standaloneProjects={standaloneProjects}
-            collapsed={collapsed}
-            onSelect={menu.select}
-          />
-        </nav>
-        <Mark className="sidebar-rail-mark" />
+        <div
+          className="sidebar-middle"
+          onScroll={({ currentTarget }) => {
+            currentTarget.style.setProperty("--sidebar-scroll-offset", `${currentTarget.scrollTop}px`);
+          }}
+        >
+          <nav id={navId} aria-label="Main" className="sidebar-links">
+            <WorkshopLinks
+              current={current}
+              standaloneProjects={standaloneProjects}
+              collapsed={collapsed}
+              onSelect={menu.select}
+            />
+          </nav>
+          {collapsed ? null : <SidebarHelp />}
+        </div>
+        <SidebarToggle collapsed={collapsed} onClick={toggleSidebar} />
       </aside>
       <main>{children}</main>
     </div>

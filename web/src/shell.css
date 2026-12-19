@@ -13,10 +13,7 @@
   background: var(--surface);
   border-inline-end: 1px solid var(--line);
   height: 100dvh;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-width: thin;
-  padding: 1rem 0.75rem;
+  padding: 1rem 0.75rem 0.75rem;
 }
 
 .sidebar-top {
@@ -45,7 +42,6 @@
   display: flex;
   flex-direction: column;
   gap: 0.375rem;
-  margin-block-start: 1.125rem;
 }
 
 .sidebar-links > a {
@@ -79,6 +75,7 @@
 
 .sidebar-width-button:hover,
 .sidebar-menu-button:hover,
+.sidebar-github:hover,
 .sidebar-links > a:hover {
   background: var(--sunken);
 }
@@ -101,12 +98,63 @@
 
 .sidebar-menu-button,
 .sidebar-menu-title,
-.sidebar-rail-mark,
 .sidebar .sidebar-tooltip {
   display: none;
 }
 
 @media (width >= 900px) {
+  .sidebar {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 0.625rem;
+  }
+
+  /* Only the middle scrolls. Help sits above the width button when it fits,
+     without crowding out the destinations at shorter viewport heights. */
+  .sidebar-middle {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+  }
+
+  .sidebar-links {
+    flex: none;
+  }
+
+  .sidebar-width-button {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding-inline: 0.75rem;
+    text-align: start;
+    font: var(--type-body);
+  }
+
+  .sidebar-help {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    margin-block-start: auto;
+    padding-block-start: 0.25rem;
+    border-block-start: 1px solid var(--line);
+  }
+
+  .sidebar-github {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 0.5rem;
+    color: var(--ink);
+  }
+
+  .sidebar .sidebar-github > svg {
+    fill: currentColor;
+    stroke: none;
+  }
+
   .shell[data-sidebar-collapsed] {
     --sidebar-width: 4.25rem;
   }
@@ -115,8 +163,16 @@
     padding-inline: 0.25rem;
   }
 
-  [data-sidebar-collapsed] :is(.sidebar-brand, .sidebar-link-label) {
+  [data-sidebar-collapsed] :is(.sidebar-brand span, .sidebar-link-label) {
     display: none;
+  }
+
+  [data-sidebar-collapsed] .sidebar-brand {
+    padding-inline-start: 0;
+  }
+
+  [data-sidebar-collapsed] .sidebar-middle {
+    scrollbar-gutter: stable both-edges;
   }
 
   [data-sidebar-collapsed] :is(.sidebar-top, .sidebar-links > a) {
@@ -129,26 +185,31 @@
     padding: 0;
   }
 
-  [data-sidebar-collapsed] .sidebar-rail-mark {
-    display: block;
-    width: 1.3125rem;
-    height: 1.375rem;
-    margin: 1.125rem auto 0;
+  [data-sidebar-collapsed] .sidebar-width-button {
+    justify-self: center;
+    justify-content: center;
+    width: 2.75rem;
+    padding: 0;
   }
 
-  [data-sidebar-collapsed] .sidebar-tooltip {
+  .sidebar .sidebar-tooltip {
     display: block;
-    /* A fixed-position label keeps the link's vertical alignment without getting
+    /* A fixed-position label keeps the control's vertical alignment without getting
        clipped by the short-window scrollbar. The transparent border bridges the gap. */
     position: fixed;
     inset-inline-start: calc(var(--sidebar-width) - 0.875rem);
-    border-inline-start: 0.875rem solid transparent;
+    border-inline-start: 1.375rem solid transparent;
     border-radius: 0.375rem;
     padding: 0.375rem 0.625rem;
     background: var(--accent) padding-box;
     color: var(--on-accent);
     font: var(--type-secondary);
     white-space: nowrap;
+  }
+
+  /* The fixed label escapes the scrollport, so its static position excludes the scroll offset. */
+  .sidebar-middle .sidebar-tooltip {
+    translate: 0 calc(0px - var(--sidebar-scroll-offset, 0px));
   }
 }
 
@@ -188,6 +249,7 @@ main {
   }
 
   .sidebar-width-button,
+  .sidebar-help,
   .sidebar[data-menu-open] .sidebar-brand,
   .sidebar-links {
     display: none;

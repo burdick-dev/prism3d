@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Banner } from "../../ui";
+import type { Start } from "../add-spool/custom-form";
 import { FilamentCombobox } from "../add-spool/filament-combobox";
 import { weight } from "../data/format";
 import type { InvoiceColor } from "../data/invoice";
@@ -192,31 +193,37 @@ function Matches({
 
 /** Any color in the catalog: find its filament, choose its color, then Choose. */
 function Search({ busy, onChoose }: { busy: boolean; onChoose: (color: string) => void }) {
-  const [filament, setFilament] = useState<string | null>(null);
+  const [filament, setFilament] = useState("");
   const [color, setColor] = useState<string | null>(null);
+  // The search offers no blank start, so each start is a filament.
+  const pick = (start: Start) => {
+    setFilament(start.kind === "filament" ? start.id : "");
+    setColor(null);
+  };
   return (
     <section className="choose-search" aria-label="Find in the catalog">
-      <FilamentCombobox
-        chosen={filament ?? ""}
-        name={null}
-        offerBlank={false}
-        onStart={(start) => {
-          if (start.kind !== "filament") return;
-          setFilament(start.id);
-          setColor(null);
-        }}
-      />
+      <FilamentCombobox chosen={filament} name={null} offerBlank={false} onStart={pick} />
       {filament ? <Colors filament={filament} chosen={color} onChoose={setColor} /> : null}
-      <div>
-        <button
-          type="button"
-          className="pill primary"
-          disabled={!color || busy}
-          onClick={() => color && onChoose(color)}
-        >
-          Choose
-        </button>
-      </div>
+      <ChooseButton color={color} busy={busy} onChoose={onChoose} />
     </section>
+  );
+}
+
+/** Choose, once a color is picked and while nothing is saving. */
+function ChooseButton({
+  color,
+  busy,
+  onChoose,
+}: {
+  color: string | null;
+  busy: boolean;
+  onChoose: (color: string) => void;
+}) {
+  return (
+    <div>
+      <button type="button" className="pill primary" disabled={!color || busy} onClick={() => color && onChoose(color)}>
+        Choose
+      </button>
+    </div>
   );
 }

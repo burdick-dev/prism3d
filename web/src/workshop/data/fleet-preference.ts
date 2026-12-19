@@ -3,18 +3,29 @@ import { workshopClient } from "./query";
 
 export const fleetLayouts = { cards: "Cards", compact: "Compact" } as const;
 export type FleetLayout = keyof typeof fleetLayouts;
+export type FleetPreference = { layout: FleetLayout; profileScope: string };
 
 const path = "/api/printers/display-preference";
 const key = ["fleet-display-preference"] as const;
+const unavailable = new Set([401, 404]);
 
-async function read(signal: AbortSignal): Promise<FleetLayout | null> {
+function defaultView(value: unknown): FleetLayout {
+  if (value === "cards" || value === "compact") return value;
+  throw new Error("Unknown default view");
+}
+
+function profileScope(value: unknown): string {
+  if (typeof value === "string" && value !== "") return value;
+  throw new Error("Missing fleet preference scope");
+}
+
+async function read(signal: AbortSignal): Promise<FleetPreference | null> {
   const response = await fetch(path, { credentials: "same-origin", signal });
   // An open workshop still offers both views to guests. A partial upgrade may not expose the preference yet.
-  if (response.status === 401 || response.status === 404) return null;
+  if (unavailable.has(response.status)) return null;
   if (!response.ok) throw new Error("Could not read the default view");
-  const { default_view } = await response.json();
-  if (default_view !== "cards" && default_view !== "compact") throw new Error("Unknown default view");
-  return default_view;
+  const { default_view, profile_scope } = await response.json();
+  return { layout: defaultView(default_view), profileScope: profileScope(profile_scope) };
 }
 
 export function useFleetPreference() {
@@ -24,13 +35,15 @@ export function useFleetPreference() {
   );
 }
 
-export async function saveFleetPreference(defaultView: FleetLayout) {
+export async function saveFleetPreference(preference: FleetPreference): Promise<"saved" | "profile-changed"> {
   const response = await fetch(path, {
     method: "PUT",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ default_view: defaultView }),
+    body: JSON.stringify({ default_view: preference.layout, profile_scope: preference.profileScope }),
   });
+  if (response.status === 412 || response.status === 401) return "profile-changed";
   if (!response.ok) throw new Error("Could not save the default view");
-  workshopClient.setQueryData(key, defaultView);
+  workshopClient.setQueryData(key, preference);
+  return "saved";
 }

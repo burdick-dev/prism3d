@@ -6,6 +6,7 @@ import { WorkshopScreen } from "../screen";
 import { printer } from "./fixtures";
 import { workshop } from "./workshop-api";
 
+const profile = "67156da3-620e-499c-889b-8359d95ddd16";
 const atlas = printer({
   name: "Atlas",
   job_state: "paused",
@@ -44,7 +45,9 @@ function card(name: string) {
 
 function openFleet(printers = [atlas, offline], defaultView?: "cards" | "compact") {
   const api = workshop(printers);
-  if (defaultView) api.route("GET /api/printers/display-preference", { body: { default_view: defaultView } });
+  if (defaultView) {
+    api.route("GET /api/printers/display-preference", { body: { default_view: defaultView, profile_scope: profile } });
+  }
   const stream = api.stream("/api/printers/events");
   const user = userEvent.setup();
   const mounted = render(<WorkshopScreen />);
@@ -120,14 +123,16 @@ test("a new fleet visit uses the saved default, and temporary choices never writ
 });
 
 test("a slow preference read doesn't overwrite a layout selected on the fleet", async () => {
-  const loaded = Promise.withResolvers<{ body: { default_view: "compact" } }>();
+  const loaded = Promise.withResolvers<{ body: { default_view: "compact"; profile_scope: string } }>();
   const api = workshop([atlas]);
   api.route("GET /api/printers/display-preference", () => loaded.promise);
   const user = userEvent.setup();
   render(<WorkshopScreen />);
 
+  await screen.findByText("bracket.3mf");
+  expect(card("Atlas").getByRole("button", { name: "Resume" })).toBeTruthy();
   await user.click(view("Cards"));
-  await act(async () => loaded.resolve({ body: { default_view: "compact" } }));
+  await act(async () => loaded.resolve({ body: { default_view: "compact", profile_scope: profile } }));
   await screen.findByRole("heading", { name: "Temperatures" });
   expect(view("Cards").getAttribute("aria-pressed")).toBe("true");
   expect(card("Atlas").queryByRole("button", { name: "Show details, Atlas" })).toBeNull();

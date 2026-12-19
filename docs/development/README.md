@@ -198,7 +198,7 @@ From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves 
 
 `GET /api/printers` includes each printer's optional `location` and the catalog's `model.brand`. `GET /api/printer-models` includes the same brand; a generic model has none. Add and edit accept `location` as text of up to 80 characters after trimming. An edit that omits it keeps the saved value; blank text or `null` clears it. Changing only the location does not reconnect the printer.
 
-`GET /api/printers/display-preference` returns `{ "default_view": "cards" }` or `{ "default_view": "compact" }` for the current profile, and is not cacheable. `PUT` accepts the same shape and returns 204. Both require sign-in, even in an open workshop. Settings writes the preference; opening the fleet only reads it. The temporary layout and open Compact tiles live in the fleet visit, independently of the sidebar width and printer connections.
+`GET /api/printers/display-preference` returns `default_view` (`cards` or `compact`) and `profile_scope` (the signed-in profile's UUID), and is not cacheable. `PUT` takes the same fields and returns 204, or 412 if the signed-in profile has changed since the read. The scope only guards against a stale save; the session always determines whose preference is edited. Both routes require sign-in, even in an open workshop. Settings writes the preference; opening the fleet only reads it and never waits on it to show printer cards. The temporary layout and open Compact tiles live in the fleet visit, independently of the sidebar width and printer connections.
 
 ## Home Assistant
 

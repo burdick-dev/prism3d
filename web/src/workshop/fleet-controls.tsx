@@ -68,7 +68,7 @@ export function FleetToolbar({
   hasPrinters: boolean;
   results: FleetResults;
   view: FleetView;
-  display: Pick<FleetDisplay, "layout" | "ready" | "setLayout">;
+  display: Pick<FleetDisplay, "layout" | "setLayout">;
   onChange: ChangeFleet;
 }) {
   const emptySearch = results.searching && results.shown.length === 0;

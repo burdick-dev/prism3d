@@ -7,14 +7,14 @@ const choices = [
   { key: "compact", icon: "M2 3h12M2 8h12M2 13h12" },
 ] as const;
 
-export function FleetLayoutSwitch({ layout, ready, setLayout }: Pick<FleetDisplay, "layout" | "ready" | "setLayout">) {
+export function FleetLayoutSwitch({ layout, setLayout }: Pick<FleetDisplay, "layout" | "setLayout">) {
   return (
     <fieldset className="fleet-layout-switch" aria-label="Fleet view">
       {choices.map(({ key, icon }) => (
         <button
           key={key}
           type="button"
-          aria-pressed={ready && layout === key}
+          aria-pressed={layout === key}
           onClick={(event) => {
             // Cards can remove the disclosure that had focus before a pointer click.
             event.currentTarget.focus({ preventScroll: true });

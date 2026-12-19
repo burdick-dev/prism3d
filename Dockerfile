@@ -18,6 +18,10 @@ WORKDIR /src/web
 COPY web/package.json web/bun.lock ./
 RUN bun install --frozen-lockfile
 COPY web/ ./
+ARG VITE_PRISM3D_VERSION
+ARG VITE_PRISM3D_BUILD
+ARG VITE_PRISM3D_PUBLISHED
+ARG VITE_PRISM3D_RELEASE_TAG
 RUN bun run build
 
 # The Open Filament Database (MIT) with its license, for the printer service's filament details.

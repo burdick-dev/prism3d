@@ -112,3 +112,10 @@ Stop all old writers before applying it: they neither record credit nor
 check usage restrictions. Protect the database and backups as private; they
 contain evidence references. Use the coordinated upgrade and recovery
 procedure above rather than downgrading a binary or deleting review rows.
+
+Migration 17 records the exact source of a `revision` origin separately from
+edit parents and inputs. Existing revisions have no source pointer. Stop all
+older instances before upgrading: their restore query omits the required
+pointer when copying a snapshot that contains this origin. The transaction
+fails without committing a restore receipt. Retry on a compatible instance
+using the [upgrade procedure](../../../docs/guides/projects-library.md#upgrading-to-local-designs).

@@ -13,7 +13,7 @@ Suppose a person designed `bracket.FCStd`, exported `bracket.step` and `bracket.
 | Add a representation or alternate profile | New file with its own first revision, at project level or in a chosen model | An edit parent or conversion from a matching stem |
 | Update a file | New revision of the chosen file from an explicit compatible parent, even on an older branch | The latest save as parent |
 | Record a conversion or arrangement | Exact input revision IDs, separate from the edit parent | That a sibling file or the parent's inputs were used |
-| Start from an existing save | New history with an origin pointing to that exact revision; preserve required credit | Continuing membership in the source project |
+| [Start from an existing save](README.md#start-from-a-saved-revision) | New history with an origin pointing to that exact revision; preserve required credit | Continuing membership in the source project |
 
 An authorized copy between projects must remain readable from the destination's own storage after a move. Reuse blobs within a location, not membership or receipts. A source ID is never a download capability. Do not silently substitute a rebuilt legacy archive for an unavailable original.
 

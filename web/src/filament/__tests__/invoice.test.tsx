@@ -7,11 +7,12 @@ import type { InvoiceReview } from "../data/invoice";
 import { openImport } from "./import-fixtures";
 import { choose, line, open, pdf, REVIEW, review } from "./invoice-fixtures";
 
-test("My spools offers Add from invoice, whose Cancel goes back", async () => {
+test("Add a spool offers Add from invoice, whose Cancel goes back", async () => {
   const user = userEvent.setup();
   openImport("/filament/spools");
 
-  await user.click(await screen.findByRole("link", { name: "Add from invoice" }));
+  await user.click(await screen.findByRole("link", { name: "Add a spool" }));
+  await user.click(await screen.findByRole("link", { name: /^Add from invoice/ }));
 
   expect(await screen.findByRole("heading", { level: 1, name: "Add from invoice" })).toBeTruthy();
   expect(window.location.pathname).toBe("/filament/invoice");
@@ -170,7 +171,8 @@ test("Cancel goes back to My spools with the filters last used there", async () 
   const user = userEvent.setup();
   openImport("/filament/spools?q=jade");
 
-  await user.click(await screen.findByRole("link", { name: "Add from invoice" }));
+  await user.click(await screen.findByRole("link", { name: "Add a spool" }));
+  await user.click(await screen.findByRole("link", { name: /^Add from invoice/ }));
   await screen.findByRole("heading", { level: 1, name: "Add from invoice" });
   await user.click(screen.getByRole("link", { name: "Cancel" }));
 

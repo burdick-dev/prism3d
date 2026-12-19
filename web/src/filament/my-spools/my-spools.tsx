@@ -1,5 +1,6 @@
 import { useEffect, useId } from "react";
 import { Banner } from "../../ui";
+import { ADD_SPOOL } from "../add-spool/add-spool";
 import { counted } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
 import { getOnOrder, type OnOrderSpool } from "../data/on-order";
@@ -119,7 +120,7 @@ function Groups({ shelf, filters }: { shelf: Shelf; filters: SpoolFilters }) {
   );
 }
 
-/** Bring in spools: from another app's export, from an invoice (#361), or one at a time. */
+/** Bring in spools: from another app's export, or Add a spool, which offers an invoice or the catalog. */
 function SpoolsActions({ narrow }: { narrow: boolean }) {
   return (
     <div className="spools-actions">
@@ -128,10 +129,7 @@ function SpoolsActions({ narrow }: { narrow: boolean }) {
           Import spools
         </Link>
       )}
-      <Link className="pill secondary" href="/filament/invoice">
-        {narrow ? "Invoice" : "Add from invoice"}
-      </Link>
-      <Link className="pill primary" href={catalogAddress()}>
+      <Link className="pill primary" href={ADD_SPOOL}>
         {narrow ? "+ Add" : "Add a spool"}
       </Link>
     </div>

@@ -132,6 +132,34 @@ Automatic capture advertises only due edits whose exact parents and transitive s
 
 If inline credit alone would take an editable `project.json` over 4 MiB, the compact manifest sets `attribution_source` to `revision_id` and omits **all** inline revision credit. Resolve each ID in `/files`. This does not truncate history, remove ZIP attribution or relax the size limit on the underlying working manifest.
 
+### Start from a saved revision
+
+`POST /api/projects/library/from-revision` starts an independent history from one exact save, even on an older branch. Send the upload and import-scope headers from `/local` and JSON (64 KiB maximum), not a file. Both projects must be private to the same writer. Use the project detail's `location_revision` and the `/files` generation for each existing project.
+
+```json
+{
+  "import_id": "dd28c388-dbb0-4ee4-80aa-e344fb5fe733",
+  "location_id": "2fa06ce1-3122-4354-80db-322e81ba0933",
+  "source": {
+    "project_id": "091bc96c-fc05-4380-ab70-37196e13d2ef",
+    "revision_id": "af2e81b1-d4ac-41aa-aeed-4eb142465697",
+    "location_revision": "bb018d3b-c5f5-46d8-9897-04add5604eb4",
+    "generation": 3
+  },
+  "destination": {"type": "new", "title": "Bracket variant"},
+  "permission": {
+    "basis": "permission",
+    "evidence": {"granted_by": "Designer", "reference": "Approval letter, section 2"},
+    "uses": {"managed_storage": "allowed", "editable_copy": "allowed"}
+  }
+}
+```
+
+- **New model:** replace `destination` with `{"type":"new_model","project_id":"…","location_revision":"…","generation":4,"name":"Variant"}`. This can be the source project. Use the destination's current `location_id`. Adding a model leaves the project's original presentation intact.
+- **Permission:** the source, its edit parents and all recorded inputs must explicitly allow `remix`. [Review unreviewed saves](#review-a-saved-revision) first. Supply a separate declaration for the destination; `own_design` requires that basis throughout the source history. A copy cannot broaden ZIP export or restore permissions.
+- **History:** the service verifies the retained original and stores it at the destination. It never substitutes a rebuilt package. The new first revision has `origin: "revision"`, no edit parent and no input links. `/files` includes `source_revision` with `project_id` and `revision_id` only for current source members. Public `attribution.source_credits` survives loss of source access. Snapshot exports omit source IDs and private evidence.
+- **Recovery:** a 201 returns a [grouped receipt](#import-a-reviewed-group-of-local-designs) with one entry (`id` equals `import_id`, plus `model_id`, `file_id` and `revision_id`). Look up the receipt after a lost response. An identical retry returns 200. Changed intent, stale generation, changed binding or a newly shared project returns 409.
+
 ### Files in a saved project
 
 `GET /api/projects/library/{id}/files` lists a member's project files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.

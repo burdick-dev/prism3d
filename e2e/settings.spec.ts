@@ -17,9 +17,9 @@ test("sign-in returns to the requested Settings category and reload keeps it sel
   await expect(projects).toHaveAttribute("aria-current", "page");
 });
 
-for (const [width, scheme] of [
-  [390, "light"],
-  [1356, "dark"],
+for (const [width, scheme, accent, axis] of [
+  [390, "light", "rgb(46, 52, 64)", "y"],
+  [1356, "dark", "rgb(230, 233, 238)", "x"],
 ] as const) {
   test(`Settings categories work with the keyboard at ${width}px in ${scheme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -34,7 +34,6 @@ for (const [width, scheme] of [
     await expect(nav).toHaveCSS("color-scheme", scheme);
     const theme = page.getByRole("radiogroup", { name: "Theme" });
     const chosen = theme.getByText("System", { exact: true });
-    const accent = scheme === "light" ? "rgb(46, 52, 64)" : "rgb(230, 233, 238)";
     await expect(chosen).toHaveCSS("border-color", accent);
     await expect(chosen).toHaveCSS("border-width", "2px");
     await workshop.focus();
@@ -52,8 +51,7 @@ for (const [width, scheme] of [
     const storage = await page.getByRole("heading", { name: "Storage locations" }).boundingBox();
     const discover = await page.getByRole("heading", { name: "Discover search" }).boundingBox();
     if (!storage || !discover) throw new Error("The Projects controls were not laid out");
-    if (width === 390) expect(discover.y).toBeGreaterThan(storage.y);
-    else expect(discover.x).toBeGreaterThan(storage.x);
+    expect(discover[axis]).toBeGreaterThan(storage[axis]);
     await page.goBack();
     await expect(filament).toHaveAttribute("aria-current", "page");
     await expect(filament).toBeFocused();

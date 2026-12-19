@@ -64,6 +64,25 @@ fn codes(answer: &Value) -> Vec<String> {
         .collect()
 }
 
+/// A printer's external holder, which the service adds when it first lists the places.
+async fn holder(service: &Service) -> String {
+    sqlx::query(
+        "insert into printers (id, name, model) values (gen_random_uuid(), 'Voron', 'Voron 2.4')",
+    )
+    .execute(&service.pool)
+    .await
+    .expect("printer");
+    let places = service.get("/api/filament/places").await;
+    places["places"]
+        .as_array()
+        .expect("places")
+        .iter()
+        .find(|place| place["kind"] == "external")
+        .and_then(|place| place["code"].as_str())
+        .expect("a holder")
+        .to_string()
+}
+
 async fn spool(service: &Service, code: &str) -> Value {
     service.get(&format!("/api/filament/spools/{code}")).await
 }
@@ -183,7 +202,9 @@ async fn a_purchase_that_breaks_a_rule_is_refused_in_words() {
     let mut empty = purchase(json!({ "on_order": true }));
     empty["lines"] = json!([]);
     let mut below_zero = purchase(json!({ "on_order": true }));
-    below_zero["lines"][0]["total"] = json!(-1);
+    // Shared by three, -0.01 would round to free spools.
+    below_zero["lines"][0]["total"] = json!(-0.01);
+    below_zero["lines"][0]["spools"] = json!(vec![json!({ "color_id": BASIC_RED }); 3]);
     let mut too_many = purchase(json!({ "on_order": true }));
     too_many["lines"][1]["spools"] = json!(vec![json!({ "color_id": JADE_WHITE }); 198]);
     let mut most = too_many.clone();
@@ -212,4 +233,27 @@ async fn a_purchase_that_breaks_a_rule_is_refused_in_words() {
     let (status, body) = service.post(IMPORT, most).await;
     assert_eq!(status, 201, "200 spools: {body}");
     assert_eq!(codes(&body).len(), 200);
+}
+
+#[tokio::test]
+async fn an_external_holder_takes_one_spool() {
+    let service = service().await;
+    let holder = holder(&service).await;
+    let mut one = purchase(json!({ "to": { "place": holder } }));
+    one["lines"] = json!([one["lines"][1].clone()]);
+
+    let (status, body) = service
+        .post(IMPORT, purchase(json!({ "to": { "place": holder } })))
+        .await;
+    assert_eq!(status, 422, "{body}");
+    assert_eq!(
+        body["error"],
+        "An external holder takes one spool. Choose a shelf or cabinet for several."
+    );
+    assert_eq!(spools_held(&service).await["spools"], 0);
+
+    let (status, body) = service.post(IMPORT, one).await;
+    assert_eq!(status, 201, "{body}");
+    let gift = spool(&service, &codes(&body)[0]).await;
+    assert_eq!(gift["place"]["code"], holder.as_str());
 }

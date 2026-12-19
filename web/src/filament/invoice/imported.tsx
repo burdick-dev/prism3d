@@ -98,7 +98,29 @@ export function Failed({ error, counted: names, onAgain }: FailedProps) {
   );
 }
 
-export type Added = { codes: string[]; names: string[]; labels: boolean };
+/**
+ * The import was sent but no answer came, so it may have been stored. Importing again could add
+ * every spool twice, so this offers the lists to check instead.
+ */
+export function Unknown() {
+  return (
+    <section className="invoice-card" aria-labelledby="invoice-unknown">
+      <h2 id="invoice-unknown">The spools may have been added</h2>
+      <p>Prism3D did not answer. Check My spools and On order before you import this invoice again.</p>
+      <div className="invoice-actions">
+        <Link className="pill primary" href={MY_SPOOLS}>
+          View My spools
+        </Link>
+        <Link className="pill secondary" href={`${MY_SPOOLS}?ordered=true`}>
+          View on order
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+/** What was added: each spool's code and name in line order, and their place, or null on order. */
+export type Added = { codes: string[]; names: string[]; labels: boolean; place: string | null };
 
 /** Each new spool's label, to print. */
 function Labels({ codes }: { codes: string[] }) {
@@ -162,10 +184,10 @@ function Waiting({ added }: { added: Added }) {
 }
 
 /** The import's outcome: in stock at the place, or on order. */
-export function Done({ added, place, ...order }: Order & Where & { added: Added }) {
+export function Done({ added, ...order }: Order & { added: Added }) {
   return (
     <div className="invoice-columns">
-      {place === null ? <Waiting added={added} /> : <InStock added={added} place={place} />}
+      {added.place === null ? <Waiting added={added} /> : <InStock added={added} place={added.place} />}
       <OrderAside {...order} title="Purchase" />
     </div>
   );

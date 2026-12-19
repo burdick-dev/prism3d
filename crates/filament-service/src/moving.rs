@@ -148,6 +148,28 @@ pub(crate) async fn move_to(
 }
 
 /// Moves the locked spool `spool` to `to`, and records where it came from.
+/// Refuses several spools for an external holder, which holds one: each would push the last out.
+pub(crate) async fn check_room(
+    change: &mut Change<'_>,
+    to: &Destination,
+    spools: usize,
+) -> Result<(), Failure> {
+    let Some(code) = to.place.as_deref().filter(|_| spools > 1) else {
+        return Ok(());
+    };
+    let kind: Option<String> = sqlx::query_scalar("select kind from places where code = $1")
+        .bind(crate::places::normal(code))
+        .fetch_optional(&mut **change)
+        .await?;
+    if kind.as_deref() == Some("external") {
+        return Err(Failure::Refused(
+            "An external holder takes one spool. Choose a shelf or cabinet for several."
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) async fn place_it(
     change: &mut Change<'_>,
     spool: Uuid,

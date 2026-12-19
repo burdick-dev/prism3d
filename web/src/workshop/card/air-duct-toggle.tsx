@@ -22,7 +22,7 @@ export function AirDuctToggle({
 }: {
   duct: AirDuct;
   idle: boolean;
-  onSet: (mode: number) => Promise<Outcome>;
+  onSet?: (mode: number) => Promise<Outcome>;
 }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -38,7 +38,7 @@ export function AirDuctToggle({
   const now = known ?? { mode: duct.mode, name: `Mode ${duct.mode}`, tone: "unknown", detail: null };
   const next = modes.find((each) => each.mode !== duct.mode && duct.modes.includes(each.mode));
   async function flip() {
-    if (!next || busy) return;
+    if (!onSet || !next || busy) return;
     if (!idle) return setNotice(notices.airDuctIdleOnly);
     setNotice(null);
     setBusy(true);
@@ -54,9 +54,9 @@ export function AirDuctToggle({
           type="button"
           className={`duct-switch ${now.tone}`}
           aria-label={`Air duct: ${now.name}`}
-          title={next ? `Switch to ${next.name}` : undefined}
+          title={next && onSet ? `Switch to ${next.name}` : undefined}
           aria-busy={busy}
-          disabled={!next}
+          disabled={!onSet || !next}
           onClick={() => void flip()}
         >
           <span className={busy ? "knob busy" : "knob"}>

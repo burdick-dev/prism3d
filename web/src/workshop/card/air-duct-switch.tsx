@@ -13,13 +13,14 @@ const modes: Partial<Record<number, Mode>> = {
 };
 
 /** Keep both mode labels visible and explain the print lock before interaction. */
-export function AirDuctSwitch({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; onSet: SetAirDuct }) {
+export function AirDuctSwitch({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; onSet?: SetAirDuct }) {
   const reasonId = useId();
-  const lockDescription = idle ? undefined : reasonId;
-  const selectMode = idle ? choose : undefined;
+  const lockDescription = !idle && onSet ? reasonId : undefined;
+  const selectMode = idle && onSet ? choose : undefined;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   async function choose(mode: number) {
+    if (!onSet) return;
     setNotice(null);
     setBusy(true);
     const outcome = await onSet(mode);
@@ -38,7 +39,7 @@ export function AirDuctSwitch({ duct, idle, onSet }: { duct: AirDuct; idle: bool
             mode={mode}
             selected={mode === duct.mode}
             lockDescription={lockDescription}
-            busy={busy}
+            disabled={busy || !onSet}
             onSelect={modeAction(mode, duct.mode, selectMode)}
           />
         ))}
@@ -52,13 +53,13 @@ function DuctOption({
   mode,
   selected,
   lockDescription,
-  busy,
+  disabled,
   onSelect,
 }: {
   mode: number;
   selected: boolean;
   lockDescription?: string;
-  busy: boolean;
+  disabled: boolean;
   onSelect?: () => void;
 }) {
   const option = modes[mode] ?? { label: `Mode ${mode}`, accessible: `Air duct: mode ${mode}` };
@@ -70,7 +71,7 @@ function DuctOption({
       aria-label={option.accessible}
       aria-disabled={Boolean(lockDescription)}
       aria-describedby={lockDescription}
-      disabled={busy}
+      disabled={disabled}
       onClick={onSelect}
     >
       {option.glyph ? <PrinterGlyph name={option.glyph} /> : null}

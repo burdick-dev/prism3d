@@ -1,15 +1,19 @@
 import "./filament-details.css";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import type { PrinterError } from "../data/errors";
 import { filamentRows, filamentSummary, slotPlace } from "../data/filament";
 import type { Slot } from "../data/printers";
 import { type SlotAnswer, type SlotPlace, type SlotUnit, useSlotSpool } from "../data/slot-spool";
 import { AssignDialog } from "./assign-dialog";
+import { MonitoringDetail } from "./control-access";
 import { DetailsHeader, Remaining, Source } from "./details-parts";
 import { HoverDetails } from "./hover-details";
 import { PlaceMessage } from "./place-message";
 import { SlotSpoolBox } from "./slot-spool";
 import { useAssigning } from "./use-assigning";
+
+/** Only the filament details need to know whether the enclosing card is monitoring-only. */
+export const FilamentMonitoring = createContext<{ onEdit?: () => void } | null>(null);
 
 /**
  * A loaded slot that shows its filament's details when hovered over, focused, or pressed
@@ -36,6 +40,7 @@ export function SlotWithDetails({
 }) {
   // The dialog is kept here, not in the details, which close when focus moves into it.
   const { assigning, setAssigning, assigned, assignedOne, wrap } = useAssigning();
+  const monitoring = useContext(FilamentMonitoring);
   return (
     <span ref={wrap} className="slot-with-details">
       <HoverDetails
@@ -49,14 +54,14 @@ export function SlotWithDetails({
             printerId={printerId}
             unit={unit}
             message={message}
-            onAssign={setAssigning}
+            onAssign={monitoring ? undefined : setAssigning}
             again={reread}
           />
         )}
       >
         {children}
       </HoverDetails>
-      {assigning ? (
+      {assigning && !monitoring ? (
         <AssignDialog
           slot={slot}
           place={assigning}
@@ -101,10 +106,11 @@ function FilamentDetails({
   printerId: string;
   unit: SlotUnit;
   message: PrinterError | null;
-  onAssign: (place: SlotPlace) => void;
+  onAssign?: (place: SlotPlace) => void;
   again: number;
 }) {
   const answer = useSlotSpool(slot, printerId, unit, again);
+  const monitoring = useContext(FilamentMonitoring);
   return (
     <section
       id={id}
@@ -131,6 +137,9 @@ function FilamentDetails({
         place={answer.place}
         onAssign={onAssign}
       />
+      {monitoring ? (
+        <MonitoringDetail detail="Filament details are read-only here." onEdit={monitoring.onEdit} />
+      ) : null}
     </section>
   );
 }

@@ -5,12 +5,13 @@ import { availableControls, type Control, type Printer } from "../data/printers"
 import { LightAction } from "./light-action";
 
 /** The chamber light as the feed shows it; `null` when Prism3D can't switch it. */
-export type FeedLight = { on: boolean; onToggle: () => void } | null;
+export type FeedLight = { on: boolean; disabled?: boolean; onToggle: () => void } | null;
 
 export function feedLight(printer: Printer, onControl?: (control: Control) => void): FeedLight {
-  if (!onControl || !availableControls(printer).light) return null;
+  const controls = availableControls(printer);
+  if (!onControl || !controls.light) return null;
   const on = printer.light_on === true;
-  return { on, onToggle: () => onControl(on ? "light_off" : "light_on") };
+  return { on, disabled: controls.monitoring, onToggle: () => onControl(on ? "light_off" : "light_on") };
 }
 
 const paths = {
@@ -59,7 +60,9 @@ export function FeedControls({
         <FeedIcon icon="zoomIn" />
       </button>
       {light || float || screen.canFill ? <i aria-hidden="true" /> : null}
-      {light ? <LightAction name="Light" on={light.on} onToggle={light.onToggle} camera /> : null}
+      {light ? (
+        <LightAction name="Light" on={light.on} disabled={light.disabled} onToggle={light.onToggle} camera />
+      ) : null}
       {float ? (
         <button type="button" aria-label="Float the camera" onClick={float}>
           <FeedIcon icon="float" />

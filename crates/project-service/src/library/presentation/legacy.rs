@@ -65,7 +65,7 @@ pub(crate) async fn hydrate(
     profile: Uuid,
     mut project: store::Project,
 ) -> store::Project {
-    if project.embedded.is_none() {
+    if project.kind == "print" && project.embedded.is_none() {
         let result = backfill(state, profile, project.id, project.revision_id).await;
         project.embedded = result.embedded.map(Json);
         project.details_pending = result.pending;

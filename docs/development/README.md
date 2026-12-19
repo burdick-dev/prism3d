@@ -28,6 +28,24 @@ New imports also store the incoming 3MF as a separate gzip-wrapped blob under th
 
 When [Inboxes are configured](../guides/projects-library.md#set-up-an-optional-inbox), `GET /api/projects/library` includes the current profile's authorized folder names in `inboxes`. `GET /api/projects/inbox?name=...` lists eligible files on request. To import one, replace the multipart `file` with `inbox`, `inbox_file` and the listed `inbox_version`, and supply an explicit `location_id`. The listing URL, upload header and import receipt rules still apply. An invalid package or changed selection returns 422 with `code: "invalid_file"`; other validation errors keep the selection and show the server's `error` text. A stale storage location returns 409. The browser never submits a server directory path.
 
+### Start a project with a local design
+
+`POST /api/projects/library/local` starts one writer-private project from the signed-in person's own design. This is an API for clients that have already reviewed the file and destination locally. It does not switch the existing Discover, Inbox or **Import 3MF** screens to the proposed [reviewed intake workflow](library-intake.md#transition-from-immediate-3mf-uploads). Do not use it for third-party downloads or production submissions.
+
+Read `X-Prism3D-Import-Scope` from `GET /api/projects/library` before selection. Send it unchanged with `X-Prism3D-Upload: 1` and these multipart fields:
+
+| Field | Meaning |
+| --- | --- |
+| `import_id` | Fresh UUID per intentional import. Retain it until the outcome is known. |
+| `location_id` | Explicit destination UUID from `GET /api/projects/storage/settings`. Never substitute a new default. |
+| `storage_basis` | `own_design` only. This records the person's declaration that this is their own design and they authorize storing it at the selected location. It does not prove ownership or grant other uses. |
+| `file` | One nonempty file up to 64 MiB. CAD (`fcstd`, `f3d`, `scad`, `sldprt`, `sldasm`, `ipt`, `cad`), exchange (`step`, `stp`, `iges`, `igs`), mesh (`stl`, `obj`, `ply`) or `3mf`. |
+| `title`, `creator`, `license`, `source_url` | Optional attribution. Omit an absent listing. If supplied, the URL must be HTTP(S) without credentials and is never fetched. |
+
+The session determines ownership. A missing, repeated or mismatched scope returns 412. A successful save returns 201 and a Library project. Local receipts include the project `id`, logical `file_id` and initial `revision_id`, not the latest save. The `kind` field is `source`, `exchange` or `mesh` for opaque files; omitted means `print` for compatibility with existing 3MF projects. A missing `source_url` is JSON null, including in working manifests and snapshots. File histories record the initial origin as `own_design`.
+
+After a lost response, `GET /api/projects/library/receipts/{import_id}` returns the current project with the original revision ID, without another upload or Inbox read. This works for both import routes. Only the importing profile with current membership can read the receipt. A 404 can mean missing access or an unconfirmed save. Retrying the same local selection returns 200 after commit; changing the bytes, filename, attribution, title or destination under the same ID returns 409. Legacy listing retries still replay by ID. Never switch routes on retry.
+
 ### Files in a saved project
 
 `GET /api/projects/library/{id}/files` lists a member's project files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.

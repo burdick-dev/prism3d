@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { Button } from "../../ui";
 import type { Library, Project } from "../data/library-api";
-import { fileCount, projectDescription, projectPlates, projectSource } from "../data/project-presentation";
+import { fileCount, projectDescription, projectKind, projectPlates, projectSource } from "../data/project-presentation";
 import { useLibrary } from "../data/use-library";
 import { DISCOVER, projectAddress, type ReturnPoint, useReturnFocus } from "../location";
 import { ProjectLink } from "../project-link";
@@ -136,7 +136,7 @@ function SavedProject({ project }: { project: Project }) {
         {description ? <p className="library-excerpt">{description}</p> : null}
       </div>
       <div className="library-file-facts">
-        <p>3MF</p>
+        <p>{projectKind(project)}</p>
         <p className="library-file-meta">
           {[fileCount(project.file_count), projectPlates(project.details?.plate_count)].filter(Boolean).join(" · ")}
         </p>

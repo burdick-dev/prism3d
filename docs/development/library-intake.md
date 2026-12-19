@@ -1,6 +1,6 @@
 # Library intake contract
 
-Proposed behavior for [#33](https://github.com/burdick-dev/prism3d/issues/33), not a description of a shipped API. See [current Projects routes](README.md#projects-service), [ADR 0023](../adr/0023-project-app.md#library-intake-and-per-revision-attribution) and [ADR 0024](../adr/0024-model-connectors.md#listing-links-are-not-download-requests).
+Target behavior for [#33](https://github.com/burdick-dev/prism3d/issues/33). The [local design API](README.md#start-a-project-with-a-local-design) implements the single-file, self-authored case. The general intake review, multi-file workflow and switch from immediate Discover uploads remain proposals. See [ADR 0023](../adr/0023-project-app.md#library-intake-and-per-revision-attribution) and [ADR 0024](../adr/0024-model-connectors.md#listing-links-are-not-download-requests).
 
 ## What is being imported?
 
@@ -60,11 +60,11 @@ Follow edit parents and exact inputs for credit and restrictions. Capture the ap
 
 | Existing boundary | Required behavior as intake expands |
 | --- | --- |
-| `library/upload.rs`, `library/mod.rs` and `library/store.rs` currently require a listing and a 3MF package for the first file | Apply the [reviewed intake transition](#transition-from-immediate-3mf-uploads) to new imports. For a local first file, use the same staging and kind rules as later saves. Do not manufacture a URL, empty manifest or dummy 3MF. |
+| The original `POST /api/projects/library` requires a listing and a 3MF package for the first file | Apply the [reviewed intake transition](#transition-from-immediate-3mf-uploads) when replacing that flow. For a local first file, use the same staging and kind rules as later saves. Do not manufacture a URL, empty manifest or dummy 3MF. |
 | The original `POST /api/projects/library` replays a committed `(profile_id, import_id)` even if the title changes | Preserve the original result through receipt lookup. Do not reinterpret an existing receipt as a different import or overwrite the original title. |
 | `project_library` and the working-directory query use `project_imports` to find the initial save | Keep one presentation anchor per project. Do not insert one such row per member of a bundle. Distinguish an intake receipt listing all committed IDs from this anchor. |
 | The file history response exposes the save origin and lineage, but the Library summary shows the first import's credit | Return the attribution for each revision to authorized members. Keep acquisition facts separate from the existing `parent` and `external` history semantics. Do not copy project defaults onto historical saves. |
-| Migration `0011` constrains revision origins; `0012` requires a snapshot source URL | Use forward migrations. Keep existing origins valid, preserve legacy unknowns and support absent listing URLs throughout capture, restore, working manifests and export. Do not weaken the requirement for retained bytes or a valid legacy manifest. |
-| Library presentation, search, cover, downloads and My Designs currently encounter a 3MF first | Show the real kind and a safe fallback when no cover exists. Do not schedule package hydration for opaque files. Offer verified original downloads for native files, and rebuilt downloads only for packages with parts. |
+| Migration `0014` adds `own_design` and allows snapshots without a listing | Keep existing origins valid, preserve legacy unknowns and support absent listing URLs throughout capture, restore, working manifests and export. Do not weaken the requirement for retained bytes or a valid legacy manifest. |
+| Library presentation, search, cover, downloads and My Designs can encounter a native first file | Show the real kind and a safe fallback when no cover exists. Do not schedule package hydration for opaque files. Offer verified original downloads for native files, and rebuilt downloads only for packages with parts. |
 
 Verify with a pre-upgrade Library and a fresh database, disposable object storage and a managed folder. Exercise the five-file example, two unrelated files with identical names or bytes, a changed destination, simultaneous retries, a lost response, revoked membership, an invalid final ZIP entry and a restricted historical dependency. Check exact downloads before and after moving and restoring. In both bundled and standalone Projects, verify that saving a reference sends no request to the source and that importing creates neither a personal work item nor a production submission.

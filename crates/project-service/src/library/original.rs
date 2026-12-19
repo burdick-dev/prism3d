@@ -1,6 +1,7 @@
 //! Every upload retains its exact bytes. Only a 3MF also has a part manifest.
 //! Never reconstruct an original from parts or reopen the Inbox path.
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Seek, Write};
 use std::iter;
@@ -63,12 +64,6 @@ impl StagedFile {
         })
     }
 
-    pub(super) fn package(&self) -> Result<&StagedPackage, ApiError> {
-        self.parts
-            .as_ref()
-            .ok_or_else(|| ApiError::invalid("Choose a 3MF package."))
-    }
-
     pub(super) async fn store(
         &self,
         backend: &Backend,
@@ -76,7 +71,7 @@ impl StagedFile {
         lease: &Lease,
     ) -> Result<(), ApiError> {
         if let Some(parts) = &self.parts {
-            backend.put(parts).await?;
+            store_parts(parts, backend, lease).await?;
         }
         let stored = backend
             .put_original(
@@ -92,6 +87,35 @@ impl StagedFile {
     }
 }
 
+async fn store_parts(
+    parts: &StagedPackage,
+    backend: &Backend,
+    lease: &Lease,
+) -> Result<(), ApiError> {
+    let reused = backend.put(parts).await?;
+    if reused.is_empty() {
+        return Ok(());
+    }
+    // The validated manifest bounds the expanded bytes. Several part paths
+    // may share one object: fetch and verify each reused digest only once.
+    let sizes: BTreeMap<_, _> = parts
+        .manifest()
+        .parts()
+        .iter()
+        .filter(|part| reused.contains(&part.digest()))
+        .map(|part| (part.digest(), part.size()))
+        .collect();
+    let limit = storage::compressed_limit(sizes.values().sum(), sizes.len());
+    let spool = backend.fetch_blobs(sizes.keys().copied(), limit).await?;
+    with_codec(lease.clone(), move || {
+        for (key, size) in sizes {
+            read_verified(&spool, key, size, io::sink())?;
+        }
+        Ok(())
+    })
+    .await
+}
+
 fn stage_bytes(input: &mut File, size: u64) -> Result<(BlobKey, TempPath), three_mf::Error> {
     input.rewind()?;
     let archive = NamedTempFile::new()?;
@@ -100,6 +124,29 @@ fn stage_bytes(input: &mut File, size: u64) -> Result<(BlobKey, TempPath), three
     let digest = three_mf::copy_and_hash(input, &mut gzip, "original", size)?;
     gzip.finish()?.flush()?;
     Ok((digest, archive.into_temp_path()))
+}
+
+fn read_verified(
+    spool: &TempDir,
+    key: BlobKey,
+    size: u64,
+    mut output: impl Write,
+) -> Result<(), ApiError> {
+    let invalid = || ApiError::storage("verify stored blob");
+    let input = storage::open_fetched(spool, key).map_err(|_| invalid())?;
+    let mut gzip = GzDecoder::new(BufReader::new(input));
+    let digest =
+        three_mf::copy_and_hash(&mut gzip, &mut output, "blob", size).map_err(|_| invalid())?;
+    if digest != key
+        || !gzip
+            .into_inner()
+            .fill_buf()
+            .map_err(|_| invalid())?
+            .is_empty()
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 impl Original {
@@ -115,24 +162,6 @@ impl Original {
             .await
     }
 
-    fn read(&self, spool: &TempDir, mut output: impl Write) -> Result<(), ApiError> {
-        let invalid = || ApiError::storage("verify original archive");
-        let input = storage::open_fetched(spool, self.sha256).map_err(|_| invalid())?;
-        let mut gzip = GzDecoder::new(BufReader::new(input));
-        let digest = three_mf::copy_and_hash(&mut gzip, &mut output, "original", self.size)
-            .map_err(|_| invalid())?;
-        if digest != self.sha256
-            || !gzip
-                .into_inner()
-                .fill_buf()
-                .map_err(|_| invalid())?
-                .is_empty()
-        {
-            return Err(invalid());
-        }
-        Ok(())
-    }
-
     async fn verify(
         &self,
         backend: &Backend,
@@ -142,7 +171,7 @@ impl Original {
         let spool = self.fetch(backend, limits).await?;
         let original = self.clone();
         with_codec(lease.clone(), move || {
-            original.read(&spool, io::sink())?;
+            read_verified(&spool, original.sha256, original.size, io::sink())?;
             Ok(spool)
         })
         .await
@@ -181,7 +210,7 @@ pub(super) async fn download(
     with_codec(lease.clone(), move || {
         let mut output =
             tempfile::tempfile().map_err(|_| ApiError::local("create original spool"))?;
-        original.read(&spool, &mut output)?;
+        read_verified(&spool, original.sha256, original.size, &mut output)?;
         output
             .rewind()
             .map_err(|_| ApiError::local("rewind original spool"))?;

@@ -72,6 +72,10 @@ If Library says storage is unavailable, run `docker compose ps -a projects rustf
 
 The `projects_blobs` Compose volume holds the files and Postgres holds the Library records. Back up both and keep the `project_storage_keys` credentials volume with the workshop. Don't run `docker compose down -v` on a workshop you want to keep.
 
+### Projects without a listing
+
+The Projects API can also start a project from your own CAD, exchange, mesh or 3MF file. The **Import 3MF** screen still expects a listing. Projects created without one have no external listing link. A STEP file, for example, has **Download original**, not a rebuilt 3MF. You can add representations, save revisions, capture a snapshot or link the project to My Designs just as you can for an imported 3MF.
+
 ## Browse a project's files
 
 Open **Library → Projects** and select a project. **Files** counts logical files separately from revisions. **Latest files** adds up the latest saved size of each file when all sizes are known. It is not disk or bucket usage: older saves, compression, shared content and working copies are not counted.

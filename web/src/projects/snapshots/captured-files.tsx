@@ -90,10 +90,15 @@ function Sources({ entry, revisions }: Pick<Context, "revisions"> & { entry: Ent
   );
 }
 
-function Revision({ projectId, entry, revisions }: Context & { entry: Entry }) {
-  const rebuilt = entry.sha256 === null;
+function capturedDownload(projectId: string, entry: Entry) {
+  const rebuilt = entry.kind === "print" && entry.sha256 === null;
   const href = projectDownload({ id: projectId, revision_id: entry.revision_id }, rebuilt ? "rebuilt" : "original");
   const action = rebuilt ? "Download rebuilt" : "Download";
+  return { rebuilt, href, action };
+}
+
+function Revision({ projectId, entry, revisions }: Context & { entry: Entry }) {
+  const { rebuilt, href, action } = capturedDownload(projectId, entry);
   const name = revisions.get(entry.revision_id);
   return (
     <div className="library-file-row">

@@ -31,7 +31,7 @@ export function ChoosePlace({ title, single, places, unread, choice, back, onCon
     <div className="invoice-columns">
       <section className="invoice-card" aria-labelledby="choose-place">
         <h2 id="choose-place">{title}</h2>
-        <PlaceRadios places={places ?? []} choice={choice} />
+        <PlaceRadios places={roomFor(places ?? [], single)} choice={choice} />
         <PlacesProblem places={places} unread={unread} />
         <Spots target={target} single={single} choice={choice} />
         <div className="invoice-actions">
@@ -50,6 +50,10 @@ export function ChoosePlace({ title, single, places, unread, choice, back, onCon
 
 /** Whether Continue can go on: a place, with a whole spot when it has spots. */
 const ready = (target: PlaceCard | null, choice: Choice) => target !== null && spotReady(target, choice.spot);
+
+/** The places that take the spools: an external holder takes one. */
+const roomFor = (places: PlaceCard[], single: boolean) =>
+  single ? places : places.filter((place) => place.kind !== "external");
 
 /** Your places, each with what it is, to choose one. */
 function PlaceRadios({ places, choice }: { places: PlaceCard[]; choice: Choice }) {

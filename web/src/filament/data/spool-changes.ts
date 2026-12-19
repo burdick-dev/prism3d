@@ -42,7 +42,11 @@ export type UsedUpSpool = {
   order_number: string | null;
 };
 
-export type Changed<T> = { ok: true; value: T } | { ok: false; error: string };
+/**
+ * A change's outcome. `refused` is set when the service answered that it made no change; without it
+ * the change may have been made, as when the answer was lost on its way.
+ */
+export type Changed<T> = { ok: true; value: T } | { ok: false; error: string; refused?: boolean };
 
 const unsaved = "The change could not be saved. Try again.";
 
@@ -66,7 +70,7 @@ export async function send<T>(method: string, path: string, body?: unknown): Pro
   const answer = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
   if (response.ok) return { ok: true, value: answer as T };
   const refused = [404, 409, 422].includes(response.status);
-  return { ok: false, error: refused && answer?.error ? answer.error : unsaved };
+  return { ok: false, error: refused && answer?.error ? answer.error : unsaved, refused };
 }
 
 const spoolPath = (code: string) => `/api/filament/spools/${code}`;

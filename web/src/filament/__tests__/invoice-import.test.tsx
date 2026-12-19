@@ -93,6 +93,8 @@ describe("Importing spools that arrived", () => {
     // Five spools take no AMS position, so the AMS offers none.
     await user.click(within(place).getByRole("radio", { name: /^H2D Workshop A/ }));
     expect(within(place).queryByRole("group", { name: /Position/ })).toBeNull();
+    // An external holder takes one spool, so five are not offered one.
+    expect(within(place).queryByRole("radio", { name: /External left/ })).toBeNull();
     expect(within(place).getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("/filament/spools");
     await toShelf(user);
     const labels = card("Labels are optional");
@@ -147,9 +149,16 @@ describe("Importing spools that arrived", () => {
     await user.click(button("Without labels"));
     await user.click(button("Import spools"));
 
-    const done = within(card("Added to My spools"));
+    let done = within(card("Added to My spools"));
     expect(done.queryByRole("link", { name: /^Label for/ })).toBeNull();
     expect(opened).toHaveLength(0);
+    // The place the spools went to stays said, whatever the places read after.
+    fakeApi({ "GET /api/filament/places": { body: { places: [], not_placed: [] } } });
+    await act(async () => {
+      await refresh(keys.places);
+    });
+    done = within(card("Added to My spools"));
+    expect(done.getByText("5 rolls added · Shelf A · Column 2, row 1")).toBeTruthy();
   });
 });
 
@@ -204,6 +213,25 @@ describe("An import that fails", () => {
     expect(within(aside("Selected lines")).getByText("1 × To be chosen")).toBeTruthy();
     await user.click(within(failed).getByRole("button", { name: "Review again" }));
     expect(await title("Review purchase")).toBeTruthy();
+  });
+
+  test("with no answer, may have added the spools, so offers no import again", async () => {
+    const { user } = await arrival({ [IMPORT]: { status: 502, body: null } });
+    await user.click(button(/^On order/));
+    await user.click(button("Import on order"));
+
+    await title("Import not confirmed");
+    const unknown = card("The spools may have been added");
+    expect(
+      within(unknown).getByText(
+        "Prism3D did not answer. Check My spools and On order before you import this invoice again.",
+      ),
+    ).toBeTruthy();
+    expect(within(unknown).getByRole("link", { name: "View on order" }).getAttribute("href")).toBe(
+      "/filament/spools?ordered=true",
+    );
+    expect(screen.queryByRole("button", { name: "Review again" })).toBeNull();
+    expect(screen.queryByText("No spools added")).toBeNull();
   });
 
   test("a place removed before importing asks for another", async () => {

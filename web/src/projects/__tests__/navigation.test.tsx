@@ -8,6 +8,7 @@ import { settings, settingsPath } from "./fixtures";
 
 const library = "GET /api/projects/library";
 const workspace = "/projects/workspace";
+const noDesigns = { "GET /api/projects/designs": { body: { scope: "ada", revision: "one", items: [] } } };
 
 function open(path: string, standalone = false) {
   window.history.replaceState(null, "", path);
@@ -31,6 +32,7 @@ test.each(["/projects", "/projects/", "/projects/discover"])("%s still opens Dis
 
 test("Workspace links to saved projects without treating them as personal designs", async () => {
   fakeApi({
+    ...noDesigns,
     [library]: { body: { projects: [project, { ...project, id: "other", title: "Other" }] } },
     "GET /api/projects/library/bracket": { body: project },
   });
@@ -41,6 +43,8 @@ test("Workspace links to saved projects without treating them as personal design
   expect(screen.queryByText("Production Queue")).toBeNull();
   const saved = within(await screen.findByRole("region", { name: "In your Library" }));
   expect(await saved.findByText("2 projects")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add a design" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "What would you like to make?" })).toBeTruthy();
   await user.click(saved.getByRole("link", { name: project.title }));
   expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
@@ -51,7 +55,7 @@ test("Workspace links to saved projects without treating them as personal design
 });
 
 test("standalone Projects offers Library, Workspace and Settings without workshop destinations", async () => {
-  fakeApi({ [library]: { body: { projects: [] } } });
+  fakeApi({ ...noDesigns, [library]: { body: { projects: [] } } });
   const user = open(workspace, true);
   const menu = within(screen.getByRole("complementary"));
   expect(menu.getAllByRole("link").map((link) => link.textContent)).toEqual(["Library", "Workspace", "Settings"]);
@@ -65,7 +69,7 @@ test("standalone Projects offers Library, Workspace and Settings without worksho
 });
 
 test("a Library failure leaves My Designs accessible and doesn't imply an empty Library", async () => {
-  const api = fakeApi({ [library]: { status: 503 } });
+  const api = fakeApi({ ...noDesigns, [library]: { status: 503 } });
   const user = open(workspace);
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.queryByText("0 projects")).toBeNull();
@@ -130,6 +134,7 @@ test("a return to a project after Forward still remembers the originating Librar
 
 test("Workspace waits for a fresh Library before restoring a recent project link", async () => {
   const api = fakeApi({
+    ...noDesigns,
     [library]: { body: { projects: [project] } },
     "GET /api/projects/library/bracket": { body: project },
   });
@@ -137,9 +142,14 @@ test("Workspace waits for a fresh Library before restoring a recent project link
   await user.click(await screen.findByRole("link", { name: project.title }));
   await screen.findByRole("heading", { name: project.title });
   const response = Promise.withResolvers<{ body: { projects: (typeof project)[] } }>();
-  api.route(library, () => response.promise);
+  const started = Promise.withResolvers<void>();
+  api.route(library, () => {
+    started.resolve();
+    return response.promise;
+  });
   act(() => window.history.back());
-  await screen.findByRole("heading", { name: "Workspace" });
+  await started.promise;
+  await screen.findByRole("region", { name: "In your Library" });
   expect(screen.queryByRole("link", { name: project.title })).toBeNull();
   response.resolve({ body: { projects: [project] } });
   const restored = await screen.findByRole("link", { name: project.title });
@@ -148,6 +158,7 @@ test("Workspace waits for a fresh Library before restoring a recent project link
 
 test("Back focuses My Designs if the linked project is no longer available", async () => {
   const api = fakeApi({
+    ...noDesigns,
     [library]: { body: { projects: [project] } },
     "GET /api/projects/library/bracket": { status: 404 },
   });

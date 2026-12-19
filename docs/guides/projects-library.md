@@ -14,9 +14,21 @@ Compose creates a private RustFS bucket for the Library and manages its local cr
 
 The former **Projects** menu entry is now two destinations. Choose **Library → Projects** (`/projects/library`) to browse saved projects or **Library → Discover** to search model sites. Existing `/projects`, `/projects/` and `/projects/discover` bookmarks still open Discover. Import and individual project links keep their destinations.
 
-**Workspace → My Designs** (`/projects/workspace`) is for personal work. For now it offers **Browse Library** and a shortcut to your most recent project, if available. The Library count is not a count of active designs. Saving a project does not add it to a queue.
+**Workspace → My Designs** (`/projects/workspace`) is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
 
 Both destinations use your Prism3D profile. Even in an open workshop, sign in if prompted to return to the requested page. On a phone, open **Menu** to switch destinations.
+
+## Work on a design
+
+1. In **Workspace**, choose **Add a design**. Choose **Write an idea** for a title and optional private note, or **Save a link** to include a web address. No file is required. Saving a link stores text only: Prism3D does not open the site or download a model.
+2. Choose **Resume** on an active design, then **Edit details**. You can change the title, address, note, stage, priority, printer type and material. These details are private, even when someone else can read the same Library project. Preferences do not assign a printer or reserve filament.
+3. Choose **Reorder** when you have at least two active designs. Use **Move up**, **Move down** or the arrow keys, then **Done**. Priority never changes the order.
+
+Move between **Idea**, **Design**, **Preparing**, **Testing** and **Ready** in any order. Ready does not mean complete and never starts a print.
+
+**Set aside** keeps your progress for later. Choose **View details → Resume** to return to active work. **Complete** is separate; use **View details → Reopen** to work on a completed design again. **Remove** deletes only your personal item and its notes, never a Library project or file.
+
+If a save is interrupted, use **Retry save** to repeat the same request, not **Add a design**. If another tab changed your list, refresh before editing again. If a Library reference becomes unavailable, you can still read your own notes and detach the reference.
 
 ## Import a model
 

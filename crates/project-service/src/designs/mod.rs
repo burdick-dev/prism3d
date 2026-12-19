@@ -3,8 +3,9 @@ mod input;
 mod store;
 
 use axum::extract::rejection::{JsonRejection, QueryRejection};
-use axum::extract::{DefaultBodyLimit, Query, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Query, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -21,6 +22,29 @@ pub(crate) fn routes(pool: PgPool) -> Router {
         .layer(DefaultBodyLimit::max(32 * 1024))
         .layer(axum::middleware::from_fn(crate::no_store))
         .with_state(pool)
+}
+
+struct DesignOwner(Uuid);
+
+impl<S: Send + Sync> FromRequestParts<S> for DesignOwner {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let Profile(owner) = Profile::from_request_parts(parts, state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        // The client can pin a request to a previous read, never choose its owner.
+        let mut scopes = parts.headers.get_all("X-Prism3D-Design-Scope").iter();
+        if let Some(scope) = scopes.next()
+            && (scopes.next().is_some() || scope.as_bytes() != owner.to_string().as_bytes())
+        {
+            return Err(crate::json_error(
+                StatusCode::PRECONDITION_FAILED,
+                "Refresh My Designs and try again.",
+            ));
+        }
+        Ok(Self(owner))
+    }
 }
 
 struct ApiError(StatusCode, &'static str);
@@ -58,7 +82,7 @@ impl IntoResponse for ApiError {
 
 async fn list(
     State(pool): State<PgPool>,
-    Profile(owner): Profile,
+    DesignOwner(owner): DesignOwner,
     query: Result<Query<Page>, QueryRejection>,
 ) -> Result<Json<store::Queue>, ApiError> {
     let Query(page) = query.map_err(|_| ApiError::invalid("Invalid My Designs page."))?;
@@ -72,7 +96,7 @@ struct Receipt {
 
 async fn create(
     State(pool): State<PgPool>,
-    Profile(owner): Profile,
+    DesignOwner(owner): DesignOwner,
     body: Result<Json<Create>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Receipt>), ApiError> {
     let Json(mut request) = body?;
@@ -93,7 +117,7 @@ struct Revision {
 
 async fn update(
     State(pool): State<PgPool>,
-    Profile(owner): Profile,
+    DesignOwner(owner): DesignOwner,
     body: Result<Json<Update>, JsonRejection>,
 ) -> Result<Json<Revision>, ApiError> {
     let Json(request) = body?;

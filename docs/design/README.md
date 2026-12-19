@@ -1,20 +1,26 @@
 # Design mandates
 
-These are rules for how the workshop behaves. The colors, type and logo are in [tokens.md](tokens.md); the Figma file they come from is linked there.
+These are rules for how the workshop behaves. The colors, type and logo are in [tokens.md](tokens.md).
+
+## Which designs to use
+
+Start with the [Prism3D design index](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=474-6051) or [launch the walkthroughs](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D?page-id=474-6050&node-id=474-6051&starting-point-node-id=474-6051&scaling=scale-down). Use Foundations and Components for shared styles and controls. For each workflow, follow the approved interactive frames linked by the issue or these mandates. An interactive example alone does not authorize a feature.
+
+Do not implement from **Prism3D — Design Archive**, reference or superseded pages, or hidden earlier layouts. Proposals and explorations need explicit approval. If an issue links to an old design or the intended frame is unclear, ask which current design to follow.
 
 ## The screen
 
 The first screen lets a signed-in person connect a printer and watch it. Prism3D tries the connection before saving the printer, so a bad address does not leave an empty card. The screen then shows that printer and the job it is running.
 
-The [Printers fleet view](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=280-103) starts at All printers, in order of Needs attention, Printing, Idle, then Offline, with names breaking ties. A status tile shows the whole-fleet count and filters to that status. Hide offline applies only to All printers. The Printing filter adds sorting by time left or estimated total duration, with unknown times last. Group by Printer model, Brand, or Location to show group headings, then use Only show to narrow to one group.
+The [Printers fleet view](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=488-158) starts at All printers, in order of Needs attention, Printing, Idle, then Offline, with names breaking ties. A status tile shows the whole-fleet count and filters to that status. Hide offline applies only to All printers. The Printing filter adds sorting by time left or estimated total duration, with unknown times last. Group by Printer model, Brand, or Location to show group headings, then use Only show to narrow to one group.
 
-In the [compact fleet toolbar](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=316-277), the search hint sits below its field. On wide screens, grouping and sort share the search row so the result count and cards do not move when controls disappear. On narrow screens, the controls sit below the count. Group by hides when zero or one printer is shown, but an active group restriction can still be cleared. Find a printer matches names or models across the full fleet, including offline printers; clearing it restores the previous view.
+In the [fleet toolbar](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=488-160), the search hint sits below its field. On wide screens, grouping and sort share the search row so the result count and cards do not move when controls disappear. On [narrow screens](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=488-269), the controls sit below the count. Group by hides when zero or one printer is shown, but an active group restriction can still be cleared. Find a printer matches names or models across the full fleet, including offline printers; clearing it restores the previous view.
 
 The Snapmaker speaks Moonraker: an address, and an API key only when that printer has authorization turned on. The Prusa does not. It speaks PrusaLink on the local network, and Prusa Connect when the cloud account is used. Bambu keeps its own address, serial, and access code. Each protocol arrives with its own connection, and the screen gains that connect form when support for that protocol exists.
 
 Power is shown with the printer. The spool is not filed here. The screen does not embed or query the service telemetry store. A person debugging the process uses that store separately.
 
-The [printer-card icon design](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=320-1274) uses a shared bulb in the card and camera and transport icons for Pause and Resume. Icon-only actions have a spoken name and hover/focus help; Stop and plug power keep visible labels and their confirmations. A plug shows watts only when on and the reading is available; a meter without a plug switch is read-only. Wi-Fi retains its dBm reading, and an open-door warning retains its words. Cooling and Heating stay labeled, with a blue snowflake or an orange flame when selected.
+The [printer-card icon design](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=488-204) uses a shared bulb in the card and camera and transport icons for Pause and Resume. Icon-only actions have a spoken name and hover/focus help; Stop and plug power keep visible labels and their confirmations. A plug shows watts only when on and the reading is available; a meter without a plug switch is read-only. Wi-Fi retains its dBm reading, and an open-door warning retains its words. Cooling and Heating stay labeled, with a blue snowflake or an orange flame when selected.
 
 Settings is its own route. The filament app is its own build on this origin. The phone opens it directly, and the shell can load it. The slicer and CAD are module-federation remotes. None of these is a separate site. WebAssembly is the slicer engine and the CAD kernel, not the page.
 
@@ -40,11 +46,11 @@ The [Library guide](../guides/projects-library.md) covers the Discover dialog an
 
 An optional [filesystem Inbox](projects.md#optional-filesystem-inbox) lets either import use a completed 3MF on the server instead of uploading one from the browser.
 
-[Drop a downloaded 3MF](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-836) keeps the selected listing in a dialog over Discover. Sign in, choose a print profile and download on the original site in a separate window or tab. Drop the completed file into Projects or use **Choose file**. Either starts the import, leaves the local copy alone and opens the saved project on success.
+[Drop a downloaded 3MF](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=632-6303) keeps the selected listing in a dialog over Discover. Sign in, choose a print profile and download on the original site in a separate window or tab. Drop the completed file into Projects or use **Choose file**. Either starts the import, leaves the local copy alone and opens the saved project on success.
 
-The [Library list and project detail](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=406-757) are different views. The list uses one thumbnail row per project. The detail puts the cover and attribution above Files and the description. Use the 3MF's display details when present, honoring title or attribution the person entered. Use the selected Discover result only to fill gaps. Unknown details stay absent; the page doesn't fetch the source listing, display raw embedded HTML, or modify the saved file.
+The [Library list](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=632-6287) and [project detail](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=632-6297) are different views. The list uses one thumbnail row per project. The detail puts the cover and attribution above Files and the description. Use the 3MF's display details when present, honoring title or attribution the person entered. Use the selected Discover result only to fill gaps. Unknown details stay absent; the page doesn't fetch the source listing, display raw embedded HTML, or modify the saved file.
 
-[Settings → Projects → Storage locations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-993) keeps bundled RustFS as the initial default. The workshop can add S3-compatible buckets and server filesystem locations even after the first import. Changing the default affects new projects only. **Move project** transfers an existing project and its revisions explicitly.
+[Settings → Projects → Storage locations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=451-422) keeps bundled RustFS as the initial default. The workshop can add S3-compatible buckets and server filesystem locations even after the first import. Changing the default affects new projects only. **Move project** transfers an existing project and its revisions explicitly.
 
 ## Not on the screen yet
 

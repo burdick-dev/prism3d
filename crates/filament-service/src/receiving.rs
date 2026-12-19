@@ -149,6 +149,7 @@ pub async fn receive(
     let Json(form) = form?;
     let codes = form.codes()?;
     let mut change = state.pool.begin().await?;
+    moving::check_room(&mut change, &form.to, codes.len()).await?;
     for code in &codes {
         receive_one(&mut change, code, &form.to).await?;
     }

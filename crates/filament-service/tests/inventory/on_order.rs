@@ -295,3 +295,33 @@ async fn spoolman_clients_see_a_spool_only_once_it_is_received() {
     assert_eq!(status, 200, "{spool}");
     assert_eq!(spool["id"], number);
 }
+
+#[tokio::test]
+async fn several_spools_are_not_received_into_one_external_holder() {
+    let service = service().await;
+    sqlx::query(
+        "insert into printers (id, name, model) values (gen_random_uuid(), 'Voron', 'Voron 2.4')",
+    )
+    .execute(&service.pool)
+    .await
+    .expect("printer");
+    let places = service.get("/api/filament/places").await;
+    let holder = places["places"][0]["code"]
+        .as_str()
+        .expect("the holder")
+        .to_string();
+    let first = service.add(on_order()).await;
+    let second = service.add(on_order()).await;
+
+    let (status, body) = receive(&service, &[&first, &second], json!({ "place": holder })).await;
+    assert_eq!(status, 422, "{body}");
+    assert_eq!(
+        body["error"],
+        "An external holder takes one spool. Choose a shelf or cabinet for several."
+    );
+    let list = service.get("/api/filament/spools/on-order").await;
+    assert_eq!(codes(&list).len(), 2, "both still on order");
+
+    let (status, body) = receive(&service, &[&first], json!({ "place": holder })).await;
+    assert_eq!(status, 200, "{body}");
+}

@@ -136,6 +136,27 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await expect(menu).toHaveAttribute("aria-expanded", "false");
 });
 
+test("changing to desktop closes an open phone menu without changing the rail preference", async ({ page }) => {
+  const desktop = { width: 1280, height: 720 };
+  const phone = { width: 390, height: 620 };
+  await page.setViewportSize(desktop);
+  await signIn(page);
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await page.setViewportSize(phone);
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav).toBeVisible();
+
+  await page.setViewportSize(desktop);
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Menu", exact: true, includeHidden: true })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await page.setViewportSize(phone);
+  await expect(nav).toBeHidden();
+});
+
 test("the sidebar still works when the browser denies access to storage", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.addInitScript(() => {

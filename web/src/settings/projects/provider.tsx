@@ -1,6 +1,7 @@
 import { type FormEvent, useId, useState } from "react";
 import type { DiscoverSettings, SearchProviderInfo, SettingsAction } from "../../projects/data/api";
 import { Banner, Button, Field, Select } from "../../ui";
+import { ScopeBadge } from "../heading";
 import { providerDraft } from "./provider-draft";
 import type { useEditor } from "./use-editor";
 
@@ -29,7 +30,10 @@ export function SearchProvider({
   return (
     <form className="discover-settings-form" onSubmit={submit}>
       <header>
-        <h3>Search provider</h3>
+        <div className="settings-heading-row">
+          <h3>Discover search</h3>
+          <ScopeBadge scope="Your profile" />
+        </div>
         <p>Choose how Discover searches the web for your profile.</p>
       </header>
       <CredentialNotice settings={settings} />

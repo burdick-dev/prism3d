@@ -1,10 +1,7 @@
-import { loginPath } from "../../sign-in/flow";
 import { type Provider, type ToggleResult, toggleResult } from "./sign-in";
 
 /** What the section shows: the policy, the providers and whether passkeys are offered here. */
 export type Read = { required: boolean; passkeys: boolean; providers: Provider[] };
-
-export const signIn = () => window.location.assign(loginPath("/settings"));
 
 /** The policy, the providers and whether passkeys are offered here; null when any cannot be read. */
 export async function readSettings(): Promise<Read | "signed-out" | null> {

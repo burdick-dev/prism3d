@@ -4,6 +4,8 @@ import { ConfirmChange } from "../address-list/confirm";
 import { Entries } from "../address-list/entries";
 import { AddForm } from "../address-list/form";
 import { Copyable } from "../api-clients/shown";
+import { useSectionAvailability } from "../availability";
+import { SettingsHeading } from "../heading";
 import { useWrite } from "../people/state";
 import { changedEvent } from "../tailscale/connection";
 import { type Address, type AddressRow, addressLine, addressRows, empty, hint, serverAddress } from "./addresses";
@@ -25,17 +27,15 @@ export function SpoolmanAccess() {
   const { busy, write } = useWrite(() => setNotice(null));
   const { devices, readAgain } = useTailnetDevices(screen);
   const [removing, setRemoving] = useState<AddressRow | null>(null);
+  useSectionAvailability("spoolman", hidden);
 
   if (hidden) return null;
   return (
-    <section className="api-clients spoolman-access">
-      <div className="section-head">
-        <h2>Spoolman-compatible API</h2>
-        <p>
-          Moonraker, OctoPrint and Home Assistant can use your spools as if this were a Spoolman server. They can't sign
-          in, so only the addresses listed here can reach it, and a browser never can.
-        </p>
-      </div>
+    <section className="settings-card api-clients spoolman-access">
+      <SettingsHeading title="Spoolman-compatible API" scope="Workshop">
+        Moonraker, OctoPrint and Home Assistant can use your spools as if this were a Spoolman server. They can't sign
+        in, so only the addresses listed here can reach it, and a browser never can.
+      </SettingsHeading>
       {error ? <Banner>{error}</Banner> : null}
       {notice && !removing ? <Banner>{notice}</Banner> : null}
       <Listing addresses={addresses} busy={busy} onRemove={setRemoving} />

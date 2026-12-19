@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Banner, Button } from "../../../ui";
 import { useOneAtATime } from "../../../workshop/data/use-one-at-a-time";
+import { ScopeBadge } from "../../heading";
 import {
   StorageConflict,
   StorageInvalid,
@@ -114,15 +115,11 @@ export function StorageEditor(props: EditorProps) {
   return (
     <>
       <header>
-        <div className="project-storage-heading">
+        <div className="settings-heading-row">
           <h3 id={heading} ref={title} tabIndex={-1}>
             Storage locations
           </h3>
-          {canAdd && (
-            <Button type="button" disabled={disabled} onClick={() => open("add")}>
-              Add location
-            </Button>
-          )}
+          <ScopeBadge scope="Workshop" />
         </div>
         <p>Choose the default for new projects. A different default won’t move existing files.</p>
       </header>
@@ -138,6 +135,11 @@ export function StorageEditor(props: EditorProps) {
           />
         ))}
       </div>
+      {canAdd && (
+        <Button type="button" disabled={disabled} onClick={() => open("add")}>
+          Add location
+        </Button>
+      )}
       <StorageHint hasLocations={settings.locations.length > 0} canAdd={canAdd} />
       {dialog ? (
         <StorageDialog {...editor} settings={settings} target={dialog} fallbackFocus={() => title.current}>

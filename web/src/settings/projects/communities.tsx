@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import type { Community, DiscoverSettings } from "../../projects/data/api";
 import { Banner, Button, Field } from "../../ui";
+import { ScopeBadge } from "../heading";
 import type { useEditor } from "./use-editor";
 
 export function Communities({
@@ -16,7 +17,10 @@ export function Communities({
   return (
     <section className="card discover-community-panel">
       <header>
-        <h3>Discover communities</h3>
+        <div className="settings-heading-row">
+          <h3>Discover communities</h3>
+          <ScopeBadge scope="Your profile" />
+        </div>
         <p>Add a public model site to your Discover filters. Your choices don’t change anyone else’s.</p>
       </header>
       {builtIn.length ? (

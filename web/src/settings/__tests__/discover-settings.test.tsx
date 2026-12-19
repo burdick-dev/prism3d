@@ -6,14 +6,14 @@ import { settings, settingsPath, testPath } from "../../projects/__tests__/fixtu
 import { Settings } from "../settings";
 
 async function openSettings() {
-  window.history.replaceState(null, "", "/settings");
+  window.history.replaceState(null, "", "/settings?category=projects");
   const user = userEvent.setup();
   render(<Settings />);
   const projects = within(await screen.findByRole("region", { name: "Projects" }));
   return { user, projects };
 }
 
-test("Projects shows the provider and communities when Settings opens", async () => {
+test("the Projects category shows the provider and communities", async () => {
   fakeApi({ [`GET ${settingsPath}`]: { body: settings } });
   const { projects } = await openSettings();
   expect(await projects.findByRole("combobox", { name: "Provider" })).toBeTruthy();
@@ -220,7 +220,7 @@ test.each([401, 403, 404, 502, 503])(
     const api = fakeApi({ [`GET ${settingsPath}`]: () => reply });
     window.history.replaceState(null, "", "/settings");
     render(<Settings />);
-    const settled = waitForElementToBeRemoved(screen.getByText("Loading Discover settings…"));
+    const settled = waitForElementToBeRemoved(screen.getByRole("link", { name: "Projects" }));
     answer();
     await settled;
     expect(Boolean(screen.queryByRole("region", { name: "Projects" }))).toBe(false);

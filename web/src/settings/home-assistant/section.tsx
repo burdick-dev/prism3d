@@ -1,4 +1,5 @@
 import { Banner, Button } from "../../ui";
+import { SettingsHeading } from "../heading";
 import { type Connection, readConnection } from "./api";
 import { ConnectionForm, HttpConnectionWarning } from "./connection-form";
 import { SensorBindings } from "./sensor-bindings";
@@ -9,11 +10,10 @@ import "./home-assistant.css";
 export function HomeAssistant() {
   const { result, retry } = useResource(readConnection);
   return (
-    <section className="ha-settings" aria-label="Home Assistant">
-      <header className="section-head">
-        <h2>Home Assistant</h2>
-        <p>Connect Home Assistant to find workshop sensors.</p>
-      </header>
+    <section className="settings-card ha-settings" aria-label="Home Assistant">
+      <SettingsHeading title="Home Assistant" scope="Workshop">
+        Connect Home Assistant to find workshop sensors.
+      </SettingsHeading>
       {result === null ? (
         <p className="quiet" role="status">
           Loading Home Assistant settings…

@@ -44,7 +44,7 @@ const settings = {
 };
 
 async function openSettings() {
-  window.history.replaceState(null, "", "/settings");
+  window.history.replaceState(null, "", "/settings?category=projects");
   const user = userEvent.setup();
   render(<Settings />);
   const projects = within(await screen.findByRole("region", { name: "Projects" }));

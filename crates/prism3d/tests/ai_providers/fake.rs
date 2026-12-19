@@ -22,6 +22,8 @@ pub async fn provider() -> String {
         .route("/v1/models", get(models))
         .route("/v1beta/models", get(gemini))
         .route("/keyed/models", get(keyed))
+        .route("/pause/models", get(pause))
+        .route("/loop/models", get(again))
         .route("/slow/models", get(slow))
         .route("/big/models", get(big))
         .route("/away/models", get(away))
@@ -78,6 +80,17 @@ async fn keyed(headers: HeaderMap) -> Response {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     models(headers).await
+}
+
+/// Answers after a pause, long enough for a test to change the saved provider meanwhile.
+async fn pause(headers: HeaderMap) -> Response {
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    models(headers).await
+}
+
+/// Sends the request back to itself, again and again.
+async fn again() -> Response {
+    (StatusCode::FOUND, [(header::LOCATION, "/loop/models")]).into_response()
 }
 
 async fn gemini(headers: HeaderMap) -> Response {

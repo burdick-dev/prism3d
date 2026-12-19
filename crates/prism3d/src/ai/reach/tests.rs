@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use url::Url;
 
 use super::Failure;
+use super::Reach;
 use super::allowed;
 use super::same_origin;
 
@@ -60,4 +61,21 @@ fn each_failure_has_its_own_code_and_a_message() {
     let codes: HashSet<_> = all.iter().map(|failure| failure.code()).collect();
     assert_eq!(codes.len(), all.len());
     assert!(all.iter().all(|failure| failure.message().ends_with('.')));
+}
+
+#[test]
+fn the_native_providers_are_reached_over_https_within_limits() {
+    let reach = Reach::default();
+    let endpoints = [
+        reach.endpoints.anthropic,
+        reach.endpoints.openai,
+        reach.endpoints.gemini,
+    ];
+    assert!(
+        endpoints
+            .iter()
+            .all(|endpoint| endpoint.starts_with("https://"))
+    );
+    assert_eq!(reach.timeout.as_secs(), 30);
+    assert_eq!(reach.most_bytes, 8 * 1024 * 1024);
 }

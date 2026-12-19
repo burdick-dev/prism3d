@@ -102,6 +102,12 @@ impl Workshop {
         compatible(&address, Some(&self.fake), key)
     }
 
+    /// The fake provider under its other name, `localhost`: another address, at `path`.
+    fn elsewhere(&self, path: &str) -> Value {
+        let host = self.fake.replace("127.0.0.1", "localhost");
+        compatible(&format!("http://{host}/{path}"), Some(&host), None)
+    }
+
     async fn delete(&self, cookie: &str, which: &str) -> Value {
         let response = common::client()
             .delete(format!("{}/{which}", self.url))
@@ -277,8 +283,7 @@ async fn a_key_is_kept_for_the_same_provider_and_dropped_for_another() {
         .await;
     let (_, same) = workshop.put(&ada, "mine", workshop.local("v1", None)).await;
     assert_eq!(same["mine"]["has_key"], true);
-    let host = workshop.fake.replace("127.0.0.1", "localhost");
-    let moved = compatible(&format!("http://{host}/v1"), Some(&host), None);
+    let moved = workshop.elsewhere("v1");
     let (_, elsewhere) = workshop.put(&ada, "mine", moved).await;
     assert_eq!(elsewhere["mine"]["has_key"], false);
     assert!(workshop.sealed_keys().await.is_empty());

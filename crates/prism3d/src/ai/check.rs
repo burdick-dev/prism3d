@@ -29,7 +29,26 @@ pub struct Target<'a> {
 
 /// The models the provider offers. A native provider needs a key, sent or saved.
 pub async fn models(state: &AppState, target: &Target<'_>) -> ApiResult<Vec<Model>> {
-    let key = key_for(state, target).await?;
+    listed(state, target).await.map(|(models, _)| models)
+}
+
+/// Whether the provider answers, and offers `model`; answers the saved key it was checked with,
+/// sealed, if it used one.
+pub async fn offers(
+    state: &AppState,
+    target: &Target<'_>,
+    model: &str,
+) -> ApiResult<Option<Vec<u8>>> {
+    let (offered, checked_key) = listed(state, target).await?;
+    offered
+        .iter()
+        .any(|offered| offered.id == model)
+        .then_some(checked_key)
+        .ok_or(refused(Refusal::NotOffered))
+}
+
+async fn listed(state: &AppState, target: &Target<'_>) -> ApiResult<(Vec<Model>, Option<Vec<u8>>)> {
+    let (key, checked_key) = key_for(state, target).await?;
     if target.kind.native() && key.is_none() {
         return Err(refused(Refusal::KeyNeeded));
     }
@@ -40,19 +59,10 @@ pub async fn models(state: &AppState, target: &Target<'_>) -> ApiResult<Vec<Mode
             .map(|address| (address.url.as_str(), address.confirmed.is_some())),
         key: key.as_deref(),
     };
-    models::list(&state.ai_reach, &asking)
+    let models = models::list(&state.ai_reach, &asking)
         .await
-        .map_err(unreached)
-}
-
-/// Whether the provider answers, and offers `model`.
-pub async fn offers(state: &AppState, target: &Target<'_>, model: &str) -> ApiResult<()> {
-    let offered = models(state, target).await?;
-    offered
-        .iter()
-        .any(|offered| offered.id == model)
-        .then_some(())
-        .ok_or(refused(Refusal::NotOffered))
+        .map_err(unreached)?;
+    Ok((models, checked_key))
 }
 
 fn unreached(failure: Failure) -> ApiError {
@@ -62,14 +72,24 @@ fn unreached(failure: Failure) -> ApiError {
     }
 }
 
-async fn key_for(state: &AppState, target: &Target<'_>) -> ApiResult<Option<String>> {
+/// The key to list with, and, when it is the saved one, that key as sealed.
+async fn key_for(
+    state: &AppState,
+    target: &Target<'_>,
+) -> ApiResult<(Option<String>, Option<Vec<u8>>)> {
     if let Some(sent) = sent_key(target.sent_key) {
-        return provider::key(sent).map(Some).map_err(refused);
+        return provider::key(sent)
+            .map(|key| (Some(key), None))
+            .map_err(refused);
     }
     let saved = store::read(&state.pool, target.scope)
         .await
         .map_err(error::internal("read AI provider"))?;
-    Ok(saved.and_then(|saved| opened(state, target, &saved)))
+    let opened = saved.and_then(|saved| {
+        let key = opened(state, target, &saved)?;
+        Some((key, saved.sealed_key?))
+    });
+    Ok(opened.map_or((None, None), |(key, sealed)| (Some(key), Some(sealed))))
 }
 
 /// The saved key, opened, when it was saved for this kind of provider at this address.

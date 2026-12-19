@@ -30,6 +30,7 @@ use super::provider::Kind;
 use super::provider::Probe;
 use super::provider::Refusal;
 use super::store;
+use super::store::Outcome;
 use super::store::Saved;
 use super::store::Scope;
 use super::store::Writing;
@@ -273,7 +274,7 @@ async fn save(
         address: address.as_ref(),
         sent_key: form.key.as_deref(),
     };
-    check::offers(state, &target, &model).await?;
+    let checked_key = check::offers(state, &target, &model).await?;
     let writing = Writing {
         kind: form.kind,
         model: &model,
@@ -282,12 +283,19 @@ async fn save(
             .as_ref()
             .and_then(|address| address.confirmed.as_deref()),
         sealed_key: sealed.as_deref(),
+        checked_key: checked_key.as_deref(),
     };
-    let saved = store::save(&state.pool, scope, &writing)
+    let outcome = store::save(&state.pool, scope, &writing)
         .await
         .map_err(error::internal("save AI provider"))?;
-    saved.then_some(()).ok_or(refused(Refusal::KeyNeeded))
+    match outcome {
+        Outcome::Saved => Ok(()),
+        Outcome::KeyNeeded => Err(refused(Refusal::KeyNeeded)),
+        Outcome::Changed => Err(ApiError::Conflict(CHANGED)),
+    }
 }
+
+const CHANGED: &str = "This provider was changed while it was being checked. Check it again.";
 
 fn seal(state: &AppState, scope: Scope, kind: Kind, new: &str) -> ApiResult<Vec<u8>> {
     let key = provider::key(new).map_err(refused)?;

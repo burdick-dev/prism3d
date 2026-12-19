@@ -118,7 +118,7 @@ impl Plan {
     }
 }
 
-fn valid_title(name: &str) -> Result<String, ApiError> {
+pub(super) fn valid_title(name: &str) -> Result<String, ApiError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 160 || name.contains('\0') {
         return Err(ApiError::invalid("Choose a title of 1 to 160 characters."));

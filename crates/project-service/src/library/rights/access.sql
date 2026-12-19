@@ -3,17 +3,13 @@
 -- that snapshot silently: require a fresh capture for a new source OR a
 -- new edge between two already captured revisions. Restore only copies
 -- the frozen edges, and must not lose restrictions along the new edge.
-with recursive edges(child, source) as not materialized (
-    select id, parent_revision_id from project_file_revisions where parent_revision_id is not null
-    union all
-    select revision_id, input_revision_id from project_revision_inputs
-), required(root, id) as (
+with recursive required(root, id) as (
     -- Scan candidates are independent edits. A snapshot or a single edit
     -- with multiple inputs needs one decision over the whole set (null root).
     (select case when $5 then id end, id from unnest($1::uuid[]) as parents(id)
      union select null, revision_id from project_snapshot_entries where snapshot_id=$2 and project_id=$3)
     union
-    select required.root, edges.source from required join edges on child=required.id
+    select required.root, edges.source from required join project_revision_edges edges on child=required.id
 ), decisions as (
     select required.root, u.id as review,
            u.profile_id=$4 and u.location_id=p.location_id

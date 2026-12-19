@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { Banner, Button, Select } from "../../ui";
 import type { Catalog } from "../browser/catalog";
 import { FileBrowser } from "../browser/file-browser";
+import type { Fragment } from "../browser/fragment";
 import { useBrowser } from "../browser/use-browser";
 import type { ProjectFile, ProjectModel } from "../data/file-api";
 import type { Project } from "../data/library-api";
@@ -47,14 +48,14 @@ function useAssignment(projectId: string) {
   const moved = assignment.isSuccess ? assignment.variables.fileId : null;
   useEffect(() => {
     // The file's old selector is unmounted when the refreshed history places it in another group.
-    if (moved) document.getElementById(`model-${moved}`)?.focus();
+    if (moved) document.getElementById(`file-model-${moved}`)?.focus();
   }, [moved]);
   return assignment;
 }
 
-export function ModelFiles(props: Catalog) {
+export function ModelFiles(props: Catalog & { fragment: Fragment }) {
   const { project, files, models } = props;
-  const browser = useBrowser(props);
+  const browser = useBrowser(props, props.fragment);
   const panel = useHistoryPanel(browser.choice?.file.id);
   const assignment = useAssignment(project.id);
   const groups = groupFiles({ project, models, files: browser.visible });
@@ -142,7 +143,7 @@ type GroupProps = Props & {
 function FileGroup({ project, models, model, files, assignment, paths, latest }: GroupProps) {
   const title = useId();
   return (
-    <section className="model-files" aria-labelledby={title}>
+    <section className="model-files" aria-labelledby={title} id={model && `model-${model.id}`} tabIndex={-1}>
       <GroupTitle id={title} model={model} project={project} />
       {!files.length && <p className="library-file-meta">No files yet.</p>}
       {files.map((file) => (
@@ -179,7 +180,7 @@ function FileModel({ file, models, assignment }: FileModelProps) {
   return (
     <div className="file-model">
       <Select
-        id={`model-${file.id}`}
+        id={`file-model-${file.id}`}
         label="Model"
         aria-label={`Model for ${file.file_name}`}
         value={file.model_id ?? ""}

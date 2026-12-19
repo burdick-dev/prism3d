@@ -136,7 +136,7 @@ async fn my_spools_are_grouped_by_filament_and_counted() {
     assert_eq!(status, 200);
     assert_eq!(
         shelf["counts"],
-        json!({"spools": 3, "in_printers": 1, "drying": 1, "running_low": 1, "used_up": 1})
+        json!({"spools": 3, "in_printers": 1, "drying": 1, "running_low": 1, "used_up": 1, "on_order": 0})
     );
     let groups = shelf["groups"].as_array().expect("groups");
     let names: Vec<_> = groups

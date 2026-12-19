@@ -23,6 +23,19 @@ For a locally authored `bracket.step`, the person confirms their own design, the
 
 The result must be a normal Library project: searchable by title, downloadable byte for byte, movable, eligible for snapshots and available to My Designs by exact revision ID. Adding `bracket.stl` later creates another file. Only a person's explicit choice records the STEP revision as its input. These operations need neither a Discover key nor a printer service.
 
+## Community handoff
+
+Discover searches through the configured web provider. Neither community has a direct connector or a partner storage grant in Prism3D. The person opens the listing, signs in there and uses the site's own download control. Library accepts a completed file, not an account, a download URL to resolve or access to a Downloads folder.
+
+| Source | What the browser keeps | Boundary |
+| --- | --- | --- |
+| MakerWorld | A numeric `#profileId-…` on a model link distinguishes search results. `listing_profile_id` labels the link only. | [Terms of Use §§4, 5 and 9](https://makerworld.com/en/user-agreement): no automated site access, page extraction or replication of the catalog. Check rights for the particular design and profile. |
+| Printables | The listing path and query, including a link to the model's files when supplied. | [PRUSA general terms §9](https://www.prusa3d.com/page/general-terms-and-conditions-of-use-of-the-prusa-websites_231226/) and [Printables §§2.3, 2.6](https://www.prusa3d.com/page/terms-of-service-of-printables-com_231249/): no extraction or direct retrieval integration. The creator's license governs the file. |
+
+Keep other fragments out of search result identity. A listing is not proof of a file's contents or permission to store it. Preserve the selected URL as supplied credit, read embedded claims separately and never promote a search title, excerpt or profile number to credit. Only Brave's served previews qualify as remote images. A private My Designs bookmark stores text without a preview.
+
+Before enabling any direct operation, record written authorization, the account and operation it covers, credit requirements and retention/deletion limits under [ADR 0024](../adr/0024-model-connectors.md#listing-links-are-not-download-requests). An integration for another app doesn't qualify. Keep the [optional companion](https://github.com/burdick-dev/prism3d/issues/300) separate.
+
 ## Before transferring bytes
 
 1. **Choose the source.** Device files stay on the device during local review. An Inbox item is already on the server; identify it by the authorized Inbox, name and version, not a path. An existing save is identified by project and revision. A listing URL is optional attribution, never file input.

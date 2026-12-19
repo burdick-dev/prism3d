@@ -77,6 +77,8 @@ struct Hit {
 pub struct ResultItem {
     title: String,
     url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    listing_profile_id: Option<String>,
     domain: String,
     snippet: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -238,7 +240,10 @@ fn scoped_results(provider: Provider, hits: Vec<Hit>, domains: &[String]) -> Vec
                 .filter(|d| contains_host(d, host))
                 .max_by_key(|d| d.len())?
                 .clone();
-            url.set_fragment(None);
+            let listing_profile_id = makerworld_profile(&url);
+            if listing_profile_id.is_none() {
+                url.set_fragment(None);
+            }
             let url: String = url.into();
             if !seen.insert(url.clone()) {
                 return None;
@@ -246,6 +251,7 @@ fn scoped_results(provider: Provider, hits: Vec<Hit>, domains: &[String]) -> Vec
             Some(ResultItem {
                 title: title.chars().take(200).collect(),
                 url,
+                listing_profile_id,
                 domain,
                 snippet: hit
                     .description
@@ -259,6 +265,22 @@ fn scoped_results(provider: Provider, hits: Vec<Hit>, domains: &[String]) -> Vec
         })
         .take(10)
         .collect()
+}
+
+// This anchor selects a print profile, not just a scroll position. Keep it
+// in the result identity and listing link without resolving it on the site.
+fn makerworld_profile(url: &Url) -> Option<String> {
+    if !matches!(url.host_str()?, "makerworld.com" | "www.makerworld.com")
+        || !url.path().contains("/models/")
+    {
+        return None;
+    }
+    let id = url.fragment()?.strip_prefix("profileId-")?;
+    (1..=20)
+        .contains(&id.len())
+        .then_some(id)
+        .filter(|id| id.bytes().all(|b| b.is_ascii_digit()))
+        .map(str::to_owned)
 }
 
 /// Use Brave's served preview only, not the original image or a site logo.
@@ -285,6 +307,7 @@ fn web_link(url: &Url) -> bool {
 
 #[cfg(test)]
 mod tests {
+    mod handoff;
     mod preview;
 
     use super::Provider;

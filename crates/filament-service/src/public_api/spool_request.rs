@@ -316,6 +316,7 @@ pub fn new_spool(form: &Value, reading: &mut Reading) -> Option<NewSpools> {
         color_id,
         custom: custom.map(|(custom, _)| custom),
         to_choose: None,
+        on_order: false,
         like: None,
         count: 1,
         starting_weight_grams: starting,

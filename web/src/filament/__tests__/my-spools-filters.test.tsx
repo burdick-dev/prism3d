@@ -64,7 +64,7 @@ const groups: Group[] = [
 
 const shelf: Shelf = {
   attribution: null,
-  counts: { spools: 16, in_printers: 2, drying: 1, running_low: 1, used_up: 0 },
+  counts: { spools: 16, in_printers: 2, drying: 1, running_low: 1, used_up: 0, on_order: 0 },
   groups,
 };
 
@@ -177,7 +177,7 @@ describe("My spools' count tiles", () => {
 // ELEGOO in the catalog and Elegoo on a custom spool, one spool each.
 const elegoo: Shelf = {
   attribution: null,
-  counts: { spools: 3, in_printers: 0, drying: 0, running_low: 0, used_up: 0 },
+  counts: { spools: 3, in_printers: 0, drying: 0, running_low: 0, used_up: 0, on_order: 0 },
   groups: [
     { filament: filament("Anycubic", "PLA"), spools: [listed("C3MWP", "Grey")] },
     { filament: filament("ELEGOO", "Rapid PETG", "PETG"), spools: [listed("D4GKR", "Red")] },

@@ -16,7 +16,7 @@ import { PositionPicker, SpotPicker } from "./spot-picker";
  * then AMS units no printer reports now; each with what it is and how big. The dehumidifier is left
  * out here, as in Figma 237:4004.
  */
-function options(places: PlaceCard[]): { place: PlaceCard; detail: string }[] {
+export function placeOptions(places: PlaceCard[]): { place: PlaceCard; detail: string }[] {
   const { storage, printers, detached } = layout(places);
   const printed = [...printers.flatMap((group) => [...group.units, ...group.holders]), ...detached];
   return [
@@ -132,7 +132,7 @@ export function Move({
       <form className="spool-form" onSubmit={submit} noValidate>
         <fieldset className="reusable-spools">
           <legend className="visually-hidden">Places</legend>
-          {value ? options(value.places).map((option) => radio(option.place, option.detail)) : null}
+          {value ? placeOptions(value.places).map((option) => radio(option.place, option.detail)) : null}
           {radio(null, null)}
         </fieldset>
         {unread ? <Banner>The places could not be read. Reload the page to try again.</Banner> : null}

@@ -77,8 +77,8 @@ pub async fn list(
         }
     };
     let codes: Vec<String> = sqlx::query_scalar(
-        "select code from spools where removed_at is null and ($1 or archived_at is null) \
-         order by number",
+        "select code from spools where removed_at is null and not on_order \
+         and ($1 or archived_at is null) order by number",
     )
     .bind(archived)
     .fetch_all(&state.pool)
@@ -109,17 +109,19 @@ pub fn number_in(id: &str, name: &str) -> Result<i64, Response> {
 }
 
 /// A spool as Spoolman shows it, by its number, with its code; or the 404 that says why it is
-/// not shown. A used-up or removed spool is shown too.
+/// not shown. A used-up or removed spool is shown too; a spool on order is not, until it is
+/// received.
 pub async fn found(
     pool: &PgPool,
     number: i64,
 ) -> Result<Result<(String, Value), Response>, sqlx::Error> {
     let not_found = |text: String| Err(message(StatusCode::NOT_FOUND, &text));
     let missing = || not_found(format!("No spool with ID {number} found."));
-    let code: Option<String> = sqlx::query_scalar("select code from spools where number = $1")
-        .bind(number)
-        .fetch_optional(pool)
-        .await?;
+    let code: Option<String> =
+        sqlx::query_scalar("select code from spools where number = $1 and not on_order")
+            .bind(number)
+            .fetch_optional(pool)
+            .await?;
     let Some(code) = code else {
         return Ok(missing());
     };

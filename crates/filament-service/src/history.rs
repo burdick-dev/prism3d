@@ -41,6 +41,7 @@ pub struct Current {
     pub archived: bool,
     pub removed: bool,
     pub starting: Decimal,
+    pub on_order: bool,
 }
 
 impl Current {
@@ -62,6 +63,9 @@ impl Current {
 
     /// Refuses a change that only a spool still in use can have.
     pub fn in_use(&self) -> Result<(), Failure> {
+        if self.on_order {
+            return Err(on_order());
+        }
         if self.archived {
             return Err(Failure::Conflict(
                 "This spool is used up or archived. Put it back first.".to_string(),
@@ -69,6 +73,11 @@ impl Current {
         }
         Ok(())
     }
+}
+
+/// The refusal for a change that waits until the spool is received.
+pub fn on_order() -> Failure {
+    Failure::Conflict("This spool is on order. Receive it first.".to_string())
 }
 
 pub fn no_spool() -> Failure {
@@ -81,7 +90,7 @@ pub async fn current(change: &mut Change<'_>, code: &str) -> Result<Current, Fai
         "select s.id, s.remaining_weight_grams as remaining, s.bought_as, \
          s.own_spool_weight_grams as own_spool, r.id as reusable_id, r.name as reusable_name, \
          r.empty_weight_grams as reusable_grams, s.archived_at is not null as archived, \
-         s.removed_at is not null as removed, s.starting_weight_grams as starting \
+         s.removed_at is not null as removed, s.starting_weight_grams as starting, s.on_order \
          from spools s left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
          where s.code = $1 for update of s",
     )

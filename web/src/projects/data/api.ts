@@ -1,5 +1,5 @@
 import { loginPath } from "../../sign-in/flow";
-import { webUrl } from "./web-url";
+import { discoveryPreview, webUrl } from "./web-url";
 
 const root = "/api/projects/discover";
 
@@ -22,11 +22,17 @@ export type SearchScope = { query: string; domains: string[] };
 export type SearchResult = {
   title: string;
   url: string;
+  listing_profile_id?: string;
   domain: string;
   snippet: string | null;
   thumbnail_url?: string;
 };
 type SearchReply = { kind: "results"; results: SearchResult[] } | { kind: "scope_too_long" };
+
+/** A listing anchor identifies a link, not the contents of the selected file. */
+export function listingTitle({ title, listing_profile_id }: SearchResult) {
+  return listing_profile_id ? `${title} · Profile ${listing_profile_id}` : title;
+}
 
 const unavailableProjectsStatuses = new Set([403, 404, 502, 503]);
 
@@ -68,7 +74,11 @@ export async function searchDiscover(scope: SearchScope): Promise<SearchReply> {
   }
   requireSuccess(response);
   const { results }: { results: SearchResult[] } = await response.json();
-  return { kind: "results", results: results.filter(({ url }) => webUrl(url)) };
+  const listings = results.filter(({ url }) => webUrl(url));
+  return {
+    kind: "results",
+    results: listings.map((item) => ({ ...item, thumbnail_url: discoveryPreview(item.thumbnail_url) })),
+  };
 }
 
 function json(method: string, body: unknown): RequestInit {

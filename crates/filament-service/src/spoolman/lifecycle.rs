@@ -104,7 +104,7 @@ async fn shown_from(pool: &PgPool, number: i64) -> Result<Option<(Value, Read)>,
         return Ok(None);
     };
     let codes: Vec<String> = sqlx::query_scalar(
-        "select code from spools where catalog_id::text is not distinct from $1 \
+        "select code from spools where catalog_id::text is not distinct from $1 and not on_order \
          order by removed_at is not null, archived_at is not null, number desc",
     )
     .bind(key["color_id"].as_str())
@@ -164,6 +164,7 @@ fn new_spool(asked: &Asked, key: &Value, like: &Read) -> Result<NewSpools, Respo
         color_id,
         custom,
         to_choose: None,
+        on_order: false,
         like,
         count: 1,
         starting_weight_grams: decimal(starting)?,

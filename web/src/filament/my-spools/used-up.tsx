@@ -1,7 +1,7 @@
 import { Banner } from "../../ui";
 import { day, money } from "../data/format";
 import type { UsedUpSpool } from "../data/spool-changes";
-import { type SpoolFilters, usedUpFiltered } from "../data/spool-filters";
+import { listFiltered, type SpoolFilters } from "../data/spool-filters";
 import { unreadSpools } from "../data/use-spools";
 import { Link } from "../link";
 import { ListedCode } from "../listed-code";
@@ -38,7 +38,7 @@ export function UsedUp({ narrow, spools: all, error, filters }: Props) {
       </p>
     );
   }
-  const spools = usedUpFiltered(all, filters);
+  const spools = listFiltered(all, filters);
   return (
     <>
       {banner}

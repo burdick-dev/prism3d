@@ -2,7 +2,7 @@
 export function storedWebUrl(value: string) {
   const url = URL.parse(value);
   if (!url || !["http:", "https:"].includes(url.protocol)) return null;
-  return url.username || url.password ? null : url;
+  return [url.username, url.password].some(Boolean) ? null : url;
 }
 
 /** New inputs and clickable links also require an unambiguous original spelling. */

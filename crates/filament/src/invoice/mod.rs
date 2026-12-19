@@ -156,18 +156,18 @@ pub fn read(file: &[u8]) -> Result<Reading, Refusal> {
         let lines = pdf_text::lines(file)?;
         return Ok(bambu::from_pdf(&lines).map_or(Reading::NoParser(FileKind::Pdf), Reading::Read));
     }
-    let Some(email) = document::email(file) else {
-        return Err(Refusal::NotSupported);
-    };
-    if let Some(invoice) = bambu::from_email(&email) {
-        return Ok(Reading::Read(invoice));
-    }
-    for attached in &email.pdfs {
-        if let Ok(lines) = pdf_text::lines(attached)
-            && let Some(invoice) = bambu::from_pdf(&lines)
-        {
-            return Ok(Reading::Read(invoice));
-        }
-    }
-    Ok(Reading::NoParser(FileKind::Email))
+    let email = document::email(file).ok_or(Refusal::NotSupported)?;
+    Ok(from_email(&email))
+}
+
+/// The invoice in `email`'s body, or else in the first attached PDF that has one.
+fn from_email(email: &document::Email) -> Reading {
+    bambu::from_email(email)
+        .or_else(|| {
+            email.pdfs.iter().find_map(|attached| {
+                let lines = pdf_text::lines(attached).ok()?;
+                bambu::from_pdf(&lines)
+            })
+        })
+        .map_or(Reading::NoParser(FileKind::Email), Reading::Read)
 }

@@ -19,6 +19,7 @@ use chrono::DateTime;
 use chrono::NaiveDate;
 use chrono::Utc;
 use filament::invoice::FileKind;
+use filament::invoice::Invoice;
 use filament::invoice::MAX_FILE;
 use filament::invoice::Reading;
 use filament::invoice::Refusal;
@@ -62,46 +63,70 @@ async fn answer(
     State(state): State<AppState>,
     headers: HeaderMap,
     file: Result<Bytes, BytesRejection>,
-) -> Result<Response, Failure> {
+) -> Response {
+    reviewed(&state, &headers, file)
+        .await
+        .unwrap_or_else(|stopped| stopped)
+}
+
+/// The answer, or the response that stopped it early.
+async fn reviewed(
+    state: &AppState,
+    headers: &HeaderMap,
+    file: Result<Bytes, BytesRejection>,
+) -> Result<Response, Response> {
+    octet_stream(headers)?;
+    let invoice = invoice_in(received(file)?).await?;
+    let review = review(&invoice, &state.catalog).map_err(failed)?;
+    let mut repeat = None;
+    if let Some(number) = &review.order.order_number {
+        let mut connection = state.pool.acquire().await.map_err(failed)?;
+        repeat = earlier(&mut connection, &review.order.seller, number)
+            .await
+            .map_err(failed)?;
+    }
+    Ok(Json(Answer { review, repeat }).into_response())
+}
+
+/// 415 unless the file comes as `application/octet-stream`, in any case.
+fn octet_stream(headers: &HeaderMap) -> Result<(), Response> {
     let binary = headers
         .get(header::CONTENT_TYPE)
         .and_then(|kind| kind.to_str().ok())
         .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/octet-stream"));
-    if !binary {
-        return Err(Failure::Unreadable(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "Send the file as application/octet-stream.".to_string(),
-        ));
+    if binary {
+        return Ok(());
     }
-    let file = match file {
-        Ok(file) => file,
-        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-            return Ok(refused(Refusal::TooLarge));
-        }
-        Err(rejection) => {
-            return Err(Failure::Unreadable(
-                rejection.status(),
-                rejection.body_text(),
-            ));
-        }
-    };
-    let reading = tokio::task::spawn_blocking(move || read(&file)).await;
-    let invoice = match reading {
-        Ok(Ok(Reading::Read(invoice))) => invoice,
-        Ok(Ok(Reading::NoParser(kind))) => return Ok(no_parser(kind)),
-        Ok(Err(refusal)) => return Ok(refused(refusal)),
-        Err(error) => {
+    Err(failed(Failure::Unreadable(
+        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        "Send the file as application/octet-stream.".to_string(),
+    )))
+}
+
+/// The file sent, or `too_large` for one over [`MAX_FILE`].
+fn received(file: Result<Bytes, BytesRejection>) -> Result<Bytes, Response> {
+    file.map_err(|rejection| match rejection.status() {
+        StatusCode::PAYLOAD_TOO_LARGE => refused(Refusal::TooLarge),
+        status => failed(Failure::Unreadable(status, rejection.body_text())),
+    })
+}
+
+/// The invoice in `file`, read on a blocking thread.
+async fn invoice_in(file: Bytes) -> Result<Invoice, Response> {
+    let reading = tokio::task::spawn_blocking(move || read(&file))
+        .await
+        .unwrap_or_else(|error| {
             tracing::error!(%error, "invoice reading stopped");
-            return Ok(refused(Refusal::Unreadable));
-        }
-    };
-    let review = review(&invoice, &state.catalog)?;
-    let mut connection = state.pool.acquire().await?;
-    let repeat = match &review.order.order_number {
-        Some(number) => earlier(&mut connection, &review.order.seller, number).await?,
-        None => None,
-    };
-    Ok(Json(Answer { review, repeat }).into_response())
+            Err(Refusal::Unreadable)
+        });
+    match reading.map_err(refused)? {
+        Reading::Read(invoice) => Ok(invoice),
+        Reading::NoParser(kind) => Err(no_parser(kind)),
+    }
+}
+
+fn failed(failure: impl Into<Failure>) -> Response {
+    failure.into().into_response()
 }
 
 fn refused(refusal: Refusal) -> Response {

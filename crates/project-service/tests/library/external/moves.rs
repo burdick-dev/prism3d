@@ -13,7 +13,7 @@ async fn review(case: &LibraryMove, route: &str, body: Value) -> Response {
 #[tokio::test]
 async fn returning_to_a_location_preserves_the_actual_parent_of_an_old_working_copy() {
     let storage = Rustfs::start().await;
-    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let id = project_id(&case.project);
     let first = response_json(case.save_step(Uuid::new_v4(), None, b"one").await, 201).await;
     let moved = case
@@ -53,7 +53,7 @@ async fn returning_to_a_location_preserves_the_actual_parent_of_an_old_working_c
 async fn moving_during_a_restore_never_recreates_a_file_at_the_old_location() {
     let storage = Rustfs::start().await;
     let (relay, task, reading, resume) =
-        settings::gated_rustfs_relay(storage.endpoint.clone(), Method::GET).await;
+        settings::gated_rustfs_relay(storage.server.endpoint.clone(), Method::GET).await;
     let case = LibraryMove::start(&storage, &relay).await;
     let info = status(&case.api, project_id(&case.project), case.writer).await;
     let directory = ready_directory(&info, &case.project["location_id"]);
@@ -62,7 +62,7 @@ async fn moving_during_a_restore_never_recreates_a_file_at_the_old_location() {
     storage
         .s3
         .delete_object()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .key(&key)
         .send()
         .await
@@ -81,7 +81,7 @@ async fn moving_during_a_restore_never_recreates_a_file_at_the_old_location() {
     let missing = storage
         .s3
         .get_object()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .key(key)
         .send()
         .await

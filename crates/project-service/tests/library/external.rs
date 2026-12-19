@@ -18,7 +18,7 @@ mod policies;
 
 impl Library {
     async fn on_disk(storage: &Rustfs) -> (Self, tempfile::TempDir, PathBuf) {
-        let setup = LibraryMove::start(storage, &storage.endpoint).await;
+        let setup = LibraryMove::start(storage, &storage.server.endpoint).await;
         let moved = setup
             .move_to(setup.writer, &setup.project, &setup.archive, 200)
             .await;
@@ -217,7 +217,7 @@ async fn the_writer_can_review_an_external_capture_without_reuploading() {
 #[tokio::test]
 async fn an_old_copy_cannot_store_a_restricted_branch_before_authorization() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let mut group = rights::selection(local::location(&api, writer).await);
     group["entries"][1]["permission"]["uses"]["remix"] = json!("restricted");
@@ -248,7 +248,7 @@ async fn an_old_copy_cannot_store_a_restricted_branch_before_authorization() {
     let list = storage
         .s3
         .list_objects_v2()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .prefix(format!("parts/sha256/{digest}"))
         .send()
         .await
@@ -500,7 +500,7 @@ async fn review_requires_an_available_directory_and_the_published_manifest() {
     write_settled(&directory.join(path), &fixture()).await;
     let add = approval(&case.settled_scan().await, "new", path);
     let offline = Library {
-        api: Api::start_on(case.api.postgres.clone(), storage.config(BUCKET)).await,
+        api: Api::start_on(case.api.postgres.clone(), storage.config()).await,
         id: case.id,
         writer: case.writer,
         imported: case.imported.clone(),

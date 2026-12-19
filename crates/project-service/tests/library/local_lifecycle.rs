@@ -10,7 +10,7 @@ const EDIT: &[u8] = b"ISO-10303-21;\n/* wider bracket */\nEND-ISO-10303-21;\n";
 #[tokio::test]
 async fn local_retry_recovers_the_moved_project_after_its_original_location_is_removed() {
     let storage = Rustfs::start().await;
-    let mut case = moves::LibraryMove::start(&storage, &storage.endpoint).await;
+    let mut case = moves::LibraryMove::start(&storage, &storage.server.endpoint).await;
     let id = Uuid::new_v4();
     let archive = uuid(&case.archive);
     let selection = || upload(id, archive, NAME, ORIGINAL);
@@ -49,7 +49,7 @@ async fn revised_step(config: Config) -> (Library, Value) {
 #[tokio::test]
 async fn a_snapshot_restores_the_local_design_and_its_edit_without_a_listing() {
     let storage = Rustfs::start().await;
-    let (case, saved) = revised_step(storage.config(BUCKET)).await;
+    let (case, saved) = revised_step(storage.config()).await;
     let writer = case.writer;
     let history = case.files(writer).await;
     assert_eq!(history["files"].as_array().unwrap().len(), 1);
@@ -105,7 +105,7 @@ async fn both_step_revisions_survive_a_round_trip_through_filesystem_storage() {
     let storage = Rustfs::start().await;
     let root = tempfile::tempdir().unwrap();
     let roots = json!({"Archive": root.path().canonicalize().unwrap()});
-    let config = storage.config_with_roots(BUCKET, &storage.endpoint, roots);
+    let config = storage.config_with_roots(&storage.server.endpoint, roots);
     let (case, saved) = revised_step(config).await;
     let writer = case.writer;
     let settings = settings::read(&case.api, writer).await;
@@ -130,7 +130,7 @@ async fn both_step_revisions_survive_a_round_trip_through_filesystem_storage() {
         storage
             .s3
             .delete_object()
-            .bucket(BUCKET)
+            .bucket(&storage.bucket)
             .key(blob_key(bytes))
             .send()
             .await

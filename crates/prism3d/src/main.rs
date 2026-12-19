@@ -32,6 +32,7 @@ struct Config {
     public_url: String,
     bind: SocketAddr,
     providers: Vec<Provider>,
+    settings_key: Option<prism3d::SettingsKey>,
 }
 
 /// Where the image puts the filament catalog it builds; `PRISM3D_FILAMENTS` overrides it.
@@ -58,12 +59,15 @@ fn config() -> Result<Config, String> {
         env::var("PRISM3D_PROVIDERS_FILE").ok().as_deref(),
         &prism3d::Secrets::deployment(),
     )?;
+    let settings_key =
+        prism3d::SettingsKey::configured(env::var("PRISM3D_SETTINGS_KEY_FILE").ok().as_deref())?;
     Ok(Config {
         database_url,
         session_key,
         public_url,
         bind,
         providers,
+        settings_key,
     })
 }
 
@@ -108,6 +112,7 @@ async fn run() -> Result<(), String> {
         web_root,
         filaments,
         changes,
+        settings_key: config.settings_key.map(Arc::new),
     };
     prism3d::resume(&state.pool, &state.http, &state.sessions)
         .await

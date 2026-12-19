@@ -35,6 +35,8 @@ pub struct AppState {
     pub cameras: printers::Cameras,
     /// The workshop's change streams open on this process (ADR 0020).
     pub changes: printers::Changes,
+    /// The key that seals AI provider keys (ADR 0027); without one, no key can be saved.
+    pub settings_key: Option<Arc<crate::ai::SettingsKey>>,
 }
 
 pub fn web_root() -> std::path::PathBuf {
@@ -57,7 +59,7 @@ fn resolve_web_root(configured: Option<&str>, compiled: &std::path::Path) -> std
 pub fn router(state: AppState) -> Router {
     let assets = state.web_root.join("assets");
     // Profile-only routes check the session themselves, regardless of whether the workshop is open.
-    let profile_only = printers::display_preference_routes();
+    let profile_only = printers::display_preference_routes().merge(crate::ai::routes());
     let open = Router::new()
         .route("/health", get(health))
         .merge(pages::routes())

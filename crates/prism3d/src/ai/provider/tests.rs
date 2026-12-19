@@ -1,0 +1,124 @@
+use super::*;
+
+#[test]
+fn a_host_on_the_network_needs_confirming_and_may_use_plain_http() {
+    for sent in [
+        "http://ollama:11434",
+        "http://studio.local:1234/",
+        "http://192.168.1.20:11434",
+        "http://100.101.102.103:11434",
+        "http://[fd00::5]:8000",
+        "http://localhost:11434",
+    ] {
+        assert_eq!(address(sent, None), Err(Refusal::ConfirmHost), "{sent}");
+    }
+    assert_eq!(
+        address("http://ollama:11434/", Some(" Ollama:11434 ")),
+        Ok(Address {
+            url: "http://ollama:11434".to_string(),
+            host: "ollama:11434".to_string(),
+            confirmed: Some("ollama:11434".to_string()),
+        })
+    );
+    // Confirming one host does not confirm another, nor another port on it.
+    assert_eq!(
+        address("http://ollama:11435", Some("ollama:11434")),
+        Err(Refusal::ConfirmHost)
+    );
+}
+
+#[test]
+fn a_public_host_uses_https_and_needs_no_confirming() {
+    assert_eq!(
+        address("http://openrouter.ai/api/v1", None),
+        Err(Refusal::PlainHttp)
+    );
+    assert_eq!(
+        address("http://8.8.8.8:11434", Some("8.8.8.8:11434")),
+        Err(Refusal::PlainHttp),
+        "confirming a public host does not allow plain HTTP"
+    );
+    assert_eq!(
+        address("https://openrouter.ai/api/v1/", Some("openrouter.ai")),
+        Ok(Address {
+            url: "https://openrouter.ai/api/v1".to_string(),
+            host: "openrouter.ai".to_string(),
+            confirmed: None,
+        })
+    );
+}
+
+#[test]
+fn an_address_is_a_scheme_a_host_a_port_and_a_path() {
+    for (sent, refusal) in [
+        ("ollama:11434", Refusal::Address),
+        ("ftp://vllm.example.com", Refusal::Address),
+        ("not an address", Refusal::Address),
+        ("https://user:secret@vllm.example.com", Refusal::Parts),
+        ("https://vllm.example.com/v1?key=1", Refusal::Parts),
+        ("https://vllm.example.com/v1#top", Refusal::Parts),
+    ] {
+        assert_eq!(address(sent, None), Err(refusal), "{sent}");
+    }
+}
+
+#[test]
+fn only_an_openai_compatible_provider_takes_an_address() {
+    assert_eq!(address_for(Kind::Anthropic, None, None), Ok(None));
+    assert_eq!(address_for(Kind::Openai, Some("  "), None), Ok(None));
+    assert_eq!(
+        address_for(Kind::Gemini, Some("https://example.com"), None),
+        Err(Refusal::NoAddress)
+    );
+    assert_eq!(
+        address_for(Kind::OpenaiCompatible, None, None),
+        Err(Refusal::AddressNeeded)
+    );
+    assert!(
+        address_for(
+            Kind::OpenaiCompatible,
+            Some("https://vllm.example.com"),
+            None
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn a_model_and_a_key_are_trimmed_and_bounded() {
+    assert_eq!(model("  claude-x  "), Ok("claude-x".to_string()));
+    assert_eq!(model(" "), Err(Refusal::Model));
+    assert_eq!(model(&"m".repeat(201)), Err(Refusal::Model));
+    assert_eq!(model("a\nb"), Err(Refusal::Model));
+    assert!(model(&"m".repeat(200)).is_ok());
+    assert_eq!(key(" sk-123 "), Ok("sk-123".to_string()));
+    assert_eq!(key("sk 123"), Err(Refusal::Key));
+    assert_eq!(key(""), Err(Refusal::Key));
+    assert_eq!(key(&"k".repeat(1001)), Err(Refusal::Key));
+    assert!(key(&"k".repeat(1000)).is_ok());
+}
+
+#[test]
+fn private_addresses_are_told_from_public_ones() {
+    let ip = |text: &str| text.parse::<IpAddr>().expect("an address");
+    for private in [
+        "10.0.0.1",
+        "172.16.0.1",
+        "127.0.0.1",
+        "169.254.1.1",
+        "100.64.0.1",
+        "::1",
+        "fe80::1",
+        "fc00::1",
+    ] {
+        assert!(private_ip(ip(private)), "{private}");
+    }
+    for public in [
+        "8.8.8.8",
+        "100.128.0.1",
+        "100.63.255.255",
+        "2001:4860::8888",
+    ] {
+        assert!(!private_ip(ip(public)), "{public}");
+    }
+}

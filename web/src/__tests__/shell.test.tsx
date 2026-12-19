@@ -62,6 +62,34 @@ describe("the shell's navigation", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
+  test("the rail's Expand sidebar control has its own dismissible hover label", async () => {
+    const user = userEvent.setup();
+    render(<Shell current="Printers">Printers page</Shell>);
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    const expand = screen.getByRole("button", { name: "Expand sidebar" });
+    await user.unhover(expand);
+    await user.hover(expand);
+    expect(screen.getByRole("tooltip", { name: "Expand sidebar" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBe(expand);
+  });
+
+  test("the expanded sidebar links to Prism3D on GitHub, and the rail omits that link", async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell current="Workspace" standaloneProjects>
+        Projects page
+      </Shell>,
+    );
+    const help = screen.getByRole("link", { name: "Prism3D on GitHub" });
+    expect(help.getAttribute("href")).toBe("https://github.com/burdick-dev/prism3d");
+    await user.hover(help);
+    expect(screen.getByRole("tooltip", { name: "Prism3D on GitHub" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.queryByRole("link", { name: "Prism3D on GitHub" })).toBeNull();
+  });
+
   test("the standalone Projects app still offers only its own destinations", () => {
     render(
       <Shell current="Workspace" standaloneProjects>
@@ -141,7 +169,7 @@ describe("the shell's menu button", () => {
     expect(document.activeElement).toBe(menu);
   });
 
-  test("tabbing out of the menu closes it without pulling focus back", async () => {
+  test("focus leaving the menu closes it without pulling focus back", async () => {
     const user = userEvent.setup();
     render(
       <Shell current="Printers">
@@ -150,8 +178,10 @@ describe("the shell's menu button", () => {
     );
     await user.click(screen.getByRole("button", { name: "Menu" }));
     act(() => screen.getByRole("link", { name: "Settings" }).focus());
-    await user.tab();
+    const action = screen.getByRole("button", { name: "Page action" });
+    // The browser test checks the tab order with the desktop-only controls hidden by CSS.
+    act(() => action.focus());
     expect(screen.getByRole("button", { name: "Menu" }).getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Page action" }));
+    expect(document.activeElement).toBe(action);
   });
 });

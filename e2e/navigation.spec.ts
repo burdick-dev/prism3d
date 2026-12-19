@@ -36,21 +36,43 @@ test("the sidebar stays put and can reclaim width without changing the fleet", a
   await page.getByRole("button", { name: "Printing: 12" }).click();
   const nav = page.getByRole("navigation", { name: "Main" });
   const printers = nav.getByRole("link", { name: "Printers" });
+  const sidebar = page.getByRole("complementary");
+  const logo = sidebar.locator(".sidebar-mark");
+  const logoTop = (await bounds(logo)).y;
   const expandedX = (await bounds(page.getByRole("main"))).x;
   const before = await bounds(printers);
-  await page.getByRole("article").last().scrollIntoViewIfNeeded();
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const scroll = await page.evaluate(() => {
+    window.scrollTo(0, 350);
+    return window.scrollY;
+  });
+  expect(scroll).toBeGreaterThan(0);
   expect(Math.abs((await bounds(printers)).y - before.y)).toBeLessThan(1);
 
   const collapse = page.getByRole("button", { name: "Collapse sidebar" });
+  const toggleTop = (await bounds(collapse)).y;
+  expect(720 - toggleTop).toBeLessThan(72);
+  await expect(collapse).toHaveText("Collapse sidebar", { useInnerText: true });
+  const github = sidebar.getByRole("link", { name: "Prism3D on GitHub" });
+  await expect(github).toHaveAttribute("href", "https://github.com/burdick-dev/prism3d");
+  expect((await bounds(github)).y).toBeLessThan(toggleTop);
+  await github.hover();
+  const help = sidebar.getByRole("tooltip", { name: "Prism3D on GitHub" });
+  await expect(help).toBeInViewport({ ratio: 1 });
+  await collapse.hover();
+  await expect(help).toBeHidden();
   await collapse.press("Enter");
-  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeFocused();
+  const expand = page.getByRole("button", { name: "Expand sidebar" });
+  await expect(expand).toBeFocused();
+  await expect(github).toBeHidden();
+  expect((await bounds(expand)).y).toBe(toggleTop);
+  expect((await bounds(logo)).y).toBe(logoTop);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
   expect((await bounds(page.getByRole("main"))).x).toBeLessThan(expandedX);
   await expect(page.getByRole("button", { name: "Printing: 12" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("article")).toHaveCount(12);
   await expect(printers).toHaveAttribute("aria-current", "page");
 
-  await page.keyboard.press("Tab");
+  await printers.focus();
   await expect(printers).toBeFocused();
   await expect(printers).toHaveCSS("outline-style", "solid");
   const label = nav.getByRole("tooltip", { name: "Printers" });
@@ -75,18 +97,42 @@ test("a short window can reach every rail link, and the rail survives reload and
   await page.emulateMedia({ colorScheme: "dark" });
   await signIn(page);
   const nav = page.getByRole("navigation", { name: "Main" });
+  const logo = page.getByRole("complementary").locator(".sidebar-mark");
   const expand = page.getByRole("button", { name: "Expand sidebar" });
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
   await page.reload();
   await expect(expand).toBeVisible();
   await expect(nav).toHaveCSS("color-scheme", "dark");
-  await expand.focus();
-  for (const name of ["Printers", "Filament", "Library", "Workspace", "Settings"]) {
+  const toggleTop = (await bounds(expand)).y;
+  const logoTop = (await bounds(logo)).y;
+  expect(210 - toggleTop).toBeLessThan(72);
+  await nav.getByRole("link", { name: "Printers" }).focus();
+  for (const name of ["Filament", "Library", "Workspace", "Settings"]) {
     await page.keyboard.press("Tab");
     const link = nav.getByRole("link", { name });
     await expect(link).toBeFocused();
     await expect(link).toBeInViewport({ ratio: 1 });
+    const tip = nav.getByRole("tooltip", { name });
+    await expect(tip).toBeInViewport({ ratio: 1 });
+    const control = await bounds(link);
+    await expect
+      .poll(async () => {
+        const label = await bounds(tip);
+        return Math.abs(label.y + label.height / 2 - (control.y + control.height / 2));
+      })
+      .toBeLessThan(1);
   }
+  await page.keyboard.press("Tab");
+  await expect(expand).toBeFocused();
+  const label = page.getByRole("tooltip", { name: "Expand sidebar" });
+  await expect(label).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(label).toBeHidden();
+  await expect(expand).toBeFocused();
+  expect((await bounds(expand)).y).toBe(toggleTop);
+  expect((await bounds(logo)).y).toBe(logoTop);
+  await page.keyboard.press("Shift+Tab");
+  await expect(nav.getByRole("link", { name: "Settings" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
   await expect(expand).toBeVisible();
@@ -103,6 +149,8 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await longFleet(page);
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const close = page.getByRole("button", { name: "Close", exact: true });
+  await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeHidden();
+  await expect(page.getByRole("link", { name: "Prism3D on GitHub" })).toBeHidden();
   const before = await bounds(menu);
   await page.getByRole("article").last().scrollIntoViewIfNeeded();
   const scrolled = await page.evaluate(() => window.scrollY);
@@ -130,6 +178,13 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await expect(nav).toBeHidden();
   await expect(menu).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+
+  await menu.press("Enter");
+  await nav.getByRole("link", { name: "Settings" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(nav).toBeHidden();
+  await expect(page.getByRole("main").getByRole("button", { name: "Add printer" })).toBeFocused();
+
   await menu.click();
   await nav.getByRole("link", { name: "Filament" }).click();
   await expect(page.getByRole("heading", { name: "Filament", exact: true })).toBeVisible();

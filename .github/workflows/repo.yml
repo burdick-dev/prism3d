@@ -47,7 +47,9 @@ jobs:
       - name: Test the API documents' lint rules, and the Spoolman document against Spoolman and its clients
         run: bun test crates/filament-service/api
       - name: Test the build scripts
-        run: bun test scripts
+        run: |
+          bun test scripts
+          python3 -B -m unittest discover -s scripts/__tests__ -p '*_test.py'
       - name: Type-check the behavioral tests
         working-directory: e2e
         run: |
@@ -124,10 +126,14 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
 
-  rust-build:
+  rust-shard:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [prism3d, projects, filament, interfaces]
     env:
       # Keep line mappings for coverage without linking full debug info into every test.
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
@@ -135,21 +141,41 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
-        with:
-          toolchain: stable
-          components: llvm-tools-preview
-      - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
-        with:
-          tool: cargo-llvm-cov@0.9.2
-      - name: Cache coverage build dependencies
+      - uses: ./.github/actions/setup-rust-coverage
+      - name: Restore coverage dependencies built by main
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: rust-coverage
           workspaces: . -> target/llvm-cov-target
           cache-bin: false
+          # Do not race to save four different subsets under the same key.
+          save-if: false
       - name: Test with coverage
-        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+        run: python3 scripts/rust_shards.py "${{ matrix.shard }}" "$RUNNER_TEMP/rust-inputs"
+      - name: Keep LLVM profiles and coverage maps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-inputs-${{ matrix.shard }}
+          path: ${{ runner.temp }}/rust-inputs
+          if-no-files-found: error
+          retention-days: 1
+
+  rust-build:
+    needs: rust-shard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust-coverage
+      - name: Fetch all four shards
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rust-inputs-*
+          path: ${{ runner.temp }}/rust-inputs
+          merge-multiple: true
+      - name: Combine Rust coverage
+        run: python3 scripts/rust_shards.py report "$RUNNER_TEMP/rust-inputs"
       - name: Keep Rust coverage for the coverage job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

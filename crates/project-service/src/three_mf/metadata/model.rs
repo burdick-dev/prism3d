@@ -80,6 +80,7 @@ enum Field {
     License,
     Description,
     ProfileTitle,
+    ProfileAuthor,
 }
 
 impl Field {
@@ -110,6 +111,7 @@ impl Field {
             Self::License => &mut metadata.license,
             Self::Description => &mut metadata.description,
             Self::ProfileTitle => &mut metadata.profile_title,
+            Self::ProfileAuthor => &mut metadata.profile_author,
         }
     }
 
@@ -135,6 +137,7 @@ fn field_name(tag: &BytesStart<'_>) -> Option<Field> {
             "License" | "LicenseTerms" => Field::License,
             "Description" => Field::Description,
             "ProfileTitle" => Field::ProfileTitle,
+            "ProfileAuthor" => Field::ProfileAuthor,
             _ => return None,
         },
     )

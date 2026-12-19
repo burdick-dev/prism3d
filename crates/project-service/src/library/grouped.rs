@@ -91,11 +91,10 @@ pub(super) async fn import(
     let backend = settings::backend(&mut tx, &state, request.plan.location_id).await?;
     let (request, staged) = process(with_codec(lease.clone(), move || {
         let files = input.sources.stage(&request.plan.entries, limits)?;
-        let embedded = request.plan.initial_file(&files).and_then(|file| {
-            file.parts
-                .as_ref()
-                .map(|parts| Embedded::from_staged(parts, Some(file.original.size)))
-        });
+        let embedded = request
+            .plan
+            .initial_file(&files)
+            .and_then(|file| file.embedded.clone());
         Ok((request, Staged { files, embedded }))
     }))
     .await?;

@@ -27,6 +27,8 @@ mod originals;
 mod presentation;
 #[path = "library/revisions.rs"]
 mod revisions;
+#[path = "library/rights.rs"]
+mod rights;
 #[path = "library/settings.rs"]
 mod settings;
 #[path = "library/snapshot_export.rs"]

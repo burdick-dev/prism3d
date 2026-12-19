@@ -47,6 +47,7 @@ pub(super) struct Saved {
 
 enum Source {
     Upload(Uuid),
+    Grouped(Uuid),
     External { automatic: bool },
 }
 
@@ -75,7 +76,7 @@ impl<'a> Save<'a> {
             model,
             parent,
             // The group, not a client-supplied per-file save ID, owns replay.
-            source: Source::Upload(Uuid::new_v4()),
+            source: Source::Grouped(Uuid::new_v4()),
             derivation: None,
         }
     }

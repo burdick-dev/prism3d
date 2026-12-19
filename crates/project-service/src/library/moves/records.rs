@@ -21,17 +21,27 @@ pub(super) struct Revision {
     #[sqlx(flatten)]
     key: Key,
     manifest: Option<Json<Manifest>>,
+    reviewed: bool,
 }
 
 impl Revision {
     pub(super) fn checked(self) -> Result<(Key, Option<Manifest>), ApiError> {
+        // A location-scoped review is not permission to copy to another
+        // destination. Check the same stream we will actually copy.
+        if self.reviewed {
+            return Err(ApiError(
+                axum::http::StatusCode::FORBIDDEN,
+                "A reviewed file needs permission for the new storage location.",
+            ));
+        }
         let manifest = self.manifest.map(|value| value.0);
         store::verify_manifest(manifest.as_ref(), self.key.manifest_sha256.as_deref())?;
         Ok((self.key, manifest))
     }
 }
 
-// The Library view starts at import receipts. Later saves can have no receipt.
+// Put any location-bound revision first so a rejected move cannot copy even
+// the unrestricted part of a mixed project before discovering the restriction.
 pub(super) fn revisions<'a>(
     tx: &'a mut PgTransaction<'_>,
     project: Uuid,
@@ -39,10 +49,12 @@ pub(super) fn revisions<'a>(
 ) -> BoxStream<'a, Result<Revision, sqlx::Error>> {
     let lock = if lock { "for update of r" } else { "" };
     sqlx::query_as(AssertSqlSafe(format!(
-        "select r.id, r.file_id, r.manifest_sha256, r.manifest, r.original
+        "select r.id, r.file_id, r.manifest_sha256, r.manifest, r.original,
+                c.review_id is not null as reviewed
          from project_files f
          join project_file_revisions r on r.file_id = f.id
-         where f.project_id = $1 order by r.id {lock}"
+         left join project_revision_credits c on c.revision_id=r.id
+         where f.project_id = $1 order by reviewed desc, r.id {lock}"
     )))
     .bind(project)
     .fetch(&mut **tx)

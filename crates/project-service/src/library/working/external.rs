@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::{ApiError, Library, ProjectPath, Publication, Working, manifest::Manifest};
 use crate::Profile;
 use crate::library::{
-    STORAGE_TIMEOUT, files, files::Saved, original::StagedFile, policies, settings,
+    STORAGE_TIMEOUT, files, files::Saved, original::StagedFile, policies, rights, settings,
     storage::Observed, store, with_codec,
 };
 use compare::{Change, Kind, Tracked};
@@ -110,7 +110,7 @@ struct Review {
 
 enum Prepared {
     Unchanged,
-    Import(StagedFile),
+    Import(Box<StagedFile>),
     Restore(super::Backend, std::fs::File),
 }
 
@@ -162,14 +162,20 @@ async fn inspect(
         "select manifest from project_working_directories where project_id=$1 and generation=$2 and location_revision=$3",
     ).bind(project).bind(work.generation).bind(work.location_revision)
         .fetch_optional(&mut *tx).await?.ok_or_else(stale)?;
-    let scan = inventory(&mut tx, &publication, &document).await?;
+    let mut scan = inventory(&mut tx, &publication, &document).await?;
     let staged = if let Some(request) = request {
         let quiet = scan.validate(request)?;
+        if matches!(request.change.kind, Kind::Modified | Kind::Conflict) {
+            rights::check_remix(&mut tx, project, profile, request.change.revision_id, &[]).await?;
+        }
         request
             .change
             .prepare(&mut tx, &mut publication, &document, quiet)
             .await?
     } else {
+        if let Some(plan) = &mut scan.capture {
+            plan.retain_remixable(&mut tx, project, profile).await?;
+        }
         Prepared::Unchanged
     };
     store::writer_location(&mut *tx, profile, project, false).await?;
@@ -268,7 +274,7 @@ impl Change {
         }
         file.store(publication.backend, limits, &publication.lease)
             .await?;
-        Ok(Prepared::Import(file))
+        Ok(Prepared::Import(Box::new(file)))
     }
 }
 
@@ -305,7 +311,7 @@ impl Review {
                         profile,
                         automatic: request.automatic.is_some(),
                     },
-                    file,
+                    *file,
                     change.revision_id,
                     request.model_id,
                 )
@@ -315,6 +321,7 @@ impl Review {
             Prepared::Restore(backend, file) => {
                 // Unlike an immutable blob, a restore is visible immediately.
                 // Serialize the final create-only write with moves and revocations.
+                self.work.require_copy(&mut self.tx).await?;
                 let path = format!("{}/{}", self.work.directory(), change.path);
                 let hash = change.sha256.as_deref().ok_or_else(stale)?;
                 timeout(

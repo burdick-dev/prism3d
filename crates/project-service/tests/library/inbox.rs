@@ -146,6 +146,12 @@ async fn import_keeps_the_original_and_replays_after_the_input_disappears() {
     assert_eq!(project["file_name"], FILE_NAME);
     assert_eq!(project["title"], "From Discover");
     assert_eq!(project["source_url"], SOURCE);
+    let files = format!("/{}/files", project_id(&project));
+    let history = response_json(inbox.api.get(&files, Some(inbox.profile)).await, 200).await;
+    assert_eq!(
+        history["files"][0]["revisions"][0]["attribution"]["method"],
+        "inbox"
+    );
     assert_eq!(project["location_id"], id);
     assert_eq!(fs::read(&original).await.unwrap(), bytes);
     let mut files = fs::read_dir(original.parent().unwrap()).await.unwrap();

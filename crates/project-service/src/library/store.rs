@@ -11,7 +11,7 @@ use crate::three_mf::Manifest;
 
 const SELECT: &str = "select library.id, library.title, library.source_url, library.creator,
     library.license, library.file_name, file.kind, library.revision_id, embedded, discovery,
-    case when revision.origin='own_design' then revision.file_id end as file_id,
+    case when revision.origin in ('own_design','attributed_import') then revision.file_id end as file_id,
     library.location_id, library.location_name, library.location_revision, library.can_move,
     revision.original, exists(select from project_snapshot_restores where project_id=library.id) as restored,
     (select count(*) from project_files f where f.project_id = library.id) as file_count
@@ -235,6 +235,7 @@ pub(super) async fn insert(
             .await?;
     let Import {
         mode,
+        method: _,
         import_id,
         location_id: _,
         title,
@@ -262,7 +263,7 @@ pub(super) async fn insert(
         license,
         kind: super::files::kind(&file_name).to_owned(),
         file_name,
-        file_id: (mode == super::intake::Mode::OwnDesign).then_some(file),
+        file_id: (mode != super::intake::Mode::Listing).then_some(file),
         file_count: 1,
         revision_id: Uuid::new_v4(),
         original: Some(Json(staged.original.clone())),

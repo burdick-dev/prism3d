@@ -8,7 +8,7 @@ use sqlx::PgTransaction;
 use uuid::Uuid;
 
 use super::{ApiError, Library, Profile, SnapshotPath, conflict, label, store, summary};
-use crate::library::working;
+use crate::library::{rights, working};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,6 +125,9 @@ pub(super) async fn copy(
     if let Some(previous) = request.replay(&mut tx, source, snapshot, profile.0).await? {
         return Ok((StatusCode::OK, Json(previous)));
     }
+    rights::snapshot(&mut tx, source, profile.0, snapshot)
+        .await?
+        .require_restore()?;
     let lease = state.begin_transfer()?;
     let project_id = request.fork(&mut tx, source, snapshot, profile.0).await?;
     working::commit(&state, tx, project_id, Some(lease), None).await?;

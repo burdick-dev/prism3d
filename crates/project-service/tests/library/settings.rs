@@ -372,6 +372,13 @@ async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
     assert_eq!(history["models"][0]["name"], "Model 1");
     assert_eq!(history["files"][0]["model_id"], history["models"][0]["id"]);
     let initial = &history["files"][0]["revisions"][0];
+    assert_eq!(initial["attribution"]["method"], "legacy");
+    assert_eq!(
+        initial["attribution"]["user"]["source_url"],
+        saved["source_url"]
+    );
+    assert_eq!(initial["attribution"]["embedded"], json!({}));
+    assert!(initial["permissions"].is_null());
     assert_eq!(initial.get("derivation"), Some(&Value::Null));
     assert_eq!(initial["id"], saved["revision_id"]);
     assert_eq!(initial["file_name"], FILE_NAME);

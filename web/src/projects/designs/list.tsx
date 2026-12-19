@@ -7,9 +7,21 @@ type ListProps = { items: Design[]; show: Show; browse: ReactNode };
 
 export const statuses = { active: "Active", set_aside: "Set aside", completed: "Completed" };
 
+export function unavailable(target: Design["target"]) {
+  return target !== null && "unavailable" in target;
+}
+
+function openLabel({ status, target }: Design) {
+  return status === "active" && !unavailable(target) ? "Resume" : "View details";
+}
+
 export function reference(target: Design["target"]) {
   if (!target) return null;
   if ("unavailable" in target) return "Reference unavailable";
+  return libraryLabel(target);
+}
+
+function libraryLabel(target: Exclude<Design["target"], null | { unavailable: true }>) {
   if (target.model_id) return "Library model";
   if (target.revision_id) return "Library revision";
   if (target.snapshot_id) return "Library snapshot";
@@ -59,7 +71,6 @@ function Card({ item, reorder, show }: { item: Design; reorder: boolean; show: S
   const title = useId();
   const { id, details, target, status } = item;
   const label = reference(target);
-  const resume = status === "active" && !(target && "unavailable" in target);
   return (
     <article className="card project-panel" aria-labelledby={title}>
       <p className="project-label">My Designs · {statuses[status]}</p>
@@ -76,7 +87,7 @@ function Card({ item, reorder, show }: { item: Design; reorder: boolean; show: S
       {details.notes && <p className="design-excerpt">{details.notes}</p>}
       <div className="project-chips">
         <Button id={`open-${id}`} onClick={() => show({ kind: "detail", id })}>
-          {resume ? "Resume" : "View details"}
+          {openLabel(item)}
         </Button>
         {reorder && (
           <Button variant="secondary" id={`order-${id}`} onClick={() => show({ kind: "order", id })}>

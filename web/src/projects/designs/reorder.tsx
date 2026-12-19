@@ -3,6 +3,13 @@ import { Button, PageHeader } from "../../ui";
 import type { Design } from "../data/designs";
 import type { ItemProps } from "./page";
 
+function arrowStep(event: KeyboardEvent) {
+  if ([event.altKey, event.ctrlKey, event.metaKey, event.shiftKey].some(Boolean)) return 0;
+  if (event.key === "ArrowUp") return -1;
+  if (event.key === "ArrowDown") return 1;
+  return 0;
+}
+
 export function Reorder({ item, items, show, write }: ItemProps & { items: Design[] }) {
   const from = items.indexOf(item);
   const [position, setPosition] = useState(from);
@@ -14,12 +21,12 @@ export function Reorder({ item, items, show, write }: ItemProps & { items: Desig
     write.mutate({ action: "move", id: item.id, before: ordered[position + 1]?.id ?? null }, { onSuccess: back });
   }
   useEffect(() => {
+    if (write.isPending) return;
     function move(event: KeyboardEvent) {
-      if (!(event.target instanceof Element && event.target.closest(".design-workspace"))) return;
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || write.isPending) return;
-      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      const step = arrowStep(event);
+      if (!step || !(event.target instanceof Element)) return;
+      if (!event.target.closest(".design-workspace")) return;
       event.preventDefault();
-      const step = event.key === "ArrowUp" ? -1 : 1;
       setPosition((current) => Math.min(items.length - 1, Math.max(0, current + step)));
     }
     window.addEventListener("keydown", move);

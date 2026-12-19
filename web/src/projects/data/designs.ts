@@ -23,10 +23,11 @@ export type DesignDetails = {
   material: string | null;
 };
 
+const statuses = ["active", "set_aside", "completed"] as const;
 type LibraryTarget = { project_id: string; model_id?: string; revision_id?: string; snapshot_id?: string };
 export type Design = {
   id: string;
-  status: "active" | "set_aside" | "completed";
+  status: (typeof statuses)[number];
   details: DesignDetails;
   target: null | { unavailable: true } | LibraryTarget;
 };
@@ -65,24 +66,28 @@ function validSource(value: unknown) {
   return value === null || (nonempty(value) && webUrl(value) !== null);
 }
 
-function validDetails(value: unknown): value is DesignDetails {
-  if (!record(value)) return false;
-  const { title, notes, printer_type, material, source_url, stage, priority } = value;
+function validTextFields({ title, notes, printer_type, material, source_url }: Record<string, unknown>) {
   return (
     nonempty(title) &&
     [notes, printer_type, material].every((text) => text === null || typeof text === "string") &&
-    validSource(source_url) &&
-    nonempty(stage) &&
-    Object.hasOwn(stages, stage) &&
-    nonempty(priority) &&
-    Object.hasOwn(priorities, priority)
+    validSource(source_url)
   );
 }
 
-function validTarget(value: unknown): value is Design["target"] {
-  if (value === null) return true;
-  if (!record(value)) return false;
-  if ("unavailable" in value) return value.unavailable === true && Object.keys(value).length === 1;
+function knownOption(options: object, value: unknown) {
+  return nonempty(value) && Object.hasOwn(options, value);
+}
+
+function validDetails(value: unknown): value is DesignDetails {
+  return (
+    record(value) &&
+    validTextFields(value) &&
+    knownOption(stages, value.stage) &&
+    knownOption(priorities, value.priority)
+  );
+}
+
+function validLibraryTarget(value: Record<string, unknown>) {
   if (!nonempty(value.project_id)) return false;
   const keys = Object.keys(value).filter((key) => key !== "project_id");
   return (
@@ -91,14 +96,29 @@ function validTarget(value: unknown): value is Design["target"] {
   );
 }
 
+function validTarget(value: unknown): value is Design["target"] {
+  if (value === null) return true;
+  if (!record(value)) return false;
+  if (value.unavailable === true) return Object.keys(value).length === 1;
+  return validLibraryTarget(value);
+}
+
+function validIdentity({ id, status }: Record<string, unknown>) {
+  return nonempty(id) && statuses.some((candidate) => candidate === status);
+}
+
 function validDesign(value: unknown): value is Design {
-  return (
-    record(value) &&
-    nonempty(value.id) &&
-    (value.status === "active" || value.status === "set_aside" || value.status === "completed") &&
-    validDetails(value.details) &&
-    validTarget(value.target)
-  );
+  return record(value) && validIdentity(value) && validDetails(value.details) && validTarget(value.target);
+}
+
+function expectedSuccess(status: number, method?: string) {
+  return status === 200 || (method === "POST" && status === 201);
+}
+
+function checkStatus({ status, ok }: Response, method?: string) {
+  if (status === 401) window.location.assign(loginPath(window.location.pathname + window.location.search));
+  if (!ok) throw new DesignError(status);
+  if (!expectedSuccess(status, method)) throw new DesignError(0);
 }
 
 async function request(query: string, options: RequestInit) {
@@ -109,9 +129,7 @@ async function request(query: string, options: RequestInit) {
       mode: "same-origin",
       redirect: "error",
     });
-    if (response.status === 401) window.location.assign(loginPath(window.location.pathname + window.location.search));
-    if (!response.ok) throw new DesignError(response.status);
-    if (response.status !== 200 && !(options.method === "POST" && response.status === 201)) throw new DesignError(0);
+    checkStatus(response, options.method);
     const body: unknown = await response.json();
     if (!record(body)) throw new DesignError(0);
     return body;
@@ -121,18 +139,35 @@ async function request(query: string, options: RequestInit) {
   }
 }
 
+function confirmedString(value: unknown) {
+  if (!nonempty(value)) throw new DesignError(0);
+  return value;
+}
+
 type Cursor = { after: string; revision: string; scope: string };
+
+function pageVersion(body: Record<string, unknown>, cursor?: Cursor) {
+  const scope = confirmedString(body.scope);
+  const revision = confirmedString(body.revision);
+  if (cursor) {
+    if (scope !== cursor.scope) throw new DesignError(412);
+    if (revision !== cursor.revision) throw new DesignError(409);
+  }
+  return { scope, revision };
+}
+
+function pageItems(items: unknown) {
+  if (!Array.isArray(items) || items.length > 100 || !items.every(validDesign)) throw new DesignError(0);
+  return items;
+}
 
 async function page(signal: AbortSignal, cursor?: Cursor) {
   const query = cursor ? `?${new URLSearchParams({ after: cursor.after, revision: cursor.revision })}` : "";
   const headers = cursor ? { [scopeHeader]: cursor.scope } : undefined;
-  const { scope, revision, items, next } = await request(query, { signal, headers });
-  if (!nonempty(scope) || !nonempty(revision)) throw new DesignError(0);
-  if (cursor && scope !== cursor.scope) throw new DesignError(412);
-  if (cursor && revision !== cursor.revision) throw new DesignError(409);
-  if (next !== undefined && !nonempty(next)) throw new DesignError(0);
-  if (!Array.isArray(items) || items.length > 100 || !items.every(validDesign)) throw new DesignError(0);
-  return { scope, revision, items, next };
+  const body = await request(query, { signal, headers });
+  const version = pageVersion(body, cursor);
+  const next = body.next === undefined ? undefined : confirmedString(body.next);
+  return { ...version, items: pageItems(body.items), next };
 }
 
 export async function getDesigns(signal: AbortSignal): Promise<DesignQueue> {
@@ -159,17 +194,18 @@ function write(method: "POST" | "PUT", scope: string, body: unknown) {
   });
 }
 
+function checkSource(value: unknown) {
+  if (!validSource(value)) throw new DesignError(422);
+}
+
 export async function createDesign(scope: string, requestId: string, details: DesignDetails): Promise<string> {
-  if (!validSource(details.source_url)) throw new DesignError(422);
+  checkSource(details.source_url);
   const { id } = await write("POST", scope, { request_id: requestId, details });
-  if (!nonempty(id)) throw new DesignError(0);
-  return id;
+  return confirmedString(id);
 }
 
 export async function changeDesign(queue: DesignQueue, change: DesignChange): Promise<void> {
-  if (change.action === "edit" && change.details.source_url !== undefined && !validSource(change.details.source_url)) {
-    throw new DesignError(422);
-  }
+  if (change.action === "edit" && change.details.source_url !== undefined) checkSource(change.details.source_url);
   const { revision } = await write("PUT", queue.scope, { revision: queue.revision, change });
-  if (!nonempty(revision) || revision === queue.revision) throw new DesignError(0);
+  if (confirmedString(revision) === queue.revision) throw new DesignError(0);
 }

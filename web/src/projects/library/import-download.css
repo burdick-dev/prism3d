@@ -48,8 +48,7 @@ html:has(.import-download[open]) {
   border-bottom: 1px solid var(--line);
 }
 
-.import-listing strong,
-.import-drop-zone strong {
+.import-listing strong {
   font: var(--type-card-title);
 }
 
@@ -59,13 +58,11 @@ html:has(.import-download[open]) {
 }
 
 .import-hint,
-.import-drop-zone span,
 .import-transfer span {
   color: var(--muted);
   font: var(--type-secondary);
 }
 
-.import-drop-zone,
 .import-transfer {
   margin: 0;
   padding: 1.25rem;
@@ -74,27 +71,6 @@ html:has(.import-download[open]) {
   border-radius: 0.75rem;
   display: grid;
   gap: 0.625rem;
-}
-
-.import-drop-zone {
-  justify-items: center;
-  text-align: center;
-  border: 2px dashed var(--field);
-}
-
-.import-drop-zone[data-over="true"] {
-  border-color: var(--status-finished);
-  background: var(--sunken);
-}
-
-.import-drop-zone[data-over="true"] strong {
-  color: var(--status-finished);
-}
-
-.import-drop-zone button {
-  border: 1px solid var(--field);
-  color: var(--ink);
-  background: var(--surface);
 }
 
 .import-transfer progress {

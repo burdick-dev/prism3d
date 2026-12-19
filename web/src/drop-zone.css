@@ -1,0 +1,41 @@
+.drop-zone {
+  margin: 0;
+  padding: 1.25rem;
+  min-width: 0;
+  background: var(--bg);
+  border-radius: 0.75rem;
+  display: grid;
+  gap: 0.625rem;
+  justify-items: center;
+  text-align: center;
+  border: 2px dashed var(--field);
+  cursor: pointer;
+}
+
+.drop-zone:disabled {
+  cursor: default;
+}
+
+.drop-zone strong {
+  font: var(--type-card-title);
+}
+
+.drop-zone span {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.drop-zone[data-over="true"] {
+  border-color: var(--status-finished);
+  background: var(--sunken);
+}
+
+.drop-zone[data-over="true"] strong {
+  color: var(--status-finished);
+}
+
+.drop-zone button {
+  border: 1px solid var(--field);
+  color: var(--ink);
+  background: var(--surface);
+}

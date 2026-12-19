@@ -120,21 +120,13 @@ async fn restore(case: &Library, id: Uuid, status: u16) -> Value {
     response_json(request.send().await.unwrap(), status).await
 }
 
-async fn destination_paths(
-    root: &std::path::Path,
-) -> std::collections::BTreeSet<std::path::PathBuf> {
-    let mut paths = std::collections::BTreeSet::new();
-    let mut pending = vec![root.to_owned()];
-    while let Some(path) = pending.pop() {
-        let mut entries = tokio::fs::read_dir(path).await.unwrap();
-        while let Some(entry) = entries.next_entry().await.unwrap() {
-            if entry.file_type().await.unwrap().is_dir() {
-                pending.push(entry.path());
-            }
-            paths.insert(entry.path());
-        }
-    }
-    paths
+async fn assert_unused_destination(root: &std::path::Path) {
+    // A newly registered root has exactly one marker. Both immutable blobs
+    // and the working tree would be siblings of that file.
+    let mut entries = tokio::fs::read_dir(root).await.unwrap();
+    let marker = entries.next_entry().await.unwrap().unwrap();
+    assert_eq!(marker.file_name(), ".prism3d-projects");
+    assert!(entries.next_entry().await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -156,10 +148,10 @@ async fn reviewed_access_is_not_portable_to_another_audience_or_location() {
     assert_eq!(case.project["source_url"], SOURCE);
     let extra = case.save_step(Uuid::new_v4(), None, b"extra file").await;
     response_json(extra, 201).await;
-    let before = destination_paths(case.root.path()).await;
+    assert_unused_destination(case.root.path()).await;
     case.move_to(case.writer, &case.project, &case.archive, 403)
         .await;
-    assert_eq!(destination_paths(case.root.path()).await, before);
+    assert_unused_destination(case.root.path()).await;
     let library = open(case.api, case.writer, &receipt).await;
     let history = library.files(library.writer).await;
     let profile = file(&history, &receipt["entries"][1]["file_id"]);

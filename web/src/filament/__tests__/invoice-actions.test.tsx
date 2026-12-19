@@ -79,6 +79,12 @@ test("an unmatched line chooses from the file's candidates, and Choose later lea
   await user.click(within(card("02")).getByRole("button", { name: "Choose filament" }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(within(card("02")).getByText("To be chosen")).toBeTruthy();
+
+  // Left out after Choose later, it stays out.
+  await user.click(within(card("02")).getByRole("button", { name: "Change line kind" }));
+  await user.click(screen.getByRole("button", { name: "Not filament" }));
+  expect(within(card("02")).getByText(/Excluded from import$/)).toBeTruthy();
+  expect(spoolsToAdd()).toBe("4 spools");
 });
 
 test("Edit count works out the spools and each one's price, and applies only on Done", async () => {
@@ -96,8 +102,14 @@ test("Edit count works out the spools and each one's price, and applies only on 
   expect(within(totals).getByText("7 spools")).toBeTruthy();
   const quantity = screen.getByRole("spinbutton", { name: "Quantity" });
   await user.clear(quantity);
-  expect(screen.getByText("Enter whole numbers from 1.")).toBeTruthy();
+  const tooMany = "Enter whole numbers from 1, for at most 9,999 spools.";
+  expect(screen.getByText(tooMany)).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Done" }).disabled).toBe(true);
+  // 5,000 packs of 2 is more spools than the service reads from one line.
+  await user.type(quantity, "5000");
+  expect(screen.getByText(tooMany)).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Done" }).disabled).toBe(true);
+  await user.clear(quantity);
   await user.type(quantity, "3");
   await user.click(screen.getByRole("button", { name: "Done" }));
 

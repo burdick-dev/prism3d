@@ -1,6 +1,7 @@
 import { counted } from "../data/format";
 import { type InvoiceLine, money } from "../data/invoice";
 import { Swatch } from "../swatch";
+import { colorOnly } from "./color-screen";
 import { colorAt, type Edit, type Screen } from "./edits";
 import { twoDigits } from "./line-card";
 
@@ -105,7 +106,7 @@ function Spools({ at, spools, edit, onScreen }: SpoolsProps) {
 
 function SpoolRow({ spot, edit, onChoose }: { spot: number; edit: Edit | undefined; onChoose: () => void }) {
   const color = colorAt(edit, spot);
-  const name = color?.color ?? "To be chosen";
+  const name = color ? colorOnly(color) : "To be chosen";
   return (
     <li>
       <button

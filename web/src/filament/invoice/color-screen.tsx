@@ -7,7 +7,7 @@ function productOf(color: InvoiceColor): string {
   return color.filament.startsWith(color.brand) ? color.filament : `${color.brand} ${color.filament}`;
 }
 
-const colorOnly = (color: InvoiceColor) => color.color ?? color.filament;
+export const colorOnly = (color: InvoiceColor) => color.color ?? color.filament;
 
 const candidatesOf = (line: InvoiceLine) => (line.match.kind === "bundle" ? line.match.candidates : []);
 

@@ -34,7 +34,12 @@ const bundle = (changes: Partial<InvoiceLine>) =>
     bought_as: "spool",
     match: {
       kind: "bundle",
-      candidates: [asa("asa-orange", "Prusa Orange", "#FF7A1A"), asa("asa-black", "Galaxy Black", "#333333")],
+      candidates: [
+        asa("asa-orange", "Prusa Orange", "#FF7A1A"),
+        asa("asa-black", "Galaxy Black", "#333333"),
+        // A catalog color the maker gave no name.
+        { ...asa("asa-plain", "", "#DDDDDD"), color: null },
+      ],
     },
     ...changes,
   });
@@ -96,6 +101,9 @@ test("each spool's color is chosen on its own screen, from the bundle's brand an
   await user.click(rows()[1]);
   await user.click(screen.getByRole("button", { name: "Choose later" }));
   expect(rows()[1].getAttribute("aria-label")).toBe("Spool 2: To be chosen. Choose a color");
+  await user.click(rows()[2]);
+  await user.click(screen.getByRole("button", { name: "ASA" }));
+  expect(rows()[2].getAttribute("aria-label")).toBe("Spool 3: ASA. Choose a color");
   expect(spoolsToAdd()).toBe("6 spools");
 });
 
@@ -109,6 +117,8 @@ test("a bundle's count is changed on its own screen, and fewer spools drop the l
   expect(screen.getByText("6 spools")).toBeTruthy();
   expect(screen.getByRole<HTMLInputElement>("spinbutton", { name: "Spools" }).value).toBe("6");
   await setCount(user, "");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save count" }).disabled).toBe(true);
+  await setCount(user, "10000");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save count" }).disabled).toBe(true);
   await setCount(user, "4");
   await user.click(screen.getByRole("button", { name: "Save count" }));

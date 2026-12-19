@@ -81,4 +81,20 @@ This record decides the frontends that [ADR 0001](0001-runtime-baseline.md) and 
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+### Two destinations in the Projects frontend
+
+In the bundled shell, **Library** and **Workspace** replace the single Projects link. They are destinations in the same Projects build, not separate deployments or sign-ins. Library opens the project list; Workspace opens the signed-in person's **My Designs**. This lets someone return to active work without treating every project they can read as work in progress.
+
+Keep both destinations under `/projects` and their Projects APIs under `/api/projects`. A new top-level proxy path would duplicate the [profile check and sign-in return](0015-filament-service-process.md) for no change in service ownership. Do not redirect the old Discover entry point to the new Library default. Preserve deep links on direct loads and history navigation; the [navigation rules](../design/projects.md#library-and-workspace) specify their destinations.
+
+Standalone Projects uses the same Library and personal work views without depending on workshop services. The shared Production Queue is a separate Prism3D workflow, not a second personal list. Expose it and the optional tools only when available. See [ADR 0023](0023-project-app.md#personal-work-is-not-project-membership) for the data boundary.
+
+### One slicer interface, two execution locations
+
+> WebAssembly is the slicer engine and the CAD kernel, each loaded in a worker.
+
+~~WebAssembly is the slicer engine and the CAD kernel, each loaded in a worker.~~
+
+The first slicing engine runs as a server job in `project-service` ([#32](https://github.com/burdick-dev/prism3d/issues/32)). A later browser engine runs in a WebAssembly worker behind the same interface ([#364](https://github.com/burdick-dev/prism3d/issues/364)). Both use the same preparation and review UI. A local failure is not consent to upload the input to the server. The browser CAD kernel still runs in a worker. Neither engine is the page.

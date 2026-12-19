@@ -4,6 +4,11 @@ name: Repository
 on:
   pull_request:
 
+# A newer commit replaces only this workflow's run for the same pull request.
+concurrency:
+  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -259,7 +264,7 @@ jobs:
   coverage:
     needs: [changes, scripts, lint, rust, web, e2e]
     if: >-
-      always() && needs.changes.result == 'success'
+      !cancelled() && needs.changes.result == 'success'
       && needs.scripts.result == 'success' && needs.lint.result == 'success'
       && needs.rust.result == 'success' && needs.web.result == 'success'
       && needs.e2e.result == 'success'

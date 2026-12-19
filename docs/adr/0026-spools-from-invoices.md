@@ -48,7 +48,7 @@ It does not take pasted text, an order URL, or Outlook's `.msg`. Order pages nee
 
 The person can change a match, a count, or a line's kind. A line that is still unmatched can be imported as spools whose filament is to be chosen, shown as such, and fixed from the spool's page. AMS matching skips such a spool until it has a filament.
 
-Each spool gets the seller, the order number, the order date as bought on, and a price. The price is the line's total after the line's promotions and discounts, divided by its spools, in the invoice's currency. Tax and shipping are left out.
+Each spool gets the seller, the order number, a bought on date and a price. Bought on is the file's order date, or its invoice date when it has no order date, and the review can change it. The price is the line's total after the line's promotions and discounts, divided by its spools, in the invoice's currency, and each spool is rounded to the cent the same way, half up, so a line's spools may differ from its total by a cent. Tax and shipping are left out. A free gift is priced at zero and noted as a gift, as a spool someone gave you would be.
 
 **When.** The review asks whether the spools have arrived. If they have, the person chooses where they go, and may print labels, as with Add a spool. If not, the spools are added **On order**: they have no place, and they count in no stock, AMS matching, usage or drying until **Receive** gives them one. Receive works on one spool, or on several selected together when part of an order arrives, and asks once where they go and offers their labels.
 

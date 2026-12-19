@@ -15,7 +15,6 @@ use axum::routing::post;
 use axum::routing::put;
 use filament::details::Details;
 use filament::details::Edits;
-use filament::import::plan::tag_key;
 use filament::place::Destination;
 use filament::place::check_position;
 use filament::spool::BoughtAs;
@@ -23,6 +22,7 @@ use filament::spool::Checked;
 use filament::spool::NewSpools;
 use filament::spool::Of;
 use filament::spool::Price;
+use filament::spool::ToChoose;
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::json;
@@ -50,6 +50,7 @@ use crate::place_edit;
 use crate::places;
 use crate::removal;
 use crate::rfid_tags;
+use crate::tag_links::link_tag;
 use crate::tags;
 use crate::used_up;
 
@@ -78,6 +79,10 @@ pub fn routes() -> Router<AppState> {
             get(details_edit::values).patch(details_edit::edit),
         )
         .route("/api/filament/spools/{code}/link", get(link_suggest::one))
+        .route(
+            "/api/filament/spools/{code}/choices",
+            get(crate::to_choose::choices),
+        )
         .route("/api/filament/spools/{code}/weight", post(finishing::weigh))
         .route(
             "/api/filament/spools/{code}/used-up",
@@ -149,6 +154,7 @@ pub async fn add_spools(
     let starting = f64::try_from(spools.starting_weight_grams).unwrap_or_default();
     let refill = spools.bought_as == BoughtAs::Refill;
     let (link, copy, edits) = match &spools.of {
+        Of::ToChoose(_) => (None, None, Edits::default()),
         Of::Color(color) => {
             let copy = details::copy(
                 &state.catalog,
@@ -162,18 +168,18 @@ pub async fn add_spools(
                 Some(code) => details_edit::kept(state, code, &copy).await?,
                 None => Edits::default(),
             };
-            (Some(*color), copy, edits)
+            (Some(*color), Some(copy), edits)
         }
         Of::Custom(values) => {
             let copy = custom::copy(state, values, spools.size).await?;
-            (None, copy, Edits::default())
+            (None, Some(copy), Edits::default())
         }
     };
     let mut transaction = state.pool.begin().await?;
     check_place(&mut transaction, &spools).await?;
     let mut added = Vec::new();
     for _ in 0..spools.count {
-        added.push(insert(&mut transaction, &spools, link, &copy, &edits).await?);
+        added.push(insert(&mut transaction, &spools, link, copy.as_ref(), &edits).await?);
     }
     if let [spool] = added.as_slice() {
         if let Some(tag) = &spools.nfc_tag {
@@ -215,13 +221,14 @@ async fn check_place(
     Ok(())
 }
 
-/// Inserts one spool, linked to catalog color `link` or to none, with its own values `edits`. Its
-/// copy is never left out, so a spool linked to no color always has values to show.
+/// Inserts one spool, linked to catalog color `link` or to none, with its own values `edits`. Only
+/// a spool whose filament is to be chosen has no copy; any other spool linked to no color has
+/// values to show.
 async fn insert(
     transaction: &mut Transaction<'_, Postgres>,
     spools: &Checked,
     link: Option<Uuid>,
-    copy: &Details,
+    copy: Option<&Details>,
     edits: &Edits,
 ) -> Result<Added, Failure> {
     let id = Uuid::new_v4();
@@ -232,10 +239,10 @@ async fn insert(
     let code: String = sqlx::query_scalar(
         "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
-         bought_on, lot, position, details, details_edited, order_number, notes) values ($1, $2, \
-         (select id from places where code = $3), \
+         bought_on, lot, position, details, details_edited, order_number, notes, to_choose) \
+         values ($1, $2, (select id from places where code = $3), \
          (select id from places where code = $3 and kind = any($16)), \
-         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $17, $18) returning code",
+         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $17, $18, $19) returning code",
     )
     .bind(id)
     .bind(link)
@@ -250,11 +257,12 @@ async fn insert(
     .bind(spools.lot.as_deref())
     .bind(spools.remaining_weight_grams)
     .bind(spools.position)
-    .bind(sqlx::types::Json(copy))
+    .bind(copy.map(sqlx::types::Json))
     .bind(sqlx::types::Json(edits))
     .bind(&HOME_KINDS[..])
     .bind(spools.order_number.as_deref())
     .bind(spools.notes.as_deref())
+    .bind(to_choose(spools).map(sqlx::types::Json))
     .fetch_one(&mut **transaction)
     .await
     .map_err(too_large)?;
@@ -269,102 +277,12 @@ async fn insert(
     Ok(Added { id, code })
 }
 
-/// Links the tag `tag` of `kind` (`nfc`, or an RFID kind such as `bambu_rfid`) to `spool`, or
-/// refuses it while another spool has it. An NFC tag is the same tag however it is written, so
-/// `04:a1:b2` is refused while `04A1B2` is on a spool.
-pub async fn link_tag(
-    transaction: &mut Transaction<'_, Postgres>,
-    spool: Uuid,
-    kind: &str,
-    tag: &str,
-) -> Result<Uuid, Failure> {
-    if nfc_taken(transaction, kind, tag).await? {
-        return Err(taken(kind));
+/// The filament still to be chosen, for spools added as one.
+fn to_choose(spools: &Checked) -> Option<&ToChoose> {
+    match &spools.of {
+        Of::ToChoose(to_choose) => Some(to_choose),
+        _ => None,
     }
-    let id = Uuid::new_v4();
-    let linked =
-        sqlx::query("insert into spool_tags (id, spool_id, kind, value) values ($1, $2, $3, $4)")
-            .bind(id)
-            .bind(spool)
-            .bind(kind)
-            .bind(tag)
-            .execute(&mut **transaction)
-            .await;
-    match linked {
-        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Err(taken(kind)),
-        other => other.map(|_| id).map_err(Failure::from),
-    }
-}
-
-/// The refusal of a tag of `kind` another spool has.
-fn taken(kind: &str) -> Failure {
-    let named = if kind == "nfc" { "NFC" } else { "RFID" };
-    Failure::Conflict(format!("That {named} tag is already on another spool."))
-}
-
-/// Whether an NFC tag `tag` is on a spool, compared by its letters and digits in upper case
-/// ([`tag_key`]), as the import compares tags. It first waits for any other change linking an NFC
-/// tag, so two at once cannot both find the same tag free.
-async fn nfc_taken(
-    transaction: &mut Transaction<'_, Postgres>,
-    kind: &str,
-    tag: &str,
-) -> Result<bool, sqlx::Error> {
-    if kind != "nfc" {
-        return Ok(false);
-    }
-    lock_nfc(transaction).await?;
-    nfc_linked(transaction, &[tag_key(tag)]).await
-}
-
-/// Links each NFC tag in `links` to its spool, all at once, or refuses them all when one is on
-/// another spool. The import gives a tag in its file to one spool only.
-pub async fn link_nfc_tags(
-    transaction: &mut Transaction<'_, Postgres>,
-    links: &[(Uuid, String)],
-) -> Result<(), Failure> {
-    lock_nfc(transaction).await?;
-    let keys: Vec<String> = links.iter().map(|(_, tag)| tag_key(tag)).collect();
-    if nfc_linked(transaction, &keys).await? {
-        return Err(taken("nfc"));
-    }
-    let (spools, tags): (Vec<Uuid>, Vec<String>) = links.iter().cloned().unzip();
-    sqlx::query(
-        "insert into spool_tags (id, spool_id, kind, value) \
-         select gen_random_uuid(), spool, 'nfc', tag from unnest($1::uuid[], $2::text[]) as t(spool, tag)",
-    )
-    .bind(spools)
-    .bind(tags)
-    .execute(&mut **transaction)
-    .await
-    .map(|_| ())
-    .map_err(|error| match error {
-        sqlx::Error::Database(error) if error.is_unique_violation() => taken("nfc"),
-        other => Failure::from(other),
-    })
-}
-
-/// Waits for any other change linking an NFC tag. One lock for every NFC tag, not one per tag,
-/// so an import of thousands holds just one.
-async fn lock_nfc(transaction: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
-    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: nfc tag'))")
-        .execute(&mut **transaction)
-        .await
-        .map(|_| ())
-}
-
-/// Whether any of `keys` ([`tag_key`]) is an NFC tag linked to a spool.
-async fn nfc_linked(
-    transaction: &mut Transaction<'_, Postgres>,
-    keys: &[String],
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "select exists (select 1 from spool_tags where kind = 'nfc' and released_at is null \
-         and upper(regexp_replace(value, '[^A-Za-z0-9]', '', 'g')) = any($1))",
-    )
-    .bind(keys)
-    .fetch_one(&mut **transaction)
-    .await
 }
 
 /// What the history records when a spool is added.

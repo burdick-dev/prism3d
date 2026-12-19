@@ -107,6 +107,8 @@ pub struct Spool {
     pub running_low: bool,
     pub seller: Option<String>,
     pub order_number: Option<String>,
+    /// For a spool whose filament is still to be chosen, the name the seller gave it.
+    pub to_choose: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -133,10 +135,13 @@ impl From<&FilamentEntry> for FilamentName {
     }
 }
 
-/// One filament's spools. `filament` is `None` for spools without a copy of a catalog color.
+/// One filament's spools. `filament` is `None` for spools without a copy of a catalog color:
+/// those whose filament is still to be chosen, `to_choose`, and those whose color left the
+/// catalog, each a group of their own.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Group {
     pub filament: Option<FilamentName>,
+    pub to_choose: bool,
     pub spools: Vec<Spool>,
 }
 
@@ -163,10 +168,12 @@ pub fn running_low(remaining: f64, starting: f64) -> bool {
 }
 
 /// Groups `rows` by filament, in the order brand then name, with each group's spools in the order
-/// of `rows`. Spools without a copy come last. The credit is the catalog's.
+/// of `rows`. Spools without a copy come last, those whose filament is to be chosen first. The
+/// credit is the catalog's.
 pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Shelf {
     let mut counts = Counts::default();
     let mut known: BTreeMap<(String, String, String), Group> = BTreeMap::new();
+    let mut to_choose = Vec::new();
     let mut unknown = Vec::new();
     for row in rows {
         let entry = entry(&row.details);
@@ -189,20 +196,25 @@ pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Shelf {
                     .entry(key)
                     .or_insert_with(|| Group {
                         filament: Some(FilamentName::from(&filament)),
+                        to_choose: false,
                         spools: Vec::new(),
                     })
                     .spools
                     .push(spool);
             }
+            None if spool.to_choose.is_some() => to_choose.push(spool),
             None => unknown.push(spool),
         }
     }
     let mut groups: Vec<Group> = known.into_values().collect();
-    if !unknown.is_empty() {
-        groups.push(Group {
-            filament: None,
-            spools: unknown,
-        });
+    for (to_choose, spools) in [(true, to_choose), (false, unknown)] {
+        if !spools.is_empty() {
+            groups.push(Group {
+                filament: None,
+                to_choose,
+                spools,
+            });
+        }
     }
     Shelf {
         attribution: catalog.attribution().map(str::to_string),
@@ -240,6 +252,7 @@ fn spool(row: &Row, entry: Option<&Entry>) -> Spool {
         running_low: running_low(row.remaining_grams, row.starting_grams),
         seller: row.seller.clone(),
         order_number: row.order_number.clone(),
+        to_choose: row.details.0.to_choose(),
     }
 }
 

@@ -128,10 +128,13 @@ struct Filament {
 pub struct Spool {
     id: Uuid,
     code: String,
-    /// A custom spool: linked to no catalog color, its values its own.
+    /// A custom spool: linked to no catalog color, its values its own. A spool whose filament
+    /// is to be chosen is not one.
     custom: bool,
     /// `None` while it has no copy of a catalog color; so is `filament`.
     color: Option<ColorName>,
+    /// For a spool whose filament is still to be chosen, the name the seller gave it.
+    to_choose: Option<String>,
     filament: Option<Filament>,
     /// Its filament's data sheet results, from its copy, with the values edited on it.
     datasheet: Vec<MeasurementDetails>,
@@ -221,13 +224,14 @@ pub async fn load_many(pool: &PgPool, codes: &[&str]) -> Result<Vec<Spool>, Fail
         .map(|row| {
             let id = row.id;
             let details = row.details.0.shown();
+            let to_choose = row.details.0.to_choose();
             let lists = Lists {
                 tags: tags.remove(&id).unwrap_or_default(),
                 drying: drying.remove(&id).unwrap_or_default(),
                 prints: prints.remove(&id).unwrap_or_default(),
                 history: history.remove(&id).unwrap_or_default(),
             };
-            spool(row, details, lists)
+            spool(row, details, to_choose, lists)
         })
         .collect())
 }
@@ -236,7 +240,7 @@ async fn read_rows(connection: &mut PgConnection, codes: &[&str]) -> Result<Vec<
     sqlx::query_as(concat!(
         "select s.id, s.code, ",
         stored!(),
-        " as details, s.catalog_id is null as custom, \
+        " as details, s.catalog_id is null and s.to_choose is null as custom, \
          s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, s.order_number, \
@@ -310,7 +314,7 @@ struct Lists {
     history: Vec<Event>,
 }
 
-fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
+fn spool(row: Row, details: Option<Details>, to_choose: Option<String>, lists: Lists) -> Spool {
     let entry = details.as_ref().map(Details::entry);
     let datasheet = details
         .map(|details| details.filament.datasheet)
@@ -352,6 +356,7 @@ fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
         code: row.code,
         custom: row.custom,
         color,
+        to_choose,
         filament,
         datasheet,
         place,

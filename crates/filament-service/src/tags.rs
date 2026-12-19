@@ -17,7 +17,7 @@ use crate::AppState;
 use crate::Failure;
 use crate::finishing;
 use crate::history;
-use crate::spools::link_tag;
+use crate::tag_links::link_tag;
 
 #[derive(Debug, Deserialize)]
 pub struct NewTag {

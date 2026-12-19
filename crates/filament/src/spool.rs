@@ -11,6 +11,12 @@ use crate::details::Edits;
 use crate::details::SizeKey;
 use crate::spool_code::SpoolCode;
 
+mod to_choose;
+
+pub use to_choose::MOST_CANDIDATES;
+pub use to_choose::ToChoose;
+use to_choose::of;
+
 /// The most spools one Add a spool makes. Each gets its own code and label.
 pub const MOST_AT_ONCE: u32 = 50;
 
@@ -42,6 +48,10 @@ pub struct NewSpools {
     /// The values of a custom spool, one the catalog does not have, in place of a color.
     #[serde(default)]
     pub custom: Option<Custom>,
+    /// A filament still to be chosen, in place of a color, such as an invoice line no catalog
+    /// color matched.
+    #[serde(default)]
+    pub to_choose: Option<ToChoose>,
     /// Add another like this: the spool whose own values the new spools of a catalog color keep.
     /// A custom spool starts from that spool instead.
     #[serde(default)]
@@ -105,11 +115,13 @@ pub struct Custom {
     pub values: Edits,
 }
 
-/// What the spools are: a catalog color they stay linked to, or a custom spool.
+/// What the spools are: a catalog color they stay linked to, a custom spool, or a filament to be
+/// chosen.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Of {
     Color(Uuid),
     Custom(Custom),
+    ToChoose(ToChoose),
 }
 
 /// An RFID tag as a printer reports it (#12), with the slot it reports it in. A tag is linked
@@ -220,6 +232,7 @@ pub enum Refusal {
     TagForManySpools,
     RemainingWeight,
     Size,
+    ToChoose,
 }
 
 impl Refusal {
@@ -247,6 +260,10 @@ impl Refusal {
             Self::Size => "A size needs a weight and a diameter above 0, and is a refill size \
                            only for a refill."
                 .to_string(),
+            Self::ToChoose => format!(
+                "A filament to be chosen needs the name it was sold as, and at most \
+                 {MOST_CANDIDATES} likely matches."
+            ),
         }
     }
 }
@@ -255,11 +272,12 @@ impl NewSpools {
     /// Checks the form at the scale it is stored at, so a weight that rounds to 0 g is refused
     /// rather than saved as 0.
     pub fn check(self) -> Result<Checked, Refusal> {
-        let of = match (self.color_id, self.custom) {
-            (Some(color), None) => Of::Color(color),
-            (None, Some(custom)) if self.like.is_none() => Of::Custom(custom),
-            _ => return Err(Refusal::Of),
-        };
+        let of = of(
+            self.color_id,
+            self.custom,
+            self.to_choose,
+            self.like.is_some(),
+        )?;
         let count = u32::try_from(self.count)
             .ok()
             .filter(|count| (1..=MOST_AT_ONCE).contains(count))

@@ -24,7 +24,8 @@ function operation({ project, parent }: FileActionProps) {
       trigger: "Add file",
       style: "project-open",
       hint: "One file up to 64 MiB.",
-      description: `Add a separate file to ${project.title}. To update a file, use Save revision on the earlier save.`,
+      description: () =>
+        `Add a separate file to ${project.title}. To update a file, use Save revision on the earlier save.`,
     };
   }
   const label = `${parent.revision.file_name}, revision ${parent.number}`;
@@ -33,7 +34,11 @@ function operation({ project, parent }: FileActionProps) {
     trigger: `Save revision from ${label}`,
     style: "project-chip",
     hint: "Keep the same extension. Up to 64 MiB.",
-    description: label,
+    description: (current = label) => (
+      <>
+        From <strong>{current}</strong>. All earlier revisions stay available.
+      </>
+    ),
   };
 }
 
@@ -100,7 +105,7 @@ function useFileAttempt({ project, parent }: FileActionProps) {
 }
 
 function fileSubmission({ fields, picker, save, upload, reset }: ReturnType<typeof useFileAttempt>) {
-  const problem = fields.fileError || fields.urlError || picker.problem;
+  const problem = [fields.fileError, fields.urlError, picker.problem].find(Boolean);
   return { submit: problem ? undefined : upload, reset, message: problem || save.error?.message };
 }
 
@@ -115,13 +120,7 @@ function FileDialog({ project, parent, op, dismiss }: DialogProps) {
       {...fileSubmission(attempt)}
       dismiss={dismiss}
     >
-      {parent ? (
-        <p>
-          From <strong>{picker.current?.label ?? op.description}</strong>. All earlier revisions stay available.
-        </p>
-      ) : (
-        <p>{op.description}</p>
-      )}
+      <p>{op.description(picker.current?.label)}</p>
       <DownloadFields
         {...attempt.fields}
         history={picker.history}

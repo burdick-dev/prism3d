@@ -1,14 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
-import { type FileRevision, type ProjectHistory, revisionChoices } from "./file-api";
-import { revisionProblem } from "./import-file";
+import { type ProjectHistory, revisionChoices } from "./file-api";
 
-function candidates(history?: ProjectHistory) {
-  if (!history) return [];
+function candidates(history: ProjectHistory) {
   const labels = new Map(revisionChoices(history).map(({ id, label }) => [id, label]));
   return history.files.flatMap(({ revisions }) =>
-    revisions.map((revision) => ({ revision, label: labels.get(revision.id) })),
+    revisions.map(({ id, file_name, size, sha256, attribution }) => ({
+      id,
+      label: labels.get(id),
+      profile: attribution?.embedded.profile_title,
+      name: file_name.toLowerCase(),
+      listing: attribution?.user.source_url,
+      size,
+      sha256,
+    })),
   );
 }
+
+type Candidate = ReturnType<typeof candidates>[number];
 
 async function digest(file: File) {
   // Web Crypto may be unavailable on a workshop served over HTTP. Never
@@ -35,26 +43,32 @@ function useDigest(file?: File) {
   return result?.file === file ? result?.hash : undefined;
 }
 
-function reasons(revision: FileRevision, name: string, listing: string, hash?: string | null) {
+function sameKnownValue(value: string | null | undefined, saved?: string | null) {
+  return !!value && value === saved;
+}
+
+function reasons(saved: Candidate, name: string, listing: string, hash?: string | null) {
   const matches = [];
-  if (hash && revision.sha256 === hash) matches.push("Same bytes");
-  if (listing && revision.attribution?.user.source_url === listing) matches.push("Same listing");
-  if (revision.file_name.toLowerCase() === name.toLowerCase()) matches.push("Same name");
+  if (sameKnownValue(hash, saved.sha256)) matches.push("Same bytes");
+  if (sameKnownValue(listing, saved.listing)) matches.push("Same listing");
+  if (saved.name === name) matches.push("Same name");
   return matches;
+}
+
+function comparableFile(saved: Candidate[], file?: File) {
+  if (!file) return;
+  if (saved.some(({ size, sha256 }) => size === file.size && sha256)) return file;
 }
 
 /** Hints only: compare the original bytes and each save's own listing, including profile fragments. */
 export function useDownloadMatches(history: ProjectHistory | undefined, file: File | undefined, listing: string) {
-  const saved = useMemo(() => candidates(history), [history]);
-  const comparable =
-    file && !revisionProblem(file) && saved.some(({ revision }) => revision.size === file.size && revision.sha256);
-  const hash = useDigest(comparable ? file : undefined);
-  const matches = [];
-  if (file) {
-    for (const { revision, label } of saved) {
-      const why = reasons(revision, file.name, listing, hash);
-      if (why.length) matches.push({ revision, label, why });
-    }
-  }
+  const saved = useMemo(() => (history ? candidates(history) : []), [history]);
+  const hash = useDigest(comparableFile(saved, file));
+  if (!file) return { matches: [], unavailable: false };
+  const name = file.name.toLowerCase();
+  const matches = saved.flatMap((item) => {
+    const why = reasons(item, name, listing, hash);
+    return why.length ? [{ ...item, why }] : [];
+  });
   return { matches, unavailable: hash === null };
 }

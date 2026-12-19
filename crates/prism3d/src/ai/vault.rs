@@ -1,0 +1,152 @@
+//! Sealing an AI provider's key with the deployment's settings key, kept outside the database
+//! (ADR 0027), as the project service seals storage credentials. A sealed key opens only for the
+//! provider it was sealed for: the server default, or one profile's own, of one kind.
+
+use std::io::Read;
+use std::path::Path;
+
+use aes_gcm::Aes256Gcm;
+use aes_gcm::KeyInit;
+use aes_gcm::Nonce;
+use aes_gcm::aead::Aead;
+use aes_gcm::aead::Payload;
+
+use super::provider::Kind;
+use super::store::Scope;
+
+const DOMAIN: &str = "prism3d.ai-provider.key.v1";
+const NONCE_SIZE: usize = 12;
+
+/// The deployment's key for settings it keeps secret, 32 bytes.
+#[derive(Clone)]
+pub struct SettingsKey([u8; 32]);
+
+impl std::fmt::Debug for SettingsKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SettingsKey(..)")
+    }
+}
+
+impl SettingsKey {
+    /// The key in the file a deployment names, which must hold one. Without a file, no key.
+    pub fn configured(path: Option<&str>) -> Result<Option<Self>, String> {
+        let Some(path) = path else {
+            tracing::warn!(
+                "PRISM3D_SETTINGS_KEY_FILE is not set: AI provider keys cannot be saved"
+            );
+            return Ok(None);
+        };
+        Self::from_file(Path::new(path))
+            .map(Some)
+            .ok_or_else(|| "PRISM3D_SETTINGS_KEY_FILE must hold 64 hex digits".to_string())
+    }
+
+    /// The key a file holds as 64 hex digits, with or without a line ending.
+    pub fn from_file(path: &Path) -> Option<Self> {
+        let mut raw = String::new();
+        std::fs::File::open(path)
+            .ok()?
+            .take(67)
+            .read_to_string(&mut raw)
+            .ok()?;
+        Self::from_hex(raw.trim_end_matches(['\r', '\n']))
+    }
+
+    pub fn from_hex(raw: &str) -> Option<Self> {
+        let mut key = [0; 32];
+        (raw.len() == 64 && raw.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(())?;
+        for (at, byte) in key.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(raw.get(at * 2..at * 2 + 2)?, 16).ok()?;
+        }
+        Some(Self(key))
+    }
+
+    /// `key` sealed for `kind` in `scope`.
+    pub fn seal(&self, scope: Scope, kind: Kind, key: &str) -> Option<Vec<u8>> {
+        let cipher = Aes256Gcm::new_from_slice(&self.0).ok()?;
+        let mut raw = [0; NONCE_SIZE];
+        getrandom::fill(&mut raw).ok()?;
+        let nonce = <&Nonce<_>>::try_from(raw.as_slice()).ok()?;
+        let aad = context(scope, kind);
+        let payload = Payload {
+            msg: key.as_bytes(),
+            aad: &aad,
+        };
+        let sealed = cipher.encrypt(nonce, payload).ok()?;
+        Some([raw.as_slice(), &sealed].concat())
+    }
+
+    /// The key sealed for `kind` in `scope`, or none when it was sealed for another.
+    pub fn open(&self, scope: Scope, kind: Kind, stored: &[u8]) -> Option<String> {
+        let (raw, sealed) = stored.split_at_checked(NONCE_SIZE)?;
+        let nonce = <&Nonce<_>>::try_from(raw).ok()?;
+        let cipher = Aes256Gcm::new_from_slice(&self.0).ok()?;
+        let aad = context(scope, kind);
+        let payload = Payload {
+            msg: sealed,
+            aad: &aad,
+        };
+        String::from_utf8(cipher.decrypt(nonce, payload).ok()?).ok()
+    }
+}
+
+/// What a sealed key is bound to, so a sealed value copied to another provider does not open.
+fn context(scope: Scope, kind: Kind) -> Vec<u8> {
+    let owner = match scope {
+        Scope::Server => "server".to_string(),
+        Scope::Profile(profile) => format!("profile:{profile}"),
+    };
+    let kind = serde_json::to_string(&kind).unwrap_or_default();
+    format!("{DOMAIN}|{owner}|{kind}").into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn key() -> SettingsKey {
+        SettingsKey::from_hex(&"ab".repeat(32)).expect("a key")
+    }
+
+    #[test]
+    fn a_sealed_key_opens_only_where_it_was_sealed() {
+        let ada = Scope::Profile(Uuid::from_u128(1));
+        let sealed = key()
+            .seal(ada, Kind::Anthropic, "sk-ant-1")
+            .expect("sealed");
+        assert!(!String::from_utf8_lossy(&sealed).contains("sk-ant-1"));
+        assert_eq!(
+            key().open(ada, Kind::Anthropic, &sealed).as_deref(),
+            Some("sk-ant-1")
+        );
+        let others = [
+            (Scope::Server, Kind::Anthropic),
+            (Scope::Profile(Uuid::from_u128(2)), Kind::Anthropic),
+            (ada, Kind::Openai),
+        ];
+        for (scope, kind) in others {
+            assert_eq!(key().open(scope, kind, &sealed), None);
+        }
+        let other = SettingsKey::from_hex(&"cd".repeat(32)).expect("a key");
+        assert_eq!(other.open(ada, Kind::Anthropic, &sealed), None);
+    }
+
+    #[test]
+    fn a_key_file_holds_64_hex_digits() {
+        assert!(SettingsKey::from_hex(&"ab".repeat(32)).is_some());
+        assert!(SettingsKey::from_hex(&"ab".repeat(31)).is_none());
+        assert!(SettingsKey::from_hex(&"zz".repeat(32)).is_none());
+        assert!(SettingsKey::from_hex(&"+f".repeat(32)).is_none());
+        let dir = std::env::temp_dir().join(format!("prism3d-key-{}", Uuid::new_v4()));
+        std::fs::write(&dir, format!("{}\n", "0f".repeat(32))).expect("write");
+        assert!(SettingsKey::from_file(&dir).is_some());
+        let named = dir.to_str().expect("a path in UTF-8");
+        assert!(matches!(SettingsKey::configured(Some(named)), Ok(Some(_))));
+        std::fs::remove_file(&dir).expect("remove");
+        assert!(SettingsKey::from_file(&dir).is_none());
+        assert!(SettingsKey::configured(Some(named)).is_err());
+        assert!(matches!(SettingsKey::configured(None), Ok(None)));
+    }
+}

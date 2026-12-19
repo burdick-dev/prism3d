@@ -188,7 +188,7 @@ Writers use these JSON requests:
 
 - `POST /models` and `PUT /models/{model}` accept `{"name":"Bracket"}`. Names are trimmed and limited to 80 characters; a case-insensitive duplicate in this project returns 409.
 - `PUT /files/{file}/model` accepts `{"model_id":"…"}` to assign the whole file or `{"model_id":null}` to unassign it. Omission is an error.
-- `PUT /revisions/{revision}/inputs` accepts a derivation once. An identical retry succeeds. Replacing an existing record or creating a cycle returns 409. Serialize these writes on the same project lock used for saves and moves.
+- `PUT /revisions/{revision}/inputs` accepts a derivation once. An identical retry succeeds. Replacing an existing record or creating a cycle returns 409. A first annotation also returns 409 if this revision or a dependent save has already been [copied into a new history](#start-from-a-saved-revision). That copy's credit and permissions would no longer describe its sources. Save a new revision instead. The project lock serializes annotations with copy publication.
 
 Multipart `POST /files` also accepts `model_id` for a new file and `derivation` as a JSON text field for any save. Model membership on an edit follows its file. A derivation has 1–32 distinct inputs from other files within the project. Tool and settings are optional text (120 and 1,024 characters respectively); omit `derivation` when unknown. Replaying a save compares the original submitted model and input data, not later assignments or annotations.
 

@@ -20,6 +20,10 @@ alter table project_file_revisions
     );
 create index project_revision_sources on project_file_revisions(source_revision_id)
     where source_revision_id is not null;
+-- Late input checks walk from an ancestor to its dependents. Input links
+-- already have the reverse index from migration 8.
+create index project_revision_children on project_file_revisions(parent_revision_id)
+    where parent_revision_id is not null;
 
 -- Credit and use checks must walk the same set of local dependencies.
 create view project_revision_edges as

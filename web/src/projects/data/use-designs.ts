@@ -57,6 +57,10 @@ export type Refresh = ReturnType<typeof useDesigns>["refresh"];
 type Save = { requestId: string; details: DesignDetails };
 type Write = Save | DesignChange;
 
+function isStaleEdit(status: number, request: Write) {
+  return status === 409 && "action" in request && request.action === "edit";
+}
+
 export function useDesignWrite(queue: DesignQueue, refresh: Refresh) {
   const write = useMutation({
     gcTime: 0,
@@ -72,7 +76,7 @@ export function useDesignWrite(queue: DesignQueue, refresh: Refresh) {
     onError: async (error, request) => {
       if (!(error instanceof DesignError)) return;
       if ([401, 412].includes(error.status)) await refresh(true);
-      if (error.status === 409 && "action" in request && request.action === "edit") await refresh();
+      if (isStaleEdit(error.status, request)) await refresh();
     },
   });
   return write;

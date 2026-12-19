@@ -16,20 +16,25 @@ type Props = { mode: Mode; item?: Design; show: Show; write: DesignWrite };
 function read(form: HTMLFormElement): DesignDetails {
   const fields = new FormData(form);
   const value = (key: string) => String(fields.get(key) ?? "").trim();
+  const optional = (key: string) => value(key) || null;
   return {
     title: value("title"),
-    notes: value("notes") || null,
-    source_url: value("source_url") || null,
+    notes: optional("notes"),
+    source_url: optional("source_url"),
     stage: (value("stage") || "idea") as DesignDetails["stage"],
     priority: (value("priority") || "normal") as DesignDetails["priority"],
-    printer_type: value("printer_type") || null,
-    material: value("material") || null,
+    printer_type: optional("printer_type"),
+    material: optional("material"),
   };
+}
+
+function isCreation(request: DesignWrite["variables"]) {
+  return request !== undefined && "requestId" in request;
 }
 
 function attempt(write: DesignWrite) {
   const { variables, error } = write;
-  if (!variables || !("requestId" in variables)) return;
+  if (!isCreation(variables)) return;
   if (error instanceof DesignError && [413, 422].includes(error.status)) return;
   return variables;
 }
@@ -38,6 +43,12 @@ function changes(original: DesignDetails, draft: DesignDetails): Partial<DesignD
   return Object.fromEntries(
     Object.entries(draft).filter(([key, value]) => original[key as keyof DesignDetails] !== value),
   );
+}
+
+function submission(item: Design | undefined, original: DesignDetails | undefined, form: HTMLFormElement) {
+  const draft = read(form);
+  if (item && original) return { action: "edit" as const, id: item.id, details: changes(original, draft) };
+  return { requestId: newId(), details: draft };
 }
 
 function useDraft({ mode, item, show, write }: Props) {
@@ -50,13 +61,9 @@ function useDraft({ mode, item, show, write }: Props) {
     event.preventDefault();
     if (sending.current || conflict) return;
     sending.current = true;
-    const draft = pinned?.details ?? read(event.currentTarget);
-    const change =
-      item && details
-        ? { action: "edit" as const, id: item.id, details: changes(details, draft) }
-        : (pinned ?? { requestId: newId(), details: draft });
+    const change = pinned ?? submission(item, details, event.currentTarget);
     write.mutate(change, {
-      onSuccess: (id) => show({ kind: "detail", id }, item ? "edit-design" : undefined),
+      onSuccess: (id) => show({ kind: "detail", id }),
       onError: () => {
         sending.current = false;
       },
@@ -70,7 +77,7 @@ function useDraft({ mode, item, show, write }: Props) {
 }
 
 export function DesignForm(props: Props) {
-  const { mode, item, write } = props;
+  const { mode, write } = props;
   const { title, heading, save } = modes[mode];
   const { details, pinned, submit, cancel, conflict, keep } = useDraft(props);
   return (
@@ -79,42 +86,8 @@ export function DesignForm(props: Props) {
       <div className="workspace-panels">
         <form aria-label={title} onSubmit={submit}>
           <h2>{heading}</h2>
-          <Field
-            name="title"
-            label="Title"
-            maxLength={200}
-            defaultValue={details?.title}
-            required
-            pattern=".*\S.*"
-            disabled={!!pinned}
-          />
-          {mode !== "idea" && (
-            <Field
-              name="source_url"
-              type="url"
-              label="Address"
-              required={mode === "link"}
-              defaultValue={details?.source_url ?? ""}
-              maxLength={4096}
-              disabled={!!pinned}
-            />
-          )}
-          <label>
-            Private note
-            <textarea name="notes" maxLength={4000} rows={4} defaultValue={details?.notes ?? ""} disabled={!!pinned} />
-          </label>
-          {details && <Preferences details={details} />}
-          {conflict && !write.isPending && (
-            <>
-              <Banner>
-                This design changed in another tab. Keep your edits to replace only the fields you changed, or cancel to
-                see the latest version.
-              </Banner>
-              <Button type="button" variant="secondary" onClick={keep}>
-                Keep my edits
-              </Button>
-            </>
-          )}
+          <Fields mode={mode} details={details} disabled={!!pinned} />
+          {conflict && <Conflict keep={keep} pending={write.isPending} />}
           <div className="project-chips">
             <Button type="submit" disabled={write.isPending || conflict}>
               {pinned ? "Retry save" : save}
@@ -124,26 +97,84 @@ export function DesignForm(props: Props) {
             </Button>
           </div>
         </form>
-        <section className="card project-panel">
-          <p className="project-label">Good to know</p>
-          {mode === "link" ? (
-            <>
-              <h2>No download</h2>
-              <p>Saving stores the address only. It doesn’t contact the site, fetch a preview or import a design.</p>
-            </>
-          ) : (
-            <>
-              <h2>{item ? "Only your list changes" : "No project needed"}</h2>
-              <p>
-                {item
-                  ? "Preferences don’t assign a printer or reserve material. Changing priority doesn’t move this design."
-                  : "This idea belongs to you, not a shared Library project."}
-              </p>
-            </>
-          )}
-        </section>
+        <Guidance mode={mode} />
       </div>
     </>
+  );
+}
+
+function Fields({ mode, details, disabled }: { mode: Mode; details?: DesignDetails; disabled: boolean }) {
+  return (
+    <>
+      <Field
+        name="title"
+        label="Title"
+        maxLength={200}
+        defaultValue={details?.title}
+        required
+        pattern=".*\S.*"
+        disabled={disabled}
+      />
+      <Address mode={mode} value={details?.source_url} disabled={disabled} />
+      <label>
+        Private note
+        <textarea name="notes" maxLength={4000} rows={4} defaultValue={details?.notes ?? ""} disabled={disabled} />
+      </label>
+      {details && <Preferences details={details} />}
+    </>
+  );
+}
+
+function Address({ mode, value, disabled }: { mode: Mode; value?: string | null; disabled: boolean }) {
+  if (mode === "idea") return null;
+  return (
+    <Field
+      name="source_url"
+      type="url"
+      label="Address"
+      required={mode === "link"}
+      defaultValue={value ?? ""}
+      maxLength={4096}
+      disabled={disabled}
+    />
+  );
+}
+
+function Conflict({ keep, pending }: { keep: () => void; pending: boolean }) {
+  if (pending) return null;
+  return (
+    <>
+      <Banner>
+        This design changed in another tab. Keep your edits to replace only the fields you changed, or cancel to see the
+        latest version.
+      </Banner>
+      <Button type="button" variant="secondary" onClick={keep}>
+        Keep my edits
+      </Button>
+    </>
+  );
+}
+
+const guidance = {
+  idea: ["No project needed", "This idea belongs to you, not a shared Library project."],
+  link: [
+    "No download",
+    "Saving stores the address only. It doesn’t contact the site, fetch a preview or import a design.",
+  ],
+  edit: [
+    "Only your list changes",
+    "Preferences don’t assign a printer or reserve material. Changing priority doesn’t move this design.",
+  ],
+};
+
+function Guidance({ mode }: { mode: Mode }) {
+  const [title, description] = guidance[mode];
+  return (
+    <section className="card project-panel">
+      <p className="project-label">Good to know</p>
+      <h2>{title}</h2>
+      <p>{description}</p>
+    </section>
   );
 }
 

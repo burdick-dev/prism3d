@@ -1,72 +1,74 @@
 import { useState } from "react";
 import { Banner, Button, PageHeader } from "../../ui";
-import { type Design, DesignError, type DesignQueue, priorities, stages } from "../data/designs";
+import { type Design, DesignError, type DesignQueue } from "../data/designs";
 import { type DesignWrite, type Refresh, useDesignWrite } from "../data/use-designs";
+import { Detail } from "./detail";
 import { DesignForm } from "./form";
-import { reference, statuses } from "./list";
-import type { Screen, Show } from "./navigation";
+import type { ItemScreen, Show, WorkScreen } from "./navigation";
 import { Reorder } from "./reorder";
 
-type Props = { screen: Screen; show: Show; queue: DesignQueue; refresh: Refresh };
+type Props = { screen: WorkScreen; show: Show; queue: DesignQueue; refresh: Refresh };
 
-function needsRefresh(screen: Screen, status: number, stale: boolean) {
-  if (status === 404 || status === 412) return true;
+function needsRefresh(screen: WorkScreen, status: number, stale: boolean) {
   // The editor compares personal fields and can preserve a draft. Reordering
   // and confirmation screens depend on the exact list the person saw.
-  if (screen.kind === "edit") return false;
-  if (status === 409) return true;
-  return stale && "id" in screen && screen.kind !== "detail";
+  if (screen.kind === "edit") return [404, 412].includes(status);
+  if ([404, 409, 412].includes(status)) return true;
+  return stale && ["order", "set_aside", "complete", "remove"].includes(screen.kind);
 }
 
-export function DesignPage({ screen, show, queue, refresh }: Props) {
+export function DesignPage(props: Props) {
+  const { screen, queue, refresh } = props;
   const [original] = useState(queue.revision);
   const write = useDesignWrite(queue, refresh);
-  const error = write.error;
-  const status = error instanceof DesignError ? error.status : 0;
-  const item = "id" in screen ? queue.items.find((item) => item.id === screen.id) : undefined;
-  const missing = "id" in screen && !item;
-  if (missing && write.isPending) return <p role="status">Saving…</p>;
-  if (missing || needsRefresh(screen, status, original !== queue.revision && write.isIdle)) {
-    return (
-      <section className="card project-panel">
-        <Banner>My Designs changed. Refresh to see the current list before trying again.</Banner>
-        <Button
-          onClick={() => {
-            void refresh();
-            show({ kind: "list" });
-          }}
-        >
-          Refresh My Designs
-        </Button>
-      </section>
-    );
-  }
+  const status = write.error instanceof DesignError ? write.error.status : 0;
+  const stale = original !== queue.revision && write.isIdle;
+  if (needsRefresh(screen, status, stale)) return <Changed {...props} />;
   return (
     <>
-      {error && (
-        <Banner>{status === 409 ? "The list was refreshed. Check your edits and save again." : error.message}</Banner>
-      )}
-      {write.isPending && <p role="status">Saving…</p>}
+      <WriteFeedback write={write} status={status} />
       <div className="design-page" inert={write.isPending}>
-        <Content screen={screen} item={item} queue={queue} write={write} show={show} />
+        <Content {...props} write={write} />
       </div>
     </>
   );
 }
 
-type ContentProps = Omit<Props, "refresh"> & { item?: Design; write: DesignWrite };
+function WriteFeedback({ write, status }: { write: DesignWrite; status: number }) {
+  if (write.isPending) return <p role="status">Saving…</p>;
+  if (!write.error) return null;
+  return (
+    <Banner>{status === 409 ? "The list was refreshed. Check your edits and save again." : write.error.message}</Banner>
+  );
+}
 
-function Content({ screen, item, queue, show, write }: ContentProps) {
-  if (screen.kind === "choose") return <Choose show={show} />;
-  if (screen.kind === "idea" || screen.kind === "link" || screen.kind === "edit") {
-    return <DesignForm mode={screen.kind} item={item} show={show} write={write} />;
+function Changed({ refresh, show }: Props) {
+  function reload() {
+    void refresh();
+    show({ kind: "list" });
   }
-  if (!item) return null;
-  const props = { item, show, write };
-  if (screen.kind === "detail") return <Detail {...props} />;
-  if (screen.kind === "order")
-    return <Reorder {...props} items={queue.items.filter((row) => row.status === "active")} />;
-  if (screen.kind !== "list") return <Confirm {...props} action={screen.kind} />;
+  return (
+    <section className="card project-panel">
+      <Banner>My Designs changed. Refresh to see the current list before trying again.</Banner>
+      <Button onClick={reload}>Refresh My Designs</Button>
+    </section>
+  );
+}
+
+function Content(props: Props & { write: DesignWrite }) {
+  const { screen, show, queue, write } = props;
+  if (screen.kind === "choose") return <Choose show={show} />;
+  if (!("id" in screen)) return <DesignForm mode={screen.kind} show={show} write={write} />;
+  const item = queue.items.find((item) => item.id === screen.id);
+  if (!item) return <Changed {...props} />;
+  return <ItemPage kind={screen.kind} queue={queue} item={item} show={show} write={write} />;
+}
+
+function ItemPage({ kind, queue, ...props }: ItemProps & { kind: ItemScreen["kind"]; queue: DesignQueue }) {
+  if (kind === "detail") return <Detail {...props} />;
+  if (kind === "edit") return <DesignForm mode="edit" {...props} />;
+  if (kind === "order") return <Reorder {...props} items={queue.items.filter((row) => row.status === "active")} />;
+  return <Confirm {...props} action={kind} />;
 }
 
 function Choose({ show }: { show: Show }) {
@@ -110,89 +112,6 @@ function Choose({ show }: { show: Show }) {
 }
 
 export type ItemProps = { item: Design; show: Show; write: DesignWrite };
-
-function Detail({ item, show, write }: ItemProps) {
-  const { id, details, target, status } = item;
-  const missing = target && "unavailable" in target;
-  const edit = () => show({ kind: "edit", id });
-  const resume = () =>
-    write.mutate(
-      { action: status === "completed" ? "reopen" : "resume", id },
-      { onSuccess: () => show({ kind: "list" }) },
-    );
-  return (
-    <>
-      <PageHeader title={details.title} />
-      <div className="workspace-panels">
-        <section className="card project-panel">
-          <p className="project-label">My Designs · {statuses[status]}</p>
-          <h2>{reference(target) ?? (details.source_url ? "Saved link" : "Personal design")}</h2>
-          {missing && <p>This reference is no longer available. Your private notes are still here.</p>}
-          {details.source_url && (
-            <p className="design-fact">
-              <span>Saved address</span>
-              {details.source_url}
-            </p>
-          )}
-          <div className="design-fact design-note">
-            <span>Your note</span>
-            {details.notes ?? "No note yet"}
-          </div>
-          <div className="project-chips">
-            <Button id="edit-design" onClick={edit}>
-              Edit details
-            </Button>
-            {missing && (
-              <Button variant="secondary" onClick={() => write.mutate({ action: "link", id, target: null })}>
-                Detach reference
-              </Button>
-            )}
-          </div>
-        </section>
-        <section className="card project-panel">
-          <p className="project-label">Private details</p>
-          <h2>Your next step</h2>
-          <button type="button" id="edit-stage" className="design-fact" onClick={edit}>
-            <span>Stage</span>
-            {stages[details.stage]}
-          </button>
-          <button type="button" id="edit-priority" className="design-fact" onClick={edit}>
-            <span>Priority</span>
-            {priorities[details.priority]}
-          </button>
-          <button type="button" id="edit-printer" className="design-fact" onClick={edit}>
-            <span>Printer type</span>
-            {details.printer_type ?? "Any compatible printer"}
-          </button>
-          <button type="button" id="edit-material" className="design-fact" onClick={edit}>
-            <span>Material</span>
-            {details.material ?? "No material preference"}
-          </button>
-          <div className="project-chips">
-            {status === "active" ? (
-              <>
-                <Button variant="secondary" id="set_aside" onClick={() => show({ kind: "set_aside", id })}>
-                  Set aside
-                </Button>
-                <Button variant="secondary" id="complete" onClick={() => show({ kind: "complete", id })}>
-                  Complete
-                </Button>
-              </>
-            ) : (
-              !missing && <Button onClick={resume}>{status === "completed" ? "Reopen" : "Resume"}</Button>
-            )}
-            <Button className="danger" id="remove" onClick={() => show({ kind: "remove", id })}>
-              Remove
-            </Button>
-          </div>
-          <Button variant="secondary" onClick={() => show({ kind: "list" })}>
-            Back to My Designs
-          </Button>
-        </section>
-      </div>
-    </>
-  );
-}
 
 const confirmations = {
   set_aside: [

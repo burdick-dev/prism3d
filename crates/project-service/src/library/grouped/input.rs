@@ -41,7 +41,7 @@ pub(super) async fn receive(
     let mut sources = Sources::default();
     let mut remaining = limits.archive_bytes;
     while let Some(field) = body.next_field().await.map_err(upload::multipart_failed)? {
-        if field.name() == Some("plan") && plan.is_none() && field.file_name().is_none() {
+        if (field.name(), field.file_name()) == (Some("plan"), None) && plan.is_none() {
             plan = Some(read_plan(field).await?);
             continue;
         }
@@ -81,14 +81,21 @@ impl Source {
 
 impl Sources {
     fn add(&mut self, key: &str, source: Source) -> Result<(), ApiError> {
-        if key == "bundle" && files::extension(&source.name) == "zip" && self.bundle.is_none() {
-            self.bundle = Some(source);
-            return Ok(());
+        if key == "bundle" {
+            return self.add_bundle(source);
         }
         let id = Uuid::parse_str(key).map_err(|_| mismatch())?;
         if self.loose.len() >= MAX_FILES || self.loose.insert(id, source).is_some() {
             return Err(mismatch());
         }
+        Ok(())
+    }
+
+    fn add_bundle(&mut self, source: Source) -> Result<(), ApiError> {
+        if self.bundle.is_some() || files::extension(&source.name) != "zip" {
+            return Err(mismatch());
+        }
+        self.bundle = Some(source);
         Ok(())
     }
 
@@ -109,23 +116,32 @@ impl Sources {
         })
     }
 
+    fn unpack(&mut self, limits: &mut Limits) -> Result<BTreeMap<String, File>, ApiError> {
+        // Reserve all originals before decoding any profile. The order of
+        // entries must not affect how much of the expansion budget remains.
+        for source in self.loose.values() {
+            reserve(limits, &source.file)?;
+        }
+        let members = match self.bundle.take() {
+            Some(source) => bundle::unpack(source.file, *limits)?,
+            None => BTreeMap::new(),
+        };
+        for file in members.values() {
+            reserve(limits, file)?;
+        }
+        Ok(members)
+    }
+
     pub fn stage(
         mut self,
         entries: &[Entry],
         mut limits: Limits,
     ) -> Result<Vec<StagedFile>, ApiError> {
-        // Reserve all originals before decoding any profile. The order of
-        // entries must not affect how much of the expansion budget remains.
-        for source in self.loose.values() {
-            reserve(&mut limits, &source.file)?;
+        let mut members = self.unpack(&mut limits)?;
+        if self.loose.len() + members.len() != entries.len() {
+            return Err(mismatch());
         }
-        let mut members = match self.bundle {
-            Some(source) => bundle::unpack(source.file, limits)?,
-            None => BTreeMap::new(),
-        };
-        for file in members.values() {
-            reserve(&mut limits, file)?;
-        }
+        // Removing one input per distinct entry proves exact coverage.
         let mut files = Vec::new();
         for entry in entries {
             let source = match &entry.member {
@@ -136,9 +152,6 @@ impl Sources {
                 None => self.loose.remove(&entry.id).ok_or_else(mismatch)?,
             };
             files.push(stage_file(source, &mut limits)?);
-        }
-        if !self.loose.is_empty() || !members.is_empty() {
-            return Err(mismatch());
         }
         Ok(files)
     }

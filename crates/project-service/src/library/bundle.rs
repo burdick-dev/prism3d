@@ -100,11 +100,12 @@ fn check_type(entry: &ZipFile<'_, File>) -> Result<(), ApiError> {
     let expected = if entry.is_dir() { 0o040000 } else { 0o100000 };
     const DOS_DIRECTORY: u32 = 0x10;
     const VOLUME_DEVICE_OR_REPARSE: u32 = 0x08 | 0x40 | 0x400;
-    if (kind != 0 && kind != expected)
-        || (attributes & DOS_DIRECTORY != 0 && !entry.is_dir())
-        || attributes & VOLUME_DEVICE_OR_REPARSE != 0
-        || entry.extra_data_fields().any(ambiguous_field)
-    {
+    let unix_mismatch = kind != 0 && kind != expected;
+    let dos_mismatch = attributes & DOS_DIRECTORY != 0 && !entry.is_dir();
+    if unix_mismatch || dos_mismatch || attributes & VOLUME_DEVICE_OR_REPARSE != 0 {
+        return Err(invalid());
+    }
+    if entry.extra_data_fields().any(ambiguous_field) {
         return Err(invalid());
     }
     Ok(())

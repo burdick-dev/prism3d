@@ -81,18 +81,7 @@ impl Plan {
             }
             plan.destination.check(entry)?;
         }
-        if let Destination::New {
-            initial_entry_id,
-            title,
-        } = &mut plan.destination
-        {
-            if !ids.contains(initial_entry_id) {
-                return Err(ApiError::invalid("Choose the initial file."));
-            }
-            if let Some(name) = title {
-                *name = valid_title(name)?;
-            }
-        }
+        plan.destination.validate_initial(&ids)?;
         Ok(plan)
     }
 }
@@ -106,6 +95,23 @@ fn valid_title(name: &str) -> Result<String, ApiError> {
 }
 
 impl Destination {
+    fn validate_initial(&mut self, ids: &BTreeSet<Uuid>) -> Result<(), ApiError> {
+        let Self::New {
+            initial_entry_id,
+            title,
+        } = self
+        else {
+            return Ok(());
+        };
+        if !ids.contains(initial_entry_id) {
+            return Err(ApiError::invalid("Choose the initial file."));
+        }
+        if let Some(name) = title {
+            *name = valid_title(name)?;
+        }
+        Ok(())
+    }
+
     fn check(&self, entry: &Entry) -> Result<(), ApiError> {
         match (self, entry.target) {
             (Self::New { .. }, Target::InitialModel {}) => Ok(()),

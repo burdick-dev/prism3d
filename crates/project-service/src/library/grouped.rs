@@ -85,18 +85,8 @@ pub(super) async fn import(
         bundle_sha256: input.bundle_sha256,
     };
     let mut tx = state.pool.begin().await?;
-    if let Some(receipt) = request.replay(&mut tx).await? {
+    if let Some(receipt) = request.preflight(&mut tx).await? {
         return Ok((StatusCode::OK, Json(receipt)));
-    }
-    if let Err(error) = request.check_destination(&mut tx, false).await {
-        // Another request may have committed this very selection between
-        // lookup and the generation check. Its receipt still takes priority.
-        if error.0 == StatusCode::CONFLICT
-            && let Some(receipt) = request.replay(&mut tx).await?
-        {
-            return Ok((StatusCode::OK, Json(receipt)));
-        }
-        return Err(error);
     }
     settings::reserve(&mut tx, request.plan.location_id).await?;
     let backend = settings::backend(&mut tx, &state, request.plan.location_id).await?;
@@ -127,6 +117,21 @@ pub(super) async fn import(
 }
 
 impl Request {
+    async fn preflight(&self, tx: &mut PgTransaction<'_>) -> Result<Option<Receipt>, ApiError> {
+        if let Some(receipt) = self.replay(tx).await? {
+            return Ok(Some(receipt));
+        }
+        match self.check_destination(tx, false).await {
+            Ok(()) => Ok(None),
+            // A concurrent commit between lookup and the generation check can
+            // make this very request stale. Its receipt still takes priority.
+            Err(error) if error.0 == StatusCode::CONFLICT => {
+                self.replay(tx).await?.map(Some).ok_or(error)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     async fn replay(&self, tx: &mut PgTransaction<'_>) -> Result<Option<Receipt>, ApiError> {
         let id = self.plan.import_id;
         let Some(record) = intake::lookup(tx, self.profile, id).await? else {

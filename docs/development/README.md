@@ -6,6 +6,12 @@ The workspace includes `crates/prism3d`, `crates/filament-service`, `crates/fila
 
 From the repository root, `bun install` once, then `bun run check` lints and checks formatting for the web app and behavioral tests, and `bun run fix` applies the safe fixes. `scripts/size-budget.sh` checks file sizes.
 
+## About build metadata
+
+The shared sidebar reads public metadata baked into the web assets. Set `VITE_PRISM3D_VERSION` and/or `VITE_PRISM3D_BUILD` in the environment for `bun run build` (or supply them as Docker `--build-arg` values) when the installed version or build identifier is known. Leave them unset for builds without that metadata.
+
+Once publishing through GitHub Releases, set `VITE_PRISM3D_PUBLISHED=true` for published builds. Set `VITE_PRISM3D_RELEASE_TAG` to the matching GitHub tag when known; otherwise Release notes points to the releases list. Untagged development builds should not set the published flag. The app does not look up releases at runtime, and the build arguments must not contain secrets.
+
 ## Projects service
 
 The [Library intake contract](library-intake.md) describes the proposed extension beyond the first 3MF, including per-revision attribution and compatibility checks. The routes and behavior below describe the current implementation.

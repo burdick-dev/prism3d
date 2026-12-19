@@ -106,6 +106,45 @@ describe("the shell's navigation", () => {
   });
 });
 
+describe("the expanded sidebar's About disclosure", () => {
+  test("About opens in standalone Projects without moving focus and is omitted from the rail", async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell current="Workspace" standaloneProjects>
+        Projects page
+      </Shell>,
+    );
+    const about = screen.getByRole("button", { name: "About Prism3D" });
+    const panel = () => screen.queryByRole("region", { name: "About Prism3D" });
+    expect(about.getAttribute("aria-expanded")).toBe("false");
+    expect(panel()).toBeNull();
+
+    await user.click(about);
+    expect(document.activeElement).toBe(about);
+    expect(about.getAttribute("aria-expanded")).toBe("true");
+    expect(about.getAttribute("aria-controls")).toBe(screen.getByRole("region", { name: "About Prism3D" }).id);
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: /^Report an issue/ }));
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(about);
+    expect(panel()).toBeNull();
+
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(about);
+    expect(panel()).toBeNull();
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Enter}");
+    expect(panel()).toBeNull();
+
+    await user.click(about);
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.queryByRole("button", { name: "About Prism3D" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(screen.getByRole("button", { name: "About Prism3D" }).getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
 describe("the shell's menu button", () => {
   test("reports whether it is open, and Escape closes it back onto the button", async () => {
     const user = userEvent.setup();

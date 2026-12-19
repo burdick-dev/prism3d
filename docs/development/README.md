@@ -334,6 +334,8 @@ Prism3D keeps one **server default** AI provider, which any signed-in profile se
 
 A key is sealed with the deployment's **settings key** before it is stored. `PRISM3D_SETTINGS_KEY_FILE` names a file holding 64 hex digits. A named file that is missing or holds anything else stops the start. Without the variable, keys cannot be saved, but an OpenAI-compatible server that takes none still can. The image's entrypoint makes the file on the first start when it is missing, and `compose.yaml` keeps it on the `prism3d_settings` volume. Losing the file loses every saved key; each person then enters theirs again.
 
+Saving checks the provider first: Prism3D lists its models with the key sent, or the one saved for the same kind of provider at the same address, and saves only a model in that list. A failure saves nothing and answers `502` with a `code` the screen shows: `unreachable`, `timeout`, `redirect`, `private_address`, `key_refused`, `provider_error` or `answer`. `POST /api/ai/providers/server/models` and `…/mine/models` list the models for a form without its model; only Anthropic says whether each model reads images. A person's address is resolved once and only that address is connected to; a name not on the network may not lead to a private address. A redirect is followed only on the same scheme, host and port, and every answer is capped at 8 MiB and 30 seconds. Tests reach a fake provider, never a live one.
+
 An OpenAI-compatible server on your network (a name without a dot, a `.local`, `.lan`, `.internal` or `.home.arpa` name, or a private address) is saved only once its host is confirmed, and only such a host may use plain HTTP. Saving without a key keeps the saved one only for the same kind of provider at the same address.
 
 ## Walkthrough

@@ -2,10 +2,15 @@
 //! own, used for that profile's requests in its place. A saved key is sealed with the deployment's
 //! settings key and never sent back to the browser.
 
+mod check;
 mod http;
+mod models;
 mod provider;
+mod reach;
 mod store;
 mod vault;
 
 pub(crate) use http::routes;
+pub use reach::Endpoints;
+pub use reach::Reach;
 pub use vault::SettingsKey;

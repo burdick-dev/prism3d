@@ -151,36 +151,6 @@
   min-height: 44px;
 }
 
-.invoice-count-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: flex-end;
-}
-
-.invoice-count-form label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--muted);
-  font: var(--type-secondary);
-}
-
-.invoice-count-form input {
-  width: 8rem;
-  height: 44px;
-  padding: 9px 12px;
-  border: 1px solid var(--field);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--ink);
-  font: var(--type-body);
-}
-
-.invoice-count-form .pill {
-  min-height: 44px;
-}
-
 .invoice-bundle-spools {
   display: flex;
   flex-direction: column;
@@ -190,14 +160,19 @@
   list-style: none;
 }
 
-.invoice-bundle-spool {
+.invoice-bundle-spool,
+.invoice-option {
   display: flex;
   gap: 10px;
   align-items: center;
+  width: 100%;
   min-height: 46px;
   padding: 0 12px;
   border-radius: 10px;
   background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body);
+  text-align: left;
 }
 
 .invoice-bundle-spot {
@@ -205,15 +180,74 @@
   color: var(--muted);
 }
 
-.invoice-bundle-spool select {
+.invoice-bundle-color {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
-  border: 0;
-  background: transparent;
+}
+
+.invoice-bundle-choose {
+  color: var(--muted);
+}
+
+.invoice-bundle-toggle {
+  align-self: flex-start;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.invoice-options {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invoice-option {
+  min-height: 54px;
+  padding: 8px 12px;
+}
+
+.invoice-stepper {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.invoice-stepper-controls {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--sunken);
+}
+
+.invoice-stepper-controls button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: var(--surface);
   color: var(--ink);
-  font: var(--type-body);
-  cursor: pointer;
+}
+
+.invoice-stepper-controls button:disabled {
+  opacity: 0.5;
+}
+
+.invoice-stepper-controls input {
+  width: 64px;
+  height: 36px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-align: center;
 }
 
 @media (max-width: 719px) {

@@ -1,5 +1,5 @@
 import type { Project } from "./library-api";
-import { webUrl } from "./web-url";
+import { storedWebUrl } from "./web-url";
 
 const siteNames = new Map([
   ["makerworld.com", "MakerWorld"],
@@ -25,7 +25,7 @@ export function projectKind({ kind = "print" }: Project) {
 
 export function projectSource(source: string | null) {
   if (source === null) return { name: "Local file", href: undefined };
-  const url = webUrl(source);
+  const url = storedWebUrl(source);
   const host = url?.hostname.replace(/^www\./, "");
   return { href: url?.href, name: host ? (siteNames.get(host) ?? host) : source };
 }

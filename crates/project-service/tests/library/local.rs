@@ -283,6 +283,49 @@ async fn a_corrupt_reused_part_blocks_publication_and_receipt_creation() {
 }
 
 #[tokio::test]
+async fn retry_scope_distinguishes_a_missing_receipt_from_revoked_access_and_a_changed_session() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let profile = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    let id = Uuid::new_v4();
+    let lookup = |user: Uuid| {
+        api.client
+            .get(format!("{}/receipts/{id}", api.endpoint))
+            .header("X-Prism3D-Profile", user.to_string())
+            .header(SCOPE, profile.to_string())
+            .send()
+    };
+    let missing = lookup(profile).await.unwrap();
+    assert_eq!(missing.headers()[SCOPE], profile.to_string());
+    response_json(missing, 404).await;
+    response_json(lookup(other).await.unwrap(), 412).await;
+    let import = |user: Uuid| {
+        api.client
+            .post(&api.endpoint)
+            .header("X-Prism3D-Profile", user.to_string())
+            .header("X-Prism3D-Upload", "1")
+            .header(SCOPE, profile.to_string())
+            .multipart(form(id, "Clip", SOURCE, fixture()))
+            .send()
+    };
+    response_json(import(other).await.unwrap(), 412).await;
+    let saved = response_json(import(profile).await.unwrap(), 201).await;
+    assert_eq!(
+        response_json(lookup(profile).await.unwrap(), 200).await,
+        saved
+    );
+    sqlx::query("delete from project_members where project_id=$1")
+        .bind(project_id(&saved))
+        .execute(api.pool())
+        .await
+        .unwrap();
+    let hidden = lookup(profile).await.unwrap();
+    assert!(!hidden.headers().contains_key(SCOPE));
+    response_json(hidden, 404).await;
+}
+
+#[tokio::test]
 async fn the_import_scope_is_a_precondition_not_authentication_or_an_upload_header() {
     let api = Api::start(Config::default()).await;
     let profile = Uuid::new_v4();

@@ -11,6 +11,7 @@ mod document;
 mod money;
 mod pdf_text;
 mod prusa;
+mod purchase;
 mod review;
 mod variant;
 
@@ -18,6 +19,12 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::Serialize;
 
+pub use purchase::MOST_PURCHASED;
+pub use purchase::Purchase;
+pub use purchase::PurchaseLine;
+pub use purchase::PurchaseOrder;
+pub use purchase::PurchaseSpool;
+pub use purchase::USUAL_GRAMS;
 pub use review::LineReview;
 pub use review::Match;
 pub use review::Order;

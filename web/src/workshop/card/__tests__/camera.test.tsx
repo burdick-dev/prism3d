@@ -1,11 +1,46 @@
 import { describe, expect, test } from "bun:test";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { GlobalWindow } from "happy-dom";
 import { fakeApi } from "../../../__tests__/fake-api";
 import type { Camera } from "../../data/printers";
-import { CameraView } from "../camera";
+import * as cameras from "../camera";
+
+const { CameraView } = cameras;
 
 const mjpeg: Camera = { kind: "mjpeg", shown: "http://u1.local/webcam/" };
+
+test("on phones the card offers full screen instead of Float without reopening the feed", async () => {
+  const { happyDOM, innerWidth } = window as unknown as GlobalWindow;
+  happyDOM.setViewport({ width: 390 });
+  try {
+    render(<CameraView printerId="1" camera={mjpeg} light={null} onFloat={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Float the camera" }) === null).toBe(true);
+    const picture = screen.getByRole("img", { name: "Live camera" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Full screen", pressed: false }));
+    expect(screen.getByRole("button", { name: "Full screen", pressed: true })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Live camera" })).toBe(picture);
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Full screen", pressed: false })).toBeTruthy();
+  } finally {
+    act(() => happyDOM.setViewport({ width: innerWidth }));
+  }
+});
+
+test("a composable camera surface keeps feeding media and retry without card chrome", async () => {
+  expect(cameras.CameraSurface).toBeFunction();
+  const api = fakeApi({ "GET /api/printers/1/camera/failure": { body: { error: "liveview" } } });
+  render(<cameras.CameraSurface printerId="1" camera={mjpeg} overlay={() => <button type="button">Close</button>} />);
+  expect(screen.queryByRole("button", { name: "Zoom in" })).toBeNull();
+  expect(screen.queryByText(/MJPEG/)).toBeNull();
+  fireEvent.error(screen.getByRole("img", { name: "Live camera" }));
+  await screen.findByText(/LAN Mode Liveview/);
+  expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+  api.route("GET /api/printers/1/camera/failure", { body: { error: "page" } });
+  await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+  expect(screen.getByRole("img", { name: "Live camera" })).toBeTruthy();
+});
 
 function view(camera: Camera) {
   return render(<CameraView printerId="1" camera={camera} light={null} />);

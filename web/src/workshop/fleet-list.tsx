@@ -1,7 +1,9 @@
 import { type ReactNode, useRef } from "react";
 import { useMasonry } from "../masonry";
 import { Button } from "../ui";
+import { CameraFleetItem } from "./cameras/camera-fleet-item";
 import { type CardActions, PrinterCard } from "./card/printer-card";
+import type { CameraPlayback } from "./data/camera-fleet";
 import { duration } from "./data/card-text";
 import {
   estimatedPrintTotal,
@@ -21,7 +23,8 @@ type CardsProps = {
   readings: ReadonlyMap<string, PrinterPowerReading> | null;
   refreshPower: () => void;
   showPrintTotals: boolean;
-  display: Pick<FleetDisplay, "detailsFor" | "keepLayoutForInteraction">;
+  display: FleetDisplay;
+  cameras?: { playback: ReadonlyMap<string, CameraPlayback>; snapshotInterval: number };
 };
 
 export function FleetList({
@@ -29,6 +32,7 @@ export function FleetList({
   results,
   view,
   display,
+  cameras,
   onAdd,
   onChange,
   actionsFor,
@@ -37,6 +41,7 @@ export function FleetList({
   results: FleetResults;
   view: FleetView;
   display: CardsProps["display"];
+  cameras?: CardsProps["cameras"];
   onAdd: () => void;
   onChange: ChangeFleet;
   actionsFor: CardsProps["actionsFor"];
@@ -44,7 +49,7 @@ export function FleetList({
   const { readings, refresh } = usePowerReadings();
   if (printers === null) return <p className="quiet">Loading printers.</p>;
   const showPrintTotals = !results.searching && view.status === "printing" && isTotalOrder(view.printOrder);
-  const cards = { actionsFor, readings, refreshPower: refresh, showPrintTotals, display };
+  const cards = { actionsFor, readings, refreshPower: refresh, showPrintTotals, display, cameras };
   const emptySearch = printers.length > 0 && results.searching && results.shown.length === 0;
   return (
     <>
@@ -146,27 +151,37 @@ function Cards({
   refreshPower,
   showPrintTotals,
   display,
+  cameras,
 }: CardsProps & { shown: Printer[] }) {
   const grid = useRef<HTMLElement>(null);
   useMasonry(grid, shown.map((printer) => printer.id).join(" "));
   return (
     <section
       ref={grid}
-      className="cards"
+      className={cameras ? "camera-grid" : "cards"}
       onFocusCapture={display.keepLayoutForInteraction}
       onPointerDownCapture={display.keepLayoutForInteraction}
     >
-      {shown.map((printer) => (
-        <PrinterCard
-          key={printer.id}
-          printer={printer}
-          printTotal={showPrintTotals ? totalLabel(printer) : undefined}
-          actions={actionsFor(printer)}
-          disclosure={display.detailsFor(printer.id)}
-          powerReading={readings?.get(printer.id)}
-          refreshPower={refreshPower}
-        />
-      ))}
+      {shown.map((printer) => {
+        const shared = {
+          printer,
+          printTotal: showPrintTotals ? totalLabel(printer) : undefined,
+          actions: actionsFor(printer),
+          powerReading: readings?.get(printer.id),
+          refreshPower,
+        };
+        return cameras ? (
+          <CameraFleetItem
+            key={printer.id}
+            {...shared}
+            display={display}
+            playback={cameras.playback.get(printer.id) ?? "pause"}
+            interval={cameras.snapshotInterval}
+          />
+        ) : (
+          <PrinterCard key={printer.id} {...shared} disclosure={display.detailsFor(printer.id)} />
+        );
+      })}
     </section>
   );
 }

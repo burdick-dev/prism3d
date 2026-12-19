@@ -2,9 +2,11 @@
 
 mod common;
 
+use common::add_profile;
+use common::profile_cookie as session;
+use common::read_profile_preference as read_preference;
 use reqwest::StatusCode;
 use reqwest::header;
-use serde_json::Value;
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -19,43 +21,6 @@ async fn serve(pool: &PgPool, provider: prism3d::Provider) -> String {
     )
     .await;
     format!("{}/api/printers/display-preference", app.url)
-}
-
-fn session(provider: Uuid, profile: Uuid) -> String {
-    let cookie = prism3d::session_cookie(common::session_key(), provider, profile);
-    format!("prism3d_session={cookie}")
-}
-
-async fn add_profile(pool: &PgPool, name: &str) -> Uuid {
-    let profile = Uuid::new_v4();
-    sqlx::query("insert into profiles (id, name) values ($1, $2)")
-        .bind(profile)
-        .bind(name)
-        .execute(pool)
-        .await
-        .expect("insert test profile");
-    profile
-}
-
-async fn read_preference(url: &str, cookie: &str) -> Value {
-    let response = common::client()
-        .get(url)
-        .header(header::COOKIE, cookie)
-        .send()
-        .await
-        .expect("read the fleet display preference");
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(
-        response
-            .headers()
-            .get(header::CACHE_CONTROL)
-            .expect("profile preference should include Cache-Control"),
-        "no-store"
-    );
-    response
-        .json()
-        .await
-        .expect("fleet display preference JSON")
 }
 
 async fn assert_view(url: &str, cookie: &str, profile: Uuid, view: &str) {
@@ -100,7 +65,7 @@ async fn a_saved_default_survives_a_new_session_and_leaves_other_profiles_unchan
         .put(&url)
         .header(header::COOKIE, session(provider_id, own_profile))
         .header("x-prism3d-profile", other_profile.to_string())
-        .json(&json!({ "default_view": "compact", "profile_scope": own_profile }))
+        .json(&json!({ "default_view": "cameras", "profile_scope": own_profile }))
         .send()
         .await
         .unwrap();
@@ -108,7 +73,7 @@ async fn a_saved_default_survives_a_new_session_and_leaves_other_profiles_unchan
 
     let second_app = serve(&db.pool, provider).await;
     let own_cookie = session(provider_id, own_profile);
-    assert_view(&second_app, &own_cookie, own_profile, "compact").await;
+    assert_view(&second_app, &own_cookie, own_profile, "cameras").await;
     assert_view(
         &second_app,
         &session(provider_id, other_profile),

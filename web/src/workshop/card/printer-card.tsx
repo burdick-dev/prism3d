@@ -1,10 +1,11 @@
 import "./card.css";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { noDetails } from "../data/details";
 import { doorRaised, printerMessages, ranOutSlot } from "../data/errors";
 import { idle, type Printer, type Reach, reach } from "../data/printers";
 import type { Outcome } from "../data/requests";
 import type { PrinterPowerReading } from "../data/use-power-readings";
+import { CameraButton } from "./camera";
 import { CardCameraButton, CardCameraFeed } from "./card-camera";
 import { type CardControlActions, CardControls } from "./controls";
 import { DetailsDisclosure, type PrinterDisclosure } from "./details-disclosure";
@@ -30,12 +31,16 @@ export type CardActions = CardControlActions & {
   onPlateCleared?: () => Promise<Outcome>;
 };
 
+type CameraSlot = { feed: ReactNode; open: boolean; onToggle: () => void };
+
 /** Without `actions` the card only shows the printer; with them it offers its menu and controls. */
 export function PrinterCard({
   printer,
   printTotal,
   actions,
   disclosure,
+  cameraSlot,
+  headerAction,
   powerReading,
   refreshPower,
 }: {
@@ -43,6 +48,9 @@ export function PrinterCard({
   printTotal?: string;
   actions?: CardActions;
   disclosure?: PrinterDisclosure;
+  /** Cameras view manages playback separately from the ordinary card's camera button. */
+  cameraSlot?: CameraSlot;
+  headerAction?: ReactNode;
   powerReading?: PrinterPowerReading;
   refreshPower?: () => void;
 }) {
@@ -53,8 +61,16 @@ export function PrinterCard({
   const showDetails = disclosure?.expanded ?? true;
   return (
     <article className={`card ${state}`}>
-      <CardHeader printer={printer} state={state} actions={actions} disclosure={disclosure} readingsId={readingsId} />
-      {online ? <CardCameraFeed printer={printer} onControl={actions?.onControl} /> : null}
+      <CardHeader
+        printer={printer}
+        state={state}
+        actions={actions}
+        disclosure={disclosure}
+        readingsId={readingsId}
+        cameraSlot={cameraSlot}
+        headerAction={headerAction}
+      />
+      {cameraSlot ? cameraSlot.feed : online && <CardCameraFeed printer={printer} onControl={actions?.onControl} />}
       {online ? (
         <CardFacts
           details={details}
@@ -81,7 +97,9 @@ function CardHeader({
   actions,
   disclosure,
   readingsId,
-}: Part & { disclosure?: PrinterDisclosure; readingsId: string }) {
+  cameraSlot,
+  headerAction,
+}: Part & { disclosure?: PrinterDisclosure; readingsId: string; cameraSlot?: CameraSlot; headerAction?: ReactNode }) {
   const online = state !== "offline";
   return (
     <header>
@@ -95,9 +113,16 @@ function CardHeader({
         </p>
       </div>
       <div className="card-tools">
-        {online ? <CardCameraButton printer={printer} /> : null}
+        {online && printer.camera ? (
+          cameraSlot ? (
+            <CameraButton name={printer.name} pressed={cameraSlot.open} onToggle={cameraSlot.onToggle} />
+          ) : (
+            <CardCameraButton printer={printer} />
+          )
+        ) : null}
         {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
         {disclosure ? <DetailsDisclosure name={printer.name} panel={readingsId} {...disclosure} /> : null}
+        {headerAction}
       </div>
     </header>
   );

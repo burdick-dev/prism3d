@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useCanFloatCamera } from "../cameras/camera-viewport";
 import type { Printer } from "./printers";
 
 /**
@@ -8,11 +9,14 @@ import type { Printer } from "./printers";
 export type CameraViews = {
   watching: (id: string) => boolean;
   floating: string | null;
+  floatingFromFleet: boolean;
   /** Shows a printer's feed, or hides it wherever it is. */
   toggle: (printer: Printer) => void;
   /** Moves a watched feed into the floating viewer; any other printer there goes back to its card. */
   float: (id: string) => void;
-  /** Puts the floating feed back in its card. */
+  /** Moves an automatic feed without watching its card or switching its light on. */
+  floatFromFleet: (id: string) => void;
+  /** Returns the floating feed to its source. */
   dock: () => void;
 };
 
@@ -32,7 +36,11 @@ export type SwitchLight = (printer: Printer, control: "light_on" | "light_off", 
  */
 export function useCameraViews(switchLight: SwitchLight): CameraViews {
   const [watched, setWatched] = useState<ReadonlySet<string>>(new Set());
-  const [floating, setFloating] = useState<string | null>(null);
+  const [floating, setFloating] = useState<{ id: string; fromFleet: boolean } | null>(null);
+  const canFloat = useCanFloatCamera();
+  useEffect(() => {
+    if (!canFloat) setFloating(null);
+  }, [canFloat]);
   /** Printers whose light a feed turned on. */
   const lit = useRef(new Map<string, Printer>());
   const switcher = useRef(switchLight);
@@ -55,9 +63,14 @@ export function useCameraViews(switchLight: SwitchLight): CameraViews {
       for (const printer of turnedOn.values()) sendRef.current(printer, "light_off", true);
       turnedOn.clear();
     };
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setFloating(null);
+    };
     window.addEventListener("pagehide", leaving);
+    window.addEventListener("pageshow", restored);
     return () => {
       window.removeEventListener("pagehide", leaving);
+      window.removeEventListener("pageshow", restored);
       for (const printer of turnedOn.values()) sendRef.current(printer, "light_off");
       turnedOn.clear();
     };
@@ -67,7 +80,7 @@ export function useCameraViews(switchLight: SwitchLight): CameraViews {
     const next = new Set(watched);
     if (next.has(printer.id)) {
       next.delete(printer.id);
-      if (floating === printer.id) setFloating(null);
+      if (floating?.id === printer.id) setFloating(null);
       if (lit.current.delete(printer.id)) send(printer, "light_off");
     } else {
       next.add(printer.id);
@@ -82,9 +95,15 @@ export function useCameraViews(switchLight: SwitchLight): CameraViews {
 
   return {
     watching: (id) => watched.has(id),
-    floating,
+    floating: canFloat ? (floating?.id ?? null) : null,
+    floatingFromFleet: canFloat && floating?.fromFleet === true,
     toggle,
-    float: (id) => watched.has(id) && setFloating(id),
+    float: (id) => {
+      if (canFloat && watched.has(id)) setFloating({ id, fromFleet: false });
+    },
+    floatFromFleet: (id) => {
+      if (canFloat) setFloating({ id, fromFleet: true });
+    },
     dock: () => setFloating(null),
   };
 }

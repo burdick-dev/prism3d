@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
+import { navigate } from "../data/location";
+import { keys, refresh } from "../data/query";
 import { Received } from "../receive/receipt";
-import { jade, routes } from "./on-order-fixtures";
+import { jade, ocean, other, routes } from "./on-order-fixtures";
 import { AMS, CABINET, SHELF_A } from "./place-fixtures";
 
 const RECEIVE = "POST /api/filament/spools/receive";
@@ -36,7 +38,12 @@ const card = (name: string) => screen.getByRole("region", { name });
 describe("Receive", () => {
   test("one spool goes to a spot on a shelf, with its label (Figma 729:281, 729:283, 729:285)", async () => {
     fakeTab();
-    const { api, user } = open("/filament/receive?spools=p7q3k", { [RECEIVE]: { body: { received: ["P7Q3K"] } } });
+    // Another store's order with the same number is not this order.
+    const elsewhere = { ...other, seller: "Polymaker", order_number: "BL-10482" };
+    const { api, user } = open("/filament/receive?spools=p7q3k", {
+      [RECEIVE]: { body: { received: ["P7Q3K"] } },
+      "GET /api/filament/spools/on-order": { body: { spools: [jade, ocean, elsewhere] } },
+    });
 
     expect(await screen.findByRole("heading", { level: 1, name: "Receive a spool" })).toBeTruthy();
     const place = await screen.findByRole("region", { name: "P7Q3K · Choose a place" });
@@ -45,6 +52,8 @@ describe("Receive", () => {
     await user.click(within(place).getByRole("radio", { name: /^Shelf A/ }));
     const picker = within(place).getByRole("region", { name: "Spot in Shelf A" });
     await user.click(within(within(picker).getByRole("group", { name: "Column" })).getByRole("button", { name: "2" }));
+    // A column needs its row, so it is never dropped.
+    expect(within(place).getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true);
     await user.click(within(within(picker).getByRole("group", { name: "Row" })).getByRole("button", { name: "1" }));
     await user.click(within(place).getByRole("button", { name: "Continue" }));
 
@@ -207,5 +216,34 @@ describe("Spool received", () => {
 
     rerender(<Received spools={[jade]} place="Shelf A" waiting={0} labels={false} />);
     expect(screen.queryByText(/^Only /)).toBeNull();
+  });
+});
+
+describe("Receive, when things change under it", () => {
+  test("a place removed while confirming asks for another", async () => {
+    const { user } = open("/filament/receive?spools=J4DWT");
+    const place = await screen.findByRole("region", { name: "J4DWT · Choose a place" });
+    await user.click(within(place).getByRole("radio", { name: /^Rack C/ }));
+    await user.click(within(place).getByRole("button", { name: "Continue" }));
+    fakeApi({ ...routes, "GET /api/filament/places": { body: { places: [], not_placed: [] } } });
+    await act(async () => {
+      await refresh(keys.places);
+    });
+
+    expect(await screen.findByText("The place you chose is no longer there.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Choose another place" }));
+    expect(screen.getByRole("region", { name: "J4DWT · Choose a place" })).toBeTruthy();
+  });
+
+  test("another address starts over, not with the last receipt", async () => {
+    const { user } = open("/filament/receive?spools=J4DWT", { [RECEIVE]: { body: { received: ["J4DWT"] } } });
+    const place = await screen.findByRole("region", { name: "J4DWT · Choose a place" });
+    await user.click(within(place).getByRole("radio", { name: /^Rack C/ }));
+    await user.click(within(place).getByRole("button", { name: "Continue" }));
+    await user.click(within(card("Receive J4DWT")).getByRole("button", { name: "Without labels" }));
+    await screen.findByRole("region", { name: "J4DWT is now in stock" });
+
+    act(() => navigate("/filament/receive?spools=Z8RTM"));
+    expect(await screen.findByRole("region", { name: "Z8RTM · Choose a place" })).toBeTruthy();
   });
 });

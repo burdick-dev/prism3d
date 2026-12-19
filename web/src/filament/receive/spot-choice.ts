@@ -22,6 +22,16 @@ export function useSpot() {
 /** The grid of a shelf or cabinet, or null for a place without spots. */
 export const gridAt = (target: PlaceCard | null): Grid | null => (target ? gridOf(target) : null);
 
+/**
+ * Whether the spot is whole: in a place with columns, a column and a row or neither, so a column
+ * chosen without its row is never dropped.
+ */
+export function spotReady(target: PlaceCard, spot: Spot): boolean {
+  const grid = gridAt(target);
+  if (!grid || grid.columns === 1) return true;
+  return (spot.column === null) === (spot.row === null);
+}
+
 /** What Receive sends for the spot: a row and column, unless the place has one; or an AMS position. */
 export function spotChoiceOf(target: PlaceCard, spot: Spot): SpotChoice | null {
   if (target.kind === "ams") return spot.position === null ? null : { position: spot.position };

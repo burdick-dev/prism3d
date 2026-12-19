@@ -3,7 +3,7 @@ import type { PlaceCard } from "../data/places";
 import { Link } from "../link";
 import { placeOptions } from "../spool-page/move";
 import { PositionPicker, SpotPicker } from "../spool-page/spot-picker";
-import { gridAt, type useSpot } from "./spot-choice";
+import { gridAt, spotReady, type useSpot } from "./spot-choice";
 
 type Choice = ReturnType<typeof useSpot>;
 
@@ -57,7 +57,12 @@ export function ChoosePlace({
         ) : null}
         <Spots target={target} single={codes.length === 1} choice={choice} />
         <div className="invoice-actions">
-          <button type="button" className="pill primary" disabled={!target} onClick={onContinue}>
+          <button
+            type="button"
+            className="pill primary"
+            disabled={!target || !spotReady(target, choice.spot)}
+            onClick={onContinue}
+          >
             Continue
           </button>
           <Link className="pill secondary" href={back}>

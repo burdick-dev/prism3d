@@ -218,6 +218,19 @@ async fn dryer(change: &mut PgConnection, code: &str) -> Result<Uuid, Failure> {
     }
 }
 
+/// Why the spool `code` can't be dried: a conflict while it is on order, as every change that
+/// needs it in hand is, and a refusal once it is used up.
+fn not_dried(code: &str, unready: &str, stored: &Stored) -> Failure {
+    let text = format!(
+        "Spool {} {unready}, so it can't be dried.",
+        spool_name(code, stored)
+    );
+    if unready == "is on order" {
+        return Failure::Conflict(text);
+    }
+    Failure::Refused(text)
+}
+
 /// The ids of the spools with `codes`, each one neither used up nor on order.
 async fn in_use(change: &mut PgConnection, codes: &[&str]) -> Result<Vec<Uuid>, Failure> {
     let found: Vec<(String, Uuid, Option<String>, sqlx::types::Json<Stored>)> =
@@ -238,10 +251,7 @@ async fn in_use(change: &mut PgConnection, codes: &[&str]) -> Result<Vec<Uuid>, 
         .iter()
         .map(|code| match by_code.get(*code) {
             None => Err(Failure::NotFound(format!("No spool has the code {code}."))),
-            Some((_, Some(unready), stored)) => Err(Failure::Refused(format!(
-                "Spool {} {unready}, so it can't be dried.",
-                spool_name(code, &stored.0)
-            ))),
+            Some((_, Some(unready), stored)) => Err(not_dried(code, unready, &stored.0)),
             Some((id, None, _)) => Ok(*id),
         })
         .collect()

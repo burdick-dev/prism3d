@@ -93,3 +93,10 @@ design has been saved yet. An older instance left running can fail to read a
 member's entire Library once a project has no listing. Follow the
 [upgrade and recovery procedure](../../../docs/guides/projects-library.md#upgrading-to-local-designs)
 instead of editing migration history or reinstating the old constraints.
+
+Migration 15 adds private grouped import receipts. Each records the reviewed
+intent digest, project and ordered entry results, including ZIP member paths
+and bundle digests. It does not rewrite existing receipts, revisions or files.
+Only new projects create a presentation anchor in `project_imports`. Upgrade
+all writers together using the same backup and recovery procedure: old writers
+cannot check grouped receipts when reusing an import ID.

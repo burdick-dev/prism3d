@@ -78,6 +78,24 @@ test("Settings loads on demand and saves and resets just the selected kind at wo
   expect(screen.queryByRole("form", button)).toBeNull();
 });
 
+test("Settings waits for the initial storage read before opening revision policies", async () => {
+  const body = { revision: "1", roots: [], can_add_s3: false, locations: [] };
+  let finish = () => {};
+  const pending = new Promise<{ body: typeof body }>((resolve) => {
+    finish = () => resolve({ body });
+  });
+  fakeApi({
+    [`GET ${storagePath}`]: () => pending,
+    [`GET ${settingsPath}`]: { body: settings },
+    [`GET ${workshopPath}`]: { body: policies("initial") },
+  });
+  render(<ProjectsSettings />);
+  expect(await screen.findByText("Loading storage settings…")).toBeTruthy();
+  expect(Boolean(screen.queryByRole("button", button))).toBe(false);
+  finish();
+  expect((await openEditor(userEvent.setup())).select("Capture").value).toBe("manual");
+});
+
 test("Library can override an inherited workshop policy for a named location without the Settings app", async () => {
   window.history.replaceState(null, "", "/projects/library");
   const user = userEvent.setup();

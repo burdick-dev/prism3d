@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { settings, settingsPath } from "../../projects/__tests__/fixtures";
+import { settings, settingsPath, storagePath } from "../../projects/__tests__/fixtures";
 import { Settings } from "../settings";
 import { connectionPath, homeAssistantApi } from "./home-assistant-fixtures";
 
@@ -79,10 +79,30 @@ test("an unavailable category doesn't leave Settings blank or redirect an anonym
   api.route(`GET ${settingsPath}`, { status: 401 });
   window.history.replaceState(null, "", "/settings?category=projects");
   render(<Settings />);
-  await waitFor(() => expect(categories().queryByRole("link", { name: "Projects" })).toBeNull());
+  expect(await screen.findByText("Projects settings are not available here.")).toBeTruthy();
+  expect(categories().queryByRole("link", { name: "Projects" })).toBeNull();
   expect(categories().getByRole("link", { name: "Workshop", current: "page" })).toBeTruthy();
   expect(categories().queryByRole("link", { name: "Filament" })).toBeNull();
   expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
-  expect(screen.getByText("Projects settings are not available here.")).toBeTruthy();
   expect(api.navigations()).toEqual([]);
+});
+
+test("returns focus to Workshop when the focused Projects category disappears", async () => {
+  const api = homeAssistantApi();
+  let finish = () => {};
+  const pending = new Promise<{ status: number }>((resolve) => {
+    finish = () => resolve({ status: 503 });
+  });
+  api.route(`GET ${settingsPath}`, () => pending);
+  api.route(`GET ${storagePath}`, () => pending);
+  window.history.replaceState(null, "", "/settings");
+  render(<Settings />);
+  const projects = categories().getByRole("link", { name: "Projects" });
+  projects.focus();
+  await userEvent.setup().keyboard("{Enter}");
+  expect(document.activeElement).toBe(projects);
+  finish();
+  await screen.findByText("Projects settings are not available here.");
+  const workshop = categories().getByRole("link", { name: "Workshop", current: "page" });
+  expect(document.activeElement === workshop).toBe(true);
 });

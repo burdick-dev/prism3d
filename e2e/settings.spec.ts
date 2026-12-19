@@ -32,13 +32,18 @@ for (const [width, scheme] of [
     const projects = nav.getByRole("link", { name: "Projects" });
     await expect(workshop).toHaveAttribute("aria-current", "page");
     await expect(nav).toHaveCSS("color-scheme", scheme);
+    const theme = page.getByRole("radiogroup", { name: "Theme" });
+    const chosen = theme.getByText("System", { exact: true });
+    const accent = scheme === "light" ? "rgb(46, 52, 64)" : "rgb(230, 233, 238)";
+    await expect(chosen).toHaveCSS("border-color", accent);
+    await expect(chosen).toHaveCSS("border-width", "2px");
     await workshop.focus();
     await page.keyboard.press("Tab");
     await expect(filament).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(filament).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { name: "Spoolman-compatible API" })).toBeVisible();
-    await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeHidden();
+    await expect(theme).toBeHidden();
     await page.keyboard.press("Tab");
     await expect(projects).toBeFocused();
     await page.keyboard.press("Enter");
@@ -84,11 +89,24 @@ test("Back and Forward pause a storage dialog without losing the draft or trappi
 test("an unavailable Projects service leaves the Workshop category usable on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  await page.route("**/api/projects/**/settings", (route) => route.fulfill({ status: 503 }));
-  await page.goto("/settings?category=projects");
+  let refuse = () => {};
+  const pending = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  await page.route("**/api/projects/**/settings", async (route) => {
+    await pending;
+    await route.fulfill({ status: 503 });
+  });
+  await page.goto("/settings");
   const nav = categories(page);
-  await expect(nav.getByRole("link", { name: "Projects" })).toBeHidden();
-  await expect(nav.getByRole("link", { name: "Workshop" })).toHaveAttribute("aria-current", "page");
+  const projects = nav.getByRole("link", { name: "Projects" });
+  await projects.press("Enter");
+  await expect(projects).toBeFocused();
+  refuse();
+  await expect(projects).toBeHidden();
+  const workshop = nav.getByRole("link", { name: "Workshop" });
+  await expect(workshop).toHaveAttribute("aria-current", "page");
+  await expect(workshop).toBeFocused();
   await expect(page.getByText("Projects settings are not available here.")).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
 });

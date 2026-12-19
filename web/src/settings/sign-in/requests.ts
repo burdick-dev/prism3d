@@ -1,7 +1,5 @@
 import { type Provider, type ToggleResult, toggleResult } from "./sign-in";
 
-export { signInToSettings as signIn } from "../paths";
-
 /** What the section shows: the policy, the providers and whether passkeys are offered here. */
 export type Read = { required: boolean; passkeys: boolean; providers: Provider[] };
 

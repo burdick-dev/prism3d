@@ -17,7 +17,7 @@ import { TrustedProxies } from "./trusted-proxies/section";
 import "./settings-page.css";
 
 export function Settings() {
-  const { requested, navigation, follow } = useSettingsLocation();
+  const { requested, navigation, follow, trackCategoryLink } = useSettingsLocation();
   const { report, missing, networkUnavailable } = useSettingsAvailability();
   const active = missing[requested] ? "workshop" : requested;
   const unavailable = categories.find(({ key }) => key === requested && missing[key]);
@@ -30,6 +30,7 @@ export function Settings() {
           .map(({ key, label }) => (
             <a
               key={key}
+              ref={trackCategoryLink}
               href={settingsPath(key)}
               aria-current={active === key ? "page" : undefined}
               onClick={(event) => follow(event, key)}

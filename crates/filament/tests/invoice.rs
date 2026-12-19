@@ -335,7 +335,7 @@ fn an_email_with_a_bambu_lab_invoice_attached_reads_the_attachment() {
     let email = format!(
         "From: Me <me@example.test>\r\nSubject: Fwd: invoice\r\nMIME-Version: 1.0\r\n\
          Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n\
-         See attached.\r\n--b\r\nContent-Type: application/pdf; name=\"invoice.pdf\"\r\n\
+         See attached.\r\n--b\r\nContent-Type: application/octet-stream; name=\"invoice.pdf\"\r\n\
          Content-Disposition: attachment; filename=\"invoice.pdf\"\r\n\
          Content-Transfer-Encoding: base64\r\n\r\n{encoded}--b--\r\n"
     );
@@ -403,4 +403,28 @@ fn a_pdf_with_more_pages_than_any_invoice_is_refused() {
         Ok(Reading::NoParser(FileKind::Pdf))
     );
     assert_eq!(read(&pdf_of_pages(&[page; 201])), Err(Refusal::Unreadable));
+}
+
+#[test]
+fn a_line_buying_more_than_anyone_reviews_is_not_read() {
+    let runs = |quantity: &'static str| -> Vec<&'static str> {
+        vec![
+            "PLA Basic",
+            "SKU: A00-R0-1.75-1000-SPL",
+            "Variant: Red (10200) / Refill / 1kg",
+            quantity,
+            "$14.99",
+            "$14.99",
+            "us.store.bambulab.com",
+        ]
+    };
+    assert_eq!(invoice(&pdf_of(&runs("9999"))).lines[0].quantity, 9_999);
+    assert_eq!(
+        read(&pdf_of(&runs("10000"))),
+        Ok(Reading::NoParser(FileKind::Pdf))
+    );
+    assert_eq!(
+        read(&pdf_of(&runs("0"))),
+        Ok(Reading::NoParser(FileKind::Pdf))
+    );
 }

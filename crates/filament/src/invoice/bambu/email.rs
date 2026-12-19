@@ -80,7 +80,7 @@ fn item(lines: &[String], gift: bool) -> Option<Line> {
 /// `PLA Basic x 4` as the product and the quantity.
 fn head(line: &str) -> Option<(String, u32)> {
     let (name, quantity) = line.rsplit_once(" x ")?;
-    let quantity = quantity.trim().parse().ok()?;
+    let quantity = super::super::quantity(quantity)?;
     let name = name.trim();
     (!name.is_empty()).then(|| (name.to_string(), quantity))
 }

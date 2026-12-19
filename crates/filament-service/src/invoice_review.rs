@@ -65,7 +65,8 @@ async fn answer(
 ) -> Result<Response, Failure> {
     let binary = headers
         .get(header::CONTENT_TYPE)
-        .is_some_and(|kind| kind.as_bytes() == b"application/octet-stream");
+        .and_then(|kind| kind.to_str().ok())
+        .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/octet-stream"));
     if !binary {
         return Err(Failure::Unreadable(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,

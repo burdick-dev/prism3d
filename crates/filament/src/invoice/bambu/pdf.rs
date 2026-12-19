@@ -9,6 +9,7 @@ use super::super::Invoice;
 use super::super::Line;
 use super::super::Vendor;
 use super::super::money::amount;
+use super::super::quantity;
 use super::currency;
 use super::filament;
 
@@ -61,7 +62,7 @@ fn first_of_item(lines: &[String], sku: usize) -> usize {
 fn item(lines: &[String], sku: usize, end: usize) -> Option<Line> {
     let name = lines[sku - 1].clone();
     let gift = first_of_item(lines, sku) < sku - 1;
-    let quantity_at = (sku..end).find(|&at| lines[at].parse::<u32>().is_ok())?;
+    let quantity_at = (sku..end).find(|&at| quantity(&lines[at]).is_some())?;
     let variant_at = (sku..quantity_at).find(|&at| lines[at].starts_with("Variant:"));
     let sku_text = lines[sku..variant_at.unwrap_or(quantity_at)]
         .concat()
@@ -85,7 +86,7 @@ fn item(lines: &[String], sku: usize, end: usize) -> Option<Line> {
         name,
         detail: variant,
         sku: (!sku_text.is_empty()).then_some(sku_text),
-        quantity: lines[quantity_at].parse().ok()?,
+        quantity: quantity(&lines[quantity_at])?,
         total,
         gift,
     })

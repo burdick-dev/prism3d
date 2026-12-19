@@ -27,6 +27,18 @@ use crate::spool::BoughtAs;
 /// The largest file read: a long invoice PDF with its pictures.
 pub const MAX_FILE: usize = 16 * 1024 * 1024;
 
+/// The most a line may buy. A larger quantity is not a purchase a person reviews, and keeps
+/// every count well inside a `u32`.
+pub const MAX_QUANTITY: u32 = 9_999;
+
+/// `text` as a line's quantity: 1 to [`MAX_QUANTITY`].
+fn quantity(text: &str) -> Option<u32> {
+    text.trim()
+        .parse()
+        .ok()
+        .filter(|quantity| (1..=MAX_QUANTITY).contains(quantity))
+}
+
 /// A vendor with a parser.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

@@ -22,7 +22,7 @@ pub struct Review {
     pub order: Order,
     pub lines: Vec<LineReview>,
     /// Spools the filament lines would add.
-    pub spools: u32,
+    pub spools: u64,
     /// The filament lines' totals together, after promotions, before tax and shipping.
     pub total: Decimal,
 }
@@ -94,7 +94,7 @@ pub fn review(invoice: &Invoice, catalog: &Catalog) -> Result<Review, Error> {
             bought_on: invoice.order_date.or(invoice.invoice_date),
             currency: invoice.currency.clone(),
         },
-        spools: filament().map(|line| line.spools).sum(),
+        spools: filament().map(|line| u64::from(line.spools)).sum(),
         total: filament().map(|line| line.total).sum(),
         lines,
     })

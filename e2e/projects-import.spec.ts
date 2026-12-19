@@ -395,6 +395,49 @@ test("adding a file and branching from an earlier revision keeps each exact down
   }
 });
 
+test("a second profile stays separate when a renamed download updates the first", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const original = await importClip(page, "compare.3mf", "Separate profile histories");
+  const files = page.getByRole("region", { name: "Files", exact: true });
+  const source = "https://makerworld.com/en/models/123-clip#profileId-77";
+  await files.getByRole("button", { name: "Add file", exact: true }).click();
+  const add = page.getByRole("dialog", { name: "Add file" });
+  await add.getByLabel("Project file", { exact: true }).setInputFiles(original);
+  await add.getByLabel("Listing URL (optional)").fill(source);
+  await expect(add.getByText(/same bytes/i)).toBeVisible();
+  await expect(add.getByText(/create a separate file/i)).toBeVisible();
+  await add.getByRole("button", { name: "Add file", exact: true }).click();
+  await expect(files.getByText("2 files", { exact: true })).toBeVisible();
+  const first = files.getByRole("group", { name: "compare.3mf, revision 1", exact: true }).filter({
+    has: page.getByRole("link", { name: "Download original" }),
+  });
+  await first.getByRole("button", { name: /Save revision from/ }).click();
+  const edit = page.getByRole("dialog", { name: "Save revision" });
+  const updated = clipFile("updated.3mf");
+  await edit.getByLabel("Project file", { exact: true }).setInputFiles(updated);
+  const address = edit.getByLabel("Listing URL (optional)");
+  await expect(address).toHaveValue("");
+  await address.fill(listing);
+  await expect(edit.getByText(/same listing.*chosen parent/i)).toBeVisible();
+  await edit.getByRole("button", { name: "Save revision", exact: true }).click();
+  await expect(files.getByText("Revision 2 · From revision 1")).toBeVisible();
+  await page.reload();
+  await expect(files.getByText("2 files", { exact: true })).toBeVisible();
+  const sibling = files.getByRole("group", { name: "compare.3mf, revision 1", exact: true }).filter({
+    has: page.getByRole("link", { name: "Download compare.3mf, revision 1" }),
+  });
+  await sibling.getByText("Attribution and permissions", { exact: true }).click();
+  await expect(sibling.getByRole("link", { name: "Open listing on MakerWorld" })).toHaveAttribute("href", source);
+  const latest = files.getByRole("group", { name: "updated.3mf, revision 2", exact: true });
+  await latest.getByText("Attribution and permissions", { exact: true }).click();
+  await expect(latest.getByRole("link", { name: "Open listing on Printables" })).toHaveAttribute("href", listing);
+  await expect(latest.getByText("Embedded profile: Two-material cable clip")).toBeVisible();
+  const saved = await download(page, "Download updated.3mf, revision 2");
+  expect(await buffer(await saved.createReadStream())).toEqual(updated.buffer);
+  const old = await download(page, "Download original");
+  expect(await buffer(await old.createReadStream())).toEqual(original.buffer);
+});
+
 test("a snapshot exports and restores the exact saves without rewinding the working project", async ({ page }) => {
   const plate = await importClip(page, "checkpoint.3mf", "Clamp prototype");
   const originalUrl = page.url();

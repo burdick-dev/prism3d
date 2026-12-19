@@ -105,6 +105,7 @@ test("history keeps conflicting credits on their own save and treats metadata as
     user: { creator: "Ada", profile_author: "Jo", license: "CC BY", source_url: "https://example.org/model" },
     embedded: {
       creator: "Lee",
+      profile_title: "Fast PLA",
       profile_author: null,
       license: "<img src='/tracking'>",
       license_url: "https://example.org/terms",
@@ -124,6 +125,7 @@ test("history keeps conflicting credits on their own save and treats metadata as
   expect(initial.getByText("2026-04-01T10:00:00Z")).toBeTruthy();
   expect(initial.getByRole("row", { name: /User.*Embedded/ })).toBeTruthy();
   expect(initial.getByRole("row", { name: "Creator Ada Lee" })).toBeTruthy();
+  expect(initial.getByText(/Embedded profile: Fast PLA/)).toBeTruthy();
   expect(initial.getByRole("row", { name: "Profile author Jo Unknown" })).toBeTruthy();
   expect(initial.getByRole("row", { name: "License CC BY <img src='/tracking'>" })).toBeTruthy();
   expect(initial.getByRole("row", { name: "License URL Unknown https://example.org/terms" })).toBeTruthy();

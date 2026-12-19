@@ -79,6 +79,119 @@ async function addFile(body: unknown = history) {
   return { api, user, dialog, submit: dialog.getByRole<HTMLButtonElement>("button", { name: "Add file" }) };
 }
 
+const listing = "https://makerworld.com/en/models/123#profileId-1";
+const alternate = "https://makerworld.com/en/models/123#profileId-2";
+const profile = {
+  ...original,
+  size: 3,
+  sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  attribution: {
+    method: "device",
+    acquired_at: first.saved_at,
+    user: { source_url: listing },
+    embedded: { profile_title: "Fast PLA" },
+  },
+};
+const other = {
+  ...profile,
+  id: "other",
+  attribution: { ...profile.attribution, user: { source_url: alternate }, embedded: { profile_title: "Fine PETG" } },
+};
+const profiles = {
+  models,
+  files: [
+    { ...plate, revisions: [profile, { ...second, file_name: "new.3mf", parent_revision_id: profile.id }] },
+    { ...plate, id: "also-print", revisions: [other] },
+  ],
+};
+
+test("same-name profiles with identical originals remain separate choices, never inferred parents", async () => {
+  const { api, user, dialog, submit } = await addFile(profiles);
+  const url = dialog.getByLabelText("Listing URL (optional)");
+  await user.upload(dialog.getByLabelText("Project file"), new File(["abc"], "clip.3mf"));
+  await user.type(url, alternate);
+  const matches = within(await dialog.findByRole("group", { name: "Matching saves" }));
+  await waitFor(() => expect(matches.getAllByText(/same bytes/i)).toHaveLength(2));
+  const [pla, petg] = matches.getAllByRole("listitem");
+  expect(pla.textContent).toContain("Fast PLA");
+  expect(pla.textContent).toContain("revision 1 · import");
+  expect(pla.textContent).not.toMatch(/same listing/i);
+  expect(petg.textContent).toContain("Fine PETG");
+  expect(petg.textContent).toMatch(/same listing/i);
+  expect(matches.getByText(/separate file/i)).toBeTruthy();
+  expect(api.sent("POST", files)).toHaveLength(0);
+  await user.click(submit);
+  const body = api.sent("POST", files)[0].body as FormData;
+  expect(body.get("source_url")).toBe(alternate);
+  expect(body.has("parent_revision_id")).toBe(false);
+  expect(body.has("derivation")).toBe(false);
+});
+
+test("changing the local selection clears identical-byte matches, without changing the chosen action", async () => {
+  const { user, dialog, api } = await addFile(profiles);
+  const picker = dialog.getByLabelText("Project file");
+  await user.upload(picker, new File(["abc"], "renamed.3mf"));
+  await dialog.findByRole("group", { name: "Matching saves" });
+  const url = dialog.getByLabelText<HTMLInputElement>("Listing URL (optional)");
+  await user.type(url, alternate);
+  await user.upload(picker, new File(["other"], "renamed.3mf"));
+  expect(url.value).toBe("");
+  expect(dialog.queryByRole("group", { name: "Matching saves" })).toBeNull();
+  expect(api.sent("POST", files)).toHaveLength(0);
+});
+
+test("the name is still compared when the device cannot read the file for hashing", async () => {
+  const { user, dialog, api } = await addFile(profiles);
+  const unreadable = new File(["abc"], "clip.3mf");
+  unreadable.arrayBuffer = () => Promise.reject(new Error("File unavailable"));
+  await user.upload(dialog.getByLabelText("Project file"), unreadable);
+  await dialog.findByText(/could not compare file contents/i);
+  expect(dialog.queryByText(/same bytes/i)).toBeNull();
+  expect(dialog.getAllByText(/same name/i)).toHaveLength(2);
+  expect(api.sent("POST", files)).toHaveLength(0);
+});
+
+test("a renamed download keeps the chosen older parent and its new listing across a lost response", async () => {
+  const { api, user } = show(<FileAction project={project} parent={{ revision: profile, number: 1 }} />, profiles);
+  api.route(`POST ${files}`, { status: 502 });
+  await user.click(screen.getByRole("button", { name: /Save revision from/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  const url = dialog.getByLabelText<HTMLInputElement>("Listing URL (optional)");
+  expect(url.value).toBe("");
+  await user.upload(dialog.getByLabelText("Project file"), new File(["updated"], "renamed.3mf"));
+  await user.type(url, alternate);
+  expect(dialog.getByText(/revision 1 · import/)).toBeTruthy();
+  const matches = within(dialog.getByRole("group", { name: "Matching saves" }));
+  expect(matches.getByText(/Fine PETG/)).toBeTruthy();
+  expect(matches.getByText(/chosen parent/i)).toBeTruthy();
+  await user.click(dialog.getByRole("button", { name: "Save revision" }));
+  await dialog.findByRole("alert");
+  expect(url.disabled).toBe(true);
+  api.route(`POST ${files}`, saved);
+  await user.click(dialog.getByRole("button", { name: "Retry save" }));
+  const attempts = api.sent("POST", files).map(({ body }) => body as FormData);
+  expect(attempts).toHaveLength(2);
+  for (const body of attempts) {
+    expect(body.get("parent_revision_id")).toBe(profile.id);
+    expect(body.get("source_url")).toBe(alternate);
+    expect(body.get("save_id")).toBe(attempts[0].get("save_id"));
+  }
+});
+
+test("an invalid or oversized listing blocks transfer and can be removed for a local save", async () => {
+  const { api, user, dialog, submit } = await addFile();
+  const url = dialog.getByLabelText("Listing URL (optional)");
+  for (const value of ["file:///clip", "https://user@example.org", `https://example.org/${"é".repeat(2048)}`]) {
+    fireEvent.change(url, { target: { value } });
+    expect(submit.disabled).toBe(true);
+    expect(dialog.getByRole("alert").textContent).toMatch(/listing/i);
+  }
+  expect(api.sent("POST", files)).toHaveLength(0);
+  await user.clear(url);
+  await user.click(submit);
+  expect((api.sent("POST", files)[0].body as FormData).has("source_url")).toBe(false);
+});
+
 test("a restricted ancestor blocks transfer before a derived save, not an unrelated addition", async () => {
   const permissions = { basis: "permission", uses: { remix: "restricted" }, in_scope: true };
   const reviewed = { ...base, revisions: [{ ...first, permissions }, second] };

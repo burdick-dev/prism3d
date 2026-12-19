@@ -138,6 +138,10 @@ If inline credit alone would take an editable `project.json` over 4 MiB, the com
 
 `POST` to the same URL requires write access, `X-Prism3D-Upload: 1` and multipart `save_id` (UUID), `file` (one non-empty file, at most 64 MiB) and optional `parent_revision_id`. Omitting the parent adds a file. A parent must belong to this project; the extension must match ignoring case. A successful save returns 201 with `file_id` and `revision_id`. Retrying the same save returns 200 with the same IDs. Reusing the ID for different input or moving the project during storage returns 409. Publication rechecks the project binding and writer before committing.
 
+For a downloaded file, include one optional multipart text field `source_url` (credential-free HTTP or HTTPS, at most 4,096 UTF-8 bytes). Omit it if unknown. The supplied spelling, including the profile fragment, belongs to this revision's `attribution.user.source_url` and the retry identity. Adding, changing or removing the address on a committed save ID conflicts. New 3MF saves also retain `attribution.embedded.profile_title` when present. Neither a listing nor a profile title chooses a parent, replaces the initial project presentation or grants rights.
+
+The existing file dialogs compare against the project's loaded history only. They compare filenames ignoring case and listing strings exactly. For a possible size match with a retained original, the browser can also compare SHA-256 locally with Web Crypto. No lookup by digest, remote fetch or upload is needed. These hints do not affect the write contract or the [reviewed intake transition](library-intake.md#transition-from-immediate-3mf-uploads).
+
 For non-3MF files, both revision download routes return the verified bytes as `application/octet-stream` attachments with `nosniff`. An extension is only a display hint; the service does not run a parser or a slicer for those files. A `.3mf` always follows the package validation and exact-original storage path. Project moves verify every retained revision, including files not associated with a model.
 
 ### File browser and revision previews

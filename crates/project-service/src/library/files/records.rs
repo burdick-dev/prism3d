@@ -104,7 +104,8 @@ impl Save<'_> {
                 and r.parent_revision_id is not distinct from $4
                 and r.original = $5
                 and r.save_model_id is not distinct from $6
-                and lineage.derivation is not distinct from $7 as matches
+                and lineage.derivation is not distinct from $7
+                and r.source_url is not distinct from $8 as matches
              from project_file_revisions r join project_files f on f.id = r.file_id
              left join project_revision_lineage lineage on lineage.revision_id = r.id and lineage.on_save
              join project_members m on m.project_id = f.project_id and m.profile_id = r.saved_by
@@ -117,6 +118,7 @@ impl Save<'_> {
         .bind(Json(&self.file.original))
         .bind(self.model)
         .bind(self.derivation.as_ref().map(Json))
+        .bind(&self.source_url)
         .fetch_optional(&mut **tx)
         .await?;
         match existing {
@@ -269,10 +271,11 @@ impl Save<'_> {
         let saved = sqlx::query_as(
             "insert into project_file_revisions
              (id, file_id, revision_number, parent_revision_id, saved_by, saved_at,
-              origin, save_id, original, manifest, manifest_sha256, save_model_id, reviewed_by, captured_by)
+              origin, save_id, original, manifest, manifest_sha256, save_model_id,
+              reviewed_by, captured_by, source_url)
              values (gen_random_uuid(), $1,
                 (select coalesce(max(revision_number),0)+1 from project_file_revisions where file_id=$1),
-                $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9, $10, $11)
+                $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9, $10, $11, $12)
              on conflict (saved_by, save_id) do nothing
              returning id as revision_id, file_id"
         )
@@ -287,6 +290,7 @@ impl Save<'_> {
         .bind(self.model)
         .bind(reviewer)
         .bind(captured_by)
+        .bind(&self.source_url)
         .fetch_optional(&mut **tx)
         .await?;
         saved.ok_or_else(save_conflict)

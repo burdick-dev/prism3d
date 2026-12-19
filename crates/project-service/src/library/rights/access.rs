@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use axum::http::StatusCode;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -12,12 +14,17 @@ pub(in crate::library) struct Access {
     remix: String,
 }
 
-fn require(decision: &str, message: &'static str) -> Result<(), ApiError> {
+fn permitted(decision: &str) -> bool {
     // The pre-review protocol remains available until the coordinated
     // client transition. Never extend it to a mixed, partially reviewed set.
-    match decision {
-        "allowed" | "unreviewed" => Ok(()),
-        _ => Err(ApiError(StatusCode::FORBIDDEN, message)),
+    matches!(decision, "allowed" | "unreviewed")
+}
+
+fn require(decision: &str, message: &'static str) -> Result<(), ApiError> {
+    if permitted(decision) {
+        Ok(())
+    } else {
+        Err(ApiError(StatusCode::FORBIDDEN, message))
     }
 }
 
@@ -37,6 +44,38 @@ impl Access {
     }
 }
 
+async fn decisions(
+    db: &mut PgConnection,
+    project: Uuid,
+    profile: Uuid,
+    revisions: &[Uuid],
+    snapshot: Option<Uuid>,
+    independent_remixes: bool,
+) -> Result<Vec<(Option<Uuid>, String, String)>, ApiError> {
+    Ok(sqlx::query_as(include_str!("access.sql"))
+        .bind(revisions)
+        .bind(snapshot)
+        .bind(project)
+        .bind(profile)
+        .bind(independent_remixes)
+        .fetch_all(db)
+        .await?)
+}
+
+pub(in crate::library) async fn remixable_parents(
+    db: &mut PgConnection,
+    project: Uuid,
+    profile: Uuid,
+    parents: &[Uuid],
+) -> Result<HashSet<Uuid>, ApiError> {
+    let rows = decisions(db, project, profile, parents, None, true).await?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, action, decision)| action == "remix" && permitted(decision))
+        .filter_map(|(root, _, _)| root)
+        .collect())
+}
+
 async fn assess(
     db: &mut PgConnection,
     project: Uuid,
@@ -44,15 +83,9 @@ async fn assess(
     revisions: &[Uuid],
     snapshot: Option<Uuid>,
 ) -> Result<Access, ApiError> {
-    let decisions: Vec<(String, String)> = sqlx::query_as(include_str!("access.sql"))
-        .bind(revisions)
-        .bind(snapshot)
-        .bind(project)
-        .bind(profile)
-        .fetch_all(db)
-        .await?;
+    let rows = decisions(db, project, profile, revisions, snapshot, false).await?;
     let mut result = Access::default();
-    for (action, decision) in decisions {
+    for (_, action, decision) in rows {
         match action.as_str() {
             "zip_export" => result.zip_export = decision,
             "restore" => result.restore = decision,

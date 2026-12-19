@@ -120,6 +120,14 @@ For `storage_basis: "reviewed"`, every grouped entry needs its own `permission`.
 
 Snapshot ZIPs include credit but not permission declarations or private proof. Restoring remaps revision IDs and keeps the source credit and review scope. An original download remains a member operation, not a license to redistribute. The new review API does not change the immediate-upload behavior of Discover or Inbox. See the [coordinated client transition](library-intake.md#transition-from-immediate-3mf-uploads).
 
+#### Review a saved revision
+
+Permission to make an edit is not permission to use the result. After a browser save or external capture, use `PUT /api/projects/library/{id}/revisions/{revision}/permission` with the same upload and import-scope headers as `/local`. Send `{"location_revision":"…","permission":{…}}` with the current project binding and the same per-entry declaration described above. This is an API operation; the new chooser is not required.
+
+Only the profile that saved, reviewed or automatically captured the revision can attach its first declaration, while it remains the sole member and a writer. A matching retry returns 204. A stale binding, a changed audience or an attempt to replace a review returns 409. Missing access or a revision outside this project returns 404. This neither resends bytes nor changes the generation, credit or lineage. Reopen the history or snapshot to see current decisions. All recorded parents and inputs are still checked independently.
+
+Automatic capture advertises only due edits whose exact parents and transitive sources permit remix. Other changes remain visible for inspection. Applying an edit checks again. If inline credit alone would take an editable `project.json` over 4 MiB, the compact manifest sets `attribution_source` to `revision_id` and omits **all** inline revision credit. Resolve each ID in `/files`. This does not truncate history, remove ZIP attribution or relax the size limit on the underlying working manifest.
+
 ### Files in a saved project
 
 `GET /api/projects/library/{id}/files` lists a member's project files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.

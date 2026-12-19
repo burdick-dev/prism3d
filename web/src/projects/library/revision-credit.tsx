@@ -11,9 +11,7 @@ export function InitialCredit({ project }: { project: Project }) {
           <dd>{project.license}</dd>
         </dl>
       )}
-      {(project.file_count ?? 1) > 1 && (
-        <p className="library-file-meta">Credit, source and license here refer only to the initial save.</p>
-      )}
+      <p className="library-file-meta">Credit, source and license here refer only to the initial save.</p>
     </>
   );
 }

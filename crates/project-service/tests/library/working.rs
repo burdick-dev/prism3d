@@ -76,6 +76,11 @@ async fn import_publishes_the_exact_archive_and_a_portable_manifest_in_rustfs() 
     assert_eq!(model["id"], imported["model_id"]);
     assert_eq!(model["name"], "Model 1");
     let plate = file(&published, &imported["id"]);
+    assert_eq!(
+        plate["attribution"],
+        imported["revisions"][0]["attribution"]
+    );
+    assert!(published.get("attribution_source").is_none());
     assert_eq!(plate["model_id"], model["id"]);
     assert_eq!(plate["revision_id"], case.imported["revision_id"]);
     assert_eq!(plate["kind"], "print");
@@ -106,6 +111,74 @@ async fn import_publishes_the_exact_archive_and_a_portable_manifest_in_rustfs() 
     overwrite_blob(&storage, &key, ByteStream::from_static(b"external edit")).await;
     originals::assert_bytes(&case.api, case.writer, &case.imported, &bytes).await;
     assert_eq!(object(&storage, directory, &path).await, b"external edit");
+}
+
+// Each 80-character model adds 267 bytes to the pretty schema-v1 document.
+// Seed valid names in bulk rather than publishing thousands of generations.
+async fn seed_models(case: &Library, count: i32) {
+    sqlx::query(
+        "insert into project_models (id, project_id, name)
+         select gen_random_uuid(), $1, lpad(n::text, 80, '0') from generate_series(1, $2) n",
+    )
+    .bind(case.id)
+    .bind(count)
+    .execute(case.api.pool())
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn working_credit_falls_back_to_revision_ids_when_inline_credit_would_not_fit() {
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    // Leave less room than even the fallback marker in the pretty base manifest.
+    case.create_model(&"A".repeat(35), 201).await;
+    seed_models(&case, 15_703).await;
+    let saved = case
+        .save(upload(Uuid::new_v4(), "notes.txt", b"one", None), 201)
+        .await;
+    let info = status(&case.api, case.id, case.writer).await;
+    let directory = ready_directory(&info, &case.imported["location_id"]);
+    let bytes = object(&storage, directory, "project.json").await;
+    assert!(bytes.len() <= 4 * 1024 * 1024);
+    let published: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(published["attribution_source"], "revision_id");
+    assert_eq!(published["models"].as_array().unwrap().len(), 15_705);
+    assert_eq!(published["generation"], info["generation"]);
+    assert_eq!(published["files"].as_array().unwrap().len(), 2);
+    let history = case.files(case.writer).await;
+    for entry in published["files"].as_array().unwrap() {
+        let revision = &file(&history, &entry["id"])["revisions"][0];
+        assert_eq!(entry["revision_id"], revision["id"]);
+        assert!(entry.get("attribution").is_none());
+        assert!(revision["attribution"]["method"].is_string());
+    }
+    let notes = file(&published, &saved["file_id"]);
+    assert_eq!(notes["sha256"], hex::encode(Sha256::digest(b"one")));
+    assert_eq!(
+        object(&storage, directory, "Documents/notes.txt").await,
+        b"one"
+    );
+    assert_eq!(attachment(&case.api, case.id, case.writer).await, published);
+}
+
+#[tokio::test]
+async fn an_oversized_base_manifest_leaves_the_last_publication_intact() {
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let info = status(&case.api, case.id, case.writer).await;
+    let directory = ready_directory(&info, &case.imported["location_id"]);
+    let before = manifest(&storage, directory).await;
+    seed_models(&case, 15_705).await;
+    case.save(upload(Uuid::new_v4(), "notes.txt", b"one", None), 201)
+        .await;
+    assert_eq!(
+        status(&case.api, case.id, case.writer).await["ready"],
+        false
+    );
+    case.api.prepare_directory(case.id, case.writer, 422).await;
+    assert_eq!(manifest(&storage, directory).await, before);
+    assert_eq!(attachment(&case.api, case.id, case.writer).await, before);
 }
 
 #[tokio::test]

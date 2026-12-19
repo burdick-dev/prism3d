@@ -101,6 +101,16 @@ test("readers open captured groups and download exact revisions, legacy parents 
   expect(api.sent("POST", scan)).toHaveLength(0);
 });
 
+test("unreviewed historical inputs are named when their ZIP permission is unknown", async () => {
+  const { user, api, section, view } = await browse();
+  const permissions = { basis: "permission", uses: { zip_export: "allowed" } };
+  const files = saved.files.map((file) => ({ ...file, permissions }));
+  api.route(`GET ${path}/saved`, { body: { ...saved, files, zip_export: "unknown" } });
+  await user.click(view);
+  expect(await section.findByText(/ZIP export.*unknown.*historical dependency.*old.3mf, revision 1/i)).toBeTruthy();
+  expect(section.queryByRole("link", { name: "Download ZIP" })).toBeNull();
+});
+
 test("a historical input can prevent ZIP export without hiding its credits or individual download", async () => {
   const { user, api, section, view } = await browse();
   const attribution = {

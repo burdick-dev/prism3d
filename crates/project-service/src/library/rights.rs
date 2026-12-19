@@ -1,6 +1,9 @@
 //! Public credit and private, action-specific declarations have separate
 //! lifetimes. Neither a license string nor a membership is a grant.
 mod access;
+mod review;
+
+pub(super) use review::routes;
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -8,7 +11,7 @@ use sqlx::{PgTransaction, types::Json};
 use uuid::Uuid;
 
 use super::{ApiError, credential_free_http_url, presentation::Embedded};
-pub(super) use access::{Access, check_remix, snapshot};
+pub(super) use access::{Access, check_remix, remixable_parents, snapshot};
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -128,7 +131,7 @@ impl Permission {
         self.validate()?;
         Ok(sqlx::query_scalar(
             "insert into project_usage_reviews (profile_id,location_id,basis,uses,evidence)
-             select r.saved_by,p.location_id,$2,jsonb_strip_nulls($3),$4
+             select coalesce(r.saved_by,r.reviewed_by,r.captured_by),p.location_id,$2,jsonb_strip_nulls($3),$4
              from project_file_revisions r join project_files f on f.id=r.file_id
              join projects p on p.id=f.project_id where r.id=$1 returning id",
         )

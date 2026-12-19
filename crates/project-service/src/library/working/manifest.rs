@@ -21,6 +21,8 @@ pub(super) struct Manifest {
     source_url: Option<String>,
     creator: Option<String>,
     license: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attribution_source: Option<&'static str>,
     models: Vec<Model>,
     files: Vec<Entry>,
 }
@@ -43,7 +45,8 @@ struct Entry {
     revision_number: i32,
     parent_revision_id: Option<Uuid>,
     origin: String,
-    attribution: serde_json::Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attribution: Option<serde_json::Value>,
     derivation: Option<serde_json::Value>,
     rebuilt: bool,
     size: i64,
@@ -87,14 +90,37 @@ impl Manifest {
             source_url: work.source_url.clone(),
             creator: work.creator.clone(),
             license: work.license.clone(),
+            attribution_source: None,
             models,
             files,
         })
     }
 
-    pub(super) fn bytes(&self) -> Result<Vec<u8>, ApiError> {
-        let bytes = serde_json::to_vec_pretty(self)
-            .map_err(|_| ApiError::internal("encode working directory manifest"))?;
+    pub(super) fn bytes(&mut self) -> Result<Vec<u8>, ApiError> {
+        let encode_error = |_| ApiError::internal("encode working directory manifest");
+        if self.attribution_source.is_none() {
+            let bytes = serde_json::to_vec_pretty(self).map_err(encode_error)?;
+            if bytes.len() <= MANIFEST_LIMIT {
+                return Ok(bytes);
+            }
+            // Credit is all-or-nothing in this projection. History keeps every claim.
+            for entry in &mut self.files {
+                entry.attribution = None;
+            }
+        }
+        self.compact_bytes()
+    }
+
+    fn compact_bytes(&mut self) -> Result<Vec<u8>, ApiError> {
+        let encode_error = |_| ApiError::internal("encode working directory manifest");
+        // Check the original pretty schema-v1 budget even after a rebuild.
+        // Compact only the fallback so its marker cannot displace a valid base.
+        self.attribution_source = None;
+        if serde_json::to_vec_pretty(self).map_err(encode_error)?.len() > MANIFEST_LIMIT {
+            return Err(ApiError::invalid("The project manifest exceeds 4 MiB."));
+        }
+        self.attribution_source = Some("revision_id");
+        let bytes = serde_json::to_vec(self).map_err(encode_error)?;
         if bytes.len() > MANIFEST_LIMIT {
             return Err(ApiError::invalid("The project manifest exceeds 4 MiB."));
         }

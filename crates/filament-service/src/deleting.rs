@@ -141,6 +141,11 @@ async fn replacing(change: &mut Change<'_>, code: &str, other: &str) -> Result<C
             "The replacement is removed. Choose a spool that is not.".to_string(),
         ));
     }
+    if target.on_order {
+        return Err(Failure::Refused(
+            "The replacement is on order. Choose a spool you have.".to_string(),
+        ));
+    }
     Ok(target)
 }
 

@@ -17,7 +17,7 @@ const KINDS: Kind[] = ["spools", "places", "drying", "reusable"];
 const each = (ids: string[] | null, key: (id: string) => QueryKey, any: QueryKey) => (ids ? ids.map(key) : [any]);
 
 /**
- * The answers a change of `kind` may have changed. A spool shows on My spools, Used up, its place,
+ * The answers a change of `kind` may have changed. A spool shows on My spools, Used up, On order, its place,
  * its filament's owned count in the catalog and the suggestions to link. A place shows on its
  * spools too. A drying run shows on its spools and its dryer.
  */
@@ -28,6 +28,7 @@ export function affected(kind: Kind, ids: string[] | null): QueryKey[] {
         ...each(ids, keys.spool, ["spool"]),
         keys.shelf,
         keys.usedUp,
+        keys.onOrder,
         keys.places,
         ["place"],
         keys.suggestions,

@@ -19,7 +19,7 @@ const listed = (code: string, remaining: number): ListedSpool => ({
 
 const shelf: Shelf = {
   attribution: null,
-  counts: { spools: 2, in_printers: 0, drying: 0, running_low: 0, used_up: 1 },
+  counts: { spools: 2, in_printers: 0, drying: 0, running_low: 0, used_up: 1, on_order: 0 },
   groups: [{ filament: null, spools: [listed("B3XR9", 640), listed("R4T9X", 860)] }],
 };
 

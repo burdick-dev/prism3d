@@ -11,6 +11,7 @@ use crate::details::Edits;
 use crate::details::SizeKey;
 use crate::spool_code::SpoolCode;
 
+mod on_order;
 mod to_choose;
 
 pub use to_choose::MOST_CANDIDATES;
@@ -94,6 +95,9 @@ pub struct NewSpools {
     /// Anything else about the spool. The app adds it with none; a public API client may send it.
     #[serde(default)]
     pub notes: Option<String>,
+    /// Bought but not yet arrived: no place, no tag and nothing used until it is received.
+    #[serde(default)]
+    pub on_order: bool,
 }
 
 /// What a custom spool's values start from: a catalog filament by its id, or one of your spools
@@ -210,6 +214,7 @@ pub struct Checked {
     /// The spool whose own values the new spools keep.
     pub like: Option<SpoolCode>,
     pub notes: Option<String>,
+    pub on_order: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,6 +238,7 @@ pub enum Refusal {
     RemainingWeight,
     Size,
     ToChoose,
+    OnOrder,
 }
 
 impl Refusal {
@@ -260,6 +266,9 @@ impl Refusal {
             Self::Size => "A size needs a weight and a diameter above 0, and is a refill size \
                            only for a refill."
                 .to_string(),
+            Self::OnOrder => {
+                "A spool on order has no place, tag or use until it is received.".to_string()
+            }
             Self::ToChoose => format!(
                 "A filament to be chosen needs the name it was sold as, and at most \
                  {MOST_CANDIDATES} likely matches."
@@ -272,6 +281,7 @@ impl NewSpools {
     /// Checks the form at the scale it is stored at, so a weight that rounds to 0 g is refused
     /// rather than saved as 0.
     pub fn check(self) -> Result<Checked, Refusal> {
+        self.check_on_order()?;
         let of = of(
             self.color_id,
             self.custom,
@@ -337,6 +347,7 @@ impl NewSpools {
             remaining_weight_grams,
             size: self.size,
             like: self.like,
+            on_order: self.on_order,
         })
     }
 }

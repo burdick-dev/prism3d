@@ -1276,9 +1276,10 @@ components:
     SpoolState:
       description: |
         `in_stock` while the spool is in the library; `used_up` once it is finished, or was taken out of the library
-        with filament left on it.
+        with filament left on it; `on_order` while it is bought but not yet received. A spool on order has no place,
+        and moving, weighing, usage, tags and drying are refused with a conflict until it is received in Prism3D.
       type: string
-      enum: [in_stock, used_up]
+      enum: [in_stock, on_order, used_up]
 
     Weight:
       type: object

@@ -81,6 +81,8 @@ export type Counts = {
   running_low: number;
   /** Used up and archived spools, which the other counts leave out. */
   used_up: number;
+  /** Spools bought but not yet received, which the other counts leave out too. */
+  on_order: number;
 };
 
 export type Shelf = { attribution: string | null; counts: Counts; groups: Group[] };
@@ -107,7 +109,8 @@ export type EventKind =
   | "linked"
   | "removed"
   | "unremoved"
-  | "took_over";
+  | "took_over"
+  | "received";
 
 /** An NFC tag typed by hand or an RFID tag a printer read. A released one is free for another spool. */
 export type SpoolTag = {
@@ -142,6 +145,8 @@ export type Spool = ListedSpool & {
   archive_reason: string | null;
   /** When a used-up spool was removed from every list and picker; null while it is not. */
   removed_at: string | null;
+  /** Bought but not yet received: no place, and no move, weighing, use or drying until it is. */
+  on_order: boolean;
   /** The storage Return takes it back to; kept while it is in an AMS, on a holder or in a dryer. */
   home: { code: string; path: string; column: number | null; row: number | null } | null;
   /** Oldest first. The QR label is not listed: every spool has one. */

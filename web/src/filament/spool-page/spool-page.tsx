@@ -13,6 +13,7 @@ import { ToChoose } from "./choose-filament";
 import { Details, WhereItIs } from "./details";
 import { DryingCard, useDryingReread } from "./drying-card";
 import { useMoves } from "./move";
+import { OnOrderBanner } from "./on-order-banner";
 import { type Open, OpenDialog } from "./open-dialog";
 import { RecentPrints } from "./recent-prints";
 import { SpoolDatasheet } from "./spool-datasheet";
@@ -122,6 +123,50 @@ function SpoolTitle({
   );
 }
 
+/** The side cards of a spool in hand: where it is, its details, tags and drying. */
+function InHand({
+  spool,
+  narrow,
+  moves,
+  drying,
+  setOpen,
+  replace,
+}: {
+  spool: SpoolType;
+  narrow: boolean;
+  moves: ReturnType<typeof useMoves>;
+  drying: ReturnType<typeof useDryingReread>;
+  setOpen: (open: Open) => void;
+  replace: (spool: SpoolType) => void;
+}) {
+  return (
+    <>
+      <WhereItIs
+        spool={spool}
+        returning={moves.returning}
+        error={moves.error}
+        onMove={() => setOpen("move")}
+        onReturn={moves.goHome}
+      />
+      <Details spool={spool} onEdit={() => setOpen("edit")} />
+      <Tags
+        spool={spool}
+        narrow={narrow}
+        onAdd={() => setOpen("tag")}
+        onLink={() => setOpen("rfid")}
+        onChanged={replace}
+      />
+      <DryingCard
+        spool={spool}
+        narrow={narrow}
+        unread={drying.unread}
+        onRecord={() => setOpen("drying")}
+        onEdit={setOpen}
+      />
+    </>
+  );
+}
+
 /** One spool, opened by the code on its label (#123 steps 5.2 and 5.3). */
 export function SpoolPage({ code, search = "" }: { code: string; search?: string }) {
   const { spool, missing, error, replace } = useSpool(code);
@@ -156,35 +201,21 @@ export function SpoolPage({ code, search = "" }: { code: string; search?: string
       />
       <ToChoose spool={spool} search={search} onChosen={replace} />
       <UsedUpBanner spool={spool} onChanged={replace} />
+      <OnOrderBanner spool={spool} />
       <div className="spool-columns">
         <div className="spool-main">
-          <Weight spool={spool} narrow={narrow} onChanged={replace} onMove={() => setOpen("holder")} />
+          {spool.on_order ? null : (
+            <Weight spool={spool} narrow={narrow} onChanged={replace} onMove={() => setOpen("holder")} />
+          )}
           <RecentPrints spool={spool} narrow={narrow} />
           <SpoolDatasheet spool={spool} />
         </div>
         <div className="spool-side">
-          <WhereItIs
-            spool={spool}
-            returning={moves.returning}
-            error={moves.error}
-            onMove={() => setOpen("move")}
-            onReturn={moves.goHome}
-          />
-          <Details spool={spool} onEdit={() => setOpen("edit")} />
-          <Tags
-            spool={spool}
-            narrow={narrow}
-            onAdd={() => setOpen("tag")}
-            onLink={() => setOpen("rfid")}
-            onChanged={replace}
-          />
-          <DryingCard
-            spool={spool}
-            narrow={narrow}
-            unread={drying.unread}
-            onRecord={() => setOpen("drying")}
-            onEdit={setOpen}
-          />
+          {spool.on_order ? (
+            <Details spool={spool} onEdit={() => setOpen("edit")} />
+          ) : (
+            <InHand spool={spool} narrow={narrow} moves={moves} drying={drying} setOpen={setOpen} replace={replace} />
+          )}
           {/* The service records every change to the spool, though the page does not list them, so the preview follows their count. */}
           <LabelCard of={{ spool: spool.code }} revision={spool.history.length} />
         </div>

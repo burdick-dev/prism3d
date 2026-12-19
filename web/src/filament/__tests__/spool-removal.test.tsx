@@ -51,7 +51,7 @@ describe("removing a used-up spool", () => {
 describe("deleting a spool that was used", () => {
   const shelf = {
     attribution: null,
-    counts: { spools: 2, in_printers: 0, drying: 0, running_low: 0, used_up: 0 },
+    counts: { spools: 2, in_printers: 0, drying: 0, running_low: 0, used_up: 0, on_order: 0 },
     groups: [
       {
         filament: null,

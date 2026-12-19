@@ -88,16 +88,14 @@ pub fn email(file: &[u8]) -> Option<Email> {
     })
 }
 
-/// Whether `file` starts as an email does, with a header such as `From:`.
+/// Whether `file` starts as an email does, with a header such as `From:`: a name of printable
+/// characters other than a colon or space (RFC 5322), then a colon.
 fn starts_with_header(file: &[u8]) -> bool {
     let first = file.split(|byte| *byte == b'\n').next().unwrap_or_default();
     let Some(colon) = first.iter().position(|byte| *byte == b':') else {
         return false;
     };
-    colon > 0
-        && first[..colon]
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
+    colon > 0 && first[..colon].iter().all(|byte| byte.is_ascii_graphic())
 }
 
 /// `text`'s lines, trimmed, with spaces inside each squashed to one and blank lines left out.
@@ -127,6 +125,9 @@ mod tests {
     fn a_file_is_an_email_only_when_it_starts_with_a_header_and_has_a_sender() {
         assert_eq!(email(b"just words, no header"), None);
         assert_eq!(email(b": no name\r\n"), None);
+        assert_eq!(email(b"not a header: here\r\n"), None);
+        let custom = email(b"X_Custom: 1\r\nFrom: a@b.example\r\n\r\nHi").expect("email");
+        assert_eq!(custom.from, "a@b.example");
         assert_eq!(email(b"Subject: no sender\r\n\r\nHello"), None);
         let read = email(b"From: a@b.example\r\nSubject: Hi\r\n\r\nHello\r\n\r\n  there  you ")
             .expect("email");

@@ -89,19 +89,27 @@ export function useReturnFocus(point: ReturnPoint | undefined, ready: boolean) {
   }, [point, ready]);
 }
 
+function useProfileChange(reset: () => void) {
+  const lastScope = useRef<string>(undefined);
+  return useCallback(
+    (scope: string) => {
+      if (lastScope.current && lastScope.current !== scope) reset();
+      lastScope.current = scope;
+    },
+    [reset],
+  );
+}
+
 export function useProjectsLocation() {
   const positions = useRef(new Map<string, ReturnPoint>());
-  const lastScope = useRef<string>(undefined);
   const [location, setLocation] = useState(() => visit(false));
   const [filter, setFilter] = useState("");
-  const onScope = useCallback((scope: string) => {
-    if (lastScope.current && lastScope.current !== scope) {
-      positions.current.clear();
-      setLocation((current) => ({ ...current, point: undefined }));
-      setFilter("");
-    }
-    lastScope.current = scope;
+  const reset = useCallback(() => {
+    positions.current.clear();
+    setLocation((current) => ({ ...current, point: undefined }));
+    setFilter("");
   }, []);
+  const onScope = useProfileChange(reset);
   const update = useEffectEvent((event: Event) => {
     const next = visit(true);
     if (next.path === location.path) return;

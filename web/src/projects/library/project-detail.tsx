@@ -69,13 +69,18 @@ function isMissingProject({ isLoadingError, error }: ReturnType<typeof useProjec
   return isLoadingError && error instanceof LibraryReadError && error.status === 404;
 }
 
+function usePublication(project: Project) {
+  const publication = useWorkingDirectory(project);
+  const { status } = publication;
+  const directory = status.isSuccess && status.isFetchedAfterMount ? status.data : null;
+  return { publication, directory };
+}
+
 function ProjectRecord({ project, focus }: { project: Project; focus: boolean }) {
   const [focusHeading] = useState(() => focus && !projectFragment());
   const description = projectDescription(project);
   const aboutId = useId();
-  const publication = useWorkingDirectory(project);
-  const { status } = publication;
-  const directory = status.isSuccess && status.isFetchedAfterMount ? status.data : null;
+  const { publication, directory } = usePublication(project);
   return (
     <>
       <div className="library-hero">

@@ -9,11 +9,20 @@ export function projectFragment() {
 
 export type Fragment = ReturnType<typeof projectFragment>;
 
+function followFragment(current: Fragment, next: Fragment, event: Event) {
+  // Native notifications can arrive after the destination already mounted.
+  // Trace explicitly dispatches a plain event to revisit the same revision.
+  if (event instanceof window.HashChangeEvent && current?.anchor === next?.anchor) return current;
+  return next;
+}
+
 export function useProjectFragment() {
   const [fragment, setFragment] = useState(projectFragment);
   useEffect(() => {
-    // Trace also sends hashchange to refocus the same revision.
-    const follow = () => setFragment(projectFragment());
+    function follow(event: Event) {
+      const next = projectFragment();
+      setFragment((current) => followFragment(current, next, event));
+    }
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   }, []);
@@ -37,12 +46,16 @@ function available({ kind, id }: NonNullable<Fragment>, history?: ProjectHistory
   return Number.isSafeInteger(history?.generation);
 }
 
-export function FragmentFeedback({ fragment, history }: { fragment: Fragment; history?: ProjectHistory }) {
-  // A legacy history renders the revision rows without mounting the browser.
+// A legacy history renders the revision rows without mounting the browser.
+function useLegacyRevision(fragment: Fragment, history?: ProjectHistory) {
   const legacy = fragment?.kind === "revision" && !history?.models;
   useEffect(() => {
     if (legacy) document.getElementById(fragment.anchor)?.focus();
   }, [fragment, legacy]);
+}
+
+export function FragmentFeedback({ fragment, history }: { fragment: Fragment; history?: ProjectHistory }) {
+  useLegacyRevision(fragment, history);
   if (!fragment || available(fragment, history)) return null;
   return <Unavailable key={fragment.anchor} kind={fragment.kind} />;
 }

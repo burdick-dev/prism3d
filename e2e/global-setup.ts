@@ -24,8 +24,11 @@ export default async function globalSetup(config: FullConfig) {
     await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
     // This is the only point before parallel tests where sign-in is optional
     // and we have a signed-in profile. Both Projects gates must accept it.
-    await page.getByRole("link", { name: "Projects", exact: true }).click();
-    await expect(page.getByRole("link", { name: "Library", exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Workspace", exact: true }).click();
+    await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
+    await page.getByRole("link", { name: "Library", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "No saved projects yet" })).toBeVisible();
+    await page.getByRole("link", { name: "Discover", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Set up Discover" })).toBeVisible();
     await page.goto("/settings");
     await page.getByRole("switch", { name: "Require sign-in" }).click();

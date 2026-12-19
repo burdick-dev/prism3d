@@ -1,19 +1,24 @@
 import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
 import { Mark } from "./brand/mark";
+import { LIBRARY, WORKSPACE } from "./projects/paths";
 import "./shell.css";
 
-const destinations = [
-  { label: "Printers", href: "/" },
-  { label: "Filament", href: "/filament" },
-  { label: "Projects", href: "/projects/" },
+const projects = [
+  { label: "Library", href: LIBRARY },
+  { label: "Workspace", href: WORKSPACE },
   { label: "Settings", href: "/settings" },
 ];
+
+const workshop = [{ label: "Printers", href: "/" }, { label: "Filament", href: "/filament" }, ...projects];
+
+type Props = { current: string; children: ReactNode; standaloneProjects?: boolean };
 
 /**
  * The page frame: the side navigation, or below 900px a top bar whose menu button shows the
  * navigation under it. Escape closes the menu and returns focus to the button.
  */
-export function Shell({ current, children }: { current: string; children: ReactNode }) {
+export function Shell({ current, children, standaloneProjects = false }: Props) {
+  const destinations = standaloneProjects ? projects : workshop;
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const navId = useId();
@@ -29,7 +34,7 @@ export function Shell({ current, children }: { current: string; children: ReactN
         <div className="sidebar-top">
           <div className="brand">
             <Mark className="mark" />
-            <span>Prism3D</span>
+            <span>{standaloneProjects ? "Projects" : "Prism3D"}</span>
           </div>
           <button
             ref={button}
@@ -45,7 +50,7 @@ export function Shell({ current, children }: { current: string; children: ReactN
             </svg>
           </button>
         </div>
-        <nav id={navId} className={open ? "open" : undefined}>
+        <nav id={navId} aria-label="Main" className={open ? "open" : undefined}>
           {destinations.map((item) => (
             <a
               key={item.label}

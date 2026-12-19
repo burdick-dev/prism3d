@@ -64,7 +64,10 @@ export function useCameraViews(switchLight: SwitchLight): CameraViews {
       turnedOn.clear();
     };
     const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) setFloating(null);
+      if (!event.persisted) return;
+      // pagehide already released any lights this visit switched on.
+      setWatched(new Set());
+      setFloating(null);
     };
     window.addEventListener("pagehide", leaving);
     window.addEventListener("pageshow", restored);

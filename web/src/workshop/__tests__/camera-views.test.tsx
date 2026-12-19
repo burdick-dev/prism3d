@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import type { PrinterError } from "../data/errors";
@@ -81,6 +81,20 @@ describe("the light while a feed shows", () => {
     await waitFor(() => expect(controls()).toHaveLength(1));
     window.dispatchEvent(new Event("pagehide"));
     await waitFor(() => expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]));
+  });
+
+  test("a restored visit starts with card cameras closed and does not turn their lights back on", async () => {
+    const { user, controls } = workshop({ light_on: false });
+    await watch(user);
+    await user.click(screen.getByRole("button", { name: "Float the camera" }));
+    expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+    await act(async () => window.dispatchEvent(new Event("pagehide")));
+    await waitFor(() => expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]));
+
+    await act(async () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+    expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Camera on U1", pressed: false })).toBeTruthy();
+    expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]);
   });
 
   test("closing the page while the light on is unanswered sends the light off after it", async () => {

@@ -34,6 +34,7 @@ test("accepts a fresh Codecov check or commit status on the queried SHA", () => 
   expect(verdict([], [status], since)).toBe(true);
   expect(verdict([{ ...check, app: { id: 1 } }], [{ ...status, creator: { id: 1 } }], since)).toBe(false);
   expect(verdict([], [{ ...status, updated_at: "2026-12-19T20:00:00Z" }], since)).toBe(false);
+  expect(verdict([{ ...check, completed_at: since }], [{ ...status, updated_at: since }], since)).toBe(false);
   expect(verdict([{ ...check, status: "in_progress", completed_at: null }], [], since)).toBe(false);
   expect(verdict([], [{ ...status, state: "pending" }], since)).toBe(false);
 });
@@ -53,6 +54,7 @@ test("checks the exact head's completed project totals without rounding up", () 
   expect(projectPassed({ ...report, state: "pending" }, "head", "95%")).toBe(false);
   expect(() => projectPassed({ ...report, totals: { hits: 9499, lines: 10000 } }, "head", "95%")).toThrow("95%");
   expect(() => projectPassed({ ...report, totals: { hits: 0, lines: 0 } }, "head", "95%")).toThrow();
+  expect(() => projectPassed({ ...report, totals: { hits: 101, lines: 100 } }, "head", "95%")).toThrow();
 });
 
 test("a missing verdict times out rather than passing", async () => {

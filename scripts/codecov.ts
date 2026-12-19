@@ -23,17 +23,24 @@ export function uploadsReady(uploads: Upload[], flags: string[], attempt: string
 
 // Codecov posts patch results as either a check run or a commit status. Only
 // accept the Codecov GitHub App (254) and codecov[bot] (22429695), not a namesake.
-function resultFor(name: string, checks: Check[], statuses: Status[], since: string) {
+function checkResult(name: string, checks: Check[], since: string) {
   const check = checks.find((item) => item.name === name && item.app?.id === 254);
+  if (!check) return;
+  if (check.status !== "completed") return "pending";
+  if (check.completed_at && check.completed_at > since) return check.conclusion ?? "error";
+}
+
+function commitStatus(name: string, statuses: Status[], since: string) {
   const status = statuses.find((item) => item.context === name && item.creator?.id === 22429695);
-  const results = [];
-  if (check && check.status !== "completed") results.push("pending");
-  if (check?.completed_at && check.completed_at >= since) results.push(check.conclusion);
-  if (status && status.updated_at >= since) results.push(status.state);
+  if (status && status.updated_at > since) return status.state;
+}
+
+function resultFor(name: string, checks: Check[], statuses: Status[], since: string) {
+  const results = [checkResult(name, checks, since), commitStatus(name, statuses, since)];
   for (const result of results) {
-    if (result !== "success" && result !== "pending") throw new Error(`${name}: ${result}`);
+    if (result && result !== "success" && result !== "pending") throw new Error(`${name}: ${result}`);
   }
-  return results.includes("pending") ? "pending" : results[0];
+  return results.includes("pending") ? "pending" : results.find(Boolean);
 }
 
 export function verdict(checks: Check[], statuses: Status[], since: string) {
@@ -42,14 +49,19 @@ export function verdict(checks: Check[], statuses: Status[], since: string) {
   return patch === "success" && project !== "pending";
 }
 
+function projectTotals(totals: Report["totals"]) {
+  if (!totals || !Number.isInteger(totals.lines) || !Number.isInteger(totals.hits)) {
+    throw new Error("Missing Codecov project totals");
+  }
+  if (totals.lines <= 0 || totals.hits < 0 || totals.hits > totals.lines) throw new Error("Invalid Codecov totals");
+  return totals;
+}
+
 // Codecov doesn't always publish a project status. Its commit report includes
 // the combined coverage, including the carried-forward flag on a one-suite PR.
 export function projectPassed(report: Report, sha: string, target: string) {
   if (report.commitid !== sha || report.state !== "complete") return false;
-  const totals = report.totals;
-  if (!totals || !Number.isInteger(totals.lines) || totals.lines <= 0 || !Number.isInteger(totals.hits)) {
-    throw new Error("Missing Codecov project totals");
-  }
+  const totals = projectTotals(report.totals);
   if (!/^\d+(\.\d+)?%$/.test(target)) throw new Error(`Invalid project target: ${target}`);
   if (totals.hits * 100 < totals.lines * Number.parseFloat(target)) {
     throw new Error(`Codecov project: ${totals.hits}/${totals.lines} lines covered, below ${target}`);
@@ -79,32 +91,38 @@ async function get<T>(url: string, token?: string): Promise<T | null> {
   return response.json();
 }
 
-async function main() {
-  const { GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, HEAD_SHA, GH_TOKEN, SINCE, RUST_REPORT, WEB_REPORT } =
-    process.env;
-  const [owner, repo] = GITHUB_REPOSITORY?.split("/") ?? [];
-  if (!owner || !repo || !HEAD_SHA) throw new Error("Missing repository or commit SHA");
-  const commit = `https://api.codecov.io/api/v2/github/${owner}/repos/${repo}/commits/${HEAD_SHA}/`;
-  if (process.argv[2] === "uploads") {
-    const flags = [RUST_REPORT ? "rust" : "", WEB_REPORT ? "web" : ""].filter(Boolean);
-    const attempt = `${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}`;
-    return waitFor(`Codecov uploads ${flags.join(", ")} for ${HEAD_SHA} (${attempt})`, async () => {
-      const data = await get<{ results: Upload[] }>(`${commit}uploads/?page_size=100`);
-      return !!data && uploadsReady(data.results, flags, attempt);
-    });
-  }
-  if (process.argv[2] !== "verdict" || !GH_TOKEN || !SINCE) throw new Error("Missing Codecov verdict inputs");
-  const github = `https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}`;
+function waitForUploads(commit: string) {
+  const { GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, RUST_REPORT, WEB_REPORT } = process.env;
+  const flags = [RUST_REPORT ? "rust" : "", WEB_REPORT ? "web" : ""].filter(Boolean);
+  const attempt = `${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}`;
+  return waitFor(`Codecov uploads ${flags.join(", ")} (${attempt})`, async () => {
+    const data = await get<{ results: Upload[] }>(`${commit}uploads/?page_size=100`);
+    return !!data && uploadsReady(data.results, flags, attempt);
+  });
+}
+
+function waitForVerdict(commit: string, sha: string) {
+  const { GH_TOKEN, SINCE, GITHUB_REPOSITORY } = process.env;
+  if (!GH_TOKEN || !SINCE) throw new Error("Missing Codecov verdict inputs");
+  const github = `https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${sha}`;
   const config = Bun.YAML.parse(readFileSync("codecov.yml", "utf8"));
-  await waitFor(`Codecov results for ${HEAD_SHA}`, async () => {
+  return waitFor(`Codecov results for ${sha}`, async () => {
     const [checks, statuses] = await Promise.all([
       get<{ check_runs: Check[] }>(`${github}/check-runs?app_id=254&per_page=100`, GH_TOKEN),
       get<Status[]>(`${github}/statuses?per_page=100`, GH_TOKEN),
     ]);
     if (!checks || !statuses || !verdict(checks.check_runs, statuses, SINCE)) return false;
     const report = await get<Report>(commit);
-    return !!report && projectPassed(report, HEAD_SHA, config.coverage.status.project.default.target);
+    return !!report && projectPassed(report, sha, config.coverage.status.project.default.target);
   });
 }
 
-if (import.meta.main) await main();
+if (import.meta.main) {
+  const { GITHUB_REPOSITORY, HEAD_SHA } = process.env;
+  const [owner, repo] = GITHUB_REPOSITORY?.split("/") ?? [];
+  if (!owner || !repo || !HEAD_SHA) throw new Error("Missing repository or commit SHA");
+  const commit = `https://api.codecov.io/api/v2/github/${owner}/repos/${repo}/commits/${HEAD_SHA}/`;
+  if (process.argv[2] === "uploads") await waitForUploads(commit);
+  else if (process.argv[2] === "verdict") await waitForVerdict(commit, HEAD_SHA);
+  else throw new Error("Expected uploads or verdict");
+}

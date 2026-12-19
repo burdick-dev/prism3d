@@ -158,14 +158,11 @@ async fn addresses(url: &Url) -> Result<(Option<&str>, Vec<SocketAddr>), Failure
 }
 
 async fn resolve(name: &str, port: u16) -> Result<Vec<SocketAddr>, Failure> {
-    let found: Vec<SocketAddr> = tokio::net::lookup_host((name, port))
+    // No address at all leaves the client nothing to connect to: unreachable, as a failed lookup.
+    let found = tokio::net::lookup_host((name, port))
         .await
-        .map_err(|_| Failure::Unreachable)?
-        .collect();
-    if found.is_empty() {
-        return Err(Failure::Unreachable);
-    }
-    Ok(found)
+        .map_err(|_| Failure::Unreachable)?;
+    Ok(found.collect())
 }
 
 /// Every address must be public unless any address is allowed; one that is not public refuses

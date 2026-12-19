@@ -42,6 +42,9 @@ async fn each_provider_lists_its_models_in_its_own_shape() {
         .models(&ada, "mine", workshop.local("v1", None))
         .await;
     assert_eq!(ids(&listed), ["gpt-5", "qwen3-vl"]);
+    let openai = json!({ "kind": "openai", "key": KEY });
+    let (_, listed) = workshop.models(&ada, "mine", openai).await;
+    assert_eq!(ids(&listed), ["gpt-5", "qwen3-vl"]);
 }
 
 #[tokio::test]
@@ -115,6 +118,7 @@ async fn a_provider_is_reached_only_within_the_network_rules() {
         ("big", "answer"),
         ("text", "answer"),
         ("away", "redirect"),
+        ("loop", "redirect"),
         ("broken", "provider_error"),
     ] {
         let (status, refused) = failure(&workshop, &ada, path).await;
@@ -137,6 +141,17 @@ async fn a_provider_is_reached_only_within_the_network_rules() {
     let (status, refused) = workshop.models(&ada, "mine", closed).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(refused["code"], "unreachable");
+    let port = workshop.fake.rsplit(':').next().expect("a port");
+    for (address, host) in [
+        (format!("http://[::1]:{port}/v1"), format!("[::1]:{port}")),
+        ("https://no-such-host.invalid/v1".to_string(), String::new()),
+    ] {
+        let host = (!host.is_empty()).then_some(host);
+        let probe = compatible(&address, host.as_deref(), None);
+        let (status, refused) = workshop.models(&ada, "mine", probe).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{address}");
+        assert_eq!(refused["code"], "unreachable", "{address}");
+    }
     let unconfirmed = json!({ "kind": "openai_compatible", "address": "http://ollama:11434" });
     let (status, refused) = workshop.models(&ada, "mine", unconfirmed).await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -169,8 +184,7 @@ async fn a_saved_key_is_sent_only_to_the_address_it_was_saved_for() {
         .models(&ada, "mine", workshop.local("keyed", None))
         .await;
     assert_eq!(status, StatusCode::OK);
-    let host = workshop.fake.replace("127.0.0.1", "localhost");
-    let elsewhere = compatible(&format!("http://{host}/keyed"), Some(&host), None);
+    let elsewhere = workshop.elsewhere("keyed");
     let (status, refused) = workshop.models(&ada, "mine", elsewhere).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(refused["code"], "key_refused");
@@ -188,4 +202,35 @@ async fn an_address_off_the_network_may_not_lead_to_a_private_one() {
     let (status, refused) = workshop.models(&ada, "mine", nowhere).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(refused["code"], "private_address");
+}
+
+#[tokio::test]
+async fn a_key_changed_while_the_provider_is_checked_is_not_saved_over() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let ada = workshop.person("Ada").await;
+    let first = workshop
+        .put(&ada, "mine", workshop.local("pause", Some(KEY)))
+        .await;
+    assert_eq!(first.0, StatusCode::OK);
+    let replaced = async {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        sqlx::query("update ai_providers set sealed_key = $1")
+            .bind(b"another save's key".as_slice())
+            .execute(&db.pool)
+            .await
+            .expect("replace the key");
+    };
+    let save = workshop.put(&ada, "mine", workshop.local("pause", None));
+    let ((status, refused), ()) = tokio::join!(save, replaced);
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        refused["error"],
+        "This provider was changed while it was being checked. Check it again."
+    );
+    let kept: Vec<u8> = sqlx::query_scalar("select sealed_key from ai_providers")
+        .fetch_one(&db.pool)
+        .await
+        .expect("the key");
+    assert_eq!(kept, b"another save's key");
 }

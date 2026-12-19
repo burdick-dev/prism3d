@@ -1,7 +1,7 @@
 //! The screens. The built web app is served when it exists; otherwise a plain fallback page.
 
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{RawQuery, State};
 use axum::http::HeaderMap;
 use axum::response::Html;
 use axum::response::IntoResponse;
@@ -36,16 +36,28 @@ async fn home(State(state): State<AppState>, headers: HeaderMap) -> Response {
     }
 }
 
-async fn settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+async fn settings(
+    State(state): State<AppState>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
     match sign_in::admitted(&state, &headers).await {
         Ok(true) => {}
-        Ok(false) => return see_other("/login?next=/settings", None),
+        Ok(false) => return settings_login(query),
         Err(status) => return status.into_response(),
     }
     if let Some(index) = state.workshop_index.clone() {
         return Html(index).into_response();
     }
     Html(settings_page()).into_response()
+}
+
+fn settings_login(query: Option<String>) -> Response {
+    let Some(query) = query.filter(|query| !query.is_empty()) else {
+        return see_other("/login?next=/settings", None);
+    };
+    let next = format!("/settings?{query}");
+    see_other(&format!("/login?next={}", urlencoding::encode(&next)), None)
 }
 
 /// Shown only when the web app has not been built. Adding a printer needs the built app.

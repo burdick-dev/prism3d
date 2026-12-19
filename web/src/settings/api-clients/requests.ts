@@ -1,8 +1,7 @@
-import { loginPath } from "../../sign-in/flow";
+import { signInToSettings as signIn } from "../paths";
 import { type Client, lostRegistration, type Registered, unchanged, unconfirmed, unread, unshown } from "./clients";
 
 const path = "/api/filament/clients";
-const signIn = () => window.location.assign(loginPath("/settings"));
 
 /** What the section shows, and how a request changes it. */
 export type Screen = {

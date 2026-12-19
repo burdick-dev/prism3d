@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
+import { useSectionAvailability } from "../availability";
+import { SettingsHeading } from "../heading";
 import { useWrite } from "../people/state";
 import { type Client, clientLine, scopeLine, signInFirst } from "./clients";
 import { RegisterForm } from "./form";
@@ -17,17 +19,15 @@ export function ApiClients() {
   const { busy, write } = useWrite(() => setNotice(null));
   const [adding, setAdding] = useState(false);
   const [revoking, setRevoking] = useState<Client | null>(null);
+  useSectionAvailability("clients", hidden);
 
   if (hidden) return null;
   return (
-    <section className="api-clients">
-      <div className="section-head">
-        <h2>Filament API clients</h2>
-        <p>
-          Programs such as Home Assistant or a scale reach your spools with a client's id and secret. A client belongs
-          to the workshop: anyone here can revoke it.
-        </p>
-      </div>
+    <section className="settings-card api-clients">
+      <SettingsHeading title="Filament API clients" scope="Workshop">
+        Programs such as Home Assistant or a scale reach your spools with a client's id and secret. A client belongs to
+        the workshop: anyone here can revoke it.
+      </SettingsHeading>
       {/* The dialog shows its own notice while it is open. */}
       <Notices messages={[error, revoking ? null : notice]} />
       <Listing clients={clients} closed={closed} busy={busy} onRevoke={setRevoking} />

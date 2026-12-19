@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
+import { SettingsHeading } from "../heading";
 import { lastPasskey, lastProfile, type Person, signInFirst } from "./people";
 import "./people.css";
 import { invite, makeCode, remove, rename, type Screen } from "./requests";
@@ -21,14 +22,11 @@ export function People() {
   const codeFor = list?.people.find((person) => person.id === code?.for)?.name ?? "";
 
   return (
-    <section className="people">
-      <div className="section-head">
-        <h2>People</h2>
-        <p>
-          Everyone here can run the workshop, invite people and remove anyone. Prism3D keeps only the name each person
-          chose.
-        </p>
-      </div>
+    <section className="settings-card people">
+      <SettingsHeading title="People" scope="Workshop">
+        Everyone here can run the workshop, invite people and remove anyone. Prism3D keeps only the name each person
+        chose.
+      </SettingsHeading>
       <Banners messages={[error, removing ? null : notice]} />
       {list ? <Rows list={list} busy={busy} signedIn={signedIn} handlers={handlers} /> : null}
       {code ? <MadeCode shown={code} name={codeFor} /> : null}

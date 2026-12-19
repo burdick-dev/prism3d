@@ -1,5 +1,5 @@
-import { loginPath } from "../../sign-in/flow";
 import { unchanged, unconfirmed } from "../address-list/requests";
+import { signInToSettings as signIn } from "../paths";
 import { announce, type Connection, path, unread } from "./connection";
 
 /** What the Tailscale section shows, and how a request changes it. */
@@ -10,8 +10,6 @@ export type Screen = {
   setError: (error: string | null) => void;
   setNotice: (notice: string | null) => void;
 };
-
-const signIn = () => window.location.assign(loginPath("/settings"));
 
 /** Reads the saved token's state, which reads the tailnet again when the last read is stale. */
 export async function load(screen: Screen): Promise<void> {

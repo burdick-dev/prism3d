@@ -24,7 +24,7 @@ function settings({ required = false, passkeys = true, providers = [workshop] } 
 async function shown() {
   const user = userEvent.setup();
   render(<Settings />);
-  await screen.findByText("Workshop");
+  await screen.findByRole("switch", { name: "Require sign-in" });
   return user;
 }
 
@@ -79,7 +79,7 @@ describe("appearance settings", () => {
     localStorage.setItem("prism3d.appearance", value === "dark" ? "light" : "dark");
     settings();
     const view = render(<Settings />);
-    await screen.findByText("Workshop");
+    await screen.findByRole("switch", { name: "Require sign-in" });
     await userEvent.setup().click(screen.getByRole("radio", { name: label, checked: false }));
 
     view.unmount();

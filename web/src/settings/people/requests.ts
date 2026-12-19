@@ -1,4 +1,4 @@
-import { loginPath } from "../../sign-in/flow";
+import { signInToSettings as signIn } from "../paths";
 import {
   badLabel,
   lastProfile,
@@ -13,8 +13,6 @@ import {
   unreadCode,
   unreadDeviceCode,
 } from "./people";
-
-const signIn = () => window.location.assign(loginPath("/settings"));
 
 /** What the people section shows, and how a request changes it. */
 export type Screen = {

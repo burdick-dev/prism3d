@@ -24,7 +24,7 @@ test("the proxy reports the caller's own address, not one the caller claims", as
 
 test("an address added in Settings is listed with the server address, and removed there", async ({ page }) => {
   await signIn(page);
-  await page.goto("/settings");
+  await page.goto("/settings?category=filament");
   const section = page.locator("section.spoolman-access");
   await section.getByRole("button", { name: "Add an address" }).click();
   const name = `Bench printer ${Date.now()}`;
@@ -78,6 +78,8 @@ test("without a Tailscale token, Settings offers to add one and the allowlist ha
   await tailscale.getByRole("button", { name: "Add a token" }).click();
   await tailscale.getByRole("button", { name: "Save" }).click();
   await expect(tailscale.getByRole("alert")).toHaveText("Paste an API access token, or an OAuth client's secret.");
+  await page.getByRole("navigation", { name: "Settings categories" }).getByRole("link", { name: "Filament" }).click();
+  await expect(page.locator("section.spoolman-access")).toBeVisible();
   await expect(page.locator("section.spoolman-access").getByRole("button", { name: "Add from tailnet" })).toHaveCount(
     0,
   );

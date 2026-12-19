@@ -653,7 +653,7 @@ test("a filesystem becomes the default, then an explicit move enables external e
   const clip = await importClip(page, "move-clip.3mf", "Clip to move");
   const detail = page.url();
 
-  await page.goto("/settings");
+  await page.goto("/settings?category=projects");
   const storage = page.getByRole("region", { name: "Storage locations" });
   await storage.getByRole("button", { name: "Add location" }).click();
   const add = page.getByRole("dialog", { name: "Connect a storage location" });

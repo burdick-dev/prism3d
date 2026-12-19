@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Banner, Button, Field } from "../../ui";
+import { useSectionAvailability } from "../availability";
 import { useWrite } from "../people/state";
 import { askForCredential, type Connection, hint, noToken, savedLine, tailnetLine } from "./connection";
 import { forget, load, type Screen, save } from "./requests";
@@ -14,12 +15,13 @@ type Write = ReturnType<typeof useWrite>["write"];
 export function TailscaleSettings() {
   const { hidden, connection, error, notice, screen } = useConnectionScreen();
   const { busy, write } = useWrite(() => screen.setNotice(null));
+  useSectionAvailability("tailscale", hidden);
 
   if (hidden) return null;
   return (
     <section className="api-clients tailscale">
       <div className="section-head">
-        <h2>Tailscale</h2>
+        <h3>Tailscale</h3>
         <p>
           Pick tailnet devices for the Spoolman allowlist by name. Prism3D reads your tailnet's devices with a Tailscale
           API access token, or an OAuth client, that can read devices, and asks Tailscale's API only while one is saved.

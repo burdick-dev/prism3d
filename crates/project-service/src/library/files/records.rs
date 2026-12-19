@@ -89,7 +89,7 @@ pub(super) async fn history(
     })
 }
 
-impl Save {
+impl Save<'_> {
     pub(super) async fn replay(
         &self,
         tx: &mut PgTransaction<'_>,
@@ -149,7 +149,7 @@ impl Save {
         Ok(Some(id))
     }
 
-    pub(super) async fn check_targets(
+    pub(in crate::library) async fn check_targets(
         &self,
         tx: &mut PgTransaction<'_>,
     ) -> Result<Option<Uuid>, ApiError> {
@@ -182,7 +182,7 @@ impl Save {
 
     /// A browser edit gets a distinct working path. Only an external review
     /// can adopt the editable copy in place.
-    pub(super) async fn publish_upload(
+    pub(in crate::library) async fn publish_upload(
         &self,
         tx: &mut PgTransaction<'_>,
     ) -> Result<Saved, ApiError> {

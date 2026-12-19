@@ -198,6 +198,8 @@ From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves 
 
 `GET /api/printers` includes each printer's optional `location` and the catalog's `model.brand`. `GET /api/printer-models` includes the same brand; a generic model has none. Add and edit accept `location` as text of up to 80 characters after trimming. An edit that omits it keeps the saved value; blank text or `null` clears it. Changing only the location does not reconnect the printer.
 
+`GET /api/printers/display-preference` returns `{ "default_view": "cards" }` or `{ "default_view": "compact" }` for the current profile, and is not cacheable. `PUT` accepts the same shape and returns 204. Both require sign-in, even in an open workshop. Settings writes the preference; opening the fleet only reads it. The temporary layout and open Compact tiles live in the fleet visit, independently of the sidebar width and printer connections.
+
 ## Home Assistant
 
 In Settings, enter the address of Home Assistant as seen by the printer service and a Home Assistant long-lived access token. An HTTP connection sends the token unencrypted. Use HTTP only on a trusted LAN, and HTTPS with a trusted certificate across untrusted networks. The printer service stores the token in its private Postgres settings; the browser receives the saved address and whether a token is saved, never the saved token. Protect the database and backups as you would for identity provider credentials.

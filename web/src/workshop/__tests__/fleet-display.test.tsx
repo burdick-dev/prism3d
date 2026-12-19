@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { noDetails } from "../data/details";
 import { WorkshopScreen } from "../screen";
@@ -117,4 +117,30 @@ test("a new fleet visit uses the saved default, and temporary choices never writ
   await screen.findByRole("button", { name: "Show details, Atlas" });
   expect(view("Compact").getAttribute("aria-pressed")).toBe("true");
   expect(api.sent("PUT", "/api/printers/display-preference")).toHaveLength(0);
+});
+
+test("a slow preference read doesn't overwrite a layout selected on the fleet", async () => {
+  const loaded = Promise.withResolvers<{ body: { default_view: "compact" } }>();
+  const api = workshop([atlas]);
+  api.route("GET /api/printers/display-preference", () => loaded.promise);
+  const user = userEvent.setup();
+  render(<WorkshopScreen />);
+
+  await user.click(view("Cards"));
+  await act(async () => loaded.resolve({ body: { default_view: "compact" } }));
+  await screen.findByRole("heading", { name: "Temperatures" });
+  expect(view("Cards").getAttribute("aria-pressed")).toBe("true");
+  expect(card("Atlas").queryByRole("button", { name: "Show details, Atlas" })).toBeNull();
+});
+
+test("switching layouts keeps focus on the selector even if clicking it did not move focus first", async () => {
+  openFleet([atlas], "compact");
+  const disclosure = await screen.findByRole("button", { name: "Show details, Atlas" });
+  disclosure.focus();
+
+  // Some browsers activate a clicked button without first moving focus to it.
+  const cards = view("Cards");
+  act(() => cards.click());
+  expect(disclosure.isConnected).toBe(false);
+  expect(document.activeElement === cards).toBe(true);
 });

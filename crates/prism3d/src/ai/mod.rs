@@ -1,5 +1,5 @@
-//! The AI provider (ADR 0027): one server default, set by any signed-in profile, and a profile's
-//! own, used for that profile's requests in its place. A saved key is sealed with the deployment's
+//! The AI providers (ADR 0027): the server's connections, as many as are needed, which every
+//! profile uses and any signed-in profile sets. A saved key is sealed with the deployment's
 //! settings key and never sent back to the browser.
 
 mod http;

@@ -44,4 +44,4 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0024 Browse and import models through per-person connectors](0024-model-connectors.md)
 - [0025 Follow a caller's address back through trusted proxies, and join the tailnet](0025-trusted-proxies-and-tailscale.md)
 - [0026 Add spools from an invoice, an order email or a photo](0026-spools-from-invoices.md)
-- [0027 Use one AI provider across Prism3D, with a person's own in place of the server's](0027-one-ai-provider.md)
+- [0027 Connect AI providers once for Prism3D, and let each person choose the models](0027-one-ai-provider.md)

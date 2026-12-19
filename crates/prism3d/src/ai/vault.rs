@@ -1,6 +1,6 @@
 //! Sealing an AI provider's key with the deployment's settings key, kept outside the database
 //! (ADR 0027), as the project service seals storage credentials. A sealed key opens only for the
-//! provider it was sealed for: the server default, or one profile's own, of one kind.
+//! provider it was sealed for, of the kind it was added as.
 
 use std::io::Read;
 use std::path::Path;
@@ -11,8 +11,9 @@ use aes_gcm::Nonce;
 use aes_gcm::aead::Aead;
 use aes_gcm::aead::Payload;
 
+use uuid::Uuid;
+
 use super::provider::Kind;
-use super::store::Scope;
 
 const DOMAIN: &str = "prism3d.ai-provider.key.v1";
 const NONCE_SIZE: usize = 12;
@@ -64,14 +65,14 @@ impl SettingsKey {
         bytes.try_into().ok().map(Self)
     }
 
-    /// `key` sealed for `kind` in `scope`.
-    pub fn seal(&self, scope: Scope, kind: Kind, key: &str) -> Option<Vec<u8>> {
-        self.seal_bytes(&context(scope, kind), key.as_bytes())
+    /// `key` sealed for the provider `id` of `kind`.
+    pub fn seal(&self, id: Uuid, kind: Kind, key: &str) -> Option<Vec<u8>> {
+        self.seal_bytes(&context(id, kind), key.as_bytes())
     }
 
-    /// The key sealed for `kind` in `scope`, or none when it was sealed for another.
-    pub fn open(&self, scope: Scope, kind: Kind, stored: &[u8]) -> Option<String> {
-        String::from_utf8(self.open_bytes(&context(scope, kind), stored)?).ok()
+    /// The key sealed for the provider `id` of `kind`, or none when it was sealed for another.
+    pub fn open(&self, id: Uuid, kind: Kind, stored: &[u8]) -> Option<String> {
+        String::from_utf8(self.open_bytes(&context(id, kind), stored)?).ok()
     }
 
     /// A value only this settings key opens, kept to tell, at a later start, whether the key is
@@ -102,19 +103,13 @@ impl SettingsKey {
 }
 
 /// What a sealed key is bound to, so a sealed value copied to another provider does not open.
-fn context(scope: Scope, kind: Kind) -> Vec<u8> {
-    let owner = match scope {
-        Scope::Server => "server".to_string(),
-        Scope::Profile(profile) => format!("profile:{profile}"),
-    };
+fn context(id: Uuid, kind: Kind) -> Vec<u8> {
     let kind = serde_json::to_string(&kind).unwrap_or_default();
-    format!("{DOMAIN}|{owner}|{kind}").into_bytes()
+    format!("{DOMAIN}|provider:{id}|{kind}").into_bytes()
 }
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use super::*;
 
     fn key() -> SettingsKey {
@@ -123,7 +118,7 @@ mod tests {
 
     #[test]
     fn a_sealed_key_opens_only_where_it_was_sealed() {
-        let ada = Scope::Profile(Uuid::from_u128(1));
+        let ada = Uuid::from_u128(1);
         let sealed = key()
             .seal(ada, Kind::Anthropic, "sk-ant-1")
             .expect("sealed");
@@ -132,13 +127,9 @@ mod tests {
             key().open(ada, Kind::Anthropic, &sealed).as_deref(),
             Some("sk-ant-1")
         );
-        let others = [
-            (Scope::Server, Kind::Anthropic),
-            (Scope::Profile(Uuid::from_u128(2)), Kind::Anthropic),
-            (ada, Kind::Openai),
-        ];
-        for (scope, kind) in others {
-            assert_eq!(key().open(scope, kind, &sealed), None);
+        let others = [(Uuid::from_u128(2), Kind::Anthropic), (ada, Kind::Openai)];
+        for (id, kind) in others {
+            assert_eq!(key().open(id, kind, &sealed), None);
         }
         let other = SettingsKey::from_hex(&"cd".repeat(32)).expect("a key");
         assert_eq!(other.open(ada, Kind::Anthropic, &sealed), None);
@@ -151,7 +142,7 @@ mod tests {
         let other = SettingsKey::from_hex(&"cd".repeat(32)).expect("a key");
         assert!(!other.opens_check(&check));
         let sealed = key()
-            .seal(Scope::Server, Kind::Openai, "k")
+            .seal(Uuid::from_u128(1), Kind::Openai, "k")
             .expect("sealed");
         assert!(!key().opens_check(&sealed));
         assert!(!key().opens_check(b"short"));

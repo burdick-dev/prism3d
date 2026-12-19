@@ -8,7 +8,6 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::provider::Kind;
-use super::store::Scope;
 use super::vault::SettingsKey;
 
 /// How the settings key stands against the database.
@@ -23,7 +22,7 @@ enum Standing {
 
 /// The settings key to seal with, if any. One that is not the key saved keys were sealed with is
 /// refused, and logged, unless `replace` says to adopt it: the operator has lost the old key for
-/// good, so the keys it sealed are forgotten and each person enters theirs again.
+/// good, so the keys it sealed are forgotten and each is entered again.
 pub async fn checked(
     pool: &PgPool,
     key: Option<SettingsKey>,
@@ -102,15 +101,14 @@ async fn adopt(pool: &PgPool, key: &SettingsKey) -> Result<(), sqlx::Error> {
 
 /// The saved providers whose key `key` does not open.
 async fn unopened(change: &mut PgConnection, key: &SettingsKey) -> Result<Vec<Uuid>, sqlx::Error> {
-    let saved: Vec<(Uuid, Option<Uuid>, Kind, Vec<u8>)> = sqlx::query_as(
-        "select id, profile_id, kind, sealed_key from ai_providers \
-         where sealed_key is not null for update",
+    let saved: Vec<(Uuid, Kind, Vec<u8>)> = sqlx::query_as(
+        "select id, kind, sealed_key from ai_providers where sealed_key is not null for update",
     )
     .fetch_all(&mut *change)
     .await?;
     Ok(saved
         .into_iter()
-        .filter(|(_, profile, kind, sealed)| key.open(Scope::of(*profile), *kind, sealed).is_none())
+        .filter(|(id, kind, sealed)| key.open(*id, *kind, sealed).is_none())
         .map(|(id, ..)| id)
         .collect())
 }

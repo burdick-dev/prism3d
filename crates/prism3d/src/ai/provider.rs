@@ -8,8 +8,7 @@ use serde::Serialize;
 use url::Host;
 use url::Url;
 
-/// The longest model name or key kept.
-const MOST_MODEL: usize = 200;
+/// The longest key kept.
 const MOST_KEY: usize = 1000;
 
 /// A provider Prism3D reaches: one of the native APIs, or any OpenAI-compatible address.
@@ -35,7 +34,6 @@ impl Kind {
 #[serde(deny_unknown_fields)]
 pub struct Form {
     pub kind: Kind,
-    pub model: String,
     #[serde(default)]
     pub address: Option<String>,
     /// The host the person confirmed for an address on their network, as the address names it:
@@ -59,7 +57,6 @@ pub struct Address {
 /// Why a form was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    Model,
     Key,
     KeyNeeded,
     AddressNeeded,
@@ -74,7 +71,6 @@ pub enum Refusal {
 impl Refusal {
     pub fn message(self) -> &'static str {
         match self {
-            Self::Model => "Choose a model.",
             Self::Key => "A key is printable text of at most 1,000 characters.",
             Self::KeyNeeded => "Enter the API key.",
             Self::AddressNeeded => "Enter the address of the OpenAI-compatible server.",
@@ -85,16 +81,6 @@ impl Refusal {
             Self::ConfirmHost => "Confirm this host on your network before saving.",
         }
     }
-}
-
-/// The model's name, trimmed.
-pub fn model(name: &str) -> Result<String, Refusal> {
-    let name = name.trim();
-    let fits = (1..=MOST_MODEL).contains(&name.chars().count());
-    let plain = !name.chars().any(char::is_control);
-    (fits && plain)
-        .then(|| name.to_string())
-        .ok_or(Refusal::Model)
 }
 
 /// A new key, trimmed: printable ASCII, as every provider's keys are.

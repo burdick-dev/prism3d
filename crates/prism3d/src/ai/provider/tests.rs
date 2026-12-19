@@ -85,12 +85,7 @@ fn only_an_openai_compatible_provider_takes_an_address() {
 }
 
 #[test]
-fn a_model_and_a_key_are_trimmed_and_bounded() {
-    assert_eq!(model("  claude-x  "), Ok("claude-x".to_string()));
-    assert_eq!(model(" "), Err(Refusal::Model));
-    assert_eq!(model(&"m".repeat(201)), Err(Refusal::Model));
-    assert_eq!(model("a\nb"), Err(Refusal::Model));
-    assert!(model(&"m".repeat(200)).is_ok());
+fn a_key_is_trimmed_and_bounded() {
     assert_eq!(key(" sk-123 "), Ok("sk-123".to_string()));
     assert_eq!(key("sk 123"), Err(Refusal::Key));
     assert_eq!(key(""), Err(Refusal::Key));

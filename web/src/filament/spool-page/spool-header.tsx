@@ -29,9 +29,17 @@ export function HeaderAction({
   /** Opens Link to the catalog, for a custom spool the catalog now has. */
   onLink?: () => void;
 }) {
-  // A spool whose filament is to be chosen has no values to edit until it is.
-  const onDetails = spool.to_choose ? undefined : () => onOpen("details");
-  const more = <MoreMenu code={spool.code} onEdit={() => onOpen("edit")} onDetails={onDetails} onLink={onLink} />;
+  // A spool whose filament is to be chosen has no values to edit or copy until it is.
+  const chosen = !spool.to_choose;
+  const more = (
+    <MoreMenu
+      code={spool.code}
+      copyable={chosen}
+      onEdit={() => onOpen("edit")}
+      onDetails={chosen ? () => onOpen("details") : undefined}
+      onLink={onLink}
+    />
+  );
   // A removed spool offers only Restore, in its banner.
   if (spool.removed_at) return null;
   return (

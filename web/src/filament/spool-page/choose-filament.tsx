@@ -30,6 +30,8 @@ export function ToChoose({
   const [choosing, setChoosing] = useState(() => opensChoosing(search));
   const [chosen, setChosen] = useState(false);
   if (!spool.to_choose) return chosen ? <Matched spool={spool} /> : null;
+  // A removed spool offers only Restore.
+  if (spool.removed_at) return null;
   const linked = (linked: Spool) => {
     setChosen(true);
     setChoosing(false);
@@ -66,6 +68,9 @@ function Matched({ spool }: { spool: Spool }) {
   );
 }
 
+/** The link was saved, but the spool was gone by the time it was read back. */
+const GONE = "This spool is no longer there. Go back to My spools.";
+
 /** The spool's likely colors, read once, or why they could not be. */
 function useChoices(code: string, setError: (error: string) => void) {
   const [choices, setChoices] = useState<Choices | null>(null);
@@ -100,11 +105,14 @@ function ChooseFilament({
   const [busy, setBusy] = useState(false);
   const choices = useChoices(spool.code, setError);
   const choose = async (color: string) => {
+    setError(null);
     setBusy(true);
     const chosen = await chooseFilament(spool.code, color);
     setBusy(false);
-    if (chosen.ok) onChosen(chosen.value.spools[0] as Spool);
-    else setError(chosen.error);
+    if (!chosen.ok) return setError(chosen.error);
+    const [linked] = chosen.value.spools;
+    if (linked) onChosen(linked);
+    else setError(GONE);
   };
   // While a choice is saving, the dialog stays open, so its answer never closes a later one.
   const close = () => {

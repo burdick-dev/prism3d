@@ -9,17 +9,20 @@ import { Menu } from "../menu";
  */
 export function MoreMenu({
   code,
+  copyable = true,
   onEdit,
   onDetails,
   onLink,
 }: {
   code: string;
+  /** Add another like this, which a spool whose filament is to be chosen has nothing to copy for. */
+  copyable?: boolean;
   onEdit: () => void;
   onDetails?: () => void;
   onLink?: () => void;
 }) {
   const items = [
-    { label: "Add another like this", action: () => navigate(likeHref(code)) },
+    ...(copyable ? [{ label: "Add another like this", action: () => navigate(likeHref(code)) }] : []),
     { label: "Edit purchase", action: onEdit },
     ...(onDetails ? [{ label: "Edit filament", action: onDetails }] : []),
     ...(onLink ? [{ label: "Link to the catalog", action: onLink }] : []),

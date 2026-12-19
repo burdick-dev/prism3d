@@ -98,4 +98,10 @@ Saving a reference or supplying attribution never initiates a request to that ad
 
 Default to a completed file the person selects. This includes MakerWorld and Printables; a search result, a third-party integration or a copied link does not authorize direct access. Do not read a site's page, cookies or download history. The optional [local handoff](https://github.com/burdick-dev/prism3d/issues/300) must not be required for import.
 
+> Only dropping or choosing a completed file sends it to Projects.
+
+~~Only dropping or choosing a completed file sends it to Projects.~~
+
+Under [reviewed intake](../development/library-intake.md#transition-from-immediate-3mf-uploads), dropping or choosing a completed file selects it locally. Transfer requires a separate confirmation after checking permission for the selected use, destination and recipients.
+
 Only offer a separate retrieval action for a specifically supported source and operation. Before enabling it, document the current authorization, account scope, attribution obligations and retention limits, including whether Projects may keep a copy. Search, details, retrieval and persistent storage are independent capabilities. The network safeguards above still apply to any permitted retrieval. A source's API terms do not replace [the rights attached to the selected revision](0023-project-app.md#library-intake-and-per-revision-attribution).

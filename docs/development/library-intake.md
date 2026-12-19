@@ -32,6 +32,16 @@ The result must be a normal Library project: searchable by title, downloadable b
 
 For example, permission to print personally is not evidence for hosting a copy in a shared workshop, distributing a ZIP, remixing, commercial use or production by another operator. Do not infer permission from a license label alone. Preserve unknowns and conflicts rather than choosing the most permissive claim.
 
+### Transition from immediate 3MF uploads
+
+Today Discover submits the selected 3MF immediately. The existing multipart request carries attribution, not a decision about permission to store the file. **Enabling reviewed intake changes compatibility for new writes.** Switch the service and the bundled and standalone clients together, after approval of the revised Discover flow.
+
+- In Discover and manual import, choosing a file starts local review, not upload. A valid 3MF with no applicable evidence stays on the device. The person can supply evidence for the displayed use and destination or keep just the listing. For an Inbox item, do not copy it to managed storage while permission is unresolved.
+- Require a service-checked review for every new import, including a single 3MF. Reject an unreviewed legacy request with an upgrade instruction before processing the file or copying an Inbox item. An old client may already have sent bytes; a server rejection cannot provide the client's pre-transfer safeguard. Do not fall back to that client or route.
+- Keep existing projects and attribution intact. After checking current access, let the upgraded client look up a committed receipt by profile and import ID without resending bytes or reopening the Inbox. A missing receipt is not permission to retry an unreviewed upload.
+
+Verify with the same valid 3MF through Discover, manual selection and a legacy request. Without evidence, assert no file transfer from either updated client and no new stored file or receipt through any path. With applicable evidence, confirm one save and recover its receipt after a lost response. A writer without evidence and a reader with evidence must both be unable to add a file to a shared project.
+
 ## Commit and retry
 
 - **Validate before publication.** Use the authenticated profile, not an owner in the payload. Bind the attempt to that profile and the reviewed destination. Verify write access, source access, exact parents, model membership, destination binding and relevant generation. A changed session or destination requires fresh review.
@@ -50,8 +60,8 @@ Follow edit parents and exact inputs for credit and restrictions. Capture the ap
 
 | Existing boundary | Required behavior as intake expands |
 | --- | --- |
-| `library/upload.rs`, `library/mod.rs` and `library/store.rs` currently require a listing and a 3MF package for the first file | Keep existing multipart clients, Inbox replay and the approved Discover path working. For a local first file, use the same staging and kind rules as later saves. Do not manufacture a URL, empty manifest or dummy 3MF. |
-| The original `POST /api/projects/library` replays a committed `(profile_id, import_id)` even if the title changes | Keep that behavior for legacy clients. Distinguish the new reviewed request contract explicitly; do not reinterpret an existing receipt as a different import or overwrite the original title. |
+| `library/upload.rs`, `library/mod.rs` and `library/store.rs` currently require a listing and a 3MF package for the first file | Apply the [reviewed intake transition](#transition-from-immediate-3mf-uploads) to new imports. For a local first file, use the same staging and kind rules as later saves. Do not manufacture a URL, empty manifest or dummy 3MF. |
+| The original `POST /api/projects/library` replays a committed `(profile_id, import_id)` even if the title changes | Preserve the original result through receipt lookup. Do not reinterpret an existing receipt as a different import or overwrite the original title. |
 | `project_library` and the working-directory query use `project_imports` to find the initial save | Keep one presentation anchor per project. Do not insert one such row per member of a bundle. Distinguish an intake receipt listing all committed IDs from this anchor. |
 | The file history response exposes the save origin and lineage, but the Library summary shows the first import's credit | Return the attribution for each revision to authorized members. Keep acquisition facts separate from the existing `parent` and `external` history semantics. Do not copy project defaults onto historical saves. |
 | Migration `0011` constrains revision origins; `0012` requires a snapshot source URL | Use forward migrations. Keep existing origins valid, preserve legacy unknowns and support absent listing URLs throughout capture, restore, working manifests and export. Do not weaken the requirement for retained bytes or a valid legacy manifest. |

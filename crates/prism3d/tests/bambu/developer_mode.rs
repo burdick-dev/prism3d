@@ -394,3 +394,71 @@ async fn manual_consent_can_be_withdrawn_without_a_printer_response() {
     );
     assert!(printer.sent().is_empty());
 }
+
+#[tokio::test]
+async fn draft_checks_refuse_a_url_instead_of_a_bambu_host() {
+    let address = broker(&Printer::printing(true));
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let id = add_with(&app, &address, "verified").await;
+    let before = listed_when(&app, |printer| printer["id"] == id).await;
+    let invalid = draft(&format!("http://{address}"));
+
+    for path in ["/bambu-check".to_string(), format!("/{id}/bambu-check")] {
+        let refused = post(&app, &path, invalid.clone()).await;
+        assert_eq!(refused.status(), 422, "{path}");
+        assert_eq!(
+            refused.json::<Value>().await.unwrap(),
+            json!({"error": "address"}),
+            "{path}"
+        );
+    }
+
+    assert_eq!(saved(&db).await, 1);
+    let after = listed_when(&app, |printer| printer["id"] == id).await;
+    assert_eq!(after["address"], address);
+    assert_eq!(after["connection_revision"], before["connection_revision"]);
+}
+
+#[tokio::test]
+async fn an_edit_whose_printer_is_deleted_during_its_probe_returns_not_found() {
+    let address = broker(&Printer::printing(true));
+    let printer = Printer::printing(true);
+    let (probe_started, probing) = tokio::sync::oneshot::channel();
+    let (resume, deleted) = std::sync::mpsc::channel();
+    let probe_started = Mutex::new(Some(probe_started));
+    let replacement = mqtt::broker(SERIAL, CODE, move |request| {
+        if let Some(probe_started) = probe_started.lock().unwrap().take() {
+            probe_started.send(()).unwrap();
+            deleted
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+        }
+        printer.answer(request)
+    });
+    let db = database().await;
+    let app = Arc::new(common::serve(&db.pool).await);
+    let id = add_with(&app, &address, "verified").await;
+    let edit = {
+        let (app, path) = (app.clone(), format!("/{id}"));
+        tokio::spawn(async move { post(&app, &path, draft(&replacement)).await })
+    };
+    // Wait for the edit to load the original row and reach its final-save probe.
+    tokio::time::timeout(std::time::Duration::from_secs(10), probing)
+        .await
+        .unwrap()
+        .unwrap();
+    let removed = reqwest::Client::new()
+        .delete(format!("{}/api/printers/{id}", app.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed.status(), 204);
+    resume.send(()).unwrap();
+
+    let refused = edit.await.unwrap();
+    assert_eq!(refused.status(), 404);
+    assert!(refused.bytes().await.unwrap().is_empty());
+    assert_eq!(saved(&db).await, 0);
+    assert!(!app.state.sessions.is_watching(id.parse().unwrap()));
+}

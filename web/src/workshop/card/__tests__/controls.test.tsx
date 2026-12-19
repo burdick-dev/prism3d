@@ -1,7 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { printer } from "../../__tests__/fixtures";
+import { fakeApi } from "../../../__tests__/fake-api";
+import { printer, x1cModel } from "../../__tests__/fixtures";
+import { noDetails } from "../../data/details";
+import { type Axis, home, jog } from "../../data/printer-api";
 import type { Printer } from "../../data/printers";
 import { CardControls } from "../controls";
 
@@ -13,6 +16,42 @@ function controls(state: Partial<Printer>, busy = false) {
 }
 
 const buttonText = () => screen.queryAllByRole("button").map((button) => button.textContent);
+
+test("an open Move panel is hidden if the printer switches to monitoring only", async () => {
+  const user = userEvent.setup();
+  const path = "/api/printers/1/controls";
+  const api = fakeApi({ [`POST ${path}`]: { status: 204 } });
+  const shown = printer({
+    model: x1cModel,
+    developer_mode: "on",
+    bambu_controls: "verified",
+    details: { ...noDetails, motion: { homed: "xyz", can_extrude: false, steps: [1, 10] } },
+  });
+  const actions = {
+    busy: false,
+    onControl() {},
+    onStop() {},
+    onHome: () => home(shown),
+    onJog: (axis: Axis, distance: number) => jog(shown, axis, distance),
+  };
+  const { rerender } = render(<CardControls printer={shown} actions={actions} />);
+  const move = screen.getByRole<HTMLButtonElement>("button", { name: "Move" });
+  const dialog = { name: "Move the toolhead" };
+  await user.click(move);
+  await user.click(within(screen.getByRole("dialog", dialog)).getByRole("button", { name: "1" }));
+
+  rerender(<CardControls printer={{ ...shown, developer_mode: "off" }} actions={actions} />);
+  expect(move.disabled).toBe(true);
+  expect(move.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryAllByRole("dialog", dialog)).toHaveLength(0);
+  await user.click(move);
+  expect(api.sent("POST", path)).toEqual([]);
+
+  rerender(<CardControls printer={shown} actions={actions} />);
+  const panel = within(screen.getByRole("dialog", dialog));
+  await user.click(panel.getByRole("button", { name: "X plus" }));
+  expect(api.sent("POST", path).map(({ body }) => body)).toEqual([{ control: "jog", axis: "x", distance: 1 }]);
+});
 
 describe("the card controls", () => {
   test("a printing printer offers an icon-only Pause and a labeled Stop", () => {

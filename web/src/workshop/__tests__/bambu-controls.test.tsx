@@ -90,7 +90,7 @@ test("a verified card's automatic camera light is identified to the server", asy
   ]);
 });
 
-test("a monitoring card keeps the fan and filament details read-only", async () => {
+test("a monitoring card keeps fan and filament details read-only and offers Edit printer from the details", async () => {
   const { user } = open({ bambu_controls: "monitoring_only", developer_mode: "off" });
   await user.click(await screen.findByRole("button", { name: /Part 60%/ }));
   const fan = within(screen.getByRole("dialog", { name: "Part fan" }));
@@ -101,6 +101,8 @@ test("a monitoring card keeps the fan and filament details read-only", async () 
   const filament = within(screen.getByRole("region", { name: "Filament in Slot 1" }));
   expect(filament.getByText("Monitoring only")).toBeTruthy();
   expect(filament.queryByRole("link", { name: /Add a spool/ })).toBeNull();
+  await user.click(filament.getByRole("button", { name: "Open Edit printer" }));
+  expect(screen.getByRole("heading", { name: "Edit printer" })).toBeTruthy();
 });
 
 test("Compact keeps the monitoring explanation and Cameras offers a way to reach the full card", async () => {

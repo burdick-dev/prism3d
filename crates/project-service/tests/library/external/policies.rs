@@ -185,9 +185,7 @@ async fn automatic_edits_require_a_current_policy_and_leave_untracked_files_for_
     assert!(!reviewed);
 }
 
-#[tokio::test]
-async fn automatic_capture_skips_restricted_parents_and_transitive_inputs() {
-    let storage = Rustfs::start().await;
+async fn reviewed_assembly(storage: &Rustfs) -> (Library, Value) {
     let api = Api::start(storage.config(BUCKET)).await;
     let writer = Uuid::new_v4();
     let mut group = rights::selection(local::location(&api, writer).await);
@@ -217,6 +215,14 @@ async fn automatic_capture_skips_restricted_parents_and_transitive_inputs() {
         let source = &saved["entries"][input]["revision_id"];
         case.put(&path, json!({"revision_ids":[source]}), 200).await;
     }
+    (case, saved["entries"][3]["file_id"].clone())
+}
+
+#[tokio::test]
+async fn automatic_capture_skips_restricted_parents_and_transitive_inputs() {
+    let storage = Rustfs::start().await;
+    let (case, permitted_file) = reviewed_assembly(&storage).await;
+    let writer = case.writer;
     configure(&case, "every").await;
     let info = status(&case.api, case.id, writer).await;
     let directory = info["directory"].as_str().unwrap();
@@ -238,7 +244,7 @@ async fn automatic_capture_skips_restricted_parents_and_transitive_inputs() {
     let mut save = approval(&scan, "modified", permitted);
     save["automatic"] = scan["capture"]["revision"].clone();
     let receipt = case.apply(&save).await;
-    assert_eq!(receipt["file_id"], saved["entries"][3]["file_id"]);
+    assert_eq!(receipt["file_id"], permitted_file);
     let remaining = case.settled_scan().await;
     assert_eq!(remaining["capture"]["paths"], json!([]));
     assert_eq!(remaining["changes"].as_array().unwrap().len(), 2);

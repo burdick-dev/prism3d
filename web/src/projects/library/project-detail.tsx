@@ -7,7 +7,6 @@ import { useProject, useProjectFiles } from "../data/use-library";
 import { type Directory, useWorkingDirectory } from "../data/working-directory";
 import { ADD_DESIGN, type ReturnPoint, useReturnFocus, WORKSPACE } from "../location";
 import { ProjectLink } from "../project-link";
-import { RevisionPolicies } from "../revision-policies";
 import { SnapshotSection } from "../snapshots/section";
 import { FileDialogs } from "./file-dialogs";
 import { FileHistory, ImportedFile } from "./file-history";
@@ -197,7 +196,6 @@ function ProjectFiles({ project, directory }: Workspace) {
     <section id="files" tabIndex={-1} className="library-files" aria-labelledby={filesId}>
       <FilesHeading project={project} history={history.data} id={filesId} />
       <FileTarget project={project} history={history.data} fragment={fragment} />
-      {project.can_move && <RevisionPolicies projectId={project.id} />}
       {project.file_count !== undefined && (
         <LibraryReadFeedback
           query={history}

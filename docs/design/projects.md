@@ -6,7 +6,7 @@ Approved [desktop](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-De
 
 In Prism3D, use **Printers**, **Filament**, **Library**, **Workspace**, **Settings**, in that order on desktop and in the phone menu. Keep the workshop landing on Printers. [Library](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7470) opens **Projects** with **Discover** alongside it. [Workspace](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7512) opens **My Designs**. Show **Production Queue** alongside it only when the shared workflow is available. Keep configuration in Settings and open tools from the work they act on.
 
-[Standalone Projects](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7580) offers Library, Workspace and Settings. Keep personal work, available preparation tools and downloads usable without the workshop. Omit fleet, physical inventory and dispatch controls rather than offering links that cannot work.
+[Standalone Projects](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7580) offers Library, Workspace and a Settings link to the [host-provided `/settings`](../development/README.md#projects-service), not a separate settings screen. Keep personal work, available preparation tools and downloads usable without the workshop. Omit fleet, physical inventory and dispatch controls rather than offering links that cannot work.
 
 ### Saved links and return paths
 
@@ -102,9 +102,13 @@ Show the relative path, size, change and base revision where known. Require a de
 
 ## Revision policies
 
-Let members edit one file kind at a time, with the effective rule and where it came from visible. Choose workshop defaults or a storage location in Settings or Library; writers can override them on a project. Resetting an override restores inheritance. Never replace someone else's edit silently.
+For [#360](https://github.com/burdick-dev/prism3d/issues/360), use **Settings → Library → Project configuration → Revision policies**. The [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=452-339) and [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=452-341) frames show the **Library** category; keep `/settings?category=projects` and omit preview-only controls.
 
-Default to manual capture, keeping everything and individual revisions. Explain automatic capture before saving and while it is active. Keep **Scan again** and manual saves available. Grouping history into sessions must preserve revision links and actions. Label retention as a preview, including which revisions fall outside the rule. Writers can pin revisions. Nothing disappears.
+In **Policy scope**, let signed-in members choose **Workshop** or a named storage location. For **Project**, require an explicit selection from projects the member can write to. Edit one file kind at a time, and show the target, effective rule and its source before **Save policy**. Project rules override location rules, which override workshop rules. **Reset policy** restores inheritance for that file kind. Never replace someone else's edit silently. Saving or resetting a policy must not start a scan or delete revisions.
+
+Keep policy editing out of the Library list and project detail, including **Files**, on desktop and phone. Keep automatic-capture status, **Scan again**, manual review and manual saves in the project's **External changes** workflow, and keep **Pin** in revision history.
+
+Default to manual capture, keeping everything and individual revisions. Explain automatic capture before saving and while it is active. Grouping history into sessions must preserve revision links and actions. Label retention as a preview, including which revisions fall outside the rule. Nothing disappears.
 
 ## Multiple workshop storage locations
 

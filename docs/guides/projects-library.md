@@ -195,9 +195,13 @@ To rename the three supporting folders for **new imports only**, set `PROJECT_SU
 
 ## Revision policies
 
-Open **Revision policies** in **Settings → Library** or the standalone **Library**. Any signed-in workshop member can set workshop or storage-location rules. Project writers can instead open **Revision policies** on a project. Choose a file kind: CAD source, exchange, mesh, print project, sliced output, document, image or other. For example, save every observed edit to CAD sources on your NAS but keep STEP exports manual.
+Open **Settings → Library → Project configuration → Revision policies**. The category is **Library**, even though the address is `/settings?category=projects`. The [standalone Projects build](../development/README.md#projects-service) expects the host to provide `/settings`; it doesn't ship a separate settings screen.
 
-A project rule wins over its current storage location, which wins over the workshop. **Save policy** sets the whole rule for just that kind. **Reset policy** removes that override. Moving follows the new location's defaults unless the project has its own rule.
+1. In **Policy scope**, choose **Workshop**, a storage location by name, or **Project**. Any signed-in workshop member can set workshop or storage-location rules. For **Project**, explicitly select a project you can write to; you don't need to change the workshop defaults.
+2. Choose a **File kind**: CAD source, exchange, mesh, print project, sliced output, document, image or other. For example, save every settled edit to CAD sources on your NAS but keep STEP exports manual.
+3. Before choosing **Save policy**, check the target and where the effective rule comes from. **Save policy** sets the entire rule for that file kind at the selected scope. **Reset policy** removes the override so the file kind inherits again, or returns to the built-in defaults at workshop scope. If the settings changed while you were editing, reload the policies and review the latest values before saving.
+
+A project rule wins over its current storage location, which wins over the workshop. Moving follows the new location's defaults unless the project has its own rule. Saving or resetting a policy does not start a scan or delete revisions.
 
 **Capture** applies to stable edits of the current working copies only. Uploads and explicit saves always create revisions. New files, renames, missing copies and edits of older copies still need decisions.
 
@@ -208,7 +212,7 @@ A project rule wins over its current storage location, which wins over the works
 | After a quiet period | When the file's modification time is at least the chosen number of minutes old. |
 | At a scheduled interval | On the first scan with changed bytes after the interval since the last saved revision of that file. |
 
-With automatic capture on for a current file, Projects checks about once a minute while a writer has the project visible. Opening the page and **Scan again** also check for due edits. This is not a background backup: it cannot recover saves overwritten between checks. Scans read and hash files, including on S3. Use manual capture if reads are expensive or if others can write to the folder without your trust. An interrupted or rejected save needs a fresh scan. **Captured automatically** does not identify an author.
+With automatic capture on for a current file, Projects checks about once a minute while a writer has the project visible. Opening the page and **Scan again** also check for due edits. The project's **External changes** section shows automatic-capture status and is where you scan again or review changes. This is not a background backup: it cannot recover saves overwritten between checks. Scans read and hash files, including on S3. Use manual capture if reads are expensive or if others can write to the folder without your trust. An interrupted or rejected save needs a fresh scan. **Captured automatically** does not identify an author.
 
 **Retention** is a preview, not deletion. Keep everything (default), the last N saves per file, a rolling number of days, or progressively fewer checkpoints: all saves under 24 hours old, then the last per UTC day up to 30 days old, then the last per UTC month. The preview protects original revisions, branch tips, pinned revisions, recorded inputs and snapshot selections and dependencies. Use **Pin** to protect a particular revision. Even revisions outside the rule remain downloadable. No policy frees storage or changes a printer job.
 

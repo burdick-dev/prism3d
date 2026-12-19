@@ -2,20 +2,19 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Banner, Button, Select } from "../../ui";
 import { LibraryReadError, type StorageLocation } from "../data/library-api";
-import { type FileKind, kinds, type Policy, policyProblem, useRevisionPolicies } from "../data/revision-policies";
-import { useDestination } from "../data/use-destination";
-import type { PolicyTarget } from "../revision-policies";
+import {
+  type FileKind,
+  kinds,
+  type Policy,
+  type PolicyTarget,
+  policyProblem,
+  useRevisionPolicies,
+} from "../data/revision-policies";
 import { PolicyFields } from "./fields";
+import { PolicyScope, usePolicyScope } from "./scope";
 import "./editor.css";
 
-export default function Editor(target: PolicyTarget) {
-  if ("library" in target) return <LibraryPolicies />;
-  if ("locations" in target) return <SettingsPolicies locations={target.locations} />;
-  return <PolicyForm projectId={target.projectId} />;
-}
-
-// Workshop Settings has no app-wide QueryClient. Projects uses its existing history and scan cache.
-function SettingsPolicies({ locations }: { locations: StorageLocation[] }) {
+export default function Editor({ locations }: { locations: StorageLocation[] }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   return (
     <QueryClientProvider client={client}>
@@ -24,35 +23,12 @@ function SettingsPolicies({ locations }: { locations: StorageLocation[] }) {
   );
 }
 
-function LibraryPolicies() {
-  const { query, locations, refresh } = useDestination({});
-  return (
-    <>
-      {query.isError && (
-        <Banner>
-          Could not load storage locations.{" "}
-          <Button type="button" variant="secondary" onClick={refresh}>
-            Retry locations
-          </Button>
-        </Banner>
-      )}
-      <PolicyForm locations={locations} />
-    </>
-  );
-}
-
-function scopeFor(projectId: string | undefined, locationId: string) {
-  if (projectId) return "project";
-  return locationId ? "location" : "workshop";
-}
-
-function useEditor(projectId?: string) {
-  const [locationId, setLocation] = useState("");
+function useEditor(target: PolicyTarget | null) {
   const [kind, setKind] = useState<FileKind>("source");
   const [draft, setDraft] = useState<Policy>();
-  const { query, save } = useRevisionPolicies(projectId, locationId);
+  const { query, save } = useRevisionPolicies(target);
   const entry = query.data?.policies[kind];
-  const scope = scopeFor(projectId, locationId);
+  const scope = target?.scope;
   const inherited = scope !== entry?.source;
   const policy = draft ?? entry?.policy;
   const problem = policyProblem(policy);
@@ -87,8 +63,6 @@ function useEditor(projectId?: string) {
   }
 
   return {
-    locationId,
-    setLocation,
     kind,
     setKind,
     query,
@@ -112,7 +86,6 @@ function policyControls(disabled: boolean, inherited: boolean, problem?: string)
   return { disabled, saveDisabled: disabled || !!problem, resetDisabled: disabled || inherited };
 }
 
-type FormProps = { projectId?: string; locations?: StorageLocation[] };
 type State = ReturnType<typeof useEditor>;
 
 function editablePolicy({ query, policy }: State) {
@@ -120,8 +93,9 @@ function editablePolicy({ query, policy }: State) {
   return policy;
 }
 
-function PolicyForm({ projectId, locations }: FormProps) {
-  const editor = useEditor(projectId);
+function PolicyForm({ locations }: { locations: StorageLocation[] }) {
+  const selection = usePolicyScope();
+  const editor = useEditor(selection.target);
   const policy = editablePolicy(editor);
   return (
     <form
@@ -133,20 +107,25 @@ function PolicyForm({ projectId, locations }: FormProps) {
         if (policy) editor.savePolicy(policy);
       }}
     >
-      <PolicySelection editor={editor} locations={locations} />
+      <div className="policy-fields">
+        <PolicyScope selection={selection} locations={locations} disabled={editor.disabled} clearDraft={editor.edit} />
+        <FileKindSelection editor={editor} disabled={!selection.target || editor.disabled} />
+      </div>
       {policy && <RuleEditor policy={policy} editor={editor} />}
-      <Feedback editor={editor} />
+      {selection.target && <Feedback editor={editor} />}
     </form>
   );
 }
 
 function RuleEditor({ policy, editor }: { policy: Policy; editor: State }) {
   const { inherited, source, scope, edit, resetPolicy, disabled, saveDisabled, resetDisabled } = editor;
+  // The policy response identifies the source tier, not the project's location name.
+  const sourceName = source === "location" ? "this project's current storage location" : `${source} settings`;
   return (
     <>
       <p aria-live="polite">
         {inherited
-          ? `Inherited from ${source} settings. Save to override for this ${scope}.`
+          ? `Inherited from ${sourceName}. Save to override for this ${scope}.`
           : `Set for this ${scope}. Reset to inherit all settings for this file kind.`}
       </p>
       <PolicyFields policy={policy} edit={edit} disabled={disabled} />
@@ -162,44 +141,24 @@ function RuleEditor({ policy, editor }: { policy: Policy; editor: State }) {
   );
 }
 
-function PolicySelection({ editor, locations }: { editor: State; locations?: StorageLocation[] }) {
-  const { locationId, setLocation, kind, setKind, disabled, edit } = editor;
+function FileKindSelection({ editor, disabled }: { editor: State; disabled: boolean }) {
+  const { kind, setKind, edit } = editor;
   return (
-    <div className="policy-fields">
-      {locations && (
-        <Select
-          label="Policy scope"
-          value={locationId}
-          disabled={disabled}
-          onChange={(event) => {
-            edit();
-            setLocation(event.currentTarget.value);
-          }}
-        >
-          <option value="">Workshop</option>
-          {locations.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </Select>
-      )}
-      <Select
-        label="File kind"
-        value={kind}
-        disabled={disabled}
-        onChange={(event) => {
-          edit();
-          setKind(event.currentTarget.value as FileKind);
-        }}
-      >
-        {Object.entries(kinds).map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </Select>
-    </div>
+    <Select
+      label="File kind"
+      value={kind}
+      disabled={disabled}
+      onChange={(event) => {
+        edit();
+        setKind(event.currentTarget.value as FileKind);
+      }}
+    >
+      {Object.entries(kinds).map(([value, label]) => (
+        <option key={value} value={value}>
+          {label}
+        </option>
+      ))}
+    </Select>
   );
 }
 

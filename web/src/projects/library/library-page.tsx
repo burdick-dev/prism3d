@@ -5,7 +5,6 @@ import { fileCount, projectDescription, projectKind, projectPlates, projectSourc
 import { useLibrary } from "../data/use-library";
 import { DISCOVER, projectAddress, type ReturnPoint, useReturnFocus } from "../location";
 import { ProjectLink } from "../project-link";
-import { RevisionPolicies } from "../revision-policies";
 import { ImportLink, LibraryHeading, LibraryReadFeedback, NoStorageLocation } from "./parts";
 import { ProjectCover } from "./project-cover";
 
@@ -38,7 +37,6 @@ function LibraryContents({ library, ...filter }: Filter & { library: Library }) 
   return (
     <>
       {library.storage_configured === false && <NoStorageLocation />}
-      <RevisionPolicies library />
       <SavedProjects projects={library.projects} canImport={library.storage_configured} {...filter} />
     </>
   );

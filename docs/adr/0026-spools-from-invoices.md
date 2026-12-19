@@ -50,7 +50,7 @@ The person can change a match, a count, or a line's kind. A line that is still u
 
 Each spool gets the seller, the order number, the order date as bought on, and a price. The price is the line's total after the line's promotions and discounts, divided by its spools, in the invoice's currency. Tax and shipping are left out.
 
-**When.** The review asks whether the spools have arrived. If they have, the person chooses where they go, and may print labels, as with Add a spool. If not, the spools are added **On order**: they have no place, and they count in no stock, AMS matching, usage or drying until **Receive** gives them one. Receive asks where they go and offers labels.
+**When.** The review asks whether the spools have arrived. If they have, the person chooses where they go, and may print labels, as with Add a spool. If not, the spools are added **On order**: they have no place, and they count in no stock, AMS matching, usage or drying until **Receive** gives them one. Receive works on one spool, or on several selected together when part of an order arrives, and asks once where they go and offers their labels.
 
 **Repeats.** When spools from the same seller and order number already exist, the review says so once at the top, with when they were added. It adds every line still on, and skips nothing by itself.
 

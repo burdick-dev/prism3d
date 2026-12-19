@@ -1,11 +1,14 @@
 import { Button, PageHeader } from "../../ui";
 import { type Design, priorities, stages } from "../data/designs";
-import { reference, statuses, unavailable } from "./list";
+import { denied, useReference } from "../data/use-references";
+import { statuses } from "./list";
 import type { ItemProps } from "./page";
+import { OpenProject, ReadFailure, Selection } from "./selection";
 
 export function Detail(props: ItemProps) {
   const { item, show } = props;
   const { id, details, target } = item;
+  const query = useReference(target);
   const edit = () => show({ kind: "edit", id });
   return (
     <>
@@ -13,7 +16,7 @@ export function Detail(props: ItemProps) {
       <div className="workspace-panels">
         <section className="card project-panel">
           <p className="project-label">My Designs · {statuses[item.status]}</p>
-          <Reference item={item} />
+          <Reference item={item} query={query} />
           <div className="design-fact design-note">
             <span>Your note</span>
             {details.notes ?? "No note yet"}
@@ -22,7 +25,10 @@ export function Detail(props: ItemProps) {
             <Button id="edit-design" onClick={edit}>
               Edit details
             </Button>
-            {unavailable(target) && (
+            <Button variant="secondary" id="link-design" onClick={() => show({ kind: "relink", id })}>
+              {target ? "Change reference" : "Link to Library"}
+            </Button>
+            {target && (
               <Button variant="secondary" onClick={() => props.write.mutate({ action: "link", id, target: null })}>
                 Detach reference
               </Button>
@@ -34,7 +40,7 @@ export function Detail(props: ItemProps) {
           <h2>Your next step</h2>
           <PersonalFields details={details} edit={edit} />
           <div className="project-chips">
-            <Lifecycle {...props} />
+            <Lifecycle {...props} verified={query.isSuccess} />
             <Button className="danger" id="remove" onClick={() => show({ kind: "remove", id })}>
               Remove
             </Button>
@@ -63,13 +69,13 @@ function PersonalFields({ details, edit }: { details: Design["details"]; edit: (
   ));
 }
 
-function Reference({ item }: { item: Design }) {
+type ReferenceProps = { item: Design; query: ReturnType<typeof useReference> };
+
+function Reference({ item, query }: ReferenceProps) {
   const url = item.details.source_url;
-  const label = reference(item.target) ?? personalLabel(url);
   return (
     <>
-      <h2>{label}</h2>
-      {unavailable(item.target) && <p>This reference is no longer available. Your private notes are still here.</p>}
+      <LinkedTarget item={item} query={query} />
       {url && (
         <p className="design-fact">
           <span>Saved address</span>
@@ -80,8 +86,55 @@ function Reference({ item }: { item: Design }) {
   );
 }
 
-function personalLabel(url: string | null) {
-  return url ? "Saved link" : "Personal design";
+function LinkedTarget({ item, query }: ReferenceProps) {
+  if (!item.target) return <h2>{item.details.source_url ? "Saved link" : "Personal design"}</h2>;
+  if ("unavailable" in item.target) return <Missing />;
+  return <Resolved id={item.id} query={query} />;
+}
+
+function Missing() {
+  return (
+    <>
+      <h2>Reference unavailable</h2>
+      <p>This reference is no longer available. Your private notes are still here.</p>
+    </>
+  );
+}
+
+function Resolved({ id, query }: { id: string; query: ReferenceProps["query"] }) {
+  if (query.isPending) return <p role="status">Checking reference…</p>;
+  if (denied(query.error)) return <Missing />;
+  if (query.isError) return <ReadFailure retry={() => void query.refetch()} />;
+  return (
+    <>
+      <h2>{query.data.project.title}</h2>
+      <Selection value={query.data} />
+      <OpenProject value={query.data} id={id} />
+    </>
+  );
+}
+
+export function Linked({ item, show }: ItemProps) {
+  const query = useReference(item.target);
+  return (
+    <>
+      <PageHeader title="Linked to My Designs" />
+      <div className="workspace-panels">
+        <section className="card project-panel">
+          <p className="project-label">My Designs · Linked</p>
+          <h2>{item.details.title}</h2>
+          <p>Your notes, priority and progress are private. No files were copied.</p>
+          <LinkedTarget item={item} query={query} />
+          <Button onClick={() => show({ kind: "list" })}>My Designs</Button>
+        </section>
+        <section className="card project-panel">
+          <p className="project-label">Good to know</p>
+          <h2>Private reference</h2>
+          <p>Other profiles don’t inherit your link. Access is checked again every time you resume.</p>
+        </section>
+      </div>
+    </>
+  );
 }
 
 const returnActions = {
@@ -89,8 +142,8 @@ const returnActions = {
   set_aside: { action: "resume", label: "Resume" },
 } as const;
 
-function Lifecycle({ item, show, write }: ItemProps) {
-  const { id, status, target } = item;
+function Lifecycle({ item, show, write, verified }: ItemProps & { verified: boolean }) {
+  const { id, status } = item;
   if (status === "active") {
     return (
       <>
@@ -103,7 +156,7 @@ function Lifecycle({ item, show, write }: ItemProps) {
       </>
     );
   }
-  if (unavailable(target)) return null;
+  if (item.target && !verified) return null;
   const { action, label } = returnActions[status];
   const resume = () => write.mutate({ action, id }, { onSuccess: () => show({ kind: "list" }) });
   return <Button onClick={resume}>{label}</Button>;

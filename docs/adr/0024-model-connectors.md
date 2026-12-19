@@ -87,3 +87,21 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 ~~A browser extension sends the file they download with the site's own button, and the page's URL, to the project.~~
 
 The first handoff needs only a browser. Discover keeps the chosen listing in a [Projects dialog](../design/projects.md#first-drop-one-3mf-from-discover) and opens the original site separately. The person uses the site's own sign-in, profile picker and download. Only dropping or choosing a completed file sends it to Projects. The listing is attribution, not a request for the server to fetch it. The dialog neither monitors downloads nor removes the local file. A browser extension remains an optional future import method, not a requirement.
+
+### Listing links are not download requests
+
+> **Paste a link** to a source that permits it is fetched by the server.
+
+~~**Paste a link** to a source that permits it is fetched by the server.~~
+
+Saving a reference or supplying attribution never initiates a request to that address. Neither the browser nor Projects resolves the host, follows redirects, unfurls the link or loads a remote thumbnail for a bookmark. A person's **Open on site** action, a search through a configured provider, and acquiring file bytes are separate operations.
+
+Default to a completed file the person selects. This includes MakerWorld and Printables; a search result, a third-party integration or a copied link does not authorize direct access. Do not read a site's page, cookies or download history. The optional [local handoff](https://github.com/burdick-dev/prism3d/issues/300) must not be required for import.
+
+> Only dropping or choosing a completed file sends it to Projects.
+
+~~Only dropping or choosing a completed file sends it to Projects.~~
+
+Under [reviewed intake](../development/library-intake.md#transition-from-immediate-3mf-uploads), dropping or choosing a completed file selects it locally. Transfer requires a separate confirmation after checking permission for the selected use, destination and recipients.
+
+Only offer a separate retrieval action for a specifically supported source and operation. Before enabling it, document the current authorization, account scope, attribution obligations and retention limits, including whether Projects may keep a copy. Search, details, retrieval and persistent storage are independent capabilities. The network safeguards above still apply to any permitted retrieval. A source's API terms do not replace [the rights attached to the selected revision](0023-project-app.md#library-intake-and-per-revision-attribution).

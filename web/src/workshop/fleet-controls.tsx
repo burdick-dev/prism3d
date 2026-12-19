@@ -9,6 +9,8 @@ import {
   type StatusFilter,
 } from "./data/fleet";
 import { fleetCounts, type Printer } from "./data/printers";
+import type { FleetDisplay } from "./data/use-fleet-display";
+import { FleetLayoutSwitch } from "./fleet-layout-switch";
 
 export type ChangeFleet = (change: Partial<FleetView>) => void;
 
@@ -60,11 +62,13 @@ export function FleetToolbar({
   hasPrinters,
   results,
   view,
+  display,
   onChange,
 }: {
   hasPrinters: boolean;
   results: FleetResults;
   view: FleetView;
+  display: Pick<FleetDisplay, "layout" | "ready" | "setLayout">;
   onChange: ChangeFleet;
 }) {
   const emptySearch = results.searching && results.shown.length === 0;
@@ -73,15 +77,16 @@ export function FleetToolbar({
     <div className="fleet-overview">
       <div className="fleet-toolbar">
         <FleetSearch query={view.query} searching={results.searching} onChange={onChange} />
-        {hasPrinters ? (
-          <>
+        <div className="fleet-result-line">
+          {hasPrinters ? (
             <div className={emptySearch ? "fleet-results empty" : "fleet-results"}>
               <h2 aria-live="polite">{emptySearch ? "No matching printers" : count}</h2>
               {emptySearch ? <p>Try another printer name or model.</p> : null}
             </div>
-            <FleetResultControls view={view} results={results} onChange={onChange} />
-          </>
-        ) : null}
+          ) : null}
+          <FleetLayoutSwitch {...display} />
+        </div>
+        {hasPrinters ? <FleetResultControls view={view} results={results} onChange={onChange} /> : null}
       </div>
     </div>
   );

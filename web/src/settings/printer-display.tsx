@@ -1,0 +1,123 @@
+import { useId, useRef, useState } from "react";
+import { Banner, Button } from "../ui";
+import {
+  type FleetLayout,
+  fleetLayouts,
+  saveFleetPreference,
+  useFleetPreference,
+} from "../workshop/data/fleet-preference";
+import { useSectionAvailability } from "./availability";
+import { SettingsHeading } from "./heading";
+import { SettingsDialog } from "./settings-dialog";
+import "./printer-display.css";
+
+const help =
+  "The view a new visit to Printers starts in. Cards and Compact are always available on Printers, and switching there never changes this default.";
+const choices = ["cards", "compact"] as const;
+
+export function PrinterDisplaySettings() {
+  const preference = useFleetPreference();
+  const heading = useId();
+  useSectionAvailability("fleetDisplay", preference.data === null);
+  if (preference.data === null) return null;
+
+  return (
+    <section className="settings-card fleet-display-settings" aria-labelledby={heading}>
+      <SettingsHeading title="Fleet display" scope="Your profile" id={heading} />
+      {preference.data ? (
+        <DefaultView current={preference.data} />
+      ) : preference.isError ? (
+        <>
+          <Banner>Could not read the default view.</Banner>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={preference.isFetching}
+            onClick={() => void preference.refetch()}
+          >
+            Try again
+          </Button>
+        </>
+      ) : (
+        <p role="status">Loading the default view…</p>
+      )}
+    </section>
+  );
+}
+
+function DefaultView({ current }: { current: FleetLayout }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const description = useId();
+
+  function close() {
+    setOpen(false);
+    setFailed(false);
+  }
+
+  async function choose(next: FleetLayout) {
+    if (next === current) return close();
+    setBusy(true);
+    setFailed(false);
+    try {
+      await saveFleetPreference(next);
+      close();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="fleet-default-row">
+        <span>Default view</span>
+        <button
+          ref={trigger}
+          type="button"
+          className="fleet-default-trigger"
+          aria-haspopup="dialog"
+          aria-label={`Default view: ${fleetLayouts[current]}`}
+          aria-describedby={description}
+          onClick={() => setOpen(true)}
+        >
+          {fleetLayouts[current]}
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="m4 6 4 4 4-4" />
+          </svg>
+        </button>
+      </div>
+      <p className="hint fleet-default-help" id={description}>
+        {help}
+      </p>
+      {open ? (
+        <SettingsDialog
+          className="fleet-default-dialog"
+          heading="Default view"
+          busy={busy}
+          onCancel={close}
+          fallbackFocus={() => trigger.current}
+        >
+          <p>
+            Choose the view a new visit starts in. Cards and Compact are always available on Printers, and switching
+            there won’t change this default.
+          </p>
+          {failed ? <Banner>Could not save the default view. Try again.</Banner> : null}
+          <div className="fleet-default-options">
+            {choices.map((layout) => (
+              <button key={layout} type="button" disabled={busy} onClick={() => void choose(layout)}>
+                {fleetLayouts[layout]}
+              </button>
+            ))}
+          </div>
+          <Button type="button" variant="secondary" disabled={busy} onClick={close}>
+            Cancel
+          </Button>
+        </SettingsDialog>
+      ) : null}
+    </>
+  );
+}

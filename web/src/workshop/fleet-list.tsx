@@ -12,6 +12,7 @@ import {
   type StatusFilter,
 } from "./data/fleet";
 import type { Printer } from "./data/printers";
+import type { FleetDisplay } from "./data/use-fleet-display";
 import { type PrinterPowerReading, usePowerReadings } from "./data/use-power-readings";
 import type { ChangeFleet } from "./fleet-controls";
 
@@ -20,12 +21,14 @@ type CardsProps = {
   readings: ReadonlyMap<string, PrinterPowerReading> | null;
   refreshPower: () => void;
   showPrintTotals: boolean;
+  detailsFor: FleetDisplay["detailsFor"];
 };
 
 export function FleetList({
   printers,
   results,
   view,
+  detailsFor,
   onAdd,
   onChange,
   actionsFor,
@@ -33,6 +36,7 @@ export function FleetList({
   printers: readonly Printer[] | null;
   results: FleetResults;
   view: FleetView;
+  detailsFor: CardsProps["detailsFor"];
   onAdd: () => void;
   onChange: ChangeFleet;
   actionsFor: CardsProps["actionsFor"];
@@ -40,7 +44,7 @@ export function FleetList({
   const { readings, refresh } = usePowerReadings();
   if (printers === null) return <p className="quiet">Loading printers.</p>;
   const showPrintTotals = !results.searching && view.status === "printing" && isTotalOrder(view.printOrder);
-  const cards = { actionsFor, readings, refreshPower: refresh, showPrintTotals };
+  const cards = { actionsFor, readings, refreshPower: refresh, showPrintTotals, detailsFor };
   const emptySearch = printers.length > 0 && results.searching && results.shown.length === 0;
   return (
     <>
@@ -135,7 +139,14 @@ function totalLabel(printer: Printer) {
 }
 
 /** The cards stay in reading order, even when a group has several masonry columns. */
-function Cards({ shown, actionsFor, readings, refreshPower, showPrintTotals }: CardsProps & { shown: Printer[] }) {
+function Cards({
+  shown,
+  actionsFor,
+  readings,
+  refreshPower,
+  showPrintTotals,
+  detailsFor,
+}: CardsProps & { shown: Printer[] }) {
   const grid = useRef<HTMLElement>(null);
   useMasonry(grid, shown.map((printer) => printer.id).join(" "));
   return (
@@ -146,6 +157,7 @@ function Cards({ shown, actionsFor, readings, refreshPower, showPrintTotals }: C
           printer={printer}
           printTotal={showPrintTotals ? totalLabel(printer) : undefined}
           actions={actionsFor(printer)}
+          disclosure={detailsFor(printer.id)}
           powerReading={readings?.get(printer.id)}
           refreshPower={refreshPower}
         />

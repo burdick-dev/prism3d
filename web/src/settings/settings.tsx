@@ -9,6 +9,7 @@ import { HomeAssistant } from "./home-assistant/section";
 import { useSettingsLocation } from "./location";
 import { type Category, categories, settingsPath } from "./paths";
 import { People } from "./people/section";
+import { PrinterDisplaySettings } from "./printer-display";
 import { ProjectsSettings } from "./projects/section";
 import { SignInSettings } from "./sign-in/section";
 import { SpoolmanAccess } from "./spoolman/section";
@@ -60,6 +61,11 @@ export function Settings() {
               <TrustedProxies />
               <TailscaleSettings />
             </section>
+          </div>
+        </CategoryPane>
+        <CategoryPane active={active} category="printers">
+          <div className="settings-columns">
+            <PrinterDisplaySettings />
           </div>
         </CategoryPane>
         <CategoryPane active={active} category="filament">

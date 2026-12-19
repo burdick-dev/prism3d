@@ -18,13 +18,13 @@ export const spoolsUpTo = (pack: number, quantity: number) => (pack * quantity <
 type Props = { label: string; value: string; onChange: (value: string) => void };
 
 /**
- * A count to step down or up, or to type (Figma 729:246, 785:6583): from 1 to `MAX_SPOOLS`. While a
- * typed value is not a count, − and + start again from 1.
+ * A count to step down or up, or to type (Figma 729:246, 785:6583): from 1 to `MAX_SPOOLS`. While the
+ * field is empty or not a count, − and + set it to 1.
  */
 export function Stepper({ label, value, onChange }: Props) {
   const id = useId();
   const count = countFrom(value);
-  const step = (by: number) => onChange(String(Math.max(1, (count ?? 1) + by)));
+  const step = (by: number) => onChange(count === null ? "1" : String(Math.max(1, count + by)));
   return (
     <div className="invoice-stepper">
       <label htmlFor={id}>{label}</label>

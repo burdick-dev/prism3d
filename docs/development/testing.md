@@ -19,7 +19,7 @@ Semgrep Guardian scans each file an agent writes, but with a smaller rule set th
 
 A documentation-only change installs neither toolchain. The `rust` and `web` checks still report success, so the pull request can merge. A change under `web/` runs the Bun checks and does not by itself run the Rust toolchain. A workflow or `codecov.yml` change runs both suites, as does an empty diff. Other files run Rust.
 
-When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy in parallel with `rust-build`, which compiles and runs the full workspace test suite under coverage. The required `rust` check waits for both. The jobs cache their dependency builds separately. Main coverage also fills the instrumented build cache so pull requests can restore it; tests still run and produce a fresh report.
+When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy in parallel with `rust-build`, which compiles and runs the full workspace test suite under coverage. The required `rust` check waits for both. The jobs cache their dependency builds separately. Main coverage also fills the instrumented build cache so pull requests can restore it; tests still run and produce a fresh report. Both coverage jobs use `CARGO_PROFILE_TEST_DEBUG=line-tables-only` to keep source locations without linking full debug information into each test executable.
 
 Locally:
 
@@ -39,6 +39,14 @@ cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
 A test must not talk to a live workshop.
 
 Before relying on Projects' 3MF part storage, [check round-trips with real MakerWorld and Printables files](3mf-round-trip.md).
+
+## E2E build cache
+
+[Cache E2E Rust builds](../../.github/workflows/e2e-cache.yml) builds the Dockerfile's `rust-cache` target on `main` when its inputs change. It exports both release builds and their shared dependency layer to the `e2e-rust` GitHub Actions cache. Pull requests read that cache, never write it. A miss builds from source. No test results, databases or workshop volumes are restored.
+
+The `e2e` job gets the image names and targets from `docker compose ... build --print`, builds them with Bake, then starts Compose with `--no-build`. To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` twice. The second build should reuse both release builds. Editing service code or migrations should rebuild the services but reuse the dependency layer; changing a Cargo manifest or lockfile should invalidate that layer too. A web-only edit should not rebuild Rust.
+
+To compare CI timings, record the image build, sandbox startup, browser installation and Playwright steps separately. For Rust, use Cargo's `Finished` line to separate compilation from test execution and the final `test result` from report generation. Compare the same revision with cold and warm caches separately, including cache transfer time and failed attempts. Check test counts and the source files and coverable lines in `coverage-rust/lcov.info` before accepting a speedup.
 
 ## Coverage
 

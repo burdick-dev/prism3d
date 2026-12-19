@@ -219,6 +219,8 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
         "/library/import",
         "/library/d4464fe5-f670-41c5-a3a0-becd71e938ff",
         "/discover",
+        "/workspace",
+        "/workspace?from=bookmark",
         "/assets/test.js",
     ] {
         let response = get(path).await.unwrap();
@@ -229,6 +231,10 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
         );
     }
     assert_eq!(get("/does-not-exist").await.unwrap().status(), 404);
+    assert_eq!(
+        get("/workspace/does-not-exist").await.unwrap().status(),
+        404
+    );
     assert_eq!(get("/library/does-not-exist").await.unwrap().status(), 404);
     assert_eq!(
         get("/assets/does-not-exist.js").await.unwrap().status(),

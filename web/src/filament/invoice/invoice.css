@@ -216,6 +216,10 @@
   list-style: none;
 }
 
+a.invoice-option {
+  text-decoration: none;
+}
+
 .invoice-option {
   min-height: 54px;
   padding: 8px 12px;

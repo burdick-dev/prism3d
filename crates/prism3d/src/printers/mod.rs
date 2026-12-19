@@ -4,6 +4,7 @@ mod bambu;
 mod camera;
 mod changes;
 mod controls;
+mod display_preference;
 mod drying;
 mod errors;
 mod events;
@@ -34,6 +35,7 @@ mod view;
 
 pub use camera::Cameras;
 pub use changes::Changes;
+pub(crate) use display_preference::routes as display_preference_routes;
 pub use filaments::Catalog;
 pub use http::routes;
 pub use models::Model;

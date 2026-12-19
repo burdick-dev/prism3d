@@ -96,12 +96,19 @@ export const aboutHeater = (heater: string) => (error: PrinterError) =>
   error.place === "heater" && error.heater === heater;
 export const aboutCamera = (error: PrinterError) => error.place === "camera";
 
+const detailPlaces: readonly Place[] = ["slot", "unit", "heater"];
+
 /**
  * The messages about the whole printer, for the notices list, most serious first. One about a
- * slot, unit, heater, or camera the card doesn't show is listed here too, so none is lost.
+ * slot, unit, heater, or camera the card doesn't show is listed here too, including in Compact.
  */
-export function printerMessages(printer: Printer): PrinterError[] {
-  return printer.errors?.filter((error) => error.place === "printer" || !onCard(printer, error)) ?? [];
+export function printerMessages(printer: Printer, detailsHidden = false): PrinterError[] {
+  return (
+    printer.errors?.filter(
+      (error) =>
+        (detailsHidden && detailPlaces.includes(error.place)) || error.place === "printer" || !onCard(printer, error),
+    ) ?? []
+  );
 }
 
 /**

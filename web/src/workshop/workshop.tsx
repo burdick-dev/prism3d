@@ -7,18 +7,21 @@ import { useCameraViewsHere } from "./data/camera-views";
 import { aboutCamera } from "./data/errors";
 import { type FleetView, fleetResults } from "./data/fleet";
 import { type Printer, reach } from "./data/printers";
+import type { FleetDisplay } from "./data/use-fleet-display";
 import { type ChangeFleet, FleetStatusFilters, FleetToolbar } from "./fleet-controls";
 import { FleetList } from "./fleet-list";
 
 export function Workshop({
   printers,
   view,
+  display,
   onChange,
   onAdd,
   actionsFor,
 }: {
   printers: Printer[] | null;
   view: FleetView;
+  display: FleetDisplay;
   onChange: ChangeFleet;
   onAdd: () => void;
   actionsFor: (printer: Printer) => CardActions;
@@ -38,11 +41,18 @@ export function Workshop({
         }
       />
       <FleetStatusFilters printers={fleet} selected={view.status} searching={results.searching} onChange={onChange} />
-      <FleetToolbar hasPrinters={fleet.length > 0} results={results} view={view} onChange={onChange} />
-      <FleetList
-        printers={printers}
+      <FleetToolbar
+        hasPrinters={fleet.length > 0}
         results={results}
         view={view}
+        display={display}
+        onChange={onChange}
+      />
+      <FleetList
+        printers={display.ready ? printers : null}
+        results={results}
+        view={view}
+        detailsFor={display.detailsFor}
         onChange={onChange}
         onAdd={onAdd}
         actionsFor={actionsFor}

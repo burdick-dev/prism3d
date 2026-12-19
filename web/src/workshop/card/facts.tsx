@@ -14,12 +14,16 @@ export function CardFacts({
   details,
   doorRaised,
   notices = [],
+  warningsOnly = false,
 }: {
   details: Details;
   doorRaised?: boolean;
   notices?: PrinterError[];
+  warningsOnly?: boolean;
 }) {
-  const list = facts(details, doorRaised, notices.length);
+  const list = facts(details, doorRaised, notices.length).filter(
+    (fact) => !warningsOnly || fact.kind === "notices" || (fact.kind === "door" && fact.open),
+  );
   if (list.length === 0) return null;
   return (
     <ul className="facts" aria-label="Printer facts">

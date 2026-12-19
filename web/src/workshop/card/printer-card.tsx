@@ -1,4 +1,5 @@
 import "./card.css";
+import { useId } from "react";
 import { noDetails } from "../data/details";
 import { doorRaised, printerMessages, ranOutSlot } from "../data/errors";
 import { idle, type Printer, type Reach, reach } from "../data/printers";
@@ -6,6 +7,7 @@ import type { Outcome } from "../data/requests";
 import type { PrinterPowerReading } from "../data/use-power-readings";
 import { CardCameraButton, CardCameraFeed } from "./card-camera";
 import { type CardControlActions, CardControls } from "./controls";
+import { DetailsDisclosure, type PrinterDisclosure } from "./details-disclosure";
 import { CardFacts } from "./facts";
 import { CardFans } from "./fans";
 import { CardFilament } from "./filament";
@@ -33,26 +35,38 @@ export function PrinterCard({
   printer,
   printTotal,
   actions,
+  disclosure,
   powerReading,
   refreshPower,
 }: {
   printer: Printer;
   printTotal?: string;
   actions?: CardActions;
+  disclosure?: PrinterDisclosure;
   powerReading?: PrinterPowerReading;
   refreshPower?: () => void;
 }) {
   const state = reach(printer);
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
+  const readingsId = useId();
+  const showDetails = disclosure?.expanded ?? true;
   return (
     <article className={`card ${state}`}>
-      <CardHeader printer={printer} state={state} actions={actions} />
+      <CardHeader printer={printer} state={state} actions={actions} disclosure={disclosure} readingsId={readingsId} />
       {online ? <CardCameraFeed printer={printer} onControl={actions?.onControl} /> : null}
       {online ? (
-        <CardFacts details={details} doorRaised={doorRaised(printer)} notices={printerMessages(printer)} />
+        <CardFacts
+          details={details}
+          doorRaised={doorRaised(printer)}
+          notices={printerMessages(printer, !showDetails)}
+          warningsOnly={!showDetails}
+        />
       ) : null}
-      <CardBody printer={printer} state={state} actions={actions} printTotal={printTotal} />
+      <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} printTotal={printTotal} />
+      <div id={readingsId} hidden={!showDetails}>
+        {showDetails ? <CardReadings printer={printer} state={state} actions={actions} /> : null}
+      </div>
       <CardControls printer={printer} actions={actions} powerReading={powerReading} refreshPower={refreshPower} />
     </article>
   );
@@ -61,7 +75,13 @@ export function PrinterCard({
 type Part = { printer: Printer; state: Reach; actions?: CardActions };
 
 /** The picture, name and model, with the camera button and the menu. Reach shows in the job's state. */
-function CardHeader({ printer, state, actions }: Part) {
+function CardHeader({
+  printer,
+  state,
+  actions,
+  disclosure,
+  readingsId,
+}: Part & { disclosure?: PrinterDisclosure; readingsId: string }) {
   const online = state !== "offline";
   return (
     <header>
@@ -77,18 +97,18 @@ function CardHeader({ printer, state, actions }: Part) {
       <div className="card-tools">
         {online ? <CardCameraButton printer={printer} /> : null}
         {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
+        {disclosure ? <DetailsDisclosure name={printer.name} panel={readingsId} {...disclosure} /> : null}
       </div>
     </header>
   );
 }
 
-/** The job, temperatures, toolheads, fans and filament, one under another. */
-function CardBody({ printer, state, actions, printTotal }: Part & { printTotal?: string }) {
+/** The temperatures, toolheads, fans and filament, one under another. */
+function CardReadings({ printer, state, actions }: Part) {
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
   return (
     <>
-      <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} printTotal={printTotal} />
       {online ? (
         <Temperatures
           printer={printer}

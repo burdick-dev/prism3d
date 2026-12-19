@@ -1,5 +1,9 @@
 //! The bundled Library API, backed by disposable Postgres and RustFS.
 
+#[path = "library/design_links.rs"]
+mod design_links;
+#[path = "library/designs.rs"]
+mod designs;
 #[path = "library/external.rs"]
 mod external;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

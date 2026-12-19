@@ -5,14 +5,14 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use sha2::{Digest, Sha256};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgTransaction};
 use uuid::Uuid;
 
 use super::original::StagedFile;
 use super::presentation::Embedded;
 use super::upload::Failure;
 use super::{
-    ApiError, Import, Library, Profile, Project, STORAGE_TIMEOUT, settings, store, upload,
+    ApiError, Import, Lease, Library, Profile, Project, STORAGE_TIMEOUT, settings, store, upload,
     with_codec, working,
 };
 
@@ -167,36 +167,70 @@ async fn import(state: Library, profile: Profile, body: Body, mode: Mode) -> Rep
     })
     .await
     .map_err(Failure::File)?;
-    let intent = if mode == Mode::OwnDesign {
-        let hash = fingerprint(&upload, &staged)?;
-        if let Some(project) = replay(&mut tx, profile.0, import_id, Some(&hash)).await? {
+    let prepared = Prepared {
+        upload,
+        staged,
+        embedded,
+        location,
+    };
+    prepared.publish(&state, profile, tx, lease).await
+}
+
+struct Prepared {
+    upload: Import,
+    staged: StagedFile,
+    embedded: Option<Embedded>,
+    location: Uuid,
+}
+
+impl Prepared {
+    async fn publish(
+        self,
+        state: &Library,
+        profile: Profile,
+        mut tx: PgTransaction<'_>,
+        lease: Lease,
+    ) -> Reply {
+        let Self {
+            upload,
+            staged,
+            embedded,
+            location,
+        } = self;
+        let import_id = upload.import_id;
+        let fingerprint = (upload.mode == Mode::OwnDesign)
+            .then(|| fingerprint(&upload, &staged))
+            .transpose()?;
+        let intent = fingerprint.as_ref().map(|hash| hash.as_slice());
+        if intent.is_some()
+            && let Some(project) = replay(&mut tx, profile.0, import_id, intent).await?
+        {
             return Ok((StatusCode::OK, Json(project)));
         }
-        Some(hash)
-    } else {
-        None
-    };
-    settings::reserve(&mut tx, location).await?;
-    let backend = settings::backend(&mut tx, &state, location).await?;
-    tokio::time::timeout(STORAGE_TIMEOUT, staged.store(&backend, limits, &lease))
+        settings::reserve(&mut tx, location).await?;
+        let backend = settings::backend(&mut tx, state, location).await?;
+        tokio::time::timeout(
+            STORAGE_TIMEOUT,
+            staged.store(&backend, state.limits, &lease),
+        )
         .await
         .map_err(|_| ApiError::storage("time out storing project file"))??;
-    // Serialize receipt creation only after I/O. The location reservation
-    // prevents removal throughout; the current default is irrelevant here.
-    settings::lock(&mut tx).await?;
-    let intent = intent.as_ref().map(|hash| hash.as_slice());
-    if let Some(project) = replay(&mut tx, profile.0, import_id, intent).await? {
-        tx.rollback().await?;
-        return Ok((StatusCode::OK, Json(project)));
+        // Serialize receipt creation only after I/O. The location reservation
+        // prevents removal throughout; the current default is irrelevant here.
+        settings::lock(&mut tx).await?;
+        if let Some(project) = replay(&mut tx, profile.0, import_id, intent).await? {
+            tx.rollback().await?;
+            return Ok((StatusCode::OK, Json(project)));
+        }
+        let input = store::FirstFile {
+            upload,
+            embedded,
+            staged: &staged,
+            intent,
+        };
+        let project = store::insert(&mut tx, profile.0, input, location).await?;
+        let incoming = (project.revision_id, staged.content);
+        working::commit(state, tx, project.id, Some(lease), Some(incoming)).await?;
+        Ok((StatusCode::CREATED, Json(project)))
     }
-    let input = store::FirstFile {
-        upload,
-        embedded,
-        staged: &staged,
-        intent,
-    };
-    let project = store::insert(&mut tx, profile.0, input, location).await?;
-    let incoming = (project.revision_id, staged.content);
-    working::commit(&state, tx, project.id, Some(lease), Some(incoming)).await?;
-    Ok((StatusCode::CREATED, Json(project)))
 }

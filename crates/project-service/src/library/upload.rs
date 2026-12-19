@@ -96,11 +96,12 @@ pub(super) async fn receive(
         .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out. Try again."))?
 }
 
-async fn parse(
-    mut multipart: Multipart,
-    limits: Limits,
-    mode: Mode,
-) -> Result<(Import, Source), Failure> {
+struct Form {
+    fields: HashMap<String, String>,
+    file: Option<(String, StdFile)>,
+}
+
+async fn read_form(mut multipart: Multipart, limits: Limits, mode: Mode) -> Result<Form, Failure> {
     let mut fields = HashMap::new();
     let mut file = None;
     while let Some(field) = multipart.next_field().await.map_err(multipart_failed)? {
@@ -109,17 +110,41 @@ async fn parse(
                 let name = file_name(&field, mode).map_err(Failure::File)?;
                 file = Some((name, spool(field, limits.archive_bytes).await?));
             }
-            Some(name)
-                if import_field(name, mode)
-                    && field.file_name().is_none()
-                    && !fields.contains_key(name) =>
-            {
+            Some(name) if allowed_text(&fields, name, &field, mode) => {
                 let name = name.to_owned();
                 fields.insert(name, read_text(field).await?);
             }
             _ => return Err(ApiError::invalid("Unexpected or repeated import field.").into()),
         }
     }
+    Ok(Form { fields, file })
+}
+
+fn allowed_text(
+    fields: &HashMap<String, String>,
+    name: &str,
+    field: &Field<'_>,
+    mode: Mode,
+) -> bool {
+    import_field(name, mode) && field.file_name().is_none() && !fields.contains_key(name)
+}
+
+fn listing_url(url: Option<String>, mode: Mode) -> Result<Option<String>, ApiError> {
+    match url {
+        Some(url) if credential_free_http_url(&url).is_some() => Ok(Some(url)),
+        None if mode == Mode::OwnDesign => Ok(None),
+        _ => Err(ApiError::invalid(
+            "Enter an http or https listing URL without credentials.",
+        )),
+    }
+}
+
+async fn parse(
+    multipart: Multipart,
+    limits: Limits,
+    mode: Mode,
+) -> Result<(Import, Source), Failure> {
+    let Form { mut fields, file } = read_form(multipart, limits, mode).await?;
     let (file_name, source) = match mode {
         Mode::Listing => import_source(file, &mut fields)?,
         Mode::OwnDesign => local_source(file, &fields)?,
@@ -128,16 +153,7 @@ async fn parse(
         .remove("import_id")
         .and_then(|id| Uuid::parse_str(&id).ok())
         .ok_or_else(|| ApiError::invalid("An import ID (UUID) is required."))?;
-    let source_url = match fields.remove("source_url") {
-        Some(url) if credential_free_http_url(&url).is_some() => Some(url),
-        None if mode == Mode::OwnDesign => None,
-        _ => {
-            return Err(ApiError::invalid(
-                "Enter an http or https listing URL without credentials.",
-            )
-            .into());
-        }
-    };
+    let source_url = listing_url(fields.remove("source_url"), mode)?;
     Ok((
         Import {
             mode,

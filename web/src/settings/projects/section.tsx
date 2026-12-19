@@ -27,13 +27,9 @@ export function ProjectsSettings() {
       <h2 id={title} className="settings-sr-only">
         Library
       </h2>
-      <SettingsColumns layoutKey={discoverUnavailable ? "without-discover" : "with-discover"}>
+      <SettingsColumns layoutKey={String(discoverUnavailable)}>
         <StoragePanel storage={storage} />
-        {!discoverUnavailable && (
-          <div className="discover-settings-panels">
-            <DiscoverSettingsPanel settings={settings} editor={editor} />
-          </div>
-        )}
+        <DiscoverSettingsPanel settings={settings} editor={editor} unavailable={discoverUnavailable} />
         <ProjectPolicySettings storage={storage} />
       </SettingsColumns>
     </section>
@@ -58,13 +54,21 @@ function isDiscoverUnavailable({ data, error }: ReturnType<typeof useDiscoverSet
   return !data && error instanceof ProjectsUnavailable;
 }
 
-function DiscoverSettingsPanel({
-  settings,
-  editor,
-}: {
+type DiscoverPanelProps = {
   settings: ReturnType<typeof useDiscoverSettings>;
   editor: ReturnType<typeof useEditor>;
-}) {
+};
+
+function DiscoverSettingsPanel({ unavailable, ...props }: DiscoverPanelProps & { unavailable: boolean }) {
+  if (unavailable) return null;
+  return (
+    <div className="discover-settings-panels">
+      <DiscoverSettingsContent {...props} />
+    </div>
+  );
+}
+
+function DiscoverSettingsContent({ settings, editor }: DiscoverPanelProps) {
   if (settings.isPending) return <p>Loading Discover settings…</p>;
   if (settings.isError) {
     return <SettingsUnavailable editor={editor} retrying={settings.isFetching} />;

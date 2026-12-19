@@ -143,6 +143,11 @@ fn pdf_of_pages(pages: &[&[&str]]) -> Vec<u8> {
         stream.extend(b"\nendstream");
         objects.push(stream);
     }
+    pdf_file(&objects)
+}
+
+/// `objects` as a PDF file, numbered from 1, the first being the catalog.
+fn pdf_file(objects: &[Vec<u8>]) -> Vec<u8> {
     let mut file = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
     for (at, object) in objects.iter().enumerate() {
@@ -164,6 +169,119 @@ fn pdf_of_pages(pages: &[&[&str]]) -> Vec<u8> {
         .into_bytes(),
     );
     file
+}
+
+/// The PDF `pdf_of` makes, drawn as invoices really draw text: even runs in an embedded CID font
+/// whose codes mean nothing without its ToUnicode map, each run split by a kerning adjustment;
+/// odd runs in a simple font whose map covers only the capitals, moved to 0x81–0x9A, so every
+/// other character falls back to WinAnsi. A blank page with no contents follows.
+fn pdf_in_embedded_fonts(runs: &[&str]) -> Vec<u8> {
+    let mut cids: Vec<char> = Vec::new();
+    let mut content = Vec::new();
+    for (at, run) in runs.iter().enumerate() {
+        let y = 820 - 10 * at;
+        if at % 2 == 0 {
+            let codes: Vec<String> = run.chars().map(|c| cid_of(c, &mut cids)).collect();
+            let (first, second) = codes.split_at(codes.len() / 2);
+            content.extend(
+                format!(
+                    "BT /F1 8 Tf 40 {y} Td [<{}> -120 <{}>] TJ ET\n",
+                    first.concat(),
+                    second.concat()
+                )
+                .into_bytes(),
+            );
+        } else {
+            let moved: Vec<u8> = win_ansi(run).into_iter().map(capital_moved).collect();
+            content.extend(format!("BT /F2 8 Tf 40 {y} Td (").into_bytes());
+            content.extend(moved);
+            content.extend(b") Tj ET\n");
+        }
+    }
+    let cid_map: Vec<String> = cids
+        .iter()
+        .enumerate()
+        .map(|(at, &c)| format!("<{:04X}> <{:04X}>", at + 1, u32::from(c)))
+        .collect();
+    let capitals: Vec<String> = (b'A'..=b'Z')
+        .map(|capital| format!("<{:02X}> <{:04X}>", capital + 0x40, capital))
+        .collect();
+    let descriptor = "/FontDescriptor 9 0 R";
+    let objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R 10 0 R] /Count 2 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] \
+           /Resources << /Font << /F1 5 0 R /F2 7 0 R >> >> /Contents 4 0 R >>"
+            .to_vec(),
+        stream(&content),
+        b"<< /Type /Font /Subtype /Type0 /BaseFont /Invented /Encoding /Identity-H \
+           /DescendantFonts [6 0 R] /ToUnicode 8 0 R >>"
+            .to_vec(),
+        format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Invented /CIDSystemInfo \
+             << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> {descriptor} /DW 500 >>"
+        )
+        .into_bytes(),
+        format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /Invented {descriptor} \
+             /ToUnicode 11 0 R >>"
+        )
+        .into_bytes(),
+        stream(&to_unicode("<0000> <FFFF>", &cid_map)),
+        b"<< /Type /FontDescriptor /FontName /Invented /Flags 32 /FontBBox [0 0 500 700] \
+           /ItalicAngle 0 /Ascent 700 /Descent 0 /CapHeight 700 /StemV 80 >>"
+            .to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>".to_vec(),
+        stream(&to_unicode("<00> <FF>", &capitals)),
+    ];
+    pdf_file(&objects)
+}
+
+/// `c`'s code in the embedded CID font, as hex: its place among the characters seen so far.
+fn cid_of(c: char, cids: &mut Vec<char>) -> String {
+    let cid = cids
+        .iter()
+        .position(|&known| known == c)
+        .unwrap_or_else(|| {
+            cids.push(c);
+            cids.len() - 1
+        });
+    format!("{:04X}", cid + 1)
+}
+
+/// `byte` in the embedded simple font, which draws capitals from 0x81.
+fn capital_moved(byte: u8) -> u8 {
+    if byte.is_ascii_uppercase() {
+        byte + 0x40
+    } else {
+        byte
+    }
+}
+
+/// A ToUnicode CMap over `codes` mapping each pair in `pairs`, a hundred to a block.
+fn to_unicode(codes: &str, pairs: &[String]) -> Vec<u8> {
+    let mut map = format!(
+        "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
+         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
+         /CMapName /Invented-UCS def /CMapType 2 def\n\
+         1 begincodespacerange {codes} endcodespacerange\n"
+    );
+    for block in pairs.chunks(100) {
+        map.push_str(&format!(
+            "{} beginbfchar\n{}\nendbfchar\n",
+            block.len(),
+            block.join("\n")
+        ));
+    }
+    map.push_str("endcmap CMapName currentdict /CMap defineresource pop end end");
+    map.into_bytes()
+}
+
+fn stream(content: &[u8]) -> Vec<u8> {
+    let mut stream = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+    stream.extend(content);
+    stream.extend(b"\nendstream");
+    stream
 }
 
 /// `run` as a PDF string's bytes in WinAnsi, where the euro sign is 0x80, with the characters a
@@ -426,5 +544,13 @@ fn a_line_buying_more_than_anyone_reviews_is_not_read() {
     assert_eq!(
         read(&pdf_of(&runs("0"))),
         Ok(Reading::NoParser(FileKind::Pdf))
+    );
+}
+
+#[test]
+fn a_pdf_drawn_in_embedded_fonts_reads_through_their_unicode_maps() {
+    assert_eq!(
+        read(&pdf_in_embedded_fonts(PDF_RUNS)),
+        read(&pdf_of(PDF_RUNS)),
     );
 }

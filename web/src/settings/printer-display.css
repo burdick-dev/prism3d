@@ -39,10 +39,17 @@
   max-inline-size: min(27.5rem, calc(100% - 2rem));
 }
 
+.fleet-default-dialog .dialog-body {
+  padding: 1.5rem;
+}
+
+.fleet-default-dialog p:not(.banner) {
+  font: var(--type-body);
+}
+
 .fleet-default-options {
   display: grid;
-  gap: 0.625rem;
-  margin-block: 0.875rem;
+  gap: 0.875rem;
 }
 
 .fleet-default-options > button {
@@ -53,6 +60,20 @@
   color: var(--ink);
   font: var(--type-body);
   text-align: start;
+}
+
+.fleet-default-dialog .fleet-default-cancel {
+  justify-self: start;
+  min-height: 2.5rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+@media (width < 720px) {
+  .fleet-default-dialog .dialog-body {
+    padding: 1.25rem;
+  }
 }
 
 .fleet-default-trigger:focus-visible,

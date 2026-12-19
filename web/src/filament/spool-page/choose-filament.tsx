@@ -6,6 +6,7 @@ import { weight } from "../data/format";
 import type { InvoiceColor } from "../data/invoice";
 import type { Spool } from "../data/spools";
 import { type Choices, choiceName, chooseFilament, getChoices } from "../data/to-choose";
+import { Attribution } from "../frame";
 import { Swatch } from "../swatch";
 import { SpoolDialog } from "./dialog";
 import { Colors } from "./link-search";
@@ -17,7 +18,8 @@ const opensChoosing = (search: string) => search.replace(/^\?/, "").split("&").i
 
 /**
  * A spool whose filament is to be chosen (Figma 729:269): what it is and why it matters, above the
- * rest of its page, and Choose filament. Once one is chosen, which filament it now is (729:273).
+ * rest of its page, and Choose filament. Once one is chosen, which filament it now is (729:273). A
+ * removed spool offers only Restore.
  */
 export function ToChoose({
   spool,
@@ -28,16 +30,18 @@ export function ToChoose({
   search: string;
   onChosen: (spool: Spool) => void;
 }) {
-  const [choosing, setChoosing] = useState(() => opensChoosing(search));
   const [chosen, setChosen] = useState(false);
-  if (!spool.to_choose) return chosen ? <Matched spool={spool} /> : null;
-  // A removed spool offers only Restore.
-  if (spool.removed_at) return null;
   const linked = (linked: Spool) => {
     setChosen(true);
-    setChoosing(false);
     onChosen(linked);
   };
+  if (spool.to_choose) return spool.removed_at ? null : <Unchosen spool={spool} search={search} onChosen={linked} />;
+  return chosen ? <Matched spool={spool} /> : null;
+}
+
+/** The strip saying the filament is to be chosen, and Choose filament while it is open. */
+function Unchosen({ spool, search, onChosen }: { spool: Spool; search: string; onChosen: (spool: Spool) => void }) {
+  const [choosing, setChoosing] = useState(() => opensChoosing(search));
   return (
     <>
       <section className="now-in-catalog" aria-label="Filament to be chosen">
@@ -49,7 +53,7 @@ export function ToChoose({
           Choose filament
         </button>
       </section>
-      {choosing ? <ChooseFilament spool={spool} onChosen={linked} onClose={() => setChoosing(false)} /> : null}
+      {choosing ? <ChooseFilament spool={spool} onChosen={onChosen} onClose={() => setChoosing(false)} /> : null}
     </>
   );
 }
@@ -153,6 +157,7 @@ function Found({ choices, busy, onChoose }: { choices: Choices; busy: boolean; o
           Find another in the catalog
         </button>
       )}
+      <Attribution text={choices.attribution} />
     </>
   );
 }

@@ -5,8 +5,8 @@ import type { InvoiceColor } from "./invoice";
 import { send } from "./spool-changes";
 import type { Spool } from "./spools";
 
-/** What the seller called the spool, and the catalog colors it likely is. */
-export type Choices = { name: string; candidates: InvoiceColor[] };
+/** What the seller called the spool, the catalog colors it likely is, and the catalog's credit. */
+export type Choices = { name: string; candidates: InvoiceColor[]; attribution: string | null };
 
 export const getChoices = (code: string) => send<Choices>("GET", `/api/filament/spools/${code}/choices`);
 

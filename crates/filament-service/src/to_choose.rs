@@ -24,6 +24,8 @@ struct Choices {
     name: String,
     /// The likely colors the catalog still has, in the order they were found.
     candidates: Vec<ColorChoice>,
+    /// The catalog's credit, for the names and colors shown (ADR 0016).
+    attribution: Option<String>,
 }
 
 /// The likely colors of `to_choose` that `catalog` has.
@@ -53,6 +55,7 @@ pub async fn choices(
     Ok(Json(Choices {
         name: to_choose.0.name,
         candidates,
+        attribution: state.catalog.attribution().map(str::to_string),
     })
     .into_response())
 }

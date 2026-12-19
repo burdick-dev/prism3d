@@ -70,6 +70,9 @@ async fn a_spool_to_be_chosen_is_listed_by_the_name_it_was_sold_as() {
         "a color the catalog lacks is left out, and an alias names its color"
     );
     assert_eq!(choices["candidates"][0]["color"], "Red");
+    let credit = service.get("/api/filament/catalog").await["attribution"].clone();
+    assert!(credit.is_string(), "{credit}");
+    assert_eq!(choices["attribution"], credit, "the catalog's credit");
 }
 
 #[tokio::test]

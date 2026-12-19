@@ -41,6 +41,19 @@ pub struct Writing<'a> {
     pub address: Option<&'a str>,
     pub confirmed_host: Option<&'a str>,
     pub sealed_key: Option<&'a [u8]>,
+    /// Without a new key: the saved key the provider was checked with, which must still be the
+    /// one kept.
+    pub checked_key: Option<&'a [u8]>,
+}
+
+/// How a save ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Saved,
+    /// A native provider would be left without a key.
+    KeyNeeded,
+    /// The key kept is not the one the provider was checked with: another save changed it.
+    Changed,
 }
 
 pub async fn read(pool: &PgPool, scope: Scope) -> Result<Option<Saved>, sqlx::Error> {
@@ -72,21 +85,35 @@ macro_rules! upsert {
 }
 
 /// Saves the provider for `scope`, in place of any it had. Without a new key, the key it has stays
-/// for the same kind of provider at the same address. Its row is locked from reading that key to
-/// writing, so a key another save puts in meanwhile is never undone. False, and nothing saved, when
-/// a native provider would be left without a key.
-pub async fn save(pool: &PgPool, scope: Scope, writing: &Writing<'_>) -> Result<bool, sqlx::Error> {
+/// for the same kind of provider at the same address, if it is the key the provider was checked
+/// with. Its row is locked from reading that key to writing, so a key another save puts in
+/// meanwhile is never undone. Nothing is saved unless the outcome is `Saved`.
+pub async fn save(
+    pool: &PgPool,
+    scope: Scope,
+    writing: &Writing<'_>,
+) -> Result<Outcome, sqlx::Error> {
     let mut change = pool.begin().await?;
     let sealed = match writing.sealed_key {
         Some(new) => Some(new.to_vec()),
         None => current_key(&mut change, scope, writing).await?,
     };
-    if writing.kind.native() && sealed.is_none() {
-        return Ok(false);
+    let outcome = outcome(writing, sealed.as_deref());
+    if outcome == Outcome::Saved {
+        upsert(&mut change, scope, writing, sealed).await?;
+        change.commit().await?;
     }
-    upsert(&mut change, scope, writing, sealed).await?;
-    change.commit().await?;
-    Ok(true)
+    Ok(outcome)
+}
+
+fn outcome(writing: &Writing<'_>, sealed: Option<&[u8]>) -> Outcome {
+    if writing.sealed_key.is_none() && sealed != writing.checked_key {
+        Outcome::Changed
+    } else if writing.kind.native() && sealed.is_none() {
+        Outcome::KeyNeeded
+    } else {
+        Outcome::Saved
+    }
 }
 
 async fn upsert(

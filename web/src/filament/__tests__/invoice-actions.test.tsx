@@ -159,3 +159,29 @@ test("a matched line's filament the catalog no longer has offers no match", asyn
 
   expect(await screen.findByText("The catalog has no likely match.")).toBeTruthy();
 });
+
+test("a catalog that can't be read says so on Choose filament", async () => {
+  const { user } = await open({ [FILAMENT]: { status: 500 } });
+  await choose(user);
+  await screen.findByRole("heading", { level: 1, name: "Review purchase" });
+
+  await user.click(within(card("01")).getByRole("button", { name: "Change match" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe("The catalog couldn’t be read. Cancel, then try again.");
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+});
+
+test("a multipack left out says how many spools it would add again", async () => {
+  const multipack = { ...review.lines[1], pack: 2, quantity: 2, spools: 4 };
+  const { user } = await open({ [REVIEW]: { body: { ...review, lines: [multipack] } } });
+  await choose(user);
+  await screen.findByRole("heading", { level: 1, name: "Review purchase" });
+
+  await user.click(within(card("01")).getByRole("button", { name: "Change line kind" }));
+  await user.click(screen.getByRole("button", { name: "Not filament" }));
+  await user.click(within(card("01")).getByRole("button", { name: "Change line kind" }));
+
+  expect(within(screen.getByRole("region", { name: "If included" })).getByText(/^4 unmatched spools/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Treat as filament" }));
+  expect(spoolsToAdd()).toBe("4 spools");
+});

@@ -45,13 +45,13 @@ async function optionsFor(original: InvoiceLine): Promise<InvoiceColor[]> {
 
 /** Choose filament (Figma 729:242, 729:244): the catalog colors the line could be. */
 export function ChooseFilament({ at, line, original, onApply, onClose }: LineScreenProps) {
-  const { value: options } = useLoad(optionsKey(original), () => optionsFor(original));
+  const { value: options, error } = useLoad(optionsKey(original), () => optionsFor(original));
   return (
     <Columns
       main={
         <section className="invoice-card" aria-labelledby="invoice-match">
           <h2 id="invoice-match">Line {twoDigits(at)} · Match</h2>
-          <Options options={options} onChoose={(color) => onApply({ color })} />
+          <Options options={options} failed={Boolean(error)} onChoose={(color) => onApply({ color })} />
           {/* A line the file matched has no later: its match stays until another is chosen. */}
           <ScreenActions
             later={original.match.kind === "matched" ? null : () => onApply({ color: null })}
@@ -72,8 +72,15 @@ export function ChooseFilament({ at, line, original, onApply, onClose }: LineScr
   );
 }
 
-/** The colors to match, once read; none is said plainly. */
-function Options({ options, onChoose }: { options: InvoiceColor[] | null; onChoose: (color: InvoiceColor) => void }) {
+type ReadOptionsProps = {
+  options: InvoiceColor[] | null;
+  failed: boolean;
+  onChoose: (color: InvoiceColor) => void;
+};
+
+/** The colors to match, once read; none, or a catalog that could not be read, is said plainly. */
+function Options({ options, failed, onChoose }: ReadOptionsProps) {
+  if (failed) return <p role="alert">The catalog couldn’t be read. Cancel, then try again.</p>;
   if (options?.length === 0) return <p className="invoice-note">The catalog has no likely match.</p>;
   return <ColorOptions options={options ?? []} name={colorName} hint="Use this match" onChoose={onChoose} />;
 }
@@ -123,7 +130,7 @@ export function ScreenActions({ later, onClose }: { later: (() => void) | null; 
 /** What the line adds once it is filament, or that it adds nothing once it is not. */
 function ifChanged(line: InvoiceLine, currency: string | null): [string, string] {
   if (isFilament(line)) return ["If excluded", "Nothing is added, and its price leaves the total."];
-  const spools = counted(line.quantity, "unmatched spool", "unmatched spools");
+  const spools = counted((line.pack ?? 1) * line.quantity, "unmatched spool", "unmatched spools");
   return ["If included", `${spools} · ${money(line.total, currency)}. You can choose its filament after import.`];
 }
 

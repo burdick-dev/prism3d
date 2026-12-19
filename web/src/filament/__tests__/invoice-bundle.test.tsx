@@ -120,6 +120,7 @@ test("a bundle's count is changed on its own screen, and fewer spools drop the l
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save count" }).disabled).toBe(true);
   await setCount(user, "10000");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save count" }).disabled).toBe(true);
+  expect(screen.getByText("Enter whole numbers from 1, for at most 9,999 spools.")).toBeTruthy();
   await setCount(user, "4");
   await user.click(screen.getByRole("button", { name: "Save count" }));
 
@@ -153,6 +154,9 @@ test("a bundle whose name gives no count asks for one, and isn't counted until i
 
   await user.click(within(card("01")).getByRole("button", { name: "Enter count" }));
   expect(screen.getByRole<HTMLInputElement>("spinbutton", { name: "Spools" }).value).toBe("");
+  await user.click(screen.getByRole("button", { name: "Increase Spools" }));
+  expect(screen.getByRole<HTMLInputElement>("spinbutton", { name: "Spools" }).value).toBe("1");
+  await setCount(user, "");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save count" }).disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "Clear count" })).toBeNull();
   await setCount(user, "3");
@@ -196,4 +200,10 @@ test("one bundle is open at a time, and uncounted ones are each named, even two 
   await user.click(within(card("02")).getByRole("button", { name: "02 / Bundle ›" }));
   expect(within(card("02")).getByText("USD 0.01")).toBeTruthy();
   expect(spoolsToAdd()).toBe("6 spools");
+});
+
+test("a total too large for ordinary money still shares among the bundle's spools", async () => {
+  await openBundle([bundle({ total: 1.2e21, pack: 2, spools: 2 })]);
+
+  expect(within(card("01")).getByText("USD 600000000000000000000.00")).toBeTruthy();
 });

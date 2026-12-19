@@ -3,8 +3,8 @@
 
 /** `value`'s size as a whole number of `scale`ths, exactly as the service wrote it. */
 function decimal(value: number): { units: bigint; scale: bigint } {
-  const text = Math.abs(value).toString();
-  const plain = text.includes("e") ? Math.abs(value).toFixed(12) : text;
+  // Plain digits, as `toString` writes 1e21 and up, and 1e-7 and down, with an exponent.
+  const plain = Math.abs(value).toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
   const [whole, fraction = ""] = plain.split(".");
   return { units: BigInt(whole + fraction), scale: 10n ** BigInt(fraction.length) };
 }

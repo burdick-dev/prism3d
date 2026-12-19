@@ -136,6 +136,7 @@ export function HowManySpools({ line, original, currency, onCount, onClose }: Co
           </dl>
           <p>Enter the number of rolls in the pack. Reducing the count removes rows from the end.</p>
           <Stepper label="Spools" value={value} onChange={setValue} />
+          {count !== null && !fits ? <p>{TOO_MANY}</p> : null}
           <CountActions
             onSave={fits ? () => onCount(count) : null}
             onClear={clearable(line, original) ? () => onCount(null) : null}

@@ -26,15 +26,27 @@
   min-width: 0;
 }
 
-.camera-tile .camera-feed:not(:fullscreen, [data-camera-fullscreen]) {
+.camera-tile .camera-feed {
   border: 1px solid var(--line);
   border-radius: 0.875rem;
+}
+
+.camera-tile:is(:fullscreen, [data-camera-fullscreen]) > .camera-feed {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
 }
 
 .camera-tile .camera-feed > :is(video, img),
 .camera-tile .camera-snapshot > img {
   object-fit: cover;
   touch-action: auto;
+}
+
+.camera-tile:is(:fullscreen, [data-camera-fullscreen]) :is(video, img) {
+  object-fit: contain;
 }
 
 .camera-tile .camera-live {

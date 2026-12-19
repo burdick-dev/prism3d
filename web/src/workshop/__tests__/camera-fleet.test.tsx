@@ -94,13 +94,23 @@ test("hiding no-camera printers changes the Cameras count but not the fleet filt
 });
 
 test("limited playback grants the next tile a live feed when the first collapses", async () => {
-  const { user } = openFleet({ live_feeds: "limited", max_live_feeds: 1 });
+  const { api, user } = openFleet({ live_feeds: "limited", max_live_feeds: 1 });
+  const photo = "/api/printers/2/camera/snapshot";
+  api.route(`GET ${photo}`, { body: "frame" });
   await user.click(await screen.findByRole("button", { name: "Cameras" }));
-  await screen.findByLabelText("Camera snapshot, Lab");
+  await screen.findByRole("img", { name: "Snapshot from Lab" });
+  expect(tile("Lab").getByText("Snapshot · 0 s ago")).toBeTruthy();
   expect(tile("Atlas").getByRole("img", { name: "Live camera" })).toBeTruthy();
   expect(tile("Lab").queryByRole("img", { name: "Live camera" })).toBeNull();
   await user.click(tile("Atlas").getByRole("button", { name: "Collapse camera, Atlas" }));
   expect(tile("Lab").getByRole("img", { name: "Live camera" })).toBeTruthy();
+});
+
+test("a failed snapshot explains that it is unavailable without opening another live feed", async () => {
+  const { user } = openFleet({ live_feeds: "limited", max_live_feeds: 1 });
+  await user.click(await screen.findByRole("button", { name: "Cameras" }));
+  await screen.findByText("Snapshot unavailable");
+  expect(tile("Lab").queryByRole("img", { name: "Live camera" })).toBeNull();
 });
 
 test("a new visit can open directly in Cameras without writing that preference", async () => {

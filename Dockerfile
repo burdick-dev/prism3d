@@ -20,14 +20,27 @@ RUN set -eu; \
     cargo clean --release -p prism3d -p filament -p filament-service -p project-service; \
     rm -r crates
 
-COPY crates crates
+# Cargo parses every workspace member even when building only one service.
+# Keep the unused manifests valid, but fail if a new dependency is missing its
+# real source instead of silently linking a stand-in.
+COPY --parents crates/*/Cargo.toml ./
+RUN set -eu; \
+    for crate in crates/*; do \
+        mkdir "$crate/src"; \
+        echo 'compile_error!("missing service build input in Dockerfile");' > "$crate/src/lib.rs"; \
+    done
 
 # Build in parallel from the same dependencies without unifying features. Projects
 # enables another rustls provider; filament enables serde_json's preserve_order.
+# Copy whole production crates so build scripts, migrations and fonts travel
+# with their service. Integration tests and test-support don't ship.
 FROM rust-source AS rust
+COPY --parents --exclude=crates/*/tests --exclude=crates/filament-service/api \
+    crates/prism3d crates/filament crates/filament-service ./
 RUN cargo build --release --locked -p prism3d -p filament-service
 
 FROM rust-source AS project-rust
+COPY --parents --exclude=crates/*/tests crates/project-service ./
 RUN cargo build --release --locked -p project-service
 
 # Seed both builds in one CI cache without requiring either image to build the other.

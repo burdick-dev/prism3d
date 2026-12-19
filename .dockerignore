@@ -2,5 +2,6 @@ target
 web/node_modules
 web/dist
 web/dist-projects
+web/dist-projects-standalone
 .git
 .delta

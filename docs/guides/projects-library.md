@@ -10,9 +10,15 @@ Compose creates a private RustFS bucket for the Library and manages its local cr
 
 **Upgrading an existing Library:** keep the same deployment settings, keys and mounts. Projects registers the existing destination as the default and binds existing projects to it without copying their files. Don't remove or change an existing `PROJECT_S3_*` destination to switch buckets. A mismatched destination is unavailable, not a replacement for the original. Back up Postgres and storage before upgrading, and upgrade all Projects instances together.
 
-## Import a model
+## Find your projects
 
-Library uses your Prism3D profile. An open workshop still asks you to sign in when you choose **Projects**. If you're already signed in, the same session opens Projects without another prompt.
+The former **Projects** menu entry is now two destinations. Choose **Library → Projects** (`/projects/library`) to browse saved projects or **Library → Discover** to search model sites. Existing `/projects`, `/projects/` and `/projects/discover` bookmarks still open Discover. Import and individual project links keep their destinations.
+
+**Workspace → My Designs** (`/projects/workspace`) is for personal work. For now it offers **Browse Library** and a shortcut to your most recent project, if available. The Library count is not a count of active designs. Saving a project does not add it to a queue.
+
+Both destinations use your Prism3D profile. Even in an open workshop, sign in if prompted to return to the requested page. On a phone, open **Menu** to switch destinations.
+
+## Import a model
 
 1. Choose **Import this model** on a Discover result. The original listing opens in a separate window or tab. If it doesn't open, use the site link in the import dialog.
 2. Sign in on the original site if needed, pick a print profile and download the `.3mf`.
@@ -20,7 +26,7 @@ Library uses your Prism3D profile. An open workshop still asks you to sign in wh
 
 Choosing or dropping one 3MF (up to 64 MiB) starts the import immediately. Your local copy stays on your device. If the connection drops, use **Retry import** so the server can recognize a save that already succeeded. If you dismiss the error, **Resume import** on that search result brings the attempt back. After leaving the results, check Library before starting over.
 
-For a file you already have or to enter your own attribution, open **Projects → Library → Import 3MF**. Choose the file, paste the listing URL, check **Save to** and select **Save project**. Leave the name, creator or license blank to use information in the 3MF when available.
+For a file you already have or to enter your own attribution, open **Library → Projects → Import 3MF**. Choose the file, paste the listing URL, check **Save to** and select **Save project**. Leave the name, creator or license blank to use information in the 3MF when available.
 
 Both paths open the saved project. Under **Files**, choose:
 
@@ -41,7 +47,7 @@ The `projects_blobs` Compose volume holds the files and Postgres holds the Libra
 
 ## Browse a project's files
 
-Open **Projects → Library** and select a project. **Files** counts logical files separately from revisions. **Latest files** adds up the latest saved size of each file when all sizes are known. It is not disk or bucket usage: older saves, compression, shared content and working copies are not counted.
+Open **Library → Projects** and select a project. **Files** counts logical files separately from revisions. **Latest files** adds up the latest saved size of each file when all sizes are known. It is not disk or bucket usage: older saves, compression, shared content and working copies are not counted.
 
 Use **Find files** to search by name (including an earlier saved name), model, kind or published path. Narrow the list with **Type**, **Pinned** or **Branched**. Pinned matches a file with *any* pinned revision. A branched file has more than one tip, meaning a revision with no child. **All files** clears the selection and filters.
 

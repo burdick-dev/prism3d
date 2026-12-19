@@ -1,0 +1,54 @@
+.sidebar-help {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "panel panel"
+    "documentation documentation"
+    "about github";
+}
+
+.sidebar-documentation {
+  grid-area: documentation;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+  border-block-start: 1px solid var(--line);
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+.sidebar-documentation > svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sidebar-documentation small {
+  font: var(--type-secondary);
+}
+
+.sidebar-github {
+  grid-area: github;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.5rem;
+  color: var(--ink);
+}
+
+.sidebar-github:hover {
+  background: var(--sunken);
+}
+
+.sidebar .sidebar-github > svg {
+  fill: currentColor;
+  stroke: none;
+}

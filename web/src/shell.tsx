@@ -1,7 +1,7 @@
 import { type ReactNode, useId, useState } from "react";
 import { Mark } from "./brand/mark";
 import { useNarrowMenu } from "./shell-menu";
-import { SidebarHelp, SidebarToggle, WorkshopLinks } from "./shell-navigation";
+import { SidebarHelp, SidebarSettingsLink, SidebarToggle, WorkshopLinks } from "./shell-navigation";
 import "./shell.css";
 
 type Props = { current: string; children: ReactNode; standaloneProjects?: boolean };
@@ -74,8 +74,14 @@ export function Shell({ current, children, standaloneProjects = false }: Props) 
               collapsed={collapsed}
               onSelect={menu.select}
             />
+            {menu.open && <SidebarSettingsLink current={current} onClick={menu.select} />}
           </nav>
-          {collapsed ? null : <SidebarHelp />}
+          {!collapsed && (
+            <div className="sidebar-footer">
+              <SidebarHelp />
+              <SidebarSettingsLink current={current} />
+            </div>
+          )}
         </div>
         <SidebarToggle collapsed={collapsed} onClick={toggleSidebar} />
       </aside>

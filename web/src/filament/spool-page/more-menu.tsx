@@ -4,23 +4,27 @@ import { Menu } from "../menu";
 
 /**
  * The spool page's More menu (Figma 300:2997): Add another like this, Edit purchase and Edit
- * filament, and Link to the catalog for a custom spool the catalog now has.
+ * filament, which a spool whose filament is to be chosen leaves out, and Link to the catalog for a
+ * custom spool the catalog now has.
  */
 export function MoreMenu({
   code,
+  copyable = true,
   onEdit,
   onDetails,
   onLink,
 }: {
   code: string;
+  /** Add another like this, which a spool whose filament is to be chosen has nothing to copy for. */
+  copyable?: boolean;
   onEdit: () => void;
-  onDetails: () => void;
+  onDetails?: () => void;
   onLink?: () => void;
 }) {
   const items = [
-    { label: "Add another like this", action: () => navigate(likeHref(code)) },
+    ...(copyable ? [{ label: "Add another like this", action: () => navigate(likeHref(code)) }] : []),
     { label: "Edit purchase", action: onEdit },
-    { label: "Edit filament", action: onDetails },
+    ...(onDetails ? [{ label: "Edit filament", action: onDetails }] : []),
     ...(onLink ? [{ label: "Link to the catalog", action: onLink }] : []),
   ];
   return <Menu trigger="More ▾" className="pill secondary" items={items} />;

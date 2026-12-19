@@ -1,5 +1,6 @@
 import { materialName } from "../../material";
 import { colorHref } from "../data/catalog";
+import { weight } from "../data/format";
 import type { Spool } from "../data/spools";
 import { toLabel } from "../label-card";
 import { Link } from "../link";
@@ -28,8 +29,16 @@ export function HeaderAction({
   /** Opens Link to the catalog, for a custom spool the catalog now has. */
   onLink?: () => void;
 }) {
+  // A spool whose filament is to be chosen has no values to edit or copy until it is.
+  const chosen = !spool.to_choose;
   const more = (
-    <MoreMenu code={spool.code} onEdit={() => onOpen("edit")} onDetails={() => onOpen("details")} onLink={onLink} />
+    <MoreMenu
+      code={spool.code}
+      copyable={chosen}
+      onEdit={() => onOpen("edit")}
+      onDetails={chosen ? () => onOpen("details") : undefined}
+      onLink={onLink}
+    />
   );
   // A removed spool offers only Restore, in its banner.
   if (spool.removed_at) return null;
@@ -127,6 +136,7 @@ export function meta(spool: Spool, narrow: boolean): string {
 
 function metaParts(spool: Spool, narrow: boolean): string[] {
   const filament = spool.filament;
+  if (spool.to_choose) return ["Filament to be chosen", weight(spool.starting_grams)];
   if (!filament) return ["Its color has left the Open Filament Database."];
   const parts = [...(spool.custom ? ["Custom spool"] : []), `${filament.brand} ${filament.name}`];
   if (!narrow) {

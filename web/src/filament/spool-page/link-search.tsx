@@ -95,7 +95,7 @@ export function LinkSearch({
 }
 
 /** The chosen filament's colors: radio, swatch, name and hex, nothing picked at first. */
-function Colors({
+export function Colors({
   filament,
   chosen,
   onChoose,

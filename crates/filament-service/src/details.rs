@@ -9,6 +9,7 @@ use filament::details::Edits;
 use filament::details::SizeKey;
 use filament::details::changed;
 use filament::details::guess_size;
+use filament::spool::ToChoose;
 use serde::Deserialize;
 use serde::Serialize;
 use sqlx::PgPool;
@@ -24,12 +25,15 @@ pub struct Stored {
     pub copy: Option<Details>,
     #[serde(default)]
     pub edited: Edits,
+    /// The filament still to be chosen, for a spool that has no copy until it is.
+    #[serde(default)]
+    pub to_choose: Option<ToChoose>,
 }
 
 /// SQL for the column a query selects as [`Stored`], for a spool named `s`.
 macro_rules! stored {
     () => {
-        "jsonb_build_object('copy', s.details, 'edited', s.details_edited)"
+        "jsonb_build_object('copy', s.details, 'edited', s.details_edited, 'to_choose', s.to_choose)"
     };
 }
 pub(crate) use stored;
@@ -52,6 +56,13 @@ impl Stored {
     /// The names and few values lists show.
     pub fn entry(&self) -> Option<Entry> {
         self.shown().map(|details| details.entry())
+    }
+
+    /// The name the seller gave a spool whose filament is still to be chosen.
+    pub fn to_choose(&self) -> Option<String> {
+        self.to_choose
+            .as_ref()
+            .map(|to_choose| to_choose.name.clone())
     }
 }
 

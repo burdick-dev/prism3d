@@ -61,7 +61,7 @@ pub async fn values(
     .fetch_optional(&state.pool)
     .await?;
     let (stored, custom) = found.ok_or_else(no_spool)?;
-    let Stored { copy, edited } = stored.0;
+    let Stored { copy, edited, .. } = stored.0;
     let copy = copy.ok_or_else(no_copy)?;
     let (values, yours) = match copy.effective(&edited) {
         Ok(effective) => (effective.details, effective.yours),
@@ -148,7 +148,7 @@ pub async fn apply(change: &mut Change<'_>, code: &str, changes: &Edits) -> Resu
     .fetch_optional(&mut **change)
     .await?;
     let (id, stored) = found.ok_or_else(no_spool)?;
-    let Stored { copy, edited } = stored.0;
+    let Stored { copy, edited, .. } = stored.0;
     let copy = copy.ok_or_else(no_copy)?;
     let after = changed(&edited, changes)?;
     copy.effective(&after)

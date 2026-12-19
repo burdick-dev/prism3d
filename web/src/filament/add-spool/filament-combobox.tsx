@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { materialName } from "../../material";
 import { type Card, filtersFrom, searchFilaments } from "../data/catalog";
+import { Attribution } from "../frame";
 import type { Start } from "./custom-form";
 import "./add-spool.css";
 import "./custom-spool.css";
@@ -8,21 +9,31 @@ import "./custom-spool.css";
 /** How many catalog filaments a search offers. */
 const OFFERED = 6;
 
-/** The catalog's filaments matching `query`: none for a blank query, [] when the search fails. */
-function useMatches(query: string | null): Card[] | null {
-  const [found, setFound] = useState<{ query: string; cards: Card[] } | null>(null);
+type Found = { query: string; cards: Card[]; attribution: string | null };
+
+/**
+ * The catalog's filaments matching `query`, and the credit the search answered with: none for a
+ * blank query, [] when the search fails.
+ */
+function useMatches(query: string | null): [Card[] | null, string | null] {
+  const [found, setFound] = useState<Found | null>(null);
   useEffect(() => {
     if (!query?.trim()) return;
     let live = true;
     void searchFilaments(filtersFrom(`?${new URLSearchParams({ q: query })}`), 0).then(
-      (page) => live && setFound({ query, cards: page.filaments.slice(0, OFFERED) }),
-      () => live && setFound({ query, cards: [] }),
+      (page) => live && setFound({ query, cards: page.filaments.slice(0, OFFERED), attribution: page.attribution }),
+      () => live && setFound({ query, cards: [], attribution: null }),
     );
     return () => {
       live = false;
     };
   }, [query]);
-  return query?.trim() && found?.query === query ? found.cards : null;
+  return query?.trim() && found?.query === query ? [found.cards, found.attribution] : [null, null];
+}
+
+/** The catalog's credit under the matches, where the field asks for it and they are listed. */
+function MatchesCredit({ credit, open, text }: { credit: boolean; open: boolean; text: string | null }) {
+  return credit && open ? <Attribution text={text} /> : null;
 }
 
 /**
@@ -34,6 +45,7 @@ export function FilamentCombobox({
   name,
   onStart,
   offerBlank = true,
+  credit = false,
 }: {
   chosen: string;
   /** The chosen filament's brand and name, once known. */
@@ -41,12 +53,14 @@ export function FilamentCombobox({
   onStart: (start: Start) => void;
   /** Whether a search that finds nothing offers Start blank, as Add a custom spool does. */
   offerBlank?: boolean;
+  /** Whether the matches show the catalog's credit, where nothing else on screen does (ADR 0016). */
+  credit?: boolean;
 }) {
   const id = useId();
   const [query, setQuery] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [active, setActive] = useState(0);
-  const matches = useMatches(query);
+  const [matches, attribution] = useMatches(query);
   const open = Boolean(matches?.length);
   const pick = (card: Card) => {
     setPicked(`${card.brand} ${card.name}`);
@@ -109,6 +123,7 @@ export function FilamentCombobox({
           ))}
         </div>
       ) : null}
+      <MatchesCredit credit={credit} open={open} text={attribution} />
       {matches?.length === 0 ? (
         <p className="hint">
           No catalog filament matches.

@@ -13,10 +13,24 @@ export const isBundle = (line: InvoiceLine) => line.match.kind === "bundle";
 /** Spools in each bundle of the line, or null while nobody has said. */
 export const countOf = (counts: Counts, at: number, line: InvoiceLine): number | null => counts[at] ?? line.pack;
 
-/** The line's total shared evenly among `spools`, half a cent rounding up, as the service does. */
-export const shared = (total: number, spools: number) =>
-  // EPSILON keeps a half cent that floats store just under, such as 0.03 / 2, rounding up.
-  Math.round((total / spools + Number.EPSILON) * 100) / 100;
+/** `value`'s size as a whole number of `scale`ths, exactly as the service wrote it. */
+function decimal(value: number): { units: bigint; scale: bigint } {
+  const text = Math.abs(value).toString();
+  const plain = text.includes("e") ? Math.abs(value).toFixed(12) : text;
+  const [whole, fraction = ""] = plain.split(".");
+  return { units: BigInt(whole + fraction), scale: 10n ** BigInt(fraction.length) };
+}
+
+/**
+ * The line's total shared evenly among `spools`, to the cent, half a cent rounding away from zero,
+ * as the service does. It is worked in whole numbers, since floats keep 4.27 / 2 just under 2.135.
+ */
+export function shared(total: number, spools: number): number {
+  const { units, scale } = decimal(total);
+  const divisor = scale * BigInt(spools);
+  const cents = (2n * units * 100n + divisor) / (2n * divisor);
+  return (Math.sign(total) * Number(cents)) / 100;
+}
 
 /** What a bundle's own count changes in the service's `spools`, which leaves out a bundle without one. */
 function change(counts: Counts, at: number, line: InvoiceLine): number {

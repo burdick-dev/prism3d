@@ -347,21 +347,21 @@ fn a_bambu_lab_invoice_pdf_reads_every_line_with_its_total_after_discount() {
     assert_eq!(
         (
             titan.product.as_str(),
-            titan.color.as_str(),
+            titan.color.as_deref(),
             titan.code.as_deref()
         ),
-        ("PETG-CF", "Titan Gray", Some("31101"))
+        ("PETG-CF", Some("Titan Gray"), Some("31101"))
     );
     assert_eq!(titan.bought_as, BoughtAs::Refill);
-    assert_eq!(titan.net_grams, money("1000"));
+    assert_eq!(titan.net_grams, Some(money("1000")));
     assert!(
         invoice.lines[2].filament.is_none(),
         "a nozzle is not filament"
     );
     let gift = invoice.lines[3].filament.as_ref().expect("filament");
     assert_eq!(
-        (gift.color.as_str(), gift.bought_as),
-        ("White", BoughtAs::Spool)
+        (gift.color.as_deref(), gift.bought_as),
+        (Some("White"), BoughtAs::Spool)
     );
 }
 
@@ -415,15 +415,24 @@ fn the_review_matches_by_code_prices_each_spool_and_leaves_out_what_is_not_filam
         Match::Matched { color } => assert_eq!(color.id, RED),
         other => panic!("PLA Basic Red matches by 10200: {other:?}"),
     }
-    assert_eq!((red.spools, red.price_each), (3, money("13.32")));
+    assert_eq!(
+        (red.spools, red.price_each),
+        (Some(3), Some(money("13.32")))
+    );
     assert!(matches!(&titan.found, Match::Unmatched { candidates } if candidates.is_empty()));
     assert_eq!(
         (titan.spools, titan.price_each),
-        (2, money("20.80")),
+        (Some(2), Some(money("20.80"))),
         "$41.59 for two is $20.795 each, and half a cent rounds up"
     );
-    assert_eq!((&nozzle.found, nozzle.spools), (&Match::NotFilament, 0));
-    assert_eq!((gift.spools, gift.price_each), (1, Decimal::ZERO));
+    assert_eq!(
+        (&nozzle.found, nozzle.spools),
+        (&Match::NotFilament, Some(0))
+    );
+    assert_eq!(
+        (gift.spools, gift.price_each),
+        (Some(1), Some(Decimal::ZERO))
+    );
     assert_eq!(review.spools, 6);
     assert_eq!(review.total, money("81.56"), "the nozzle is left out");
 }
@@ -552,5 +561,203 @@ fn a_pdf_drawn_in_embedded_fonts_reads_through_their_unicode_maps() {
     assert_eq!(
         read(&pdf_in_embedded_fonts(PDF_RUNS)),
         read(&pdf_of(PDF_RUNS)),
+    );
+}
+
+const PRUSA_ORANGE: &str = "0f6c2f6e-0001-4000-8000-000000000005";
+
+/// The text runs of a receipt Global-e makes for a Prusa order to the US, invented, in the order
+/// its PDF draws them. One description wraps onto a second run.
+const GLOBAL_E_RUNS: &[&str] = &[
+    "Receipt",
+    "Billing address",
+    "Delivery address",
+    "Sold By",
+    "Ada Example",
+    "1 Example Street",
+    "Springfield, Illinois, 62701",
+    "US",
+    "Global-e NL B.V",
+    "Example Street 1",
+    "Amsterdam, 1000 AA",
+    "Netherlands",
+    "Order Information",
+    "Order #",
+    "GE10000000001NL",
+    "Order date",
+    "2 March 2026",
+    "Ordered Items",
+    "Description",
+    "Qty",
+    "Unit price",
+    "Item subtotal",
+    "Prusament PETG Color Bundle 3+1 FREE",
+    "1",
+    "$ 99.99",
+    "$ 99.99",
+    "Prusament PETG Prusa Orange",
+    "1kg",
+    "2",
+    "$ 24.99",
+    "$ 49.98",
+    "Prusament PLA Starter Bundle",
+    "1",
+    "$ 59.99",
+    "$ 59.99",
+    "Nozzle 0.4mm",
+    "1",
+    "$ 9.99",
+    "$ 9.99",
+    "Duties and fees are included in the product price",
+    "Items Total",
+    "$ 219.95",
+    "Shipping & Handling",
+    "$ 0.00",
+    "Sales Tax",
+    "$ 15.40",
+    "Total",
+    "$ 235.35",
+];
+
+#[test]
+fn a_prusa_receipt_from_global_e_reads_its_order_and_names_prusa_research_as_seller() {
+    let invoice = invoice(&pdf_of(GLOBAL_E_RUNS));
+    assert_eq!(invoice.vendor, Vendor::Prusa);
+    assert_eq!(invoice.order_number.as_deref(), Some("GE10000000001NL"));
+    assert_eq!(invoice.order_date, NaiveDate::from_ymd_opt(2026, 3, 2));
+    assert_eq!(invoice.currency.as_deref(), Some("USD"));
+    let lines: Vec<_> = invoice
+        .lines
+        .iter()
+        .map(|line| (line.name.as_str(), line.quantity, line.total))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("Prusament PETG Color Bundle 3+1 FREE", 1, money("99.99")),
+            ("Prusament PETG Prusa Orange 1kg", 2, money("49.98")),
+            ("Prusament PLA Starter Bundle", 1, money("59.99")),
+            ("Nozzle 0.4mm", 1, money("9.99")),
+        ]
+    );
+    let orange = invoice.lines[1].filament.as_ref().expect("filament");
+    assert_eq!(
+        (orange.product.as_str(), orange.net_grams, orange.bought_as),
+        ("PETG Prusa Orange", Some(money("1000")), BoughtAs::Spool)
+    );
+    let review = review(&invoice, &catalog()).expect("review");
+    assert_eq!(review.order.seller, "Prusa Research");
+}
+
+#[test]
+fn a_prusament_line_matches_by_name_and_a_bundle_asks_for_each_spools_color() {
+    let review = review(&invoice(&pdf_of(GLOBAL_E_RUNS)), &catalog()).expect("review");
+    let [bundle, orange, unknown, nozzle] = review.lines.as_slice() else {
+        panic!("four lines: {:?}", review.lines);
+    };
+    match &bundle.found {
+        Match::Bundle { candidates } => assert_eq!(
+            candidates
+                .iter()
+                .map(|color| color.id.as_str())
+                .collect::<Vec<_>>(),
+            [PRUSA_ORANGE],
+            "the bundle's spools are chosen from Prusament PETG's colors"
+        ),
+        other => panic!("a bundle: {other:?}"),
+    }
+    assert_eq!(
+        (bundle.pack, bundle.spools, bundle.price_each),
+        (Some(4), Some(4), Some(money("25.00"))),
+        "3+1 FREE is four spools sharing $99.99, the free one too"
+    );
+    match &orange.found {
+        Match::Matched { color } => assert_eq!(color.id, PRUSA_ORANGE),
+        other => panic!("PETG Prusa Orange matches by name: {other:?}"),
+    }
+    assert_eq!(
+        (orange.spools, orange.price_each),
+        (Some(2), Some(money("24.99")))
+    );
+    assert!(matches!(&unknown.found, Match::Bundle { candidates } if candidates.is_empty()));
+    assert_eq!(
+        (unknown.pack, unknown.spools, unknown.price_each),
+        (None, None, None),
+        "a bundle that does not say how many waits for the person's count"
+    );
+    assert_eq!(nozzle.found, Match::NotFilament);
+    assert_eq!(review.spools, 6, "the bundle without a count is left out");
+    let answered = serde_json::to_value(unknown).expect("json");
+    assert_eq!(
+        (
+            &answered["match"]["kind"],
+            &answered["pack"],
+            &answered["spools"],
+            &answered["price_each"]
+        ),
+        (
+            &serde_json::json!("bundle"),
+            &serde_json::Value::Null,
+            &serde_json::Value::Null,
+            &serde_json::Value::Null
+        ),
+        "the page sees a bundle whose count it asks for"
+    );
+}
+
+#[test]
+fn a_global_e_receipt_is_read_only_for_a_prusa_order_with_every_item_whole() {
+    let not_prusa: Vec<&str> = GLOBAL_E_RUNS
+        .iter()
+        .map(|run| match *run {
+            "Prusament PETG Color Bundle 3+1 FREE" => "Wool Socks",
+            "Prusament PETG Prusa Orange" => "Wool Hat",
+            "Prusament PLA Starter Bundle" => "Wool Scarf",
+            other => other,
+        })
+        .collect();
+    assert_eq!(
+        read(&pdf_of(&not_prusa)),
+        Ok(Reading::NoParser(FileKind::Pdf))
+    );
+    let cut: Vec<&str> = GLOBAL_E_RUNS
+        .iter()
+        .copied()
+        .filter(|run| *run != "$ 9.99")
+        .collect();
+    assert_eq!(
+        read(&pdf_of(&cut)),
+        Ok(Reading::NoParser(FileKind::Pdf)),
+        "a nozzle without its prices leaves runs over"
+    );
+    let mut no_subtotal = GLOBAL_E_RUNS.to_vec();
+    no_subtotal.remove(
+        GLOBAL_E_RUNS
+            .iter()
+            .position(|run| *run == "$ 99.99")
+            .expect("the bundle's prices")
+            + 1,
+    );
+    assert_eq!(
+        read(&pdf_of(&no_subtotal)),
+        Ok(Reading::NoParser(FileKind::Pdf)),
+        "a bundle without its subtotal is not read into the next item"
+    );
+    let free: Vec<&str> = GLOBAL_E_RUNS
+        .iter()
+        .map(|run| if *run == "$ 9.99" { "$ 0.00" } else { run })
+        .collect();
+    let nozzle = &invoice(&pdf_of(&free)).lines[3];
+    assert!(nozzle.gift, "a line priced at nothing is a gift");
+    let to_europe: Vec<&str> = GLOBAL_E_RUNS
+        .iter()
+        .map(|run| match *run {
+            "US" => "Germany",
+            other => other.strip_prefix("$ ").map_or(other, |_| "€ 9.99"),
+        })
+        .collect();
+    assert_eq!(
+        invoice(&pdf_of(&to_europe)).currency.as_deref(),
+        Some("EUR")
     );
 }

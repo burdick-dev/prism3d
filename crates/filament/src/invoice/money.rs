@@ -5,15 +5,15 @@ use std::str::FromStr;
 use rust_decimal::Decimal;
 use rust_decimal::RoundingStrategy;
 
-/// The amount `text` writes, such as `$31.99`, `€1,234.50` or `31.99`, when the whole of it is
-/// one. A minus sign, before or after the symbol, makes it negative.
+/// The amount `text` writes, such as `$31.99`, `$ 25.99`, `€1,234.50` or `31.99`, when the
+/// whole of it is one. A minus sign, before or after the symbol, makes it negative.
 pub fn amount(text: &str) -> Option<Decimal> {
     let text = text.trim();
     let (negative, text) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text),
     };
-    let digits = text.trim_start_matches(['$', '€', '£']);
+    let digits = text.trim_start_matches(['$', '€', '£']).trim_start();
     let (negative, digits) = match digits.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (negative, digits),
@@ -60,6 +60,7 @@ mod tests {
     #[test]
     fn amounts_read_with_or_without_a_symbol_and_either_minus() {
         assert_eq!(amount("$31.99"), Some(money("31.99")));
+        assert_eq!(amount("$ 25.99"), Some(money("25.99")));
         assert_eq!(amount("€1,234.50"), Some(money("1234.50")));
         assert_eq!(amount("-$20.99"), Some(money("-20.99")));
         assert_eq!(amount("$-0.00"), Some(money("0.00")));

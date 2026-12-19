@@ -61,6 +61,8 @@ To compare CI timings, record the image build, sandbox startup, browser installa
 
 Cargo selects integration tests by name across the workspace. The script rejects a name assigned to two shards and checks the test executables Cargo built against the plan before running them. Each runner keeps its binaries local so tests that launch a service can find it. Only the LLVM coverage mappings and execution profiles travel to `rust-build`. LLVM merges the counters before exporting one `coverage-rust/lcov.info`, including coverage of library code exercised by more than one shard.
 
+PRs keep shard inputs and both coverage reports for GitHub's 30-day rerun window. **Re-run failed jobs** can reuse artifacts from successful jobs. If an artifact was deleted or has expired, choose **Re-run all jobs** to regenerate it. Missing inputs fail the merge rather than publishing partial coverage.
+
 For normal local development use `cargo test`. To reproduce the PR split with `llvm-tools-preview` and the [CI version of cargo-llvm-cov](../../.github/actions/setup-rust-coverage/action.yml), use a fresh directory for each run:
 
 ```sh

@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+# A failed-jobs rerun reuses successful producers throughout GitHub's 30-day rerun window.
+env:
+  COVERAGE_RETENTION_DAYS: 30
+
 jobs:
   scripts:
     runs-on: ubuntu-latest
@@ -158,7 +162,7 @@ jobs:
           name: rust-inputs-${{ matrix.shard }}
           path: ${{ runner.temp }}/rust-inputs
           if-no-files-found: error
-          retention-days: 1
+          retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
   rust-build:
     needs: rust-shard
@@ -182,7 +186,7 @@ jobs:
           name: coverage-rust
           path: lcov.info
           if-no-files-found: error
-          retention-days: 1
+          retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
   rust:
     needs: [changes, rust-lint, rust-build]
@@ -231,7 +235,7 @@ jobs:
           name: coverage-web
           path: web/coverage/lcov.info
           if-no-files-found: error
-          retention-days: 1
+          retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
   # Codecov holds its statuses (manual_trigger in codecov.yml) until this job has sent every
   # report from a run whose tests passed, so it never judges a pull request on part of its

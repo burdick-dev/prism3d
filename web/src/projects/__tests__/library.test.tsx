@@ -401,6 +401,14 @@ test.each([
   expect(dialog.getByRole("button", { name: "Retry move" })).toBeTruthy();
 });
 
+test("project detail keeps a previously saved listing navigable with its original path", async () => {
+  const source = "https://www.printables.com/model/old\uFEFFclip";
+  fakeApi({ [`GET ${libraryApi}/proj-1`]: { body: { ...project, source_url: source } } });
+  openPage(projectPath);
+  const link = await screen.findByRole("link", { name: "View on Printables" });
+  expect(link.getAttribute("href")).toBe("https://www.printables.com/model/old%EF%BB%BFclip");
+});
+
 test("project detail displays a non-web source as attribution without linking to it", async () => {
   const source = "file:///local-model.3mf";
   fakeApi({ [`GET ${libraryApi}/proj-1`]: { body: { ...project, source_url: source } } });

@@ -151,39 +151,10 @@ pub async fn add_spools(
     form: NewSpools,
     spot: Option<&Destination>,
 ) -> Result<Vec<Added>, Failure> {
-    let spools = form
-        .check()
-        .map_err(|refusal| Failure::Refused(refusal.message()))?;
-    let starting = f64::try_from(spools.starting_weight_grams).unwrap_or_default();
-    let refill = spools.bought_as == BoughtAs::Refill;
-    let (link, copy, edits) = match &spools.of {
-        Of::ToChoose(_) => (None, None, Edits::default()),
-        Of::Color(color) => {
-            let copy = details::copy(
-                &state.catalog,
-                &color.to_string(),
-                spools.size,
-                starting,
-                refill,
-            )?
-            .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;
-            let edits = match &spools.like {
-                Some(code) => details_edit::kept(state, code, &copy).await?,
-                None => Edits::default(),
-            };
-            (Some(*color), Some(copy), edits)
-        }
-        Of::Custom(values) => {
-            let copy = custom::copy(state, values, spools.size).await?;
-            (None, Some(copy), Edits::default())
-        }
-    };
+    let ready = prepared(state, form).await?;
+    let spools = &ready.spools;
     let mut transaction = state.pool.begin().await?;
-    check_place(&mut transaction, &spools).await?;
-    let mut added = Vec::new();
-    for _ in 0..spools.count {
-        added.push(insert(&mut transaction, &spools, link, copy.as_ref(), &edits).await?);
-    }
+    let added = insert_all(&mut transaction, &ready).await?;
     if let [spool] = added.as_slice() {
         if let Some(tag) = &spools.nfc_tag {
             link_tag(&mut transaction, spool.id, "nfc", tag).await?;
@@ -197,6 +168,86 @@ pub async fn add_spools(
         }
     }
     transaction.commit().await?;
+    Ok(added)
+}
+
+/// Spools that met the rules, with the values each will keep, ready to insert.
+pub(crate) struct Prepared {
+    spools: Checked,
+    link: Option<Uuid>,
+    copy: Option<Details>,
+    edits: Edits,
+}
+
+/// Checks `form` and finds the values its spools keep: what the catalog has for its color in the
+/// size bought, or a custom spool's values, linked to no color.
+pub(crate) async fn prepared(state: &AppState, form: NewSpools) -> Result<Prepared, Failure> {
+    let spools = form
+        .check()
+        .map_err(|refusal| Failure::Refused(refusal.message()))?;
+    let (link, copy, edits) = match &spools.of {
+        Of::ToChoose(_) => (None, None, Edits::default()),
+        Of::Color(color) => {
+            let (copy, edits) = color_copy(state, &spools, *color).await?;
+            (Some(*color), Some(copy), edits)
+        }
+        Of::Custom(values) => {
+            let copy = custom::copy(state, values, spools.size).await?;
+            (None, Some(copy), Edits::default())
+        }
+    };
+    Ok(Prepared {
+        spools,
+        link,
+        copy,
+        edits,
+    })
+}
+
+/// What the catalog has for `color` in the size bought, and the edited values of the spool they
+/// are added like.
+async fn color_copy(
+    state: &AppState,
+    spools: &Checked,
+    color: Uuid,
+) -> Result<(Details, Edits), Failure> {
+    let starting = f64::try_from(spools.starting_weight_grams).unwrap_or_default();
+    let refill = spools.bought_as == BoughtAs::Refill;
+    let copy = details::copy(
+        &state.catalog,
+        &color.to_string(),
+        spools.size,
+        starting,
+        refill,
+    )?
+    .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;
+    let edits = match &spools.like {
+        Some(code) => details_edit::kept(state, code, &copy).await?,
+        None => Edits::default(),
+    };
+    Ok((copy, edits))
+}
+
+/// Inserts the spools `ready` holds, each with its own code, in the caller's transaction.
+pub(crate) async fn insert_all(
+    transaction: &mut Transaction<'_, Postgres>,
+    ready: &Prepared,
+) -> Result<Vec<Added>, Failure> {
+    let spools = &ready.spools;
+    check_place(transaction, spools).await?;
+    let mut added = Vec::new();
+    for _ in 0..spools.count {
+        added.push(
+            insert(
+                transaction,
+                spools,
+                ready.link,
+                ready.copy.as_ref(),
+                &ready.edits,
+            )
+            .await?,
+        );
+    }
     Ok(added)
 }
 

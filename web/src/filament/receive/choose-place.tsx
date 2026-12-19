@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Banner } from "../../ui";
 import type { PlaceCard } from "../data/places";
 import { Link } from "../link";
@@ -7,33 +8,32 @@ import { gridAt, spotReady, type useSpot } from "./spot-choice";
 
 type Choice = ReturnType<typeof useSpot>;
 
-/**
- * The first step of Receive (Figma 729:281): where the spools go. Choosing a place receives
- * nothing; Continue asks to confirm. Only one spool can take an AMS position.
- */
-export function ChoosePlace({
-  codes,
-  places,
-  unread,
-  choice,
-  back,
-  onContinue,
-}: {
-  codes: string[];
+type Props = {
+  title: string;
+  /** One spool, which alone can take an AMS position. */
+  single: boolean;
   places: PlaceCard[] | null;
   unread: boolean;
   choice: Choice;
   back: string;
   onContinue: () => void;
-}) {
+  /** What choosing the place does, beside it. */
+  aside: ReactNode;
+};
+
+/**
+ * Where the spools go, for Receive (Figma 729:281) and an invoice's spools that arrived (729:252).
+ * Choosing a place stores nothing; Continue goes on to confirm.
+ */
+export function ChoosePlace({ title, single, places, unread, choice, back, onContinue, aside }: Props) {
   const target = places?.find((place) => place.code === choice.spot.place) ?? null;
   return (
     <div className="invoice-columns">
-      <section className="invoice-card" aria-labelledby="receive-place">
-        <h2 id="receive-place">{`${codes.join(", ")} · Choose a place`}</h2>
+      <section className="invoice-card" aria-labelledby="choose-place">
+        <h2 id="choose-place">{title}</h2>
         <PlaceRadios places={places ?? []} choice={choice} />
         <PlacesProblem places={places} unread={unread} />
-        <Spots target={target} single={codes.length === 1} choice={choice} />
+        <Spots target={target} single={single} choice={choice} />
         <div className="invoice-actions">
           <button type="button" className="pill primary" disabled={!ready(target, choice)} onClick={onContinue}>
             Continue
@@ -43,10 +43,7 @@ export function ChoosePlace({
           </Link>
         </div>
       </section>
-      <aside className="invoice-card">
-        <h2>Still on order</h2>
-        <p className="invoice-note">Choosing a place does not receive the spool until you confirm.</p>
-      </aside>
+      {aside}
     </div>
   );
 }

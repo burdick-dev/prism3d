@@ -5,6 +5,7 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { InvoiceColor } from "../data/invoice";
 import type { Spool } from "../data/spools";
+import { attribution } from "./fixtures";
 import { darkGray, sparkleCard, sparklePage } from "./link-fixtures";
 import { listed, shelf, spool12 } from "./spool-fixtures";
 
@@ -56,7 +57,9 @@ function open(path: string, routes: Parameters<typeof fakeApi>[0] = {}) {
   window.history.replaceState(null, "", path);
   const api = fakeApi({
     "GET /api/filament/spools/P7Q3K": { body: ocean },
-    "GET /api/filament/spools/P7Q3K/choices": { body: { name: "Ocean Blue", candidates: [sparkle, jade] } },
+    "GET /api/filament/spools/P7Q3K/choices": {
+      body: { name: "Ocean Blue", candidates: [sparkle, jade], attribution },
+    },
     "POST /api/filament/spools/link": { body: { spools: [chosen] } },
     "GET /api/filament/catalog/filaments": { body: { total: 1, filaments: [sparkleCard], attribution: null } },
     "GET /api/filament/catalog/filaments/elegoo-pla-sparkle": { body: sparklePage },
@@ -89,6 +92,8 @@ describe("a spool whose filament is to be chosen", () => {
         .getAllByRole("button")
         .map((button) => button.textContent),
     ).toEqual(["ELEGOO PLA Sparkle · Dark GrayPLA · Select →", "Bambu Lab PLA Basic · Jade WhiteSelect →"]);
+    // The catalog's credit, with its addresses as links (ADR 0016).
+    expect(within(dialog).getByRole("contentinfo").textContent).toBe(attribution);
     await user.click(within(matches).getByRole("button", { name: "Select ELEGOO PLA Sparkle · Dark Gray" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

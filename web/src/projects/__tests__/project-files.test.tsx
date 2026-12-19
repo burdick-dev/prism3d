@@ -128,10 +128,9 @@ test("history keeps conflicting credits on their own save and treats metadata as
   expect(initial.getByRole("row", { name: "License CC BY <img src='/tracking'>" })).toBeTruthy();
   expect(initial.getByRole("row", { name: "License URL Unknown https://example.org/terms" })).toBeTruthy();
   expect(initial.getByRole("row", { name: "Source https://example.org/model javascript:alert(1)" })).toBeTruthy();
-  expect(initial.getByRole("link", { name: "Open listing on example.org" }).getAttribute("href")).toBe(
-    attribution.user.source_url,
-  );
-  expect(initial.queryByRole("link", { name: /terms|javascript:/ })).toBeNull();
+  const credit = within(initial.getByRole("group", { name: /attribution and permissions/i }));
+  expect(credit.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([attribution.user.source_url]);
+  expect(credit.getByRole("link", { name: "Open listing on example.org" })).toBeTruthy();
   expect(api.sent("GET", "/model")).toHaveLength(0);
   expect(api.sent("GET", "/terms")).toHaveLength(0);
   expect(initial.getByText(/Managed storage: allowed/)).toBeTruthy();
@@ -159,7 +158,9 @@ test("a license on a later save is not a permission or a reason to fill missing 
   await user.click(row.getByText(/attribution and permissions/i));
   expect(row.getByRole("row", { name: "Creator Unknown Unknown" })).toBeTruthy();
   expect(row.getByRole("row", { name: "License CC0 Unknown" })).toBeTruthy();
-  expect(row.queryByRole("link", { name: /open listing/i })).toBeNull();
+  const credit = within(row.getByRole("group", { name: /attribution and permissions/i }));
+  expect(credit.getByText(attribution.embedded.source_url)).toBeTruthy();
+  expect(credit.queryAllByRole("link")).toHaveLength(0);
   expect(row.getByText(/permissions unreviewed/i)).toBeTruthy();
 });
 

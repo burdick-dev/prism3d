@@ -89,6 +89,17 @@ test("rejects malformed queues and duplicate designs instead of treating them as
   }
 });
 
+test("an older address stored as text on a later page does not block the rest of My Designs", async () => {
+  const source_url = "https://example.org/old\uFEFFaddress";
+  const saved = { ...design, id: "second", details: { ...details, source_url } };
+  const api = fakeApi({
+    [`GET ${path}`]: ({ query }) => ({ body: query ? { ...queue, items: [saved] } : { ...queue, next: "b" } }),
+  });
+  expect(await read()).toEqual({ ...queue, items: [design, saved] });
+  await fails(createDesign(queue.scope, "new", saved.details), 422);
+  expect(api.sent("POST", path)).toHaveLength(0);
+});
+
 test("rejects invalid details, unsafe URLs and ambiguous or redacted links with leaked IDs", async () => {
   for (const item of [
     null,

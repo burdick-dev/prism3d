@@ -1,9 +1,16 @@
-/** URLs shown as external links must be web addresses without embedded credentials. */
+/** Preserve the read contract for private bookmarks displayed as text, not links. */
+export function storedWebUrl(value: string) {
+  const url = URL.parse(value);
+  if (!url || !["http:", "https:"].includes(url.protocol)) return null;
+  return url.username || url.password ? null : url;
+}
+
+/** New inputs and clickable links also require an unambiguous original spelling. */
 export function webUrl(value: string) {
   // Check the original spelling before URL.parse repairs missing hosts,
   // backslashes, control characters or empty credentials.
   if (/[\s\\\p{Cc}]/u.test(value) || !/^https?:\/\/[^@/?#]+(?:[/?#]|$)/i.test(value)) return null;
-  return URL.parse(value);
+  return storedWebUrl(value);
 }
 
 /** The search provider's preview is the only external image source in Library. */

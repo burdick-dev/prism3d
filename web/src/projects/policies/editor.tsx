@@ -109,11 +109,19 @@ function PolicyForm({ locations }: { locations: StorageLocation[] }) {
     >
       <div className="policy-fields">
         <PolicyScope selection={selection} locations={locations} disabled={editor.disabled} clearDraft={editor.edit} />
-        <FileKindSelection editor={editor} disabled={!selection.target || editor.disabled} />
+        <FileKindSelection editor={editor} />
       </div>
-      {policy && <RuleEditor policy={policy} editor={editor} />}
-      {selection.target && <Feedback editor={editor} />}
+      {selection.target && <SelectedPolicy policy={policy} editor={editor} />}
     </form>
+  );
+}
+
+function SelectedPolicy({ policy, editor }: { policy?: Policy; editor: State }) {
+  return (
+    <>
+      {policy && <RuleEditor policy={policy} editor={editor} />}
+      <Feedback editor={editor} />
+    </>
   );
 }
 
@@ -141,13 +149,13 @@ function RuleEditor({ policy, editor }: { policy: Policy; editor: State }) {
   );
 }
 
-function FileKindSelection({ editor, disabled }: { editor: State; disabled: boolean }) {
-  const { kind, setKind, edit } = editor;
+function FileKindSelection({ editor }: { editor: State }) {
+  const { kind, setKind, edit, scope, disabled } = editor;
   return (
     <Select
       label="File kind"
       value={kind}
-      disabled={disabled}
+      disabled={!scope || disabled}
       onChange={(event) => {
         edit();
         setKind(event.currentTarget.value as FileKind);

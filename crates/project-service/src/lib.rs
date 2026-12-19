@@ -56,6 +56,7 @@ pub async fn start_configured(
             .route_service("/projects", index.clone())
             .route_service("/projects/", index.clone())
             .route_service("/projects/discover", index.clone())
+            .route_service("/projects/workspace", index.clone())
             .route_service("/projects/library", index.clone())
             .route_service("/projects/library/import", index.clone())
             .route(

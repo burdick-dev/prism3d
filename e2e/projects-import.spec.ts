@@ -79,7 +79,6 @@ async function loseFirstSaveResponse(page: Page, beforeAbort?: () => Promise<voi
 
 test("a lost import response preserves both the rebuilt 3MF and the exact original", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await page.getByRole("link", { name: "Import 3MF", exact: true }).click();
 
@@ -115,6 +114,12 @@ test("a lost import response preserves both the rebuilt 3MF and the exact origin
 
   await expectProjectDownloads(page, clip, parts);
   await expect(page.getByText("Workshop Library", { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(saved).toBeFocused();
+  await expect(page.getByRole("searchbox", { name: "Search projects" })).toHaveValue("workshop cable");
+  await page.goForward();
+  await expect(page).toHaveURL(detail);
+  await expect(page.getByRole("heading", { name: "Workshop cable clip" })).toBeFocused();
 });
 
 const listing = "https://www.printables.com/model/987-fixture-wall-hook";

@@ -18,9 +18,41 @@ test("the project API refuses a profile header without a Prism3D session", async
   expect(refused.status()).toBe(401);
 });
 
+test("a protected Workspace bookmark returns to My Designs and keeps mobile history", async ({ page }) => {
+  const bookmark = "/projects/workspace?from=bookmark";
+  await page.goto(bookmark);
+  await page.getByRole("link", { name: "Continue with Sandbox" }).click();
+  await expect(page).toHaveURL(bookmark);
+  await expect(page.getByRole("heading", { name: "Workspace", level: 1 })).toBeVisible();
+  await page.reload();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const main = page.getByRole("navigation", { name: "Main" });
+  await menu.click();
+  await expect(main.getByRole("link", { name: "Workspace" })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  const browse = page.getByRole("link", { name: "Browse Library" });
+  await browse.click();
+  await expect(page).toHaveURL("/projects/library");
+  await expect(page.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.goBack();
+  await expect(page).toHaveURL(bookmark);
+  await expect(browse).toBeFocused();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "Library", level: 1 })).toBeVisible();
+  await menu.click();
+  await main.getByRole("link", { name: "Workspace" }).click();
+  await expect(page).toHaveURL("/projects/workspace");
+  await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
+  await expect(main).toBeHidden();
+});
+
 test("Discover and its settings use the existing Prism3D sign-in", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Projects", exact: true }).click();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expect(page).toHaveURL("/projects/library");
+  await page.getByRole("link", { name: "Discover", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Set up Discover" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Library", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open Discover settings" })).toHaveCount(0);

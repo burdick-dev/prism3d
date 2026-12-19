@@ -12,7 +12,9 @@ From the repository root, `bun install` once, then `bun run check` lints and che
 
 The Projects page and API use `GET /api/session/profile`, which checks the caller's session independently of the workshop's **Require sign-in** switch. A valid session supplies the trusted profile header. Without one, page requests go to sign-in with a return address and API requests return 401. The optional Projects panel in an open workshop's Settings stays hidden for anonymous visitors. Filament API client management still requires workshop-wide sign-in. Upgrade `prism3d` and reload the proxy's Caddyfile together.
 
-The service starts against an empty Postgres with its own `_project_migrations` history. Standalone Projects will sign people in with its own profiles and sessions, like the standalone filament app. That sign-in is not part of the bundled service skeleton.
+The Library and Workspace links open `/projects/library` and `/projects/workspace` in the same Projects build. Keep the existing `/projects`, `/projects/` and `/projects/discover` entry points on Discover. Add new page paths explicitly in `project-service`; unknown paths and missing assets must not fall back to Discover.
+
+The service starts against an empty Postgres with its own `_project_migrations` history. To build the standalone navigation from `web/`, run `bunx vite build -c vite.projects.config.ts --mode standalone --outDir ../dist-projects-standalone`. That mode changes the brand and navigation only. It expects the host to supply `/settings` and trusted sign-in, not a printer service. Standalone sign-in is not implemented by this build. Do not expose the service directly or accept profile headers from clients.
 
 Discover shows transient web results only. It passes along available Brave Web Search thumbnails served by Brave's image proxy; it does not make a separate image search, persist queries or results, or fetch pages from the communities. Read the provider's terms before using it, including any end-user obligations if you operate access on behalf of others.
 

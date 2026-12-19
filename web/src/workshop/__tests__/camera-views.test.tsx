@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import type { PrinterError } from "../data/errors";
@@ -83,6 +83,20 @@ describe("the light while a feed shows", () => {
     await waitFor(() => expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]));
   });
 
+  test("a restored visit starts with card cameras closed and does not turn their lights back on", async () => {
+    const { user, controls } = workshop({ light_on: false });
+    await watch(user);
+    await user.click(screen.getByRole("button", { name: "Float the camera" }));
+    expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+    await act(async () => window.dispatchEvent(new Event("pagehide")));
+    await waitFor(() => expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]));
+
+    await act(async () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+    expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Camera on U1", pressed: false })).toBeTruthy();
+    expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]);
+  });
+
   test("closing the page while the light on is unanswered sends the light off after it", async () => {
     const { api, user, controls } = workshop({ light_on: false });
     let answer: () => void = () => {};
@@ -123,16 +137,16 @@ describe("the light while a feed shows", () => {
 });
 
 describe("the floating viewer", () => {
-  test("takes the feed out of the card, and Back to the card returns it", async () => {
+  test("moves only one feed out of the card, and Close returns it", async () => {
     const { user } = workshop({});
     await watch(user);
     await user.click(screen.getByRole("button", { name: "Float the camera" }));
-    const floating = screen.getByRole("region", { name: "U1 camera" });
-    expect(floating.className).toBe("floating-camera");
-    expect(screen.getAllByRole("region", { name: "U1 camera" })).toHaveLength(1);
-    expect(within(floating).queryByRole("button", { name: "Float the camera" })).toBeNull();
-    await user.click(within(floating).getByRole("button", { name: "Back to the card" }));
-    expect(screen.getByRole("region", { name: "U1 camera" }).className).toBe("card-camera");
+    const floating = within(screen.getByRole("region", { name: "U1 camera" }));
+    expect(screen.getAllByRole("img", { name: "Live camera" })).toHaveLength(1);
+    expect(floating.queryByRole("button", { name: "Float the camera" })).toBeNull();
+    await user.click(floating.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("button", { name: "Float the camera" })).toBeTruthy();
+    expect(screen.getAllByRole("img", { name: "Live camera" })).toHaveLength(1);
   });
 
   test("holds one printer: floating another sends the first back to its card", async () => {
@@ -142,8 +156,12 @@ describe("the floating viewer", () => {
     const [first, second] = screen.getAllByRole("button", { name: "Float the camera" });
     await user.click(first);
     await user.click(second);
-    expect(screen.getByRole("region", { name: "U2 camera" }).className).toBe("floating-camera");
-    expect(screen.getByRole("region", { name: "U1 camera" }).className).toBe("card-camera");
+    expect(
+      within(screen.getByRole("region", { name: "U2 camera" })).getByRole("button", { name: "Close" }),
+    ).toBeTruthy();
+    const card = within(screen.getByRole("region", { name: "U1 camera" }));
+    expect(card.getByRole("button", { name: "Float the camera" })).toBeTruthy();
+    expect(card.getByRole("img", { name: "Live camera" })).toBeTruthy();
   });
 
   test("stays, with its way back, when a search hides its printer's card", async () => {
@@ -155,7 +173,7 @@ describe("the floating viewer", () => {
     const floating = screen.getByRole("region", { name: "U1 camera" });
     await user.click(within(floating).getByRole("button", { name: "Light" }));
     expect(controls().at(-1)).toEqual({ control: "light_off" });
-    await user.click(within(floating).getByRole("button", { name: "Back to the card" }));
+    await user.click(within(floating).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("region", { name: "U1 camera" })).toBeNull();
   });
 
@@ -166,52 +184,6 @@ describe("the floating viewer", () => {
     await watch(user);
     expect(screen.queryByRole("region", { name: "U1 camera" })).toBeNull();
     expect(controls().at(-1)).toEqual({ control: "light_off" });
-  });
-
-  test("is dragged by its title bar, and stays reachable on screen", async () => {
-    const { user } = workshop({});
-    await watch(user);
-    await user.click(screen.getByRole("button", { name: "Float the camera" }));
-    const floating = screen.getByRole("region", { name: "U1 camera" });
-    const bar = within(floating).getByRole("heading", { name: "U1" }).parentElement as HTMLElement;
-    fireEvent.pointerDown(bar, { pointerId: 1, clientX: 100, clientY: 100 });
-    fireEvent.pointerMove(bar, { pointerId: 1, clientX: 150, clientY: 130 });
-    expect([floating.style.left, floating.style.top]).toEqual(["50px", "30px"]);
-    fireEvent.pointerMove(bar, { pointerId: 1, clientX: -500, clientY: -500 });
-    expect([floating.style.left, floating.style.top]).toEqual(["0px", "0px"]);
-    fireEvent.pointerUp(bar, { pointerId: 1 });
-    fireEvent.pointerMove(bar, { pointerId: 1, clientX: 300, clientY: 300 });
-    expect([floating.style.left, floating.style.top]).toEqual(["0px", "0px"]);
-  });
-
-  test("is brought back on screen when the window shrinks", async () => {
-    const saved = window.innerHeight;
-    localStorage.setItem("prism3d.floating-camera", JSON.stringify({ left: 40, top: 600, width: 500 }));
-    try {
-      const { user } = workshop({});
-      await watch(user);
-      await user.click(screen.getByRole("button", { name: "Float the camera" }));
-      const floating = screen.getByRole("region", { name: "U1 camera" });
-      Object.defineProperty(window, "innerHeight", { configurable: true, value: 480 });
-      fireEvent(window, new Event("resize"));
-      expect(floating.style.top).toBe("432px");
-    } finally {
-      Object.defineProperty(window, "innerHeight", { configurable: true, value: saved });
-      localStorage.removeItem("prism3d.floating-camera");
-    }
-  });
-
-  test("opens where it was last left", async () => {
-    localStorage.setItem("prism3d.floating-camera", JSON.stringify({ left: 40, top: 30, width: 500 }));
-    try {
-      const { user } = workshop({});
-      await watch(user);
-      await user.click(screen.getByRole("button", { name: "Float the camera" }));
-      const floating = screen.getByRole("region", { name: "U1 camera" });
-      expect([floating.style.left, floating.style.top, floating.style.width]).toEqual(["40px", "30px", "500px"]);
-    } finally {
-      localStorage.removeItem("prism3d.floating-camera");
-    }
   });
 });
 
@@ -309,7 +281,7 @@ describe("full screen", () => {
 });
 
 describe("the floating viewer and a message about the camera", () => {
-  test("keeps a message about the camera under the view when it floats", async () => {
+  test("printer messages remain with the card, outside the floating feed", async () => {
     const monitoringOff: PrinterError = {
       message: "monitor.unavailable",
       category: "monitor",
@@ -322,6 +294,9 @@ describe("the floating viewer and a message about the camera", () => {
     await watch(user);
     await user.click(screen.getByRole("button", { name: "Float the camera" }));
     const floating = within(screen.getByRole("region", { name: "U1 camera" }));
-    expect(floating.getByRole("region", { name: "Print monitoring is off" })).toBeTruthy();
+    expect(floating.queryByRole("region", { name: "Print monitoring is off" })).toBeNull();
+    await user.click(floating.getByRole("button", { name: "Close" }));
+    const card = within(screen.getByRole("region", { name: "U1 camera" }));
+    expect(card.getByRole("region", { name: "Print monitoring is off" })).toBeTruthy();
   });
 });

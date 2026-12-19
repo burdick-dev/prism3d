@@ -4,41 +4,21 @@ mod store;
 
 use axum::Json;
 use axum::Router;
-use axum::extract::FromRequestParts;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::http::header;
-use axum::http::request::Parts;
-use axum::response::IntoResponse;
 use axum::routing::get;
 use serde::Deserialize;
 use serde::Serialize;
-use uuid::Uuid;
 
+use super::profile_preferences::ScopedPreference;
+use super::profile_preferences::SignedInProfile;
+use super::profile_preferences::save_response;
 use crate::app::AppState;
 use crate::error;
-use crate::error::ApiError;
 use crate::error::ApiResult;
-use crate::sign_in::current_profile;
 
-const UNAUTHORIZED: ApiError = ApiError::Status(StatusCode::UNAUTHORIZED);
-
-pub(crate) fn routes() -> Router<AppState> {
+pub(super) fn routes() -> Router<AppState> {
     Router::new().route("/api/printers/display-preference", get(read).put(save))
-}
-
-/// Check the session before either handler runs (and before reading a PUT's body).
-struct SignedInProfile(Uuid);
-
-impl FromRequestParts<AppState> for SignedInProfile {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
-        current_profile(state, &parts.headers)
-            .await
-            .map(Self)
-            .ok_or(UNAUTHORIZED)
-    }
 }
 
 #[derive(Deserialize, Serialize, sqlx::Type)]
@@ -47,46 +27,29 @@ impl FromRequestParts<AppState> for SignedInProfile {
 enum FleetView {
     Cards,
     Compact,
+    Cameras,
 }
 
 #[derive(Deserialize, Serialize)]
 struct Preference {
     default_view: FleetView,
-    profile_scope: Uuid,
 }
 
-async fn read(
-    State(state): State<AppState>,
-    SignedInProfile(profile): SignedInProfile,
-) -> ApiResult {
-    let default_view = store::read(&state.pool, profile)
+async fn read(State(state): State<AppState>, profile: SignedInProfile) -> ApiResult {
+    let view = store::read(&state.pool, profile.0)
         .await
-        .map_err(error::internal("read fleet display preference"))?
-        .ok_or(UNAUTHORIZED)?;
-    Ok((
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(Preference {
-            default_view,
-            profile_scope: profile,
-        }),
-    )
-        .into_response())
+        .map_err(error::internal("read fleet display preference"))?;
+    profile.read_response(view.map(|default_view| Preference { default_view }))
 }
 
 async fn save(
     State(state): State<AppState>,
-    SignedInProfile(profile): SignedInProfile,
-    Json(preference): Json<Preference>,
+    profile: SignedInProfile,
+    Json(input): Json<ScopedPreference<Preference>>,
 ) -> ApiResult<StatusCode> {
-    // A request prepared before the browser switched profiles must not change either profile.
-    if preference.profile_scope != profile {
-        return Err(ApiError::Status(StatusCode::PRECONDITION_FAILED));
-    }
-    let saved = store::save(&state.pool, profile, preference.default_view)
+    let preference = profile.require_scope(input)?;
+    let saved = store::save(&state.pool, profile.0, preference.default_view)
         .await
         .map_err(error::internal("save fleet display preference"))?;
-    if !saved {
-        return Err(UNAUTHORIZED);
-    }
-    Ok(StatusCode::NO_CONTENT)
+    save_response(saved)
 }

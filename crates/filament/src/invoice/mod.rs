@@ -6,9 +6,11 @@
 //! [ADR 0026]: ../../../../docs/adr/0026-spools-from-invoices.md
 
 mod bambu;
+mod bundle;
 mod document;
 mod money;
 mod pdf_text;
+mod prusa;
 mod review;
 mod variant;
 
@@ -44,6 +46,9 @@ fn quantity(text: &str) -> Option<u32> {
 #[serde(rename_all = "snake_case")]
 pub enum Vendor {
     BambuLab,
+    /// Prusa Research's store, whose receipts outside Europe come from Global-e, which sells for
+    /// it. The spools record Prusa Research, the store the person bought from.
+    Prusa,
 }
 
 impl Vendor {
@@ -51,6 +56,7 @@ impl Vendor {
     pub fn name(self) -> &'static str {
         match self {
             Self::BambuLab => "Bambu Lab",
+            Self::Prusa => "Prusa Research",
         }
     }
 }
@@ -90,17 +96,21 @@ pub struct Line {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Filament {
     pub brand: String,
-    /// The product, such as `PLA Basic`.
+    /// The product, such as `PLA Basic`. With the color's name in it, such as `ASA Natural`,
+    /// when the store does not name the color apart.
     pub product: String,
-    /// The color's name, such as `Titan Gray`.
-    pub color: String,
+    /// The color's name, such as `Titan Gray`, when the store names it apart from the product.
+    pub color: Option<String>,
     /// The maker's code for the color, such as `31101`.
     pub code: Option<String>,
     pub bought_as: BoughtAs,
-    /// The filament on one spool, in grams.
-    pub net_grams: Decimal,
-    /// Spools in one of what the line counts.
-    pub pack: u32,
+    /// The filament on one spool, in grams, when the line says.
+    pub net_grams: Option<Decimal>,
+    /// Spools in one of what the line counts; `None` for a bundle that does not say.
+    pub pack: Option<u32>,
+    /// A bundle of colors the line does not name, such as `ASA Color Bundle 5+1 FREE`: the person
+    /// chooses each spool's color.
+    pub bundle: bool,
 }
 
 /// The kind of file no parser read.
@@ -154,7 +164,7 @@ pub fn read(file: &[u8]) -> Result<Reading, Refusal> {
     }
     if document::is_pdf(file) {
         let lines = pdf_text::lines(file)?;
-        return Ok(bambu::from_pdf(&lines).map_or(Reading::NoParser(FileKind::Pdf), Reading::Read));
+        return Ok(from_pdf(&lines).map_or(Reading::NoParser(FileKind::Pdf), Reading::Read));
     }
     let email = document::email(file).ok_or(Refusal::NotSupported)?;
     Ok(from_email(&email))
@@ -166,8 +176,13 @@ fn from_email(email: &document::Email) -> Reading {
         .or_else(|| {
             email.pdfs.iter().find_map(|attached| {
                 let lines = pdf_text::lines(attached).ok()?;
-                bambu::from_pdf(&lines)
+                from_pdf(&lines)
             })
         })
         .map_or(Reading::NoParser(FileKind::Email), Reading::Read)
+}
+
+/// The invoice in a PDF's text `lines`, when a vendor's parser recognises it.
+fn from_pdf(lines: &[String]) -> Option<Invoice> {
+    bambu::from_pdf(lines).or_else(|| prusa::from_pdf(lines))
 }

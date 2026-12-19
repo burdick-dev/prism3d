@@ -3,6 +3,7 @@ import { useArrivalFocus } from "../data/location";
 import { useFilament } from "../data/use-catalog";
 import { Link } from "../link";
 import { Adding } from "./adding";
+import { ChooseStart } from "./choose-start";
 import { CustomSpool } from "./custom-spool";
 import { AddFromSlot } from "./from-slot";
 import { AddLike } from "./like";
@@ -26,10 +27,11 @@ export function addSpoolHref(filament: string, color: string, from = ""): string
 
 /**
  * Adds spools of one catalog color (#10, #123 step 5.2), or the spool in a printer's slot when
- * the printer card's Add this spool opened it (#12).
+ * the printer card's Add this spool opened it (#12). With nothing chosen yet, it asks how to start.
  */
 export function AddSpool({ search }: { search: string }) {
   const params = new URLSearchParams(search);
+  if (params.size === 0) return <ChooseStart />;
   if (params.has("printer")) return <AddFromSlot params={params} />;
   if (params.has("custom")) return <CustomSpool params={params} />;
   if (params.has("like")) return <AddLike params={params} />;

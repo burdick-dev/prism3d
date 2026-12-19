@@ -19,7 +19,7 @@ Semgrep Guardian scans each file an agent writes, but with a smaller rule set th
 
 A documentation-only change installs neither toolchain. The `rust` and `web` checks still report success, so the pull request can merge. A change under `web/` runs the Bun checks and does not by itself run the Rust toolchain. A workflow or `codecov.yml` change runs both suites, as does an empty diff. Other files run Rust.
 
-When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy in parallel with `rust-build`, which compiles and runs the full workspace test suite under coverage. The required `rust` check waits for both. The jobs cache their dependency builds separately. Main coverage also fills the instrumented build cache so pull requests can restore it; tests still run and produce a fresh report. Both coverage jobs use `CARGO_PROFILE_TEST_DEBUG=line-tables-only` to keep source locations without linking full debug information into each test executable.
+When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy alongside four `rust-shard` jobs. `rust-build` combines coverage only after all four pass. The required `rust` check waits for both lint and the combined report. Main coverage still runs the full workspace in one job and seeds the dependency cache the shards restore. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only` to keep source locations without linking full debug information into each test executable.
 
 Locally:
 
@@ -46,7 +46,38 @@ Before relying on Projects' 3MF part storage, [check round-trips with real Maker
 
 The `e2e` job gets the image names and targets from `docker compose ... build --print`, builds them with Bake, then starts Compose with `--no-build`. To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` twice. The second build should reuse both release builds. Editing service code or migrations should rebuild the services but reuse the dependency layer; changing a Cargo manifest or lockfile should invalidate that layer too. A web-only edit should not rebuild Rust.
 
-To compare CI timings, record the image build, sandbox startup, browser installation and Playwright steps separately. For Rust, use Cargo's `Finished` line to separate compilation from test execution and the final `test result` from report generation. Compare the same revision with cold and warm caches separately, including cache transfer time and failed attempts. Check test counts and the source files and coverable lines in `coverage-rust/lcov.info` before accepting a speedup.
+To compare CI timings, record the image build, sandbox startup, browser installation and Playwright steps separately. Compare the same revision with cold and warm caches separately, including cache transfer time and failed attempts.
+
+## Rust coverage shards
+
+[The shard script](../../scripts/rust_shards.py) reads the workspace's test targets from Cargo. The split uses the timings from [#403](https://github.com/burdick-dev/prism3d/pull/403):
+
+| Shard | Targets |
+| --- | --- |
+| `prism3d` | Printer service integration tests |
+| `projects` | Projects, filament library, test support and any new package's integration tests |
+| `filament` | Filament service integration tests other than the three below |
+| `interfaces` | Filament `public_api`, `spoolman` and `printers`, plus all workspace library and binary unit tests |
+
+Cargo selects integration tests by name across the workspace. The script rejects a name assigned to two shards and checks the test executables Cargo built against the plan before running them. Each runner keeps its binaries local so tests that launch a service can find it. Only the LLVM coverage mappings and execution profiles travel to `rust-build`. LLVM merges the counters before exporting one `coverage-rust/lcov.info`, including coverage of library code exercised by more than one shard.
+
+PRs keep shard inputs and both coverage reports for GitHub's 30-day rerun window. `changes` resolves stable to an exact Rust release once for all shards and the merger. **Re-run failed jobs** reuses that version along with artifacts from successful jobs, even after stable updates. If an artifact was deleted or has expired, choose **Re-run all jobs** to regenerate it. Missing inputs fail the merge rather than publishing partial coverage.
+
+For normal local development use `cargo test`. To reproduce the PR split with `llvm-tools-preview` and the [CI version of cargo-llvm-cov](../../.github/actions/setup-rust-coverage/action.yml), use a fresh directory for each run:
+
+```sh
+(
+  set -eu
+  export CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_INCREMENTAL=0
+  inputs=$(mktemp -d)
+  for shard in prism3d projects filament interfaces; do
+    python3 scripts/rust_shards.py "$shard" "$inputs"
+  done
+  python3 scripts/rust_shards.py report "$inputs"
+)
+```
+
+The local loop runs sequentially. For CI wall time measure from the first shard starting through `rust-build` finishing, including transfers and report generation. Compare test names and coverable lines against `cargo llvm-cov --workspace --lcov --output-path unsharded.info` on the same revision and toolchain.
 
 ## Coverage
 
@@ -72,9 +103,9 @@ Do not lower the thresholds in `codecov.yml` to land a change. Add the test.
 
 ## Runtime evidence
 
-[Repowise runtime evidence](../../.github/workflows/repowise-evidence.yml) profiles the release build of `filament-service check-catalog` on pushes to `main` and on manual runs of `main`. It uses the same pinned catalog and command as the image build, and needs no database or workshop connection. The profile measures opening and validating the catalog, not serving HTTP requests or running the test suite.
+[Repowise runtime evidence](../../.github/workflows/repowise-evidence.yml) is manual-only while Repowise returns HTTP 502 or 503 for Rust profiles. To check recovery, choose **Actions → Repowise runtime evidence → Run workflow** on `main` with the default `collapsed` format. Restore the `push` trigger for `main` after a manual upload succeeds. This pause does not affect Rust or web coverage uploads.
 
-The workflow profiles ten catalog checks and logs the sample count and uploaded file size. Pushes to `main` send collapsed stacks. To compare formats, manually run the workflow on `main` with `profile_format: speedscope`. That re-encodes the same Rust workload's folded stacks as Speedscope JSON, preserving their sample weights and source positions.
+The workflow profiles ten runs of the release build of `filament-service check-catalog` and logs the sample count and uploaded file size. It uses the same pinned catalog and command as the image build, and needs no database or workshop connection. The profile measures opening and validating the catalog, not serving HTTP requests or running the test suite. To compare formats, choose `profile_format: speedscope` to re-encode the folded stacks as Speedscope JSON, preserving their sample weights and source positions.
 
 The workflow sends the CPU profile and its explicit format to Repowise using GitHub OIDC. The standalone evidence workflow fails unless Repowise returns HTTP 202 with `"status":"accepted"`; it does not affect the repository's required test checks. A refused upload logs the HTTP status and response, including a request ID when provided. For an upstream 502 or 503, rerun the evidence workflow on `main` after service recovers. Accepted runs appear under **Code Health → Performance** in [Prism3D on Repowise](https://repowise.dev/repo/burdick-dev/prism3d).
 

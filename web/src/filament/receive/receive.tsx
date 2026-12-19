@@ -111,12 +111,19 @@ function Body({ page }: { page: Page }) {
 function PlaceStep({ page }: { page: Page }) {
   return (
     <ChoosePlace
-      codes={page.codes}
+      title={`${page.codes.join(", ")} · Choose a place`}
+      single={page.codes.length === 1}
       places={page.places.value?.places ?? null}
       unread={page.places.error !== null}
       choice={page.choice}
       back={BACK}
       onContinue={() => page.setConfirming(true)}
+      aside={
+        <aside className="invoice-card">
+          <h2>Still on order</h2>
+          <p className="invoice-note">Choosing a place does not receive the spool until you confirm.</p>
+        </aside>
+      }
     />
   );
 }

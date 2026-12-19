@@ -18,11 +18,21 @@ export function fileProblem(files: ArrayLike<Pick<File, "name" | "size">>, hasFo
   if (hasFolder) return "Drop a single .3mf file, not a folder.";
   if (!files.length) return "Drop the downloaded file, not a link or image from the listing.";
   if (files.length !== 1) return "Choose one 3MF file at a time.";
-  const file = files[0];
-  if (/\.(part|crdownload|download)$/i.test(file.name))
+  const { name, size } = files[0];
+  return downloadNameProblem(name) ?? downloadSizeProblem(size);
+}
+
+function downloadNameProblem(name: string) {
+  const suffix = extension(name);
+  if ([".part", ".crdownload", ".download"].includes(suffix)) {
     return "Wait for the download to finish, then choose the .3mf file.";
-  if (!/\.3mf$/i.test(file.name) || !file.name.slice(0, -4).trim()) return "Choose a .3mf file from your device.";
-  if (!file.size) return "This file is empty. Wait for the download to finish and try again.";
-  if (file.size > maxFileBytes) return "Choose a 3MF file up to 64 MiB.";
+  }
+  if (suffix !== ".3mf" || !name.slice(0, -suffix.length).trim()) return "Choose a .3mf file from your device.";
+  return null;
+}
+
+function downloadSizeProblem(size: number) {
+  if (!size) return "This file is empty. Wait for the download to finish and try again.";
+  if (size > maxFileBytes) return "Choose a 3MF file up to 64 MiB.";
   return null;
 }

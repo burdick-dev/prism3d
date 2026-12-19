@@ -49,6 +49,8 @@ impl SettingsKey {
             .take(67)
             .read_to_string(&mut raw)
             .ok()?;
+        // 64 digits and at most CRLF: reading more means the file holds something else too.
+        (raw.len() <= 66).then_some(())?;
         Self::from_hex(raw.trim_end_matches(['\r', '\n']))
     }
 
@@ -142,6 +144,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("prism3d-key-{}", Uuid::new_v4()));
         std::fs::write(&dir, format!("{}\n", "0f".repeat(32))).expect("write");
         assert!(SettingsKey::from_file(&dir).is_some());
+        std::fs::write(&dir, format!("{}\r\n", "0f".repeat(32))).expect("write");
+        assert!(SettingsKey::from_file(&dir).is_some());
+        std::fs::write(&dir, format!("{}\n\n\njunk", "0f".repeat(32))).expect("write");
+        assert!(SettingsKey::from_file(&dir).is_none());
+        std::fs::write(&dir, format!("{}\n", "0f".repeat(32))).expect("write");
         let named = dir.to_str().expect("a path in UTF-8");
         assert!(matches!(SettingsKey::configured(Some(named)), Ok(Some(_))));
         std::fs::remove_file(&dir).expect("remove");

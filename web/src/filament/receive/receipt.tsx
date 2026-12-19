@@ -95,6 +95,30 @@ function waitingNote(word: string, received: number, waiting: number): string {
   return `${only} ${waiting} other rolls on this order stay out of stock until you receive them.`;
 }
 
+/** Each received spool's label, to print. */
+function Labels({ spools }: { spools: OnOrderSpool[] }) {
+  return (
+    <ul className="receive-labels">
+      {spools.map((spool) => (
+        <li key={spool.code}>
+          <LabelLink code={spool.code} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Choose filament, for a single spool received whose filament is still to be chosen. */
+function ChooseLink({ spools }: { spools: OnOrderSpool[] }) {
+  const [spool] = spools;
+  if (spools.length !== 1 || !spool.to_choose) return null;
+  return (
+    <Link className="pill secondary" href={`/filament/spools/${spool.code}?choose`}>
+      Choose filament
+    </Link>
+  );
+}
+
 /**
  * Spool received (Figma 729:285): what is now in stock and where, the rest of the order still on
  * order, the labels when they were asked for, and Choose filament for a single spool to be chosen.
@@ -111,31 +135,18 @@ export function Received({
   labels: boolean;
 }) {
   const word = spoolsWord(spools);
-  const choosing = spools.length === 1 && spools[0].to_choose ? spools[0].code : null;
   return (
     <div className="invoice-columns">
       <section className="invoice-card" aria-labelledby="receive-done">
         <h2 id="receive-done">{`${word} ${spools.length === 1 ? "is" : "are"} now in stock`}</h2>
         <p>{place}</p>
         {waiting > 0 ? <p className="invoice-note">{waitingNote(word, spools.length, waiting)}</p> : null}
-        {labels ? (
-          <ul className="receive-labels">
-            {spools.map((spool) => (
-              <li key={spool.code}>
-                <LabelLink code={spool.code} />
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        {labels ? <Labels spools={spools} /> : null}
         <div className="invoice-actions">
           <Link className="pill primary" href={MY_SPOOLS}>
             View My spools
           </Link>
-          {choosing ? (
-            <Link className="pill secondary" href={`/filament/spools/${choosing}?choose`}>
-              Choose filament
-            </Link>
-          ) : null}
+          <ChooseLink spools={spools} />
         </div>
       </section>
       <Purchase spool={spools[0]} title="Purchase" />

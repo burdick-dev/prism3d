@@ -31,38 +31,11 @@ export function ChoosePlace({
     <div className="invoice-columns">
       <section className="invoice-card" aria-labelledby="receive-place">
         <h2 id="receive-place">{`${codes.join(", ")} · Choose a place`}</h2>
-        <fieldset className="reusable-spools">
-          <legend className="visually-hidden">Places</legend>
-          {(places ? placeOptions(places) : []).map(({ place, detail }) => (
-            <label key={place.code} className="reusable-option">
-              <input
-                type="radio"
-                name="place"
-                value={place.code}
-                checked={choice.spot.place === place.code}
-                onChange={() => choice.choose(place.code)}
-              />
-              <span>
-                <strong>{place.name}</strong>
-                {detail ? <small>{detail}</small> : null}
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        {unread ? <Banner>The places could not be read. Reload the page to try again.</Banner> : null}
-        {places?.length === 0 ? (
-          <p className="invoice-note">
-            You have no places yet. <Link href="/filament/places">Add a shelf or cabinet</Link> first.
-          </p>
-        ) : null}
+        <PlaceRadios places={places ?? []} choice={choice} />
+        <PlacesProblem places={places} unread={unread} />
         <Spots target={target} single={codes.length === 1} choice={choice} />
         <div className="invoice-actions">
-          <button
-            type="button"
-            className="pill primary"
-            disabled={!target || !spotReady(target, choice.spot)}
-            onClick={onContinue}
-          >
+          <button type="button" className="pill primary" disabled={!ready(target, choice)} onClick={onContinue}>
             Continue
           </button>
           <Link className="pill secondary" href={back}>
@@ -75,6 +48,44 @@ export function ChoosePlace({
         <p className="invoice-note">Choosing a place does not receive the spool until you confirm.</p>
       </aside>
     </div>
+  );
+}
+
+/** Whether Continue can go on: a place, with a whole spot when it has spots. */
+const ready = (target: PlaceCard | null, choice: Choice) => target !== null && spotReady(target, choice.spot);
+
+/** Your places, each with what it is, to choose one. */
+function PlaceRadios({ places, choice }: { places: PlaceCard[]; choice: Choice }) {
+  return (
+    <fieldset className="reusable-spools">
+      <legend className="visually-hidden">Places</legend>
+      {placeOptions(places).map(({ place, detail }) => (
+        <label key={place.code} className="reusable-option">
+          <input
+            type="radio"
+            name="place"
+            value={place.code}
+            checked={choice.spot.place === place.code}
+            onChange={() => choice.choose(place.code)}
+          />
+          <span>
+            <strong>{place.name}</strong>
+            {detail ? <small>{detail}</small> : null}
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** Places that could not be read, or none yet. */
+function PlacesProblem({ places, unread }: { places: PlaceCard[] | null; unread: boolean }) {
+  if (unread) return <Banner>The places could not be read. Reload the page to try again.</Banner>;
+  if (places?.length !== 0) return null;
+  return (
+    <p className="invoice-note">
+      You have no places yet. <Link href="/filament/places">Add a shelf or cabinet</Link> first.
+    </p>
   );
 }
 
@@ -94,15 +105,18 @@ function Spots({ target, single, choice }: { target: PlaceCard | null; single: b
       />
     );
   }
-  if (single && target?.kind === "ams" && target.positions) {
-    return (
-      <PositionPicker
-        name={target.name}
-        count={target.positions}
-        position={choice.spot.position}
-        onPosition={choice.setPosition}
-      />
-    );
-  }
-  return null;
+  return single ? <Position target={target} choice={choice} /> : null;
+}
+
+/** The position in an AMS, which only one spool can take. */
+function Position({ target, choice }: { target: PlaceCard | null; choice: Choice }) {
+  if (target?.kind !== "ams" || !target.positions) return null;
+  return (
+    <PositionPicker
+      name={target.name}
+      count={target.positions}
+      position={choice.spot.position}
+      onPosition={choice.setPosition}
+    />
+  );
 }

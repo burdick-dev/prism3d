@@ -52,6 +52,38 @@ The session determines ownership. A missing, repeated or mismatched scope return
 
 After a lost response, `GET /api/projects/library/receipts/{import_id}` returns the current project with the original revision ID, without another upload or Inbox read. This works for both import routes. Only the importing profile with current membership can read the receipt. A 404 can mean missing access or an unconfirmed save. Retrying the same local selection returns 200 after commit; changing the bytes, filename, attribution, title or destination under the same ID returns 409. Legacy listing retries still replay by ID. Never switch routes on retry.
 
+### Import a reviewed group of local designs
+
+`POST /api/projects/library/grouped` accepts the same upload and profile headers as `/local`. Use this only for a person's own designs going to one private project at one location. A writer cannot use it for a shared project. This route does not authorize community downloads or review third-party licenses.
+
+Review the names, grouping, destination and managed storage use **on the device**. `previewIntake` in `web/src/projects/data/intake.ts` groups supplied names by stem for comparison only. It accepts already enumerated ZIP paths, not ZIP bytes. It returns no plan until each entry has a compatible explicit action. It neither authorizes nor starts a transfer. The browser chooser is not enabled yet.
+
+Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by each loose entry's UUID, and optionally one `.zip` part named `bundle`. Give every file a different UUID, even identical files. A ZIP entry uses `member` instead of a loose part. Match every regular member by its exact UTF-8 path. The example takes a loose STEP file and one profile from a ZIP:
+
+```json
+{
+  "import_id": "754aea52-2271-474c-b472-8085b0bc0bb9",
+  "location_id": "2fa06ce1-3122-4354-80db-322e81ba0933",
+  "storage_basis": "own_design",
+  "destination": {
+    "type": "new",
+    "title": "Bracket",
+    "initial_entry_id": "4991e723-9a0a-49b9-ab4c-adb827db6ab2"
+  },
+  "entries": [
+    {"id": "4991e723-9a0a-49b9-ab4c-adb827db6ab2", "target": {"type": "initial_model"}},
+    {"id": "20978259-c8c5-420f-83e9-bfde0c0cb415", "member": "PLA/bracket.3mf", "target": {"type": "initial_model"}}
+  ]
+}
+```
+
+- **New:** the initial entry belongs to `initial_model` and supplies the Library presentation. Omit `title` for the usual fallback. Other files may join that model or use `{"type":"project"}` to stay unassigned.
+- **Existing:** set `destination` to `{"type":"existing","project_id":"…","location_revision":"…","generation":3}` using current project details and `/files`. Use `project`, `{"type":"model","model_id":"…"}` or `{"type":"revision","parent_revision_id":"…"}`. Only the last updates a file. Choose at most one update per logical file and keep its extension. A changed generation, location or audience requires fresh review.
+- **Limits:** 1–32 designs, the same formats as `/local`, 64 MiB combined upload, 64 MiB per member, 128 ZIP entries including directories, eight path components, 512 MiB total originals plus expanded 3MF parts, and 2,048 retained parts. Unsafe paths, normalized collisions, links, nested bundles, unreviewed members and invalid packages reject the group before storage. ZIP paths never become working paths.
+- **Timeouts:** upload and staging each have 120 seconds. A staging timeout returns 503, not the 413 used for size limits. Storage has 180 seconds per file and at most 720 seconds for the entire selection. Do not apply a single-file client timeout to a group; look up the receipt after an uncertain response.
+- **Result:** 201 with `project_id` and ordered `entries` containing `id`, `file_id`, `revision_id` and, for ZIP files, `member` and `bundle_sha256`. Only member originals are retained, not the enclosing ZIP. The transaction advances the working generation once. A failure publishing the editable directory after commit does not undo the receipt.
+- **Recovery:** `GET /api/projects/library/receipts/{import_id}` returns the grouped result for the importing profile with current access. An identical retry returns 200. Keep entry order, IDs, decisions, filenames and bytes (including the ZIP) unchanged. Reusing a committed ID for a different selection or route returns 409. A new project or intentional second import needs a fresh ID.
+
 ### Files in a saved project
 
 `GET /api/projects/library/{id}/files` lists a member's project files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.

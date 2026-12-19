@@ -46,6 +46,9 @@ pub(super) async fn listing(
     body: Body,
 ) -> Reply {
     upload::require_header(&headers)?;
+    if headers.contains_key(SCOPE) {
+        check_scope(&headers, profile)?;
+    }
     import(state, profile, body, Mode::Listing).await
 }
 
@@ -61,6 +64,10 @@ pub(super) async fn local(
 
 pub(super) fn require_local(headers: &HeaderMap, profile: Profile) -> Result<(), ApiError> {
     upload::require_header(headers)?;
+    check_scope(headers, profile)
+}
+
+fn check_scope(headers: &HeaderMap, profile: Profile) -> Result<(), ApiError> {
     // The session supplies ownership. This only guards a stale selection.
     if !headers
         .get_all(SCOPE)
@@ -78,13 +85,19 @@ pub(super) fn require_local(headers: &HeaderMap, profile: Profile) -> Result<(),
 pub(super) async fn receipt(
     State(state): State<Library>,
     profile: Profile,
+    headers: HeaderMap,
     path: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Response, ApiError> {
     let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    if headers.contains_key(SCOPE) {
+        check_scope(&headers, profile)?;
+    }
     let mut db = state.pool.acquire().await?;
-    let record = lookup(&mut db, profile.0, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+    let Some(record) = lookup(&mut db, profile.0, id).await? else {
+        // Only a confirmed miss for this profile allows a pinned legacy
+        // retry. A revoked membership or an unknown route is also a 404.
+        return Ok(([(SCOPE, profile.0.to_string())], ApiError::not_found()).into_response());
+    };
     if let Some(entries) = record.entries {
         return Ok(Json(grouped::Receipt {
             project_id: record.project_id,

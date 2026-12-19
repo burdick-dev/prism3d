@@ -685,10 +685,11 @@ test("a rejected local package must be replaced before a manual save", async () 
   expect(save.disabled).toBe(false);
 });
 
-test("a failed import keeps the draft and resends the same multipart attempt on retry", async () => {
+test("only a confirmed receipt miss for the original profile resends the same multipart attempt", async () => {
+  const headers = { "X-Prism3D-Import-Scope": "writer" };
   const api = fakeApi({
     [`GET ${storagePath}`]: { body: { locations: [archive, workshop, offline] } },
-    [`GET ${libraryApi}`]: { body: empty },
+    [`GET ${libraryApi}`]: { body: empty, headers },
     [`POST ${libraryApi}`]: { status: 503, body: { error: "Object storage did not respond." } },
   });
   const user = openPage(importPath);
@@ -730,17 +731,60 @@ test("a failed import keeps the draft and resends the same multipart attempt on 
   expect(first.getAll("file")).toHaveLength(1);
   expect(await (first.get("file") as File).text()).toBe("local package");
 
+  const path = `${libraryApi}/receipts/${importId}`;
+  api.route(`GET ${path}`, { status: 404, headers });
   api.route(`POST ${libraryApi}`, {
     status: 200,
     body: { ...project, location_id: archive.id, location_name: archive.name },
   });
   await user.click(screen.getByRole("button", { name: "Retry import" }));
   expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
+  expect(api.sent("GET", path)[0].headers.get("X-Prism3D-Import-Scope")).toBe("writer");
+  for (const post of api.sent("POST", libraryApi)) expect(post.headers.get("X-Prism3D-Import-Scope")).toBe("writer");
   expect(window.location.pathname).toBe(projectPath);
   const retry = api.sent("POST", libraryApi)[1].body as FormData;
   expect(retry.get("import_id")).toBe(importId);
   expect(retry.get("location_id")).toBe(archive.id);
   expect((retry.get("file") as File).name).toBe(project.file_name);
+});
+
+test("an interrupted import stays pinned across ambiguous lookups and a rejected replay", async () => {
+  const headers = { "X-Prism3D-Import-Scope": "ada" };
+  const api = fakeApi({
+    ...oneLocation,
+    [`GET ${libraryApi}`]: { body: empty, headers },
+    [`POST ${libraryApi}`]: { status: 502 },
+  });
+  const user = openPage(importPath);
+  await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
+  await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
+  await user.click(await screen.findByRole("button", { name: "Save project" }));
+  await screen.findByRole("alert");
+  const first = api.sent("POST", libraryApi)[0].body as FormData;
+  const path = `${libraryApi}/receipts/${first.get("import_id")}`;
+  const retry = async () => user.click(await screen.findByRole("button", { name: "Retry import" }));
+  for (const reply of [
+    { status: 404 },
+    { status: 404, headers: { "X-Prism3D-Import-Scope": "other" } },
+    { status: 412 },
+    { status: 503 },
+    { body: { project_id: "wrong", entries: [] } },
+    { body: { ...project, source_url: "https://other.example/" } },
+  ]) {
+    api.route(`GET ${path}`, reply);
+    await retry();
+    await screen.findByRole("alert");
+    expect(api.sent("POST", libraryApi)).toHaveLength(1);
+  }
+  api.route(`GET ${path}`, { status: 404, headers });
+  api.route(`POST ${libraryApi}`, { status: 422, body: { code: "invalid_file" } });
+  await retry();
+  expect(await screen.findByRole("button", { name: "Retry import" })).toBeTruthy();
+  expect(api.sent("POST", libraryApi)).toHaveLength(2);
+  api.route(`GET ${path}`, { body: { ...project, location_id: archive.id, location_name: archive.name } });
+  await retry();
+  expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
+  expect(api.sent("POST", libraryApi)).toHaveLength(2);
 });
 
 test("a pending manual save stays on import and a 201 opens the saved project", async () => {

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
 import { expect, test } from "@playwright/test";
 import { signIn } from "./sign-in";
@@ -41,6 +42,49 @@ test("a local STEP project opens without a listing and retains its original in L
   const download = await pending;
   expect(download.suggestedFilename()).toBe("Local hinge.step");
   expect(await buffer(await download.createReadStream())).toEqual(original);
+});
+
+test("a reviewed Inbox-only plan saves the listed original without a file part", async ({ page }) => {
+  await signIn(page);
+  const library = "/api/projects/library";
+  const scope = (await page.request.get(library)).headers()["x-prism3d-import-scope"];
+  const { locations } = await (await page.request.get("/api/projects/storage/settings")).json();
+  const destination = locations.find((entry: { is_default: boolean }) => entry.is_default);
+  const { files } = await (await page.request.get("/api/projects/inbox?name=Downloads")).json();
+  const file = files.find((item: { name: string }) => item.name === "hook.3mf");
+  const id = randomUUID();
+  const plan = {
+    import_id: randomUUID(),
+    location_id: destination.id,
+    storage_basis: "reviewed",
+    destination: { type: "new", initial_entry_id: id, title: "Reviewed Inbox hook" },
+    entries: [
+      {
+        id,
+        target: { type: "initial_model" },
+        inbox: { name: "Downloads", file_name: file.name, version: file.version },
+        permission: {
+          basis: "permission",
+          evidence: { granted_by: "Designer", reference: "Test letter" },
+          uses: { managed_storage: "allowed", editable_copy: "allowed" },
+        },
+      },
+    ],
+  };
+  const headers = { "X-Prism3D-Import-Scope": scope };
+  const upload = await page.request.post(`${library}/grouped`, {
+    headers: { ...headers, "X-Prism3D-Upload": "1" },
+    multipart: { plan: JSON.stringify(plan) },
+  });
+  expect(upload.status()).toBe(201);
+  const receipt = await upload.json();
+  expect(await (await page.request.get(`${library}/receipts/${plan.import_id}`, { headers })).json()).toEqual(receipt);
+  expect(receipt.entries).toHaveLength(1);
+  expect(receipt.entries[0].id).toBe(id);
+  const original = await page.request.get(
+    `${library}/${receipt.project_id}/revisions/${receipt.entries[0].revision_id}/original`,
+  );
+  expect(await original.body()).toEqual(await readFile(new URL("./fixtures/inbox/hook.3mf", import.meta.url)));
 });
 
 test("a phone shows revision credit and withholds a restricted snapshot ZIP", async ({ page }) => {

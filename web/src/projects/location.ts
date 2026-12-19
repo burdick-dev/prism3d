@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { SearchResult } from "./data/api";
 import { newId } from "./data/id";
 import { LIBRARY, WORKSPACE } from "./paths";
@@ -6,6 +6,7 @@ import { LIBRARY, WORKSPACE } from "./paths";
 export { LIBRARY, WORKSPACE };
 export const IMPORT_PROJECT = `${LIBRARY}/import`;
 export const DISCOVER = "/projects/";
+export const ADD_DESIGN = "add-design";
 
 export function projectAddress(id: string) {
   return `${LIBRARY}/${encodeURIComponent(id)}`;
@@ -51,12 +52,27 @@ function inLibrary(path: string) {
 const lists = new Set([LIBRARY, WORKSPACE]);
 
 function remember(positions: Map<string, ReturnPoint>, from: Visit, to: Visit, point: ReturnPoint) {
+  // Cancelling a handoff returns to the project button. Keep the earlier
+  // list's search, scroll and selection separately for Back to Library.
+  if (point.trigger === ADD_DESIGN) {
+    positions.set(`${ADD_DESIGN}:${from.entry}`, point);
+    return;
+  }
+  rememberList(positions, from, to, point);
+}
+
+function rememberList(positions: Map<string, ReturnPoint>, from: Visit, to: Visit, point: ReturnPoint) {
   if (lists.has(from.path)) positions.set(from.entry, point);
+  if (![from.path, to.path].every(inLibrary)) return;
   // Carry the original list position through detail and import so explicit
   // Back to Library and Cancel work after browser Forward as well.
-  if (![from.path, to.path].every(inLibrary)) return;
   const origin = positions.get(from.entry);
   if (origin) positions.set(to.entry, origin);
+}
+
+function returnPoint(positions: Map<string, ReturnPoint>, from: Visit, to: Visit) {
+  const handoff = from.path === WORKSPACE ? positions.get(`${ADD_DESIGN}:${to.entry}`) : undefined;
+  return handoff ?? positions.get(to.entry);
 }
 
 export function useReturnFocus(point: ReturnPoint | undefined, ready: boolean) {
@@ -73,10 +89,27 @@ export function useReturnFocus(point: ReturnPoint | undefined, ready: boolean) {
   }, [point, ready]);
 }
 
+function useProfileChange(reset: () => void) {
+  const lastScope = useRef<string>(undefined);
+  return useCallback(
+    (scope: string) => {
+      if (lastScope.current && lastScope.current !== scope) reset();
+      lastScope.current = scope;
+    },
+    [reset],
+  );
+}
+
 export function useProjectsLocation() {
   const positions = useRef(new Map<string, ReturnPoint>());
   const [location, setLocation] = useState(() => visit(false));
   const [filter, setFilter] = useState("");
+  const reset = useCallback(() => {
+    positions.current.clear();
+    setLocation((current) => ({ ...current, point: undefined }));
+    setFilter("");
+  }, []);
+  const onScope = useProfileChange(reset);
   const update = useEffectEvent((event: Event) => {
     const next = visit(true);
     if (next.path === location.path) return;
@@ -85,7 +118,7 @@ export function useProjectsLocation() {
       next.importContext = importContext;
       remember(positions.current, location, next, { trigger, top: window.scrollY, filter });
     }
-    next.point = positions.current.get(next.entry);
+    next.point = returnPoint(positions.current, location, next);
     setFilter(next.point?.filter ?? "");
     setLocation(next);
   });
@@ -97,7 +130,7 @@ export function useProjectsLocation() {
       window.removeEventListener("popstate", update);
     };
   }, []);
-  return { ...location, filter, setFilter };
+  return { ...location, filter, setFilter, onScope };
 }
 
 export function navigateProjects(to: string, replace = false, importContext?: ImportContext, trigger = to) {

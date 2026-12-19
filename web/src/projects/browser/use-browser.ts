@@ -1,15 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from "react";
 import type { ProjectFile } from "../data/file-api";
-import { type Catalog, catalog, emptyFilters, type Filters, filterFiles, publishedPaths } from "./catalog";
-
-function revisionFragment() {
-  return window.location.hash.startsWith("#revision-") ? window.location.hash.slice(1) : "";
-}
-
-function clearFragment() {
-  if (!revisionFragment()) return;
-  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-}
+import { type Catalog, catalog, type Entry, emptyFilters, type Filters, filterFiles, publishedPaths } from "./catalog";
+import { clearFragment, type Fragment, revisionFile } from "./fragment";
 
 function usePendingFocus() {
   const [target, setTarget] = useState("");
@@ -21,30 +13,38 @@ function usePendingFocus() {
   return setTarget;
 }
 
-// An input, output or trace link can point outside the current selection.
-// Reveal the exact revision before focusing it, including on Back/Forward.
-function useRevisionLinks(files: ProjectFile[], reveal: (id: string) => void) {
+function fileFragment(fragment: Fragment) {
+  return fragment?.kind === "snapshot" ? undefined : fragment;
+}
+
+function linkedFile({ kind, id }: NonNullable<Fragment>, files: ProjectFile[]) {
+  // A model needs its whole group, and a missing save must not leave
+  // another file selected as if it were the requested revision.
+  if (kind === "revision") return revisionFile(files, id)?.id;
+}
+
+// A model or revision may be hidden by the current selection or filters.
+function useFileLinks(fragment: Fragment, files: ProjectFile[], reveal: (id?: string) => void) {
   const setTarget = usePendingFocus();
-  const follow = useEffectEvent(() => {
-    const hash = revisionFragment();
-    if (!hash) return;
-    const row = document.getElementById(hash);
-    if (row) return row.focus();
-    const id = hash.slice("revision-".length);
-    const file = files.find((item) => item.revisions.some((revision) => revision.id === id));
-    if (!file) return;
-    reveal(file.id);
-    setTarget(hash);
+  const follow = useEffectEvent((link: NonNullable<Fragment>) => {
+    const row = document.getElementById(link.anchor);
+    if (row && link.kind === "revision") return row.focus();
+    reveal(linkedFile(link, files));
+    setTarget(link.anchor);
   });
   useEffect(() => {
     // A fresh query result is not a navigation. Do not steal keyboard focus.
-    follow();
-    window.addEventListener("hashchange", follow);
-    return () => window.removeEventListener("hashchange", follow);
-  }, []);
+    if (fragment) follow(fragment);
+  }, [fragment]);
 }
 
-export function useBrowser(props: Catalog) {
+function selection(matches: Entry[], selected?: string) {
+  const choice = matches.find(({ file }) => file.id === selected);
+  const visible = choice ? [choice.file] : matches.map((entry) => entry.file);
+  return { choice, visible };
+}
+
+export function useBrowser(props: Catalog, fragment: Fragment) {
   const { files, models, directory, project } = props;
   const [filters, setFilters] = useState(emptyFilters);
   const [selected, setSelected] = useState<{ id: string; latest: boolean }>();
@@ -52,17 +52,16 @@ export function useBrowser(props: Catalog) {
   const paths = useMemo(() => publishedPaths({ files, directory, project }), [files, directory, project]);
   const entries = useMemo(() => catalog({ files, models }, paths), [files, models, paths]);
   const matches = filterFiles(entries, filters);
-  const choice = matches.find(({ file }) => file.id === selected?.id);
-  const visible = choice ? [choice.file] : matches.map((entry) => entry.file);
+  const { choice, visible } = selection(matches, selected?.id);
 
   function filter(update: Partial<Filters>) {
-    clearFragment();
+    clearFragment("model", "revision");
     setSelected(undefined);
     setFilters((current) => ({ ...current, ...update }));
   }
 
   function select(id: string) {
-    clearFragment();
+    clearFragment("model", "revision");
     setSelected({ id, latest: true });
   }
 
@@ -70,9 +69,9 @@ export function useBrowser(props: Catalog) {
     setSelected({ id, latest: false });
   }
 
-  useRevisionLinks(files, (id) => {
+  useFileLinks(fileFragment(fragment), files, (id) => {
     setFilters(emptyFilters);
-    expand(id);
+    setSelected(id ? { id, latest: false } : undefined);
   });
   return {
     entries,

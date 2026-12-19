@@ -1,10 +1,14 @@
-import { lazy, Suspense, useId, useState } from "react";
+import { useId, useState } from "react";
+import { type Fragment, FragmentFeedback, projectFragment, useProjectFragment } from "../browser/fragment";
 import type { ProjectHistory } from "../data/file-api";
 import { LibraryReadError, type Project } from "../data/library-api";
 import { fileCount, projectDescription, projectSource } from "../data/project-presentation";
 import { useProject, useProjectFiles } from "../data/use-library";
 import { type Directory, useWorkingDirectory } from "../data/working-directory";
+import { ADD_DESIGN, type ReturnPoint, useReturnFocus, WORKSPACE } from "../location";
+import { ProjectLink } from "../project-link";
 import { RevisionPolicies } from "../revision-policies";
+import { SnapshotSection } from "../snapshots/section";
 import { FileDialogs } from "./file-dialogs";
 import { FileHistory, ImportedFile } from "./file-history";
 import { ModelFiles } from "./model-files";
@@ -16,10 +20,13 @@ import { FileAction } from "./save-file";
 import { WorkingDirectory } from "./working-directory";
 import "./project-detail.css";
 
-const Snapshots = lazy(() => import("../snapshots/panel"));
+function handoffPoint(point?: ReturnPoint) {
+  return point?.trigger === ADD_DESIGN ? point : undefined;
+}
 
-export function ProjectDetail({ id, focus }: { id: string; focus: boolean }) {
+export function ProjectDetail({ id, focus, point }: { id: string; focus: boolean; point?: ReturnPoint }) {
   const project = useProject(id);
+  useReturnFocus(handoffPoint(point), project.isSuccess);
   if (isMissingProject(project)) return <ProjectMissing focus={focus} />;
   return (
     <>
@@ -62,18 +69,24 @@ function isMissingProject({ isLoadingError, error }: ReturnType<typeof useProjec
   return isLoadingError && error instanceof LibraryReadError && error.status === 404;
 }
 
-function ProjectRecord({ project, focus }: { project: Project; focus: boolean }) {
-  const description = projectDescription(project);
-  const aboutId = useId();
+function usePublication(project: Project) {
   const publication = useWorkingDirectory(project);
   const { status } = publication;
   const directory = status.isSuccess && status.isFetchedAfterMount ? status.data : null;
+  return { publication, directory };
+}
+
+function ProjectRecord({ project, focus }: { project: Project; focus: boolean }) {
+  const [focusHeading] = useState(() => focus && !projectFragment());
+  const description = projectDescription(project);
+  const aboutId = useId();
+  const { publication, directory } = usePublication(project);
   return (
     <>
       <div className="library-hero">
         <ProjectCover project={project} />
         <div className="library-attribution">
-          <ProjectAttribution project={project} focus={focus} />
+          <ProjectAttribution project={project} focus={focusHeading} />
           <ProjectStorage project={project} />
           <WorkingDirectory project={project} {...publication} />
         </div>
@@ -103,6 +116,15 @@ function ProjectAttribution({ project, focus }: { project: Project; focus: boole
         title={project.title}
         focus={focus}
         detail={project.creator ? `by ${project.creator}` : undefined}
+        action={
+          <ProjectLink
+            className="project-open"
+            returnKey={ADD_DESIGN}
+            href={`${WORKSPACE}?add=${encodeURIComponent(project.id)}`}
+          >
+            Add to My Designs
+          </ProjectLink>
+        }
       />
       {source.href ? (
         <a className="library-text-link" href={source.href} target="_blank" rel="noreferrer">
@@ -131,21 +153,50 @@ function ProjectStorage({ project }: { project: Project }) {
 
 type Workspace = { project: Project; directory: Directory | null };
 
+function FilesHeading({ project, history, id }: { project: Project; history?: ProjectHistory; id: string }) {
+  return (
+    <header className="project-result-heading">
+      <h3 id={id} className="library-section-title">
+        Files
+      </h3>
+      <div className="project-chips">
+        <p>{fileCount(history?.files.length ?? project.file_count)}</p>
+        {history && <FileActions project={project} history={history} />}
+      </div>
+    </header>
+  );
+}
+
+function FileTarget({
+  project,
+  history,
+  fragment,
+}: {
+  project: Project;
+  history?: ProjectHistory;
+  fragment: Fragment;
+}) {
+  if (!history && project.file_count !== undefined) return null;
+  return (
+    <>
+      <FragmentFeedback fragment={fragment} history={history} />
+      <SnapshotSection
+        project={project}
+        history={history}
+        requested={fragment?.kind === "snapshot" ? fragment.id : undefined}
+      />
+    </>
+  );
+}
+
 function ProjectFiles({ project, directory }: Workspace) {
   const filesId = useId();
   const history = useProjectFiles(project);
+  const fragment = useProjectFragment();
   return (
     <section id="files" tabIndex={-1} className="library-files" aria-labelledby={filesId}>
-      <header className="project-result-heading">
-        <h3 id={filesId} className="library-section-title">
-          Files
-        </h3>
-        <div className="project-chips">
-          <p>{fileCount(history.data?.files.length ?? project.file_count)}</p>
-          {history.data && <FileActions project={project} history={history.data} />}
-        </div>
-      </header>
-      <SnapshotSection project={project} history={history.data} />
+      <FilesHeading project={project} history={history.data} id={filesId} />
+      <FileTarget project={project} history={history.data} fragment={fragment} />
       {project.can_move && <RevisionPolicies projectId={project.id} />}
       {project.file_count !== undefined && (
         <LibraryReadFeedback
@@ -155,34 +206,8 @@ function ProjectFiles({ project, directory }: Workspace) {
           stale="Could not refresh project files. The revision history may be out of date."
         />
       )}
-      <FileList project={project} history={history.data} directory={directory} />
+      <FileList project={project} history={history.data} directory={directory} fragment={fragment} />
     </section>
-  );
-}
-
-function SnapshotSection({ project, history }: { project: Project; history?: ProjectHistory }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  if (!history || !Number.isSafeInteger(history.generation)) return null;
-  return (
-    <div>
-      <button
-        type="button"
-        className="project-chip"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-      >
-        Snapshots
-      </button>
-      <section id={id} aria-label="Snapshots" hidden={!open}>
-        {open && (
-          <Suspense fallback={<p role="status">Loading snapshots…</p>}>
-            <Snapshots project={project} history={history} />
-          </Suspense>
-        )}
-      </section>
-    </div>
   );
 }
 
@@ -201,7 +226,9 @@ function matchingDirectory(history: ProjectHistory, directory: Directory | null)
   return history.generation === directory?.generation ? directory : null;
 }
 
-function FileList({ project, history, directory }: Workspace & { history?: ProjectHistory }) {
+type ListProps = Workspace & { history?: ProjectHistory; fragment: Fragment };
+
+function FileList({ project, history, directory, fragment }: ListProps) {
   const files = history?.files ?? [];
   const hasImport = files.some((file) => file.revisions[0]?.id === project.revision_id);
   return (
@@ -210,6 +237,7 @@ function FileList({ project, history, directory }: Workspace & { history?: Proje
       {history?.models ? (
         <ModelFiles
           project={project}
+          fragment={fragment}
           models={history.models}
           files={files}
           directory={matchingDirectory(history, directory)}

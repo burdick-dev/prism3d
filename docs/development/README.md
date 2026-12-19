@@ -96,7 +96,9 @@ Both POSTs return 201, or 200 for a matching retry. Use a fresh UUID per intent,
 
 `/api/projects/designs` belongs to the current profile, not the members of a project. The existing Projects session gate applies even in an open workshop. Responses are private and non-cacheable. Send JSON (up to 32 KiB) without an owner or profile field.
 
-`GET` returns `{"revision":"…","items":[…]}` in manual order. The empty list before the first save uses the nil UUID. Each item has `id`, `status` (`active`, `set_aside` or `completed`), `details` and `target`. Filter the returned order by status; do not sort by priority. This revision covers personal edits, **not** changes in Library access. Read again before resuming work and discard the old list on profile changes.
+`GET` returns `{"scope":"…","revision":"…","items":[…]}` in manual order. The empty list before the first save uses the nil revision UUID. Each item has `id`, `status` (`active`, `set_aside` or `completed`), `details` and `target`. Filter the returned order by status; do not sort by priority. This revision covers personal edits, **not** changes in Library access. Read again before resuming work and discard the old list on profile changes.
+
+Workspace sends the returned `scope` (the current profile UUID) as `X-Prism3D-Design-Scope` on further pages and writes. It is a precondition, never authentication. Missing headers remain compatible with older clients; a mismatched, malformed or duplicate header returns 412. This prevents an open draft from being saved under a different session, even when both profiles have empty lists. The session still determines ownership. Deploy the service and Projects frontend together.
 
 Each read returns up to 100 items. If the response includes `next`, request the following page with `?after={next}&revision={revision}`. On 409 the cursor is no longer valid; restart at the first page rather than combining different versions.
 

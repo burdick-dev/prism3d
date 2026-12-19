@@ -100,6 +100,7 @@ async fn linking_unlinking_and_removing_an_idea_leave_library_intact() {
         assert_eq!(
             api.queue(reader).await,
             json!({
+                "scope": reader,
                 "revision": uuid(&receipt["revision"]),
                 "items": [item(&added, "Fit", "active", &target)]
             })

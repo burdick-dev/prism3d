@@ -10,6 +10,7 @@ use super::{ApiError, CONFLICT, MISSING};
 
 #[derive(Serialize)]
 pub(super) struct Queue {
+    scope: Uuid,
     revision: Uuid,
     items: Vec<Item>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -50,6 +51,7 @@ pub(super) async fn list(pool: &PgPool, owner: Uuid, page: Page) -> Result<Queue
     };
     let Some(revision) = revision else {
         return Ok(Queue {
+            scope: owner,
             revision: Uuid::nil(),
             items: vec![],
             next: None,
@@ -73,6 +75,7 @@ pub(super) async fn list(pool: &PgPool, owner: Uuid, page: Page) -> Result<Queue
     let next = (items.len() > PAGE_SIZE).then(|| items[PAGE_SIZE - 1].id);
     items.truncate(PAGE_SIZE);
     Ok(Queue {
+        scope: owner,
         revision,
         items,
         next,

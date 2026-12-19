@@ -18,7 +18,7 @@ export type FileRevision = {
   pinned?: boolean;
   automatic?: boolean;
 } & (
-  | { origin: "manual_import" | "local_upload" | "parent"; saved_by: string }
+  | { origin: "manual_import" | "local_upload" | "own_design" | "parent"; saved_by: string }
   | { origin: "external"; saved_by: null }
 );
 

@@ -1,6 +1,7 @@
 mod download;
 mod files;
 mod inbox;
+mod intake;
 mod mesh;
 mod models;
 mod moves;
@@ -19,10 +20,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::multipart::MultipartRejection;
 use axum::extract::rejection::PathRejection;
-use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -40,7 +40,7 @@ pub(crate) use working::SupportFolders;
 
 use crate::Profile;
 use crate::three_mf::Limits;
-use presentation::{Backfills, Discovery, Embedded};
+use presentation::{Backfills, Discovery};
 
 const CONCURRENT_TRANSFERS: usize = 2;
 const CONCURRENT_COVERS: usize = 8;
@@ -64,10 +64,11 @@ struct Library {
 type Lease = Arc<OwnedSemaphorePermit>;
 
 struct Import {
+    mode: intake::Mode,
     import_id: Uuid,
     location_id: Option<Uuid>,
     title: Option<String>,
-    source_url: String,
+    source_url: Option<String>,
     creator: Option<String>,
     license: Option<String>,
     file_name: String,
@@ -92,7 +93,12 @@ impl Library {
 pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
     let limits = Limits::default();
     Router::new()
-        .route("/api/projects/library", get(list).post(import))
+        .route("/api/projects/library", get(list).post(intake::listing))
+        .route("/api/projects/library/local", post(intake::local))
+        .route(
+            "/api/projects/library/receipts/{import_id}",
+            get(intake::receipt),
+        )
         .route("/api/projects/inbox", get(inbox::list))
         .route("/api/projects/library/{id}", get(detail))
         .merge(working::routes())
@@ -172,12 +178,16 @@ struct List {
     inboxes: Vec<String>,
 }
 
-async fn list(State(state): State<Library>, profile: Profile) -> Result<Json<List>, ApiError> {
-    Ok(Json(List {
+async fn list(
+    State(state): State<Library>,
+    profile: Profile,
+) -> Result<impl IntoResponse, ApiError> {
+    let list = List {
         storage_configured: settings::configured(&state).await?,
         projects: store::list(&state.pool, profile.0).await?,
         inboxes: state.inboxes.names(profile),
-    }))
+    };
+    Ok(([(intake::SCOPE, profile.0.to_string())], Json(list)))
 }
 
 async fn detail(
@@ -192,63 +202,6 @@ async fn detail(
     Ok(Json(
         presentation::hydrate(&state, profile.0, project).await,
     ))
-}
-
-async fn import(
-    State(state): State<Library>,
-    profile: Profile,
-    headers: HeaderMap,
-    multipart: Result<Multipart, MultipartRejection>,
-) -> Result<(StatusCode, Json<Project>), upload::Failure> {
-    upload::require_header(&headers)?;
-    let lease = state.begin_transfer()?;
-    let multipart = multipart.map_err(|_| {
-        ApiError(
-            StatusCode::BAD_REQUEST,
-            "Send the import as multipart form data.",
-        )
-    })?;
-    let (upload, source) = upload::receive(multipart, state.limits).await?;
-    let import_id = upload.import_id;
-    if let Some(project) = store::replay(&state.pool, profile.0, import_id).await? {
-        return Ok((StatusCode::OK, Json(project)));
-    }
-    // A committed receipt survives removal of the original Inbox file. Only
-    // a new attempt needs the source, and no database lock waits on its mount.
-    let file = source
-        .resolve(&state, profile, &upload.file_name)
-        .await
-        .map_err(upload::Failure::File)?;
-    let mut tx = state.pool.begin().await?;
-    let location = match upload.location_id {
-        Some(id) => id,
-        None => settings::default_id(&mut tx).await?,
-    };
-    settings::reserve(&mut tx, location).await?;
-    let backend = settings::backend(&mut tx, &state, location).await?;
-    let limits = state.limits;
-    let file_name = upload.file_name.clone();
-    let (staged, embedded) = with_codec(lease.clone(), move || {
-        let staged = original::StagedFile::stage(file, file_name, limits)?;
-        let embedded = Embedded::from_staged(staged.package()?, Some(staged.original.size));
-        Ok((staged, embedded))
-    })
-    .await
-    .map_err(upload::Failure::File)?;
-    tokio::time::timeout(STORAGE_TIMEOUT, staged.store(&backend, limits, &lease))
-        .await
-        .map_err(|_| ApiError::storage("time out storing package"))??;
-    // Serialize receipt creation only after I/O. The location reservation
-    // prevents removal throughout; the current default is irrelevant here.
-    settings::lock(&mut tx).await?;
-    if let Some(project) = store::replay(&mut *tx, profile.0, import_id).await? {
-        tx.rollback().await?;
-        return Ok((StatusCode::OK, Json(project)));
-    }
-    let project = store::insert(&mut tx, profile.0, upload, embedded, &staged, location).await?;
-    let incoming = (project.revision_id, staged.content);
-    working::commit(&state, tx, project.id, Some(lease), Some(incoming)).await?;
-    Ok((StatusCode::CREATED, Json(project)))
 }
 
 async fn with_codec<T: Send + 'static>(

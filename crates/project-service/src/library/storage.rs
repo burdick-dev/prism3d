@@ -9,6 +9,7 @@ mod s3;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
@@ -110,13 +111,19 @@ impl Backend {
         }
     }
 
-    pub(in crate::library) async fn put(&self, staged: &StagedPackage) -> Result<(), ApiError> {
+    /// Return only blobs that still require verification before publication.
+    /// The filesystem verifies existing parts during the write itself.
+    pub(in crate::library) async fn put(
+        &self,
+        staged: &StagedPackage,
+    ) -> Result<BTreeSet<BlobKey>, ApiError> {
         match self {
             Self::S3(bucket) => bucket.put(staged).await,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Filesystem(fs) => {
                 fs.put(staged.blobs().map(|(key, path)| (key, path.to_owned())))
-                    .await
+                    .await?;
+                Ok(BTreeSet::new())
             }
         }
     }

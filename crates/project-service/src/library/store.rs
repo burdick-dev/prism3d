@@ -10,13 +10,19 @@ use super::presentation::{Details, Discovery, Embedded, filename_title};
 use crate::three_mf::Manifest;
 
 const SELECT: &str = "select library.id, library.title, library.source_url, library.creator,
-    library.license, library.file_name, library.revision_id, embedded, discovery,
+    library.license, library.file_name, file.kind, library.revision_id, embedded, discovery,
+    case when revision.origin='own_design' then revision.file_id end as file_id,
     library.location_id, library.location_name, library.location_revision, library.can_move,
     revision.original, exists(select from project_snapshot_restores where project_id=library.id) as restored,
     (select count(*) from project_files f where f.project_id = library.id) as file_count
     from project_library library left join project_revision_presentations
     using (revision_id)
-    join project_file_revisions revision on revision.id = library.revision_id";
+    join project_file_revisions revision on revision.id = library.revision_id
+    join project_files file on file.id=revision.file_id";
+
+fn is_print(kind: &str) -> bool {
+    kind == "print"
+}
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(super) struct Project {
@@ -28,10 +34,14 @@ pub(super) struct Project {
     #[serde(skip)]
     restored: bool,
     pub(super) title: String,
-    pub(super) source_url: String,
+    pub(super) source_url: Option<String>,
+    #[serde(skip_serializing_if = "is_print")]
+    pub(super) kind: String,
     pub(super) creator: Option<String>,
     pub(super) license: Option<String>,
     pub(super) file_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_id: Option<Uuid>,
     file_count: i64,
     pub(super) revision_id: Uuid,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -161,7 +171,7 @@ pub(super) async fn get<'a>(
     .await
 }
 
-pub(super) async fn replay<'a>(
+pub(super) async fn receipt<'a>(
     db: impl PgExecutor<'a>,
     profile: Uuid,
     import_id: Uuid,
@@ -197,24 +207,34 @@ pub(super) async fn revision(
     .await
 }
 
+pub(super) struct FirstFile<'a> {
+    pub upload: Import,
+    pub embedded: Option<Embedded>,
+    pub staged: &'a super::original::StagedFile,
+    pub intent: Option<&'a [u8]>,
+}
+
 /// Call only after all blobs have been stored, under the storage settings row lock.
 pub(super) async fn insert(
     tx: &mut PgTransaction<'_>,
     profile: Uuid,
-    import: Import,
-    embedded: Embedded,
-    package: &super::original::StagedFile,
+    input: FirstFile<'_>,
     location_id: Uuid,
 ) -> Result<Project, super::ApiError> {
-    let manifest = package.package()?.manifest();
-    let digest =
-        manifest_digest(manifest).map_err(|_| super::ApiError::internal("hash manifest"))?;
+    let FirstFile {
+        upload,
+        embedded,
+        staged,
+        intent,
+    } = input;
+    let manifest = staged.parts.as_ref().map(|p| p.manifest());
     let location_name =
         sqlx::query_scalar("select name from project_storage_locations where id=$1")
             .bind(location_id)
             .fetch_one(&mut **tx)
             .await?;
     let Import {
+        mode,
         import_id,
         location_id: _,
         title,
@@ -223,11 +243,12 @@ pub(super) async fn insert(
         license,
         file_name,
         discovery,
-    } = import;
+    } = upload;
     let title = title
-        .or_else(|| embedded.title.clone())
+        .or_else(|| embedded.as_ref().and_then(|info| info.title.clone()))
         .or_else(|| discovery.as_ref().and_then(|result| result.title.clone()))
         .unwrap_or_else(|| filename_title(&file_name));
+    let file = Uuid::new_v4();
     let project = Project {
         id: Uuid::new_v4(),
         location_id,
@@ -239,35 +260,40 @@ pub(super) async fn insert(
         source_url,
         creator,
         license,
+        kind: super::files::kind(&file_name).to_owned(),
         file_name,
+        file_id: (mode == super::intake::Mode::OwnDesign).then_some(file),
         file_count: 1,
         revision_id: Uuid::new_v4(),
-        original: Some(Json(package.original.clone())),
-        embedded: Some(Json(embedded)),
+        original: Some(Json(staged.original.clone())),
+        embedded: embedded.map(Json),
         discovery: discovery.map(Json),
         details: None,
         details_pending: false,
     };
-    let file = insert_project(tx, profile, &project).await?;
-    insert_revision(tx, profile, &project, file, manifest, digest).await?;
+    insert_project(tx, profile, &project, file).await?;
+    insert_revision(tx, profile, &project, file, manifest, mode.origin()).await?;
     sqlx::query(
-        "insert into project_imports (profile_id, import_id, revision_id)
-         values ($1, $2, $3)",
+        "insert into project_imports (profile_id, import_id, revision_id, intent_sha256)
+         values ($1, $2, $3, $4)",
     )
     .bind(profile)
     .bind(import_id)
     .bind(project.revision_id)
+    .bind(intent)
     .execute(&mut **tx)
     .await?;
-    sqlx::query(
-        "insert into project_revision_presentations (revision_id, embedded, discovery)
-         values ($1, $2, $3)",
-    )
-    .bind(project.revision_id)
-    .bind(&project.embedded)
-    .bind(&project.discovery)
-    .execute(&mut **tx)
-    .await?;
+    if project.embedded.is_some() {
+        sqlx::query(
+            "insert into project_revision_presentations (revision_id, embedded, discovery)
+             values ($1, $2, $3)",
+        )
+        .bind(project.revision_id)
+        .bind(&project.embedded)
+        .bind(&project.discovery)
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(project.with_presentation())
 }
 
@@ -275,9 +301,9 @@ async fn insert_project(
     tx: &mut PgTransaction<'_>,
     profile: Uuid,
     project: &Project,
-) -> Result<Uuid, sqlx::Error> {
+    file: Uuid,
+) -> Result<(), sqlx::Error> {
     let model = Uuid::new_v4();
-    let file = Uuid::new_v4();
     sqlx::query(
         "insert into projects (id, title, location_id, location_revision) values ($1, $2, $3, $4)",
     )
@@ -301,15 +327,16 @@ async fn insert_project(
         .await?;
     sqlx::query(
         "insert into project_files (id, model_id, kind, file_name, project_id)
-         values ($1, $2, 'print', $3, $4)",
+         values ($1, $2, $3, $4, $5)",
     )
     .bind(file)
     .bind(model)
+    .bind(&project.kind)
     .bind(&project.file_name)
     .bind(project.id)
     .execute(&mut **tx)
     .await?;
-    Ok(file)
+    Ok(())
 }
 
 async fn insert_revision(
@@ -317,22 +344,27 @@ async fn insert_revision(
     profile: Uuid,
     project: &Project,
     file: Uuid,
-    manifest: &Manifest,
-    digest: [u8; 32],
-) -> Result<(), sqlx::Error> {
+    manifest: Option<&Manifest>,
+    origin: &str,
+) -> Result<(), super::ApiError> {
+    let digest = manifest
+        .map(manifest_digest)
+        .transpose()
+        .map_err(|_| super::ApiError::internal("hash manifest"))?;
     sqlx::query(
         "insert into project_file_revisions
          (id, file_id, saved_by, origin, source_url, creator, license, manifest, manifest_sha256, original)
-         values ($1, $2, $3, 'manual_import', $4, $5, $6, $7, $8, $9)",
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(project.revision_id)
     .bind(file)
     .bind(profile)
+    .bind(origin)
     .bind(&project.source_url)
     .bind(&project.creator)
     .bind(&project.license)
-    .bind(Json(manifest))
-    .bind(digest.as_slice())
+    .bind(manifest.map(Json))
+    .bind(digest.as_ref().map(|hash| hash.as_slice()))
     .bind(&project.original)
     .execute(&mut **tx)
     .await?;

@@ -80,3 +80,11 @@ Removal deletes the item and its personal content, leaving only the IDs and
 request fingerprint for retry detection. Library links are bookmarks: the
 view checks current membership and the exact target, without pinning a file
 or requiring another service's tables.
+
+Migration 14 allows an initial `own_design` revision with an exact original
+and no listing or package manifest. The original 3MF listing requirements
+remain unchanged. Snapshots can capture a missing URL. A local import receipt
+binds its ID to a fingerprint of the selection; legacy receipts remain valid
+without a fingerprint. No projects or files are rewritten. Upgrade Projects
+readers and writers together before creating local designs: older readers
+expect a listing and a 3MF on every project.

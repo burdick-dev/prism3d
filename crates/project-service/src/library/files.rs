@@ -234,7 +234,7 @@ pub(super) fn extension(name: &str) -> String {
 }
 
 // A display hint, not an assertion that a file is safe to open or print.
-fn kind(name: &str) -> &'static str {
+pub(super) fn kind(name: &str) -> &'static str {
     match extension(name).as_str() {
         "fcstd" | "f3d" | "scad" | "sldprt" | "sldasm" | "ipt" | "cad" => "source",
         "step" | "stp" | "iges" | "igs" => "exchange",

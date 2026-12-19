@@ -463,7 +463,7 @@ async fn a_new_revision_during_copy_blocks_the_switch_and_retry_moves_all_histor
     task.abort();
 }
 
-async fn corrupt_model(storage: &Rustfs) {
+pub(super) async fn corrupt_model(storage: &Rustfs) {
     // Same expanded size and valid gzip, but not the bytes named by the key.
     let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gzip.write_all(b"<wrong/>").unwrap();

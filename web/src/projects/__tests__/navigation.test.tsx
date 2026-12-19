@@ -57,7 +57,7 @@ test("Workspace links to saved projects without treating them as personal design
 test("standalone Projects offers Library, Workspace and Settings without workshop destinations", async () => {
   fakeApi({ ...noDesigns, [library]: { body: { projects: [] } } });
   const user = open(workspace, true);
-  const menu = within(screen.getByRole("complementary"));
+  const menu = within(screen.getByRole("navigation", { name: "Main" }));
   expect(menu.getAllByRole("link").map((link) => link.textContent)).toEqual(["Library", "Workspace", "Settings"]);
   expect(await screen.findByText("0 projects")).toBeTruthy();
   await user.click(screen.getByRole("link", { name: "Browse Library" }));

@@ -6,6 +6,8 @@ export function useNarrowMenu() {
   const [open, setOpen] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const settingsLink = useRef<HTMLAnchorElement>(null);
+  const widthButton = useRef<HTMLButtonElement>(null);
   const dismiss = useCallback(() => {
     setOpen(false);
     button.current?.focus({ preventScroll: true });
@@ -27,7 +29,14 @@ export function useNarrowMenu() {
       if (event.key === "Escape" && !event.defaultPrevented) dismiss();
     }
     function resize() {
-      if (!viewport.matches) setOpen(false);
+      if (viewport.matches) return;
+      // Desktop CSS can blur a phone-only control before this listener runs.
+      const active = document.activeElement;
+      const lostFocus = [document.body, button.current, settingsLink.current].some((element) => element === active);
+      if (lostFocus) {
+        widthButton.current?.focus({ preventScroll: true });
+      }
+      setOpen(false);
     }
     document.addEventListener("click", outside);
     document.addEventListener("keydown", dismissOnEscape);
@@ -47,5 +56,5 @@ export function useNarrowMenu() {
     if (open) dismiss();
   }
 
-  return { open, sidebar, button, leave, select, toggle: () => setOpen(!open) };
+  return { open, sidebar, button, settingsLink, widthButton, leave, select, toggle: () => setOpen(!open) };
 }

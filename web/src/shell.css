@@ -44,7 +44,7 @@
   gap: 0.375rem;
 }
 
-.sidebar-links > a {
+.sidebar-link {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -55,7 +55,7 @@
   text-decoration: none;
 }
 
-.sidebar-links > a[aria-current="page"] {
+.sidebar-link[aria-current="page"] {
   background: var(--sunken);
   color: var(--ink);
   font-weight: 600;
@@ -77,8 +77,7 @@
 .sidebar-width-button:hover,
 .sidebar-menu-button:hover,
 .sidebar-about-button:hover,
-.sidebar-github:hover,
-.sidebar-links > a:hover {
+.sidebar-link:hover {
   background: var(--sunken);
 }
 
@@ -134,27 +133,16 @@
     font: var(--type-body);
   }
 
-  .sidebar-help {
+  .sidebar-footer {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.625rem;
     flex: none;
     margin-block-start: auto;
-    padding-block-start: 0.25rem;
-    border-block-start: 1px solid var(--line);
   }
 
-  .sidebar-github {
-    display: grid;
-    place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    border-radius: 0.5rem;
-    color: var(--ink);
-  }
-
-  .sidebar .sidebar-github > svg {
-    fill: currentColor;
-    stroke: none;
+  /* The narrow menu closes on resize; hide its Settings row immediately on desktop. */
+  .sidebar-links > a[href="/settings"] {
+    display: none;
   }
 
   .shell[data-sidebar-collapsed] {
@@ -251,7 +239,7 @@ main {
   }
 
   .sidebar-width-button,
-  .sidebar-help,
+  .sidebar-footer,
   .sidebar[data-menu-open] .sidebar-brand,
   .sidebar-links {
     display: none;

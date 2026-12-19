@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { GlobalWindow } from "happy-dom";
 import { Shell } from "../shell";
 
 afterEach(() => localStorage.removeItem("prism3d.sidebar"));
@@ -27,7 +28,7 @@ describe("the shell's navigation", () => {
     expect(screen.queryByRole("link", { name: "Projects" })).toBeNull();
   });
 
-  test("keeps the same destinations and active page after collapsing and mounting another page", async () => {
+  test("keeps the main destinations in the rail but leaves Settings in the expanded footer", async () => {
     const user = userEvent.setup();
     const first = render(<Shell current="Library">Library page</Shell>);
     const collapse = screen.getByRole("button", { name: "Collapse sidebar" });
@@ -45,10 +46,11 @@ describe("the shell's navigation", () => {
       "/filament",
       "/projects/library",
       "/projects/workspace",
-      "/settings",
     ]);
-    expect(nav.getByRole("link", { name: "Settings", current: "page" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(screen.getByRole("link", { name: "Settings", current: "page" }).getAttribute("href")).toBe("/settings");
+    expect(nav.queryByRole("link", { name: "Settings" })).toBeNull();
     expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeTruthy();
   });
 
@@ -100,9 +102,9 @@ describe("the shell's navigation", () => {
     expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "/projects/library",
       "/projects/workspace",
-      "/settings",
     ]);
     expect(nav.getByRole("link", { name: "Workspace", current: "page" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   });
 });
 
@@ -216,11 +218,41 @@ describe("the shell's menu button", () => {
       </Shell>,
     );
     await user.click(screen.getByRole("button", { name: "Menu" }));
-    act(() => screen.getByRole("link", { name: "Settings" }).focus());
+    const menu = within(screen.getByRole("navigation", { name: "Main" }));
+    act(() => menu.getByRole("link", { name: "Settings" }).focus());
     const action = screen.getByRole("button", { name: "Page action" });
     // The browser test checks the tab order with the desktop-only controls hidden by CSS.
     act(() => action.focus());
     expect(screen.getByRole("button", { name: "Menu" }).getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(action);
   });
+});
+
+test.each([
+  ["the Settings link", "Settings", false],
+  ["the Settings link after the browser blurs it", "Settings", true],
+  ["the Close button", "Close", false],
+  ["the Library link", "Library", false],
+] as const)("resizing the open phone menu preserves focus from %s", async (_, name, blur) => {
+  const { happyDOM, innerWidth } = window as unknown as GlobalWindow;
+  const user = userEvent.setup();
+  happyDOM.setViewport({ width: 390 });
+  render(<Shell current="Printers">Page content</Shell>);
+  try {
+    await user.click(screen.getByRole("button", { name: "Menu" }));
+    const nav = within(screen.getByRole("navigation", { name: "Main" }));
+    const focused = name === "Close" ? screen.getByRole("button", { name }) : nav.getByRole("link", { name });
+    act(() => focused.focus());
+    act(() => happyDOM.setViewport({ width: 400 }));
+    expect(screen.getByRole("button", { name: "Close" }).getAttribute("aria-expanded")).toBe("true");
+
+    // The desktop CSS can hide a focused phone-only control before matchMedia notifies the hook.
+    if (blur) act(() => focused.blur());
+    act(() => happyDOM.setViewport({ width: 1280 }));
+    expect(screen.getByRole("button", { name: "Menu" }).getAttribute("aria-expanded")).toBe("false");
+    const expected = name === "Library" ? focused : screen.getByRole("button", { name: "Collapse sidebar" });
+    expect(document.activeElement === expected).toBe(true);
+  } finally {
+    happyDOM.setViewport({ width: innerWidth });
+  }
 });

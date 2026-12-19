@@ -1,4 +1,5 @@
 import type { SearchResult } from "./api";
+import { presentProject } from "./project-presentation";
 import { saveTimeoutMs, upload } from "./upload";
 
 const libraryApi = "/api/projects/library";
@@ -6,7 +7,8 @@ const libraryApi = "/api/projects/library";
 export type Project = {
   id: string;
   title: string;
-  source_url: string;
+  source_url: string | null;
+  kind?: "source" | "mesh" | "exchange" | "print";
   creator: string | null;
   license: string | null;
   file_name: string;
@@ -82,8 +84,9 @@ export class LibraryReadError extends Error {
   }
 }
 
-export function getLibrary(signal: AbortSignal): Promise<Library> {
-  return read(libraryApi, signal);
+export async function getLibrary(signal: AbortSignal): Promise<Library> {
+  const library = await read<Library>(libraryApi, signal);
+  return { ...library, projects: library.projects.map(presentProject) };
 }
 
 export function getInbox(name: string, signal: AbortSignal) {
@@ -98,8 +101,8 @@ export async function getLocations(signal: AbortSignal) {
   return locations.map(({ id, name, kind, is_default, available }) => ({ id, name, kind, is_default, available }));
 }
 
-export function getProject(id: string, signal: AbortSignal): Promise<Project> {
-  return read(projectApi(id), signal);
+export async function getProject(id: string, signal: AbortSignal): Promise<Project> {
+  return presentProject(await read<Project>(projectApi(id), signal));
 }
 
 export function projectDownload(
@@ -146,7 +149,7 @@ export async function moveProject({ id, source_id, location_id, location_revisio
   const reply = await projectReply(response);
   if (response.status !== 200) throw new Error(errorMessage(reply?.error, fallback));
   if (!confirmsMove(reply, id, location_id)) throw new Error(fallback);
-  return reply;
+  return presentProject(reply);
 }
 
 function confirmsMove(reply: Partial<Project> | null, id: string, locationId: string): reply is Project {
@@ -189,7 +192,7 @@ async function readSaveReply(response: Response, source: ImportSource): Promise<
   const reply = await projectReply(response);
   if (![200, 201].includes(response.status)) throw saveError(response.status, source, reply);
   if (!isProject(reply)) throw new Error(saveFallback);
-  return reply;
+  return presentProject(reply);
 }
 
 function saveError(status: number, source: ImportSource, reply: SaveReply | null) {
@@ -218,19 +221,14 @@ export function errorMessage(error: unknown, fallback: string) {
 
 function isProject(reply: Partial<Project> | null): reply is Project {
   if (!reply) return false;
-  const { id, title, file_name, source_url, revision_id, creator, license } = reply;
-  const required = [
-    id,
-    title,
-    file_name,
-    source_url,
-    revision_id,
-    reply.location_id,
-    reply.location_revision,
-    reply.location_name,
-  ];
-  const attribution = [creator, license];
-  return required.every(isNonEmptyString) && attribution.every(isNullableString) && typeof reply.can_move === "boolean";
+  const { id, title, file_name, revision_id } = reply;
+  const required = [id, title, file_name, revision_id, reply.location_id, reply.location_revision, reply.location_name];
+  return required.every(isNonEmptyString) && validAttribution(reply) && typeof reply.can_move === "boolean";
+}
+
+function validAttribution({ source_url, creator, license }: Partial<Project>) {
+  if (source_url !== null && !isNonEmptyString(source_url)) return false;
+  return [creator, license].every(isNullableString);
 }
 
 export function isNonEmptyString(value: unknown) {

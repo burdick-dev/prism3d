@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { type Project, projectCover } from "../data/library-api";
+import { projectKind } from "../data/project-presentation";
 
 export function ProjectCover({ project, thumbnail = false }: { project: Project; thumbnail?: boolean }) {
   const [failed, setFailed] = useState<string[]>([]);
@@ -17,7 +18,7 @@ export function ProjectCover({ project, thumbnail = false }: { project: Project;
           onError={() => setFailed((previous) => [...previous, source])}
         />
       ) : (
-        <span aria-hidden="true">3MF</span>
+        <span aria-hidden="true">{projectKind(project)}</span>
       )}
     </div>
   );

@@ -27,7 +27,7 @@ export type Entry = Pick<ProjectFile, "id" | "kind" | "model_id" | "file_name"> 
 export type Detail = Summary & {
   project_id: string;
   title: string;
-  source_url: string;
+  source_url: string | null;
   creator: string | null;
   license: string | null;
   models: ProjectModel[];

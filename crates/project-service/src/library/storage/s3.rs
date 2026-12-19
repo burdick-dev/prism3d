@@ -1,6 +1,7 @@
 mod inventory;
 mod publication;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -180,14 +181,17 @@ impl Bucket {
             .is_ok()
     }
 
-    pub(in crate::library) async fn put(&self, staged: &StagedPackage) -> Result<(), ApiError> {
+    pub(super) async fn put(&self, staged: &StagedPackage) -> Result<BTreeSet<BlobKey>, ApiError> {
+        let mut reused = BTreeSet::new();
         for (key, path) in staged.blobs() {
             let body = ByteStream::from_path(path)
                 .await
                 .map_err(|_| ApiError::local("read staged part"))?;
-            self.put_blob(key, body).await?;
+            if !self.put_blob(key, body).await? {
+                reused.insert(key);
+            }
         }
-        Ok(())
+        Ok(reused)
     }
 
     pub(super) async fn put_parts(

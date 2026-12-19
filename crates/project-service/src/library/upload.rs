@@ -12,8 +12,9 @@ use tokio::io::AsyncWriteExt;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+use super::intake::Mode;
 use super::presentation::Discovery;
-use super::{ApiError, Import, Library, credential_free_http_url, inbox};
+use super::{ApiError, Import, Library, credential_free_http_url, files, inbox};
 use crate::three_mf::{self, Limits};
 use crate::{MAX_IMPORT_TEXT_BYTES, Profile};
 
@@ -88,50 +89,74 @@ pub(super) fn require_header(headers: &HeaderMap) -> Result<(), ApiError> {
 pub(super) async fn receive(
     multipart: Multipart,
     limits: Limits,
+    mode: Mode,
 ) -> Result<(Import, Source), Failure> {
-    timeout(UPLOAD_TIMEOUT, parse(multipart, limits))
+    timeout(UPLOAD_TIMEOUT, parse(multipart, limits, mode))
         .await
-        .map_err(|_| {
-            ApiError(
-                StatusCode::REQUEST_TIMEOUT,
-                "3MF upload timed out. Try again.",
-            )
-        })?
+        .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out. Try again."))?
 }
 
-async fn parse(mut multipart: Multipart, limits: Limits) -> Result<(Import, Source), Failure> {
+struct Form {
+    fields: HashMap<String, String>,
+    file: Option<(String, StdFile)>,
+}
+
+async fn read_form(mut multipart: Multipart, limits: Limits, mode: Mode) -> Result<Form, Failure> {
     let mut fields = HashMap::new();
     let mut file = None;
     while let Some(field) = multipart.next_field().await.map_err(multipart_failed)? {
         match field.name() {
             Some("file") if file.is_none() => {
-                let name = file_name(&field).map_err(Failure::File)?;
+                let name = file_name(&field, mode).map_err(Failure::File)?;
                 file = Some((name, spool(field, limits.archive_bytes).await?));
             }
-            Some(name)
-                if import_field(name)
-                    && field.file_name().is_none()
-                    && !fields.contains_key(name) =>
-            {
+            Some(name) if allowed_text(&fields, name, &field, mode) => {
                 let name = name.to_owned();
                 fields.insert(name, read_text(field).await?);
             }
             _ => return Err(ApiError::invalid("Unexpected or repeated import field.").into()),
         }
     }
-    let (file_name, source) = import_source(file, &mut fields)?;
+    Ok(Form { fields, file })
+}
+
+fn allowed_text(
+    fields: &HashMap<String, String>,
+    name: &str,
+    field: &Field<'_>,
+    mode: Mode,
+) -> bool {
+    import_field(name, mode) && field.file_name().is_none() && !fields.contains_key(name)
+}
+
+fn listing_url(url: Option<String>, mode: Mode) -> Result<Option<String>, ApiError> {
+    match url {
+        Some(url) if credential_free_http_url(&url).is_some() => Ok(Some(url)),
+        None if mode == Mode::OwnDesign => Ok(None),
+        _ => Err(ApiError::invalid(
+            "Enter an http or https listing URL without credentials.",
+        )),
+    }
+}
+
+async fn parse(
+    multipart: Multipart,
+    limits: Limits,
+    mode: Mode,
+) -> Result<(Import, Source), Failure> {
+    let Form { mut fields, file } = read_form(multipart, limits, mode).await?;
+    let (file_name, source) = match mode {
+        Mode::Listing => import_source(file, &mut fields)?,
+        Mode::OwnDesign => local_source(file, &fields)?,
+    };
     let import_id = fields
         .remove("import_id")
         .and_then(|id| Uuid::parse_str(&id).ok())
         .ok_or_else(|| ApiError::invalid("An import ID (UUID) is required."))?;
-    let source_url = fields
-        .remove("source_url")
-        .filter(|url| credential_free_http_url(url).is_some())
-        .ok_or_else(|| {
-            ApiError::invalid("Enter an http or https listing URL without credentials.")
-        })?;
+    let source_url = listing_url(fields.remove("source_url"), mode)?;
     Ok((
         Import {
+            mode,
             import_id,
             location_id: fields
                 .remove("location_id")
@@ -153,6 +178,22 @@ async fn parse(mut multipart: Multipart, limits: Limits) -> Result<(Import, Sour
         },
         source,
     ))
+}
+
+fn local_source(
+    file: Option<(String, StdFile)>,
+    fields: &HashMap<String, String>,
+) -> Result<(String, Source), ApiError> {
+    if fields.get("storage_basis").map(String::as_str) != Some("own_design") {
+        return Err(ApiError::invalid(
+            "Confirm this is your own design for managed storage.",
+        ));
+    }
+    if !fields.contains_key("location_id") {
+        return Err(ApiError::invalid("Choose a storage location."));
+    }
+    let (name, file) = file.ok_or_else(|| ApiError::invalid("Choose one local design file."))?;
+    Ok((name, Source::Local(file)))
 }
 
 fn import_source(
@@ -177,22 +218,18 @@ fn import_source(
     }
 }
 
-fn import_field(name: &str) -> bool {
-    matches!(
-        name,
-        "import_id"
-            | "location_id"
-            | "inbox"
-            | "inbox_file"
-            | "inbox_version"
-            | "title"
-            | "source_url"
-            | "creator"
-            | "license"
-            | "search_title"
-            | "search_snippet"
-            | "search_thumbnail_url"
-    )
+fn import_field(name: &str, mode: Mode) -> bool {
+    match name {
+        "import_id" | "location_id" | "title" | "source_url" | "creator" | "license" => true,
+        "storage_basis" => mode == Mode::OwnDesign,
+        "inbox"
+        | "inbox_file"
+        | "inbox_version"
+        | "search_title"
+        | "search_snippet"
+        | "search_thumbnail_url" => mode == Mode::Listing,
+        _ => false,
+    }
 }
 
 fn non_empty(text: &str) -> Option<String> {
@@ -220,8 +257,17 @@ fn discovery(fields: &mut HashMap<String, String>) -> Option<Discovery> {
     })
 }
 
-fn file_name(field: &Field<'_>) -> Result<String, ApiError> {
+fn file_name(field: &Field<'_>, mode: Mode) -> Result<String, ApiError> {
     let name = field.file_name().unwrap_or_default();
+    if mode == Mode::OwnDesign {
+        let name = files::file_name(name)?;
+        if !matches!(files::kind(&name), "source" | "exchange" | "mesh" | "print") {
+            return Err(ApiError::invalid(
+                "Choose a CAD, exchange, mesh or 3MF design file.",
+            ));
+        }
+        return Ok(name);
+    }
     if !valid_file_name(name) {
         return Err(ApiError::invalid("Choose one .3mf file with a valid name."));
     }

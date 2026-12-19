@@ -64,7 +64,7 @@ struct Detail {
     summary: Summary,
     project_id: Uuid,
     title: String,
-    source_url: String,
+    source_url: Option<String>,
     creator: Option<String>,
     license: Option<String>,
     #[sqlx(skip)]

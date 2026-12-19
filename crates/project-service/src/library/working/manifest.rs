@@ -18,7 +18,7 @@ pub(super) struct Manifest {
     project_id: Uuid,
     generation: i64,
     title: String,
-    source_url: String,
+    source_url: Option<String>,
     creator: Option<String>,
     license: Option<String>,
     models: Vec<Model>,

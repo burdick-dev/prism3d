@@ -111,6 +111,21 @@ const packsText = (line: InvoiceLine) => (line.quantity === 1 ? "One pack" : `${
 /** A count entered for a bundle whose receipt gave none can be cleared again. */
 const clearable = (line: InvoiceLine, original: InvoiceLine) => original.pack === null && line.pack !== null;
 
+/** The count typed; "too many" when the line would add more than `MAX_SPOOLS`; null when it is no count. */
+function typedCount(value: string, line: InvoiceLine): number | "too many" | null {
+  const count = countFrom(value);
+  if (count === null) return null;
+  return spoolsUpTo(count, line.quantity) === null ? "too many" : count;
+}
+
+/** Save, when the typed count can be saved, and Clear, when there is an entered count to clear. */
+function countChoices(typed: ReturnType<typeof typedCount>, clear: boolean, onCount: CountProps["onCount"]) {
+  return {
+    onSave: typeof typed === "number" ? () => onCount(typed) : null,
+    onClear: clear ? () => onCount(null) : null,
+  };
+}
+
 const currentCount = (line: InvoiceLine) =>
   line.pack === null ? "How many spools?" : counted(line.pack, "spool", "spools");
 
@@ -120,8 +135,7 @@ const currentCount = (line: InvoiceLine) =>
  */
 export function HowManySpools({ line, original, currency, onCount, onClose }: CountProps) {
   const [value, setValue] = useState(String(line.pack ?? ""));
-  const count = countFrom(value);
-  const fits = count !== null && spoolsUpTo(count, line.quantity) !== null;
+  const typed = typedCount(value, line);
   return (
     <Columns
       main={
@@ -136,12 +150,8 @@ export function HowManySpools({ line, original, currency, onCount, onClose }: Co
           </dl>
           <p>Enter the number of rolls in the pack. Reducing the count removes rows from the end.</p>
           <Stepper label="Spools" value={value} onChange={setValue} />
-          {count !== null && !fits ? <p>{TOO_MANY}</p> : null}
-          <CountActions
-            onSave={fits ? () => onCount(count) : null}
-            onClear={clearable(line, original) ? () => onCount(null) : null}
-            onClose={onClose}
-          />
+          {typed === "too many" ? <p>{TOO_MANY}</p> : null}
+          <CountActions {...countChoices(typed, clearable(line, original), onCount)} onClose={onClose} />
         </section>
       }
       context={

@@ -100,14 +100,17 @@ function useAttempts() {
   };
 }
 
+function isAutomaticRefusal(review: Review, error: unknown) {
+  return review.automatic && error instanceof LibraryReadError && error.status === 403;
+}
+
 async function applyObservation(id: string, scan: Scan, review: Review) {
   try {
     await applyChange(id, scan, review);
   } catch (error) {
     // The server definitively refused this automatic edit. Refresh the
     // eligible set like a completed attempt, without retrying these bytes.
-    if (review.automatic && error instanceof LibraryReadError && error.status === 403) return;
-    throw error;
+    if (!isAutomaticRefusal(review, error)) throw error;
   }
 }
 

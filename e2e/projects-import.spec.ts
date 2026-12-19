@@ -627,15 +627,63 @@ async function reviewExternalEdit(page: Page) {
   await captureExternalEdit(page, directory ?? "");
 }
 
+async function expectNoRevisionPolicyEditor(page: Page) {
+  const policy = { name: "Revision policies", exact: true, includeHidden: true };
+  await expect(page.getByRole("button", policy)).toHaveCount(0);
+  await expect(page.getByRole("form", policy)).toHaveCount(0);
+}
+
+async function saveCapturePolicy(page: Page, projectId: string) {
+  await page.goto("/settings?category=projects");
+  const categories = page.getByRole("navigation", { name: "Settings categories" });
+  await expect(categories.getByRole("link", { name: "Library", exact: true })).toHaveAttribute("aria-current", "page");
+
+  const trigger = page.getByRole("button", { name: "Revision policies", exact: true });
+  await trigger.click();
+  const editor = page.getByRole("form", { name: "Revision policies", exact: true });
+  const scope = editor.getByRole("combobox", { name: "Policy scope", exact: true });
+  await scope.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(scope).toBeFocused();
+  await scope.selectOption({ label: "Project" });
+
+  const project = editor.getByRole("combobox", { name: "Project", exact: true });
+  await project.selectOption(projectId);
+  await expect(project.getByRole("option", { selected: true })).toHaveText(/^Clip to move/);
+  await editor.getByRole("combobox", { name: "File kind" }).selectOption("mesh");
+  await editor.getByRole("combobox", { name: "Capture" }).selectOption("every");
+  await editor.getByRole("combobox", { name: "Retention" }).selectOption("last");
+  await editor.getByRole("spinbutton", { name: /Amount/ }).fill("1");
+  await editor.getByRole("combobox", { name: "History display" }).selectOption("sessions");
+  await editor.getByRole("button", { name: "Save policy" }).click();
+  await expect(editor.getByRole("status")).toHaveText("Policy saved.");
+  expect(await editor.evaluate((form) => form.scrollWidth - form.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+}
+
 async function captureExternalEdit(page: Page, directory: string) {
-  await page.getByRole("button", { name: "Revision policies", exact: true }).click();
-  await page.getByRole("combobox", { name: "File kind" }).selectOption("mesh");
-  await page.getByRole("combobox", { name: "Capture" }).selectOption("every");
-  await page.getByRole("combobox", { name: "Retention" }).selectOption("last");
-  await page.getByRole("spinbutton", { name: /Amount/ }).fill("1");
-  await page.getByRole("combobox", { name: "History display" }).selectOption("sessions");
-  await page.getByRole("button", { name: "Save policy" }).click();
-  await expect(page.getByText(/Automatic capture is on/)).toBeVisible();
+  const detail = page.url();
+  const projectId = new URL(detail).pathname.split("/").at(-1) ?? "";
+  const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
+  await expectNoRevisionPolicyEditor(page);
+  await page.goto("/projects/library");
+  await expect(page.getByRole("link", { name: "Clip to move", exact: true })).toBeVisible();
+  await expectNoRevisionPolicyEditor(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoRevisionPolicyEditor(page);
+  await saveCapturePolicy(page, projectId);
+
+  await page.goto(detail);
+  const files = page.getByRole("region", { name: "Files", exact: true });
+  await expect(files.getByRole("button", { name: "Add file", exact: true })).toBeVisible();
+  await expectNoRevisionPolicyEditor(page);
+  await page.setViewportSize(desktop);
+
+  const changes = page.getByRole("region", { name: "External changes" });
+  await expect(changes.getByRole("button", { name: "Scan again" })).toBeEnabled();
+  await expect(changes.getByText(/Automatic capture is on/)).toBeVisible();
   const third = clipMesh(34).buffer;
   editOnTestDrive(directory, third);
   await page.reload();

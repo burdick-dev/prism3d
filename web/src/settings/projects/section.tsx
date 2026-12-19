@@ -1,13 +1,13 @@
 import { useId } from "react";
 import { ProjectsUnavailable } from "../../projects/data/api";
 import { useDiscoverSettings } from "../../projects/data/use-discover";
-import { RevisionPolicies } from "../../projects/revision-policies";
 import { Banner, Button } from "../../ui";
 import { useSectionAvailability } from "../availability";
 import { SettingsColumns } from "../columns";
 import { SettingsHeading } from "../heading";
 import { Communities } from "./communities";
 import { SearchProvider } from "./provider";
+import { RevisionPolicies } from "./revision-policies";
 import { StoragePanel } from "./storage/panel";
 import { useStorageSettings } from "./storage/requests";
 import { useEditor } from "./use-editor";

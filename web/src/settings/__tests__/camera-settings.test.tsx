@@ -128,8 +128,14 @@ test("a read failure offers retry rather than allowing edits with an unknown pro
   expect((await liveFeeds()).value).toBe("all");
 });
 
-test("an invalid saved preference cannot become an editable value", async () => {
-  open({ [`GET ${path}`]: { body: { ...defaults, live_feeds: "limited", max_live_feeds: 17 } } });
+test.each([
+  ["an unknown playback mode", { live_feeds: "unknown" }],
+  ["an out-of-range limit", { max_live_feeds: 17 }],
+  ["an unsupported interval", { snapshot_interval_seconds: 11 }],
+  ["a non-boolean visibility", { show_without_camera: "true" }],
+  ["a missing profile scope", { profile_scope: "" }],
+])("%s cannot become an editable camera preference", async (_label, invalid) => {
+  open({ [`GET ${path}`]: { body: { ...defaults, ...invalid } } });
   const card = within(await screen.findByRole("region", { name: "Cameras view" }));
   expect((await card.findByRole("alert")).textContent).toMatch(/Could not read/);
   expect(card.queryByRole("combobox", modeLabel)).toBeNull();

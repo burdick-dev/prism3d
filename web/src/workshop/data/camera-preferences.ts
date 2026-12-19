@@ -28,24 +28,36 @@ async function read(signal: AbortSignal): Promise<ProfileCameraPreferences | nul
   const response = await fetch(path, { credentials: "same-origin", signal });
   if (response.status === 401 || response.status === 404) return null;
   if (!response.ok) throw new Error("Could not read the camera preferences");
+  return decode(await response.json());
+}
+
+function decode(body: Record<string, unknown>): ProfileCameraPreferences {
   const {
     live_feeds: liveFeeds,
     max_live_feeds: maxLiveFeeds,
     snapshot_interval_seconds: snapshotIntervalSeconds,
     show_without_camera: showWithoutCamera,
     profile_scope: profileScope,
-  } = await response.json();
-  if (
-    (liveFeeds !== "all" && liveFeeds !== "limited" && liveFeeds !== "paused") ||
-    !cameraFeedLimits.includes(maxLiveFeeds) ||
-    !cameraSnapshotIntervals.includes(snapshotIntervalSeconds) ||
-    typeof showWithoutCamera !== "boolean" ||
-    typeof profileScope !== "string" ||
-    profileScope === ""
-  ) {
-    throw new Error("Invalid camera preferences");
-  }
-  return { liveFeeds, maxLiveFeeds, snapshotIntervalSeconds, showWithoutCamera, profileScope };
+  } = body;
+  if (typeof showWithoutCamera !== "boolean") throw new Error("Invalid camera row visibility");
+  if (typeof profileScope !== "string" || !profileScope) throw new Error("Missing camera preference scope");
+  return {
+    liveFeeds: liveMode(liveFeeds),
+    maxLiveFeeds: chooseNumber(maxLiveFeeds, cameraFeedLimits),
+    snapshotIntervalSeconds: chooseNumber(snapshotIntervalSeconds, cameraSnapshotIntervals),
+    showWithoutCamera,
+    profileScope,
+  };
+}
+
+function liveMode(value: unknown): CameraPreferences["liveFeeds"] {
+  if (value === "all" || value === "limited" || value === "paused") return value;
+  throw new Error("Unknown camera playback mode");
+}
+
+function chooseNumber(value: unknown, allowed: readonly number[]) {
+  if (typeof value === "number" && allowed.includes(value)) return value;
+  throw new Error("Invalid numeric camera preference");
 }
 
 export function useCameraPreferences(enabled = true) {

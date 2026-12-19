@@ -16,7 +16,7 @@ use super::{ApiError, Library, Profile, Saved, store, upload};
 #[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(in crate::library) struct Derivation {
-    revision_ids: Vec<Uuid>,
+    pub(super) revision_ids: Vec<Uuid>,
     tool: Option<String>,
     settings: Option<String>,
 }

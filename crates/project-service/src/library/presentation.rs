@@ -26,11 +26,13 @@ pub(super) struct Discovery {
     pub(super) thumbnail_url: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Embedded {
     pub(super) title: Option<String>,
     pub(super) creator: Option<String>,
     pub(super) license: Option<String>,
+    #[serde(default)]
+    pub(super) profile_author: Option<String>,
     #[serde(default)]
     pub(super) legacy: bool,
     description: Option<String>,
@@ -68,6 +70,7 @@ impl Embedded {
             title: metadata.title,
             creator: metadata.creator,
             license: metadata.license,
+            profile_author: metadata.profile_author,
             legacy: false,
             description: metadata.description,
             profile_title: metadata.profile_title,

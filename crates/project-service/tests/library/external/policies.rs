@@ -185,6 +185,71 @@ async fn automatic_edits_require_a_current_policy_and_leave_untracked_files_for_
     assert!(!reviewed);
 }
 
+async fn reviewed_assembly(storage: &Rustfs) -> (Library, Value) {
+    let api = Api::start(storage.config(BUCKET)).await;
+    let writer = Uuid::new_v4();
+    let mut group = rights::selection(local::location(&api, writer).await);
+    let entries = group["entries"].as_array_mut().unwrap();
+    entries[1]["permission"]["uses"]["remix"] = json!("restricted");
+    for _ in 0..2 {
+        let mut entry = entries[0].clone();
+        entry["id"] = json!(Uuid::new_v4());
+        entries.push(entry);
+    }
+    let mut form = Form::new().text("plan", group.to_string());
+    let names = ["derived.step", "base.step", "middle.step", "permitted.step"];
+    for (index, name) in names.into_iter().enumerate() {
+        form = form.part(
+            uuid(&group["entries"][index]["id"]).to_string(),
+            Part::bytes(b"original".to_vec()).file_name(name),
+        );
+    }
+    let saved = response_json(grouped::send(&api, writer, form).await, 201).await;
+    let case = rights::open(api, writer, &saved).await;
+    // The derived and middle revisions allow remix, but their source does not.
+    for (output, input) in [(2, 1), (0, 2)] {
+        let path = format!(
+            "revisions/{}/inputs",
+            uuid(&saved["entries"][output]["revision_id"])
+        );
+        let source = &saved["entries"][input]["revision_id"];
+        case.put(&path, json!({"revision_ids":[source]}), 200).await;
+    }
+    (case, saved["entries"][3]["file_id"].clone())
+}
+
+#[tokio::test]
+async fn automatic_capture_skips_restricted_parents_and_transitive_inputs() {
+    let storage = Rustfs::start().await;
+    let (case, permitted_file) = reviewed_assembly(&storage).await;
+    let writer = case.writer;
+    configure(&case, "every").await;
+    let info = status(&case.api, case.id, writer).await;
+    let directory = info["directory"].as_str().unwrap();
+    let base = "Models/Model 1/base.step";
+    let derived = "Models/Model 1/derived.step";
+    let permitted = "Models/Model 1/permitted.step";
+    for path in [base, derived, permitted] {
+        let key = format!("{directory}/{path}");
+        overwrite_blob(&storage, &key, ByteStream::from_static(b"edit")).await;
+    }
+
+    let scan = case.settled_scan().await;
+    assert_eq!(scan["capture"]["paths"], json!([permitted]));
+    let manual = approval(&scan, "modified", derived);
+    response_json(case.external(writer, APPLY, &manual).await, 403).await;
+    let mut blocked = approval(&scan, "modified", base);
+    blocked["automatic"] = scan["capture"]["revision"].clone();
+    response_json(case.external(writer, APPLY, &blocked).await, 403).await;
+    let mut save = approval(&scan, "modified", permitted);
+    save["automatic"] = scan["capture"]["revision"].clone();
+    let receipt = case.apply(&save).await;
+    assert_eq!(receipt["file_id"], permitted_file);
+    let remaining = case.settled_scan().await;
+    assert_eq!(remaining["capture"]["paths"], json!([]));
+    assert_eq!(remaining["changes"].as_array().unwrap().len(), 2);
+}
+
 #[tokio::test]
 async fn retention_preview_respects_pins_and_inputs_and_never_drops_downloads() {
     let storage = Rustfs::start().await;

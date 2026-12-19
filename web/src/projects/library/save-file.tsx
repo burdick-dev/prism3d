@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Banner, Button, Field, Select } from "../../ui";
 import { FileRejected, type FileRevision } from "../data/file-api";
-import { revisionProblem } from "../data/import-file";
+import { selectionProblem } from "../data/intake-rights";
 import type { Project } from "../data/library-api";
 import { newSaveId } from "../data/upload";
 import { useSaveFile } from "../data/use-library";
@@ -71,7 +71,7 @@ function useFileAttempt({ project, parent }: FileActionProps) {
   const picker = useInputPicker(project, parent?.revision.id);
   const [model, setModel] = useState("");
   const [file, setFile] = useState<File>();
-  const fileError = file && revisionProblem(file, parent?.revision.file_name);
+  const fileError = selectionProblem(picker, parent?.revision, file);
 
   function upload(selected: File) {
     // A lost response may hide a successful save. Replay the entire request unchanged.

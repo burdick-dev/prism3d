@@ -21,6 +21,8 @@ pub(super) struct Manifest {
     source_url: Option<String>,
     creator: Option<String>,
     license: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attribution_source: Option<&'static str>,
     models: Vec<Model>,
     files: Vec<Entry>,
 }
@@ -43,6 +45,8 @@ struct Entry {
     revision_number: i32,
     parent_revision_id: Option<Uuid>,
     origin: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attribution: Option<serde_json::Value>,
     derivation: Option<serde_json::Value>,
     rebuilt: bool,
     size: i64,
@@ -62,7 +66,7 @@ impl Manifest {
         let files = sqlx::query_as(
             "select f.id, f.model_id, f.kind, coalesce(f.working_path,'') as path,
                     coalesce(r.original->>'file_name',f.file_name) as file_name,
-                    r.id as revision_id, r.revision_number, r.parent_revision_id, r.origin,
+                    r.id as revision_id, r.revision_number, r.parent_revision_id, r.origin, a.attribution,
                     l.derivation, r.original is null as rebuilt,
                     coalesce((r.original->>'size')::bigint,0) as size,
                     coalesce(r.original->>'sha256','') as sha256
@@ -71,6 +75,7 @@ impl Manifest {
                  select id, revision_number, parent_revision_id, origin, original
                  from project_file_revisions where file_id=f.id order by revision_number desc limit 1
              ) r on true
+             join project_revision_attribution a on a.revision_id=r.id
              left join project_revision_lineage l on l.revision_id=r.id
              where f.project_id=$1 order by f.id",
         )
@@ -85,14 +90,37 @@ impl Manifest {
             source_url: work.source_url.clone(),
             creator: work.creator.clone(),
             license: work.license.clone(),
+            attribution_source: None,
             models,
             files,
         })
     }
 
-    pub(super) fn bytes(&self) -> Result<Vec<u8>, ApiError> {
-        let bytes = serde_json::to_vec_pretty(self)
-            .map_err(|_| ApiError::internal("encode working directory manifest"))?;
+    pub(super) fn bytes(&mut self) -> Result<Vec<u8>, ApiError> {
+        let encode_error = |_| ApiError::internal("encode working directory manifest");
+        if self.attribution_source.is_none() {
+            let bytes = serde_json::to_vec_pretty(self).map_err(encode_error)?;
+            if bytes.len() <= MANIFEST_LIMIT {
+                return Ok(bytes);
+            }
+            // Credit is all-or-nothing in this projection. History keeps every claim.
+            for entry in &mut self.files {
+                entry.attribution = None;
+            }
+        }
+        self.compact_bytes()
+    }
+
+    fn compact_bytes(&mut self) -> Result<Vec<u8>, ApiError> {
+        let encode_error = |_| ApiError::internal("encode working directory manifest");
+        // Check the original pretty schema-v1 budget even after a rebuild.
+        // Compact only the fallback so its marker cannot displace a valid base.
+        self.attribution_source = None;
+        if serde_json::to_vec_pretty(self).map_err(encode_error)?.len() > MANIFEST_LIMIT {
+            return Err(ApiError::invalid("The project manifest exceeds 4 MiB."));
+        }
+        self.attribution_source = Some("revision_id");
+        let bytes = serde_json::to_vec(self).map_err(encode_error)?;
         if bytes.len() > MANIFEST_LIMIT {
             return Err(ApiError::invalid("The project manifest exceeds 4 MiB."));
         }
@@ -148,6 +176,15 @@ impl Manifest {
         // Bound the document before writing any copies, and again after
         // filling in hashes of pre-original, reconstructed packages.
         self.bytes()?;
+        // Adopting an already-present external edit records the observed
+        // path; it does not create another editable copy.
+        if self
+            .files
+            .iter()
+            .any(|entry| !prior.contains_key(&entry.path))
+        {
+            work.require_copy(tx).await?;
+        }
         for entry in &mut self.files {
             if let Some((size, hash)) = prior.get(&entry.path) {
                 entry.size = *size;
@@ -208,6 +245,8 @@ impl Entry {
         .execute(publication.pool)
         .await?;
         let file = self.content(publication, tx).await?;
+        // Fetching the original can outlive a change to the reviewed audience.
+        work.check_current(tx).await?;
         let path = format!("{}/{}", work.directory(), self.path);
         publication
             .backend

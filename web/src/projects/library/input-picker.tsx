@@ -36,6 +36,7 @@ export function useInputPicker(project: Project, target?: string) {
   const problem = derivation && inputProblem(tool, settings);
 
   return {
+    history: data,
     models: data?.models,
     current,
     choices,

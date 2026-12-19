@@ -11,7 +11,6 @@ use uuid::Uuid;
 
 use super::grouped;
 use super::original::StagedOriginal;
-use super::presentation::Embedded;
 use super::storage::Backend;
 use super::upload::Failure;
 use super::{
@@ -27,6 +26,7 @@ type Reply = Result<(StatusCode, Json<Project>), Failure>;
 pub(super) enum Mode {
     Listing,
     OwnDesign,
+    Attributed,
 }
 
 impl Mode {
@@ -34,6 +34,7 @@ impl Mode {
         match self {
             Self::Listing => "manual_import",
             Self::OwnDesign => "own_design",
+            Self::Attributed => "attributed_import",
         }
     }
 }
@@ -250,16 +251,9 @@ async fn publish(
     }
     let (location, backend) = reserve_destination(state, &mut tx, upload.location_id).await?;
     let limits = state.limits;
-    let (staged, embedded) = with_codec(lease.clone(), move || {
-        let staged = original.validate(limits)?;
-        let embedded = staged
-            .parts
-            .as_ref()
-            .map(|parts| Embedded::from_staged(parts, Some(staged.original.size)));
-        Ok((staged, embedded))
-    })
-    .await
-    .map_err(Failure::File)?;
+    let staged = with_codec(lease.clone(), move || original.validate(limits))
+        .await
+        .map_err(Failure::File)?;
     tokio::time::timeout(STORAGE_TIMEOUT, staged.store(&backend, limits, &lease))
         .await
         .map_err(|_| ApiError::storage("time out storing project file"))??;
@@ -270,13 +264,23 @@ async fn publish(
         tx.rollback().await?;
         return Ok((StatusCode::OK, Json(project)));
     }
+    let method = upload.method;
     let input = store::FirstFile {
         upload,
-        embedded,
+        embedded: staged.embedded.clone(),
         staged: &staged,
         intent,
     };
     let project = store::insert(&mut tx, profile.0, input, location).await?;
+    super::rights::record(
+        &mut tx,
+        project.revision_id,
+        method,
+        None,
+        staged.embedded.as_ref(),
+        None,
+    )
+    .await?;
     let incoming = (project.revision_id, staged.content);
     working::commit(state, tx, project.id, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(project)))

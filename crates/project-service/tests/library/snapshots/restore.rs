@@ -76,6 +76,7 @@ fn assert_captured_file(detail: &Value, source: &Value) {
             "id": source["id"], "kind": source["kind"], "model_id": source["model_id"],
             "revision_id": revision["id"], "revision_number": index + 1,
             "file_name": revision["file_name"], "origin": revision["origin"],
+            "attribution": revision["attribution"],
             "size": revision["size"], "sha256": revision["sha256"],
             "parent_revision_id": revision["parent_revision_id"], "derivation": revision["derivation"]
         });

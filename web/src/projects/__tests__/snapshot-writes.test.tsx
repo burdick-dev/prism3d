@@ -149,6 +149,17 @@ test.each(["restricted", "unknown"])("withhold only restore when its permission 
   expect(button("Mark as release")).toBeTruthy();
 });
 
+test("an allowed use outside its scope identifies the affected revision for ZIP and restore", async () => {
+  const { section, user, api, button } = await writer([summary]);
+  const permissions = { basis: "permission", in_scope: false, uses: { zip_export: "allowed", restore: "allowed" } };
+  const files = [{ ...snapshot.files[0], permissions }];
+  api.route(`GET ${path}/one`, { body: { ...snapshot, files, zip_export: "unknown", restore: "unknown" } });
+  await user.click(button("View snapshot Baseline"));
+  await section.findByRole("heading", { name: "Baseline" });
+  expect(section.getByText(/restore.*unknown.*clip.obj, revision 1/i)).toBeTruthy();
+  expect(section.getByText(/ZIP export.*unknown.*clip.obj, revision 1/i)).toBeTruthy();
+});
+
 test("an undecided use identifies the selected revision without blocking an allowed ZIP", async () => {
   const { section, user, api, button } = await writer([summary]);
   const permissions = { basis: "permission", uses: { zip_export: "allowed" } };

@@ -28,6 +28,9 @@ async fn a_saved_edit_can_be_reviewed_once_without_inheriting_or_replacing_a_gra
     let edit = |from| upload(Uuid::new_v4(), "part.step", b"edited", Some(from));
     let saved = case.save(edit(parent), 201).await;
     let child = uuid(&saved["revision_id"]);
+    let pending = working::status(&case.api, case.id, writer).await;
+    assert_eq!(pending["ready"], false);
+    case.api.prepare_directory(case.id, writer, 403).await;
     case.save(edit(child), 403).await;
     let id = snapshot_export::snapshot(&case.api, case.id, writer).await;
     let path = format!("/{}/snapshots/{id}", case.id);
@@ -36,6 +39,8 @@ async fn a_saved_edit_can_be_reviewed_once_without_inheriting_or_replacing_a_gra
     let grant = permission();
     let first = declare(&case, child, &grant).await;
     assert_eq!(first.status(), 204);
+    let ready = case.api.prepare_directory(case.id, writer, 200).await;
+    assert_eq!(ready["ready"], true);
     assert_eq!(declare(&case, child, &grant).await.status(), 204);
     let mut different = grant.clone();
     different["evidence"]["reference"] = json!("Replacement");
@@ -53,6 +58,55 @@ async fn a_saved_edit_can_be_reviewed_once_without_inheriting_or_replacing_a_gra
     assert_eq!(download.status(), 200);
     restore(&case, id, 201).await;
     case.save(edit(child), 201).await;
+}
+
+#[tokio::test]
+async fn escaped_evidence_fits_the_same_budget_as_a_grouped_plan() {
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let revision = uuid(&case.imported["revision_id"]);
+    let mut grant = permission();
+    grant["evidence"]["granted_by"] = json!("\"".repeat(4096));
+    grant["evidence"]["reference"] = json!("\\".repeat(4096));
+    let result = declare(&case, revision, &grant).await;
+    assert_eq!(result.status(), 204);
+    grant["evidence"]["reference"] = json!("x".repeat(4097));
+    response_json(declare(&case, revision, &grant).await, 422).await;
+}
+
+#[tokio::test]
+async fn a_review_cannot_commit_while_a_move_is_copying_the_unreviewed_project() {
+    let storage = Rustfs::start().await;
+    let (relay, task, reading, resume) =
+        settings::gated_rustfs_relay(storage.endpoint.clone(), Method::GET).await;
+    let case = moves::LibraryMove::start(&storage, &relay).await;
+    let project = project_id(&case.project);
+    let revision = uuid(&case.project["revision_id"]);
+    let path = format!("revisions/{revision}/permission");
+    let body = json!({
+        "location_revision":case.project["location_revision"],
+        "permission":permission()
+    });
+    let request = case
+        .api
+        .project_request(Method::PUT, project, &path)
+        .header("X-Prism3D-Profile", case.writer.to_string())
+        .header("X-Prism3D-Import-Scope", case.writer.to_string())
+        .header("X-Prism3D-Upload", "1")
+        .json(&body);
+    let (_, refusal) = tokio::join!(
+        case.move_to(case.writer, &case.project, &case.archive, 200),
+        async {
+            tokio::time::timeout(Duration::from_secs(10), reading.notified())
+                .await
+                .unwrap();
+            let response = request.send().await.unwrap();
+            resume.notify_one();
+            response
+        }
+    );
+    response_json(refusal, 409).await;
+    task.abort();
 }
 
 #[tokio::test]

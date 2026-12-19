@@ -321,6 +321,7 @@ impl Review {
             Prepared::Restore(backend, file) => {
                 // Unlike an immutable blob, a restore is visible immediately.
                 // Serialize the final create-only write with moves and revocations.
+                self.work.require_copy(&mut self.tx).await?;
                 let path = format!("{}/{}", self.work.directory(), change.path);
                 let hash = change.sha256.as_deref().ok_or_else(stale)?;
                 timeout(

@@ -176,6 +176,15 @@ impl Manifest {
         // Bound the document before writing any copies, and again after
         // filling in hashes of pre-original, reconstructed packages.
         self.bytes()?;
+        // Adopting an already-present external edit records the observed
+        // path; it does not create another editable copy.
+        if self
+            .files
+            .iter()
+            .any(|entry| !prior.contains_key(&entry.path))
+        {
+            work.require_copy(tx).await?;
+        }
         for entry in &mut self.files {
             if let Some((size, hash)) = prior.get(&entry.path) {
                 entry.size = *size;

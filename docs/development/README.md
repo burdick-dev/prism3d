@@ -124,9 +124,13 @@ Snapshot ZIPs include credit but not permission declarations or private proof. R
 
 Permission to make an edit is not permission to use the result. After a browser save or external capture, use `PUT /api/projects/library/{id}/revisions/{revision}/permission` with the same upload and import-scope headers as `/local`. Send `{"location_revision":"…","permission":{…}}` with the current project binding and the same per-entry declaration described above. This is an API operation; the new chooser is not required.
 
-Only the profile that saved, reviewed or automatically captured the revision can attach its first declaration, while it remains the sole member and a writer. A matching retry returns 204. A stale binding, a changed audience or an attempt to replace a review returns 409. Missing access or a revision outside this project returns 404. This neither resends bytes nor changes the generation, credit or lineage. Reopen the history or snapshot to see current decisions. All recorded parents and inputs are still checked independently.
+Only the profile that saved, reviewed or automatically captured the revision can attach its first declaration, while it remains the sole member and a writer. The JSON limit is 64 KiB, including escaping. A matching retry returns 204. A stale binding, changed audience, concurrent copy or attempt to replace a review returns 409. Missing access or a revision outside this project returns 404. This neither resends bytes nor changes the generation, credit or lineage. Reopen the history or snapshot to see current decisions. All recorded parents and inputs are still checked independently.
 
-Automatic capture advertises only due edits whose exact parents and transitive sources permit remix. Other changes remain visible for inspection. Applying an edit checks again. If inline credit alone would take an editable `project.json` over 4 MiB, the compact manifest sets `attribution_source` to `revision_id` and omits **all** inline revision credit. Resolve each ID in `/files`. This does not truncate history, remove ZIP attribution or relax the size limit on the underlying working manifest.
+Once a project has a review, new editable copies wait until every current revision has its own review. The immutable save remains available. Review any outstanding revisions, then prepare the working directory again. Recording an external edit already present at its verified path does not create a new copy. A missing copy still needs permission before restoration.
+
+Automatic capture advertises only due edits whose exact parents and transitive sources permit remix. Other changes remain visible for inspection. Applying an edit checks again. A 403 on an automatic save triggers a fresh scan without retrying the same observation. Uncertain saves still pause capture.
+
+If inline credit alone would take an editable `project.json` over 4 MiB, the compact manifest sets `attribution_source` to `revision_id` and omits **all** inline revision credit. Resolve each ID in `/files`. This does not truncate history, remove ZIP attribution or relax the size limit on the underlying working manifest.
 
 ### Files in a saved project
 

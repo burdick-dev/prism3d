@@ -1,15 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from "react";
 import type { ProjectFile } from "../data/file-api";
 import { type Catalog, catalog, emptyFilters, type Filters, filterFiles, publishedPaths } from "./catalog";
-
-function revisionFragment() {
-  return window.location.hash.startsWith("#revision-") ? window.location.hash.slice(1) : "";
-}
-
-function clearFragment() {
-  if (!revisionFragment()) return;
-  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-}
+import { clearFragment, type Fragment, revisionFile } from "./fragment";
 
 function usePendingFocus() {
   const [target, setTarget] = useState("");
@@ -21,30 +13,24 @@ function usePendingFocus() {
   return setTarget;
 }
 
-// An input, output or trace link can point outside the current selection.
-// Reveal the exact revision before focusing it, including on Back/Forward.
-function useRevisionLinks(files: ProjectFile[], reveal: (id: string) => void) {
+// A model or revision may be hidden by the current selection or filters.
+function useFileLinks(fragment: Fragment, files: ProjectFile[], reveal: (id?: string) => void) {
   const setTarget = usePendingFocus();
-  const follow = useEffectEvent(() => {
-    const hash = revisionFragment();
-    if (!hash) return;
-    const row = document.getElementById(hash);
+  const follow = useEffectEvent(({ kind, id, anchor }: NonNullable<Fragment>) => {
+    const row = kind === "revision" && document.getElementById(anchor);
     if (row) return row.focus();
-    const id = hash.slice("revision-".length);
-    const file = files.find((item) => item.revisions.some((revision) => revision.id === id));
-    if (!file) return;
-    reveal(file.id);
-    setTarget(hash);
+    // A model needs its whole group, and a missing save must not leave
+    // another file selected as if it were the requested revision.
+    reveal(kind === "revision" ? revisionFile(files, id)?.id : undefined);
+    setTarget(anchor);
   });
   useEffect(() => {
     // A fresh query result is not a navigation. Do not steal keyboard focus.
-    follow();
-    window.addEventListener("hashchange", follow);
-    return () => window.removeEventListener("hashchange", follow);
-  }, []);
+    if (fragment && fragment.kind !== "snapshot") follow(fragment);
+  }, [fragment]);
 }
 
-export function useBrowser(props: Catalog) {
+export function useBrowser(props: Catalog, fragment: Fragment) {
   const { files, models, directory, project } = props;
   const [filters, setFilters] = useState(emptyFilters);
   const [selected, setSelected] = useState<{ id: string; latest: boolean }>();
@@ -56,13 +42,13 @@ export function useBrowser(props: Catalog) {
   const visible = choice ? [choice.file] : matches.map((entry) => entry.file);
 
   function filter(update: Partial<Filters>) {
-    clearFragment();
+    clearFragment("model", "revision");
     setSelected(undefined);
     setFilters((current) => ({ ...current, ...update }));
   }
 
   function select(id: string) {
-    clearFragment();
+    clearFragment("model", "revision");
     setSelected({ id, latest: true });
   }
 
@@ -70,9 +56,9 @@ export function useBrowser(props: Catalog) {
     setSelected({ id, latest: false });
   }
 
-  useRevisionLinks(files, (id) => {
+  useFileLinks(fragment, files, (id) => {
     setFilters(emptyFilters);
-    expand(id);
+    setSelected(id ? { id, latest: false } : undefined);
   });
   return {
     entries,

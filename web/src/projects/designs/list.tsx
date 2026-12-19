@@ -3,7 +3,7 @@ import { Button } from "../../ui";
 import { type Design, priorities, stages } from "../data/designs";
 import type { Show } from "./navigation";
 
-type ListProps = { items: Design[]; show: Show; browse: ReactNode };
+type ListProps = { items: Design[]; show: Show; browse: ReactNode; verify: () => void };
 
 export const statuses = { active: "Active", set_aside: "Set aside", completed: "Completed" };
 
@@ -28,7 +28,7 @@ function libraryLabel(target: Exclude<Design["target"], null | { unavailable: tr
   return "Library project";
 }
 
-export function DesignList({ items, show, browse }: ListProps) {
+export function DesignList({ items, show, browse, verify }: ListProps) {
   const actions = (
     <div className="project-chips">
       <Button id="add-design" onClick={() => show({ kind: "choose" })}>
@@ -59,7 +59,13 @@ export function DesignList({ items, show, browse }: ListProps) {
         {(["active", "set_aside", "completed"] as const).map((status) => {
           const group = items.filter((item) => item.status === status);
           return group.map((item) => (
-            <Card key={item.id} item={item} reorder={status === "active" && group.length > 1} show={show} />
+            <Card
+              key={item.id}
+              item={item}
+              reorder={status === "active" && group.length > 1}
+              show={show}
+              verify={verify}
+            />
           ));
         })}
       </div>
@@ -67,10 +73,14 @@ export function DesignList({ items, show, browse }: ListProps) {
   );
 }
 
-function Card({ item, reorder, show }: { item: Design; reorder: boolean; show: Show }) {
+function Card({ item, reorder, show, verify }: { item: Design; reorder: boolean; show: Show; verify: () => void }) {
   const title = useId();
   const { id, details, target, status } = item;
   const label = reference(target);
+  function open() {
+    if (target) verify();
+    show({ kind: "detail", id });
+  }
   return (
     <article className="card project-panel" aria-labelledby={title}>
       <p className="project-label">My Designs · {statuses[status]}</p>
@@ -86,7 +96,7 @@ function Card({ item, reorder, show }: { item: Design; reorder: boolean; show: S
       </div>
       {details.notes && <p className="design-excerpt">{details.notes}</p>}
       <div className="project-chips">
-        <Button id={`open-${id}`} onClick={() => show({ kind: "detail", id })}>
+        <Button id={`open-${id}`} onClick={open}>
           {openLabel(item)}
         </Button>
         {reorder && (

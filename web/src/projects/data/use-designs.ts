@@ -8,6 +8,7 @@ import {
   DesignError,
   type DesignQueue,
   getDesigns,
+  type LibraryTarget,
 } from "./designs";
 
 // Never reuse a previous visit's private work, including while a new read is pending.
@@ -54,7 +55,7 @@ export function useDesigns() {
 }
 
 export type Refresh = ReturnType<typeof useDesigns>["refresh"];
-type Save = { requestId: string; details: DesignDetails };
+type Save = { requestId: string; details: DesignDetails; target?: LibraryTarget };
 type Write = Save | DesignChange;
 
 function isStaleEdit(status: number, request: Write) {
@@ -66,7 +67,7 @@ export function useDesignWrite(queue: DesignQueue, refresh: Refresh) {
     gcTime: 0,
     networkMode: "always",
     mutationFn: async (request: Write) => {
-      if ("requestId" in request) return createDesign(queue.scope, request.requestId, request.details);
+      if ("requestId" in request) return createDesign(queue.scope, request.requestId, request.details, request.target);
       await changeDesign(queue, request);
       return request.id;
     },
@@ -83,3 +84,13 @@ export function useDesignWrite(queue: DesignQueue, refresh: Refresh) {
 }
 
 export type DesignWrite = ReturnType<typeof useDesignWrite>;
+
+function isCreation(request: Write | undefined) {
+  return request !== undefined && "requestId" in request;
+}
+
+// Preserve the entire unconfirmed creation (including its exact target) on retry.
+export function pendingCreation({ variables, error }: DesignWrite) {
+  if (error instanceof DesignError && [413, 422].includes(error.status)) return;
+  if (isCreation(variables)) return variables;
+}

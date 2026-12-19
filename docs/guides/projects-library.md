@@ -20,7 +20,7 @@ Both destinations use your Prism3D profile. Even in an open workshop, sign in if
 
 ## Work on a design
 
-1. In **Workspace**, choose **Add a design**. Choose **Write an idea** for a title and optional private note, or **Save a link** to include a web address. No file is required. Saving a link stores text only: Prism3D does not open the site or download a model.
+1. In **Workspace**, choose **Add a design**. Choose **Write an idea** for a title and optional private note, **Save a link** to include a web address, or **Choose from Library** to work on a saved project. No file is required for an idea or a link. Saving a link stores text only: Prism3D does not open the site or download a model.
 2. Choose **Resume** on an active design, then **Edit details**. You can change the title, address, note, stage, priority, printer type and material. These details are private, even when someone else can read the same Library project. Preferences do not assign a printer or reserve filament.
 3. Choose **Reorder** when you have at least two active designs. Use **Move up**, **Move down** or the arrow keys, then **Done**. Priority never changes the order.
 
@@ -29,6 +29,21 @@ Move between **Idea**, **Design**, **Preparing**, **Testing** and **Ready** in a
 **Set aside** keeps your progress for later. Choose **View details → Resume** to return to active work. **Complete** is separate; use **View details → Reopen** to work on a completed design again. **Remove** deletes only your personal item and its notes, never a Library project or file.
 
 If a save is interrupted, use **Retry save** to repeat the same request, not **Add a design**. If another tab changed your list, refresh before editing again. If a Library reference becomes unavailable, you can still read your own notes and detach the reference.
+
+### Link a Library reference
+
+From a project in **Library**, choose **Add to My Designs**. Or open an existing personal design and choose **Link to Library** or **Change reference**. Select a project, then choose what to return to:
+
+| Reference | What **Open project** shows |
+| --- | --- |
+| Project | The project as it is now. |
+| Model | The selected model, including its current files. |
+| File revision | The specific save you chose, even after another revision is added. |
+| Snapshot | The named selection of files and revisions captured together. |
+
+Check **Selection** before saving. Give each new experiment a private title, even when two experiments use the same file. **Save reference** on an existing design changes the link, not the design’s notes or priority. A reference doesn’t copy a file, pin it against cleanup or grant access.
+
+Choose **Resume → Open project** to return to the selected work. If the selection is gone or you no longer have access, My Designs shows **Reference unavailable** instead of substituting the latest version.
 
 ## Import a model
 

@@ -4,7 +4,9 @@ Report the command, the result, and what it did not cover. A missing toolchain i
 
 ## Today
 
-The repository workflow runs on pull requests:
+The Repository workflow runs on pull requests. A new run cancels the previous run for that PR, including any wait for Codecov. Other PRs and the workflows on `main` run independently.
+
+The checks are:
 
 - `scripts`: `sh -n` and ShellCheck on the repository scripts, and `scripts/size-budget.sh`
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app, the behavioral tests, and `scripts/`, and `tsc` on the behavioral tests
@@ -44,7 +46,16 @@ Before relying on Projects' 3MF part storage, [check round-trips with real Maker
 
 [Cache E2E Rust builds](../../.github/workflows/e2e-cache.yml) builds the Dockerfile's `rust-cache` target on `main` when its inputs change. It exports both release builds and their shared dependency layer to the `e2e-rust` GitHub Actions cache. Pull requests read that cache, never write it. A miss builds from source. No test results, databases or workshop volumes are restored.
 
-The `e2e` job gets the image names and targets from `docker compose ... build --print`, builds them with Bake, then starts Compose with `--no-build`. To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` twice. The second build should reuse both release builds. Editing service code or migrations should rebuild the services but reuse the dependency layer; changing a Cargo manifest or lockfile should invalidate that layer too. A web-only edit should not rebuild Rust.
+The `e2e` job gets the image names and targets from `docker compose ... build --print`, builds them with Bake, then starts Compose with `--no-build`. To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` before and after an edit. Look for `CACHED` on the two `RUN cargo build` steps.
+
+| Changed input | Rust release builds that should run |
+| --- | --- |
+| `project-service` source, build script or migrations | Projects only |
+| `prism3d`, `filament-service` or `filament` source, build scripts, migrations or fonts | Printer and filament services only |
+| Web assets, `crates/*/tests/`, filament API documents or test-support source | Neither |
+| Workspace or crate manifests, `Cargo.lock` or `rust-toolchain.toml` | Both, including the shared dependency layer |
+
+These boundaries apply to the sandbox images, not test selection. If a service gains a local dependency, include that crate in the service's Dockerfile `COPY` inputs.
 
 To compare CI timings, record the image build, sandbox startup, browser installation and Playwright steps separately. Compare the same revision with cold and warm caches separately, including cache transfer time and failed attempts.
 

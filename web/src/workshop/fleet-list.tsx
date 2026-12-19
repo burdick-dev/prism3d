@@ -21,14 +21,14 @@ type CardsProps = {
   readings: ReadonlyMap<string, PrinterPowerReading> | null;
   refreshPower: () => void;
   showPrintTotals: boolean;
-  detailsFor: FleetDisplay["detailsFor"];
+  display: Pick<FleetDisplay, "detailsFor" | "keepLayoutForInteraction">;
 };
 
 export function FleetList({
   printers,
   results,
   view,
-  detailsFor,
+  display,
   onAdd,
   onChange,
   actionsFor,
@@ -36,7 +36,7 @@ export function FleetList({
   printers: readonly Printer[] | null;
   results: FleetResults;
   view: FleetView;
-  detailsFor: CardsProps["detailsFor"];
+  display: CardsProps["display"];
   onAdd: () => void;
   onChange: ChangeFleet;
   actionsFor: CardsProps["actionsFor"];
@@ -44,7 +44,7 @@ export function FleetList({
   const { readings, refresh } = usePowerReadings();
   if (printers === null) return <p className="quiet">Loading printers.</p>;
   const showPrintTotals = !results.searching && view.status === "printing" && isTotalOrder(view.printOrder);
-  const cards = { actionsFor, readings, refreshPower: refresh, showPrintTotals, detailsFor };
+  const cards = { actionsFor, readings, refreshPower: refresh, showPrintTotals, display };
   const emptySearch = printers.length > 0 && results.searching && results.shown.length === 0;
   return (
     <>
@@ -145,19 +145,24 @@ function Cards({
   readings,
   refreshPower,
   showPrintTotals,
-  detailsFor,
+  display,
 }: CardsProps & { shown: Printer[] }) {
   const grid = useRef<HTMLElement>(null);
   useMasonry(grid, shown.map((printer) => printer.id).join(" "));
   return (
-    <section ref={grid} className="cards">
+    <section
+      ref={grid}
+      className="cards"
+      onFocusCapture={display.keepLayoutForInteraction}
+      onPointerDownCapture={display.keepLayoutForInteraction}
+    >
       {shown.map((printer) => (
         <PrinterCard
           key={printer.id}
           printer={printer}
           printTotal={showPrintTotals ? totalLabel(printer) : undefined}
           actions={actionsFor(printer)}
-          disclosure={detailsFor(printer.id)}
+          disclosure={display.detailsFor(printer.id)}
           powerReading={readings?.get(printer.id)}
           refreshPower={refreshPower}
         />

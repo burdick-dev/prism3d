@@ -52,7 +52,7 @@ export function Workshop({
         printers={printers}
         results={results}
         view={view}
-        detailsFor={display.detailsFor}
+        display={display}
         onChange={onChange}
         onAdd={onAdd}
         actionsFor={actionsFor}

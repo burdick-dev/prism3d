@@ -3,7 +3,7 @@ import { type FleetLayout, useFleetPreference } from "./fleet-preference";
 
 /** Presentational state belongs to the visit, not to an individual card or the saved default. */
 export function useFleetDisplay() {
-  const { data, refetch } = useFleetPreference();
+  const { data, isFetching, refetch } = useFleetPreference();
   const [temporary, setLayout] = useState<FleetLayout | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const layout = temporary ?? data?.layout ?? "cards";
@@ -33,7 +33,12 @@ export function useFleetDisplay() {
     return layout === "compact" ? { expanded: expanded.has(id), onToggle: () => toggle(id) } : undefined;
   }
 
-  return { layout, setLayout, detailsFor };
+  function keepLayoutForInteraction() {
+    // A late read must not close a panel the operator has already started using.
+    if (isFetching) setLayout((selected) => selected ?? layout);
+  }
+
+  return { layout, setLayout, detailsFor, keepLayoutForInteraction };
 }
 
 export type FleetDisplay = ReturnType<typeof useFleetDisplay>;

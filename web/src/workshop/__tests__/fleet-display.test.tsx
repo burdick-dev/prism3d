@@ -138,6 +138,27 @@ test("a slow preference read doesn't overwrite a layout selected on the fleet", 
   expect(card("Atlas").queryByRole("button", { name: "Show details, Atlas" })).toBeNull();
 });
 
+test("a late Compact default keeps a heater panel open to show the command refusal", async () => {
+  const loaded = Promise.withResolvers<{ body: { default_view: "compact"; profile_scope: string } }>();
+  const command = Promise.withResolvers<{ status: number; body: { error: string } }>();
+  const api = workshop([{ ...atlas, job_state: "standby", settable: ["bed"] }]);
+  api.route("GET /api/printers/display-preference", () => loaded.promise);
+  api.route("POST /api/printers/1/controls", () => command.promise);
+  const user = userEvent.setup();
+  render(<WorkshopScreen />);
+
+  await user.click(await screen.findByRole("button", { name: /Bed 60°/ }));
+  const panel = within(screen.getByRole("dialog", { name: "Bed" }));
+  await user.click(panel.getByText("Details and Set temperature"));
+  await user.click(panel.getByRole("button", { name: "Turn off" }));
+  expect(api.sent("POST", "/api/printers/1/controls")).toHaveLength(1);
+
+  await act(async () => loaded.resolve({ body: { default_view: "compact", profile_scope: profile } }));
+  await act(async () => command.resolve({ status: 409, body: { error: "printing" } }));
+  expect(await panel.findByText("Temperatures can be set when the printer is idle.")).toBeTruthy();
+  expect(view("Cards").getAttribute("aria-pressed")).toBe("true");
+});
+
 test("switching layouts keeps focus on the selector even if clicking it did not move focus first", async () => {
   openFleet([atlas], "compact");
   const disclosure = await screen.findByRole("button", { name: "Show details, Atlas" });

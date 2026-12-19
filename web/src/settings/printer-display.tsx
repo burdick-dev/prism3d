@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Banner, Button } from "../ui";
 import {
   type FleetLayout,
@@ -18,16 +18,24 @@ const choices = ["cards", "compact"] as const;
 
 export function PrinterDisplaySettings() {
   const preference = useFleetPreference();
+  const { refetch } = preference;
   const heading = useId();
+  useEffect(() => {
+    function refresh() {
+      void refetch({ cancelRefetch: false });
+    }
+
+    // The workshop cookie can change on another tab while this Settings screen is still mounted.
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [refetch]);
   useSectionAvailability("fleetDisplay", preference.data === null);
   if (preference.data === null) return null;
 
   return (
     <section className="settings-card fleet-display-settings" aria-labelledby={heading}>
       <SettingsHeading title="Fleet display" scope="Your profile" id={heading} />
-      {preference.data ? (
-        <DefaultView current={preference.data} refreshing={preference.isFetching} reload={preference.refetch} />
-      ) : preference.isError ? (
+      {preference.isError ? (
         <>
           <Banner>Could not read the default view.</Banner>
           <Button
@@ -39,11 +47,54 @@ export function PrinterDisplaySettings() {
             Try again
           </Button>
         </>
+      ) : preference.data ? (
+        <DefaultView current={preference.data} refreshing={preference.isFetching} reload={refetch} />
       ) : (
         <p role="status">Loading the default view…</p>
       )}
     </section>
   );
+}
+
+type ReloadPreference = () => Promise<{ data: FleetPreference | null | undefined; isError: boolean }>;
+
+function useDefaultViewChooser(current: FleetPreference, reload: ReloadPreference) {
+  const [opened, setOpened] = useState<FleetPreference | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [profileChanged, setProfileChanged] = useState(false);
+
+  function open() {
+    setProfileChanged(false);
+    setOpened(current);
+  }
+
+  function close() {
+    setOpened(null);
+    setFailed(false);
+  }
+
+  async function choose(next: FleetLayout) {
+    if (!opened) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const result = next === opened.layout ? "unchanged" : await saveFleetPreference({ ...opened, layout: next });
+      if (result !== "saved") {
+        const refreshed = await reload();
+        // The settings card shows a retry instead of displaying stale data after a failed read.
+        if (refreshed.isError) return;
+        setProfileChanged(refreshed.data?.profileScope !== opened.profileScope);
+      }
+      close();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return { open, close, choose, opened: opened !== null, busy, failed, profileChanged };
 }
 
 function DefaultView({
@@ -53,37 +104,11 @@ function DefaultView({
 }: {
   current: FleetPreference;
   refreshing: boolean;
-  reload: () => Promise<unknown>;
+  reload: ReloadPreference;
 }) {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [profileChanged, setProfileChanged] = useState(false);
+  const { open, close, choose, opened, busy, failed, profileChanged } = useDefaultViewChooser(current, reload);
   const trigger = useRef<HTMLButtonElement>(null);
   const description = useId();
-
-  function close() {
-    setOpen(false);
-    setFailed(false);
-  }
-
-  async function choose(next: FleetLayout) {
-    if (next === current.layout) return close();
-    setBusy(true);
-    setFailed(false);
-    try {
-      const result = await saveFleetPreference({ ...current, layout: next });
-      if (result === "profile-changed") {
-        await reload();
-        setProfileChanged(true);
-      }
-      close();
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <>
@@ -97,10 +122,7 @@ function DefaultView({
           aria-label={`Default view: ${fleetLayouts[current.layout]}`}
           aria-describedby={description}
           disabled={busy || refreshing}
-          onClick={() => {
-            setProfileChanged(false);
-            setOpen(true);
-          }}
+          onClick={open}
         >
           {fleetLayouts[current.layout]}
           <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
@@ -112,7 +134,7 @@ function DefaultView({
         {help}
       </p>
       {profileChanged ? <Banner>Your signed-in profile changed. Review the default view and try again.</Banner> : null}
-      {open ? (
+      {opened ? (
         <DefaultViewDialog
           busy={busy}
           failed={failed}

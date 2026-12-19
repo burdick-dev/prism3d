@@ -25,6 +25,7 @@ use super::provider::Form;
 use super::provider::Kind;
 use super::provider::Refusal;
 use super::store;
+use super::store::Outcome;
 use super::store::Saved;
 use super::store::Scope;
 use super::store::Writing;
@@ -224,11 +225,16 @@ async fn save(
             .as_ref()
             .and_then(|address| address.confirmed.as_deref()),
         sealed_key: sealed.as_deref(),
+        sealed_by: sealed.as_ref().and(state.settings_key.as_deref()),
     };
-    let saved = store::save(&state.pool, scope, &writing)
+    let outcome = store::save(&state.pool, scope, &writing)
         .await
         .map_err(error::internal("save AI provider"))?;
-    saved.then_some(()).ok_or(refused(Refusal::KeyNeeded))
+    match outcome {
+        Outcome::Saved => Ok(()),
+        Outcome::KeyNeeded => Err(refused(Refusal::KeyNeeded)),
+        Outcome::KeyMismatch => Err(ApiError::Conflict(NO_SETTINGS_KEY)),
+    }
 }
 
 fn seal(state: &AppState, scope: Scope, kind: Kind, new: &str) -> ApiResult<Vec<u8>> {

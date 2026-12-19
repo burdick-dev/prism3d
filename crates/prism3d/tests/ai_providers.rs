@@ -294,7 +294,8 @@ async fn a_settings_key_other_than_the_one_keys_were_sealed_with_seals_nothing()
     let db = common::database().await;
     let first = settings_key();
     let second = prism3d::SettingsKey::from_hex(&"6b".repeat(32));
-    let checked = |key: Option<prism3d::SettingsKey>| prism3d::checked_settings_key(&db.pool, key);
+    let checked =
+        |key: Option<prism3d::SettingsKey>| prism3d::checked_settings_key(&db.pool, key, false);
     assert!(checked(None).await.expect("checked").is_none());
     assert!(checked(first.clone()).await.expect("checked").is_some());
     // With no key saved, a new settings key replaces the old one.
@@ -309,4 +310,108 @@ async fn a_settings_key_other_than_the_one_keys_were_sealed_with_seals_nothing()
     );
     assert!(checked(second).await.expect("checked").is_none());
     assert!(checked(first).await.expect("checked").is_some());
+}
+
+#[tokio::test]
+async fn a_second_server_with_another_settings_key_seals_nothing() {
+    let db = common::database().await;
+    let first = Workshop::new(&db.pool, settings_key()).await;
+    let other = prism3d::SettingsKey::from_hex(&"6b".repeat(32));
+    let second = Workshop::new(&db.pool, other).await;
+    let ada = first.person("Ada").await;
+    assert_eq!(
+        first.put(&ada, "server", anthropic(Some(KEY))).await.0,
+        StatusCode::OK
+    );
+    let (status, refused) = second.put(&ada, "mine", anthropic(Some(KEY))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(refused["error"].as_str().unwrap().contains("settings key"));
+    assert_eq!(first.sealed_keys().await.len(), 1);
+    // A save that seals nothing needs no settings key.
+    let local = compatible("http://ollama:11434", Some("ollama:11434"), None);
+    assert_eq!(second.put(&ada, "mine", local).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn replacing_a_lost_settings_key_forgets_the_keys_it_sealed() {
+    let db = common::database().await;
+    let lost = settings_key();
+    let workshop = Workshop::new(&db.pool, lost).await;
+    let ada = workshop.person("Ada").await;
+    workshop.put(&ada, "server", anthropic(Some(KEY))).await;
+    let local = compatible("http://ollama:11434", Some("ollama:11434"), Some(KEY));
+    assert_eq!(workshop.put(&ada, "mine", local).await.0, StatusCode::OK);
+
+    let new = || prism3d::SettingsKey::from_hex(&"6b".repeat(32));
+    let checked = |replace| prism3d::checked_settings_key(&db.pool, new(), replace);
+    assert!(checked(false).await.expect("checked").is_none());
+    assert_eq!(workshop.sealed_keys().await.len(), 2);
+    assert!(checked(true).await.expect("checked").is_some());
+    assert!(workshop.sealed_keys().await.is_empty());
+    let read = workshop.read(&ada).await;
+    assert!(read["server"].is_null());
+    assert_eq!(read["mine"]["kind"], "openai_compatible");
+
+    let replaced = Workshop::new(&db.pool, new()).await;
+    assert_eq!(
+        replaced.put(&ada, "server", anthropic(Some(KEY))).await.0,
+        StatusCode::OK
+    );
+    assert!(checked(false).await.expect("checked").is_some());
+}
+
+#[tokio::test]
+async fn a_save_without_a_key_keeps_one_another_save_puts_in_meanwhile() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let ada = workshop.person("Ada").await;
+    let profile: Uuid = sqlx::query_scalar("select id from profiles where name = 'Ada'")
+        .fetch_one(&db.pool)
+        .await
+        .expect("Ada's profile");
+    for (which, scope) in [("server", None), ("mine", Some(profile))] {
+        let mut other = db.pool.begin().await.expect("begin");
+        sqlx::query(
+            "select pg_advisory_xact_lock(hashtext('prism3d.ai_providers'), \
+             hashtext(coalesce($1::text, 'server')))",
+        )
+        .bind(scope)
+        .execute(&mut *other)
+        .await
+        .expect("hold the scope's lock");
+        let waiting = workshop.put(&ada, which, anthropic(None));
+        let held = async {
+            waits_for_a_lock(&db.pool).await;
+            sqlx::query(
+                "insert into ai_providers (id, profile_id, kind, model, sealed_key) \
+                 values ($1, $2, 'anthropic', 'claude-sonnet-5-5', '\\x01')",
+            )
+            .bind(Uuid::new_v4())
+            .bind(scope)
+            .execute(&mut *other)
+            .await
+            .expect("put a key in meanwhile");
+            other.commit().await.expect("commit");
+        };
+        let ((status, _), ()) = tokio::join!(waiting, held);
+        assert_eq!(status, StatusCode::OK, "{which}");
+    }
+    assert_eq!(workshop.sealed_keys().await, vec![vec![1], vec![1]]);
+}
+
+/// Returns once some session waits on a lock; fails if none does within five seconds.
+async fn waits_for_a_lock(pool: &PgPool) {
+    for _ in 0..500 {
+        let waiting: bool = sqlx::query_scalar(
+            "select exists (select 1 from pg_stat_activity where wait_event_type = 'Lock')",
+        )
+        .fetch_one(pool)
+        .await
+        .expect("read waiting sessions");
+        if waiting {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("no save waited for the scope's lock");
 }

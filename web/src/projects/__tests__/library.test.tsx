@@ -102,7 +102,7 @@ test("Library keeps saved metadata visible without object storage and explains h
   fakeApi({ [`GET ${libraryApi}`]: { body: { storage_configured: false, projects: [project] } } });
   openPage(libraryPath);
   expect((await screen.findByRole("alert")).textContent).toMatch(/storage location/i);
-  expect(screen.getByRole("link", { name: "Set up Projects Library" }).getAttribute("href")).toBe(
+  expect(screen.getByRole("link", { name: "Set up Library" }).getAttribute("href")).toBe(
     "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md",
   );
   expect(await screen.findByRole("link", { name: "Desk bracket" })).toBeTruthy();

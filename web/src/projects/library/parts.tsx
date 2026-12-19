@@ -44,13 +44,13 @@ export function ImportLink({ context }: { context?: ImportContext }) {
 export function NoStorageLocation() {
   return (
     <Banner>
-      Add a storage location in Settings → Projects to enable 3MF imports.{" "}
+      Add a storage location in Settings → Library to enable 3MF imports.{" "}
       <a
         href="https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md"
         target="_blank"
         rel="noreferrer"
       >
-        Set up Projects Library
+        Set up Library
       </a>
     </Banner>
   );

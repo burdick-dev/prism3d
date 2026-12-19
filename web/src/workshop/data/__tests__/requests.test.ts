@@ -20,6 +20,11 @@ describe("what a refused write means", () => {
     expect(savedOutcome(422, "token_refused")).toEqual({ ok: false, notice: notices.keyRefused });
     expect(savedOutcome(422, "serial")).toEqual({ ok: false, notice: notices.needsSerial });
     expect(savedOutcome(422, "developer_mode")).toEqual({ ok: false, notice: notices.developerMode });
+    expect(savedOutcome(422, "developer_mode_unverified")).toEqual({
+      ok: false,
+      notice: notices.developerModeUnverified,
+    });
+    expect(savedOutcome(409, "printer_changed")).toEqual({ ok: false, notice: notices.printerChanged });
     expect(savedOutcome(422, "silent")).toEqual({ ok: false, notice: notices.silent });
     expect(savedOutcome(422, "unreachable")).toEqual({ ok: false, notice: notices.unreachable });
     expect(savedOutcome(422, undefined)).toEqual({ ok: false, notice: notices.unreachable });
@@ -40,6 +45,8 @@ describe("what a refused write means", () => {
 describe("what a refused control means", () => {
   test("each refusal names the printer and says what happened", () => {
     expect(controlOutcome(204, undefined, "U1")).toEqual({ ok: true });
+    expect(controlOutcome(409, "bambu_controls", "U1")).toEqual({ ok: false, notice: notices.monitoringOnly });
+    expect(controlOutcome(409, "bambu_automatic", "U1")).toEqual({ ok: false, notice: notices.automaticUnavailable });
     expect(controlOutcome(409, "refused", "U1")).toEqual({ ok: false, notice: notices.controlRefused("U1") });
     expect(controlOutcome(409, "unsupported", "U1")).toEqual({ ok: false, notice: notices.noLight("U1") });
     expect(controlOutcome(503, "unreachable", "U1")).toEqual({ ok: false, notice: notices.noAnswer("U1") });

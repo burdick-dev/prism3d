@@ -1,5 +1,5 @@
-//! Bambu Lab printers over their local MQTT broker. The printer must be in LAN Only mode with
-//! Developer Mode on; it is reached with its address, serial number, and LAN access code.
+//! Bambu Lab printers over their local MQTT broker, reached with an address, serial number, and
+//! LAN access code. Telemetry uses the same read-only status even when controls are unavailable.
 
 mod ams;
 mod archive;
@@ -29,15 +29,17 @@ use std::time::Duration;
 use self::link::Link;
 use self::link::LinkError;
 use self::requests::request;
-use super::protocol::Control;
-use super::protocol::ControlError;
-use super::protocol::ProbeError;
-use super::protocol::Target;
+use super::protocol::{
+    BambuControls, BambuObservation, Control, ControlError, DeveloperMode, ProbeError, Target,
+};
 use super::status::PrinterStatus;
 use crate::printers::pictures::Image;
 
 /// How long a new connection waits for the printer's full report.
 const FIRST_REPORT: Duration = Duration::from_secs(10);
+/// Push reports cover changes. Refresh the full report on a quiet printer, but do not let rapid
+/// controls repeatedly request a potentially costly `pushall`.
+const REFRESH_REPORT: Duration = Duration::from_secs(5 * 60);
 
 /// A host, or a host and port. Bambu's MQTT broker has no path or scheme to give.
 pub fn normalize_address(input: &str) -> Result<String, &'static str> {
@@ -54,14 +56,11 @@ pub fn normalize_address(input: &str) -> Result<String, &'static str> {
     Ok(host.to_string())
 }
 
-/// Connects, waits for a full report, and checks Developer Mode, before anything is saved.
-pub async fn probe(target: Target<'_>) -> Result<(), ProbeError> {
+/// Connects and classifies the mode from a usable report, without publishing any control.
+pub async fn probe(target: Target<'_>) -> Result<DeveloperMode, ProbeError> {
     let link = open(target).await?;
-    let report = link.report(FIRST_REPORT).await.ok_or(ProbeError::Silent)?;
-    if !report::developer_mode(&report) {
-        return Err(ProbeError::DeveloperModeOff);
-    }
-    Ok(())
+    link.report(FIRST_REPORT).await.ok_or(ProbeError::Silent)?;
+    Ok(link.observation().mode)
 }
 
 async fn open(target: Target<'_>) -> Result<Link, ProbeError> {
@@ -78,6 +77,8 @@ async fn open(target: Target<'_>) -> Result<Link, ProbeError> {
 /// A session's connection to one printer, opened on first use and again after it drops.
 pub struct Live {
     link: Option<Link>,
+    /// Carries a revoked manual confirmation through MQTT reconnects within this session.
+    verified_on_previous_link: bool,
     files_port: u16,
     /// What the slicer planned the last job read from its 3MF to use.
     planned: Option<slicer::Planned>,
@@ -87,6 +88,7 @@ impl Default for Live {
     fn default() -> Self {
         Self {
             link: None,
+            verified_on_previous_link: false,
             files_port: ftps::PORT,
             planned: None,
         }
@@ -112,13 +114,15 @@ impl Live {
 
     async fn link(&mut self, target: Target<'_>) -> Option<&Link> {
         if !self.link.as_ref().is_some_and(Link::is_alive) {
+            self.reset_link();
             self.link = open(target).await.ok();
         }
         self.link.as_ref()
     }
 
     pub async fn status(&mut self, target: Target<'_>) -> Result<PrinterStatus, ()> {
-        let link = self.link(target).await.ok_or(())?;
+        self.ensure_status(target).await?;
+        let link = self.link.as_ref().ok_or(())?;
         let report = link.report(FIRST_REPORT).await.ok_or(())?;
         let mut status = report::parse(&report);
         if let Some(print) = report.get("print") {
@@ -132,20 +136,51 @@ impl Live {
         Ok(status)
     }
 
-    pub async fn control(
-        &mut self,
-        target: Target<'_>,
-        control: Control,
-    ) -> Result<(), ControlError> {
-        let link = self.link(target).await.ok_or(ControlError::Unreachable)?;
-        let report = link
-            .report(FIRST_REPORT)
-            .await
-            .ok_or(ControlError::Unreachable)?;
-        let request = request(&report, control)?;
-        link.send(request)
+    pub(super) fn observation(&self, answered: bool) -> BambuObservation {
+        let mut observed = self
+            .link
+            .as_ref()
+            .map_or_else(BambuObservation::default, Link::observation);
+        observed.verified_seen |= self.verified_on_previous_link;
+        if !answered || !self.link.as_ref().is_some_and(Link::is_alive) {
+            observed.mode = DeveloperMode::Unverified;
+        }
+        observed
+    }
+
+    fn reset_link(&mut self) {
+        if let Some(link) = self.link.take() {
+            self.verified_on_previous_link |= link.observation().verified_seen;
+        }
+    }
+
+    async fn ensure_status(&mut self, target: Target<'_>) -> Result<(), ()> {
+        let link = self.link(target).await.ok_or(())?;
+        let refreshed = link.refresh_if_stale(REFRESH_REPORT, FIRST_REPORT).await;
+        if refreshed.is_err() {
+            self.reset_link();
+        }
+        refreshed
+    }
+
+    pub async fn refresh_before_control(&mut self, target: Target<'_>) -> Result<(), ControlError> {
+        self.ensure_status(target)
             .await
             .map_err(|()| ControlError::Unreachable)
+    }
+
+    pub fn control(
+        &self,
+        control: Control,
+        automatic: bool,
+        manual: bool,
+    ) -> Result<(), ControlError> {
+        let link = self.link.as_ref().ok_or(ControlError::Unreachable)?;
+        link.publish_control(REFRESH_REPORT, |report, observed| {
+            let manual = manual && !observed.verified_seen && !self.verified_on_previous_link;
+            BambuControls::effective(observed.mode, manual).allow(automatic)?;
+            request(report, control)
+        })
     }
 }
 

@@ -14,6 +14,29 @@ pub fn broker(
     code: &str,
     answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
 ) -> String {
+    serve_broker(serial, code, answer, false).0
+}
+
+#[allow(dead_code)] // A few test binaries reuse just `broker`.
+pub fn reporting_broker(
+    serial: &str,
+    code: &str,
+    answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
+) -> (String, impl FnMut(Value)) {
+    let (address, updates) = serve_broker(serial, code, answer, true);
+    let mut updates = updates.unwrap();
+    let topic = format!("device/{serial}/report");
+    (address, move |report| {
+        publish(&mut updates, &topic, 0, &report)
+    })
+}
+
+fn serve_broker(
+    serial: &str,
+    code: &str,
+    answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
+    report_updates: bool,
+) -> (String, Option<rumqttd::local::LinkTx>) {
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -27,6 +50,7 @@ pub fn broker(
     std::fs::write(&key, certificate.signing_key.serialize_pem()).unwrap();
     let mut broker = Broker::new(config(port, code, &cert, &key));
     let (mut tx, mut rx) = broker.link("printer").unwrap();
+    let updates = report_updates.then(|| broker.link("printer-updates").unwrap().0);
     std::thread::spawn(move || broker.start().unwrap());
     tx.subscribe(format!("device/{serial}/request")).unwrap();
     let topic = format!("device/{serial}/report");
@@ -43,7 +67,7 @@ pub fn broker(
             }
         }
     });
-    format!("127.0.0.1:{port}")
+    (format!("127.0.0.1:{port}"), updates)
 }
 
 fn publish(tx: &mut rumqttd::local::LinkTx, topic: &str, n: usize, report: &Value) {

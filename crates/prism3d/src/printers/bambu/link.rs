@@ -25,9 +25,11 @@ use rumqttc::Transport;
 use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 use super::report;
 use super::tls;
+use crate::printers::protocol::{BambuObservation, ControlError};
 
 const PORT: u16 = 8883;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -42,10 +44,18 @@ pub enum LinkError {
 pub struct Link {
     client: AsyncClient,
     serial: String,
-    report: Arc<Mutex<Value>>,
+    report: Arc<Mutex<Reports>>,
     heard: Arc<Notify>,
     alive: Arc<AtomicBool>,
     reader: JoinHandle<()>,
+}
+
+#[derive(Default)]
+struct Reports {
+    data: Value,
+    observation: BambuObservation,
+    full: u64,
+    full_at: Option<Instant>,
 }
 
 impl Drop for Link {
@@ -78,17 +88,22 @@ impl Link {
             .subscribe(topic, QoS::AtMostOnce)
             .await
             .map_err(|_| LinkError::Unreachable)?;
-        link.send(serde_json::json!({"pushing": {"sequence_id": "0", "command": "pushall", "version": 1, "push_target": 1}}))
-            .await
-            .map_err(|()| LinkError::Unreachable)?;
+        link.pushall().await.map_err(|()| LinkError::Unreachable)?;
         Ok(link)
     }
 
     fn reading(client: AsyncClient, serial: &str, events: EventLoop) -> Self {
-        let report = Arc::new(Mutex::new(Value::Null));
+        let report = Arc::new(Mutex::new(Reports::default()));
         let heard = Arc::new(Notify::new());
         let alive = Arc::new(AtomicBool::new(true));
-        let reader = tokio::spawn(read(events, report.clone(), heard.clone(), alive.clone()));
+        let topic = format!("device/{serial}/report");
+        let reader = tokio::spawn(read(
+            events,
+            topic,
+            report.clone(),
+            heard.clone(),
+            alive.clone(),
+        ));
         Self {
             client,
             serial: serial.to_string(),
@@ -105,25 +120,86 @@ impl Link {
 
     /// The merged report, waiting up to `wait` for the full one to arrive.
     pub async fn report(&self, wait: Duration) -> Option<Value> {
-        let notified = self.heard.notified();
-        if let Some(report) = self.current() {
-            return Some(report);
+        self.wait_for_full_after(0, wait)
+            .await
+            .then(|| self.reports().data.clone())
+    }
+
+    pub fn observation(&self) -> BambuObservation {
+        self.reports().observation
+    }
+
+    fn reports(&self) -> std::sync::MutexGuard<'_, Reports> {
+        self.report.lock().expect("bambu report")
+    }
+
+    /// Reuse a recent report on this connection; otherwise wait for a new full one.
+    pub async fn refresh_if_stale(&self, age: Duration, wait: Duration) -> Result<(), ()> {
+        let (full, at) = {
+            let reports = self.reports();
+            (reports.full, reports.full_at)
+        };
+        if at.is_some_and(|at| at.elapsed() < age) {
+            return self.is_alive().then_some(()).ok_or(());
         }
-        let _ = tokio::time::timeout(wait, notified).await;
-        self.current()
+        // A link that just opened already sent its first request.
+        if full != 0 {
+            self.pushall().await?;
+        }
+        self.wait_for_full_after(full, wait)
+            .await
+            .then_some(())
+            .ok_or(())
     }
 
-    fn current(&self) -> Option<Value> {
-        let report = self.report.lock().expect("bambu report");
-        (!report.is_null()).then(|| report.clone())
+    async fn wait_for_full_after(&self, full: u64, wait: Duration) -> bool {
+        tokio::time::timeout(wait, self.next_full(full))
+            .await
+            .unwrap_or(false)
     }
 
-    pub async fn send(&self, request: Value) -> Result<(), ()> {
+    async fn next_full(&self, full: u64) -> bool {
+        loop {
+            let heard = self.heard.notified();
+            if !self.is_alive() {
+                return false;
+            }
+            if self.reports().full > full {
+                return true;
+            }
+            heard.await;
+        }
+    }
+
+    /// The only non-control request: ask the printer to report status.
+    async fn pushall(&self) -> Result<(), ()> {
         let topic = format!("device/{}/request", self.serial);
+        let request = serde_json::json!({"pushing": {"sequence_id": "0", "command": "pushall", "version": 1, "push_target": 1}});
         self.client
             .publish(topic, QoS::AtMostOnce, false, request.to_string())
             .await
             .map_err(|_| ())
+    }
+
+    /// Decide and queue a control against the same report, without yielding to the reader.
+    pub fn publish_control(
+        &self,
+        max_age: Duration,
+        prepare: impl FnOnce(&Value, BambuObservation) -> Result<Value, ControlError>,
+    ) -> Result<(), ControlError> {
+        let reports = self.reports();
+        if !self.is_alive() || reports.full_at.is_none_or(|at| at.elapsed() >= max_age) {
+            return Err(ControlError::Unreachable);
+        }
+        let request = prepare(&reports.data, reports.observation)?;
+        self.client
+            .try_publish(
+                format!("device/{}/request", self.serial),
+                QoS::AtMostOnce,
+                false,
+                request.to_string(),
+            )
+            .map_err(|_| ControlError::Unreachable)
     }
 }
 
@@ -150,13 +226,18 @@ fn failure(error: &ConnectionError) -> LinkError {
 
 async fn read(
     mut events: EventLoop,
-    report: Arc<Mutex<Value>>,
+    topic: String,
+    report: Arc<Mutex<Reports>>,
     heard: Arc<Notify>,
     alive: Arc<AtomicBool>,
 ) {
     loop {
         match events.poll().await {
-            Ok(Event::Incoming(Packet::Publish(publish))) if publish.retain => continue,
+            Ok(Event::Incoming(Packet::Publish(publish)))
+                if publish.retain || publish.topic != topic =>
+            {
+                continue;
+            }
             Ok(Event::Incoming(Packet::Publish(publish))) => {
                 let Ok(update) = serde_json::from_slice::<Value>(&publish.payload) else {
                     continue;
@@ -168,6 +249,7 @@ async fn read(
             Ok(_) => {}
             Err(_) => {
                 alive.store(false, Ordering::Relaxed);
+                heard.notify_waiters();
                 return;
             }
         }
@@ -176,11 +258,26 @@ async fn read(
 
 /// Merges an update into the report once the full report has arrived. Updates before it are
 /// dropped, since the full report carries everything they do. Returns whether anything was kept.
-fn keep(report: &mut Value, update: Value) -> bool {
-    if report.is_null() && !report::is_full(&update) {
+fn keep(reports: &mut Reports, update: Value) -> bool {
+    let full = report::is_full(&update);
+    if reports.full == 0 && !full {
         return false;
     }
-    report::merge(report, update);
+    if full {
+        reports.full += 1;
+        reports.full_at = Some(Instant::now());
+    }
+    // Classify the unmerged report: a new full one may omit `fun`, and an incremental message
+    // can carry it at a different level. Stale keys in the telemetry merge are not evidence.
+    // A nested `print.fun` can also arrive as a status delta. An info-only root field cannot
+    // update permission; a root `fun` counts as part of a full, usable status report.
+    if full || update.pointer("/print/fun").is_some() {
+        let mode = report::developer_mode(&update);
+        reports.observation.mode = mode;
+        reports.observation.verified_seen |= mode.verified();
+        report::forget_fun(&mut reports.data);
+    }
+    report::merge(&mut reports.data, update);
     true
 }
 
@@ -217,14 +314,14 @@ mod tests {
 
     #[test]
     fn updates_before_the_full_report_are_dropped_and_later_ones_merged() {
-        let mut report = Value::Null;
+        let mut reports = Reports::default();
         let partial = serde_json::json!({"print": {"gcode_state": "PAUSE"}});
-        assert!(!keep(&mut report, partial.clone()));
-        assert!(report.is_null());
+        assert!(!keep(&mut reports, partial.clone()));
+        assert!(reports.data.is_null());
         let full = serde_json::json!({"print": {"fun": "41C18FFF", "gcode_state": "RUNNING"}});
-        assert!(keep(&mut report, full));
-        assert!(keep(&mut report, partial));
-        assert_eq!(report["print"]["gcode_state"], "PAUSE");
-        assert_eq!(report["print"]["fun"], "41C18FFF");
+        assert!(keep(&mut reports, full));
+        assert!(keep(&mut reports, partial));
+        assert_eq!(reports.data["print"]["gcode_state"], "PAUSE");
+        assert_eq!(reports.data["print"]["fun"], "41C18FFF");
     }
 }

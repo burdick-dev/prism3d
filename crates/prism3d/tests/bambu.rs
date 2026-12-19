@@ -3,12 +3,15 @@
 //! with a freshly generated self-signed certificate stands in for the printer's own.
 
 mod common;
+#[path = "bambu/developer_mode.rs"]
+mod developer_mode;
 #[path = "bambu/mqtt.rs"]
 mod mqtt;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::App;
 use common::database;
@@ -23,6 +26,7 @@ const CODE: &str = "12345678";
 struct Printer {
     report: Arc<Mutex<Value>>,
     sent: Arc<Mutex<Vec<String>>>,
+    status_requests: Arc<AtomicUsize>,
 }
 
 impl Printer {
@@ -47,6 +51,7 @@ impl Printer {
         Self {
             report: Arc::new(Mutex::new(report)),
             sent: Arc::default(),
+            status_requests: Arc::default(),
         }
     }
 
@@ -75,10 +80,19 @@ impl Printer {
     /// already on its way, and a partial report with the changed fields for a control.
     fn answer(&self, request: &Value) -> Vec<Value> {
         if request.pointer("/pushing/command") == Some(&json!("pushall")) {
-            let update = json!({"print": {"gcode_state": "RUNNING", "mc_percent": 42}});
+            self.status_requests.fetch_add(1, Ordering::Relaxed);
+            let update = json!({"print": {"mc_percent": 42}});
             return vec![update, self.report.lock().unwrap().clone()];
         }
-        self.control(request).into_iter().collect()
+        let update = self.control(request);
+        if let Some(print) = update.as_ref().and_then(|value| value["print"].as_object()) {
+            let mut stored = self.report.lock().unwrap();
+            stored["print"]
+                .as_object_mut()
+                .unwrap()
+                .extend(print.clone());
+        }
+        update.into_iter().collect()
     }
 
     fn control(&self, request: &Value) -> Option<Value> {
@@ -347,6 +361,7 @@ async fn pause_resume_stop_and_the_light_are_sent_and_followed() {
         .unwrap();
     let id = created["id"].as_str().unwrap();
     listed_when(&app, |printer| printer["job_state"] == "printing").await;
+    let requests = printer.status_requests.load(Ordering::Relaxed);
     assert_eq!(control(&app, id, "pause").await.status(), 204);
     listed_when(&app, |printer| printer["job_state"] == "paused").await;
     assert_eq!(control(&app, id, "light_on").await.status(), 204);
@@ -355,6 +370,7 @@ async fn pause_resume_stop_and_the_light_are_sent_and_followed() {
     assert_eq!(control(&app, id, "stop").await.status(), 204);
     listed_when(&app, |printer| printer["job_state"] == "error").await;
     assert_eq!(printer.sent(), ["pause", "light on", "resume", "stop"]);
+    assert_eq!(printer.status_requests.load(Ordering::Relaxed), requests);
 }
 
 /// The events the printer's one job has recorded, in order, as `kind` or `kind message level`.
@@ -409,6 +425,7 @@ async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() {
     assert_eq!(events_until(&db, id, "paused").await, paused);
 
     // A restarted service carries on with the open job, and knows it has recorded the error.
+    printer.report.lock().unwrap()["print"]["gcode_state"] = json!("RUNNING");
     let uuid = id.parse().unwrap();
     app.state.sessions.stop(uuid);
     let restarted = prism3d::Sessions::new(std::time::Duration::from_millis(50));

@@ -189,6 +189,25 @@ async fn pause_resume_and_stop_each_send_their_print_action() {
 }
 
 #[tokio::test]
+async fn automatic_moonraker_controls_do_not_require_bambu_permission() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    let response = reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}/controls", app.url))
+        .json(&json!({"control": "pause", "automatic": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 204);
+    assert_eq!(printer.sent(), ["pause"]);
+    let listed = listed_when(&app, |printer| printer["job_state"] == "printing").await;
+    assert!(listed.get("developer_mode").is_none());
+    assert!(listed.get("bambu_controls").is_none());
+    assert!(listed.get("connection_revision").is_none());
+}
+
+#[tokio::test]
 async fn a_control_the_printer_refuses_is_a_conflict() {
     let db = database().await;
     let printer = Printer::default();

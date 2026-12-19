@@ -1,0 +1,396 @@
+use super::*;
+
+async fn post(app: &App, path: &str, body: Value) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{}/api/printers{path}", app.url))
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+}
+
+fn draft(address: &str) -> Value {
+    json!({"name": "X1C", "model": "bambu-x1c", "address": address, "serial": SERIAL, "token": CODE})
+}
+
+fn mode(printer: &Printer, fun: Option<Value>) {
+    let mut report = printer.report.lock().unwrap();
+    let print = report["print"].as_object_mut().unwrap();
+    if let Some(fun) = fun {
+        print.insert("fun".into(), fun);
+    } else {
+        print.remove("fun");
+        // Match the existing older-firmware full-report shape, without inferring from flag3.
+        print.insert("flag3".into(), json!(0));
+        for i in 0..30 {
+            print.insert(format!("other_status_{i}"), Value::Null);
+        }
+    }
+}
+
+async fn add_with(app: &App, address: &str, choice: &str) -> String {
+    let mut body = draft(address);
+    body["bambu_controls"] = json!(choice);
+    let response = post(app, "", body).await;
+    assert_eq!(response.status(), 201);
+    let created: Value = response.json().await.unwrap();
+    created["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn draft_check_reports_on_off_and_unverified_without_saving() {
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    for (fun, expected) in [
+        (Some(json!("41C18FFF")), "on"),
+        (Some(json!(0x2000_0000)), "off"),
+        (Some(json!("not hexadecimal")), "unverified"),
+        (None, "unverified"),
+    ] {
+        mode(&printer, fun);
+        let checked = post(&app, "/bambu-check", draft(&address)).await;
+        assert_eq!(checked.status(), 200);
+        assert_eq!(
+            checked.json::<Value>().await.unwrap(),
+            json!({"developer_mode": expected})
+        );
+    }
+    assert_eq!(saved(&db).await, 0);
+    assert!(printer.sent().is_empty());
+}
+
+#[tokio::test]
+async fn a_feature_only_message_cannot_verify_a_connection() {
+    let printer = Printer::printing(true);
+    mode(&printer, None);
+    let address = mqtt::broker(SERIAL, CODE, move |_| {
+        vec![
+            json!({"fun": "41C18FFF", "print": {"gcode_state": false}}),
+            printer.report.lock().unwrap().clone(),
+        ]
+    });
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let checked = post(&app, "/bambu-check", draft(&address)).await;
+    assert_eq!(checked.status(), 200);
+    assert_eq!(
+        checked.json::<Value>().await.unwrap(),
+        json!({"developer_mode": "unverified"})
+    );
+}
+
+#[tokio::test]
+async fn final_save_rechecks_after_a_successful_check_and_requires_consent() {
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let checked = post(&app, "/bambu-check", draft(&address)).await;
+    assert_eq!(checked.status(), 200);
+    for (fun, choice, expected) in [
+        (Some(json!("61C18FFF")), "verified", "developer_mode"),
+        (Some(json!("61C18FFF")), "manual", "developer_mode"),
+        (None, "verified", "developer_mode_unverified"),
+    ] {
+        mode(&printer, fun);
+        let mut body = draft(&address);
+        body["bambu_controls"] = json!(choice);
+        let refused = post(&app, "", body).await;
+        assert_eq!(refused.status(), 422);
+        assert_eq!(
+            refused.json::<Value>().await.unwrap(),
+            json!({"error": expected})
+        );
+    }
+    assert_eq!(saved(&db).await, 0);
+}
+
+#[tokio::test]
+async fn monitoring_keeps_telemetry_but_cannot_publish_controls() {
+    let printer = Printer::printing(false);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let id = add_with(&app, &address, "monitoring_only").await;
+    let listed = listed_when(&app, |printer| printer["job_name"] == "Benchy").await;
+    assert_eq!(listed["developer_mode"], "off");
+    assert_eq!(listed["bambu_controls"], "monitoring_only");
+    assert_eq!(listed["bed_temp"], 55.0);
+    assert_eq!(control(&app, &id, "light_on").await.status(), 409);
+    assert!(received(&printer, 1).await.is_empty());
+}
+
+#[tokio::test]
+async fn manual_only_publishes_an_explicit_control_and_off_clears_consent() {
+    let printer = Printer::printing(true);
+    mode(&printer, None);
+    let fake = printer.clone();
+    let (address, mut report) =
+        mqtt::reporting_broker(SERIAL, CODE, move |request| fake.answer(request));
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let id = add_with(&app, &address, "manual").await;
+    let listed = listed_when(&app, |printer| printer["job_name"] == "Benchy").await;
+    assert_eq!(listed["developer_mode"], "unverified");
+    assert_eq!(listed["bambu_controls"], "manual");
+    let path = format!("/{id}/controls");
+    let refused = post(
+        &app,
+        &path,
+        json!({"control": "light_on", "automatic": true}),
+    )
+    .await;
+    assert_eq!(refused.status(), 409);
+    assert_eq!(control(&app, &id, "light_on").await.status(), 204);
+    assert_eq!(received(&printer, 1).await, ["light on"]);
+
+    report(json!({"print": {"fun": "61C18FFF"}}));
+    let off = listed_when(&app, |printer| printer["developer_mode"] == "off").await;
+    assert_eq!(off["bambu_controls"], "monitoring_only");
+    assert_eq!(control(&app, &id, "light_off").await.status(), 409);
+    report(json!({"print": {"fun": null}}));
+    let unverified = listed_when(&app, |printer| printer["developer_mode"] == "unverified").await;
+    assert_eq!(unverified["bambu_controls"], "monitoring_only");
+    assert_eq!(control(&app, &id, "light_off").await.status(), 409);
+    assert_eq!(received(&printer, 2).await, ["light on"]);
+}
+
+#[tokio::test]
+async fn editing_connection_never_uses_old_consent_and_checks_draft_credentials() {
+    let printer = Printer::printing(true);
+    mode(&printer, None);
+    let address = broker(&printer);
+    let other = Printer::printing(false);
+    let other_address = broker(&other);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let id = add_with(&app, &address, "manual").await;
+    let checked = post(
+        &app,
+        &format!("/{id}/bambu-check"),
+        json!({"address": other_address}),
+    )
+    .await;
+    assert_eq!(checked.status(), 200);
+    assert_eq!(
+        checked.json::<Value>().await.unwrap(),
+        json!({"developer_mode": "off"})
+    );
+    let body = json!({"name": "Other", "model": "bambu-x1c", "address": other_address});
+    let refused = post(&app, &format!("/{id}"), body.clone()).await;
+    assert_eq!(refused.status(), 422);
+    let listed = listed_when(&app, |printer| printer["job_name"] == "Benchy").await;
+    assert_eq!(listed["address"], address);
+    assert_eq!(listed["bambu_controls"], "manual");
+    let mut body = body;
+    body["bambu_controls"] = json!("monitoring_only");
+    assert_eq!(post(&app, &format!("/{id}"), body).await.status(), 204);
+    let other = listed_when(&app, |printer| printer["address"] == other_address).await;
+    assert_eq!(other["bambu_controls"], "monitoring_only");
+}
+
+#[tokio::test]
+async fn an_existing_printer_fails_closed_then_a_report_restores_verified_controls() {
+    let printer = Printer::printing(true);
+    mode(&printer, None);
+    let address = broker(&printer);
+    let db = database().await;
+    let id = uuid::Uuid::new_v4();
+    sqlx::query(
+        "insert into printers (id, name, address, model, protocol, serial, access_token)
+         values ($1, 'Existing', $2, 'bambu-x1c', 'bambu', $3, $4)",
+    )
+    .bind(id)
+    .bind(&address)
+    .bind(SERIAL)
+    .bind(CODE)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let app = common::serve(&db.pool).await;
+    let listed = listed_when(&app, |printer| printer["id"].is_string()).await;
+    assert_eq!(listed["developer_mode"], "unverified");
+    assert_eq!(listed["bambu_controls"], "monitoring_only");
+    mode(&printer, Some(json!("41C18FFF")));
+    prism3d::resume(&db.pool, &app.state.http, &app.state.sessions)
+        .await
+        .unwrap();
+    let listed = listed_when(&app, |printer| printer["developer_mode"] == "on").await;
+    assert_eq!(listed["bambu_controls"], "verified");
+    assert!(printer.sent().is_empty());
+}
+
+#[tokio::test]
+async fn a_verified_on_push_restores_ordinary_controls_without_sending_a_command() {
+    let printer = Printer::printing(true);
+    mode(&printer, None);
+    let fake = printer.clone();
+    let (address, mut report) =
+        mqtt::reporting_broker(SERIAL, CODE, move |request| fake.answer(request));
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let id = add_with(&app, &address, "manual").await;
+    listed_when(&app, |printer| printer["job_name"] == "Benchy").await;
+    report(json!({"print": {"fun": "41C18FFF"}}));
+    let verified = listed_when(&app, |printer| printer["developer_mode"] == "on").await;
+    assert_eq!(verified["bambu_controls"], "verified");
+    assert!(printer.sent().is_empty());
+
+    // The next mode report is inconclusive again; the old manual decision must stay cancelled.
+    report(json!({"print": {"fun": null}}));
+    let listed = listed_when(&app, |printer| printer["developer_mode"] == "unverified").await;
+    assert_eq!(listed["bambu_controls"], "monitoring_only");
+    assert_eq!(control(&app, &id, "light_on").await.status(), 409);
+}
+
+#[tokio::test]
+async fn a_late_edit_cannot_apply_its_consent_after_the_binding_changes() {
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let stale = Printer::printing(true);
+    mode(&stale, None);
+    let (started, reading) = tokio::sync::oneshot::channel();
+    let (finish, held) = std::sync::mpsc::channel();
+    let started = Mutex::new(Some(started));
+    let old_address = mqtt::broker(SERIAL, CODE, move |request| {
+        if let Some(started) = started.lock().unwrap().take() {
+            started.send(()).unwrap();
+            held.recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+        }
+        stale.answer(request)
+    });
+    let db = database().await;
+    let app = Arc::new(common::serve(&db.pool).await);
+    let id = add_with(&app, &address, "verified").await;
+    let path = format!("/{id}");
+    let revision =
+        listed_when(&app, |printer| printer["job_name"] == "Benchy").await["connection_revision"]
+            .clone();
+    let stale = {
+        let (app, path) = (app.clone(), path.clone());
+        tokio::spawn(async move {
+            let mut body = draft(&old_address);
+            body["bambu_controls"] = json!("manual");
+            body["connection_revision"] = revision;
+            post(&app, &path, body).await
+        })
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), reading)
+        .await
+        .unwrap()
+        .unwrap();
+    let next = Printer::printing(false);
+    let next_address = broker(&next);
+    let mut body = draft(&next_address);
+    body["bambu_controls"] = json!("monitoring_only");
+    assert_eq!(post(&app, &path, body).await.status(), 204);
+    finish.send(()).unwrap();
+    assert_eq!(stale.await.unwrap().status(), 409);
+    let listed = listed_when(&app, |printer| printer["address"] == next_address).await;
+    assert_eq!(listed["developer_mode"], "off");
+    assert_eq!(listed["bambu_controls"], "monitoring_only");
+}
+
+#[tokio::test]
+async fn a_poll_from_an_old_revision_cannot_replace_the_current_mode_even_at_the_same_address() {
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let id = add_with(&app, &address, "verified").await;
+    listed_when(&app, |printer| printer["job_name"] == "Benchy").await;
+    // Simulate a newer setup for the same credentials before the old task can be retired.
+    sqlx::query(
+        "update printers set connection_revision = gen_random_uuid(), developer_mode = 'off'",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let uuid = id.parse().unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while app.state.sessions.is_watching(uuid) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let listed = listed_when(&app, |printer| printer["id"] == id).await;
+    assert_eq!(listed["developer_mode"], "off");
+    assert_eq!(control(&app, &id, "light_on").await.status(), 404);
+    assert!(printer.sent().is_empty());
+}
+
+#[tokio::test]
+async fn reused_credentials_need_the_revision_the_person_confirmed() {
+    let printer = Printer::printing(true);
+    mode(&printer, None);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let id = add_with(&app, &address, "monitoring_only").await;
+    let listed = listed_when(&app, |printer| printer["job_name"] == "Benchy").await;
+    let old = listed["connection_revision"]
+        .as_str()
+        .expect("a Bambu binding has a revision");
+    let path = format!("/{id}");
+    let mut body = json!({"name": "X1C", "model": "bambu-x1c", "address": address, "bambu_controls": "manual"});
+    assert_eq!(post(&app, &path, body.clone()).await.status(), 409);
+    body["connection_revision"] = json!(old);
+    assert_eq!(post(&app, &path, body.clone()).await.status(), 204);
+    let saved = listed_when(&app, |printer| printer["bambu_controls"] == "manual").await;
+    assert_ne!(saved["connection_revision"], old);
+    // A second open editor still carries the revision from before the other edit.
+    let stale = post(&app, &path, body.clone()).await;
+    assert_eq!(stale.status(), 409);
+    assert_eq!(
+        stale.json::<Value>().await.unwrap(),
+        json!({"error": "printer_changed"})
+    );
+    let checked = post(&app, &format!("/{id}/bambu-check"), body).await;
+    assert_eq!(checked.status(), 409);
+}
+
+#[tokio::test]
+async fn manual_consent_can_be_withdrawn_without_a_printer_response() {
+    let printer = Printer::printing(true);
+    mode(&printer, None);
+    let answers = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let responding = answers.clone();
+    let fake = printer.clone();
+    let address = mqtt::broker(SERIAL, CODE, move |request| {
+        if responding.load(Ordering::Relaxed) {
+            fake.answer(request)
+        } else {
+            Vec::new()
+        }
+    });
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let id = add_with(&app, &address, "manual").await;
+    let listed = listed_when(&app, |printer| printer["job_name"] == "Benchy").await;
+    answers.store(false, Ordering::Relaxed);
+    let edited = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        post(
+            &app,
+            &format!("/{id}"),
+            json!({"name": "X1C", "model": "bambu-x1c", "address": address,
+                "connection_revision": listed["connection_revision"], "bambu_controls": "monitoring_only"}),
+        ),
+    )
+    .await
+    .expect("withdrawing consent should not wait for the printer");
+    assert_eq!(edited.status(), 204);
+    let monitored = listed_when(&app, |printer| {
+        printer["bambu_controls"] == "monitoring_only"
+    })
+    .await;
+    assert_ne!(
+        monitored["connection_revision"],
+        listed["connection_revision"]
+    );
+    assert!(printer.sent().is_empty());
+}

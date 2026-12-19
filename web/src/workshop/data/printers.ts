@@ -96,6 +96,8 @@ export type Printer = {
   /** The last mode reported by the Bambu connection, independent of a person's confirmation. */
   developer_mode?: DeveloperMode;
   bambu_controls?: BambuControls;
+  /** The saved Bambu connection this edit was opened against. */
+  connection_revision?: string;
   details?: Details;
   /** The errors the printer reports, in Prism3D's words, most serious first. */
   errors?: PrinterError[];

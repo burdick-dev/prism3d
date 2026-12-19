@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::bambu;
 use super::moonraker;
@@ -17,6 +17,86 @@ pub enum Protocol {
     #[serde(rename = "prusalink")]
     PrusaLink,
     Bambu,
+}
+
+/// An observation, not a permission. Only a usable Bambu report can establish On or Off.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeveloperMode {
+    On,
+    Off,
+    #[default]
+    Unverified,
+}
+
+impl DeveloperMode {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+            Self::Unverified => "unverified",
+        }
+    }
+
+    pub(super) fn parse(stored: &str) -> Self {
+        match stored {
+            "on" => Self::On,
+            "off" => Self::Off,
+            _ => Self::Unverified,
+        }
+    }
+
+    pub(super) fn verified(self) -> bool {
+        self != Self::Unverified
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BambuControls {
+    Verified,
+    MonitoringOnly,
+    Manual,
+}
+
+impl BambuControls {
+    pub(super) fn effective(mode: DeveloperMode, manual: bool) -> Self {
+        match mode {
+            DeveloperMode::On => Self::Verified,
+            DeveloperMode::Unverified if manual => Self::Manual,
+            DeveloperMode::Off | DeveloperMode::Unverified => Self::MonitoringOnly,
+        }
+    }
+
+    pub(super) fn for_setup(
+        observed: DeveloperMode,
+        choice: Option<Self>,
+    ) -> Result<Self, ProbeError> {
+        match (observed, choice) {
+            (DeveloperMode::On, _) => Ok(Self::Verified),
+            (DeveloperMode::Off, Some(Self::MonitoringOnly)) => Ok(Self::MonitoringOnly),
+            (DeveloperMode::Off, _) => Err(ProbeError::DeveloperModeOff),
+            (DeveloperMode::Unverified, Some(choice @ (Self::MonitoringOnly | Self::Manual))) => {
+                Ok(choice)
+            }
+            (DeveloperMode::Unverified, _) => Err(ProbeError::DeveloperModeUnverified),
+        }
+    }
+
+    pub(super) fn allow(self, automatic: bool) -> Result<(), ControlError> {
+        match self {
+            Self::MonitoringOnly => Err(ControlError::BambuMonitoringOnly),
+            Self::Manual if automatic => Err(ControlError::BambuAutomatic),
+            Self::Verified | Self::Manual => Ok(()),
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+pub(super) struct BambuObservation {
+    pub mode: DeveloperMode,
+    /// A verified report cancels manual consent even if a later report was inconclusive.
+    pub verified_seen: bool,
 }
 
 /// Where a printer is and how to sign in to it. The secret is the printer's API key. PrusaLink
@@ -42,6 +122,8 @@ pub enum ProbeError {
     NeedsSerial,
     /// The printer answered but is not in Developer Mode, so it cannot be controlled.
     DeveloperModeOff,
+    /// The printer answered, but a report did not establish whether Developer Mode is on or off.
+    DeveloperModeUnverified,
     /// The printer accepted the connection but sent no status; usually a wrong serial number.
     Silent,
 }
@@ -139,6 +221,8 @@ pub enum ControlError {
     Busy,
     /// A move the printer's latest report no longer allows, for this reason.
     Motion(super::motion::Refusal),
+    BambuMonitoringOnly,
+    BambuAutomatic,
 }
 
 impl Protocol {
@@ -169,11 +253,17 @@ impl Protocol {
     }
 
     /// Checks that the printer answers and accepts these credentials before anything is saved.
-    pub async fn probe(self, http: &reqwest::Client, target: Target<'_>) -> Result<(), ProbeError> {
+    pub async fn probe(
+        self,
+        http: &reqwest::Client,
+        target: Target<'_>,
+    ) -> Result<Option<DeveloperMode>, ProbeError> {
         match self {
-            Protocol::Moonraker => moonraker::probe(http, target.address, target.secret).await,
-            Protocol::PrusaLink => prusalink::probe(http, target).await,
-            Protocol::Bambu => bambu::probe(target).await,
+            Protocol::Moonraker => moonraker::probe(http, target.address, target.secret)
+                .await
+                .map(|()| None),
+            Protocol::PrusaLink => prusalink::probe(http, target).await.map(|()| None),
+            Protocol::Bambu => bambu::probe(target).await.map(Some),
         }
     }
 
@@ -205,6 +295,40 @@ impl Live {
             Live::Moonraker(live) => live.status(http, target.address, target.secret).await,
             Live::PrusaLink(live) => live.status(http, target).await,
             Live::Bambu(live) => live.status(target).await,
+        }
+    }
+
+    pub(super) fn bambu_observation(&self, answered: bool) -> Option<BambuObservation> {
+        match self {
+            Live::Bambu(live) => Some(live.observation(answered)),
+            _ => None,
+        }
+    }
+
+    /// Bambu needs a fresh report on its live connection. HTTP protocols have their own control
+    /// checks and do not use Bambu's saved manual decision.
+    pub(super) async fn refresh_before_control(
+        &mut self,
+        target: Target<'_>,
+    ) -> Result<bool, ControlError> {
+        match self {
+            Live::Bambu(live) => {
+                live.refresh_before_control(target).await?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    pub(super) fn publish_bambu_control(
+        &self,
+        control: Control,
+        automatic: bool,
+        manual: bool,
+    ) -> Result<(), ControlError> {
+        match self {
+            Live::Bambu(live) => live.control(control, automatic, manual),
+            _ => Err(ControlError::Unsupported),
         }
     }
 
@@ -253,7 +377,8 @@ impl Live {
                 moonraker::control(http, target.address, target.secret, control).await
             }
             Live::PrusaLink(_) => prusalink::control(http, target, control).await,
-            Live::Bambu(live) => live.control(target, control).await,
+            // Bambu controls use the permission-checked path in the session.
+            Live::Bambu(_) => Err(ControlError::BambuMonitoringOnly),
         }
     }
 }

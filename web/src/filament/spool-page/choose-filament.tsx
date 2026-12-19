@@ -1,15 +1,10 @@
 import { useEffect, useState } from "react";
 import { Banner } from "../../ui";
-import type { Start } from "../add-spool/custom-form";
-import { FilamentCombobox } from "../add-spool/filament-combobox";
 import { weight } from "../data/format";
-import type { InvoiceColor } from "../data/invoice";
 import type { Spool } from "../data/spools";
-import { type Choices, choiceName, chooseFilament, getChoices } from "../data/to-choose";
-import { Attribution } from "../frame";
-import { Swatch } from "../swatch";
+import { type Choices, chooseFilament, getChoices } from "../data/to-choose";
+import { Options } from "./choose-options";
 import { SpoolDialog } from "./dialog";
-import { Colors } from "./link-search";
 import "./choose-filament.css";
 import "./now-in-catalog.css";
 
@@ -76,21 +71,26 @@ function Matched({ spool }: { spool: Spool }) {
 /** The link was saved, but the spool was gone by the time it was read back. */
 const GONE = "This spool is no longer there. Go back to My spools.";
 
-/** The spool's likely colors, read once, or why they could not be. */
+/**
+ * The spool's likely colors, read once, and whether they could not be, which stays so while a
+ * choice saves; why goes to `setError`.
+ */
 function useChoices(code: string, setError: (error: string) => void) {
   const [choices, setChoices] = useState<Choices | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let open = true;
     getChoices(code).then((found) => {
       if (!open) return;
-      if (found.ok) setChoices(found.value);
-      else setError(found.error);
+      if (found.ok) return setChoices(found.value);
+      setFailed(true);
+      setError(found.error);
     });
     return () => {
       open = false;
     };
   }, [code, setError]);
-  return choices;
+  return { choices, failed };
 }
 
 /**
@@ -108,7 +108,7 @@ function ChooseFilament({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const choices = useChoices(spool.code, setError);
+  const { choices, failed } = useChoices(spool.code, setError);
   const choose = async (color: string) => {
     setError(null);
     setBusy(true);
@@ -133,7 +133,7 @@ function ChooseFilament({
       <p className="spool-note">
         Only this roll changes. The purchase price, place, order and spool code stay the same.
       </p>
-      <Options choices={choices} failed={error !== null} busy={busy} onChoose={choose} />
+      <Options choices={choices} failed={failed} busy={busy} onChoose={choose} />
       {error ? <Banner>{error}</Banner> : null}
       <div className="spool-actions">
         <button type="button" className="pill secondary" disabled={busy} onClick={close}>
@@ -141,113 +141,5 @@ function ChooseFilament({
         </button>
       </div>
     </SpoolDialog>
-  );
-}
-
-/**
- * The matches and the search once the matches are read; the search alone when they could not be,
- * and nothing while they load.
- */
-function Options({
-  choices,
-  failed,
-  busy,
-  onChoose,
-}: {
-  choices: Choices | null;
-  failed: boolean;
-  busy: boolean;
-  onChoose: (color: string) => void;
-}) {
-  if (choices) return <Found choices={choices} busy={busy} onChoose={onChoose} />;
-  return failed ? <Search busy={busy} onChoose={onChoose} /> : null;
-}
-
-/** The matches, and the search: open at once when there are none, else on Find another. */
-function Found({ choices, busy, onChoose }: { choices: Choices; busy: boolean; onChoose: (color: string) => void }) {
-  const [searching, setSearching] = useState(false);
-  return (
-    <>
-      <Matches candidates={choices.candidates} busy={busy} onChoose={onChoose} />
-      {searching || !choices.candidates.length ? (
-        <Search busy={busy} onChoose={onChoose} />
-      ) : (
-        <button type="button" className="link" onClick={() => setSearching(true)}>
-          Find another in the catalog
-        </button>
-      )}
-      <Attribution text={choices.attribution} />
-    </>
-  );
-}
-
-/** Catalog matches: each likely color, chosen with one click. */
-function Matches({
-  candidates,
-  busy,
-  onChoose,
-}: {
-  candidates: InvoiceColor[];
-  busy: boolean;
-  onChoose: (color: string) => void;
-}) {
-  return (
-    <section className="choose-matches" aria-label="Catalog matches">
-      <h3>Catalog matches</h3>
-      {candidates.length ? null : <p className="spool-note">The catalog has no likely match.</p>}
-      {candidates.map((color) => (
-        <button
-          key={color.id}
-          type="button"
-          className="choose-match"
-          disabled={busy}
-          aria-label={`Select ${choiceName(color)}`}
-          onClick={() => onChoose(color.id)}
-        >
-          <Swatch hex={color.hex} size={28} />
-          <span>
-            <span className="choose-match-name">{choiceName(color)}</span>
-            <span className="spool-note">{[color.material, "Select →"].filter(Boolean).join(" · ")}</span>
-          </span>
-        </button>
-      ))}
-    </section>
-  );
-}
-
-/** Any color in the catalog: find its filament, choose its color, then Choose. */
-function Search({ busy, onChoose }: { busy: boolean; onChoose: (color: string) => void }) {
-  const [filament, setFilament] = useState("");
-  const [color, setColor] = useState<string | null>(null);
-  // The search offers no blank start, so each start is a filament.
-  const pick = (start: Start) => {
-    setFilament(start.kind === "filament" ? start.id : "");
-    setColor(null);
-  };
-  return (
-    <section className="choose-search" aria-label="Find in the catalog">
-      <FilamentCombobox chosen={filament} name={null} offerBlank={false} onStart={pick} />
-      {filament ? <Colors filament={filament} chosen={color} onChoose={setColor} /> : null}
-      <ChooseButton color={color} busy={busy} onChoose={onChoose} />
-    </section>
-  );
-}
-
-/** Choose, once a color is picked and while nothing is saving. */
-function ChooseButton({
-  color,
-  busy,
-  onChoose,
-}: {
-  color: string | null;
-  busy: boolean;
-  onChoose: (color: string) => void;
-}) {
-  return (
-    <div>
-      <button type="button" className="pill primary" disabled={!color || busy} onClick={() => color && onChoose(color)}>
-        Choose
-      </button>
-    </div>
   );
 }

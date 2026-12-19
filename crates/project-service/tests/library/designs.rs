@@ -2,6 +2,8 @@ use super::revisions::uuid;
 use super::*;
 use reqwest::{Method, RequestBuilder};
 
+const SCOPE: &str = "X-Prism3D-Design-Scope";
+
 impl Api {
     pub(super) fn designs(&self, profile: Uuid, method: Method) -> RequestBuilder {
         let base = self.endpoint.strip_suffix("/library").unwrap();
@@ -40,6 +42,11 @@ impl Api {
 
 fn idea(title: &str) -> Value {
     json!({"request_id":Uuid::new_v4(), "details":{"title":title}})
+}
+
+async fn assert_scope_rejected(request: RequestBuilder) {
+    let error = response_json(request.send().await.unwrap(), 412).await;
+    assert_eq!(error, json!({"error":"Refresh My Designs and try again."}));
 }
 
 fn ids(queue: &Value) -> Vec<Uuid> {
@@ -127,6 +134,68 @@ async fn a_retry_cannot_duplicate_overwrite_or_resurrect_an_experiment() {
     assert_eq!(api.queue(owner).await["items"], json!([]));
     let fresh = api.create_design(owner, &idea("Hinge"), 201).await;
     assert_ne!(fresh, receipt);
+}
+
+#[tokio::test]
+async fn a_draft_cannot_follow_a_session_switch_even_when_both_lists_are_empty() {
+    let api = Api::start(Config::default()).await;
+    let (original, current) = (Uuid::new_v4(), Uuid::new_v4());
+    let draft = idea("Private hinge");
+    let save = |profile| {
+        api.designs(profile, Method::POST)
+            .header(SCOPE, original.to_string())
+            .json(&draft)
+    };
+    assert_scope_rejected(save(current)).await;
+    for profile in [original, current] {
+        assert_eq!(
+            api.queue(profile).await,
+            json!({"scope":profile,"revision":Uuid::nil(),"items":[]})
+        );
+    }
+    let receipt = response_json(save(original).send().await.unwrap(), 201).await;
+    let saved = api.queue(original).await;
+    assert_eq!(saved["scope"], json!(original));
+    assert_eq!(ids(&saved), [uuid(&receipt["id"])]);
+}
+
+#[tokio::test]
+async fn a_stale_scope_blocks_reads_and_edits_even_with_a_current_revision() {
+    let api = Api::start(Config::default()).await;
+    let (original, current) = (Uuid::new_v4(), Uuid::new_v4());
+    let previous = api.queue(original).await;
+    let added = api.create_design(current, &idea("Private"), 201).await;
+    let before = api.queue(current).await;
+    let update = json!({
+        "revision":before["revision"],
+        "change":{"action":"complete","id":added["id"]}
+    });
+    let stale = previous["scope"].as_str().unwrap();
+    assert_scope_rejected(api.designs(current, Method::GET).header(SCOPE, stale)).await;
+    let edit = |scope: &str| {
+        api.designs(current, Method::PUT)
+            .header(SCOPE, scope)
+            .json(&update)
+    };
+    assert_scope_rejected(edit(stale)).await;
+    assert_eq!(api.queue(current).await, before);
+    assert_eq!(api.queue(original).await, previous);
+    let matching = edit(before["scope"].as_str().unwrap());
+    response_json(matching.send().await.unwrap(), 200).await;
+    assert_eq!(api.queue(current).await["items"][0]["status"], "completed");
+}
+
+#[tokio::test]
+async fn malformed_or_duplicate_scopes_are_not_treated_as_absent() {
+    let api = Api::start(Config::default()).await;
+    let owner = Uuid::new_v4();
+    let scope = owner.to_string();
+    for method in [Method::GET, Method::POST, Method::PUT] {
+        let request = || api.designs(owner, method.clone());
+        assert_scope_rejected(request().header(SCOPE, "")).await;
+        assert_scope_rejected(request().header(SCOPE, "not-a-uuid")).await;
+        assert_scope_rejected(request().header(SCOPE, &scope).header(SCOPE, &scope)).await;
+    }
 }
 
 #[tokio::test]
@@ -249,6 +318,14 @@ async fn only_a_trusted_profile_and_well_formed_bounded_requests_are_accepted() 
             .request(method.clone(), url.clone())
             .json(&idea("No owner"));
         response_json(request.send().await.unwrap(), 401).await;
+        let scoped = || {
+            api.client
+                .request(method.clone(), url.clone())
+                .header(SCOPE, owner.to_string())
+        };
+        response_json(scoped().send().await.unwrap(), 401).await;
+        let invalid = scoped().header("X-Prism3D-Profile", "invalid");
+        response_json(invalid.send().await.unwrap(), 401).await;
         let ambiguous = api
             .designs(owner, method)
             .header("X-Prism3D-Profile", Uuid::new_v4().to_string());
@@ -329,32 +406,35 @@ async fn a_page_cursor_cannot_mix_profiles_or_list_versions() {
         expected.push(uuid(&saved["id"]));
     }
     let first = api.queue(owner).await;
+    assert_eq!(first["scope"], json!(owner));
     assert_eq!(ids(&first), expected[..100]);
     assert_eq!(uuid(&first["next"]), expected[99]);
     let page = |profile| {
-        api.designs(profile, Method::GET)
-            .query(&[
-                ("after", uuid(&first["next"])),
-                ("revision", uuid(&first["revision"])),
-            ])
-            .send()
+        api.designs(profile, Method::GET).query(&[
+            ("after", uuid(&first["next"])),
+            ("revision", uuid(&first["revision"])),
+        ])
     };
-    let last = response_json(page(owner).await.unwrap(), 200).await;
+    let scoped = |profile| page(profile).header(SCOPE, first["scope"].as_str().unwrap());
+    let last = response_json(scoped(owner).send().await.unwrap(), 200).await;
     assert_eq!(ids(&last), expected[100..]);
+    assert_eq!(last["scope"], first["scope"]);
     assert_eq!(last["revision"], first["revision"]);
     assert!(last.get("next").is_none());
     let malformed = api
         .designs(owner, Method::GET)
         .query(&[("after", "invalid")]);
     response_json(malformed.send().await.unwrap(), 422).await;
-    response_json(page(Uuid::new_v4()).await.unwrap(), 409).await;
+    let other = Uuid::new_v4();
+    assert_scope_rejected(scoped(other)).await;
+    response_json(page(other).send().await.unwrap(), 409).await;
     api.change_design(
         owner,
         json!({"action":"move","id":expected[100],"before":expected[0]}),
         200,
     )
     .await;
-    response_json(page(owner).await.unwrap(), 409).await;
+    response_json(scoped(owner).send().await.unwrap(), 409).await;
     assert_eq!(ids(&api.queue(owner).await)[0], expected[100]);
 }
 

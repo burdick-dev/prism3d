@@ -16,19 +16,29 @@ async function lookup(id: string, scope?: string) {
   return response;
 }
 
-/** An explicit retry of today's listing import, never a fallback from reviewed intake. */
-export async function recoverImport(project: ProjectImport, scope?: string) {
+async function projectReceipt(project: ProjectImport, scope?: string) {
   try {
     const receipt = await lookup(project.import_id, scope);
-    if (!receipt) return await saveProject(project, scope);
+    if (!receipt) return null;
     const reply = await receipt.json();
     if (isProject(reply) && reply.source_url === project.source_url && reply.file_name === project.source.file.name) {
       return presentProject(reply);
     }
   } catch {
-    // Even a definite rejection on replay cannot disprove the original commit.
+    // A failed lookup is not a confirmed miss.
   }
   throw new Error(uncertain);
+}
+
+/** An explicit retry of today's listing import, never a fallback from reviewed intake. */
+export async function recoverImport(project: ProjectImport, scope?: string) {
+  const saved = await projectReceipt(project, scope);
+  if (saved) return saved;
+  return saveProject(project, scope).catch((error: Error) => {
+    // Show why this resend failed, but don't release the pinned attempt:
+    // the original request could have committed after the receipt lookup.
+    throw new Error(`${error.message} ${uncertain}`);
+  });
 }
 
 type ExpectedEntry = { id: string; member?: string };
@@ -47,16 +57,23 @@ function matches(entry: SavedEntry, expected: ExpectedEntry) {
   return typeof entry.bundle_sha256 === "string" && /^[a-f0-9]{64}$/.test(entry.bundle_sha256);
 }
 
+function matchesDestination(result: GroupReceipt, destination: GroupAttempt["destination"]) {
+  if (!isNonEmptyString(result?.project_id)) return false;
+  return destination.type === "new" || destination.project_id === result.project_id;
+}
+
+function matchesEntries(saved: SavedEntry[], expected: readonly ExpectedEntry[]) {
+  if (!Array.isArray(saved) || saved.length !== expected.length) return false;
+  return saved.every((entry, index) => matches(entry, expected[index]));
+}
+
 /** Read only. Even a confirmed miss is not permission to upload a reviewed group. */
 export async function recoverGroup(attempt: GroupAttempt, scope: string): Promise<GroupReceipt | null> {
   if (!scope || !attempt.entries.length) throw new Error(uncertain);
   const response = await lookup(attempt.import_id, scope);
   if (!response) return null;
   const result: GroupReceipt = await response.json();
-  const { destination, entries } = attempt;
-  if (!isNonEmptyString(result?.project_id)) throw new Error(uncertain);
-  if (destination.type === "existing" && destination.project_id !== result.project_id) throw new Error(uncertain);
-  if (!Array.isArray(result.entries) || result.entries.length !== entries.length) throw new Error(uncertain);
-  if (!result.entries.every((entry, index) => matches(entry, entries[index]))) throw new Error(uncertain);
+  if (!matchesDestination(result, attempt.destination)) throw new Error(uncertain);
+  if (!matchesEntries(result.entries, attempt.entries)) throw new Error(uncertain);
   return result;
 }

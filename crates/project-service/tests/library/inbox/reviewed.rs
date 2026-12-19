@@ -4,7 +4,7 @@ async fn plan(inbox: &Inbox) -> Value {
     let location = inbox.connect().await;
     inbox.put(&fixture()).await;
     let version = inbox.version().await;
-    let mut plan = rights::selection(Uuid::parse_str(&location).unwrap());
+    let mut plan = rights::selection(revisions::uuid(&json!(location)));
     plan["entries"][1]["inbox"] = json!({
         "name":"My models", "file_name":FILE_NAME, "version":version
     });
@@ -14,7 +14,7 @@ async fn plan(inbox: &Inbox) -> Value {
 
 fn mixed(plan: &Value) -> Form {
     Form::new().text("plan", plan.to_string()).part(
-        plan["entries"][0]["id"].as_str().unwrap().to_owned(),
+        revisions::uuid(&plan["entries"][0]["id"]).to_string(),
         Part::bytes(b"CAD".to_vec()).file_name("part.step"),
     )
 }

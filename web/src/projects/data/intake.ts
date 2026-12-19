@@ -35,7 +35,8 @@ function decision(entry: Selection, target: IntakeTarget) {
   const { id } = entry;
   if ("file" in entry) {
     const { inbox, file } = entry;
-    if (!inbox || !file.version || /[/\\:]/.test(file.name) || fileProblem([file], false)) return null;
+    if (!inbox || !file.version) return null;
+    if (/[/\\:]/.test(file.name) || fileProblem([file], false)) return null;
     return { id, target, inbox: { name: inbox, file_name: file.name, version: file.version } };
   }
   return "member" in entry ? { id, target, member: entry.member } : { id, target };

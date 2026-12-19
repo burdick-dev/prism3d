@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type Response, test } from "@playwright/test";
 import { strToU8, type Unzipped, unzipSync, zipSync } from "fflate";
 import { signIn } from "./sign-in";
 
@@ -66,15 +66,17 @@ async function expectProjectDownloads(page: Page, source: { name: string; buffer
   expect(await buffer(await original.createReadStream())).toEqual(source.buffer);
 }
 
+function isImportReceipt(response: Response) {
+  return response.status() === 200 && new URL(response.url()).pathname.startsWith("/api/projects/library/receipts/");
+}
+
 // The server really saves the project. Only delivery of its first response fails.
 async function loseFirstSaveResponse(page: Page, beforeAbort?: () => Promise<void>) {
   let status: number | undefined;
   let uploads = 0;
   let receipts = 0;
   page.on("response", (response) => {
-    if (response.status() === 200 && new URL(response.url()).pathname.startsWith("/api/projects/library/receipts/")) {
-      receipts++;
-    }
+    if (isImportReceipt(response)) receipts++;
   });
   await page.route("**/api/projects/library", async (route) => {
     if (route.request().method() !== "POST") return route.continue();

@@ -53,7 +53,9 @@ pub async fn read(pool: &PgPool, scope: Scope) -> Result<Option<Saved>, sqlx::Er
     .await
 }
 
-/// An upsert into one scope; each scope has its own unique index, so its own conflict target.
+/// An upsert into one scope; each scope has its own unique index, so its own conflict target. A
+/// save without a new key (`$8`) keeps the key of the row it updates when that row is still for the
+/// same kind and address, even one another save made after this one looked.
 macro_rules! upsert {
     ($target:literal) => {
         concat!(
@@ -62,7 +64,9 @@ macro_rules! upsert {
             $target,
             " do update set kind = excluded.kind, model = excluded.model, ",
             "address = excluded.address, confirmed_host = excluded.confirmed_host, ",
-            "sealed_key = excluded.sealed_key, updated_at = now()"
+            "sealed_key = case when $8 and ai_providers.kind = excluded.kind ",
+            "and ai_providers.address is not distinct from excluded.address ",
+            "then ai_providers.sealed_key else excluded.sealed_key end, updated_at = now()"
         )
     };
 }
@@ -80,6 +84,17 @@ pub async fn save(pool: &PgPool, scope: Scope, writing: &Writing<'_>) -> Result<
     if writing.kind.native() && sealed.is_none() {
         return Ok(false);
     }
+    upsert(&mut change, scope, writing, sealed).await?;
+    change.commit().await?;
+    Ok(true)
+}
+
+async fn upsert(
+    change: &mut sqlx::PgConnection,
+    scope: Scope,
+    writing: &Writing<'_>,
+    sealed: Option<Vec<u8>>,
+) -> Result<(), sqlx::Error> {
     let statement = match scope {
         Scope::Server => upsert!("((profile_id is null)) where profile_id is null"),
         Scope::Profile(_) => upsert!("(profile_id) where profile_id is not null"),
@@ -92,10 +107,10 @@ pub async fn save(pool: &PgPool, scope: Scope, writing: &Writing<'_>) -> Result<
         .bind(writing.address)
         .bind(writing.confirmed_host)
         .bind(sealed)
-        .execute(&mut *change)
+        .bind(writing.sealed_key.is_none())
+        .execute(change)
         .await?;
-    change.commit().await?;
-    Ok(true)
+    Ok(())
 }
 
 /// The scope's row, locked, and its key if it is for the kind and address being saved.

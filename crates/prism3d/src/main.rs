@@ -80,6 +80,9 @@ async fn run() -> Result<(), String> {
     prism3d::migrate(&pool)
         .await
         .map_err(|error| format!("database migration failed: {error}"))?;
+    let settings_key = prism3d::checked_settings_key(&pool, config.settings_key)
+        .await
+        .map_err(|error| format!("checking the settings key failed: {error}"))?;
     // The first person to sign in enters this code to make the first profile (ADR 0004). It is
     // printed for whoever runs the deployment, and works only while no profile exists.
     if let Some(code) = prism3d::setup_code(&pool)
@@ -112,7 +115,7 @@ async fn run() -> Result<(), String> {
         web_root,
         filaments,
         changes,
-        settings_key: config.settings_key.map(Arc::new),
+        settings_key: settings_key.map(Arc::new),
     };
     prism3d::resume(&state.pool, &state.http, &state.sessions)
         .await

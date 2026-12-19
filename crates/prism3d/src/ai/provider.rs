@@ -38,7 +38,8 @@ pub struct Form {
     pub model: String,
     #[serde(default)]
     pub address: Option<String>,
-    /// The host:port, or host, the person confirmed for an address on their network.
+    /// The host the person confirmed for an address on their network, as the address names it:
+    /// with its port when it has one, such as `ollama:11434`.
     #[serde(default)]
     pub confirmed_host: Option<String>,
     /// A new key. The saved one is never sent back, so the form sends one only to replace it.
@@ -180,6 +181,8 @@ fn on_network(url: &Url) -> bool {
 
 fn local_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
+    // `studio.local.` is `studio.local` written as a fully qualified name.
+    let name = name.strip_suffix('.').unwrap_or(&name);
     !name.contains('.') || LOCAL_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
 }
 

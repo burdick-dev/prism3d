@@ -8,6 +8,8 @@ From the repository root, `bun install` once, then `bun run check` lints and che
 
 ## Projects service
 
+The [Library intake contract](library-intake.md) describes the proposed extension beyond the first 3MF, including per-revision attribution and compatibility checks. The routes and behavior below describe the current implementation.
+
 `docker compose up --build -d` starts Projects and its private RustFS bucket with the workshop. Compose generates and keeps the bucket credentials locally. Projects does not wait for RustFS to accept requests, so Discover still works when storage is unavailable. The proxy does not wait for Projects. Caddy routes `/projects` and `/api/projects/` to it without publishing its port. Bundled Projects uses the existing Prism3D session, so a person who has signed in with a passkey does not sign in again. The bundled build opens [Discover](../guides/discover.md) at `/projects/` and [Library](../guides/projects-library.md) at `/projects/library`.
 
 The Projects page and API use `GET /api/session/profile`, which checks the caller's session independently of the workshop's **Require sign-in** switch. A valid session supplies the trusted profile header. Without one, page requests go to sign-in with a return address and API requests return 401. The optional Projects panel in an open workshop's Settings stays hidden for anonymous visitors. Filament API client management still requires workshop-wide sign-in. Upgrade `prism3d` and reload the proxy's Caddyfile together.

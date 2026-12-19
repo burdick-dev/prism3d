@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
 import { type FleetLayout, useFleetPreference } from "./fleet-preference";
 
+type DetailOverrides = Record<FleetLayout, ReadonlySet<string>>;
+
+function noOverrides(): DetailOverrides {
+  return { cards: new Set(), compact: new Set() };
+}
+
 /** Presentational state belongs to the visit, not to an individual card or the saved default. */
 export function useFleetDisplay() {
   const { data, isFetching, refetch } = useFleetPreference();
   const [temporary, setLayout] = useState<FleetLayout | null>(null);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [overrides, setOverrides] = useState(noOverrides);
   const layout = temporary ?? data?.layout ?? "cards";
 
   useEffect(() => {
@@ -13,7 +19,7 @@ export function useFleetDisplay() {
       // Back/Forward may restore this React tree rather than creating a new one.
       if (!event.persisted) return;
       setLayout(null);
-      setExpanded(new Set());
+      setOverrides(noOverrides());
       void refetch();
     }
 
@@ -22,15 +28,17 @@ export function useFleetDisplay() {
   }, [refetch]);
 
   function toggle(id: string) {
-    setExpanded((current) => {
-      const next = new Set(current);
+    keepLayoutForInteraction();
+    setOverrides((current) => {
+      const next = new Set(current[layout]);
       if (!next.delete(id)) next.add(id);
-      return next;
+      return { ...current, [layout]: next };
     });
   }
 
   function detailsFor(id: string) {
-    return layout === "compact" ? { expanded: expanded.has(id), onToggle: () => toggle(id) } : undefined;
+    const overridden = overrides[layout].has(id);
+    return { expanded: layout === "cards" ? !overridden : overridden, onToggle: () => toggle(id) };
   }
 
   function keepLayoutForInteraction() {

@@ -16,7 +16,7 @@ export function FleetLayoutSwitch({ layout, setLayout }: Pick<FleetDisplay, "lay
           type="button"
           aria-pressed={layout === key}
           onClick={(event) => {
-            // Cards can remove the disclosure that had focus before a pointer click.
+            // A layout change can hide a reading that had focus before a pointer click.
             event.currentTarget.focus({ preventScroll: true });
             setLayout(key);
           }}

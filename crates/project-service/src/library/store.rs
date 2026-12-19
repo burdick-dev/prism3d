@@ -41,7 +41,7 @@ pub(super) struct Project {
     pub(super) license: Option<String>,
     pub(super) file_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    file_id: Option<Uuid>,
+    pub(super) file_id: Option<Uuid>,
     file_count: i64,
     pub(super) revision_id: Uuid,
     #[serde(skip_serializing_if = "Option::is_none")]

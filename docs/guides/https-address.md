@@ -38,7 +38,7 @@ A workshop that has no profile yet needs no moving: restart it with the new addr
 
 1. Before the restart, have each person sign in at the old address on a device they keep. Their session there outlasts the restart.
 2. Restart Prism3D with the new `PRISM3D_PUBLIC_URL`.
-3. In that session at the old address, each person makes an Add a device code in Settings, People, and enters it under Adding a device? at the new address. Someone with no session left needs a recovery code, made by anyone signed in, entered the same way.
+3. In that session at the old address, each person makes an **Add a device** code in **Settings → General → People**, and enters it under **Adding a device?** at the new address. Someone with no session left needs a recovery code, made by anyone signed in, entered the same way.
 4. At the new address, in Settings, turn on Require sign-in.
 
 Keep the old address answering until everyone has a passkey at the new one.

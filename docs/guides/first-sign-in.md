@@ -35,4 +35,4 @@ Each start replaces the code, so after a restart only the newest one works. If t
 3. Choose the name people here will see.
 4. Press Set up with a passkey and let the browser make one, or Set up with one of the providers listed and sign in there.
 
-That makes the first profile, and the code stops working. Everyone after you needs an invite code from Settings, People. When everyone who should have a profile has one, turn on Require sign-in in Settings, so the workshop stops being open to anyone who can reach it.
+That makes the first profile, and the code stops working. Everyone after you needs an invite code from **Settings → General → People**. When everyone who should have a profile has one, turn on **Require sign-in** in **Settings → General → Sign-in** so the workshop stops being open to anyone who can reach it.

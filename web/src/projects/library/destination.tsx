@@ -103,7 +103,7 @@ function Availability({ choice, label }: DestinationProps) {
   if (locations.some(({ available }) => available)) return null;
   const action = label === "To" ? "Add another location" : "Add a location";
   const message =
-    locations.length === 0 ? `${action} in Settings → Projects, then try again.` : "No available storage locations.";
+    locations.length === 0 ? `${action} in Settings → Library, then try again.` : "No available storage locations.";
   return (
     <>
       <Banner>{message}</Banner>

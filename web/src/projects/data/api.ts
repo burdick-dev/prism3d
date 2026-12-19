@@ -35,7 +35,7 @@ export class ProjectsUnavailable extends Error {}
 export async function getDiscoverSettings(signal: AbortSignal, optional = false): Promise<DiscoverSettings> {
   const response = await request("/settings", { signal }, optional);
   if (unavailableProjectsStatuses.has(response.status)) {
-    throw new ProjectsUnavailable("Projects settings are unavailable");
+    throw new ProjectsUnavailable("Discover settings are unavailable");
   }
   requireSuccess(response);
   return response.json();
@@ -83,9 +83,9 @@ function requireSuccess(response: Response) {
 async function request(path: string, options: RequestInit, optional = false): Promise<Response> {
   const response = await fetch(root + path, { credentials: "same-origin", ...options });
   if (response.status === 401) {
-    // Reading the optional Projects panel must not force an anonymous
+    // Reading optional Library settings must not force an anonymous
     // visitor out of an otherwise open workshop's Settings page.
-    if (optional) throw new ProjectsUnavailable("Sign in to use Projects.");
+    if (optional) throw new ProjectsUnavailable("Sign in to use the Library.");
     window.location.assign(loginPath(window.location.pathname + window.location.search));
   }
   return response;

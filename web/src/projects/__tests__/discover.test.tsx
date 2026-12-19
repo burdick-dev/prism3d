@@ -171,7 +171,7 @@ test("setup guidance is plain text when no provider is configured", async () => 
   });
   openPage();
   const guidance = await screen.findByRole("region", { name: "Set up Discover" });
-  expect(within(guidance).getByText("Web search is configured in Prism3D Settings → Projects.")).toBeTruthy();
+  expect(within(guidance).getByText("Web search is configured in Prism3D Settings → Library.")).toBeTruthy();
   expect(within(guidance).queryByRole("link")).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(api.sent("POST", searchPath)).toHaveLength(0);
@@ -184,7 +184,7 @@ test("a stored key that needs replacement shows setup guidance instead of search
   openPage();
   const guidance = await screen.findByRole("region", { name: "Set up Discover" });
   expect(within(guidance).getByText(/replace your saved API key/i)).toBeTruthy();
-  expect(within(guidance).getByText("Web search is configured in Prism3D Settings → Projects.")).toBeTruthy();
+  expect(within(guidance).getByText("Web search is configured in Prism3D Settings → Library.")).toBeTruthy();
   expect(within(guidance).queryByRole("link")).toBeNull();
   expect(screen.queryByRole("searchbox")).toBeNull();
 });

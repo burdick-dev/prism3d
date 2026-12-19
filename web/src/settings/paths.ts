@@ -1,9 +1,9 @@
 import { loginPath } from "../sign-in/flow";
 
 export const categories = [
-  { key: "workshop", label: "Workshop" },
+  { key: "workshop", label: "General" },
   { key: "filament", label: "Filament" },
-  { key: "projects", label: "Projects" },
+  { key: "projects", label: "Library" },
 ] as const;
 
 export type Category = (typeof categories)[number]["key"];

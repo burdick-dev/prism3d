@@ -18,25 +18,25 @@ function categories() {
   return within(screen.getByRole("navigation", { name: "Settings categories" }));
 }
 
-test("opens Workshop by default and offers only shipped Settings categories", async () => {
+test("opens General by default and offers only shipped Settings categories", async () => {
   open();
   const links = categories();
-  expect(links.getByRole("link", { name: "Workshop", current: "page" })).toBeTruthy();
-  expect(links.getByRole("link", { name: "Filament" })).toBeTruthy();
-  expect(links.getByRole("link", { name: "Projects" })).toBeTruthy();
-  expect(links.queryByRole("link", { name: "Printers" })).toBeNull();
+  expect(links.getByRole("link", { name: "General", current: "page" })).toBeTruthy();
+  expect(links.getAllByRole("link").map((link) => link.textContent)).toEqual(["General", "Filament", "Library"]);
   expect(await screen.findByRole("heading", { name: "Home Assistant" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Filament API clients" })).toBeNull();
 });
 
-test("opens a Projects link directly without exposing other categories' controls", async () => {
+test("opens Library from an existing Projects bookmark without exposing other categories' controls", async () => {
   open("/settings?category=projects");
-  expect(categories().getByRole("link", { name: "Projects", current: "page" })).toBeTruthy();
+  expect(categories().getByRole("link", { name: "Library", current: "page" }).getAttribute("href")).toBe(
+    "/settings?category=projects",
+  );
   expect(await screen.findByRole("combobox", { name: "Provider" })).toBeTruthy();
   expect(screen.queryByRole("switch", { name: "Require sign-in" })).toBeNull();
 });
 
-test("switches categories without saving or discarding a Workshop draft", async () => {
+test("switches categories without saving or discarding a General settings draft", async () => {
   const { api, user } = open();
   await user.click(await screen.findByRole("button", { name: "Connect Home Assistant" }));
   const url = "https://example.invalid";
@@ -47,7 +47,7 @@ test("switches categories without saving or discarding a Workshop draft", async 
   expect(screen.queryByRole("textbox", { name: "Home Assistant URL" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Register a client" })).toBeNull();
 
-  await user.click(categories().getByRole("link", { name: "Workshop" }));
+  await user.click(categories().getByRole("link", { name: "General" }));
   expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Home Assistant URL" }).value).toBe(url);
   expect(api.sent("PUT", connectionPath)).toHaveLength(0);
 });
@@ -56,14 +56,14 @@ test("Back returns to the preceding category and restores focus to its link", as
   const { user } = open();
   const nav = categories();
   await user.click(nav.getByRole("link", { name: "Filament" }));
-  const workshop = nav.getByRole("link", { name: "Workshop" });
+  const general = nav.getByRole("link", { name: "General" });
   await act(async () => {
     const restored = new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
     window.history.back();
     await restored;
   });
-  expect(nav.getByRole("link", { name: "Workshop", current: "page" })).toBe(workshop);
-  expect(document.activeElement).toBe(workshop);
+  expect(nav.getByRole("link", { name: "General", current: "page" })).toBe(general);
+  expect(document.activeElement).toBe(general);
 });
 
 test("an expired session returns to the selected Settings category after sign-in", async () => {
@@ -79,15 +79,15 @@ test("an unavailable category doesn't leave Settings blank or redirect an anonym
   api.route(`GET ${settingsPath}`, { status: 401 });
   window.history.replaceState(null, "", "/settings?category=projects");
   render(<Settings />);
-  expect(await screen.findByText("Projects settings are not available here.")).toBeTruthy();
-  expect(categories().queryByRole("link", { name: "Projects" })).toBeNull();
-  expect(categories().getByRole("link", { name: "Workshop", current: "page" })).toBeTruthy();
+  expect(await screen.findByText("Library settings are not available here.")).toBeTruthy();
+  expect(categories().queryByRole("link", { name: "Library" })).toBeNull();
+  expect(categories().getByRole("link", { name: "General", current: "page" })).toBeTruthy();
   expect(categories().queryByRole("link", { name: "Filament" })).toBeNull();
   expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
   expect(api.navigations()).toEqual([]);
 });
 
-test("returns focus to Workshop when the focused Projects category disappears", async () => {
+test("returns focus to General when the focused Library category disappears", async () => {
   const api = homeAssistantApi();
   let finish = () => {};
   const pending = new Promise<{ status: number }>((resolve) => {
@@ -97,12 +97,12 @@ test("returns focus to Workshop when the focused Projects category disappears", 
   api.route(`GET ${storagePath}`, () => pending);
   window.history.replaceState(null, "", "/settings");
   render(<Settings />);
-  const projects = categories().getByRole("link", { name: "Projects" });
-  projects.focus();
+  const library = categories().getByRole("link", { name: "Library" });
+  library.focus();
   await userEvent.setup().keyboard("{Enter}");
-  expect(document.activeElement).toBe(projects);
+  expect(document.activeElement).toBe(library);
   finish();
-  await screen.findByText("Projects settings are not available here.");
-  const workshop = categories().getByRole("link", { name: "Workshop", current: "page" });
-  expect(document.activeElement === workshop).toBe(true);
+  await screen.findByText("Library settings are not available here.");
+  const general = categories().getByRole("link", { name: "General", current: "page" });
+  expect(document.activeElement === general).toBe(true);
 });

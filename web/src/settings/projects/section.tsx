@@ -24,7 +24,7 @@ export function ProjectsSettings() {
   return (
     <section className="discover-settings" aria-labelledby={title}>
       <h2 id={title} className="settings-sr-only">
-        Projects
+        Library
       </h2>
       <div className="settings-columns settings-projects">
         <StoragePanel storage={storage} />
@@ -83,10 +83,10 @@ function SettingsUnavailable({ editor, retrying }: { editor: ReturnType<typeof u
       {feedback?.kind === "reload-error" ? (
         <Banner>{feedback.message}</Banner>
       ) : (
-        <p>Projects settings are unavailable.</p>
+        <p>Discover settings are unavailable.</p>
       )}
       <Button type="button" variant="secondary" disabled={busy || retrying} onClick={reload}>
-        Retry Projects settings
+        Retry Discover settings
       </Button>
     </div>
   );

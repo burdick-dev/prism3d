@@ -371,3 +371,37 @@ fn another_bambu_lab_store_names_its_currency_by_its_symbol_or_not_at_all() {
     let invoice = invoice(&unknown);
     assert_eq!((invoice.currency, invoice.order_number), (None, None));
 }
+
+#[test]
+fn a_pdf_with_more_pages_than_any_invoice_is_refused() {
+    let mut document = Document::load_mem(&pdf_of(&["Receipt"])).expect("pdf");
+    let root = document
+        .trailer
+        .get(b"Root")
+        .and_then(Object::as_reference)
+        .expect("root");
+    let pages = document
+        .get_object(root)
+        .and_then(Object::as_dict)
+        .and_then(|catalog| catalog.get(b"Pages"))
+        .and_then(Object::as_reference)
+        .expect("pages");
+    let first = *document.get_pages().values().next().expect("a page");
+    let page = document
+        .get_object(first)
+        .and_then(Object::as_dict)
+        .expect("page")
+        .clone();
+    let kids: Vec<Object> = (0..201)
+        .map(|_| document.add_object(page.clone()).into())
+        .collect();
+    let tree = document
+        .get_object_mut(pages)
+        .and_then(Object::as_dict_mut)
+        .expect("tree");
+    tree.set("Kids", kids);
+    tree.set("Count", 201);
+    let mut file = Vec::new();
+    document.save_to(&mut file).expect("saved");
+    assert_eq!(read(&file), Err(Refusal::Unreadable));
+}

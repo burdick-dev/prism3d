@@ -134,6 +134,88 @@
   text-align: right;
 }
 
+/* A bundle (Figma 785:6581, 785:6582): its count, its price per spool and one row per spool. */
+.invoice-bundle-name {
+  font: var(--type-card-title);
+}
+
+.invoice-bundle-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font: var(--type-body-strong);
+}
+
+.invoice-count-button {
+  align-self: flex-start;
+  min-height: 44px;
+}
+
+.invoice-count-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.invoice-count-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.invoice-count-form input {
+  width: 8rem;
+  height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+.invoice-count-form .pill {
+  min-height: 44px;
+}
+
+.invoice-bundle-spools {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invoice-bundle-spool {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+.invoice-bundle-spot {
+  min-width: 1.25rem;
+  color: var(--muted);
+}
+
+.invoice-bundle-spool select {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: var(--type-body);
+  cursor: pointer;
+}
+
 @media (max-width: 719px) {
   .invoice-columns {
     grid-template-columns: minmax(0, 1fr);

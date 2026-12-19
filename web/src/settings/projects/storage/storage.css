@@ -13,7 +13,6 @@
   display: block;
 }
 
-.project-storage-heading,
 .project-storage-actions {
   display: flex;
   flex-wrap: wrap;
@@ -21,14 +20,13 @@
   gap: 0.625rem;
 }
 
-.project-storage-heading {
-  justify-content: space-between;
-  margin-bottom: 1rem;
+.project-storage header > p {
+  margin-top: 0.75rem;
 }
 
 .project-storage h3 {
   color: var(--ink);
-  font: var(--type-page-title);
+  font: var(--type-card-title);
   text-transform: none;
   letter-spacing: normal;
 }

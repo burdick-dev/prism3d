@@ -1,4 +1,5 @@
-import { Banner, PageHeader } from "../../ui";
+import { Banner } from "../../ui";
+import { SettingsHeading } from "../heading";
 import type { Read } from "./requests";
 import { httpsGuide, type Provider, protocolLabel, requireText } from "./sign-in";
 import "./sign-in.css";
@@ -12,15 +13,11 @@ import { useSignInSettings } from "./state";
 export function SignInSettings() {
   const { read, notice, busy, toggle } = useSignInSettings();
   return (
-    <section>
-      <PageHeader title="Settings" />
-      <div className="section-head">
-        <h2>Sign-in</h2>
-        <p>
-          Require sign-in to keep the workshop to people with a profile. Providers come from the deployment's
-          configuration; there is nothing to save here.
-        </p>
-      </div>
+    <section className="settings-card sign-in-settings">
+      <SettingsHeading title="Sign-in" scope="Workshop">
+        Require sign-in to keep the workshop to people with a profile. Providers come from the deployment's
+        configuration; there is nothing to save here.
+      </SettingsHeading>
       {notice ? <Banner>{notice}</Banner> : null}
       {read ? <Rows read={read} busy={busy} onToggle={() => void toggle(read)} /> : null}
     </section>

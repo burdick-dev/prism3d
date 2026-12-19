@@ -41,7 +41,7 @@ test("a client registered by a signed-in person gets a token without a session",
 
 test("a client registered in Settings shows its secret once and can be revoked there", async ({ page }) => {
   await signIn(page);
-  await page.goto("/settings");
+  await page.goto("/settings?category=filament");
   const section = page.locator("section.api-clients");
   await section.getByRole("button", { name: "Register a client" }).click();
   const name = `Kitchen scale ${Date.now()}`;

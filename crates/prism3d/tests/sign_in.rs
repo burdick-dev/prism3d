@@ -425,6 +425,13 @@ async fn sign_in_starts_off_and_once_on_gates_the_api_and_settings() {
     let settings = fetch(format!("{}/settings", app.url), None).await;
     assert_eq!(settings.status(), 303);
     assert_eq!(location(&settings), "/login?next=/settings");
+
+    let category = fetch(format!("{}/settings?category=projects", app.url), None).await;
+    assert_eq!(category.status(), 303);
+    assert_eq!(
+        location(&category),
+        "/login?next=%2Fsettings%3Fcategory%3Dprojects"
+    );
 }
 
 #[tokio::test]

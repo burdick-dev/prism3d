@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { readAppearance, saveAppearance } from "../appearance";
+import { SettingsHeading } from "./heading";
 import "./appearance.css";
 
 const choices = [
@@ -19,19 +20,12 @@ export function Appearance() {
   const help = useId();
 
   return (
-    <section aria-labelledby={heading}>
-      <header className="section-head">
-        <h2 id={heading}>Appearance</h2>
-      </header>
-      <div className="card appearance">
-        <div>
-          <p className="appearance-label" id={field}>
-            Theme
-          </p>
-          <p className="appearance-help" id={help}>
-            System follows your device. This choice is saved in this browser.
-          </p>
-        </div>
+    <section className="settings-card appearance-settings" aria-labelledby={heading}>
+      <SettingsHeading title="Appearance" scope="This browser" id={heading} />
+      <div className="appearance">
+        <p className="settings-sr-only" id={field}>
+          Theme
+        </p>
         <div role="radiogroup" aria-labelledby={field} aria-describedby={help} className="appearance-picker">
           {choices.map(({ label, value, icon }) => (
             <label key={value}>
@@ -50,6 +44,9 @@ export function Appearance() {
             </label>
           ))}
         </div>
+        <p className="appearance-help" id={help}>
+          System follows your device. This choice is saved in this browser.
+        </p>
       </div>
     </section>
   );

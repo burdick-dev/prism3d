@@ -72,6 +72,15 @@ impl Entry {
         }
     }
 
+    fn validate_source(&self) -> Result<(), ApiError> {
+        if self.inbox.is_some() && self.member.is_some() {
+            return Err(ApiError::invalid(
+                "Choose either an Inbox file or a ZIP member.",
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_credit(&self, basis: &Basis) -> Result<(), ApiError> {
         match (basis, &self.permission) {
             (Basis::OwnDesign, None) if self.attribution.is_none() && self.inbox.is_none() => {
@@ -124,11 +133,7 @@ impl Plan {
             if !ids.insert(entry.id) {
                 return Err(ApiError::invalid("Give each entry a distinct ID."));
             }
-            if entry.inbox.is_some() && entry.member.is_some() {
-                return Err(ApiError::invalid(
-                    "Choose either an Inbox file or a ZIP member.",
-                ));
-            }
+            entry.validate_source()?;
             plan.destination.check(entry)?;
             entry.validate_credit(&plan.storage_basis)?;
         }

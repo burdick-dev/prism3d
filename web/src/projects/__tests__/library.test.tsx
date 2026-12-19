@@ -777,8 +777,12 @@ test("an interrupted import stays pinned across ambiguous lookups and a rejected
     expect(api.sent("POST", libraryApi)).toHaveLength(1);
   }
   api.route(`GET ${path}`, { status: 404, headers });
-  api.route(`POST ${libraryApi}`, { status: 422, body: { code: "invalid_file" } });
+  const reason = "This package cannot be opened.";
+  api.route(`POST ${libraryApi}`, { status: 422, body: { code: "invalid_file", error: reason } });
   await retry();
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain(reason);
+  expect(alert.textContent).toContain("check Library");
   expect(await screen.findByRole("button", { name: "Retry import" })).toBeTruthy();
   expect(api.sent("POST", libraryApi)).toHaveLength(2);
   api.route(`GET ${path}`, { body: { ...project, location_id: archive.id, location_name: archive.name } });

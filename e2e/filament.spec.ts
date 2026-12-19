@@ -603,7 +603,8 @@ test("an order email dropped on Add from invoice comes back as a review, and not
     new URL("../crates/filament/tests/fixtures/invoices/bambu-us-order.eml", import.meta.url),
   );
   await page.goto("/filament/spools");
-  await page.getByRole("link", { name: "Add from invoice" }).click();
+  await page.getByRole("link", { name: "Add a spool", exact: true }).click();
+  await page.getByRole("link", { name: /^Add from invoice/ }).click();
   await page.getByLabel("Choose file").setInputFiles({ name: "order.eml", mimeType: "message/rfc822", buffer: email });
 
   await expect(page.getByRole("heading", { level: 1, name: "Review purchase" })).toBeVisible();

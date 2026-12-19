@@ -28,7 +28,9 @@ fn ocean_blue(candidates: Value) -> Value {
 #[tokio::test]
 async fn a_spool_to_be_chosen_is_listed_by_the_name_it_was_sold_as() {
     let service = service().await;
-    let code = service.add(ocean_blue(json!([MISSING, RED_ALIAS]))).await;
+    let code = service
+        .add(ocean_blue(json!([MISSING, RED_ALIAS, BASIC_RED])))
+        .await;
     service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
@@ -67,7 +69,7 @@ async fn a_spool_to_be_chosen_is_listed_by_the_name_it_was_sold_as() {
     assert_eq!(
         ids,
         [json!(BASIC_RED)],
-        "a color the catalog lacks is left out, and an alias names its color"
+        "a color the catalog lacks is left out, and an alias names its color, listed once"
     );
     assert_eq!(choices["candidates"][0]["color"], "Red");
     let credit = service.get("/api/filament/catalog").await["attribution"].clone();

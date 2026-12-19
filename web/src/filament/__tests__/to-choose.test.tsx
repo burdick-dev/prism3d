@@ -212,6 +212,8 @@ describe("Choose filament's other ways", () => {
     const dialog = await screen.findByRole("dialog", { name: "Choose filament" });
     expect(await within(dialog).findByText("This spool's filament is already chosen.")).toBeTruthy();
     expect(within(dialog).queryByRole("region", { name: "Catalog matches" })).toBeNull();
+    // The catalog search still works without them.
+    expect(within(dialog).getByRole("combobox", { name: "Catalog filament" })).toBeTruthy();
   });
 
   test("My spools lists it under Filament to be chosen, with Choose a match (Figma 729:267)", async () => {

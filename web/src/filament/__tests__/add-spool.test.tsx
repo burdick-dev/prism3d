@@ -41,7 +41,7 @@ function open(path: string, add: { status: number; body: unknown } = { status: 2
     "GET /api/filament/spools": {
       body: {
         attribution: null,
-        counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0, used_up: 0 },
+        counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0, used_up: 0, on_order: 0 },
         groups: [],
       },
     },

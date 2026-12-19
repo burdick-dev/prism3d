@@ -2,10 +2,18 @@ import { useEffect, useId } from "react";
 import { Banner } from "../../ui";
 import { counted } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
+import { getOnOrder, type OnOrderSpool } from "../data/on-order";
 import { keys, refresh, useRead } from "../data/query";
 import { catalogAddress, MY_SPOOLS, rememberSearch } from "../data/remembered-search";
 import { getUsedUp, type UsedUpSpool } from "../data/spool-changes";
-import { filtered, type SpoolFilters, spoolFiltersFrom, spoolSearchOf, viewCounts } from "../data/spool-filters";
+import {
+  filtered,
+  outOfStock,
+  type SpoolFilters,
+  spoolFiltersFrom,
+  spoolSearchOf,
+  viewCounts,
+} from "../data/spool-filters";
 import type { Shelf } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useShelf } from "../data/use-spools";
@@ -15,6 +23,7 @@ import { Link } from "../link";
 import { ChipRows } from "./chip-rows";
 import { CountTiles } from "./counts";
 import { SpoolGroups } from "./group";
+import { OnOrder } from "./on-order";
 import { ShowRow } from "./show-row";
 import { Suggested } from "./suggested";
 import { UsedUp } from "./used-up";
@@ -31,6 +40,7 @@ export function MySpools({ search }: { search: string }) {
   const narrow = useNarrow();
   const { shelf, error } = useShelf();
   const usedUp = useRead<UsedUpSpool[]>(keys.usedUp, getUsedUp);
+  const onOrder = useRead<OnOrderSpool[]>(keys.onOrder, getOnOrder);
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const tip = useId();
   useEffect(() => rememberSearch(MY_SPOOLS, search), [search]);
@@ -68,14 +78,15 @@ export function MySpools({ search }: { search: string }) {
       </div>
       {shelf ? (
         <ShowRow
-          counts={viewCounts(shelf.groups, usedUp.value ?? [], filters)}
+          counts={viewCounts(shelf.groups, { usedUp: usedUp.value ?? [], onOrder: onOrder.value ?? [] }, filters)}
           filters={filters}
           narrow={narrow}
           change={change}
         />
       ) : null}
       {filters.used ? <UsedUp narrow={narrow} spools={usedUp.value} error={usedUp.error} filters={filters} /> : null}
-      {shelf && !filters.used ? <Groups shelf={shelf} filters={filters} /> : null}
+      {filters.ordered ? <OnOrder spools={onOrder.value} error={onOrder.error} filters={filters} /> : null}
+      {shelf && !outOfStock(filters) ? <Groups shelf={shelf} filters={filters} /> : null}
       {!shelf && !error ? (
         <p className="quiet" aria-live="polite">
           Loading…

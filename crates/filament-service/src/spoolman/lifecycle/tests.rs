@@ -31,6 +31,7 @@ pub fn read(color: Option<&str>) -> Read {
         updated_at: DateTime::UNIX_EPOCH,
         archived_at: None,
         removed_at: None,
+        on_order: false,
         place_code: None,
         place_name: None,
         spot_column: None,

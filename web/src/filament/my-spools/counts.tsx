@@ -1,4 +1,4 @@
-import type { Holding, SpoolFilters } from "../data/spool-filters";
+import { type Holding, outOfStock, type SpoolFilters } from "../data/spool-filters";
 import type { Counts } from "../data/spools";
 
 export type Change = (next: Partial<SpoolFilters>, replace?: boolean) => void;
@@ -14,13 +14,13 @@ const tiles: Tile[] = [
 ];
 
 /** What the Spools chip shows: every spool the search, material and brand let through. */
-export const everySpool: Partial<SpoolFilters> = { in: null, low: false, used: false };
+export const everySpool: Partial<SpoolFilters> = { in: null, low: false, used: false, ordered: false };
 
 /** A tile starts over: no search, material or brand, then its own filter. */
 const startOver: Partial<SpoolFilters> = { q: "", material: null, brand: null };
 
 const chosen = (tile: Tile, filters: SpoolFilters) =>
-  !filters.used && filters.in === tile.in && filters.low === tile.low;
+  !outOfStock(filters) && filters.in === tile.in && filters.low === tile.low;
 
 /** Whether the list shows every spool with filament left, as the Spools tile and chip do. */
 export const showsEverySpool = (filters: SpoolFilters) => chosen(tiles[0], filters);
@@ -43,7 +43,12 @@ export function CountTiles({ counts, filters, change }: { counts: Counts; filter
             key={tile.key}
             type="button"
             aria-pressed={on}
-            onClick={() => change({ ...startOver, ...(on ? everySpool : { in: tile.in, low: tile.low, used: false }) })}
+            onClick={() =>
+              change({
+                ...startOver,
+                ...(on ? everySpool : { in: tile.in, low: tile.low, used: false, ordered: false }),
+              })
+            }
           >
             <span className="spool-count-label">
               {tile.tone ? <span className={`status-dot ${tile.tone}`} aria-hidden="true" /> : null}

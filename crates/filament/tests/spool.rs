@@ -248,3 +248,37 @@ fn a_spool_is_a_catalog_color_or_a_custom_spool_but_not_both() {
         "Choose a color from the catalog, or add a custom spool."
     );
 }
+
+#[test]
+fn a_spool_on_order_has_no_place_tag_or_use_until_it_is_received() {
+    let ordered = form(json!({ "on_order": true, "count": 3 }))
+        .check()
+        .expect("checked");
+    assert!(ordered.on_order);
+    assert!(!form(json!({})).check().expect("checked").on_order);
+    for fields in [
+        json!({ "place": "K7Q" }),
+        json!({ "position": 1 }),
+        json!({ "nfc_tag": "04:A2" }),
+        json!({ "rfid_tag": { "kind": "bambu_rfid", "value": "A1", "printer": "00000000-0000-0000-0000-000000000001" } }),
+        json!({ "remaining_weight_grams": 600 }),
+    ] {
+        let mut fields = fields;
+        fields["on_order"] = json!(true);
+        assert_eq!(
+            form(fields.clone()).check(),
+            Err(Refusal::OnOrder),
+            "{fields}"
+        );
+        fields["on_order"] = json!(false);
+        assert_ne!(
+            form(fields.clone()).check(),
+            Err(Refusal::OnOrder),
+            "{fields}"
+        );
+    }
+    assert_eq!(
+        Refusal::OnOrder.message(),
+        "A spool on order has no place, tag or use until it is received."
+    );
+}

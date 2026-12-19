@@ -2,6 +2,7 @@ mod custom_spools;
 mod labels;
 mod link_spools;
 mod my_spools;
+mod on_order;
 mod rfid_tags;
 mod spool_changes;
 mod spool_codes;

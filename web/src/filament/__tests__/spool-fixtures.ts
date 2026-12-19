@@ -66,7 +66,7 @@ export const groups: Group[] = [
 
 export const shelf: Shelf = {
   attribution,
-  counts: { spools: 3, in_printers: 1, drying: 0, running_low: 1, used_up: 1 },
+  counts: { spools: 3, in_printers: 1, drying: 0, running_low: 1, used_up: 1, on_order: 0 },
   groups,
 };
 
@@ -114,6 +114,7 @@ export const spool12: Spool = {
   added_at: "2026-12-01T10:00:00Z",
   archived_at: null,
   removed_at: null,
+  on_order: false,
   archive_reason: null,
   home: { code: "a", path: "Shelf A", column: null, row: null },
   tags: [

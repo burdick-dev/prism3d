@@ -1,0 +1,175 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { signIn } from "./sign-in";
+
+async function longFleet(page: Page) {
+  const model = { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" };
+  const printers = Array.from({ length: 24 }, (_, index) => ({
+    id: String(index),
+    name: `Printer ${String(index + 1).padStart(2, "0")}`,
+    model,
+    status: "connected",
+    job_state: index < 12 ? "printing" : "standby",
+    toolheads: [],
+    light_on: null,
+  }));
+  await page.route("**/api/printers", (route) => route.fulfill({ json: printers }));
+  await page.route("**/api/printers/events", (route) => route.abort());
+  await signIn(page);
+  await expect(page.getByRole("article")).toHaveCount(24);
+}
+
+async function bounds(locator: Locator) {
+  const rect = await locator.boundingBox();
+  if (!rect) throw new Error("Expected a visible control");
+  return rect;
+}
+
+test("the sidebar stays put and can reclaim width without changing the fleet", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await longFleet(page);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/printers") && request.method() !== "GET") {
+      writes.push(request.url());
+    }
+  });
+  await page.getByRole("button", { name: "Printing: 12" }).click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const printers = nav.getByRole("link", { name: "Printers" });
+  const expandedX = (await bounds(page.getByRole("main"))).x;
+  const before = await bounds(printers);
+  await page.getByRole("article").last().scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  expect(Math.abs((await bounds(printers)).y - before.y)).toBeLessThan(1);
+
+  const collapse = page.getByRole("button", { name: "Collapse sidebar" });
+  await collapse.press("Enter");
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeFocused();
+  expect((await bounds(page.getByRole("main"))).x).toBeLessThan(expandedX);
+  await expect(page.getByRole("button", { name: "Printing: 12" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("article")).toHaveCount(12);
+  await expect(printers).toHaveAttribute("aria-current", "page");
+
+  await page.keyboard.press("Tab");
+  await expect(printers).toBeFocused();
+  await expect(printers).toHaveCSS("outline-style", "solid");
+  const label = nav.getByRole("tooltip", { name: "Printers" });
+  await expect(label).toBeInViewport({ ratio: 1 });
+  // Position alone would not catch a tooltip clipped by the sidebar's scroll container.
+  expect(
+    await label.evaluate((node) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }),
+  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(label).toBeHidden();
+  const library = nav.getByRole("link", { name: "Library" });
+  await library.hover();
+  await expect(nav.getByRole("tooltip", { name: "Library" })).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("a short window can reach every rail link, and the rail survives reload and app navigation", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 210 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const expand = page.getByRole("button", { name: "Expand sidebar" });
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await page.reload();
+  await expect(expand).toBeVisible();
+  await expect(nav).toHaveCSS("color-scheme", "dark");
+  await expand.focus();
+  for (const name of ["Printers", "Filament", "Library", "Workspace", "Settings"]) {
+    await page.keyboard.press("Tab");
+    const link = nav.getByRole("link", { name });
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport({ ratio: 1 });
+  }
+  await page.keyboard.press("Enter");
+  await expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+  await expect(expand).toBeVisible();
+  await nav.getByRole("link", { name: "Library" }).click();
+  await expect(nav.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
+  await expect(expand).toBeVisible();
+  await expand.click();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeVisible();
+});
+
+test("the phone menu remains reachable while scrolling and dismisses without shifting the page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 620 });
+  await longFleet(page);
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const close = page.getByRole("button", { name: "Close", exact: true });
+  const before = await bounds(menu);
+  await page.getByRole("article").last().scrollIntoViewIfNeeded();
+  const scrolled = await page.evaluate(() => window.scrollY);
+  expect(scrolled).toBeGreaterThan(0);
+  expect((await bounds(menu)).y).toBe(before.y);
+
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav).toBeHidden();
+  await menu.press("Enter");
+  await expect(close).toBeFocused();
+  await expect(nav.getByRole("link")).toHaveText(["Printers", "Filament", "Library", "Workspace", "Settings"], {
+    useInnerText: true,
+  });
+  await expect(nav.getByRole("link", { name: "Printers" })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("link", { name: "Printers" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(nav).toBeHidden();
+  await expect(menu).toBeFocused();
+
+  await menu.click();
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("link", { name: "Printers" })).toBeFocused();
+  await page.mouse.click(2, 600);
+  await expect(nav).toBeHidden();
+  await expect(menu).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+  await menu.click();
+  await nav.getByRole("link", { name: "Filament" }).click();
+  await expect(page.getByRole("heading", { name: "Filament", exact: true })).toBeVisible();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+});
+
+test("changing to desktop closes an open phone menu without changing the rail preference", async ({ page }) => {
+  const desktop = { width: 1280, height: 720 };
+  const phone = { width: 390, height: 620 };
+  await page.setViewportSize(desktop);
+  await signIn(page);
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await page.setViewportSize(phone);
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav).toBeVisible();
+
+  await page.setViewportSize(desktop);
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Menu", exact: true, includeHidden: true })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await page.setViewportSize(phone);
+  await expect(nav).toBeHidden();
+});
+
+test("the sidebar still works when the browser denies access to storage", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("Storage denied", "SecurityError");
+      },
+    });
+  });
+  await signIn(page);
+  const collapse = page.getByRole("button", { name: "Collapse sidebar" });
+  await collapse.click();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await page.reload();
+  await expect(collapse).toBeVisible();
+});

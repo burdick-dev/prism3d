@@ -1,5 +1,6 @@
 import type { FocusEvent } from "react";
 import { LIBRARY, WORKSPACE } from "./projects/paths";
+import { prism3dRepository, SidebarAbout } from "./sidebar-about";
 import { useIconTooltip } from "./use-icon-tooltip";
 
 const projects = [
@@ -107,9 +108,10 @@ export function SidebarHelp() {
   const label = "Prism3D on GitHub";
   return (
     <div className="sidebar-help">
+      <SidebarAbout />
       <a
         className="sidebar-github"
-        href="https://github.com/burdick-dev/prism3d"
+        href={prism3dRepository}
         target="_blank"
         rel="noreferrer"
         aria-label={label}

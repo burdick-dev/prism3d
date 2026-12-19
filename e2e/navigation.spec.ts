@@ -144,12 +144,47 @@ test("a short window can reach every rail link, and the rail survives reload and
   await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeVisible();
 });
 
+test("About stays reachable in a short window without trapping focus", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 240 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await signIn(page);
+  const about = page.getByRole("button", { name: "About Prism3D" });
+  const report = page.getByRole("link", { name: /^Report an issue/ });
+  const license = page.getByRole("link", { name: /^License, AGPL-3.0-or-later/ });
+  const close = page.getByRole("button", { name: "Close", exact: true });
+  const github = page.getByRole("link", { name: "Prism3D on GitHub" });
+  const collapse = page.getByRole("button", { name: "Collapse sidebar" });
+  const toggleTop = (await bounds(collapse)).y;
+
+  await about.press("Enter");
+  await expect(about).toBeFocused();
+  await expect(about).toBeInViewport({ ratio: 1 });
+  await expect(report).toHaveAttribute("href", "https://github.com/burdick-dev/prism3d/issues/new/choose");
+  await expect(report).toHaveAttribute("rel", "noreferrer");
+  await expect(page.getByRole("link", { name: /^Release notes/ })).toBeHidden();
+
+  for (const control of [report, license, close, github, collapse]) {
+    await page.keyboard.press("Tab");
+    await expect(control).toBeFocused();
+    await expect(control).toBeInViewport({ ratio: 1 });
+    await expect(control).toHaveCSS("outline-style", "solid");
+  }
+  expect((await bounds(collapse)).y).toBe(toggleTop);
+
+  await close.focus();
+  await page.keyboard.press("Escape");
+  await expect(about).toBeFocused();
+  await expect(about).toBeInViewport({ ratio: 1 });
+  await expect(report).toBeHidden();
+});
+
 test("the phone menu remains reachable while scrolling and dismisses without shifting the page", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 620 });
   await longFleet(page);
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const close = page.getByRole("button", { name: "Close", exact: true });
   await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "About Prism3D" })).toBeHidden();
   await expect(page.getByRole("link", { name: "Prism3D on GitHub" })).toBeHidden();
   const before = await bounds(menu);
   await page.getByRole("article").last().scrollIntoViewIfNeeded();

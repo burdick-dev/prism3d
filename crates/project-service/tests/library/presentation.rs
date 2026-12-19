@@ -44,7 +44,7 @@ fn rich_fixture_with_model_tail(tail: &[u8]) -> Vec<u8> {
 #[tokio::test]
 async fn the_library_reads_embedded_details_and_keeps_the_cover_private() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let file = rich_fixture();
     let size = file.len();
@@ -89,7 +89,7 @@ async fn the_library_reads_embedded_details_and_keeps_the_cover_private() {
 #[tokio::test]
 async fn saved_descriptions_do_not_show_escaped_spacing() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let upload = form(Uuid::new_v4(), "", SOURCE, rich_fixture());
     let saved = response_json(api.import(profile, upload).await, 201).await;
@@ -116,7 +116,7 @@ async fn saved_descriptions_do_not_show_escaped_spacing() {
 #[tokio::test]
 async fn library_uses_selected_search_text_as_fallback_without_loading_the_listing() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let upload = form(Uuid::new_v4(), "", SOURCE, fixture())
         .text("search_title", "Indexed model name")
@@ -138,7 +138,7 @@ async fn library_uses_selected_search_text_as_fallback_without_loading_the_listi
 #[tokio::test]
 async fn a_changed_cover_blob_is_not_served_as_the_projects_image() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let upload = form(Uuid::new_v4(), "", SOURCE, rich_fixture());
     let saved = response_json(api.import(profile, upload).await, 201).await;
@@ -152,7 +152,7 @@ async fn a_changed_cover_blob_is_not_served_as_the_projects_image() {
     storage
         .s3
         .put_object()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .key(format!(
             "parts/sha256/{}",
             hex::encode(Sha256::digest(hex::decode(IMAGE).unwrap()))
@@ -168,7 +168,7 @@ async fn a_changed_cover_blob_is_not_served_as_the_projects_image() {
 #[tokio::test]
 async fn opening_an_older_project_recovers_the_cover_without_reimporting_the_file() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let upload = form(Uuid::new_v4(), "café print", SOURCE, rich_fixture())
         .text("creator", "Workshop attribution");
@@ -190,7 +190,7 @@ async fn opening_an_older_project_recovers_the_cover_without_reimporting_the_fil
 #[tokio::test]
 async fn a_large_older_model_is_enriched_from_its_prefix() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let archive = rich_fixture_with_model_tail(&model_tail());
     let upload = form(Uuid::new_v4(), "café print", SOURCE, archive);
@@ -198,7 +198,7 @@ async fn a_large_older_model_is_enriched_from_its_prefix() {
     let objects = storage
         .s3
         .list_objects_v2()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .prefix("parts/sha256/")
         .send()
         .await
@@ -235,8 +235,8 @@ fn model_tail() -> Vec<u8> {
 async fn a_slow_legacy_read_finishes_after_the_detail_returns_without_starting_twice() {
     let storage = Rustfs::start().await;
     let (endpoint, relay, blocked, resume) =
-        settings::gated_rustfs_relay(storage.endpoint.clone(), reqwest::Method::GET).await;
-    let api = Api::start(storage.config_at(BUCKET, &endpoint)).await;
+        settings::gated_rustfs_relay(storage.server.endpoint.clone(), reqwest::Method::GET).await;
+    let api = Api::start(storage.config_at(&endpoint)).await;
     let profile = Uuid::new_v4();
     let upload = form(Uuid::new_v4(), "café print", SOURCE, rich_fixture());
     let saved = response_json(api.import(profile, upload).await, 201).await;

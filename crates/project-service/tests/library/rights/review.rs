@@ -78,7 +78,7 @@ async fn escaped_evidence_fits_the_same_budget_as_a_grouped_plan() {
 async fn a_review_cannot_commit_while_a_move_is_copying_the_unreviewed_project() {
     let storage = Rustfs::start().await;
     let (relay, task, reading, resume) =
-        settings::gated_rustfs_relay(storage.endpoint.clone(), Method::GET).await;
+        settings::gated_rustfs_relay(storage.server.endpoint.clone(), Method::GET).await;
     let case = moves::LibraryMove::start(&storage, &relay).await;
     let project = project_id(&case.project);
     let revision = uuid(&case.project["revision_id"]);

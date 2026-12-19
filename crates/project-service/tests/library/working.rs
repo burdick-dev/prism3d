@@ -36,7 +36,7 @@ pub(super) async fn object(storage: &Rustfs, directory: &str, path: &str) -> Vec
     storage
         .s3
         .get_object()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .key(format!("{directory}/{path}"))
         .send()
         .await
@@ -345,8 +345,8 @@ async fn a_duplicate_name_never_reclaims_an_older_working_path() {
 async fn support_folder_defaults_are_per_project_not_per_server_restart() {
     let storage = Rustfs::start().await;
     let config = storage.config_with_folders(
-        BUCKET,
-        &storage.endpoint,
+        &storage.bucket,
+        &storage.server.endpoint,
         json!({}),
         json!({"documents":"Manuals"}),
     );
@@ -356,7 +356,7 @@ async fn support_folder_defaults_are_per_project_not_per_server_restart() {
     let saved = response_json(api.import(writer, upload_project()).await, 201).await;
     let old = project_id(&saved);
     let case = Library {
-        api: Api::start_on(api.postgres.clone(), storage.config(BUCKET)).await,
+        api: Api::start_on(api.postgres.clone(), storage.config()).await,
         writer,
         id: old,
         imported: saved,
@@ -399,7 +399,7 @@ async fn project_attachments_are_native_files_in_their_kind_folders() {
 #[tokio::test]
 async fn moving_republishes_from_immutable_bytes_and_leaves_external_edits_at_the_source() {
     let storage = Rustfs::start().await;
-    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let id = project_id(&case.project);
     let source = &case.project["location_id"];
     let info = status(&case.api, id, case.writer).await;
@@ -451,7 +451,7 @@ async fn moving_republishes_from_immutable_bytes_and_leaves_external_edits_at_th
 #[tokio::test]
 async fn blocked_publication_preserves_a_foreign_file_until_a_writer_retries() {
     let storage = Rustfs::start().await;
-    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let id = project_id(&case.project);
     case.move_to(case.writer, &case.project, &case.archive, 200)
         .await;
@@ -475,7 +475,7 @@ async fn blocked_publication_preserves_a_foreign_file_until_a_writer_retries() {
     );
 
     // Same database, but the archive mount is not configured on this instance.
-    let offline = Api::start_on(case.api.postgres.clone(), storage.config(BUCKET)).await;
+    let offline = Api::start_on(case.api.postgres.clone(), storage.config()).await;
     offline.prepare_directory(id, case.writer, 503).await;
     fs::rename(&blocked, root.join("Models/personal.step"))
         .await
@@ -520,7 +520,7 @@ async fn members_can_read_but_only_a_writer_can_retry_a_blocked_rustfs_publicati
     storage
         .s3
         .delete_object()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .key(key)
         .send()
         .await

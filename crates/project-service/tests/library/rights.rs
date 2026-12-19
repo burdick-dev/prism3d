@@ -53,7 +53,7 @@ pub(super) async fn submit(api: &Api, writer: Uuid, plan: &Value, status: u16) -
 }
 
 async fn start(storage: &Rustfs) -> (Api, Uuid, Value) {
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let plan = selection(local::location(&api, writer).await);
     (api, writer, plan)
@@ -136,7 +136,7 @@ async fn assert_unused_destination(root: &std::path::Path) {
 #[tokio::test]
 async fn reviewed_access_is_not_portable_to_another_audience_or_location() {
     let storage = Rustfs::start().await;
-    let mut case = moves::LibraryMove::start(&storage, &storage.endpoint).await;
+    let mut case = moves::LibraryMove::start(&storage, &storage.server.endpoint).await;
     let mut plan = selection(uuid(&case.project["location_id"]));
     plan["destination"]["initial_entry_id"] = plan["entries"][1]["id"].clone();
     let receipt = submit(&case.api, case.writer, &plan, 201).await;
@@ -279,7 +279,7 @@ async fn missing_permission_for_the_last_entry_stores_nothing() {
     let objects = storage
         .s3
         .list_objects_v2()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .send()
         .await
         .unwrap();
@@ -326,7 +326,7 @@ async fn a_restricted_historical_parent_still_blocks_the_archive_and_restore() {
 #[tokio::test]
 async fn a_legacy_listing_and_a_later_3mf_keep_their_own_claims() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let first = form(Uuid::new_v4(), "Project", SOURCE, fixture())
         .text("creator", "First artist")

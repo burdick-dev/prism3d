@@ -163,7 +163,7 @@ async fn preview_limits_apply_to_source_and_instanced_geometry_without_truncatio
 #[tokio::test]
 async fn the_manifest_is_verified_before_reading_preview_parts() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let request = form(Uuid::new_v4(), "Clip", SOURCE, package(LINKS, CLIP, &[]));
     let project = response_json(api.import(writer, request).await, 201).await;

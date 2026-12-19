@@ -9,6 +9,7 @@ import { useSpool } from "../data/use-spools";
 import { LabelCard } from "../label-card";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
+import { ToChoose } from "./choose-filament";
 import { Details, WhereItIs } from "./details";
 import { DryingCard, useDryingReread } from "./drying-card";
 import { useMoves } from "./move";
@@ -102,7 +103,7 @@ function SpoolTitle({
           <Status spool={spool} />
         </p>
         <h1 ref={heading} tabIndex={-1}>
-          {spool.color?.name ?? "Unknown color"}
+          {spool.color?.name ?? spool.to_choose ?? "Unknown color"}
         </h1>
         <p className="spool-meta">
           <Meta spool={spool} narrow={narrow} />
@@ -153,6 +154,7 @@ export function SpoolPage({ code, search = "" }: { code: string; search?: string
         onLinked={replace}
         onClose={() => setLinking(false)}
       />
+      <ToChoose spool={spool} search={search} onChosen={replace} />
       <UsedUpBanner spool={spool} onChanged={replace} />
       <div className="spool-columns">
         <div className="spool-main">

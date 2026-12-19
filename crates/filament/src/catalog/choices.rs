@@ -10,6 +10,7 @@ use super::Error;
 use super::matching::Words;
 use super::matching::brand_key;
 use super::matching::words;
+use super::read::RESOLVE;
 
 /// A catalog color as an import lists it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -83,14 +84,17 @@ impl Catalog {
         Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
     }
 
-    /// Color `id`'s names and hex, or `None` when the catalog lacks it.
+    /// Color `id`'s names and hex, by its own id or another source's id for it, or `None` when
+    /// the catalog lacks it.
     pub fn color_choice(&self, id: &str) -> Result<Option<ColorChoice>, Error> {
         Ok(self
             .db()
             .query_row(
-                "select c.id, f.id, b.name, f.name, f.material, c.name, c.hex from colors c \
-                 join filaments f on f.id = c.filament_id join brands b on b.id = f.brand_id \
-                 where c.id = ?1",
+                &format!(
+                    "select c.id, f.id, b.name, f.name, f.material, c.name, c.hex from colors c \
+                     join filaments f on f.id = c.filament_id join brands b on b.id = f.brand_id \
+                     where c.id = {RESOLVE}"
+                ),
                 [id],
                 |row| {
                     Ok(ColorChoice {

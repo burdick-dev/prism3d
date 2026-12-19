@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { useMasonry } from "../../masonry";
 import { materialName } from "../../material";
-import { counted, grams } from "../data/format";
+import { counted, grams, weight } from "../data/format";
 import { type Group, groupKey, type ListedSpool } from "../data/spools";
 import { Link } from "../link";
 import { ListedCode } from "../listed-code";
@@ -27,16 +27,20 @@ export function SpoolGroups({ groups }: { groups: Group[] }) {
   );
 }
 
-/** One filament's spools on My spools. */
-export function SpoolGroup({ group }: { group: Group }) {
+/** A group's heading and the line under it. */
+function heading(group: Group): [string, string] {
   const filament = group.filament;
-  const name = filament ? `${filament.brand} ${filament.name}` : "Not in the catalog";
-  const meta = filament
-    ? [
-        materialName(filament.material),
-        ...(filament.diameters.length ? [`${filament.diameters.join(" / ")} mm`] : []),
-      ].join(" · ")
-    : "Their color has left the Open Filament Database";
+  if (filament) {
+    const diameters = filament.diameters.length ? [`${filament.diameters.join(" / ")} mm`] : [];
+    return [`${filament.brand} ${filament.name}`, [materialName(filament.material), ...diameters].join(" · ")];
+  }
+  if (group.to_choose) return ["Filament to be chosen", "AMS matching skips these until you choose their filament"];
+  return ["Not in the catalog", "Their color has left the Open Filament Database"];
+}
+
+/** One filament's spools on My spools (Figma 729:267 for spools whose filament is to be chosen). */
+export function SpoolGroup({ group }: { group: Group }) {
+  const [name, meta] = heading(group);
   return (
     <section className="spool-group" aria-label={name}>
       <header>
@@ -55,9 +59,12 @@ export function SpoolGroup({ group }: { group: Group }) {
   );
 }
 
-/** A spool on a list: its color, code and place, and how much is left. */
+/**
+ * A spool on a list: its color, code and place, and how much is left. One whose filament is to be
+ * chosen is named by what the seller called it, and links to Choose filament.
+ */
 export function SpoolRow({ spool }: { spool: ListedSpool }) {
-  const color = spool.color?.name ?? "Unknown color";
+  const color = spool.color?.name ?? spool.to_choose ?? "Unknown color";
   return (
     <li>
       <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={20} />
@@ -67,6 +74,12 @@ export function SpoolRow({ spool }: { spool: ListedSpool }) {
           <ListedCode code={spool.code} />
         </p>
         {spool.place ? <p>{spool.place.path}</p> : null}
+        {spool.to_choose ? (
+          <p>
+            {weight(spool.starting_grams)} ·{" "}
+            <Link href={`/filament/spools/${spool.code}?choose`}>Choose a match →</Link>
+          </p>
+        ) : null}
       </div>
       <div className="spool-left">
         <p>{grams(spool.remaining_grams)} left</p>

@@ -34,7 +34,7 @@ use crate::my_spools;
 use crate::printer_moves;
 use crate::printer_moves::report_place;
 use crate::printer_places;
-use crate::spools::link_tag;
+use crate::tag_links::link_tag;
 
 pub fn routes() -> Router<AppState> {
     Router::new()

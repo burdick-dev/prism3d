@@ -22,6 +22,9 @@ ttf-parser = "0.25"
 rusqlite = { version = "0.43", features = ["bundled", "functions", "serialize"] }
 flate2 = "1"
 sha2 = "0.10"
+# Invoices (ADR 0026): the text of a seller's PDF, and the parts of a saved email.
+lopdf = { version = "0.48", default-features = false }
+mail-parser = "1"
 
 [dev-dependencies]
 rqrr = "0.11"

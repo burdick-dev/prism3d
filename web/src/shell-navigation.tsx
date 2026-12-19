@@ -2,6 +2,7 @@ import type { FocusEvent } from "react";
 import { LIBRARY, WORKSPACE } from "./projects/paths";
 import { prism3dRepository, SidebarAbout } from "./sidebar-about";
 import { useIconTooltip } from "./use-icon-tooltip";
+import "./sidebar-help.css";
 
 const projects = [
   {
@@ -10,12 +11,13 @@ const projects = [
     icon: "M2 6V4.5A1.5 1.5 0 0 1 3.5 3H8l2 2h6.5A1.5 1.5 0 0 1 18 6.5v8A1.5 1.5 0 0 1 16.5 16h-13A1.5 1.5 0 0 1 2 14.5V6ZM2 8h16",
   },
   { label: "Workspace", href: WORKSPACE, icon: "m2 6 8-4 8 4-8 4-8-4Zm0 4 8 4 8-4M2 14l8 4 8-4" },
-  {
-    label: "Settings",
-    href: "/settings",
-    icon: "m8 2-.5 2.2-1.2.7-2.2-.7-1.8 3.1L4 8.8v1.4l-1.7 1.5 1.8 3.1 2.2-.7 1.2.7L8 17h3.6l.5-2.2 1.2-.7 2.2.7 1.8-3.1-1.7-1.5V8.8l1.7-1.5-1.8-3.1-2.2.7-1.2-.7-.5-2.2H8Zm4.5 7.5a2.7 2.7 0 1 1-5.4 0 2.7 2.7 0 0 1 5.4 0Z",
-  },
 ];
+
+const settings = {
+  label: "Settings",
+  href: "/settings",
+  icon: "m8 2-.5 2.2-1.2.7-2.2-.7-1.8 3.1L4 8.8v1.4l-1.7 1.5 1.8 3.1 2.2-.7 1.2.7L8 17h3.6l.5-2.2 1.2-.7 2.2.7 1.8-3.1-1.7-1.5V8.8l1.7-1.5-1.8-3.1-2.2.7-1.2-.7-.5-2.2H8Zm4.5 7.5a2.7 2.7 0 1 1-5.4 0 2.7 2.7 0 0 1 5.4 0Z",
+};
 
 const workshop = [
   {
@@ -46,7 +48,11 @@ export function WorkshopLinks({ current, standaloneProjects, collapsed, onSelect
   ));
 }
 
-type LinkProps = { item: Destination; active: boolean; collapsed: boolean; onClick: () => void };
+export function SidebarSettingsLink({ current, onClick }: { current: string; onClick?: () => void }) {
+  return <SidebarLink item={settings} active={current === settings.label} collapsed={false} onClick={onClick} />;
+}
+
+type LinkProps = { item: Destination; active: boolean; collapsed: boolean; onClick?: () => void };
 
 function useSidebarTooltip(enabled = true) {
   const tip = useIconTooltip(!enabled);
@@ -74,6 +80,7 @@ function SidebarLink({ item, active, collapsed, onClick }: LinkProps) {
   const tip = useSidebarTooltip(collapsed);
   return (
     <a
+      className="sidebar-link"
       href={item.href}
       aria-label={item.label}
       aria-current={active ? "page" : undefined}
@@ -108,6 +115,10 @@ export function SidebarHelp() {
   const label = "Prism3D on GitHub";
   return (
     <div className="sidebar-help">
+      <div className="sidebar-documentation">
+        <SidebarIcon path="M10 5C7 3 4 3 2 4v12c2-1 5-1 8 1 3-2 6-2 8-1V4c-2-1-5-1-8 1Zm0 0v12" />
+        <span>Documentation</span> <small>Soon</small>
+      </div>
       <SidebarAbout />
       <a
         className="sidebar-github"

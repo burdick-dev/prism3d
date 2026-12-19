@@ -27,7 +27,7 @@ describe("the shell's navigation", () => {
     expect(screen.queryByRole("link", { name: "Projects" })).toBeNull();
   });
 
-  test("keeps the same destinations and active page after collapsing and mounting another page", async () => {
+  test("keeps the main destinations in the rail but leaves Settings in the expanded footer", async () => {
     const user = userEvent.setup();
     const first = render(<Shell current="Library">Library page</Shell>);
     const collapse = screen.getByRole("button", { name: "Collapse sidebar" });
@@ -45,10 +45,11 @@ describe("the shell's navigation", () => {
       "/filament",
       "/projects/library",
       "/projects/workspace",
-      "/settings",
     ]);
-    expect(nav.getByRole("link", { name: "Settings", current: "page" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(screen.getByRole("link", { name: "Settings", current: "page" }).getAttribute("href")).toBe("/settings");
+    expect(nav.queryByRole("link", { name: "Settings" })).toBeNull();
     expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeTruthy();
   });
 
@@ -100,9 +101,9 @@ describe("the shell's navigation", () => {
     expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "/projects/library",
       "/projects/workspace",
-      "/settings",
     ]);
     expect(nav.getByRole("link", { name: "Workspace", current: "page" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   });
 });
 
@@ -216,7 +217,8 @@ describe("the shell's menu button", () => {
       </Shell>,
     );
     await user.click(screen.getByRole("button", { name: "Menu" }));
-    act(() => screen.getByRole("link", { name: "Settings" }).focus());
+    const menu = within(screen.getByRole("navigation", { name: "Main" }));
+    act(() => menu.getByRole("link", { name: "Settings" }).focus());
     const action = screen.getByRole("button", { name: "Page action" });
     // The browser test checks the tab order with the desktop-only controls hidden by CSS.
     act(() => action.focus());

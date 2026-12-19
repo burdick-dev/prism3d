@@ -2,6 +2,7 @@
 //! the one saved for the same kind of provider at the same address. A failure changes nothing.
 
 use super::http::refused;
+use super::http::sent_key;
 use super::models;
 use super::models::Asking;
 use super::models::Model;
@@ -62,7 +63,7 @@ fn unreached(failure: Failure) -> ApiError {
 }
 
 async fn key_for(state: &AppState, target: &Target<'_>) -> ApiResult<Option<String>> {
-    if let Some(sent) = target.sent_key {
+    if let Some(sent) = sent_key(target.sent_key) {
         return provider::key(sent).map(Some).map_err(refused);
     }
     let saved = store::read(&state.pool, target.scope)

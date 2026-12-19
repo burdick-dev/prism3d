@@ -16,6 +16,8 @@ use super::store::Scope;
 
 const DOMAIN: &str = "prism3d.ai-provider.key.v1";
 const NONCE_SIZE: usize = 12;
+/// What the check value seals, and is bound to.
+const CHECK: &str = "prism3d.settings-key.check.v1";
 
 /// The deployment's key for settings it keeps secret, 32 bytes.
 #[derive(Clone)]
@@ -49,46 +51,53 @@ impl SettingsKey {
             .take(67)
             .read_to_string(&mut raw)
             .ok()?;
-        // 64 digits and at most CRLF: reading more means the file holds something else too.
-        (raw.len() <= 66).then_some(())?;
-        Self::from_hex(raw.trim_end_matches(['\r', '\n']))
+        // 64 digits and at most one line ending; anything more is refused.
+        let digits = raw.strip_suffix("\r\n").or_else(|| raw.strip_suffix('\n'));
+        Self::from_hex(digits.unwrap_or(&raw))
     }
 
     pub fn from_hex(raw: &str) -> Option<Self> {
-        let mut key = [0; 32];
         (raw.len() == 64 && raw.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(())?;
-        for (at, byte) in key.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(raw.get(at * 2..at * 2 + 2)?, 16).ok()?;
-        }
-        Some(Self(key))
+        let bytes: Vec<u8> = (0..32)
+            .map(|at| u8::from_str_radix(raw.get(at * 2..at * 2 + 2)?, 16).ok())
+            .collect::<Option<_>>()?;
+        bytes.try_into().ok().map(Self)
     }
 
     /// `key` sealed for `kind` in `scope`.
     pub fn seal(&self, scope: Scope, kind: Kind, key: &str) -> Option<Vec<u8>> {
-        let cipher = Aes256Gcm::new_from_slice(&self.0).ok()?;
-        let mut raw = [0; NONCE_SIZE];
-        getrandom::fill(&mut raw).ok()?;
-        let nonce = <&Nonce<_>>::try_from(raw.as_slice()).ok()?;
-        let aad = context(scope, kind);
-        let payload = Payload {
-            msg: key.as_bytes(),
-            aad: &aad,
-        };
-        let sealed = cipher.encrypt(nonce, payload).ok()?;
-        Some([raw.as_slice(), &sealed].concat())
+        self.seal_bytes(&context(scope, kind), key.as_bytes())
     }
 
     /// The key sealed for `kind` in `scope`, or none when it was sealed for another.
     pub fn open(&self, scope: Scope, kind: Kind, stored: &[u8]) -> Option<String> {
-        let (raw, sealed) = stored.split_at_checked(NONCE_SIZE)?;
+        String::from_utf8(self.open_bytes(&context(scope, kind), stored)?).ok()
+    }
+
+    /// A value only this settings key opens, kept to tell, at a later start, whether the key is
+    /// still the one saved keys were sealed with.
+    pub fn seal_check(&self) -> Option<Vec<u8>> {
+        self.seal_bytes(CHECK.as_bytes(), CHECK.as_bytes())
+    }
+
+    pub fn opens_check(&self, stored: &[u8]) -> bool {
+        self.open_bytes(CHECK.as_bytes(), stored).as_deref() == Some(CHECK.as_bytes())
+    }
+
+    fn seal_bytes(&self, aad: &[u8], msg: &[u8]) -> Option<Vec<u8>> {
+        let cipher = Aes256Gcm::new_from_slice(&self.0).ok()?;
+        let mut raw = [0; NONCE_SIZE];
+        getrandom::fill(&mut raw).ok()?;
+        let nonce = <&Nonce<_>>::try_from(raw.as_slice()).ok()?;
+        let sealed = cipher.encrypt(nonce, Payload { msg, aad }).ok()?;
+        Some([raw.as_slice(), &sealed].concat())
+    }
+
+    fn open_bytes(&self, aad: &[u8], stored: &[u8]) -> Option<Vec<u8>> {
+        let (raw, msg) = stored.split_at_checked(NONCE_SIZE)?;
         let nonce = <&Nonce<_>>::try_from(raw).ok()?;
         let cipher = Aes256Gcm::new_from_slice(&self.0).ok()?;
-        let aad = context(scope, kind);
-        let payload = Payload {
-            msg: sealed,
-            aad: &aad,
-        };
-        String::from_utf8(cipher.decrypt(nonce, payload).ok()?).ok()
+        cipher.decrypt(nonce, Payload { msg, aad }).ok()
     }
 }
 
@@ -136,6 +145,19 @@ mod tests {
     }
 
     #[test]
+    fn the_check_value_opens_only_with_its_own_key() {
+        let check = key().seal_check().expect("sealed");
+        assert!(key().opens_check(&check));
+        let other = SettingsKey::from_hex(&"cd".repeat(32)).expect("a key");
+        assert!(!other.opens_check(&check));
+        let sealed = key()
+            .seal(Scope::Server, Kind::Openai, "k")
+            .expect("sealed");
+        assert!(!key().opens_check(&sealed));
+        assert!(!key().opens_check(b"short"));
+    }
+
+    #[test]
     fn a_key_file_holds_64_hex_digits() {
         assert!(SettingsKey::from_hex(&"ab".repeat(32)).is_some());
         assert!(SettingsKey::from_hex(&"ab".repeat(31)).is_none());
@@ -147,6 +169,8 @@ mod tests {
         std::fs::write(&dir, format!("{}\r\n", "0f".repeat(32))).expect("write");
         assert!(SettingsKey::from_file(&dir).is_some());
         std::fs::write(&dir, format!("{}\n\n\njunk", "0f".repeat(32))).expect("write");
+        assert!(SettingsKey::from_file(&dir).is_none());
+        std::fs::write(&dir, format!("{}\n\n", "0f".repeat(32))).expect("write");
         assert!(SettingsKey::from_file(&dir).is_none());
         std::fs::write(&dir, format!("{}\n", "0f".repeat(32))).expect("write");
         let named = dir.to_str().expect("a path in UTF-8");

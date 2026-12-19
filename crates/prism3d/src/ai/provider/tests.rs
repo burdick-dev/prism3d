@@ -136,3 +136,14 @@ fn an_ipv4_address_written_as_ipv6_is_judged_as_ipv4() {
         Err(Refusal::PlainHttp)
     );
 }
+
+#[test]
+fn a_fully_qualified_local_name_is_still_local() {
+    for (sent, host) in [
+        ("http://studio.local.:1234", "studio.local.:1234"),
+        ("http://localhost.:11434", "localhost.:11434"),
+    ] {
+        let saved = address(sent, Some(host)).expect("a confirmed local host");
+        assert_eq!(saved.confirmed.as_deref(), Some(host));
+    }
+}

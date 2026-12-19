@@ -370,33 +370,46 @@ async fn a_save_without_a_key_keeps_one_another_save_puts_in_meanwhile() {
         .await
         .expect("Ada's profile");
     for (which, scope) in [("server", None), ("mine", Some(profile))] {
-        let mut other = db.pool.begin().await.expect("begin");
-        sqlx::query(
-            "select pg_advisory_xact_lock(hashtext('prism3d.ai_providers'), \
-             hashtext(coalesce($1::text, 'server')))",
-        )
-        .bind(scope)
-        .execute(&mut *other)
-        .await
-        .expect("hold the scope's lock");
-        let waiting = workshop.put(&ada, which, anthropic(None));
-        let held = async {
-            waits_for_a_lock(&db.pool).await;
-            sqlx::query(
-                "insert into ai_providers (id, profile_id, kind, model, sealed_key) \
-                 values ($1, $2, 'anthropic', 'claude-sonnet-5-5', '\\x01')",
-            )
-            .bind(Uuid::new_v4())
-            .bind(scope)
-            .execute(&mut *other)
-            .await
-            .expect("put a key in meanwhile");
-            other.commit().await.expect("commit");
-        };
-        let ((status, _), ()) = tokio::join!(waiting, held);
+        let status = save_while_a_key_is_put_in(&workshop, &db.pool, &ada, which, scope).await;
         assert_eq!(status, StatusCode::OK, "{which}");
     }
     assert_eq!(workshop.sealed_keys().await, vec![vec![1], vec![1]]);
+}
+
+/// Holds `scope`'s lock while a save without a key waits on it, puts in a key meanwhile, and
+/// returns how the save ended once the lock is let go.
+async fn save_while_a_key_is_put_in(
+    workshop: &Workshop,
+    pool: &PgPool,
+    cookie: &str,
+    which: &str,
+    scope: Option<Uuid>,
+) -> StatusCode {
+    let mut other = pool.begin().await.expect("begin");
+    sqlx::query(
+        "select pg_advisory_xact_lock(hashtext('prism3d.ai_providers'), \
+         hashtext(coalesce($1::text, 'server')))",
+    )
+    .bind(scope)
+    .execute(&mut *other)
+    .await
+    .expect("hold the scope's lock");
+    let waiting = workshop.put(cookie, which, anthropic(None));
+    let held = async {
+        waits_for_a_lock(pool).await;
+        sqlx::query(
+            "insert into ai_providers (id, profile_id, kind, model, sealed_key) \
+             values ($1, $2, 'anthropic', 'claude-sonnet-5-5', '\\x01')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(scope)
+        .execute(&mut *other)
+        .await
+        .expect("put a key in meanwhile");
+        other.commit().await.expect("commit");
+    };
+    let ((status, _), ()) = tokio::join!(waiting, held);
+    status
 }
 
 /// Returns once some session waits on a lock; fails if none does within five seconds.

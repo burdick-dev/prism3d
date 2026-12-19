@@ -66,6 +66,7 @@ struct Locked {
     code: String,
     details: StoredJson<details::Stored>,
     linked: bool,
+    to_choose: bool,
     starting: f64,
     bought_as: String,
 }
@@ -102,6 +103,9 @@ fn prepare_link(state: &AppState, spool: &Locked, form: &Form) -> Result<Link, F
             spool_name(&spool.code, &spool.details.0)
         )));
     }
+    if spool.to_choose {
+        return chosen(state, spool, form);
+    }
     let shown = spool.details.0.shown().ok_or_else(changed_since)?;
     let custom = Custom {
         code: spool.code.clone(),
@@ -134,11 +138,32 @@ fn prepare_link(state: &AppState, spool: &Locked, form: &Form) -> Result<Link, F
     })
 }
 
+/// The link of a spool whose filament was to be chosen: the catalog's copy in the size its weight
+/// and how it was bought suggest. It has no values of its own to keep.
+fn chosen(state: &AppState, spool: &Locked, form: &Form) -> Result<Link, Failure> {
+    let id = form.color_id.to_string();
+    let refill = spool.bought_as == "refill";
+    let copy = details::copy(&state.catalog, &id, None, spool.starting, refill)?
+        .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;
+    Ok(Link {
+        id: spool.id,
+        details: copy,
+        edited: Edits::default(),
+        event: json!({
+            "catalog_id": id,
+            "catalog_version": state.catalog.version(),
+            "kept": [],
+            "chosen": true,
+        }),
+    })
+}
+
 /// Writes links and their history together, in the transaction holding the spools.
 async fn store_links(change: &mut Change<'_>, color: Uuid, links: &[Link]) -> Result<(), Failure> {
     sqlx::query(
         "with linked as ( \
-             update spools s set catalog_id = $1, details = l.details, details_edited = l.edited \
+             update spools s set catalog_id = $1, details = l.details, details_edited = l.edited, \
+             to_choose = null \
              from jsonb_to_recordset($2) as l(id uuid, details jsonb, edited jsonb, event jsonb) \
              where s.id = l.id returning s.id, s.number, l.event \
          ) \
@@ -153,7 +178,8 @@ async fn store_links(change: &mut Change<'_>, color: Uuid, links: &[Link]) -> Re
 }
 
 /// `POST /api/filament/spools/link`: links the custom spools `spools` to catalog color
-/// `color_id`, keeping, for each value that differs, the side `choices` names. It refuses a value
+/// `color_id`, keeping, for each value that differs, the side `choices` names. A spool whose
+/// filament is to be chosen takes the catalog's values, with no choices. It refuses a value
 /// the person was not asked about, so a spool changed since is reviewed again.
 pub async fn link(
     State(state): State<AppState>,
@@ -170,7 +196,7 @@ pub async fn link(
     let locked: Vec<Locked> = sqlx::query_as(concat!(
         "select s.id, s.code, ",
         stored!(),
-        " as details, s.catalog_id is not null as linked, \
+        " as details, s.catalog_id is not null as linked, s.to_choose is not null as to_choose, \
          s.starting_weight_grams::float8 as starting, s.bought_as from spools s \
          where s.code = any($1) order by s.number for update"
     ))

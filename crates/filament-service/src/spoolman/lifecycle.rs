@@ -163,6 +163,7 @@ fn new_spool(asked: &Asked, key: &Value, like: &Read) -> Result<NewSpools, Respo
     Ok(NewSpools {
         color_id,
         custom,
+        to_choose: None,
         like,
         count: 1,
         starting_weight_grams: decimal(starting)?,

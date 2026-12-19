@@ -4,10 +4,14 @@
 use crate::details::Stored;
 
 /// Spool `code` with its brand, filament and color from its own values, leaving out the parts it
-/// doesn't know, and the parentheses too when it knows none.
+/// doesn't know, and the parentheses too when it knows none. A spool whose filament is to be
+/// chosen is named by what the seller called it.
 pub fn spool_name(code: &str, stored: &Stored) -> String {
     let Some(entry) = stored.entry() else {
-        return code.to_string();
+        return match stored.to_choose() {
+            Some(name) => format!("{code} ({name})"),
+            None => code.to_string(),
+        };
     };
     let known: Vec<&str> = [
         entry.filament.brand.as_str(),

@@ -14,9 +14,16 @@ export function spoolName(code: string, filament: Named, color: string | null | 
   return known ? `${code} (${known})` : code;
 }
 
-/** "K7Q2M (Bambu Lab PLA Basic Aqua Blue)" for one of your spools, by its own values. */
-export const nameOf = (spool: { code: string; filament: Named; color: { name: string } | null }) =>
-  spoolName(spool.code, spool.filament, spool.color?.name);
+/**
+ * "K7Q2M (Bambu Lab PLA Basic Aqua Blue)" for one of your spools, by its own values; "K7Q2M (Ocean
+ * Blue)" by what the seller called one whose filament is to be chosen.
+ */
+export const nameOf = (spool: {
+  code: string;
+  filament: Named;
+  color: { name: string } | null;
+  to_choose?: string | null;
+}) => spoolName(spool.code, spool.filament, spool.color?.name ?? spool.to_choose);
 
 /** "K7Q2M", "K7Q2M and B3XR9", "K7Q2M, B3XR9 and HT4WD". */
 export function codesText(codes: string[]): string {

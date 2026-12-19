@@ -788,15 +788,21 @@ fn matches_gate(request: &axum::extract::Request, method: &reqwest::Method) -> b
         && (method == reqwest::Method::HEAD || request.uri().path().contains("/parts/sha256/"))
 }
 
-pub(super) async fn gated_rustfs_relay(
-    upstream: String,
-    method: reqwest::Method,
-) -> (
+type Relay = (
     String,
     tokio::task::JoinHandle<()>,
     Arc<tokio::sync::Notify>,
     Arc<tokio::sync::Notify>,
-) {
+);
+
+pub(super) async fn gated_rustfs_relay(upstream: String, method: reqwest::Method) -> Relay {
+    gated_relay(upstream, move |request| matches_gate(request, &method)).await
+}
+
+pub(super) async fn gated_relay(
+    upstream: String,
+    matches: impl Fn(&axum::extract::Request) -> bool + Clone + Send + Sync + 'static,
+) -> Relay {
     use axum::extract::Request;
     use axum::http::header;
     use axum::response::IntoResponse;
@@ -814,7 +820,7 @@ pub(super) async fn gated_rustfs_relay(
         let upstream = upstream.clone();
         let writing = writing_now.clone();
         let proceed = proceed.clone();
-        let gate = matches_gate(&request, &method) && first.swap(false, Ordering::SeqCst);
+        let gate = matches(&request) && first.swap(false, Ordering::SeqCst);
         async move {
             let (mut parts, body) = request.into_parts();
             let body = axum::body::to_bytes(body, 1024 * 1024).await.unwrap();

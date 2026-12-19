@@ -221,11 +221,14 @@ export function errorMessage(error: unknown, fallback: string) {
 
 function isProject(reply: Partial<Project> | null): reply is Project {
   if (!reply) return false;
-  const { id, title, file_name, source_url, revision_id, creator, license } = reply;
+  const { id, title, file_name, revision_id } = reply;
   const required = [id, title, file_name, revision_id, reply.location_id, reply.location_revision, reply.location_name];
-  if (source_url !== null) required.push(source_url);
-  const attribution = [creator, license];
-  return required.every(isNonEmptyString) && attribution.every(isNullableString) && typeof reply.can_move === "boolean";
+  return required.every(isNonEmptyString) && validAttribution(reply) && typeof reply.can_move === "boolean";
+}
+
+function validAttribution({ source_url, creator, license }: Partial<Project>) {
+  if (source_url !== null && !isNonEmptyString(source_url)) return false;
+  return [creator, license].every(isNullableString);
 }
 
 export function isNonEmptyString(value: unknown) {

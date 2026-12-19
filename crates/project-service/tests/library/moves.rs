@@ -405,8 +405,14 @@ async fn remove_part(storage: &Rustfs, bytes: &[u8]) {
 #[tokio::test]
 async fn a_new_revision_during_copy_blocks_the_switch_and_retry_moves_all_history() {
     let storage = Rustfs::start().await;
+    // The second import reads back shared parts. Only the move reads the
+    // original archive of the first project, so gate that exact object.
+    let original = blob_key(&fixture());
     let (relay, task, reading, resume) =
-        settings::gated_rustfs_relay(storage.endpoint.clone(), reqwest::Method::GET).await;
+        settings::gated_relay(storage.endpoint.clone(), move |request| {
+            request.method() == reqwest::Method::GET && request.uri().path().ends_with(&original)
+        })
+        .await;
     let case = LibraryMove::start(&storage, &relay).await;
     let source = &case.project;
     let mut zip = ZipWriter::new_append(Cursor::new(fixture())).unwrap();

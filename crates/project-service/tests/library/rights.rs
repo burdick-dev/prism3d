@@ -120,6 +120,23 @@ async fn restore(case: &Library, id: Uuid, status: u16) -> Value {
     response_json(request.send().await.unwrap(), status).await
 }
 
+async fn destination_paths(
+    root: &std::path::Path,
+) -> std::collections::BTreeSet<std::path::PathBuf> {
+    let mut paths = std::collections::BTreeSet::new();
+    let mut pending = vec![root.to_owned()];
+    while let Some(path) = pending.pop() {
+        let mut entries = tokio::fs::read_dir(path).await.unwrap();
+        while let Some(entry) = entries.next_entry().await.unwrap() {
+            if entry.file_type().await.unwrap().is_dir() {
+                pending.push(entry.path());
+            }
+            paths.insert(entry.path());
+        }
+    }
+    paths
+}
+
 #[tokio::test]
 async fn reviewed_access_is_not_portable_to_another_audience_or_location() {
     let storage = Rustfs::start().await;
@@ -139,10 +156,10 @@ async fn reviewed_access_is_not_portable_to_another_audience_or_location() {
     assert_eq!(case.project["source_url"], SOURCE);
     let extra = case.save_step(Uuid::new_v4(), None, b"extra file").await;
     response_json(extra, 201).await;
-    let before = std::fs::read_dir(case.root.path()).unwrap().count();
+    let before = destination_paths(case.root.path()).await;
     case.move_to(case.writer, &case.project, &case.archive, 403)
         .await;
-    assert_eq!(std::fs::read_dir(case.root.path()).unwrap().count(), before);
+    assert_eq!(destination_paths(case.root.path()).await, before);
     let library = open(case.api, case.writer, &receipt).await;
     let history = library.files(library.writer).await;
     let profile = file(&history, &receipt["entries"][1]["file_id"]);

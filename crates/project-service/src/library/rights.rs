@@ -29,12 +29,17 @@ impl Claims {
             validate_text(label)?;
         }
         for address in [&self.source_url, &self.license_url].into_iter().flatten() {
-            if address.len() > 4096 || credential_free_http_url(address).is_none() {
-                return Err(ApiError::invalid("Use a web address without credentials."));
-            }
+            validate_address(address)?;
         }
         Ok(())
     }
+}
+
+fn validate_address(address: &str) -> Result<(), ApiError> {
+    if address.len() > 4096 || credential_free_http_url(address).is_none() {
+        return Err(ApiError::invalid("Use a web address without credentials."));
+    }
+    Ok(())
 }
 
 fn validate_text(value: &str) -> Result<(), ApiError> {
@@ -78,6 +83,13 @@ struct Uses {
     remix: Option<Decision>,
 }
 
+impl Uses {
+    fn allows_storage(&self) -> bool {
+        self.managed_storage == Some(Decision::Allowed)
+            && self.editable_copy == Some(Decision::Allowed)
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Permission {
@@ -99,9 +111,7 @@ impl Permission {
     }
 
     pub fn validate(&self) -> Result<(), ApiError> {
-        if self.uses.managed_storage != Some(Decision::Allowed)
-            || self.uses.editable_copy != Some(Decision::Allowed)
-        {
+        if !self.uses.allows_storage() {
             return Err(unresolved());
         }
         match &self.evidence {

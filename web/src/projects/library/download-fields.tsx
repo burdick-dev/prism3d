@@ -18,7 +18,7 @@ type Props = {
 export function DownloadFields(props: Props) {
   const { history, parent, disabled, file, listing, fileError, urlError } = props;
   const source = urlError ? "" : listing.trim();
-  const { matches, unavailable } = useDownloadMatches(history, fileError ? undefined : file, source);
+  const comparison = useDownloadMatches(history, fileError ? undefined : file, source);
   function choose(next?: File) {
     if (file) props.setListing("");
     props.setFile(next);
@@ -44,33 +44,45 @@ export function DownloadFields(props: Props) {
         aria-invalid={!!urlError}
         onChange={(event) => props.setListing(event.currentTarget.value)}
       />
-      <div aria-live="polite" className="download-comparison">
-        {unavailable && <p>Could not compare file contents on this device.</p>}
-        {matches.length > 0 && (
-          <fieldset aria-label="Matching saves">
-            <legend>Matching saves</legend>
-            <ul>
-              {matches.map(({ revision, label, why }) => (
-                <li key={revision.id}>
-                  <bdi>{label}</bdi>
-                  {revision.attribution?.embedded.profile_title && (
-                    <bdi> · {revision.attribution.embedded.profile_title}</bdi>
-                  )}
-                  <div>
-                    {why.join(" · ")}
-                    {revision.id === parent?.id && " · Chosen parent"}
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <p>
-              {parent
-                ? "This creates a revision from the chosen parent. For a separate profile, cancel and use Add file."
-                : "This will create a separate file, even if the contents match."}
-            </p>
-          </fieldset>
-        )}
-      </div>
+      <Comparison {...comparison} parentId={parent?.id} />
     </>
+  );
+}
+
+type ComparisonProps = ReturnType<typeof useDownloadMatches> & { parentId?: string };
+
+function Comparison({ matches, unavailable, parentId }: ComparisonProps) {
+  return (
+    <div aria-live="polite" className="download-comparison">
+      {unavailable && <p>Could not compare file contents on this device.</p>}
+      {matches.length > 0 && (
+        <fieldset aria-label="Matching saves">
+          <legend>Matching saves</legend>
+          <ul>
+            {matches.map((match) => (
+              <Match key={match.id} match={match} chosen={match.id === parentId} />
+            ))}
+          </ul>
+          <p>
+            {parentId
+              ? "This creates a revision from the chosen parent. For a separate profile, cancel and use Add file."
+              : "This will create a separate file, even if the contents match."}
+          </p>
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
+function Match({ match, chosen }: { match: ComparisonProps["matches"][number]; chosen: boolean }) {
+  return (
+    <li>
+      <bdi>{match.label}</bdi>
+      {match.profile && <bdi> · {match.profile}</bdi>}
+      <div>
+        {match.why.join(" · ")}
+        {chosen && " · Chosen parent"}
+      </div>
+    </li>
   );
 }

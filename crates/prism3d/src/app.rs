@@ -59,7 +59,7 @@ fn resolve_web_root(configured: Option<&str>, compiled: &std::path::Path) -> std
 pub fn router(state: AppState) -> Router {
     let assets = state.web_root.join("assets");
     // Profile-only routes check the session themselves, regardless of whether the workshop is open.
-    let profile_only = printers::display_preference_routes().merge(crate::ai::routes());
+    let profile_only = printers::profile_preference_routes().merge(crate::ai::routes());
     let open = Router::new()
         .route("/health", get(health))
         .merge(pages::routes())

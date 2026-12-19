@@ -1,47 +1,115 @@
-/* The floating viewer (Figma frame 27): one printer's camera, over the printers page. Its corner
-   resizes it, and the feed keeps its shape as it does. */
-
+/* The viewer is one 16:9 media surface, not a second printer card. */
 .floating-camera {
   position: fixed;
-  right: 2rem;
-  bottom: 2rem;
   z-index: 20;
-  width: min(45rem, calc(100vw - 2rem));
-  min-width: 18rem;
-  max-width: calc(100vw - 1rem);
-  overflow: hidden;
-  resize: horizontal;
-  border: 1px solid var(--line);
-  border-radius: 0.9rem;
-  background: var(--surface);
-  box-shadow: 0 1rem 2.5rem color-mix(in srgb, var(--ink) 22%, transparent);
+  border-radius: 0.75rem;
+  background: var(--scrim);
+  box-shadow: 0 0.75rem 1.75rem color-mix(in srgb, var(--ink) 25%, transparent);
+  --camera-overlay-inset: clamp(0.4rem, 2.5cqi, 1rem);
+  --camera-name-size: clamp(0.6875rem, 2.8cqi, 1rem);
+  --camera-headline-size: clamp(0.8rem, 3.7cqi, 1.4rem);
+  --camera-detail-size: clamp(0.625rem, 2.5cqi, 0.875rem);
+  --camera-light-size: clamp(1.75rem, 9cqi, 3.25rem);
+  --floating-control-size: clamp(1.5rem, 6.6cqi, 2.4rem);
+  --floating-control-gap: clamp(0.3rem, 1.8cqi, 0.75rem);
+  --camera-identity-clearance: calc(
+    3 *
+    var(--floating-control-size) +
+    2 *
+    var(--floating-control-gap) +
+    3 *
+    var(--camera-overlay-inset)
+  );
 }
 
-.floating-camera header {
+.floating-camera .camera-feed {
+  container-type: inline-size;
+  border-radius: inherit;
+}
+
+.floating-camera-controls {
+  position: absolute;
+  inset: var(--camera-overlay-inset) var(--camera-overlay-inset) auto auto;
   display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.5rem 0.6rem 0.5rem 1rem;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
+  gap: var(--floating-control-gap);
 }
 
-.floating-camera header:active {
+.floating-camera-controls button {
+  display: grid;
+  place-items: center;
+  inline-size: var(--floating-control-size);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.floating-camera-controls .card-icon-tooltip {
+  inset: 100% 0 auto auto;
+  translate: none;
+  border-block-end: 0;
+  border-block-start: 0.3rem solid transparent;
+}
+
+.floating-camera-move,
+.floating-camera-resize {
+  position: absolute;
+  touch-action: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.floating-camera-move {
+  inset: 0 0 auto;
+  height: calc(var(--floating-control-size) + var(--camera-overlay-inset));
+  cursor: grab;
+}
+
+.floating-camera-move:active {
   cursor: grabbing;
 }
 
-.floating-camera h2 {
-  flex: 1;
-  font-size: 0.95rem;
+.floating-camera-resize {
+  display: grid;
+  place-items: end;
+  inset: auto 0 0 auto;
+  inline-size: 1rem;
+  block-size: 1rem;
+  cursor: nwse-resize;
 }
 
-.floating-camera .grip {
-  width: 0.6rem;
-  height: 1rem;
-  background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.4px) 0 0 / 0.3rem 0.33rem;
+.floating-camera-resize::after {
+  content: "";
+  inline-size: 100%;
+  block-size: 100%;
+  background: linear-gradient(
+    135deg,
+    transparent 50%,
+    var(--on-scrim) 51% 57%,
+    transparent 58% 65%,
+    var(--on-scrim) 66% 72%,
+    transparent 73%
+  );
 }
 
-.floating-camera .camera-footer {
-  padding: 0.5rem 1rem;
+.floating-camera :is(.floating-camera-move, .floating-camera-resize):hover:not(:disabled) {
+  background: transparent;
+}
+
+.floating-camera :is(.floating-camera-move, .floating-camera-resize):focus-visible {
+  outline: 2px solid var(--on-scrim);
+  outline-offset: -3px;
+}
+
+.floating-camera .camera-feed:is(:fullscreen, [data-camera-fullscreen]) {
+  border-radius: 0;
+}
+
+.floating-camera
+  .camera-feed:is(:fullscreen, [data-camera-fullscreen])
+  :is(.floating-camera-move, .floating-camera-resize) {
+  display: none;
 }

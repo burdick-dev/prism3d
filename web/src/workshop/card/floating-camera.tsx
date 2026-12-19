@@ -1,135 +1,90 @@
 import "./floating-camera.css";
-import { type PointerEvent, useEffect, useRef, useState } from "react";
-import type { PrinterError } from "../data/errors";
-import type { Camera } from "../data/printers";
-import { CameraView } from "./camera";
-import type { FeedLight } from "./feed-controls";
-import { PlaceMessage } from "./place-message";
+import { CameraIdentity, CameraPrintOverlay } from "../cameras/camera-overlay";
+import { useCanFloatCamera } from "../cameras/camera-viewport";
+import { useFullScreen } from "../cameras/full-screen";
+import type { Printer } from "../data/printers";
+import { type CameraOverlayView, CameraSurface } from "./camera";
+import { FeedIcon, type FeedLight } from "./feed-controls";
+import { useFloatingPlacement } from "./floating-camera-placement";
+import { IconAction } from "./icon-action";
 
-type Place = { left: number; top: number; width: number };
+type ViewerProps = { printer: Printer; light: FeedLight; onDock: () => void };
+const arrowKeys = "ArrowLeft ArrowRight ArrowUp ArrowDown";
 
-const KEPT = "prism3d.floating-camera";
-
-/** Where the viewer was last left, if this browser kept it. */
-function keptPlace(): Place | null {
-  try {
-    const kept = JSON.parse(localStorage.getItem(KEPT) ?? "null") as Place | null;
-    return kept && [kept.left, kept.top, kept.width].every(Number.isFinite) ? kept : null;
-  } catch {
-    return null;
-  }
+/** One feed-only viewer. Replacing the printer gets fresh geometry and fresh playback. */
+export function FloatingCamera(props: ViewerProps) {
+  const canFloat = useCanFloatCamera();
+  const camera = props.printer.camera;
+  if (!camera || !canFloat) return null;
+  return <Viewer key={props.printer.id} {...props} camera={camera} />;
 }
 
-function keep(place: Place) {
-  try {
-    localStorage.setItem(KEPT, JSON.stringify(place));
-  } catch {
-    // A browser that keeps nothing opens the viewer in its corner next time.
-  }
-}
-
-/** Keeps the title bar on screen, so the viewer can always be dragged back. */
-function onScreen(place: Place): Place {
-  const left = Math.min(Math.max(place.left, 0), Math.max(window.innerWidth - 120, 0));
-  const top = Math.min(Math.max(place.top, 0), Math.max(window.innerHeight - 48, 0));
-  return { ...place, left, top };
-}
-
-/**
- * The floating viewer (Figma frame 27): the full-size view of one printer's camera, on the
- * printers page. Its title bar drags it and its corner resizes it; Back to the card returns the
- * feed to the card.
- */
-export function FloatingCamera({
-  printerId,
-  name,
-  camera,
-  light,
-  message = null,
-  onDock,
-}: {
-  printerId: string;
-  name: string;
-  camera: Camera;
-  light: FeedLight;
-  /** A message about the camera, shown under the view as in the card. */
-  message?: PrinterError | null;
-  onDock: () => void;
-}) {
-  const viewer = useRef<HTMLElement>(null);
-  const [place, setPlace] = useState<Place | null>(() => {
-    const kept = keptPlace();
-    return kept ? onScreen(kept) : null;
-  });
-  const drag = useRef<{ x: number; y: number; from: Place } | null>(null);
-
-  // Where it is once it shows, and its width whenever a person resizes it.
-  useEffect(() => {
-    const node = viewer.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
-    const watcher = new ResizeObserver(() => {
-      const box = node.getBoundingClientRect();
-      if (box.width === 0) return;
-      setPlace((was) =>
-        was && Math.abs(was.width - box.width) < 1 ? was : onScreen({ left: box.left, top: box.top, width: box.width }),
-      );
-    });
-    watcher.observe(node);
-    return () => watcher.disconnect();
-  }, []);
-
-  // A smaller window could leave the title bar out of reach.
-  useEffect(() => {
-    const fit = () => setPlace((was) => (was ? onScreen(was) : was));
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, []);
-
-  useEffect(() => {
-    if (place) keep(place);
-  }, [place]);
-
-  function start(event: PointerEvent<HTMLElement>) {
-    if ((event.target as Element).closest("button")) return;
-    const node = viewer.current;
-    if (!node) return;
-    const box = node.getBoundingClientRect();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { x: event.clientX, y: event.clientY, from: { left: box.left, top: box.top, width: box.width } };
-  }
-
-  function move(event: PointerEvent<HTMLElement>) {
-    const from = drag.current;
-    if (!from) return;
-    setPlace(
-      onScreen({
-        left: from.from.left + event.clientX - from.x,
-        top: from.from.top + event.clientY - from.y,
-        width: from.from.width,
-      }),
-    );
-  }
-
-  const style = place ? { left: place.left, top: place.top, right: "auto", bottom: "auto", width: place.width } : {};
+function Viewer({ printer, light, onDock, camera }: ViewerProps & { camera: NonNullable<Printer["camera"]> }) {
+  const placement = useFloatingPlacement();
   return (
-    <section ref={viewer} className="floating-camera" aria-label={`${name} camera`} style={style}>
-      <header
-        onPointerDown={start}
-        onPointerMove={move}
-        onPointerUp={() => (drag.current = null)}
-        onPointerCancel={() => (drag.current = null)}
-      >
-        <span className="grip" aria-hidden="true" />
-        <h2>{name}</h2>
-        <button type="button" className="icon-button" aria-label="Back to the card" onClick={onDock}>
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-            <rect x="2" y="3" width="12" height="10" rx="1.5" />
-            <path d="M12 5 7.5 9.5M7.5 6.5v3h3" />
-          </svg>
-        </button>
-      </header>
-      <CameraView printerId={printerId} camera={camera} light={light} />
-      {message ? <PlaceMessage error={message} /> : null}
+    <section className="floating-camera" aria-label={`${printer.name} camera`} style={placement.place}>
+      <CameraSurface
+        printerId={printer.id}
+        camera={camera}
+        overlay={(view, state) => (
+          <>
+            <button
+              type="button"
+              className="floating-camera-move"
+              aria-label="Move floating camera"
+              aria-keyshortcuts={arrowKeys}
+              aria-description="Use the arrow keys to move"
+              {...placement.move}
+            />
+            <CameraIdentity printer={printer} />
+            <FloatingControls view={view} onDock={onDock} canZoom={state === "connecting" || state === "live"} />
+            <CameraPrintOverlay printer={printer} light={light} />
+            <button
+              type="button"
+              className="floating-camera-resize"
+              aria-label="Resize floating camera"
+              aria-keyshortcuts={arrowKeys}
+              aria-description="Use Right or Down to enlarge, and Left or Up to shrink"
+              {...placement.resize}
+            />
+          </>
+        )}
+      />
     </section>
+  );
+}
+
+function FloatingControls({
+  view,
+  onDock,
+  canZoom,
+}: {
+  view: CameraOverlayView;
+  onDock: () => void;
+  canZoom: boolean;
+}) {
+  const screen = useFullScreen(view.feed);
+  return (
+    <div className="floating-camera-controls">
+      <IconAction
+        aria-label="Zoom in"
+        hint="Zoom in"
+        onClick={view.zoom.zoomIn}
+        disabled={!canZoom || !view.zoom.canZoomIn}
+      >
+        <FeedIcon icon="zoomIn" />
+      </IconAction>
+      <IconAction
+        aria-label="Full screen"
+        aria-pressed={screen.full}
+        hint={screen.full ? "Exit full screen" : "Full screen"}
+        onClick={screen.toggle}
+      >
+        <FeedIcon icon="fullScreen" />
+      </IconAction>
+      <IconAction aria-label="Close" hint="Close" onClick={onDock}>
+        <FeedIcon icon="close" />
+      </IconAction>
+    </div>
   );
 }

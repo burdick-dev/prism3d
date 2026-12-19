@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { Category } from "./paths";
 
-type Section = "clients" | "spoolman" | "projects" | "proxies" | "tailscale" | "fleetDisplay";
+type Section = "clients" | "spoolman" | "projects" | "proxies" | "tailscale" | "fleetDisplay" | "camerasView";
 const initialOmissions = {
   clients: false,
   spoolman: false,
@@ -9,6 +9,7 @@ const initialOmissions = {
   proxies: false,
   tailscale: false,
   fleetDisplay: false,
+  camerasView: false,
 };
 
 export const SettingsAvailability = createContext<((section: Section, unavailable: boolean) => void) | null>(null);
@@ -20,7 +21,7 @@ export function useSettingsAvailability() {
   }, []);
   const missing = {
     workshop: false,
-    printers: omitted.fleetDisplay,
+    printers: omitted.fleetDisplay && omitted.camerasView,
     filament: omitted.clients && omitted.spoolman,
     projects: omitted.projects,
   } satisfies Record<Category, boolean>;

@@ -1,12 +1,11 @@
 import "./workshop.css";
-import { Button, PageHeader } from "../ui";
-import { feedLight } from "./card/feed-controls";
-import { FloatingCamera } from "./card/floating-camera";
+import { useRef } from "react";
+import { Banner, Button, PageHeader } from "../ui";
+import { FleetFloatingViewer } from "./cameras/fleet-floating-viewer";
 import type { CardActions } from "./card/printer-card";
-import { useCameraViewsHere } from "./data/camera-views";
-import { aboutCamera } from "./data/errors";
 import { type FleetView, fleetResults } from "./data/fleet";
-import { type Printer, reach } from "./data/printers";
+import type { Printer } from "./data/printers";
+import { useCameraLayout } from "./data/use-camera-layout";
 import type { FleetDisplay } from "./data/use-fleet-display";
 import { type ChangeFleet, FleetStatusFilters, FleetToolbar } from "./fleet-controls";
 import { FleetList } from "./fleet-list";
@@ -28,6 +27,8 @@ export function Workshop({
 }) {
   const fleet = printers ?? [];
   const results = fleetResults(fleet, view);
+  const cameraLayout = useCameraLayout(fleet, results, display);
+  const camerasButton = useRef<HTMLButtonElement>(null);
   return (
     <>
       <PageHeader
@@ -43,42 +44,40 @@ export function Workshop({
       <FleetStatusFilters printers={fleet} selected={view.status} searching={results.searching} onChange={onChange} />
       <FleetToolbar
         hasPrinters={fleet.length > 0}
-        results={results}
+        results={cameraLayout.results}
         view={view}
         display={display}
+        camerasHidden={results.shown.length - cameraLayout.results.shown.length}
+        camerasButton={camerasButton}
         onChange={onChange}
       />
+      {cameraLayout.retry && <CameraSettingsError retry={cameraLayout.retry} />}
       <FleetList
         printers={printers}
-        results={results}
+        results={cameraLayout.results}
         view={view}
         display={display}
+        cameras={cameraLayout.playback}
         onChange={onChange}
         onAdd={onAdd}
         actionsFor={actionsFor}
       />
-      <Floating printers={fleet} actionsFor={actionsFor} />
+      <FleetFloatingViewer
+        {...cameraLayout.floating}
+        actionsFor={actionsFor}
+        camerasButton={cameraLayout.playback ? camerasButton : undefined}
+      />
     </>
   );
 }
 
-/**
- * The floating viewer, while the printer it holds is reachable and has a camera. It stays when a
- * search or filter hides that printer's card, so the feed can still be closed.
- */
-function Floating({ printers, actionsFor }: { printers: Printer[]; actionsFor: (printer: Printer) => CardActions }) {
-  const views = useCameraViewsHere();
-  const printer = printers.find((each) => each.id === views?.floating);
-  if (!views || !printer?.camera || reach(printer) === "offline") return null;
+function CameraSettingsError({ retry }: { retry: () => void }) {
   return (
-    <FloatingCamera
-      key={printer.id}
-      printerId={printer.id}
-      name={printer.name}
-      camera={printer.camera}
-      light={feedLight(printer, actionsFor(printer).onControl)}
-      message={printer.errors?.find(aboutCamera)}
-      onDock={views.dock}
-    />
+    <Banner>
+      Could not read the Cameras settings.{" "}
+      <button type="button" className="link" onClick={retry}>
+        Try again
+      </button>
+    </Banner>
   );
 }

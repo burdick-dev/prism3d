@@ -57,6 +57,12 @@
   row-gap: 0;
 }
 
+.settings-printer-cards {
+  display: grid;
+  gap: 1rem;
+  max-inline-size: 35.625rem;
+}
+
 .settings-card {
   min-width: 0;
   padding: 1rem;
@@ -144,5 +150,9 @@
 
   .settings-card {
     padding: 1.25rem;
+  }
+
+  .settings-printer-cards {
+    gap: 1.25rem;
   }
 }

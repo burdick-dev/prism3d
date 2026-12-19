@@ -106,12 +106,16 @@ function ChooseFilament({
     if (chosen.ok) onChosen(chosen.value.spools[0] as Spool);
     else setError(chosen.error);
   };
+  // While a choice is saving, the dialog stays open, so its answer never closes a later one.
+  const close = () => {
+    if (!busy) onClose();
+  };
   return (
     <SpoolDialog
       title="Choose filament"
       detail={`${spool.to_choose} · ${weight(spool.starting_grams)} · spool ${spool.code}`}
       className="choose-filament"
-      onClose={onClose}
+      onClose={close}
     >
       <p className="spool-note">
         Only this roll changes. The purchase price, place, order and spool code stay the same.
@@ -119,7 +123,7 @@ function ChooseFilament({
       {choices ? <Found choices={choices} busy={busy} onChoose={choose} /> : null}
       {error ? <Banner>{error}</Banner> : null}
       <div className="spool-actions">
-        <button type="button" className="pill secondary" onClick={onClose}>
+        <button type="button" className="pill secondary" disabled={busy} onClick={close}>
           Cancel
         </button>
       </div>

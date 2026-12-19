@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
@@ -133,6 +133,25 @@ describe("a spool whose filament is to be chosen", () => {
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("region", { name: "Filament to be chosen" })).toBeTruthy();
+  });
+
+  test("while a choice is saving, the dialog cannot be closed", async () => {
+    const user = userEvent.setup();
+    let answer: (value: { body: unknown }) => void = () => {};
+    open("/filament/spools/P7Q3K?choose", {
+      "POST /api/filament/spools/link": () => new Promise((resolve) => (answer = resolve)),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Choose filament" });
+    await user.click(await within(dialog).findByRole("button", { name: "Select ELEGOO PLA Sparkle · Dark Gray" }));
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(true);
+    await act(async () => {
+      dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+    });
+    expect(screen.getByRole("dialog", { name: "Choose filament" })).toBeTruthy();
+    await act(async () => answer({ body: { spools: [chosen] } }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("region", { name: "Filament matched" })).toBeTruthy();
   });
 
   test("Find another in the catalog opens the search beside the matches", async () => {

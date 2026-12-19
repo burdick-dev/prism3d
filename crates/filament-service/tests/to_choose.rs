@@ -165,3 +165,23 @@ async fn a_spool_to_be_chosen_has_no_values_to_edit_and_is_never_suggested_a_lin
     let suggestions = service.get("/api/filament/spools/links").await;
     assert_eq!(suggestions, json!([]));
 }
+
+#[tokio::test]
+async fn the_database_keeps_a_spool_to_be_chosen_named_and_unlinked() {
+    let service = service().await;
+    let code = service.add(ocean_blue(json!([BASIC_RED]))).await;
+    let set = |sql: &'static str| {
+        let pool = service.pool.clone();
+        let code = code.clone();
+        async move { sqlx::query(sql).bind(code).execute(&pool).await }
+    };
+    for sql in [
+        "update spools set to_choose = '{}' where code = $1",
+        "update spools set to_choose = '{\"name\": \" \"}' where code = $1",
+        "update spools set to_choose = '{\"name\": 7}' where code = $1",
+        "update spools set catalog_id = '0f6c2f6e-0001-4000-8000-000000000001' where code = $1",
+        "update spools set details = '{}' where code = $1",
+    ] {
+        assert!(set(sql).await.is_err(), "refused: {sql}");
+    }
+}

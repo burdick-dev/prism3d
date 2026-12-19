@@ -80,7 +80,9 @@ async fn run() -> Result<(), String> {
     prism3d::migrate(&pool)
         .await
         .map_err(|error| format!("database migration failed: {error}"))?;
-    let settings_key = prism3d::checked_settings_key(&pool, config.settings_key)
+    // Set only after the old settings key is lost for good: keys it sealed are then forgotten.
+    let replace = env::var("PRISM3D_SETTINGS_KEY_REPLACE").is_ok_and(|value| value == "true");
+    let settings_key = prism3d::checked_settings_key(&pool, config.settings_key, replace)
         .await
         .map_err(|error| format!("checking the settings key failed: {error}"))?;
     // The first person to sign in enters this code to make the first profile (ADR 0004). It is

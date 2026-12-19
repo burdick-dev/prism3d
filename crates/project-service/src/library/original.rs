@@ -36,8 +36,18 @@ pub(super) struct StagedOriginal {
     archive: TempPath,
 }
 
+fn stage_package(
+    input: &mut File,
+    file_name: &str,
+    limits: Limits,
+) -> Result<Option<StagedPackage>, ApiError> {
+    upload::has_3mf_extension(file_name)
+        .then(|| three_mf::stage(input, limits).map_err(upload::stage_error))
+        .transpose()
+}
+
 impl StagedOriginal {
-    pub(super) fn stage(
+    pub(super) fn capture(
         mut input: File,
         file_name: String,
         limits: Limits,
@@ -63,12 +73,14 @@ impl StagedOriginal {
     }
 
     pub(super) fn validate(mut self, limits: Limits) -> Result<StagedFile, ApiError> {
+        let parts = stage_package(&mut self.content, &self.original.file_name, limits)?;
+        self.finish(parts)
+    }
+
+    fn finish(mut self, parts: Option<StagedPackage>) -> Result<StagedFile, ApiError> {
         if self.original.size == 0 {
             return Err(ApiError::invalid("Choose a non-empty file."));
         }
-        let parts = upload::has_3mf_extension(&self.original.file_name)
-            .then(|| three_mf::stage(&mut self.content, limits).map_err(upload::stage_error))
-            .transpose()?;
         self.content
             .rewind()
             .map_err(|_| ApiError::local("rewind working copy"))?;
@@ -82,8 +94,15 @@ impl StagedOriginal {
 }
 
 impl StagedFile {
-    pub(super) fn stage(input: File, file_name: String, limits: Limits) -> Result<Self, ApiError> {
-        StagedOriginal::stage(input, file_name, limits)?.validate(limits)
+    pub(super) fn stage(
+        mut input: File,
+        file_name: String,
+        limits: Limits,
+    ) -> Result<Self, ApiError> {
+        // Ordinary saves have no import receipt to check before decoding.
+        // Reject invalid packages before creating a second spool.
+        let parts = stage_package(&mut input, &file_name, limits)?;
+        StagedOriginal::capture(input, file_name, limits)?.finish(parts)
     }
 
     pub(super) async fn store(

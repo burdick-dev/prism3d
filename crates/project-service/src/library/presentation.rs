@@ -36,7 +36,7 @@ pub(super) struct Embedded {
     #[serde(default)]
     pub(super) legacy: bool,
     description: Option<String>,
-    profile_title: Option<String>,
+    pub(super) profile_title: Option<String>,
     plate_count: Option<u32>,
     file_size: Option<u64>,
     cover: Option<Cover>,

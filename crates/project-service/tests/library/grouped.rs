@@ -26,6 +26,106 @@ fn loose(plan: &Value) -> Form {
     form
 }
 
+fn additions(item: &Value) -> Value {
+    let mut group = plan(uuid(&item["location_id"]));
+    group["destination"] = json!({
+        "type":"existing", "project_id":item["id"], "generation":1,
+        "location_revision":item["location_revision"]
+    });
+    for entry in group["entries"].as_array_mut().unwrap() {
+        entry["target"] = json!({"type":"project"});
+    }
+    group
+}
+
+#[tokio::test]
+async fn a_single_file_receipt_prevents_grouped_additions_with_the_same_id() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config(BUCKET)).await;
+    let writer = Uuid::new_v4();
+    let location = local::location(&api, writer).await;
+    let id = Uuid::new_v4();
+    let single = local::upload(id, location, "clip.step", b"original");
+    let item = response_json(local::send(&api, writer, single).await, 201).await;
+    let mut group = additions(&item);
+    group["import_id"] = json!(id);
+    response_json(send(&api, writer, loose(&group)).await, 409).await;
+    let path = format!("/{}/files", project_id(&item));
+    let history = response_json(api.get(&path, Some(writer)).await, 200).await;
+    assert_eq!(history["generation"], 1);
+    assert_eq!(history["files"].as_array().unwrap().len(), 1);
+    let lookup = api.get(&format!("/receipts/{id}"), Some(writer)).await;
+    assert_eq!(response_json(lookup, 200).await, item);
+}
+
+#[tokio::test]
+async fn a_grouped_retry_survives_removal_of_the_original_location_after_a_move() {
+    let storage = Rustfs::start().await;
+    let mut case = moves::LibraryMove::start(&storage, &storage.endpoint).await;
+    let writer = case.writer;
+    let archive = uuid(&case.archive);
+    let group = plan(archive);
+    let saved = response_json(send(&case.api, writer, loose(&group)).await, 201).await;
+    let project = uuid(&saved["project_id"]);
+    let destination = case.project["location_id"].clone();
+    case.project = response_json(
+        case.api.get(&format!("/{project}"), Some(writer)).await,
+        200,
+    )
+    .await;
+    case.move_to(writer, &case.project, &destination, 200).await;
+    let current = settings::read(&case.api, writer).await;
+    let remove = json!({"action":"remove","id":archive,"revision":current["revision"]});
+    settings::save(&case.api, Some(writer), remove, 200).await;
+    let retry = send(&case.api, writer, loose(&group)).await;
+    assert_eq!(response_json(retry, 200).await, saved);
+    let fresh = plan(archive);
+    response_json(send(&case.api, writer, loose(&fresh)).await, 409).await;
+}
+
+#[tokio::test]
+async fn a_group_waiting_on_the_project_leaves_settings_available_to_the_policy_writer() {
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let group = additions(&case.imported);
+    let mut policy = case.api.pool().begin().await.unwrap();
+    sqlx::query("select id from projects where id=$1 for update")
+        .bind(case.id)
+        .execute(&mut *policy)
+        .await
+        .unwrap();
+    let upload = request(&case.api, case.writer, loose(&group))
+        .header("X-Prism3D-Import-Scope", case.writer.to_string());
+    let task = tokio::spawn(upload.send());
+    // Wait for the actual lock dependency, not an assumed duration of storage.
+    sqlx::query(
+        "do $wait$
+         declare deadline timestamptz := clock_timestamp() + interval '10 seconds';
+         begin
+             loop
+                 perform pg_stat_clear_snapshot();
+                 exit when exists (select from pg_stat_activity
+                    where datname=current_database() and wait_event_type='Lock'
+                      and pg_backend_pid()=any(pg_blocking_pids(pid)));
+                 if clock_timestamp() >= deadline then
+                     raise exception 'group did not wait for project';
+                 end if;
+                 perform pg_sleep(0.01);
+             end loop;
+         end; $wait$",
+    )
+    .execute(&mut *policy)
+    .await
+    .unwrap();
+    sqlx::query("select revision from project_storage_settings where singleton for update nowait")
+        .execute(&mut *policy)
+        .await
+        .expect("a blocked group must not hold the workshop settings lock");
+    policy.commit().await.unwrap();
+    response_json(task.await.unwrap().unwrap(), 201).await;
+    assert_eq!(case.files(case.writer).await["generation"], 2);
+}
+
 fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for &(name, bytes) in files {
@@ -330,14 +430,7 @@ async fn losing_private_access_during_storage_rejects_the_entire_update() {
     let single = local::upload(Uuid::new_v4(), location, "start.step", b"initial");
     let item = response_json(local::send(&api, writer, single).await, 201).await;
     let project = project_id(&item);
-    let mut plan = plan(location);
-    plan["destination"] = json!({
-        "type":"existing", "project_id":project, "generation":1,
-        "location_revision":item["location_revision"]
-    });
-    for entry in plan["entries"].as_array_mut().unwrap() {
-        entry["target"] = json!({"type":"project"});
-    }
+    let plan = additions(&item);
     let reader = Uuid::new_v4();
     let (rejected, ()) = tokio::join!(send(&api, writer, updates(&plan)), async {
         tokio::time::timeout(Duration::from_secs(10), putting.notified())

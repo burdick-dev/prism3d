@@ -28,7 +28,15 @@ pub(super) struct StagedFile {
     archive: TempPath,
 }
 
-impl StagedFile {
+/// The exact bytes can identify a retry before we trust or decode a package.
+/// Only a validated `StagedFile` can be stored.
+pub(super) struct StagedOriginal {
+    pub original: Original,
+    content: File,
+    archive: TempPath,
+}
+
+impl StagedOriginal {
     pub(super) fn stage(
         mut input: File,
         file_name: String,
@@ -38,22 +46,12 @@ impl StagedFile {
             .metadata()
             .map_err(|_| ApiError::local("size upload"))?
             .len();
-        if size == 0 {
-            return Err(ApiError::invalid("Choose a non-empty file."));
-        }
         if size > limits.archive_bytes {
             return Err(ApiError::size_limit());
         }
-        let parts = upload::has_3mf_extension(&file_name)
-            .then(|| three_mf::stage(&mut input, limits).map_err(upload::stage_error))
-            .transpose()?;
         let (sha256, archive) =
             stage_bytes(&mut input, size).map_err(|_| ApiError::local("stage original bytes"))?;
-        input
-            .rewind()
-            .map_err(|_| ApiError::local("rewind working copy"))?;
         Ok(Self {
-            parts,
             content: input,
             original: Original {
                 file_name,
@@ -62,6 +60,30 @@ impl StagedFile {
             },
             archive,
         })
+    }
+
+    pub(super) fn validate(mut self, limits: Limits) -> Result<StagedFile, ApiError> {
+        if self.original.size == 0 {
+            return Err(ApiError::invalid("Choose a non-empty file."));
+        }
+        let parts = upload::has_3mf_extension(&self.original.file_name)
+            .then(|| three_mf::stage(&mut self.content, limits).map_err(upload::stage_error))
+            .transpose()?;
+        self.content
+            .rewind()
+            .map_err(|_| ApiError::local("rewind working copy"))?;
+        Ok(StagedFile {
+            parts,
+            original: self.original,
+            content: self.content,
+            archive: self.archive,
+        })
+    }
+}
+
+impl StagedFile {
+    pub(super) fn stage(input: File, file_name: String, limits: Limits) -> Result<Self, ApiError> {
+        StagedOriginal::stage(input, file_name, limits)?.validate(limits)
     }
 
     pub(super) async fn store(

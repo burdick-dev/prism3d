@@ -224,6 +224,50 @@ async fn local_retries_bind_to_the_reviewed_selection_and_recover_without_an_upl
 }
 
 #[tokio::test]
+async fn listing_checks_the_destination_before_decoding_a_corrupt_package() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config(BUCKET)).await;
+    let profile = Uuid::new_v4();
+    let id = Uuid::new_v4();
+    let invalid = |dest: Uuid| {
+        form(id, "Clip", SOURCE, b"truncated".to_vec()).text("location_id", dest.to_string())
+    };
+    let stale = api.import(profile, invalid(Uuid::new_v4())).await;
+    let conflict = response_json(stale, 409).await;
+    assert!(conflict.get("code").is_none());
+    let current = location(&api, profile).await;
+    let rejected = response_json(api.import(profile, invalid(current)).await, 422).await;
+    assert_eq!(rejected["code"], "invalid_file");
+    response_json(
+        api.get(&format!("/receipts/{id}"), Some(profile)).await,
+        404,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn committed_local_receipts_reject_changed_bytes_even_when_the_package_is_invalid() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config(BUCKET)).await;
+    let profile = Uuid::new_v4();
+    let dest = location(&api, profile).await;
+    let id = Uuid::new_v4();
+    let selection = |bytes: &[u8]| upload(id, dest, "clip.3mf", bytes);
+    let bytes = fixture();
+    let saved = response_json(send(&api, profile, selection(&bytes)).await, 201).await;
+    for changed in [&bytes[..8], &bytes[..0]] {
+        let conflict = response_json(send(&api, profile, selection(changed)).await, 409).await;
+        assert!(conflict.get("code").is_none());
+    }
+    assert_eq!(
+        response_json(send(&api, profile, selection(&bytes)).await, 200).await,
+        saved
+    );
+    let receipt = api.get(&format!("/receipts/{id}"), Some(profile)).await;
+    assert_eq!(response_json(receipt, 200).await, saved);
+}
+
+#[tokio::test]
 async fn a_corrupt_reused_part_blocks_publication_and_receipt_creation() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config(BUCKET)).await;

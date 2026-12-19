@@ -85,6 +85,11 @@ Migration 14 allows an initial `own_design` revision with an exact original
 and no listing or package manifest. The original 3MF listing requirements
 remain unchanged. Snapshots can capture a missing URL. A local import receipt
 binds its ID to a fingerprint of the selection; legacy receipts remain valid
-without a fingerprint. No projects or files are rewritten. Upgrade Projects
-readers and writers together before creating local designs: older readers
-expect a listing and a 3MF on every project.
+without a fingerprint. No projects or files are rewritten.
+
+Stop older Projects instances **before** starting any instance that applies
+migration 14. SQLx checks `_project_migrations` at startup, even if no local
+design has been saved yet. An older instance left running can fail to read a
+member's entire Library once a project has no listing. Follow the
+[upgrade and recovery procedure](../../../docs/guides/projects-library.md#upgrading-to-local-designs)
+instead of editing migration history or reinstating the old constraints.

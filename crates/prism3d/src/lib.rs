@@ -8,6 +8,8 @@ mod pages;
 mod printers;
 mod sign_in;
 
+pub use ai::Endpoints as AiEndpoints;
+pub use ai::Reach as AiReach;
 pub use ai::SettingsKey;
 pub use app::AppState;
 pub use app::router;

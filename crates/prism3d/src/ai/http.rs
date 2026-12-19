@@ -11,15 +11,20 @@ use axum::http::header;
 use axum::http::request::Parts;
 use axum::response::IntoResponse;
 use axum::routing::get;
+use axum::routing::post;
 use axum::routing::put;
 use serde::Serialize;
 use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
+use super::check;
+use super::check::Target;
+use super::models::Model;
 use super::provider;
 use super::provider::Form;
 use super::provider::Kind;
+use super::provider::Probe;
 use super::provider::Refusal;
 use super::store;
 use super::store::Saved;
@@ -44,6 +49,56 @@ pub(crate) fn routes() -> Router<AppState> {
             put(save_server).delete(remove_server),
         )
         .route("/api/ai/providers/mine", put(save_mine).delete(remove_mine))
+        .route("/api/ai/providers/server/models", post(models_server))
+        .route("/api/ai/providers/mine/models", post(models_mine))
+}
+
+/// The models a provider offers, listed with the key sent or the one saved for it.
+#[derive(Serialize)]
+struct Offered {
+    models: Vec<Model>,
+}
+
+async fn models_server(
+    State(state): State<AppState>,
+    SignedInProfile(_): SignedInProfile,
+    probe: Result<Json<Probe>, JsonRejection>,
+) -> ApiResult {
+    offered(&state, Scope::Server, probe).await
+}
+
+async fn models_mine(
+    State(state): State<AppState>,
+    SignedInProfile(profile): SignedInProfile,
+    probe: Result<Json<Probe>, JsonRejection>,
+) -> ApiResult {
+    offered(&state, Scope::Profile(profile), probe).await
+}
+
+async fn offered(
+    state: &AppState,
+    scope: Scope,
+    probe: Result<Json<Probe>, JsonRejection>,
+) -> ApiResult {
+    let Json(probe) = probe.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let address = provider::address_for(
+        probe.kind,
+        probe.address.as_deref(),
+        probe.confirmed_host.as_deref(),
+    )
+    .map_err(refused)?;
+    let target = Target {
+        scope,
+        kind: probe.kind,
+        address: address.as_ref(),
+        sent_key: probe.key.as_deref(),
+    };
+    let models = check::models(state, &target).await?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(Offered { models }),
+    )
+        .into_response())
 }
 
 /// The caller's profile, checked before a body is read. In a workshop open without sign-in, a
@@ -173,7 +228,7 @@ async fn remove(state: &AppState, scope: Scope) -> ApiResult<()> {
 
 /// A host on the network the person has not confirmed is a conflict the page answers by asking;
 /// any other refusal is shown as it is.
-fn refused(refusal: Refusal) -> ApiError {
+pub(super) fn refused(refusal: Refusal) -> ApiError {
     match refusal {
         Refusal::ConfirmHost => ApiError::CodedConflict {
             code: "confirm_host",
@@ -200,6 +255,13 @@ async fn save(
         Some(new) => Some(seal(state, scope, form.kind, new)?),
         None => None,
     };
+    let target = Target {
+        scope,
+        kind: form.kind,
+        address: address.as_ref(),
+        sent_key: form.key.as_deref(),
+    };
+    check::offers(state, &target, &model).await?;
     let writing = Writing {
         kind: form.kind,
         model: &model,

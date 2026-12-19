@@ -46,6 +46,19 @@ pub struct Form {
     pub key: Option<String>,
 }
 
+/// What Settings sends to list a provider's models: the form without its model.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Probe {
+    pub kind: Kind,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub confirmed_host: Option<String>,
+    #[serde(default)]
+    pub key: Option<String>,
+}
+
 /// An address that met the rules: where requests go, and the host confirmed for it, if it is on
 /// the person's network.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +81,8 @@ pub enum Refusal {
     PlainHttp,
     /// An address on the person's network that they have not confirmed.
     ConfirmHost,
+    /// A model the provider's own list does not name.
+    NotOffered,
 }
 
 impl Refusal {
@@ -82,6 +97,7 @@ impl Refusal {
             Self::Parts => "The address takes no user name, password, query or fragment.",
             Self::PlainHttp => "Plain HTTP is only for a host on your network. Use HTTPS.",
             Self::ConfirmHost => "Confirm this host on your network before saving.",
+            Self::NotOffered => "The provider does not offer this model. Choose another.",
         }
     }
 }

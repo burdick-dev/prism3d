@@ -1,7 +1,13 @@
 //! Settings → AI provider (ADR 0027): the server default, each profile's own in its place, and keys
 //! that are sealed and never sent back.
 
+#[path = "ai_providers/checks.rs"]
+mod checks;
 mod common;
+#[path = "ai_providers/fake.rs"]
+mod fake;
+
+use std::time::Duration;
 
 use reqwest::StatusCode;
 use reqwest::header;
@@ -16,17 +22,30 @@ struct Workshop {
     url: String,
     pool: PgPool,
     provider: Uuid,
+    /// The fake provider's `host:port`.
+    fake: String,
 }
 
 impl Workshop {
     async fn new(pool: &PgPool, settings_key: Option<prism3d::SettingsKey>) -> Self {
         let provider = common::test_provider();
         let id = provider.id;
+        let fake = fake::provider().await;
+        let ai_reach = prism3d::AiReach {
+            endpoints: prism3d::AiEndpoints {
+                anthropic: format!("http://{fake}/v1"),
+                openai: format!("http://{fake}/v1"),
+                gemini: format!("http://{fake}/v1beta"),
+            },
+            timeout: Duration::from_secs(1),
+            most_bytes: 64 * 1024,
+        };
         let app = common::serve_with(
             pool,
             common::Options {
                 providers: vec![provider],
                 settings_key,
+                ai_reach,
                 ..common::Options::default()
             },
         )
@@ -35,6 +54,7 @@ impl Workshop {
             url: format!("{}/api/ai/providers", app.url),
             pool: pool.clone(),
             provider: id,
+            fake,
         }
     }
 
@@ -76,6 +96,12 @@ impl Workshop {
         (status, serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
+    /// The fake provider at `path`, confirmed on the network, with no key or `key`.
+    fn local(&self, path: &str, key: Option<&str>) -> Value {
+        let address = format!("http://{}/{path}", self.fake);
+        compatible(&address, Some(&self.fake), key)
+    }
+
     async fn delete(&self, cookie: &str, which: &str) -> Value {
         let response = common::client()
             .delete(format!("{}/{which}", self.url))
@@ -85,6 +111,22 @@ impl Workshop {
             .expect("remove an AI provider");
         assert_eq!(response.status(), StatusCode::OK);
         response.json().await.expect("remove reply")
+    }
+
+    /// The models `which` would offer for `form`, sent without its model as Settings does.
+    async fn models(&self, cookie: &str, which: &str, mut form: Value) -> (StatusCode, Value) {
+        form.as_object_mut().map(|form| form.remove("model"));
+        let response = common::client()
+            .post(format!("{}/{which}/models", self.url))
+            .header(header::COOKIE, cookie)
+            .json(&form)
+            .send()
+            .await
+            .expect("list models");
+        let status = response.status();
+        let text = response.text().await.expect("models reply");
+        assert!(!text.contains(KEY), "a reply carried the key: {text}");
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
     async fn sealed_keys(&self) -> Vec<Vec<u8>> {
@@ -168,12 +210,13 @@ async fn your_own_provider_replaces_the_server_default_only_for_you() {
     let grace = workshop.person("Grace").await;
     assert_eq!(workshop.read(&ada).await["used"], Value::Null);
     workshop.put(&ada, "server", anthropic(Some(KEY))).await;
-    let mine = compatible("http://ollama:11434/v1/", Some("ollama:11434"), None);
+    let mine = workshop.local("v1/", None);
     let (status, saved) = workshop.put(&grace, "mine", mine).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(saved["used"], "mine");
-    assert_eq!(saved["mine"]["address"], "http://ollama:11434/v1");
-    assert_eq!(saved["mine"]["confirmed_host"], "ollama:11434");
+    let address = format!("http://{}/v1", workshop.fake);
+    assert_eq!(saved["mine"]["address"], address);
+    assert_eq!(saved["mine"]["confirmed_host"], workshop.fake);
     assert_eq!(saved["mine"]["has_key"], false);
     assert_eq!(saved["server"]["kind"], "anthropic");
 
@@ -216,10 +259,10 @@ async fn a_host_on_your_network_is_saved_only_once_confirmed() {
         "Plain HTTP is only for a host on your network. Use HTTPS."
     );
     assert!(workshop.read(&ada).await["mine"].is_null());
-    let secure = compatible("https://openrouter.ai/api/v1", None, Some(KEY));
-    let (status, saved) = workshop.put(&ada, "mine", secure).await;
+    let (status, saved) = workshop
+        .put(&ada, "mine", workshop.local("v1", Some(KEY)))
+        .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(saved["mine"]["confirmed_host"], Value::Null);
     assert_eq!(saved["mine"]["has_key"], true);
 }
 
@@ -228,15 +271,13 @@ async fn a_key_is_kept_for_the_same_provider_and_dropped_for_another() {
     let db = common::database().await;
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let ada = workshop.person("Ada").await;
-    let address = "https://openrouter.ai/api/v1";
     workshop
-        .put(&ada, "mine", compatible(address, None, Some(KEY)))
+        .put(&ada, "mine", workshop.local("v1", Some(KEY)))
         .await;
-    let (_, same) = workshop
-        .put(&ada, "mine", compatible(address, None, None))
-        .await;
+    let (_, same) = workshop.put(&ada, "mine", workshop.local("v1", None)).await;
     assert_eq!(same["mine"]["has_key"], true);
-    let moved = compatible("https://vllm.example.com/v1", None, None);
+    let host = workshop.fake.replace("127.0.0.1", "localhost");
+    let moved = compatible(&format!("http://{host}/v1"), Some(&host), None);
     let (_, elsewhere) = workshop.put(&ada, "mine", moved).await;
     assert_eq!(elsewhere["mine"]["has_key"], false);
     assert!(workshop.sealed_keys().await.is_empty());
@@ -286,6 +327,6 @@ async fn without_a_settings_key_no_key_is_saved() {
             .unwrap()
             .contains("PRISM3D_SETTINGS_KEY_FILE")
     );
-    let local = compatible("http://ollama:11434", Some("ollama:11434"), None);
+    let local = workshop.local("v1", None);
     assert_eq!(workshop.put(&ada, "mine", local).await.0, StatusCode::OK);
 }

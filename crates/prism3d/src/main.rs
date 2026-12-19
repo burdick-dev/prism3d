@@ -113,6 +113,7 @@ async fn run() -> Result<(), String> {
         filaments,
         changes,
         settings_key: config.settings_key.map(Arc::new),
+        ai_reach: prism3d::AiReach::default(),
     };
     prism3d::resume(&state.pool, &state.http, &state.sessions)
         .await

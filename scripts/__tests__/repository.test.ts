@@ -1,0 +1,89 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const workflow = Bun.YAML.parse(readFileSync(resolve(import.meta.dir, "../../.github/workflows/repo.yml"), "utf8"));
+const gate = workflow.jobs.repository;
+
+function results(rust: boolean, web: boolean) {
+  const selected = (needed: boolean) => ({ result: needed ? "success" : "skipped" });
+  return {
+    changes: { result: "success", outputs: { rust: String(rust), web: String(web) } },
+    scripts: selected(true),
+    lint: selected(true),
+    "rust-lint": selected(rust),
+    "rust-shard": selected(rust),
+    "rust-build": selected(rust),
+    rust: selected(true),
+    "web-build": selected(web),
+    web: selected(true),
+    e2e: selected(rust || web),
+    coverage: selected(rust || web),
+  };
+}
+
+function evaluate(jobs: ReturnType<typeof results>) {
+  const result = Bun.spawnSync(["python3", "-c", gate.steps[0].run], {
+    env: { PATH: process.env.PATH, JOBS: JSON.stringify(jobs) },
+  });
+  return { code: result.exitCode, error: result.stderr.toString() };
+}
+
+test("Repository always evaluates all other jobs, including new ones", () => {
+  expect(gate.name).toBe("Repository");
+  expect(gate.if).toBe("always()");
+  expect(gate.needs.toSorted()).toEqual(Object.keys(workflow.jobs).filter((name) => name !== "repository").sort());
+});
+
+test.each([
+  [true, true],
+  [true, false],
+  [false, true],
+  [false, false],
+])("accepts only the intended skips for rust=%s web=%s", (rust, web) => {
+  expect(evaluate(results(rust, web)).code).toBe(0);
+});
+
+test.each(["failure", "cancelled", "skipped"])("rejects any required job reporting %s", (state) => {
+  const jobs = results(true, true);
+  for (const name of Object.keys(jobs) as (keyof typeof jobs)[]) {
+    jobs[name].result = state;
+    const result = evaluate(jobs);
+    expect(result.code).not.toBe(0);
+    expect(result.error).toContain(name);
+    jobs[name].result = "success";
+  }
+});
+
+test("missing change-filter output is not a documentation-only change", () => {
+  const jobs = results(false, false);
+  jobs.changes.outputs.rust = "";
+  expect(evaluate(jobs).code).not.toBe(0);
+});
+
+test("rejects a missing or empty second report before the first upload", () => {
+  const action = resolve(import.meta.dir, "../../.github/actions/publish-coverage/action.yml");
+  const { steps } = Bun.YAML.parse(readFileSync(action, "utf8")).runs;
+  const dir = mkdtempSync(join(tmpdir(), "lcov-"));
+  try {
+    const rust = join(dir, "rust.info");
+    const web = join(dir, "web.info");
+    const validate = (rustPath: string, webPath: string) =>
+      Bun.spawnSync(["bash", "-e", "-c", steps[0].run], {
+        env: { PATH: process.env.PATH, RUST_REPORT: rustPath, WEB_REPORT: webPath },
+      }).exitCode;
+    const report = "SF:source\nDA:1,1\nend_of_record\n";
+    writeFileSync(rust, report);
+    expect(validate("", "")).not.toBe(0);
+    expect(validate(rust, "")).toBe(0);
+    expect(validate(rust, web)).not.toBe(0);
+    writeFileSync(web, "");
+    expect(validate(rust, web)).not.toBe(0);
+    writeFileSync(web, report);
+    expect(validate("", web)).toBe(0);
+    expect(validate(rust, web)).toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

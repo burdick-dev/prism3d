@@ -15,11 +15,11 @@ The repository workflow runs on pull requests:
 
 Semgrep Guardian scans each file an agent writes, but with a smaller rule set than `semgrep/ci`. `.semgrep/guardian-rules/` holds repository rules that copy the CI rules this repository has tripped, so an agent sees them before pushing. When `semgrep/ci` raises a new rule here, add a copy there.
 
-`main` requires the `scripts`, `rust`, `web`, and `lint` checks. Do not weaken any of them to land a change.
+`Repository` is the final GitHub Actions check for this workflow. It runs even if a dependency fails and checks every job against the change filter. A failure, cancellation or unexpected skip blocks it. When adding a job, include it in `repository.needs` and account for any intentional skips. CodeQL, CodeRabbit and Repowise checks are independent. Do not weaken any checks to land a change.
 
 A documentation-only change installs neither toolchain. The `rust` and `web` checks still report success, so the pull request can merge. A change under `web/` runs the Bun checks and does not by itself run the Rust toolchain. A workflow or `codecov.yml` change runs both suites, as does an empty diff. Other files run Rust.
 
-When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy alongside four `rust-shard` jobs. `rust-build` combines coverage only after all four pass. The required `rust` check waits for both lint and the combined report. Main coverage still runs the full workspace in one job and seeds the dependency cache the shards restore. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only` to keep source locations without linking full debug information into each test executable.
+When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy alongside four `rust-shard` jobs. `rust-build` combines coverage only after all four pass. The `rust` check waits for both lint and the combined report. Main coverage still runs the full workspace in one job and seeds the dependency cache the shards restore. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only` to keep source locations without linking full debug information into each test executable.
 
 Locally:
 
@@ -83,11 +83,14 @@ The local loop runs sequentially. For CI wall time measure from the first shard 
 
 On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests send the reports from their existing test jobs to both services after tests pass. A Repowise upload failure warns without failing CI.
 
-Codecov tracks the reports as separate `rust` and `web` flags:
+The `coverage` job checks every expected LCOV file before uploading any of them. It waits for Codecov to merge the `rust` and/or `web` uploads for this commit, run and attempt before calling `send-notifications`. `manual_trigger` keeps Codecov from judging an incomplete upload. Codecov must not wait for other CI checks because `Repository` waits for Codecov.
 
-- `codecov/project` fails when combined Rust and web coverage is below 95%.
-- `codecov/patch` fails when less than 95% of the lines a pull request adds or changes are covered.
+On PRs, [the coverage check](../../scripts/codecov.ts) uses the PR head SHA, not GitHub's temporary merge commit:
+
+- Require a fresh, successful `codecov/patch` check or commit status from Codecov. The target is 95% of changed lines.
+- Check the processed commit's combined Rust and web totals against the 95% project target in `codecov.yml`, even when Codecov does not post a `codecov/project` status.
 - A flag whose job did not run, such as `rust` on a web-only change, carries its last result forward.
+- Documentation-only PRs skip coverage. Otherwise, each wait times out after three minutes and fails the job. Re-run `coverage` after a service outage to upload fresh reports from the retained artifacts.
 
 Web coverage counts every source file under `web/src`. `bun test --coverage` reports only the files a test imports, so `scripts/web-coverage.ts` adds the rest at zero. A screen without a test lowers coverage rather than disappearing from the report. Integration tests count toward Rust coverage. The Playwright scenarios do not count toward either.
 

@@ -4,6 +4,7 @@ import { PageHeader } from "../ui";
 import { ApiClients } from "./api-clients/section";
 import { Appearance } from "./appearance";
 import { SettingsAvailability, useSettingsAvailability } from "./availability";
+import { CameraSettings } from "./camera-settings";
 import { SettingsColumns } from "./columns";
 import { SettingsHeading } from "./heading";
 import { HomeAssistant } from "./home-assistant/section";
@@ -65,9 +66,10 @@ export function Settings() {
           </SettingsColumns>
         </CategoryPane>
         <CategoryPane active={active} category="printers">
-          <SettingsColumns layoutKey={String(omitted.fleetDisplay)}>
+          <div className="settings-printer-cards">
             <PrinterDisplaySettings />
-          </SettingsColumns>
+            <CameraSettings />
+          </div>
         </CategoryPane>
         <CategoryPane active={active} category="filament">
           <SettingsColumns layoutKey={`${omitted.clients}:${omitted.spoolman}`}>

@@ -1,0 +1,147 @@
+/* Shared by a 16:9 Cameras tile and the floating viewer. Media stays interactive behind the overlays. */
+.camera-identity {
+  position: absolute;
+  inset: var(--camera-overlay-inset, 0.75rem) auto auto var(--camera-overlay-inset, 0.75rem);
+  max-inline-size: calc(100% - var(--camera-identity-clearance, 9.5rem));
+  display: grid;
+  justify-items: start;
+  gap: 0.35rem;
+  pointer-events: none;
+}
+
+.camera-identity > :not(.camera-identity-pill) {
+  pointer-events: auto;
+}
+
+.camera-identity-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding: 0.35em 0.75em;
+  border-radius: 2rem;
+  background: color-mix(in srgb, var(--scrim) 83%, transparent);
+  color: var(--on-scrim);
+  font-size: var(--camera-name-size, 0.875rem);
+  white-space: nowrap;
+}
+
+.camera-identity-pill h2 {
+  font-size: inherit;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.camera-identity-pill:has(h2:focus-visible) {
+  outline: 2px solid var(--on-scrim);
+  outline-offset: 2px;
+}
+
+.camera-identity-pill span {
+  font-size: 0.9em;
+  color: color-mix(in srgb, var(--on-scrim) 90%, transparent);
+}
+
+.camera-identity-pill i {
+  flex: none;
+  width: 0.72em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--camera-state-color, var(--status-offline));
+}
+
+.camera-identity[data-state="printing"] {
+  --camera-state-color: var(--status-printing);
+}
+
+.camera-identity[data-state="paused"] {
+  --camera-state-color: var(--status-paused);
+}
+
+.camera-identity[data-state="finished"] {
+  --camera-state-color: var(--status-finished);
+}
+
+.camera-identity[data-state="failed"] {
+  --camera-state-color: var(--status-failed);
+}
+
+.camera-print-overlay {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 2.2rem var(--camera-overlay-inset, 0.75rem) calc(var(--camera-overlay-inset, 0.75rem) + 3px);
+  background: linear-gradient(transparent, color-mix(in srgb, var(--scrim) 92%, transparent));
+  color: var(--on-scrim);
+  pointer-events: none;
+}
+
+.camera-print-facts {
+  min-width: 0;
+}
+
+.camera-print-headline,
+.camera-print-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.camera-print-headline {
+  font-size: var(--camera-headline-size, 1.125rem);
+  font-weight: 650;
+}
+
+.camera-print-detail {
+  font-size: var(--camera-detail-size, 0.75rem);
+  color: color-mix(in srgb, var(--on-scrim) 90%, transparent);
+}
+
+.camera-print-overlay .card-icon-action {
+  pointer-events: auto;
+}
+
+.camera-print-overlay .card-icon-tooltip {
+  inset-inline: auto 0;
+  translate: none;
+}
+
+.camera-print-overlay .camera-light {
+  display: grid;
+  place-items: center;
+  width: var(--camera-light-size, 2.75rem);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.camera-print-overlay .camera-light[aria-pressed="true"] {
+  background: var(--sunken);
+}
+
+.camera-print-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: color-mix(in srgb, var(--on-scrim) 25%, transparent);
+}
+
+.camera-print-progress span {
+  display: block;
+  height: 100%;
+  background: var(--status-printing);
+}
+
+@media (pointer: coarse) {
+  .camera-identity {
+    max-inline-size: calc(100% - var(--camera-identity-clearance, 10.5rem));
+  }
+}

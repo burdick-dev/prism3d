@@ -11,7 +11,16 @@ export function FleetLayoutSwitch({ layout, ready, setLayout }: Pick<FleetDispla
   return (
     <fieldset className="fleet-layout-switch" aria-label="Fleet view">
       {choices.map(({ key, icon }) => (
-        <button key={key} type="button" aria-pressed={ready && layout === key} onClick={() => setLayout(key)}>
+        <button
+          key={key}
+          type="button"
+          aria-pressed={ready && layout === key}
+          onClick={(event) => {
+            // Cards can remove the disclosure that had focus before a pointer click.
+            event.currentTarget.focus({ preventScroll: true });
+            setLayout(key);
+          }}
+        >
           <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
             <path d={icon} />
           </svg>

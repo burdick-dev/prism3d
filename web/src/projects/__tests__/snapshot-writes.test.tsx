@@ -137,6 +137,39 @@ async function selected() {
   return result;
 }
 
+test.each(["restricted", "unknown"])("withhold only restore when its permission is %s", async (restore) => {
+  const { section, user, api, button } = await writer([summary]);
+  api.route(`GET ${path}/one`, { body: { ...snapshot, zip_export: "unreviewed", restore } });
+  await user.click(button("View snapshot Baseline"));
+  await section.findByRole("heading", { name: "Baseline" });
+  expect(section.queryAllByRole("button", { name: /restore/i }).length).toBe(0);
+  expect(section.getByText(/restore.*historical dependenc/i).textContent).toContain(restore);
+  expect(section.getByRole("link", { name: "Download ZIP" })).toBeTruthy();
+  expect(button("Mark as release")).toBeTruthy();
+});
+
+test("an undecided use identifies the selected revision without blocking an allowed ZIP", async () => {
+  const { section, user, api, button } = await writer([summary]);
+  const permissions = { basis: "permission", uses: { zip_export: "allowed" } };
+  const files = [{ ...snapshot.files[0], permissions }];
+  api.route(`GET ${path}/one`, { body: { ...snapshot, files, zip_export: "allowed", restore: "unknown" } });
+  await user.click(button("View snapshot Baseline"));
+  await section.findByRole("heading", { name: "Baseline" });
+  expect(section.getByText(/restore.*unknown.*clip.obj, revision 1/i)).toBeTruthy();
+  expect(section.getByRole("link", { name: "Download ZIP" })).toBeTruthy();
+});
+
+test("unknown ZIP permission still permits an unreviewed legacy restore", async () => {
+  const { section, user, api, button } = await writer([summary]);
+  api.route(`GET ${path}/one`, { body: { ...snapshot, zip_export: "unknown", restore: "unreviewed" } });
+  await user.click(button("View snapshot Baseline"));
+  await section.findByRole("heading", { name: "Baseline" });
+  expect(section.queryAllByRole("link", { name: "Download ZIP" }).length).toBe(0);
+  expect(section.getByText(/ZIP export.*unknown.*historical dependenc/i)).toBeTruthy();
+  await user.click(button("Restore as new project"));
+  expect(button("Confirm restore")).toBeTruthy();
+});
+
 test("only a matching release receipt replaces the one-way action with a release badge", async () => {
   const { section, user, api, button } = await selected();
   expect(section.getAllByText(/does not publish/i).length).toBeGreaterThan(0);

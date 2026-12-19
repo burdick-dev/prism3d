@@ -66,6 +66,90 @@ test("a service without file counts retains the import without requesting file h
   expect(api.sent("GET", files)).toHaveLength(0);
 });
 
+test("a location-bound save explains why the project cannot move", async () => {
+  const permissions = { basis: "permission", uses: { managed_storage: "allowed" } };
+  const reviewed = { ...imported, revisions: [{ ...root, permissions }] };
+  fakeApi({
+    [`GET ${detail}`]: { body: project },
+    [`GET ${files}`]: { body: { files: [reviewed, exchange] } },
+  });
+  openProject();
+  expect(await screen.findByText(/permission for a new storage location/i)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Move project" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Add file" })).toBeTruthy();
+});
+
+test("the project credits describe only the initial save in a multi-file project", async () => {
+  fakeApi({
+    [`GET ${detail}`]: { body: project },
+    [`GET ${files}`]: { body: { files: [imported, exchange] } },
+  });
+  openProject();
+  expect(await screen.findByText(/initial save/i)).toBeTruthy();
+  expect(screen.getByText("CC BY")).toBeTruthy();
+});
+
+test("history keeps conflicting credits on their own save and treats metadata as text", async () => {
+  const attribution = {
+    method: "download",
+    acquired_at: "2026-04-01T10:00:00Z",
+    user: { creator: "Ada", profile_author: "Jo", license: "CC BY", source_url: "https://example.org/model" },
+    embedded: {
+      creator: "Lee",
+      profile_author: null,
+      license: "<img src='/tracking'>",
+      license_url: "https://example.org/terms",
+      source_url: "javascript:alert(1)",
+    },
+  };
+  const permissions = { basis: "permission", uses: { managed_storage: "allowed", zip_export: "restricted" } };
+  const print = { ...imported, revisions: [{ ...root, attribution, permissions }] };
+  const api = fakeApi({
+    [`GET ${detail}`]: { body: project },
+    [`GET ${files}`]: { body: { files: [print, exchange] } },
+  });
+  const user = openProject();
+  const initial = within(await screen.findByRole("group", { name: "clip.3mf, revision 1" }));
+  await user.click(initial.getByText(/attribution and permissions/i));
+  expect(initial.getByText("download")).toBeTruthy();
+  expect(initial.getByText("2026-04-01T10:00:00Z")).toBeTruthy();
+  expect(initial.getByRole("row", { name: /User.*Embedded/ })).toBeTruthy();
+  expect(initial.getByRole("row", { name: "Creator Ada Lee" })).toBeTruthy();
+  expect(initial.getByRole("row", { name: "Profile author Jo Unknown" })).toBeTruthy();
+  expect(initial.getByRole("row", { name: "License CC BY <img src='/tracking'>" })).toBeTruthy();
+  expect(initial.getByRole("row", { name: "License URL Unknown https://example.org/terms" })).toBeTruthy();
+  expect(initial.getByRole("row", { name: "Source https://example.org/model javascript:alert(1)" })).toBeTruthy();
+  expect(initial.queryByRole("link", { name: /example.org|javascript:/ })).toBeNull();
+  expect(api.sent("GET", "/model")).toHaveLength(0);
+  expect(api.sent("GET", "/terms")).toHaveLength(0);
+  expect(initial.getByText(/Managed storage: allowed/)).toBeTruthy();
+  expect(initial.getByText(/ZIP export: restricted/)).toBeTruthy();
+  expect(initial.getByText(/Restore: unknown/)).toBeTruthy();
+  const later = within(screen.getByRole("group", { name: "thin.STEP, revision 2" }));
+  expect(later.getByText(/attribution unknown.*permissions unreviewed/i)).toBeTruthy();
+  expect(later.queryByText(/Ada|CC BY/)).toBeNull();
+});
+
+test("a license on a later save is not a permission or a reason to fill missing credits", async () => {
+  const attribution = {
+    method: "local_upload",
+    acquired_at: second.saved_at,
+    user: { license: "CC0" },
+    embedded: { creator: "  " },
+  };
+  const cad = { ...exchange, revisions: [first, { ...second, attribution }] };
+  fakeApi({
+    [`GET ${detail}`]: { body: project },
+    [`GET ${files}`]: { body: { files: [imported, cad] } },
+  });
+  const user = openProject();
+  const row = within(await screen.findByRole("group", { name: "thin.STEP, revision 2" }));
+  await user.click(row.getByText(/attribution and permissions/i));
+  expect(row.getByRole("row", { name: "Creator Unknown Unknown" })).toBeTruthy();
+  expect(row.getByRole("row", { name: "License CC0 Unknown" })).toBeTruthy();
+  expect(row.getByText(/permissions unreviewed/i)).toBeTruthy();
+});
+
 test("read-only history shows both branches with their actual parent and exact downloads, not write actions", async () => {
   fakeApi({
     [`GET ${detail}`]: { body: { ...project, can_move: false } },

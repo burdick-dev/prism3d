@@ -102,6 +102,7 @@ fn extracts_makerworld_text_and_prefers_the_embedded_model_photo() {
                   <m:metadata name="Copyright">Not a license</m:metadata>
                   <m:metadata name="License">Standard Digital File License</m:metadata>
                   <m:metadata name="ProfileTitle"><![CDATA[Large / Small]]></m:metadata>
+                  <m:metadata name="ProfileAuthor"> Pat  &amp; Lee </m:metadata>
                   <m:metadata name="DesignerCover">other-name.jpg</m:metadata>
                   <m:metadata name="Description">&amp;lt;p&amp;gt;A model &amp;amp; its stand.&amp;lt;/p&amp;gt;
                     &amp;lt;p&amp;gt;&amp;amp;nbsp;&amp;lt;/p&amp;gt;
@@ -127,6 +128,7 @@ fn extracts_makerworld_text_and_prefers_the_embedded_model_photo() {
         Some("Standard Digital File License")
     );
     assert_eq!(actual.profile_title.as_deref(), Some("Large / Small"));
+    assert_eq!(actual.profile_author.as_deref(), Some("Pat & Lee"));
     assert_eq!(
         actual.description.as_deref(),
         Some(
@@ -136,6 +138,26 @@ fn extracts_makerworld_text_and_prefers_the_embedded_model_photo() {
     let cover = actual.cover.unwrap();
     assert_eq!(cover.path, COVER);
     assert_eq!(cover.content_type, "image/webp");
+}
+
+#[test]
+fn profile_author_requires_an_explicit_model_level_value() {
+    let staged = package(
+        "",
+        &[(
+            MODEL,
+            br#"<model>
+                <metadata name="Designer">Model designer</metadata>
+                <metadata name="Author">Model author</metadata>
+                <metadata name="ProfileTitle">Draft by Pat</metadata>
+                <resources><object><metadata name="ProfileAuthor">Object author</metadata></object></resources>
+            </model>"#,
+        )],
+    );
+    let actual = read(&staged);
+    assert_eq!(actual.creator.as_deref(), Some("Model designer"));
+    assert_eq!(actual.profile_title.as_deref(), Some("Draft by Pat"));
+    assert_eq!(actual.profile_author, None);
 }
 
 #[test]
@@ -447,6 +469,8 @@ fn drops_overlong_fields_and_keeps_metadata_precedence() {
             <metadata name="Designer">New<!-- comment --> designer<?ignore me?></metadata>
             <metadata name="Designer">   </metadata>
             <metadata name="Author">Later author</metadata>
+            <metadata name="ProfileAuthor">{long_label}!</metadata>
+            <metadata name="ProfileAuthor">{long_label}</metadata>
             <metadata name="License">Invalid<embedded/></metadata>
             <metadata name="LicenseTerms"> Later&#32;license </metadata>
             <metadata name="Description">{description}!</metadata>
@@ -457,6 +481,7 @@ fn drops_overlong_fields_and_keeps_metadata_precedence() {
     let actual = read(&staged);
     assert_eq!(actual.title.as_deref(), Some(long_label.as_str()));
     assert_eq!(actual.creator.as_deref(), Some("New designer"));
+    assert_eq!(actual.profile_author.as_deref(), Some(long_label.as_str()));
     assert_eq!(actual.license.as_deref(), Some("Later license"));
     assert_eq!(actual.description.as_deref(), Some(description.as_str()));
 }

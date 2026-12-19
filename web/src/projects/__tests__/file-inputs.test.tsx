@@ -79,6 +79,49 @@ async function addFile(body: unknown = history) {
   return { api, user, dialog, submit: dialog.getByRole<HTMLButtonElement>("button", { name: "Add file" }) };
 }
 
+test("a restricted ancestor blocks transfer before a derived save, not an unrelated addition", async () => {
+  const permissions = { basis: "permission", uses: { remix: "restricted" }, in_scope: true };
+  const reviewed = { ...base, revisions: [{ ...first, permissions }, second] };
+  const { api, user, dialog, submit } = await addFile({ models, files: [reviewed, lid] });
+  const input = await dialog.findByRole("checkbox", { name: "Base · clip.step, revision 2" });
+  await user.click(input);
+  expect(dialog.getByText(/check remix permission/i)).toBeTruthy();
+  expect(submit.disabled).toBe(true);
+  expect(api.sent("POST", files)).toHaveLength(0);
+  await user.click(input);
+  expect(submit.disabled).toBe(false);
+});
+
+test("a save from a reviewed parent needs current permission for that exact source", async () => {
+  const permissions = { basis: "permission", uses: { remix: "allowed" }, in_scope: false };
+  const reviewed = { ...base, revisions: [{ ...first, permissions }] };
+  const { api, user } = show(<FileAction project={project} parent={{ revision: first, number: 1 }} />, {
+    models,
+    files: [reviewed],
+  });
+  await user.click(screen.getByRole("button", { name: /Save revision from/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.upload(dialog.getByLabelText("Project file"), new File(["edit"], "clip.step"));
+  expect(await dialog.findByText(/check remix permission/i)).toBeTruthy();
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Save revision" }).disabled).toBe(true);
+  expect(api.sent("POST", files)).toHaveLength(0);
+});
+
+test("a recorded conversion still follows the old input when checking whether to upload a remix", async () => {
+  const permissions = { basis: "permission", uses: { remix: "allowed" }, in_scope: true };
+  const input = { ...first, permissions: { ...permissions, uses: {} } };
+  const converted = { ...original, permissions, derivation: { revision_ids: [first.id] } };
+  const filesToReview = [
+    { ...base, revisions: [input, { ...second, permissions }] },
+    { ...plate, revisions: [converted] },
+  ];
+  const { user, dialog, submit } = await addFile({ models, files: filesToReview });
+  const plateInput = await dialog.findByRole("checkbox", { name: /clip.3mf/ });
+  await user.click(plateInput);
+  expect(dialog.getByText(/Check remix permission for clip.step/)).toBeTruthy();
+  expect(submit.disabled).toBe(true);
+});
+
 test("adding a file records the chosen model and exact input revisions, even across identical names", async () => {
   const { user, api, dialog, submit } = await addFile();
   const model = await dialog.findByRole<HTMLSelectElement>("combobox", { name: "Model" });

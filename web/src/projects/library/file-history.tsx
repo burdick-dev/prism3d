@@ -8,6 +8,7 @@ import { PreviewAction } from "../preview/preview-action";
 import { TraceAction } from "../trace/trace-action";
 import { Lineage, useLineage } from "./lineage";
 import { RecordInputs } from "./record-inputs";
+import { RevisionCredit } from "./revision-credit";
 import { RetentionPreview, RevisionPin } from "./revision-retention";
 import { FileAction } from "./save-file";
 
@@ -80,6 +81,7 @@ function RevisionRow({ project, file, revision, number, parent }: RowProps) {
         </div>
         <RevisionActions project={project} revision={revision} number={number} />
       </div>
+      <RevisionCredit revision={revision} label={label} />
       <Lineage revision={revision} />
       {imported && <ImportDownloads project={project} />}
     </fieldset>

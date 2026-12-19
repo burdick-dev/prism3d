@@ -355,7 +355,7 @@ async fn existing_project_checks_generation_model_and_parent_then_publishes_once
     response_json(submit(&plan).await, 409).await;
 }
 
-async fn send(api: &Api, profile: Uuid, form: Form) -> Response {
+pub(super) async fn send(api: &Api, profile: Uuid, form: Form) -> Response {
     request(api, profile, form)
         .header("X-Prism3D-Import-Scope", profile.to_string())
         .send()

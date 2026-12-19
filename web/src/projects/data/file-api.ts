@@ -5,7 +5,26 @@ export type ProjectModel = { id: string; name: string };
 export type ProjectHistory = { generation?: number; models?: ProjectModel[]; files: ProjectFile[] };
 export type Derivation = { revision_ids: string[]; tool: string | null; settings: string | null };
 
-export type FileRevision = {
+export type Claims = {
+  creator?: string | null;
+  profile_author?: string | null;
+  license?: string | null;
+  license_url?: string | null;
+  source_url?: string | null;
+};
+
+type Use = "managed_storage" | "editable_copy" | "zip_export" | "remix" | "restore";
+export type Permissions = {
+  basis: "permission" | "own_design";
+  uses: Partial<Record<Use, "allowed" | "restricted">>;
+  in_scope?: boolean;
+};
+export type RevisionRights = {
+  attribution?: { method: string; acquired_at: string; user: Claims; embedded: Claims };
+  permissions?: Permissions | null;
+};
+
+export type FileRevision = RevisionRights & {
   id: string;
   parent_revision_id: string | null;
   derivation: Derivation | null;
@@ -18,9 +37,9 @@ export type FileRevision = {
   pinned?: boolean;
   automatic?: boolean;
 } & (
-  | { origin: "manual_import" | "local_upload" | "own_design" | "parent"; saved_by: string }
-  | { origin: "external"; saved_by: null }
-);
+    | { origin: "manual_import" | "local_upload" | "own_design" | "attributed_import" | "parent"; saved_by: string }
+    | { origin: "external"; saved_by: null }
+  );
 
 export type ProjectFile = {
   id: string;
@@ -84,7 +103,7 @@ export async function saveFile(save: FileSave) {
   const fallback = "Could not save the file. Try again.";
   const response = await upload(`${projectApi(save.id)}/files`, fileForm(save), fallback);
   const reply = await response.json().catch(() => null);
-  if (response.status === 422) throw new FileRejected(errorMessage(reply?.error, fallback));
+  if (response.status === 422 || response.status === 403) throw new FileRejected(errorMessage(reply?.error, fallback));
   if (![200, 201].includes(response.status)) throw new Error(errorMessage(reply?.error, fallback));
   if (![reply?.file_id, reply?.revision_id].every(isNonEmptyString)) throw new Error(fallback);
 }

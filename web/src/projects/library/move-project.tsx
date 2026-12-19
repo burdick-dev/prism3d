@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Banner, Button } from "../../ui";
+import type { ProjectHistory } from "../data/file-api";
 import type { Project } from "../data/library-api";
 import { projectSource } from "../data/project-presentation";
 import { useDestination } from "../data/use-destination";
@@ -9,8 +10,11 @@ import { ProjectCover } from "./project-cover";
 import "../../confirm-dialog.css";
 import "./move-project.css";
 
-export function MoveProject({ project }: { project: Project }) {
+export function MoveProject({ project, history }: { project: Project; history?: ProjectHistory }) {
   const [open, setOpen] = useState(false);
+  if (history?.files.some((file) => file.revisions.some((revision) => revision.permissions))) {
+    return <p>Reviewed files need permission for a new storage location.</p>;
+  }
   return (
     <>
       <Button type="button" variant="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>

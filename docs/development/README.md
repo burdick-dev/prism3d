@@ -92,6 +92,42 @@ Writers send JSON:
 
 Both POSTs return 201, or 200 for a matching retry. Use a fresh UUID per intent, reuse it after a lost response, and never change the payload on retry. Reusing a committed request ID with different parameters returns 409. Snapshot writes do not advance the source project's generation.
 
+### My Designs
+
+`/api/projects/designs` belongs to the current profile, not the members of a project. The existing Projects session gate applies even in an open workshop. Responses are private and non-cacheable. Send JSON (up to 32 KiB) without an owner or profile field.
+
+`GET` returns `{"revision":"…","items":[…]}` in manual order. The empty list before the first save uses the nil UUID. Each item has `id`, `status` (`active`, `set_aside` or `completed`), `details` and `target`. Filter the returned order by status; do not sort by priority. This revision covers personal edits, **not** changes in Library access. Read again before resuming work and discard the old list on profile changes.
+
+Each read returns up to 100 items. If the response includes `next`, request the following page with `?after={next}&revision={revision}`. On 409 the cursor is no longer valid; restart at the first page rather than combining different versions.
+
+`POST` appends an active item. For example:
+
+```json
+{
+  "request_id": "224389c0-ebef-480b-a98d-7273e3290fac",
+  "details": { "title": "Try a thicker hinge", "stage": "design", "material": "PETG" }
+}
+```
+
+Use a fresh request UUID per experiment, even when two experiments use the same revision. Expect `201 {"id":"…"}` or `200` with the same ID on a matching retry. A retry never overwrites later edits. Reusing the ID for different content or after removing the item returns 409.
+
+- `details` requires a title (1–200 characters). Optional fields are `notes` (4,000 characters), `printer_type` and `material` (120 each), and `source_url` (HTTP or HTTPS without credentials, up to 4,096 bytes). The service saves the link without fetching it. Preferences are text, not assignments or reservations.
+- `stage` defaults to `idea`. Choose `idea`, `design`, `preparing`, `testing` or `ready` in any sequence. `priority` is `low`, `normal` (default) or `high`. Neither changes status or order.
+- Optional `target` is `null` or `{"project_id":"…"}` with at most one additional `model_id`, `revision_id` or `snapshot_id` in that project. Read access suffices. No file is copied, pinned or advanced to a newer save. If access or the target disappears, the entire target becomes `{"unavailable":true}`; the person's own details remain theirs.
+
+`PUT` accepts `{"revision":"…","change":{"action":"set_aside","id":"…"}}` with the current list revision and the item's ID. Success returns `{"revision":"…"}`. Refresh after a write. On 409, reload instead of overwriting a concurrent change or repeating an invalid transition.
+
+| Action | Effect |
+| --- | --- |
+| `edit` | Send the changed fields in `details`. Omitted fields stay unchanged. Clear notes, a URL or preferences with `null`. |
+| `link` | Replace `target` with an accessible reference, or send explicit `null` to detach. |
+| `move` | Place an active item before another active item's UUID in `before`, or last with `before: null`. Inactive items keep their slots. |
+| `set_aside` / `resume` | Move between active and set aside. |
+| `complete` / `reopen` | Move between active and completed. |
+| `remove` | Delete the personal item, never its Library content. |
+
+Unknown or other profiles' item IDs and inaccessible links return 404 against the current list. Resuming or reopening an unavailable link also returns 404. The owner can still detach it or remove the item. No operation changes a production request or starts a printer.
+
 ## Workshop screen
 
 From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/join`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` lists printers but cannot add one, `/login` is a plain page, and `/settings` is only a placeholder. The printer API accepts JSON only, so a form on another site cannot add or change a printer.

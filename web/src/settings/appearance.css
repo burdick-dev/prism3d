@@ -41,7 +41,7 @@
   gap: 0.375rem;
   min-height: 2.75rem;
   padding: 0.25rem 0.35rem;
-  border: 1px solid transparent;
+  border: 2px solid transparent;
   border-radius: 0.5rem;
   color: var(--ink);
   font: var(--type-body-strong);
@@ -58,7 +58,7 @@
 }
 
 .appearance-picker input:checked + span {
-  border-color: var(--line);
+  border-color: var(--accent);
   background: var(--surface);
 }
 

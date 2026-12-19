@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type Category, categories, settingsPath } from "./paths";
 
 function readCategory() {
@@ -13,32 +13,41 @@ function followInPlace(event: MouseEvent<HTMLAnchorElement>) {
 
 export function useSettingsLocation() {
   const [requested, setRequested] = useState(readCategory);
-  const historyFocus = useRef(false);
+  const restoreFocus = useRef(false);
   const navigation = useRef<HTMLElement>(null);
 
-  useEffect(() => {
-    function restore() {
-      historyFocus.current = true;
-      setRequested(readCategory());
-    }
-    window.addEventListener("popstate", restore);
-    return () => window.removeEventListener("popstate", restore);
+  const trackCategoryLink = useCallback((link: HTMLAnchorElement | null) => {
+    if (!link) return;
+    return () => {
+      // Ref cleanup runs before React removes a category that has become unavailable.
+      if (document.activeElement === link) restoreFocus.current = true;
+    };
   }, []);
 
   useEffect(() => {
-    if (!historyFocus.current) return;
-    historyFocus.current = false;
-    navigation.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+    function restore() {
+      const category = readCategory();
+      if (category === requested) return;
+      restoreFocus.current = true;
+      setRequested(category);
+    }
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
   }, [requested]);
+
+  useEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    navigation.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+  });
 
   function follow(event: MouseEvent<HTMLAnchorElement>, category: Category) {
     if (!followInPlace(event)) return;
     event.preventDefault();
     if (requested === category) return;
-    historyFocus.current = false;
     window.history.pushState(null, "", settingsPath(category));
     setRequested(category);
   }
 
-  return { requested, navigation, follow };
+  return { requested, navigation, follow, trackCategoryLink };
 }

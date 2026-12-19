@@ -2,22 +2,20 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import type { Category } from "./paths";
 
 type Section = "clients" | "spoolman" | "projects" | "proxies" | "tailscale";
-type Omitted = Partial<Record<Section, true>>;
+const initialOmissions = { clients: false, spoolman: false, projects: false, proxies: false, tailscale: false };
 
 export const SettingsAvailability = createContext<((section: Section, unavailable: boolean) => void) | null>(null);
 
 export function useSettingsAvailability() {
-  const [omitted, setOmitted] = useState<Omitted>({});
+  const [omitted, setOmitted] = useState(initialOmissions);
   const report = useCallback((section: Section, unavailable: boolean) => {
-    setOmitted((previous) =>
-      Boolean(previous[section]) === unavailable ? previous : { ...previous, [section]: unavailable || undefined },
-    );
+    setOmitted((previous) => (previous[section] === unavailable ? previous : { ...previous, [section]: unavailable }));
   }, []);
   const missing = {
     workshop: false,
     filament: omitted.clients && omitted.spoolman,
     projects: omitted.projects,
-  } satisfies Record<Category, boolean | undefined>;
+  } satisfies Record<Category, boolean>;
   return { report, missing, networkUnavailable: omitted.proxies && omitted.tailscale };
 }
 

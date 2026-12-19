@@ -29,12 +29,23 @@ export function ProjectsSettings() {
       <div className="settings-columns settings-projects">
         <StoragePanel storage={storage} />
         <DiscoverSettingsPanel settings={settings} editor={editor} unavailable={discoverUnavailable} />
-        <div className="settings-card settings-project-policies">
-          <SettingsHeading title="Project configuration" scope="Workshop" />
-          <RevisionPolicies key={storage.data?.revision} locations={storage.data?.locations ?? []} />
-        </div>
+        <ProjectPolicySettings storage={storage} />
       </div>
     </section>
+  );
+}
+
+function ProjectPolicySettings({ storage }: { storage: ReturnType<typeof useStorageSettings> }) {
+  return (
+    <div className="settings-card settings-project-policies">
+      <SettingsHeading title="Project configuration" scope="Workshop" />
+      {/* A late first storage response must not remount an editor the user already opened. */}
+      {storage.isFetched ? (
+        <RevisionPolicies key={storage.data?.revision} locations={storage.data?.locations ?? []} />
+      ) : (
+        <p role="status">Loading policy scopes…</p>
+      )}
+    </div>
   );
 }
 

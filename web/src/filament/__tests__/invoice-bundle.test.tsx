@@ -214,3 +214,9 @@ test("a total near the largest number still shares without overflowing", async (
   // Money past 1e21 is written with an exponent; what matters is that it is not Infinity.
   expect(within(card("01")).getByText("USD 5e+307")).toBeTruthy();
 });
+
+test("a total past 2^53 cents keeps its cents when shared", async () => {
+  await openBundle([bundle({ total: 27021597764222980, pack: 3, spools: 3 })]);
+
+  expect(within(card("01")).getByText("USD 9007199254740994.00")).toBeTruthy();
+});

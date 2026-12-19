@@ -1,6 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import { signIn } from "./sign-in";
 
+const profileScope = "67156da3-620e-499c-889b-8359d95ddd16";
+const preferencePath = "**/api/printers/display-preference";
+
 async function simulatedFleet(page: Page) {
   const model = { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" };
   const printer = { model, toolheads: [], bed_temp: 60, light_on: null };
@@ -72,14 +75,15 @@ for (const width of [1280, 390]) {
 
 test("Settings changes the default; the Printers page only changes this visit", async ({ page }) => {
   let saved = "cards";
-  const writes: string[] = [];
-  await page.route("**/api/printers/display-preference", (route) => {
+  const writes: { default_view: string; profile_scope: string }[] = [];
+  await page.route(preferencePath, (route) => {
     if (route.request().method() === "PUT") {
-      saved = route.request().postDataJSON().default_view;
-      writes.push(saved);
+      const update = route.request().postDataJSON();
+      saved = update.default_view;
+      writes.push(update);
       return route.fulfill({ status: 204 });
     }
-    return route.fulfill({ json: { default_view: saved } });
+    return route.fulfill({ json: { default_view: saved, profile_scope: profileScope } });
   });
   await simulatedFleet(page);
   const mode = page.getByRole("group", { name: "Fleet view" });
@@ -94,7 +98,7 @@ test("Settings changes the default; the Printers page only changes this visit", 
   await chooser.getByRole("button", { name: "Compact" }).click();
   await expect(chooser).toBeHidden();
   await expect(page.getByRole("button", { name: "Default view: Compact" })).toBeFocused();
-  expect(writes).toEqual(["compact"]);
+  expect(writes).toEqual([{ default_view: "compact", profile_scope: profileScope }]);
 
   await page.goto("/");
   await expect(compact).toHaveAttribute("aria-pressed", "true");
@@ -107,5 +111,27 @@ test("Settings changes the default; the Printers page only changes this visit", 
   await page.reload();
   await expect(compact).toHaveAttribute("aria-pressed", "true");
   await expect(detail).toHaveAttribute("aria-expanded", "false");
-  expect(writes).toEqual(["compact"]);
+  expect(writes).toEqual([{ default_view: "compact", profile_scope: profileScope }]);
+});
+
+test("restoring a mounted fleet rereads the default and closes its Compact disclosures", async ({ page }) => {
+  await page.route(preferencePath, (route) =>
+    route.fulfill({ json: { default_view: "compact", profile_scope: profileScope } }),
+  );
+  await simulatedFleet(page);
+  const mode = page.getByRole("group", { name: "Fleet view" });
+  const show = page.getByRole("button", { name: "Show details, Atlas" });
+  await show.click();
+  await expect(page.getByRole("button", { name: "Hide details, Atlas" })).toBeVisible();
+  const search = page.getByRole("textbox", { name: "Find a printer" });
+  await search.fill("Atlas");
+  await mode.getByRole("button", { name: "Cards" }).click();
+
+  // Exercise the browser event without relying on engine-specific eligibility for the back/forward cache.
+  const reread = page.waitForResponse((response) => response.url().endsWith("/api/printers/display-preference"));
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  expect((await reread).ok()).toBe(true);
+  await expect(mode.getByRole("button", { name: "Compact" })).toHaveAttribute("aria-pressed", "true");
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  await expect(search).toHaveValue("Atlas");
 });

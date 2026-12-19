@@ -49,7 +49,7 @@ export function Workshop({
         onChange={onChange}
       />
       <FleetList
-        printers={display.ready ? printers : null}
+        printers={printers}
         results={results}
         view={view}
         detailsFor={display.detailsFor}

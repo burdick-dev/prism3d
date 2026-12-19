@@ -52,6 +52,7 @@ enum FleetView {
 #[derive(Deserialize, Serialize)]
 struct Preference {
     default_view: FleetView,
+    profile_scope: Uuid,
 }
 
 async fn read(
@@ -64,7 +65,10 @@ async fn read(
         .ok_or(UNAUTHORIZED)?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(Preference { default_view }),
+        Json(Preference {
+            default_view,
+            profile_scope: profile,
+        }),
     )
         .into_response())
 }
@@ -74,6 +78,10 @@ async fn save(
     SignedInProfile(profile): SignedInProfile,
     Json(preference): Json<Preference>,
 ) -> ApiResult<StatusCode> {
+    // A request prepared before the browser switched profiles must not change either profile.
+    if preference.profile_scope != profile {
+        return Err(ApiError::Status(StatusCode::PRECONDITION_FAILED));
+    }
     let saved = store::save(&state.pool, profile, preference.default_view)
         .await
         .map_err(error::internal("save fleet display preference"))?;

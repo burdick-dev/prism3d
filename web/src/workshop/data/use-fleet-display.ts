@@ -3,11 +3,10 @@ import { type FleetLayout, useFleetPreference } from "./fleet-preference";
 
 /** Presentational state belongs to the visit, not to an individual card or the saved default. */
 export function useFleetDisplay() {
-  const { data, isPending, isFetching, refetch } = useFleetPreference();
+  const { data, refetch } = useFleetPreference();
   const [temporary, setLayout] = useState<FleetLayout | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const layout = temporary ?? data ?? "cards";
-  const ready = temporary !== null || (!isPending && !isFetching);
+  const layout = temporary ?? data?.layout ?? "cards";
 
   useEffect(() => {
     function restore(event: PageTransitionEvent) {
@@ -34,7 +33,7 @@ export function useFleetDisplay() {
     return layout === "compact" ? { expanded: expanded.has(id), onToggle: () => toggle(id) } : undefined;
   }
 
-  return { layout, ready, setLayout, detailsFor };
+  return { layout, setLayout, detailsFor };
 }
 
 export type FleetDisplay = ReturnType<typeof useFleetDisplay>;

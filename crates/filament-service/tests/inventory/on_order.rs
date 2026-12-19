@@ -2,7 +2,7 @@
 //! is listed on its own and nowhere in stock, takes no move, weighing, use or drying, and joins
 //! stock when it is received into a place, alone or with others from the order.
 
-mod support;
+use crate::support;
 
 use reqwest::Method;
 use serde_json::Value;

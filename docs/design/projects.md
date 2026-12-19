@@ -30,6 +30,16 @@ Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=
 - Resume the chosen work, not the latest project revision. If access has changed, show the reference as unavailable without displaying cached project details. Check this with two profiles sharing a project and after switching profiles.
 - Show preparation progress in context when available. Do not add a separate workflow or slicing queue tab. Sending a plate to production is a separate choice from saving or completing a design and never starts the printer.
 
+## Library intake beyond one 3MF
+
+These are behavioral requirements for [#33](https://github.com/burdick-dev/prism3d/issues/33), not approval of new screens. Use the [active design process](README.md#which-designs-to-use). The approved single-3MF flow below describes today's behavior. When [reviewed intake ships](../development/library-intake.md#transition-from-immediate-3mf-uploads), it replaces step 4 even for one valid 3MF: dropping or choosing a file starts review, not upload. Keep the listing and selection available while the person supplies missing evidence or chooses to save only the link.
+
+- A locally authored design can start without a community account, a source URL or a printer. A saved URL is a private reference, not a download. Keep **Open on site** separate from choosing a completed file.
+- Before a transfer, show what leaves the device, where it will be stored and who can access it. Distinguish a device-only action from a server folder. If a use is not authorized, explain which entry prevents it and offer only available, permitted alternatives.
+- Show the proposed project and model grouping, original filenames, file kinds and exact parents. Make separate print profiles distinguishable from updates. Let people correct one decision without losing the rest. Never merge by name or content alone.
+- Show creator, profile author and license per save, with the source of each value. Keep unknowns visible. A project summary must not imply one license covers every file.
+- Make review, correction, cancellation and retry work with a keyboard and on a phone. Confirm the saved selection only after a receipt. See the [intake contract](../development/library-intake.md) for examples and failure cases.
+
 ## First: drop one 3MF from Discover
 
 Discover import for [#33](https://github.com/burdick-dev/prism3d/issues/33) and storage locations following [#15](https://github.com/burdick-dev/prism3d/issues/15). For setup, see the [Library guide](../guides/projects-library.md).

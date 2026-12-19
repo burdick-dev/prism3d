@@ -244,3 +244,25 @@ Each work item has its own identity. It can start without a project or reference
 The profile owns the item's notes, stage, priority, preferences and resume point, and the manual order of its list. Priority does not determine position. Project membership grants no access to another person's items. Scope reads, edits and reordering to the authenticated profile, not a caller-supplied owner. Recheck Library access before returning linked details or resuming work. A reference is not an access grant. On revocation, withhold protected data and actions; switching profiles must not reveal the previous person's cached work.
 
 Completing or removing an item changes neither the Library nor a production request. Saving a revision, releasing a snapshot or preparing a plate does not submit work. Submission is explicit, and production can accept an already sliced plate without a personal item. A finished print does not close a design.
+
+### Library intake and per-revision attribution
+
+> Every revision has an **origin**: an imported source (its URL, author, license, and the connector), a parent in this app, or "created here".
+
+~~Every revision has an **origin**: an imported source (its URL, author, license, and the connector), a parent in this app, or "created here".~~
+
+Record **how the save was obtained** separately from **what it changes**. An updated download can have both a new source record and an exact edit parent. A locally authored design needs no listing URL. A local upload of someone else's file does not make the uploader the author. A project, model, filename, extension or digest is not evidence of origin, ownership or permission.
+
+For [#33](https://github.com/burdick-dev/prism3d/issues/33), one confirmed import writes to **one project at one storage location**. Review a group together, but give each file its own decision and each save its own attribution. Keep a single initial revision for Library presentation, not a project-wide license or a constraint that this file must be a 3MF. An alternate print profile is a separate file unless the person identifies it as an update to a specific save. Starting another project is a separate confirmation, not a partial success of the first one.
+
+Keep the existing same-file parent and same-project input rules. Starting a new model or project from an accessible save creates a new file history. Record the exact source revision as provenance, not a cross-project edit parent or a live dependency on another project's storage. Require permission to use and copy that source into the destination. Preserve transferable attribution and restrictions there; following the origin back to the source still requires current access. Do not expose private project metadata through the link.
+
+> Write covers everything to do with files: import, slice, print, edit and branch.
+
+~~Write covers everything to do with files: import, slice, print, edit and branch.~~
+
+Project access authorizes operations on Library data. It does not grant usage rights in a design or authority to operate a printer. Check the intended action, recipients and destination against the applicable evidence for **every** included revision, including dependencies. A derived file must not silently shed restrictions. A snapshot freezes its attribution, not permission to export it later. Preserve evidence separately from a removable listing link. Never treat a missing license, an accessible URL or a successful download as a grant.
+
+When [reviewed intake replaces immediate uploads](../development/library-intake.md#transition-from-immediate-3mf-uploads), preserve existing projects and committed receipts, not an exemption for legacy writes. A valid package and a writer's access are insufficient to authorize storage. Withhold transfer until the intended use is supported, and reject new imports that bypass review.
+
+Use the existing `project-service` storage, revision and membership boundaries in both deployments. Do not create a second file store, a project for a bookmark, or production work on import. See the [intake contract and verification cases](../development/library-intake.md) and [source handoff](0024-model-connectors.md#listing-links-are-not-download-requests).

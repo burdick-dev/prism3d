@@ -52,17 +52,24 @@ export type ListedSpool = {
   /** Where and in which order it was purchased, which the search also looks in. */
   seller: string | null;
   order_number: string | null;
+  /** For a spool whose filament is still to be chosen, what the seller called it. */
+  to_choose?: string | null;
 };
 
-/** One filament's spools; `filament` is null for spools no longer in the catalog. */
-export type Group = { filament: FilamentName | null; spools: ListedSpool[] };
+/**
+ * One filament's spools; `filament` is null for spools whose filament is still to be chosen,
+ * `to_choose`, and for spools no longer in the catalog.
+ */
+export type Group = { filament: FilamentName | null; to_choose?: boolean; spools: ListedSpool[] };
 
 /**
  * A group's key: its catalog filament's id, or for custom spools, which have none, the brand and
- * name they share; "unknown" for spools without values.
+ * name they share; "to choose" and "unknown" for spools without values.
  */
-export const groupKey = (group: Group) =>
-  group.filament ? group.filament.id || `custom ${group.filament.brand} ${group.filament.name}` : "unknown";
+export function groupKey(group: Group): string {
+  if (group.filament) return group.filament.id || `custom ${group.filament.brand} ${group.filament.name}`;
+  return group.to_choose ? "to choose" : "unknown";
+}
 
 /** A spool color's key: its catalog id, or a custom spool's name and hex. */
 export const colorKey = (color: SpoolColor) => color.id || `custom ${color.name} ${color.hex ?? ""}`;
@@ -115,7 +122,7 @@ export type SpoolTag = {
 export type SpoolEvent = { kind: EventKind; detail: Record<string, unknown>; at: string };
 
 export type Spool = ListedSpool & {
-  /** Linked to no catalog color: a custom spool, whose values are its own. */
+  /** Linked to no catalog color: a custom spool, whose values are its own. A spool to be chosen is not one. */
   custom: boolean;
   filament: (FilamentName & { density: number | null }) | null;
   /** Its filament's data sheet results, from the spool's own copy of the catalog. */

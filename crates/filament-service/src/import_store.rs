@@ -19,8 +19,8 @@ use crate::history::record;
 use crate::import_yours::source_name;
 use crate::spools::HOME_KINDS;
 use crate::spools::added;
-use crate::spools::link_nfc_tags;
 use crate::spools::too_large;
+use crate::tag_links::link_nfc_tags;
 
 /// What an import added.
 #[derive(Debug, Serialize)]

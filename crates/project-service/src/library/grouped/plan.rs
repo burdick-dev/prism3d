@@ -40,6 +40,14 @@ pub(super) enum Destination {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct InboxSelection {
+    pub name: String,
+    pub file_name: String,
+    pub version: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Entry {
     pub id: Uuid,
     pub member: Option<String>,
@@ -49,11 +57,15 @@ pub(super) struct Entry {
     pub attribution: Option<Claims>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission: Option<Permission>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<InboxSelection>,
 }
 
 impl Entry {
     pub fn method(&self) -> &'static str {
-        if self.member.is_some() {
+        if self.inbox.is_some() {
+            "inbox"
+        } else if self.member.is_some() {
             "zip"
         } else {
             "device"
@@ -62,7 +74,9 @@ impl Entry {
 
     fn validate_credit(&self, basis: &Basis) -> Result<(), ApiError> {
         match (basis, &self.permission) {
-            (Basis::OwnDesign, None) if self.attribution.is_none() => Ok(()),
+            (Basis::OwnDesign, None) if self.attribution.is_none() && self.inbox.is_none() => {
+                Ok(())
+            }
             (Basis::Reviewed, Some(permission)) => {
                 permission.validate()?;
                 if let Some(claims) = &self.attribution {
@@ -109,6 +123,11 @@ impl Plan {
         for entry in &plan.entries {
             if !ids.insert(entry.id) {
                 return Err(ApiError::invalid("Give each entry a distinct ID."));
+            }
+            if entry.inbox.is_some() && entry.member.is_some() {
+                return Err(ApiError::invalid(
+                    "Choose either an Inbox file or a ZIP member.",
+                ));
             }
             plan.destination.check(entry)?;
             entry.validate_credit(&plan.storage_basis)?;

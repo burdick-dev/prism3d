@@ -106,10 +106,11 @@ pub(super) async fn snapshot(
     inbox: &str,
     file_name: &str,
     version: &str,
+    maximum: u64,
 ) -> Result<std::fs::File, ApiError> {
     let path = state
         .inboxes
         .root(profile, inbox)
         .ok_or_else(|| ApiError::invalid("Choose an available Inbox."))?;
-    files::snapshot(path, file_name, version, state.limits.archive_bytes).await
+    files::snapshot(path, file_name, version, maximum).await
 }

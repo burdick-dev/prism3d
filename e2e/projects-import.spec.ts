@@ -69,13 +69,21 @@ async function expectProjectDownloads(page: Page, source: { name: string; buffer
 // The server really saves the project. Only delivery of its first response fails.
 async function loseFirstSaveResponse(page: Page, beforeAbort?: () => Promise<void>) {
   let status: number | undefined;
+  let uploads = 0;
+  let receipts = 0;
+  page.on("response", (response) => {
+    if (response.status() === 200 && new URL(response.url()).pathname.startsWith("/api/projects/library/receipts/")) {
+      receipts++;
+    }
+  });
   await page.route("**/api/projects/library", async (route) => {
-    if (route.request().method() !== "POST" || status !== undefined) return route.continue();
+    if (route.request().method() !== "POST") return route.continue();
+    if (++uploads > 1) return route.continue();
     status = (await route.fetch()).status();
     await beforeAbort?.();
     await route.abort();
   });
-  return () => status;
+  return () => ({ status, uploads, receipts });
 }
 
 test("a lost import response preserves both the rebuilt 3MF and the exact original", async ({ page }) => {
@@ -92,11 +100,12 @@ test("a lost import response preserves both the rebuilt 3MF and the exact origin
   const save = page.getByRole("button", { name: "Save project", exact: true });
   await save.click();
   await expect(page.getByRole("alert")).toBeVisible();
-  expect(firstSaveStatus()).toBe(201);
+  expect(firstSaveStatus().status).toBe(201);
   await expect(page.getByLabel("Original listing URL", { exact: true })).toHaveValue(listing);
   await page.getByRole("button", { name: "Retry import" }).click();
 
   await expect(page.getByRole("heading", { name: "Workshop cable clip", exact: true })).toBeVisible();
+  expect(firstSaveStatus()).toEqual({ status: 201, uploads: 1, receipts: 1 });
   await expect(page.getByText(/Revision 1/)).toBeVisible();
   await expect(page.getByRole("link", { name: /View on models\.example\.test/i })).toHaveAttribute("href", listing);
   await expect(page.getByText("by Workshop Fixtures", { exact: true })).toBeVisible();
@@ -265,7 +274,7 @@ test("dropping a Discover 3MF keeps its listing and retries a lost response with
   await zone.drop({ files: untitled });
   const retry = dialog.getByRole("button", { name: "Retry import" });
   await expect(retry).toBeVisible();
-  expect(firstSaveStatus()).toBe(201);
+  expect(firstSaveStatus().status).toBe(201);
   await page.keyboard.press("Escape");
   const resume = page.getByRole("button", { name: "Resume import" });
   await expect(resume).toBeFocused();
@@ -274,6 +283,7 @@ test("dropping a Discover 3MF keeps its listing and retries a lost response with
   await retry.click();
 
   await expectImportedWallHook(page, title);
+  expect(firstSaveStatus()).toEqual({ status: 201, uploads: 1, receipts: 1 });
   await expect(page.getByText("Fits a narrow wall rail.")).toBeVisible();
   const image = page.getByRole("img", { name: `Cover for ${title}` });
   await expect(image).toHaveAttribute("src", preview);

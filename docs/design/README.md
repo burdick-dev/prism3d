@@ -10,6 +10,10 @@ Do not implement from **Prism3D — Design Archive**, reference or superseded pa
 
 ## The screen
 
+The workshop keeps navigation in view while pages scroll. The [expanded sidebar](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=622-223) and [icon rail](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=622-267) show the same destinations in the same order, using the [Library and Workspace split](projects.md#library-and-workspace) in place of the older Projects label. The rail gives content the extra width; each link keeps its name and shows a label on hover or keyboard focus. The browser remembers the sidebar width, separately from the profile and fleet layout.
+
+On narrow screens, the header stays in view and opens the [Workshop menu](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=651-9990). It uses the same destinations and icons, without the prototype theme or scenario controls. Choosing a destination, tapping outside or pressing Escape closes the menu. If dismissal would hide the focused link, focus returns to the menu button.
+
 The first screen lets a signed-in person connect a printer and watch it. Prism3D tries the connection before saving the printer, so a bad address does not leave an empty card. The screen then shows that printer and the job it is running.
 
 The [Printers fleet view](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=488-158) starts at All printers, in order of Needs attention, Printing, Idle, then Offline, with names breaking ties. A status tile shows the whole-fleet count and filters to that status. Hide offline applies only to All printers. The Printing filter adds sorting by time left or estimated total duration, with unknown times last. Group by Printer model, Brand, or Location to show group headings, then use Only show to narrow to one group.

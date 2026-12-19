@@ -1,67 +1,76 @@
-import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Mark } from "./brand/mark";
-import { LIBRARY, WORKSPACE } from "./projects/paths";
+import { useNarrowMenu } from "./shell-menu";
+import { SidebarToggle, WorkshopLinks } from "./shell-navigation";
 import "./shell.css";
-
-const projects = [
-  { label: "Library", href: LIBRARY },
-  { label: "Workspace", href: WORKSPACE },
-  { label: "Settings", href: "/settings" },
-];
-
-const workshop = [{ label: "Printers", href: "/" }, { label: "Filament", href: "/filament" }, ...projects];
 
 type Props = { current: string; children: ReactNode; standaloneProjects?: boolean };
 
-/**
- * The page frame: the side navigation, or below 900px a top bar whose menu button shows the
- * navigation under it. Escape closes the menu and returns focus to the button.
- */
-export function Shell({ current, children, standaloneProjects = false }: Props) {
-  const destinations = standaloneProjects ? projects : workshop;
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const navId = useId();
-  function onKey(event: KeyboardEvent) {
-    if (event.key === "Escape" && open) {
-      setOpen(false);
-      button.current?.focus();
-    }
+const sidebarKey = "prism3d.sidebar";
+
+function readCollapsed() {
+  try {
+    return window.localStorage.getItem(sidebarKey) === "collapsed";
+  } catch {
+    return false;
   }
+}
+
+function saveCollapsed(collapsed: boolean) {
+  try {
+    window.localStorage.setItem(sidebarKey, collapsed ? "collapsed" : "expanded");
+  } catch {
+    // The sidebar still works for the current page when the browser blocks storage.
+  }
+}
+
+export function Shell({ current, children, standaloneProjects = false }: Props) {
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const menu = useNarrowMenu();
+  const navId = useId();
+
+  function toggleSidebar() {
+    setCollapsed(!collapsed);
+    saveCollapsed(!collapsed);
+  }
+
   return (
-    <div className="shell">
-      <aside className="sidebar" onKeyDown={onKey}>
+    <div className="shell" data-sidebar-collapsed={collapsed || undefined}>
+      <aside ref={menu.sidebar} className="sidebar" data-menu-open={menu.open || undefined} onBlur={menu.leave}>
         <div className="sidebar-top">
-          <div className="brand">
-            <Mark className="mark" />
+          <div className="sidebar-brand">
+            <Mark className="sidebar-mark" />
             <span>{standaloneProjects ? "Projects" : "Prism3D"}</span>
           </div>
+          <span className="sidebar-menu-title">{standaloneProjects ? "Projects" : "Workshop"}</span>
+          <SidebarToggle collapsed={collapsed} onClick={toggleSidebar} />
           <button
-            ref={button}
+            ref={menu.button}
             type="button"
-            className="menu-button"
-            aria-label="Menu"
-            aria-expanded={open}
+            className="sidebar-menu-button"
+            aria-label={menu.open ? undefined : "Menu"}
+            aria-expanded={menu.open}
             aria-controls={navId}
-            onClick={() => setOpen(!open)}
+            onClick={menu.toggle}
           >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
-            </svg>
+            {menu.open ? (
+              "Close"
+            ) : (
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M2 4h16M2 10h16M2 16h16" />
+              </svg>
+            )}
           </button>
         </div>
-        <nav id={navId} aria-label="Main" className={open ? "open" : undefined}>
-          {destinations.map((item) => (
-            <a
-              key={item.label}
-              className={item.label === current ? "current" : undefined}
-              aria-current={item.label === current ? "page" : undefined}
-              href={item.href}
-            >
-              {item.label}
-            </a>
-          ))}
+        <nav id={navId} aria-label="Main" className="sidebar-links">
+          <WorkshopLinks
+            current={current}
+            standaloneProjects={standaloneProjects}
+            collapsed={collapsed}
+            onSelect={menu.select}
+          />
         </nav>
+        <Mark className="sidebar-rail-mark" />
       </aside>
       <main>{children}</main>
     </div>

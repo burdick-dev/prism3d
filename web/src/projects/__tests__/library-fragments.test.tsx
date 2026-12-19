@@ -24,7 +24,7 @@ const first = {
 const second = { ...first, id: "12345678-eeee-4000-8000-123456789abc", name: "Wide fit", description: null };
 const snapshots = `${detail}/snapshots`;
 
-function open(fragment: string, previous?: string) {
+function libraryApi() {
   const api = fakeApi({
     "GET /api/projects/library": { body: { projects: [project] } },
     [`GET ${detail}`]: { body: { ...project, can_move: false } },
@@ -45,6 +45,11 @@ function open(fragment: string, previous?: string) {
       body: { ...project, ...item, project_id: project.id, models: [model], files: [entry], dependencies: [] },
     });
   }
+  return api;
+}
+
+function open(fragment: string, previous?: string) {
+  const api = libraryApi();
   const path = "/projects/library/bracket";
   window.history.replaceState(null, "", `${path}#${previous ?? fragment}`);
   if (previous) window.history.pushState(null, "", `${path}#${fragment}`);

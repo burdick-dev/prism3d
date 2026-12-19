@@ -38,6 +38,7 @@ These are behavioral requirements for [#33](https://github.com/burdick-dev/prism
 - Before a transfer, show what leaves the device, where it will be stored and who can access it. Distinguish a device-only action from a server folder. If a use is not authorized, explain which entry prevents it and offer only available, permitted alternatives.
 - Show the proposed project and model grouping, original filenames, file kinds and exact parents. Make separate print profiles distinguishable from updates. Let people correct one decision without losing the rest. Never merge by name or content alone.
 - Show creator, profile author and license per save, with the source of each value. Keep unknowns visible. A project summary must not imply one license covers every file.
+- In existing revision and snapshot rows, keep user claims separate from embedded text. Do not load a link to display credit. Distinguish declared permissions from current eligibility. If ZIP export or restore is withheld, explain why and identify the affected file or historical dependency when known. Never show private evidence in a shared view.
 - Make review, correction, cancellation and retry work with a keyboard and on a phone. Confirm the saved selection only after a receipt. See the [intake contract](../development/library-intake.md) for examples and failure cases.
 
 ## First: drop one 3MF from Discover

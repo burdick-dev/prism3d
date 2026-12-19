@@ -188,6 +188,48 @@ async fn only_a_writer_can_review_and_import_a_rustfs_file_then_edit_it_in_place
 }
 
 #[tokio::test]
+async fn an_old_copy_cannot_store_a_restricted_branch_before_authorization() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config(BUCKET)).await;
+    let writer = Uuid::new_v4();
+    let mut group = rights::selection(local::location(&api, writer).await);
+    group["entries"][1]["permission"]["uses"]["remix"] = json!("restricted");
+    let saved = rights::submit(&api, writer, &group, 201).await;
+    let case = rights::open(api, writer, &saved).await;
+    let parent = uuid(&saved["entries"][0]["revision_id"]);
+    let old = "Models/Model 1/part.step";
+    let current = upload(Uuid::new_v4(), "part.step", b"new", Some(parent));
+    case.save(current, 201).await;
+    let path = format!("revisions/{parent}/inputs");
+    let input = &saved["entries"][1]["revision_id"];
+    case.put(&path, json!({"revision_ids":[input]}), 200).await;
+    let info = status(&case.api, case.id, writer).await;
+    let key = format!("{}/{old}", info["directory"].as_str().unwrap());
+    overwrite_blob(
+        &storage,
+        &key,
+        ByteStream::from_static(b"restricted branch"),
+    )
+    .await;
+    let scan = case.settled_scan().await;
+    let request = approval(&scan, "conflict", old);
+    response_json(case.external(writer, APPLY, &request).await, 403).await;
+    let digest = hex::encode(Sha256::digest(b"restricted branch"));
+    let list = storage
+        .s3
+        .list_objects_v2()
+        .bucket(BUCKET)
+        .prefix(format!("parts/sha256/{digest}"))
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        list.contents().is_empty(),
+        "an unauthorized branch reached storage"
+    );
+}
+
+#[tokio::test]
 async fn only_an_edited_old_copy_conflicts_and_branches_from_its_own_revision() {
     let storage = Rustfs::start().await;
     let (case, _root, directory) = Library::on_disk(&storage).await;

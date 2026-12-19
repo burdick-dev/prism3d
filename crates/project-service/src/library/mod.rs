@@ -10,6 +10,7 @@ mod moves;
 mod original;
 mod policies;
 mod presentation;
+mod rights;
 mod settings;
 mod snapshots;
 mod storage;
@@ -67,6 +68,7 @@ type Lease = Arc<OwnedSemaphorePermit>;
 
 struct Import {
     mode: intake::Mode,
+    method: &'static str,
     import_id: Uuid,
     location_id: Option<Uuid>,
     title: Option<String>,

@@ -12,7 +12,7 @@ Compose creates a private RustFS bucket for the Library and manages its local cr
 
 ## Upgrading to local designs
 
-Projects applies migrations 14 (local designs) and 15 (grouped import receipts) before it starts listening. **Do not run old and new Projects instances together.** Older readers may expect every project to have a listing URL, and older writers cannot recognize a grouped retry.
+Projects applies migrations 14 (local designs), 15 (grouped import receipts) and 16 (revision credit and permissions) before it starts listening. **Do not run old and new Projects instances together.** Older instances may expect every project to have a listing URL, miss a grouped retry or bypass permission checks.
 
 1. Pause imports and edits, including edits to working files. Drain requests and stop all old Projects instances. Capture a consistent, restorable backup of Postgres, every managed bucket and folder, working directories, storage keys and the configuration that binds them. Coordinate other writers to the shared database when taking or restoring a backup.
 2. Start the upgraded service with the same database, keys and storage bindings. Upgrade the other Projects instances and web assets together. Before reopening writes, check the configured locations, open an existing project and verify a known download.
@@ -99,6 +99,14 @@ Use **Find files** to search by name (including an earlier saved name), model, k
 - Select a file for its latest save. Use **Show all … revisions** for its history or follow the revision map to a particular save. For example, `r2 → r4` means revision 4 was saved from revision 2, not necessarily from 3.
 
 **Trace** opens a revision's recorded inputs and direct outputs. Follow any step to inspect its own tool, settings and connections. An edit parent is not an input. **Open in history** takes you to the exact revision, even if it was hidden by a filter. A missing input record means Projects does not know that relationship.
+
+### Check credit and permissions
+
+Expand **Attribution and permissions** on a save or snapshot entry. The project header describes only the initial save. A second print profile can have a different author and license. Compare what the person entered with what the file says. “Unknown” means no claim was recorded; the profile that saved a file is not automatically its creator.
+
+For reviewed imports, permission to store a file and publish its editable copy does not imply permission to remix it, restore a copy or export a ZIP. Check older parents and inputs as well as the latest file. A restricted or unresolved use can prevent the whole action. A different storage location or audience isn't covered by a private review. Private evidence references are not included in ZIPs.
+
+If permission is unclear, keep a link in **My Designs** instead of uploading. “Unreviewed” describes the existing workflow, not permission to distribute a design. A listing link, successful download or personal printing license isn't proof that the file may be hosted or shared.
 
 ### Preview a revision
 

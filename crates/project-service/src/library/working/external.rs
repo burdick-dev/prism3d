@@ -110,7 +110,7 @@ struct Review {
 
 enum Prepared {
     Unchanged,
-    Import(StagedFile),
+    Import(Box<StagedFile>),
     Restore(super::Backend, std::fs::File),
 }
 
@@ -165,6 +165,16 @@ async fn inspect(
     let scan = inventory(&mut tx, &publication, &document).await?;
     let staged = if let Some(request) = request {
         let quiet = scan.validate(request)?;
+        if matches!(request.change.kind, Kind::Modified | Kind::Conflict) {
+            crate::library::rights::check_remix(
+                &mut tx,
+                project,
+                profile,
+                request.change.revision_id,
+                &[],
+            )
+            .await?;
+        }
         request
             .change
             .prepare(&mut tx, &mut publication, &document, quiet)
@@ -268,7 +278,7 @@ impl Change {
         }
         file.store(publication.backend, limits, &publication.lease)
             .await?;
-        Ok(Prepared::Import(file))
+        Ok(Prepared::Import(Box::new(file)))
     }
 }
 
@@ -305,7 +315,7 @@ impl Review {
                         profile,
                         automatic: request.automatic.is_some(),
                     },
-                    file,
+                    *file,
                     change.revision_id,
                     request.model_id,
                 )

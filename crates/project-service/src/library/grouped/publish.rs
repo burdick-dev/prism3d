@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::plan::{Destination, Entry, Target};
 use super::{ApiError, Receipt, Request, SavedEntry, Staged, StagedFile, intake, store};
-use crate::library::{Import, files};
+use crate::library::{Import, files, rights};
 
 struct DestinationIds {
     project: Uuid,
@@ -80,14 +80,26 @@ impl Request {
             .plan
             .initial_file(&group.files)
             .ok_or_else(|| ApiError::invalid("Choose the initial file."))?;
+        let first = self
+            .plan
+            .entries
+            .iter()
+            .find(|item| item.id == entry)
+            .ok_or_else(|| ApiError::invalid("Choose the initial file."))?;
+        let claims = first.attribution.as_ref();
         let upload = Import {
-            mode: intake::Mode::OwnDesign,
+            mode: if first.permission.as_ref().is_some_and(|p| !p.own()) {
+                intake::Mode::Attributed
+            } else {
+                intake::Mode::OwnDesign
+            },
+            method: first.method(),
             import_id: self.plan.import_id,
             location_id: Some(self.plan.location_id),
             title,
-            source_url: None,
-            creator: None,
-            license: None,
+            source_url: claims.and_then(|c| c.source_url.clone()),
+            creator: claims.and_then(|c| c.creator.clone()),
+            license: claims.and_then(|c| c.license.clone()),
             file_name: staged.original.file_name.clone(),
             discovery: None,
         };
@@ -136,14 +148,24 @@ impl Request {
         let destination = self.destination(tx, &mut group).await?;
         let mut entries = Vec::new();
         for (entry, file) in self.plan.entries.iter().zip(&group.files) {
-            if let Some(first) = &destination.initial
+            let result = if let Some(first) = &destination.initial
                 && first.entry == entry.id
             {
-                entries.push(self.result(entry, &first.saved));
-                continue;
-            }
-            let save = self.save(&destination, entry.target, file);
-            entries.push(self.result(entry, &save.publish_upload(tx).await?));
+                self.result(entry, &first.saved)
+            } else {
+                let save = self.save(&destination, entry.target, file);
+                self.result(entry, &save.publish_upload(tx).await?)
+            };
+            rights::record(
+                tx,
+                result.revision_id,
+                entry.method(),
+                entry.attribution.as_ref(),
+                file.embedded.as_ref(),
+                entry.permission.as_ref(),
+            )
+            .await?;
+            entries.push(result);
         }
         let receipt = Receipt {
             project_id: destination.project,

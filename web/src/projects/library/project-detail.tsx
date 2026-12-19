@@ -16,6 +16,7 @@ import { ModelName } from "./model-name";
 import { MoveProject } from "./move-project";
 import { BackToLibrary, LibraryHeading, LibraryReadFeedback, ProjectMissing } from "./parts";
 import { ProjectCover } from "./project-cover";
+import { InitialCredit } from "./revision-credit";
 import { FileAction } from "./save-file";
 import { WorkingDirectory } from "./working-directory";
 import "./project-detail.css";
@@ -81,17 +82,18 @@ function ProjectRecord({ project, focus }: { project: Project; focus: boolean })
   const description = projectDescription(project);
   const aboutId = useId();
   const { publication, directory } = usePublication(project);
+  const history = useProjectFiles(project);
   return (
     <>
       <div className="library-hero">
         <ProjectCover project={project} />
         <div className="library-attribution">
           <ProjectAttribution project={project} focus={focusHeading} />
-          <ProjectStorage project={project} />
+          <ProjectStorage project={project} history={history.data} />
           <WorkingDirectory project={project} {...publication} />
         </div>
       </div>
-      <ProjectFiles project={project} directory={directory} />
+      <ProjectFiles project={project} directory={directory} history={history} />
       {description ? (
         <section id="about" tabIndex={-1} className="library-about" aria-labelledby={aboutId}>
           <h3 id={aboutId} className="library-section-title">
@@ -131,22 +133,17 @@ function ProjectAttribution({ project, focus }: { project: Project; focus: boole
           View on {source.name} <span aria-hidden="true">↗</span>
         </a>
       ) : null}
-      {project.license ? (
-        <dl className="library-license">
-          <dt className="project-label">License</dt>
-          <dd>{project.license}</dd>
-        </dl>
-      ) : null}
+      <InitialCredit project={project} />
     </>
   );
 }
 
-function ProjectStorage({ project }: { project: Project }) {
+function ProjectStorage({ project, history }: { project: Project; history?: ProjectHistory }) {
   return (
     <div className="project-chips">
       <span className="project-label">Storage location</span>
       <strong>{project.location_name}</strong>
-      {project.can_move ? <MoveProject key={project.location_id} project={project} /> : null}
+      {project.can_move && <MoveProject key={project.location_id} project={project} history={history} />}
     </div>
   );
 }
@@ -189,9 +186,8 @@ function FileTarget({
   );
 }
 
-function ProjectFiles({ project, directory }: Workspace) {
+function ProjectFiles({ project, directory, history }: Workspace & { history: ReturnType<typeof useProjectFiles> }) {
   const filesId = useId();
-  const history = useProjectFiles(project);
   const fragment = useProjectFragment();
   return (
     <section id="files" tabIndex={-1} className="library-files" aria-labelledby={filesId}>

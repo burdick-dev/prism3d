@@ -148,6 +148,7 @@ async fn parse(
     let (file_name, source) = match mode {
         Mode::Listing => import_source(file, &mut fields)?,
         Mode::OwnDesign => local_source(file, &fields)?,
+        Mode::Attributed => return Err(ApiError::invalid("Use a reviewed import plan.").into()),
     };
     let import_id = fields
         .remove("import_id")
@@ -157,6 +158,10 @@ async fn parse(
     Ok((
         Import {
             mode,
+            method: match &source {
+                Source::Local(_) => "device",
+                Source::Inbox { .. } => "inbox",
+            },
             import_id,
             location_id: fields
                 .remove("location_id")

@@ -3,7 +3,7 @@ use super::*;
 use reqwest::Method;
 use sha2::{Digest, Sha256};
 
-async fn snapshot(api: &Api, project: Uuid, writer: Uuid) -> Uuid {
+pub(super) async fn snapshot(api: &Api, project: Uuid, writer: Uuid) -> Uuid {
     let history = api.get(&format!("/{project}/files"), Some(writer)).await;
     let generation = &response_json(history, 200).await["generation"];
     let created = api
@@ -25,7 +25,7 @@ fn download(project: Uuid, snapshot: Uuid) -> String {
 
 type Archive = ZipArchive<Cursor<Vec<u8>>>;
 
-async fn unpack(response: Response) -> (Value, Archive) {
+pub(super) async fn unpack(response: Response) -> (Value, Archive) {
     assert_eq!(response.status(), 200);
     let headers = response.headers();
     assert_eq!(headers["content-type"], "application/zip");

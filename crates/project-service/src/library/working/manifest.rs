@@ -43,6 +43,7 @@ struct Entry {
     revision_number: i32,
     parent_revision_id: Option<Uuid>,
     origin: String,
+    attribution: serde_json::Value,
     derivation: Option<serde_json::Value>,
     rebuilt: bool,
     size: i64,
@@ -62,7 +63,7 @@ impl Manifest {
         let files = sqlx::query_as(
             "select f.id, f.model_id, f.kind, coalesce(f.working_path,'') as path,
                     coalesce(r.original->>'file_name',f.file_name) as file_name,
-                    r.id as revision_id, r.revision_number, r.parent_revision_id, r.origin,
+                    r.id as revision_id, r.revision_number, r.parent_revision_id, r.origin, a.attribution,
                     l.derivation, r.original is null as rebuilt,
                     coalesce((r.original->>'size')::bigint,0) as size,
                     coalesce(r.original->>'sha256','') as sha256
@@ -71,6 +72,7 @@ impl Manifest {
                  select id, revision_number, parent_revision_id, origin, original
                  from project_file_revisions where file_id=f.id order by revision_number desc limit 1
              ) r on true
+             join project_revision_attribution a on a.revision_id=r.id
              left join project_revision_lineage l on l.revision_id=r.id
              where f.project_id=$1 order by f.id",
         )
@@ -208,6 +210,8 @@ impl Entry {
         .execute(publication.pool)
         .await?;
         let file = self.content(publication, tx).await?;
+        // Fetching the original can outlive a change to the reviewed audience.
+        work.check_current(tx).await?;
         let path = format!("{}/{}", work.directory(), self.path);
         publication
             .backend

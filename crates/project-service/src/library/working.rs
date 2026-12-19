@@ -232,8 +232,14 @@ impl Working {
     }
 
     async fn check_current(&self, tx: &mut PgTransaction<'_>) -> Result<(), ApiError> {
-        let current: bool = sqlx::query_scalar(
-            "select working_generation=$2 and location_revision=$3 from projects where id=$1",
+        let (current, withheld): (bool, bool) = sqlx::query_as(
+            "select working_generation=$2 and location_revision=$3,
+                exists (select from project_files f
+                    join project_file_revisions r on r.file_id=f.id
+                    join project_revision_attribution a on a.revision_id=r.id
+                    where f.project_id=$1 and a.permissions is not null
+                      and not (a.permissions @> '{\"in_scope\":true,\"uses\":{\"editable_copy\":\"allowed\"}}'))
+             from projects where id=$1",
         )
         .bind(self.id)
         .bind(self.generation)
@@ -244,6 +250,12 @@ impl Working {
             return Err(ApiError(
                 StatusCode::CONFLICT,
                 "The project changed. Retry the working directory update.",
+            ));
+        }
+        if withheld {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "Review permission to publish editable copies for this location and audience.",
             ));
         }
         Ok(())

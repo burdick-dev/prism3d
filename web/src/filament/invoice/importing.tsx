@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { labelTab, showLabel } from "../add-spool/new-label";
 import type { InvoiceLine, InvoiceReview } from "../data/invoice";
 import { getPlaces, type PlaceCard, type Places } from "../data/places";
@@ -8,7 +8,7 @@ import { ChoosePlace } from "../receive/choose-place";
 import { placeText, type Spot, spotChoiceOf, useSpot } from "../receive/spot-choice";
 import { ArrivalStep, LabelsStep, type Order } from "./arrival";
 import { type Edits, spoolsOf, totalOf } from "./edits";
-import { type Added, CheckStep, Done, Failed } from "./imported";
+import { type Added, CheckStep, Done, Failed, Unknown } from "./imported";
 import {
   type Arrival,
   countedNames,
@@ -19,7 +19,7 @@ import {
   spoolNames,
 } from "./purchase";
 
-type Step = "arrival" | "place" | "labels" | "check" | "failed" | "done";
+type Step = "arrival" | "place" | "labels" | "check" | "failed" | "unknown" | "done";
 
 /** Each step's page title; Done's depends on whether the spools arrived. */
 const titles: Record<Exclude<Step, "done">, string> = {
@@ -28,6 +28,7 @@ const titles: Record<Exclude<Step, "done">, string> = {
   labels: "Print labels?",
   check: "Check and import",
   failed: "Import was not saved",
+  unknown: "Import not confirmed",
 };
 
 /** The title of the import's first step. */
@@ -60,7 +61,7 @@ const shown = (step: Step, where: Where | null): Step =>
 const titleOf = (step: Step, onOrder: boolean) => (step === "done" ? doneTitle(onOrder) : titles[step]);
 
 /** Sends the import and keeps whether it is on its way; the first label opens when asked for. */
-function useSaving(onDone: (added: Imported) => void, onFailed: (error: string) => void) {
+function useSaving(onDone: (added: Imported) => void, onFailed: (error: string, refused: boolean) => void) {
   const [busy, setBusy] = useState(false);
   const save = async (purchase: Purchase, labels: boolean) => {
     const tab = labelTab(labels);
@@ -69,7 +70,7 @@ function useSaving(onDone: (added: Imported) => void, onFailed: (error: string) 
     setBusy(false);
     showLabel(tab, saved.ok ? saved.value.spools[0]?.code : undefined);
     if (saved.ok) onDone(saved.value);
-    else onFailed(saved.error);
+    else onFailed(saved.error, saved.refused === true);
   };
   return { busy, save };
 }
@@ -91,20 +92,24 @@ function useImporting({ review, lines, edits, onTitle }: Props) {
   };
   const saving = useSaving(
     (imported) => {
-      setAdded({ codes: imported.spools.map((spool) => spool.code), names, labels });
+      setAdded({ codes: imported.spools.map((spool) => spool.code), names, labels, place: sent.current });
       go("done");
     },
-    (text) => {
+    (text, refused) => {
       setError(text);
-      go("failed");
+      go(refused ? "failed" : "unknown");
     },
   );
   const order = (to: boolean) => {
     setOnOrder(to);
     go(to ? "check" : "place");
   };
-  const save = (arrival: Arrival) =>
-    saving.save({ order: review.order, lines: purchaseLines(lines, edits), ...arrival }, labels);
+  // Where the spools were sent, kept for the outcome whatever the places say after.
+  const sent = useRef<string | null>(null);
+  const save = ({ arrival, place }: Where) => {
+    sent.current = place;
+    return saving.save({ order: review.order, lines: purchaseLines(lines, edits), ...arrival }, labels);
+  };
   return {
     step,
     go,
@@ -170,13 +175,13 @@ const views: Views = {
       labels={flow.labels}
       counted={countedNames(flow.names)}
       busy={flow.busy}
-      onImport={() => where && void flow.save(where.arrival)}
+      onImport={() => where && void flow.save(where)}
       onBack={() => flow.go(flow.onOrder ? "arrival" : "labels")}
     />
   ),
   failed: ({ flow, onBack }) => <Failed error={flow.error} counted={countedNames(flow.names)} onAgain={onBack} />,
-  done: ({ flow, order, where }) =>
-    flow.added ? <Done {...order} place={where?.place ?? null} added={flow.added} /> : null,
+  unknown: () => <Unknown />,
+  done: ({ flow, order }) => (flow.added ? <Done {...order} added={flow.added} /> : null),
 };
 
 /**

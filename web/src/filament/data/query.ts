@@ -30,6 +30,7 @@ export const queryClient = new QueryClient({
 export const keys = {
   shelf: ["shelf"],
   usedUp: ["used up"],
+  onOrder: ["on order"],
   spool: (code: string) => ["spool", code],
   places: ["places"],
   place: (id: string) => ["place", id],

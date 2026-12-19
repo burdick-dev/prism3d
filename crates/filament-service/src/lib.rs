@@ -49,6 +49,7 @@ mod printer_moves;
 mod printer_places;
 mod printer_slot;
 mod public_api;
+mod receiving;
 mod recent_prints;
 mod removal;
 mod reported;

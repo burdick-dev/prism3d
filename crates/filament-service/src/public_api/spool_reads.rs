@@ -36,6 +36,8 @@ pub struct Row {
     pub updated_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
     pub removed_at: Option<DateTime<Utc>>,
+    /// Bought but not yet received.
+    pub on_order: bool,
     pub place_code: Option<String>,
     pub place_name: Option<String>,
     pub spot_column: Option<i32>,
@@ -95,7 +97,7 @@ pub async fn read(pool: &PgPool, codes: &[String]) -> Result<Vec<Read>, sqlx::Er
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
          coalesce(s.own_spool_weight_grams, r.empty_weight_grams)::float8 as empty_grams, \
          s.bought_on, s.seller, s.order_number, s.price::text as price, s.currency, s.lot, \
-         s.notes, s.created_at, s.archived_at, s.removed_at, \
+         s.notes, s.created_at, s.archived_at, s.removed_at, s.on_order, \
          greatest(s.created_at, (select max(e.created_at) from spool_events e \
          where e.spool_id = s.id)) as updated_at, \
          p.code as place_code, place_name(p.name, p.label, pr.name) as place_name, \
@@ -177,7 +179,8 @@ pub async fn codes(pool: &PgPool, filter: &Filter<'_>) -> Result<Vec<String>, sq
         "select s.code from spools s \
          left join places p on p.id = s.place_id and p.kind <> 'used' \
          where ($1::text is null \
-             or (case when s.archived_at is null then 'in_stock' else 'used_up' end) = $1) \
+             or (case when s.on_order then 'on_order' when s.archived_at is null then 'in_stock' \
+             else 'used_up' end) = $1) \
          and ($2::text is null or p.code = $2) \
          and ($3::text is null or lower(s.catalog_id::text) = lower($3)) \
          and ($4::text is null or exists (select 1 from spool_tags t where t.spool_id = s.id \

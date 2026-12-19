@@ -144,10 +144,19 @@ pub(crate) async fn move_to(
 ) -> Result<(), Failure> {
     let spool = history::current(change, code).await?;
     spool.in_use()?;
+    place_it(change, spool.id, to).await
+}
+
+/// Moves the locked spool `spool` to `to`, and records where it came from.
+pub(crate) async fn place_it(
+    change: &mut Change<'_>,
+    spool: Uuid,
+    to: &Destination,
+) -> Result<(), Failure> {
     let from: Where = sqlx::query_as(
         "select place_id, spot_column, spot_row, position from spools where id = $1",
     )
-    .bind(spool.id)
+    .bind(spool)
     .fetch_one(&mut **change)
     .await?;
     let (place, spot, position) = match &to.place {
@@ -177,7 +186,7 @@ pub(crate) async fn move_to(
         spot,
         position,
     };
-    store(change, spool.id, &from, &landing).await
+    store(change, spool, &from, &landing).await
 }
 
 /// Where a move lands: the place, and the spot or position in it.
@@ -275,6 +284,7 @@ pub async fn put_back(
 pub async fn go_home(state: &AppState, code: &str) -> Result<(), Failure> {
     let mut change = state.pool.begin().await?;
     let spool = history::current(&mut change, code).await?;
+    spool.in_use()?;
     let home: Home = sqlx::query_as(
         "select h.code as home_code, s.home_column, s.home_row \
              from spools s left join places h on h.id = s.home_place_id where s.id = $1",

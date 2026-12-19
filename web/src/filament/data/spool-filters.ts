@@ -1,6 +1,7 @@
 // My spools' search and filters, as the page's address keeps them, and how they narrow your spools.
 // Nothing here renders.
 
+import type { OnOrderSpool } from "./on-order";
 import { sameBrand } from "./spool-brands";
 import type { UsedUpSpool } from "./spool-changes";
 import type { Counts, FilamentName, Group, ListedSpool, PlaceKind } from "./spools";
@@ -19,6 +20,8 @@ export type SpoolFilters = {
   in: Holding | null;
   low: boolean;
   used: boolean;
+  /** The spools on order: `?ordered=true`. */
+  ordered: boolean;
 };
 
 const holdingOf = (value: string | null): Holding | null => (value === "printers" || value === "drying" ? value : null);
@@ -32,6 +35,7 @@ export function spoolFiltersFrom(search: string): SpoolFilters {
     in: holdingOf(params.get("in")),
     low: params.get("low") === "true",
     used: params.get("used") === "true",
+    ordered: params.get("ordered") === "true",
   };
 }
 
@@ -46,6 +50,7 @@ export function spoolSearchOf(filters: SpoolFilters): string {
     ["in", filters.in],
     ["low", filters.low && "true"],
     ["used", filters.used && "true"],
+    ["ordered", filters.ordered && "true"],
   ];
   const text = new URLSearchParams(entries.filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
   return text ? `?${text}` : "";
@@ -109,28 +114,44 @@ export function filtered(groups: Group[], filters: SpoolFilters): Group[] {
     .filter((group) => group.spools.length > 0);
 }
 
-/** The used-up spools the search, material and brand let through, searched as the others are. */
-export function usedUpFiltered(spools: UsedUpSpool[], filters: SpoolFilters): UsedUpSpool[] {
+/** Whether the list shows the spools out of stock, used up or on order, in place of the groups. */
+export const outOfStock = (filters: SpoolFilters) => filters.used || filters.ordered;
+
+/** The used-up or on-order spools the search, material and brand let through, searched as the others are. */
+export function listFiltered<T extends UsedUpSpool | OnOrderSpool>(spools: T[], filters: SpoolFilters): T[] {
   const words = wordsOf(filters);
   return spools.filter(
     (spool) =>
       filamentMatches(spool.filament, filters) &&
       hasWords(
-        [spool.filament?.brand, spool.filament?.name, spool.color?.name, spool.code, spool.seller, spool.order_number],
+        [
+          spool.filament?.brand,
+          spool.filament?.name,
+          spool.color?.name,
+          "to_choose" in spool ? spool.to_choose : null,
+          spool.code,
+          spool.seller,
+          spool.order_number,
+        ],
         words,
       ),
   );
 }
 
 /** How many spools each Show chip has within the search, material and brand. */
-export function viewCounts(groups: Group[], usedUp: UsedUpSpool[], filters: SpoolFilters): Counts {
-  const narrowed = filtered(groups, { ...filters, in: null, low: false, used: false }).flatMap((group) => group.spools);
+export function viewCounts(
+  groups: Group[],
+  lists: { usedUp: UsedUpSpool[]; onOrder: OnOrderSpool[] },
+  filters: SpoolFilters,
+): Counts {
+  const narrowed = filtered(groups, { ...filters, in: null, low: false }).flatMap((group) => group.spools);
   const count = (keep: (spool: ListedSpool) => boolean) => narrowed.filter(keep).length;
   return {
     spools: narrowed.length,
     in_printers: count((spool) => held(spool, "printers")),
     drying: count((spool) => held(spool, "drying")),
     running_low: count((spool) => spool.running_low),
-    used_up: usedUpFiltered(usedUp, filters).length,
+    used_up: listFiltered(lists.usedUp, filters).length,
+    on_order: listFiltered(lists.onOrder, filters).length,
   };
 }

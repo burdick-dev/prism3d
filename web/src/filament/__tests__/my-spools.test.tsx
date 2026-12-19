@@ -76,7 +76,7 @@ describe("my spools", () => {
   test("with no spools it points to the catalog", async () => {
     open("/filament/spools", {
       attribution: null,
-      counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0, used_up: 0 },
+      counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0, used_up: 0, on_order: 0 },
       groups: [],
     });
 

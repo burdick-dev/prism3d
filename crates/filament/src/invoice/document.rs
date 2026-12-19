@@ -48,8 +48,8 @@ pub fn email(file: &[u8]) -> Option<Email> {
     let body = message.body_text(0).unwrap_or_default();
     let pdfs = message
         .attachments()
-        .filter(|part| part.is_content_type("application", "pdf"))
         .map(|part| part.decoded().into_owned())
+        .filter(|contents| is_pdf(contents))
         .collect();
     Some(Email {
         from,

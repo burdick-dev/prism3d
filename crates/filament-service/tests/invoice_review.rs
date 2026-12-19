@@ -118,10 +118,12 @@ async fn files_no_parser_reads_and_files_that_are_not_invoices_are_answered_with
 }
 
 #[tokio::test]
-async fn a_file_sent_as_a_form_or_text_is_turned_away() {
+async fn a_file_sent_as_a_form_or_text_is_turned_away_and_one_sent_as_bytes_is_read() {
     let service = service().await;
     let (status, _) = send(&service, EMAIL, "text/plain").await;
     assert_eq!(status, 415);
+    let (status, _) = send(&service, EMAIL, "Application/Octet-Stream").await;
+    assert_eq!(status, 200, "a media type is the same in any case");
     let (status, _) = send(&service, EMAIL, "multipart/form-data; boundary=x").await;
     assert_eq!(status, 415);
 }

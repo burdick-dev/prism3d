@@ -76,6 +76,7 @@ fn assert_captured_file(detail: &Value, source: &Value) {
             "id": source["id"], "kind": source["kind"], "model_id": source["model_id"],
             "revision_id": revision["id"], "revision_number": index + 1,
             "file_name": revision["file_name"], "origin": revision["origin"],
+            "attribution": revision["attribution"],
             "size": revision["size"], "sha256": revision["sha256"],
             "parent_revision_id": revision["parent_revision_id"], "derivation": revision["derivation"]
         });
@@ -260,7 +261,7 @@ async fn assert_working_copy(directory: &Path, copy: Uuid) {
 #[tokio::test]
 async fn restore_at_the_current_location_copies_only_frozen_files_and_their_inputs() {
     let storage = Rustfs::start().await;
-    let setup = moves::LibraryMove::start(&storage, &storage.endpoint).await;
+    let setup = moves::LibraryMove::start(&storage, &storage.server.endpoint).await;
     let mut case = Library {
         id: project_id(&setup.project),
         api: setup.api,

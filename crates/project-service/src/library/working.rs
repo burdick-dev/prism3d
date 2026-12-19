@@ -232,8 +232,14 @@ impl Working {
     }
 
     async fn check_current(&self, tx: &mut PgTransaction<'_>) -> Result<(), ApiError> {
-        let current: bool = sqlx::query_scalar(
-            "select working_generation=$2 and location_revision=$3 from projects where id=$1",
+        let (current, withheld): (bool, bool) = sqlx::query_as(
+            "select working_generation=$2 and location_revision=$3,
+                exists (select from project_files f
+                    join project_file_revisions r on r.file_id=f.id
+                    join project_revision_attribution a on a.revision_id=r.id
+                    where f.project_id=$1 and a.permissions is not null
+                      and not (a.permissions @> '{\"in_scope\":true,\"uses\":{\"editable_copy\":\"allowed\"}}'))
+             from projects where id=$1",
         )
         .bind(self.id)
         .bind(self.generation)
@@ -244,6 +250,40 @@ impl Working {
             return Err(ApiError(
                 StatusCode::CONFLICT,
                 "The project changed. Retry the working directory update.",
+            ));
+        }
+        if withheld {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "Review permission to publish editable copies for this location and audience.",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn require_copy(&self, tx: &mut PgTransaction<'_>) -> Result<(), ApiError> {
+        // Never publish an unreviewed head alongside reviewed files, even
+        // when it is a later edit of the project's only reviewed revision.
+        let mixed: bool = sqlx::query_scalar(
+            "select exists (
+                select from project_files f join project_file_revisions r on r.file_id=f.id
+                join project_revision_credits c on c.revision_id=r.id
+                where f.project_id=$1 and c.review_id is not null
+             ) and exists (
+                select from project_files f join lateral (
+                    select id from project_file_revisions where file_id=f.id
+                    order by revision_number desc limit 1
+                ) head on true left join project_revision_credits c on c.revision_id=head.id
+                where f.project_id=$1 and c.review_id is null
+             )",
+        )
+        .bind(self.id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if mixed {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "Review each current revision before publishing editable copies.",
             ));
         }
         Ok(())
@@ -290,6 +330,7 @@ async fn publish(
     if work.ready {
         return Ok(());
     }
+    super::rights::reserve_copy(&mut tx, id).await?;
     settings::reserve(&mut tx, work.location_id).await?;
     let mut manifest = manifest::Manifest::load(&mut tx, &work).await?;
     // No inconsistent mix of model names, assignments and revisions may be

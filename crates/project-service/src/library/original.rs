@@ -10,6 +10,7 @@ use flate2::{Compression, bufread::GzDecoder, write::GzEncoder};
 use serde::{Deserialize, Serialize};
 use tempfile::{NamedTempFile, TempDir, TempPath};
 
+use super::presentation::Embedded;
 use super::storage::{self, Backend};
 use super::{ApiError, Lease, STORAGE_TIMEOUT, upload, with_codec};
 use crate::three_mf::{self, BlobKey, Limits, StagedPackage};
@@ -23,6 +24,7 @@ pub(super) struct Original {
 
 pub(super) struct StagedFile {
     pub parts: Option<StagedPackage>,
+    pub embedded: Option<Embedded>,
     pub original: Original,
     pub content: File,
     archive: TempPath,
@@ -84,8 +86,12 @@ impl StagedOriginal {
         self.content
             .rewind()
             .map_err(|_| ApiError::local("rewind working copy"))?;
+        let embedded = parts
+            .as_ref()
+            .map(|parts| Embedded::from_staged(parts, Some(self.original.size)));
         Ok(StagedFile {
             parts,
+            embedded,
             original: self.original,
             content: self.content,
             archive: self.archive,
@@ -258,4 +264,32 @@ pub(super) async fn download(
         Ok((output, original.size))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zip::{ZipWriter, write::SimpleFileOptions};
+
+    #[test]
+    fn ordinary_saves_capture_profile_authorship_before_publication() {
+        let mut zip = ZipWriter::new(tempfile::tempfile().unwrap());
+        for (name, contents) in [
+            ("[Content_Types].xml", "<Types/>"),
+            ("_rels/.rels", "<Relationships/>"),
+            (
+                "3D/3dmodel.model",
+                r#"<model><metadata name="ProfileAuthor">Pat</metadata></model>"#,
+            ),
+        ] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(contents.as_bytes()).unwrap();
+        }
+        let file = zip.finish().unwrap();
+        let staged = StagedFile::stage(file, "alternate.3mf".into(), Limits::default())
+            .unwrap_or_else(|error| panic!("{}", error.1));
+        let embedded = staged.embedded.unwrap();
+        assert_eq!(embedded.profile_author.as_deref(), Some("Pat"));
+        assert_eq!(embedded.creator, None);
+    }
 }

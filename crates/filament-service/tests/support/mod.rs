@@ -7,6 +7,15 @@ use sqlx::PgPool;
 
 pub const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 
+/// Skip a service timer on this test's runtime. Resume before waiting for real I/O:
+/// a paused clock otherwise jumps to the timeout while the database or socket is busy.
+#[allow(dead_code)]
+pub async fn advance(duration: std::time::Duration) {
+    tokio::time::pause();
+    tokio::time::advance(duration).await;
+    tokio::time::resume();
+}
+
 pub struct Service {
     _postgres: test_support::Postgres,
     pub pool: PgPool,

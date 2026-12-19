@@ -99,7 +99,7 @@ test("a lost import response preserves both the rebuilt 3MF and the exact origin
   await expect(page.getByText(/Revision 1/)).toBeVisible();
   await expect(page.getByRole("link", { name: /View on models\.example\.test/i })).toHaveAttribute("href", listing);
   await expect(page.getByText("by Workshop Fixtures", { exact: true })).toBeVisible();
-  await expect(page.getByText("CC BY 4.0", { exact: true })).toBeVisible();
+  await expect(page.getByRole("definition").filter({ hasText: /^CC BY 4\.0$/ })).toBeVisible();
   await expect(page.getByText("Use the wide opening for braided cables.")).toBeVisible();
   await expect(page.locator('img[src$="/cover"]')).toHaveJSProperty("naturalWidth", 1);
   const detail = page.url();

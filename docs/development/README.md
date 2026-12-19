@@ -54,7 +54,7 @@ After a lost response, `GET /api/projects/library/receipts/{import_id}` returns 
 
 ### Import a reviewed group of local designs
 
-`POST /api/projects/library/grouped` accepts the same upload and profile headers as `/local`. Use this only for a person's own designs going to one private project at one location. A writer cannot use it for a shared project. This route does not authorize community downloads or review third-party licenses.
+`POST /api/projects/library/grouped` accepts the same upload and profile headers as `/local`. Choose one private project and one location. Use `own_design` only for the person's own designs. Use [per-entry review](#per-revision-credit-and-permissions) for separately licensed files. A writer cannot use this route for a shared project. It does not download from a community or interpret license text.
 
 Review the names, grouping, destination and managed storage use **on the device**. `previewIntake` in `web/src/projects/data/intake.ts` groups supplied names by stem for comparison only. It accepts already enumerated ZIP paths, not ZIP bytes. It returns no plan until each entry has a compatible explicit action. It neither authorizes nor starts a transfer. The browser chooser is not enabled yet.
 
@@ -83,6 +83,54 @@ Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by ea
 - **Timeouts:** upload and staging each have 120 seconds. A staging timeout returns 503, not the 413 used for size limits. Storage has 180 seconds per file and at most 720 seconds for the entire selection. Do not apply a single-file client timeout to a group; look up the receipt after an uncertain response.
 - **Result:** 201 with `project_id` and ordered `entries` containing `id`, `file_id`, `revision_id` and, for ZIP files, `member` and `bundle_sha256`. Only member originals are retained, not the enclosing ZIP. The transaction advances the working generation once. A failure publishing the editable directory after commit does not undo the receipt.
 - **Recovery:** `GET /api/projects/library/receipts/{import_id}` returns the grouped result for the importing profile with current access. An identical retry returns 200. Keep entry order, IDs, decisions, filenames and bytes (including the ZIP) unchanged. Reusing a committed ID for a different selection or route returns 409. A new project or intentional second import needs a fresh ID.
+
+### Per-revision credit and permissions
+
+For `storage_basis: "reviewed"`, every grouped entry needs its own `permission`. Include `attribution` when known. Example entry:
+
+```json
+{
+  "id": "20978259-c8c5-420f-83e9-bfde0c0cb415",
+  "member": "PLA/bracket.3mf",
+  "target": {"type": "initial_model"},
+  "attribution": {
+    "creator": "Designer",
+    "profile_author": "Profile maker",
+    "source_url": "https://example.org/bracket",
+    "license": "Personal use",
+    "license_url": "https://example.org/terms"
+  },
+  "permission": {
+    "basis": "permission",
+    "evidence": {"granted_by": "Designer", "reference": "Approval letter, section 2"},
+    "uses": {
+      "managed_storage": "allowed",
+      "editable_copy": "allowed",
+      "zip_export": "restricted"
+    }
+  }
+}
+```
+
+1. Review locally before sending files, previews or evidence. Use `reviewStorage` with a complete grouping, location and decisions keyed by entry ID. It performs no network I/O. Discard the review on a change of profile, selection, destination or audience. Never retry a rejected selection through an unreviewed route.
+2. Each declaration requires `managed_storage` and `editable_copy` explicitly `allowed`. A `permission` basis needs both evidence fields. The `own_design` basis is a declaration by the importing person and requires no letter. Neither the server nor the client can verify legal ownership. Use a private reference, not credentials, proof documents or signed links. Text is limited to 4,096 UTF-8 bytes per field, within the 64 KiB plan. URLs must be credential-free HTTP(S). No URL is fetched.
+3. The server checks every entry, scope and destination. Malformed declarations return 422; unresolved or restricted storage returns 403 before any managed file is stored. The receipt fingerprint includes the submitted claims, evidence and decisions. Committed pre-review requests keep their original fingerprints.
+4. `/files` and snapshot entries expose `attribution` with the acquisition `method`, `acquired_at` (Library save time), `user` and `embedded` claims. Missing facts stay absent. `permissions` contains the declared basis and uses, not evidence. A parent, input or nearby file is not the author of the new save. The exact parent and input IDs retain the credit chain.
+5. `remix` covers creating edits and conversions from exact sources. Snapshot `zip_export` and `restore` check every selected revision and historical dependency. The server rechecks current scope and lineage, including inputs recorded after capture. `restricted` wins over `unknown`; neither permits the action. A mixed set with unreviewed saves is unknown unless restricted. Entirely `unreviewed` histories retain the pre-transition behavior; that state is not evidence of permission. No declaration authorizes a new storage location, sharing, commercial use or production.
+
+Snapshot ZIPs include credit but not permission declarations or private proof. Restoring remaps revision IDs and keeps the source credit and review scope. An original download remains a member operation, not a license to redistribute. The new review API does not change the immediate-upload behavior of Discover or Inbox. See the [coordinated client transition](library-intake.md#transition-from-immediate-3mf-uploads).
+
+#### Review a saved revision
+
+Permission to make an edit is not permission to use the result. After a browser save or external capture, use `PUT /api/projects/library/{id}/revisions/{revision}/permission` with the same upload and import-scope headers as `/local`. Send `{"location_revision":"…","permission":{…}}` with the current project binding and the same per-entry declaration described above. This is an API operation; the new chooser is not required.
+
+Only the profile that saved, reviewed or automatically captured the revision can attach its first declaration, while it remains the sole member and a writer. The JSON limit is 64 KiB, including escaping. A matching retry returns 204. A stale binding, changed audience, concurrent copy or attempt to replace a review returns 409. Missing access or a revision outside this project returns 404. This neither resends bytes nor changes the generation, credit or lineage. Reopen the history or snapshot to see current decisions. All recorded parents and inputs are still checked independently.
+
+Once a project has a review, new editable copies wait until every current revision has its own review. The immutable save remains available. Review any outstanding revisions, then prepare the working directory again. Recording an external edit already present at its verified path does not create a new copy. A missing copy still needs permission before restoration.
+
+Automatic capture advertises only due edits whose exact parents and transitive sources permit remix. Other changes remain visible for inspection. Applying an edit checks again. A 403 on an automatic save triggers a fresh scan without retrying the same observation. Uncertain saves still pause capture.
+
+If inline credit alone would take an editable `project.json` over 4 MiB, the compact manifest sets `attribution_source` to `revision_id` and omits **all** inline revision credit. Resolve each ID in `/files`. This does not truncate history, remove ZIP attribution or relax the size limit on the underlying working manifest.
 
 ### Files in a saved project
 
@@ -197,6 +245,10 @@ The Library handoff opens `/projects/workspace?add={project_id}`. This preselect
 From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/join`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` lists printers but cannot add one, `/login` is a plain page, and `/settings` is only a placeholder. The printer API accepts JSON only, so a form on another site cannot add or change a printer.
 
 `GET /api/printers` includes each printer's optional `location` and the catalog's `model.brand`. `GET /api/printer-models` includes the same brand; a generic model has none. Add and edit accept `location` as text of up to 80 characters after trimming. An edit that omits it keeps the saved value; blank text or `null` clears it. Changing only the location does not reconnect the printer.
+
+`GET /api/printers/display-preference` returns `default_view` (`cards` or `compact`) and `profile_scope` (the signed-in profile's UUID), and is not cacheable. `PUT` takes the same fields and returns 204, or 412 if the signed-in profile has changed since the read. The scope only guards against a stale save; the session always determines whose preference is edited. Both routes require sign-in, even in an open workshop. Settings writes the preference; opening the fleet only reads it and never waits on it to show printer cards. Interacting with a card keeps the current layout if the read is still pending, so a late default cannot dismiss the control or hide its result. The temporary layout, collapsed cards, and expanded Compact tiles live in the fleet visit, independently of the sidebar width and printer connections.
+
+Prism3D applies the fleet preference migration (`0033`) at startup even if nobody sets a default. Take a restorable Postgres backup before upgrading. An older Prism3D binary that only knows migrations through `0032` cannot start against the upgraded database. Prefer a compatible forward release to keep later workshop writes. If you need the older binary, preserve the upgraded database separately and restore the matching pre-upgrade backup; that copy will not include writes made after the backup. Do not edit migration history to make an older binary start.
 
 ## Home Assistant
 

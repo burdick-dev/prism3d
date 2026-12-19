@@ -18,7 +18,7 @@ use super::{Detail, Entry};
 use crate::Profile;
 use crate::library::{
     ApiError, Lease, Library, STORAGE_TIMEOUT, SupportFolders, download as revisions, original,
-    settings, storage::Backend, store, upload, with_codec, working::paths::Paths,
+    rights, settings, storage::Backend, store, upload, with_codec, working::paths::Paths,
 };
 
 const MAX_ENTRIES: usize = 1000;
@@ -31,7 +31,12 @@ pub(super) async fn download(
 ) -> Result<Response, ApiError> {
     let Path((project, snapshot)) = path.map_err(|_| ApiError::not_found())?;
     let lease = state.begin_transfer()?;
-    let detail = super::detail(&state.pool, profile.0, project, snapshot).await?;
+    let mut detail = super::detail(&state.pool, profile.0, project, snapshot).await?;
+    detail.access.require_export()?;
+    // Export credit, never an apparent transfer of the importer's grants.
+    for entry in detail.files.iter_mut().chain(&mut detail.dependencies) {
+        entry.permissions = None;
+    }
     let build = build(&state, profile.0, &detail, &lease);
     let (file, length) = tokio::time::timeout(STORAGE_TIMEOUT, build)
         .await
@@ -120,6 +125,10 @@ async fn build(
     };
     let mut manifest =
         serde_json::to_value(detail).map_err(|_| ApiError::internal("encode snapshot manifest"))?;
+    if let Some(fields) = manifest.as_object_mut() {
+        fields.remove("zip_export");
+        fields.remove("restore");
+    }
     let mut layout = Layout::new(detail);
     let mut zip = with_codec(lease.clone(), archive::Archive::new).await?;
     for (section, entries) in [
@@ -152,6 +161,10 @@ async fn build(
     if binding(state, profile, project).await? != location {
         return Err(moved());
     }
+    let mut db = state.pool.acquire().await?;
+    rights::snapshot(&mut db, project, profile, detail.summary.id)
+        .await?
+        .require_export()?;
     Ok(result)
 }
 

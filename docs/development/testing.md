@@ -91,9 +91,19 @@ The workflow runs three warmups and keeps 20 rounds. Its `my-spools-benchmark` a
 - Printers, Home Assistant, ntfy, Obico, and the identity issuer use recorded fixtures and fakes. They do not get containers.
 - End-to-end tests stay few. Once the HTTP service exists, a test may perform one operation against the disposable Postgres. The user experience of the workshop screen is the Playwright suite in `e2e/`, driven against the Compose sandbox. Mock Service Worker handlers describe the external APIs and are served as an HTTP server the printer service calls. The screen's decisions remain the Bun unit tests. A record or protocol change is not blocked only because a browser scenario does not exist yet.
 
-Overlapping fixtures within a Rust test binary share a disposable Postgres container, but each fixture gets an empty database and runs its own migrations. Queries that inspect or terminate sessions by activity must limit them to the fixture's database. Testcontainers removes the server and its databases when the last fixture using it drops.
+### Running Rust integration tests
 
-The workshop-records issue introduces the shared Postgres harness. It does not build a container for every future dependency.
+Cargo runs test binaries in sequence, but tests inside one binary can run together. In `crates/filament-service/tests/`, add a test module to the relevant group's `main.rs` rather than creating another top-level executable. The groups are `application`, `imports`, `inventory`, `locations`, `printers`, `public_api` and `spoolman`. For example:
+
+```sh
+cargo test -p filament-service --test printers
+cargo test -p filament-service --test printers printer_moves::
+cargo test -p project-service --test library
+```
+
+Overlapping fixtures within a binary share a disposable Postgres server, but each fixture gets an empty database and runs its own migrations. Queries that inspect or terminate sessions by activity must limit them to the fixture's database. Projects Library fixtures also share a disposable RustFS server. Each gets a fresh bucket and a client on its own Tokio runtime. Use the fixture's bucket even when listing, corrupting or deleting objects. Testcontainers removes each server and its data when the last fixture using it drops.
+
+For periodic work, `filament-service` tests can advance the current test's Tokio clock with `support::advance`. Set up the real connection first, then advance by the expected interval. The helper resumes time before the test waits for a database notification or WebSocket message, so the I/O timeout still bounds a real wait.
 
 ## Review
 

@@ -1,6 +1,6 @@
 import { loginPath } from "../../sign-in/flow";
 import type { DeveloperMode } from "./printers";
-import { notices, savedOutcome } from "./requests";
+import { savedOutcome } from "./requests";
 
 export type PrinterDraft = Record<string, string | boolean>;
 type CheckOutcome = { mode: DeveloperMode; notice?: never } | { mode?: never; notice: string };
@@ -24,6 +24,6 @@ export async function checkBambu(draft: PrinterDraft, signal: AbortSignal, id?: 
     if (mode === "on" || mode === "off" || mode === "unverified") return { mode };
     return { notice: "The printer check did not return a usable result. Check again before saving." };
   } catch {
-    return { notice: notices.lost };
+    return { notice: "The connection was lost before the printer check finished. Try the check again." };
   }
 }

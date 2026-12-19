@@ -274,7 +274,7 @@ fn keep(reports: &mut Reports, update: Value) -> bool {
     if full || update.pointer("/print/fun").is_some() {
         let mode = report::developer_mode(&update);
         reports.observation.mode = mode;
-        reports.observation.verified_seen |= mode.verified();
+        reports.observation.conclusive_seen |= mode.is_conclusive();
         report::forget_fun(&mut reports.data);
     }
     report::merge(&mut reports.data, update);
@@ -323,5 +323,36 @@ mod tests {
         assert!(keep(&mut reports, partial));
         assert_eq!(reports.data["print"]["gcode_state"], "PAUSE");
         assert_eq!(reports.data["print"]["fun"], "41C18FFF");
+    }
+
+    #[tokio::test]
+    async fn stale_status_cannot_queue_a_control_if_the_refresh_gets_no_new_report() {
+        let (client, _events) = AsyncClient::new(MqttOptions::new("test", "127.0.0.1", PORT), 2);
+        let max_age = Duration::from_secs(60);
+        let link = Link {
+            client,
+            serial: "fixture".into(),
+            report: Arc::new(Mutex::new(Reports {
+                data: serde_json::json!({"print": {"gcode_state": "RUNNING", "fun": "41C18FFF"}}),
+                full: 1,
+                full_at: Some(Instant::now() - max_age),
+                ..Reports::default()
+            })),
+            heard: Arc::new(Notify::new()),
+            alive: Arc::new(AtomicBool::new(true)),
+            reader: tokio::spawn(std::future::pending()),
+        };
+
+        // The client can queue the read-only request, but no newer report arrives.
+        assert_eq!(
+            link.refresh_if_stale(max_age, Duration::ZERO).await,
+            Err(())
+        );
+        assert_eq!(
+            link.publish_control(max_age, |_, _| panic!(
+                "a stale report cannot prepare a control"
+            )),
+            Err(ControlError::Unreachable)
+        );
     }
 }

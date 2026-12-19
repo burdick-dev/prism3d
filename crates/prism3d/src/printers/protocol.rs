@@ -46,7 +46,7 @@ impl DeveloperMode {
         }
     }
 
-    pub(super) fn verified(self) -> bool {
+    pub(super) fn is_conclusive(self) -> bool {
         self != Self::Unverified
     }
 }
@@ -95,8 +95,8 @@ impl BambuControls {
 #[derive(Default, Clone, Copy)]
 pub(super) struct BambuObservation {
     pub mode: DeveloperMode,
-    /// A verified report cancels manual consent even if a later report was inconclusive.
-    pub verified_seen: bool,
+    /// Either On or Off cancels manual consent even if a later report is inconclusive.
+    pub conclusive_seen: bool,
 }
 
 /// Where a printer is and how to sign in to it. The secret is the printer's API key. PrusaLink

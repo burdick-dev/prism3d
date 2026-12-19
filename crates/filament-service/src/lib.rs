@@ -31,6 +31,7 @@ mod import_commit;
 mod import_preview;
 mod import_store;
 mod import_yours;
+mod invoice_review;
 mod label_preview;
 mod labels;
 mod link_suggest;
@@ -297,6 +298,7 @@ fn app(
         .merge(changes::routes())
         .merge(import_commit::routes())
         .merge(import_preview::routes())
+        .merge(invoice_review::routes())
         .merge(labels::routes())
         .merge(place_climate::routes())
         .merge(spools::routes())

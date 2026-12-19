@@ -1,0 +1,26 @@
+Date: Sun, 13 Dec 2026 16:03:00 +0000
+From: Bambu Lab <noreply@notify.bambulab.com>
+To: maker@example.test
+Message-ID: <invented-order@example.test>
+Subject: Your order us000000000000000001 is confirmed
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/related; boundary="inner"
+
+--inner
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+<!DOCTYPE html><html><body><table role="presentation" width="100%"><tr><td><p>Order Confirmation</p><p>Hi maker,</p><p>Thank you for your order. We&rsquo;re preparing it for shipment and will notify you once your items are on the way.</p></td></tr>
+<tr><td><p>Order Summary</p></td></tr><tr><td>
+<table role="presentation" width="100%"><tr><td><table role="presentation" width="100%"><tr><td valign="center" width="60"><img src="https://example.test/item.png" width="60" height="60" alt=""></td><td valign="center"><div><div >PLA Basic x 3</div><div >Red (10200) / Refill / 1kg</div><div >Filament Bulk Sale -$5.00</div></div></td><td width="35%" valign="center" align="right"><div >$39.97</div><div >$44.97</div></td></tr></table></td></tr></table><table role="presentation" width="100%"><tr><td><table role="presentation" width="100%"><tr><td valign="center" width="60"><img src="https://example.test/item.png" width="60" height="60" alt=""></td><td valign="center"><div><div >PETG-CF x 2</div><div >Titan Gray  (31101) / Refill / 1 kg</div><div >Filament Bulk Sale -$22.39</div></div></td><td width="35%" valign="center" align="right"><div >$41.59</div><div >$63.98</div></td></tr></table></td></tr></table><table role="presentation" width="100%"><tr><td><table role="presentation" width="100%"><tr><td valign="center" width="60"><img src="https://example.test/item.png" width="60" height="60" alt=""></td><td valign="center"><div><div >Hardened Steel Nozzle x 1</div><div >0.4mm</div></div></td><td width="35%" valign="center" align="right"><div >$14.99</div></td></tr></table></td></tr></table><table role="presentation" width="100%"><tr><td><table role="presentation" width="100%"><tr><td valign="center" width="60"><img src="https://example.test/item.png" width="60" height="60" alt=""></td><td valign="center"><div><div ><span ><img src="https://example.test/gift.png" alt=""> Gift</span></div> </div> <div><div >PETG Matte x 1</div><div >White(35100) / Filament with spool / 1kg</div></div></td><td width="35%" valign="center" align="right"><div >$0.00</div></td></tr></table></td></tr></table>
+</td></tr><tr><td><table role="presentation" width="100%"><tr><td valign="center" width="65%">Subtotal</td><td align="right" width="35%">$96.55</td></tr>
+<tr><td valign="center" width="65%">Shipping Standard Shipping</td><td align="right" width="35%">$0.00</td></tr>
+<tr><td valign="center" width="65%">Taxes</td><td align="right" width="35%">$6.76</td></tr>
+<tr><td valign="center" width="65%">Grand total</td><td align="right" width="35%">$103.31</td></tr></table></td></tr>
+<tr><td><p>Shipping information</p><p>Shipping Address</p><p>A. Maker</p><p>1 Example Street</p><p>Springfield Ohio 45501</p><p>United States</p></td></tr>
+<tr><td><p>Bambu Lab US</p><p>Bambulab USA Inc. | 8000 Centre Park Drive STE 330, Austin, TX 78754</p></td></tr></table></body></html>
+--inner--
+--outer--

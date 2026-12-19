@@ -763,16 +763,18 @@ async fn a_failed_camera_is_logged_with_why_but_not_its_password() {
         &format!("http://{SIGN_IN}@{camera}/webcam/webrtc?token=hidden"),
     )
     .await;
+    // Another fake may have used this port before we bound it. Only read new warnings.
+    let start = log.0.lock().unwrap().len();
     assert_eq!(image(&app, id).await.1, json!({"error": "page"}));
-    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let logged = String::from_utf8(log.0.lock().unwrap()[start..].to_vec()).unwrap();
+    let expected = format!("camera=http://{camera}/webcam/webrtc");
     let line = logged
         .lines()
-        .find(|line| line.contains("camera could not be watched") && line.contains(&camera))
+        .find(|line| {
+            line.contains("camera could not be watched")
+                && line.split_whitespace().any(|field| field == expected)
+        })
         .unwrap_or_else(|| panic!("the failure is logged: {logged}"));
-    assert!(
-        line.contains(&format!("http://{camera}/webcam/webrtc")),
-        "{line}"
-    );
     assert!(line.contains("no stream beside it"), "{line}");
     assert!(
         !line.contains("s3cret") && !line.contains("maker") && !line.contains("hidden"),

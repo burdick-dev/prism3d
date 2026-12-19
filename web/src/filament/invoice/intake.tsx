@@ -15,11 +15,14 @@ export function Columns({ main, context }: { main: ReactNode; context: ReactNode
   );
 }
 
-const CANCEL = (
-  <Link className="pill secondary" href={mySpoolsAddress()}>
-    Cancel
-  </Link>
-);
+/** Back to My spools, with the filters last used there. */
+function Cancel() {
+  return (
+    <Link className="pill secondary" href={mySpoolsAddress()}>
+      Cancel
+    </Link>
+  );
+}
 
 const ACCEPTED = ".pdf,.eml,application/pdf,message/rfc822,image/*";
 
@@ -50,7 +53,9 @@ export function Choose({ onFile }: { onFile: (file: File) => void }) {
           <p className="invoice-note">
             Prism3D reads the file for review. The invoice itself is never saved or logged.
           </p>
-          <div className="invoice-actions">{CANCEL}</div>
+          <div className="invoice-actions">
+            <Cancel />
+          </div>
         </section>
       }
       context={<HowItsRead />}
@@ -121,7 +126,7 @@ export function Problem({ problem, onAgain }: { problem: InvoiceProblem; onAgain
             <button type="button" className="pill primary" onClick={onAgain}>
               Choose another file
             </button>
-            {CANCEL}
+            <Cancel />
           </div>
         </section>
       }
@@ -157,7 +162,7 @@ export function NoParser({ kind, onAgain }: { kind: FileKind; onAgain: () => voi
             <button type="button" className="pill primary" onClick={onAgain}>
               Choose another file
             </button>
-            {CANCEL}
+            <Cancel />
           </div>
         </section>
       }

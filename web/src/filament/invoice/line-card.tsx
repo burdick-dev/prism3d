@@ -53,15 +53,20 @@ function detail(line: InvoiceLine): string {
   return [...parts, line.net_grams ? weight(line.net_grams) : null].filter(Boolean).join(" · ");
 }
 
-/** "2 per pack × 2 packs = 4 spools · USD 72.00 net · USD 18.00 per spool", or why it adds nothing. */
+/**
+ * "2 per pack × 2 packs = 4 spools · USD 72.00 net · USD 18.00 per spool", "1 spool · …" for single
+ * spools, or "2 × USD 12.00 · Excluded from import" for a line that is not filament.
+ */
 function count(line: InvoiceLine, currency: string | null): string {
-  if (line.match.kind === "not_filament")
-    return `${line.quantity} × ${money(line.total, currency)} · Excluded from import`;
-  const spools = line.spools === null ? "spools not stated" : counted(line.spools, "spool", "spools");
-  const packs =
-    line.pack === null || line.pack === 1
-      ? `${line.quantity} ×`
-      : `${line.pack} per pack × ${counted(line.quantity, "pack", "packs")} =`;
+  if (line.match.kind === "not_filament") {
+    return `${line.quantity} × ${money(line.total / line.quantity, currency)} · Excluded from import`;
+  }
   const each = line.gift ? "Gift" : line.price_each === null ? null : `${money(line.price_each, currency)} per spool`;
-  return [`${packs} ${spools}`, `${money(line.total, currency)} net`, each].filter(Boolean).join(" · ");
+  return [spoolsOf(line), `${money(line.total, currency)} net`, each].filter(Boolean).join(" · ");
+}
+
+function spoolsOf({ pack, quantity, spools }: InvoiceLine): string {
+  if (spools === null) return "spools not stated";
+  const added = counted(spools, "spool", "spools");
+  return pack !== null && pack > 1 ? `${pack} per pack × ${counted(quantity, "pack", "packs")} = ${added}` : added;
 }

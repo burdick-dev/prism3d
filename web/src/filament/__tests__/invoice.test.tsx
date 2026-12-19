@@ -56,10 +56,10 @@ const review: InvoiceReview = {
     line({
       name: "Brass nozzle",
       detail: "0.4 mm",
-      quantity: 1,
+      quantity: 2,
       pack: 1,
       spools: 0,
-      total: 12,
+      total: 24,
       price_each: 12,
       bought_as: null,
       net_grams: null,
@@ -122,7 +122,7 @@ test("the file is sent as it is, and its review shows each line, the order and t
   expect(within(unmatched).getByText("To be chosen")).toBeTruthy();
   expect(within(unmatched).getByText("PLA Matte · Unmatched · AMS will skip until chosen")).toBeTruthy();
   const nozzle = screen.getByRole("article", { name: "Line 03" });
-  expect(within(nozzle).getByText("1 × USD 12.00 · Excluded from import")).toBeTruthy();
+  expect(within(nozzle).getByText("2 × USD 12.00 · Excluded from import")).toBeTruthy();
   const order = screen.getByRole("region", { name: "Order details" });
   expect(within(order).getByText("Bambu Lab")).toBeTruthy();
   expect(within(order).getByText("us000000000000000001")).toBeTruthy();
@@ -173,8 +173,8 @@ test("a bundle, a gift and an order without a currency read as they are", async 
   const first = await screen.findByRole("article", { name: "Line 01" });
   expect(within(first).getByText("01 / Bundle")).toBeTruthy();
   expect(within(first).getByText("Each spool’s color to be chosen")).toBeTruthy();
-  expect(within(first).getByText("1 × spools not stated · 99.99 net")).toBeTruthy();
-  expect(screen.getByText("1 × 1 spool · 0.00 net · Gift")).toBeTruthy();
+  expect(within(first).getByText("spools not stated · 99.99 net")).toBeTruthy();
+  expect(screen.getByText("1 spool · 0.00 net · Gift")).toBeTruthy();
   expect(screen.getByRole("heading", { name: /^Prusa parser · No AI/ })).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "Order details" })).getAllByText("—")).toHaveLength(2);
 });
@@ -260,4 +260,15 @@ test("on a phone the zone offers a photo, and the whole zone opens the picker", 
   } finally {
     window.matchMedia = realMatchMedia;
   }
+});
+
+test("Cancel goes back to My spools with the filters last used there", async () => {
+  const user = userEvent.setup();
+  openImport("/filament/spools?q=jade");
+
+  await user.click(await screen.findByRole("link", { name: "Add from invoice" }));
+  await screen.findByRole("heading", { level: 1, name: "Add from invoice" });
+  await user.click(screen.getByRole("link", { name: "Cancel" }));
+
+  expect(window.location.pathname + window.location.search).toBe("/filament/spools?q=jade");
 });

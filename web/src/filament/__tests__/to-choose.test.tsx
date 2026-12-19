@@ -210,6 +210,7 @@ describe("Choose filament's other ways", () => {
         status: 409,
         body: { error: "This spool's filament is already chosen." },
       },
+      "GET /api/filament/catalog/filaments": { body: { total: 1, filaments: [sparkleCard], attribution } },
       "GET /api/filament/catalog/filaments/elegoo-pla-sparkle": { body: { ...sparklePage, attribution } },
       "POST /api/filament/spools/link": () => new Promise((resolve) => (answer = resolve)),
     });
@@ -217,10 +218,20 @@ describe("Choose filament's other ways", () => {
     expect(await within(dialog).findByText("This spool's filament is already chosen.")).toBeTruthy();
     expect(within(dialog).queryByRole("region", { name: "Catalog matches" })).toBeNull();
     await user.type(within(dialog).getByRole("combobox", { name: "Catalog filament" }), "sparkle");
-    await user.click(await within(dialog).findByRole("option", { name: /ELEGOO PLA Sparkle/ }));
+    // The dialog shows no matches, so the search credits the catalog (ADR 0016): first its
+    // filaments, then the colors of the one picked.
+    await within(dialog).findByRole("option", { name: /ELEGOO PLA Sparkle/ });
+    expect(within(dialog).getByRole("contentinfo").textContent).toBe(attribution);
+    await user.click(within(dialog).getByRole("option", { name: /ELEGOO PLA Sparkle/ }));
     const colors = await within(dialog).findByRole("radiogroup", { name: "Color" });
-    // The dialog shows no matches, so the search credits the catalog (ADR 0016).
     expect((await within(dialog).findByRole("contentinfo")).textContent).toBe(attribution);
+    // Searching again lists filaments under the picked one's colors, with the credit still once.
+    const field = within(dialog).getByRole("combobox", { name: "Catalog filament" });
+    await user.clear(field);
+    await user.type(field, "sparkle");
+    await within(dialog).findByRole("option", { name: /ELEGOO PLA Sparkle/ });
+    expect(within(dialog).getAllByRole("contentinfo")).toHaveLength(1);
+    await user.keyboard("{Escape}");
     await user.click(within(colors).getByRole("radio", { name: /Dark Gray/ }));
     await user.click(within(dialog).getByRole("button", { name: "Choose" }));
 

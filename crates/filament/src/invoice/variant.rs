@@ -61,7 +61,7 @@ fn grams(text: &str) -> Option<Decimal> {
         Some(number) => (number, Decimal::from(1000)),
         None => (text.strip_suffix('g')?, Decimal::ONE),
     };
-    let grams = Decimal::from_str(number).ok()? * scale;
+    let grams = Decimal::from_str(number).ok()?.checked_mul(scale)?;
     (grams > Decimal::ZERO).then_some(grams.normalize())
 }
 
@@ -108,6 +108,7 @@ mod tests {
             "Red () / Refill / 1kg",
             "Red (10200 / Refill / 1kg",
             " / Refill / 1kg",
+            "Red (10200) / Refill / 79228162514264337593543950335kg",
         ] {
             assert_eq!(filament("Bambu Lab", "PLA", variant), None, "{variant}");
         }

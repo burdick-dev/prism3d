@@ -8,6 +8,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::DefaultBodyLimit;
 use axum::extract::State;
+use axum::extract::rejection::BytesRejection;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::header;
@@ -34,8 +35,7 @@ use crate::Failure;
 pub fn routes() -> Router<AppState> {
     Router::new().route(
         "/api/filament/invoices/review",
-        // Room for the file at its limit, so a larger one reaches `read` and is refused in words.
-        post(answer).layer(DefaultBodyLimit::max(MAX_FILE + 1)),
+        post(answer).layer(DefaultBodyLimit::max(MAX_FILE)),
     )
 }
 
@@ -61,7 +61,7 @@ struct Repeat {
 async fn answer(
     State(state): State<AppState>,
     headers: HeaderMap,
-    file: Bytes,
+    file: Result<Bytes, BytesRejection>,
 ) -> Result<Response, Failure> {
     let binary = headers
         .get(header::CONTENT_TYPE)
@@ -72,6 +72,18 @@ async fn answer(
             "Send the file as application/octet-stream.".to_string(),
         ));
     }
+    let file = match file {
+        Ok(file) => file,
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return Ok(refused(Refusal::TooLarge));
+        }
+        Err(rejection) => {
+            return Err(Failure::Unreadable(
+                rejection.status(),
+                rejection.body_text(),
+            ));
+        }
+    };
     let reading = tokio::task::spawn_blocking(move || read(&file)).await;
     let invoice = match reading {
         Ok(Ok(Reading::Read(invoice))) => invoice,

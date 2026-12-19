@@ -110,9 +110,11 @@ async fn files_no_parser_reads_and_files_that_are_not_invoices_are_answered_with
     assert_eq!((status, &body["code"]), (422, &json!("not_supported")));
     let (status, body) = review(&service, b"%PDF-1.7 broken").await;
     assert_eq!((status, &body["code"]), (422, &json!("unreadable")));
-    let large = vec![b'%'; filament::invoice::MAX_FILE + 1];
-    let (status, body) = review(&service, &large).await;
-    assert_eq!((status, &body["code"]), (422, &json!("too_large")));
+    for over in [1, 1024] {
+        let large = vec![b'%'; filament::invoice::MAX_FILE + over];
+        let (status, body) = review(&service, &large).await;
+        assert_eq!((status, &body["code"]), (422, &json!("too_large")));
+    }
 }
 
 #[tokio::test]

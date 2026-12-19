@@ -136,41 +136,50 @@ impl Details {
                 "Use a design title of 1 to 200 characters.",
             ));
         }
-        for field in [
-            &mut self.notes,
-            &mut self.source_url,
-            &mut self.printer_type,
-            &mut self.material,
-        ] {
-            *field = field
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-        }
-        if let Some(notes) = &self.notes
-            && (notes.chars().count() > 4000 || notes.contains('\0'))
-        {
-            return Err(ApiError::invalid(
-                "Use up to 4000 characters for design notes.",
-            ));
-        }
-        if let Some(url) = &self.source_url
-            && (url.len() > crate::MAX_IMPORT_TEXT_BYTES || credential_free_http_url(url).is_none())
-        {
-            return Err(ApiError::invalid(
-                "Use an HTTP or HTTPS link without credentials.",
-            ));
-        }
-        for value in [&self.material, &self.printer_type].into_iter().flatten() {
-            if !label(value, 120) {
-                return Err(ApiError::invalid(
-                    "Use up to 120 characters per preference.",
-                ));
-            }
-        }
+        self.notes = optional(&self.notes, notes)?;
+        self.source_url = optional(&self.source_url, source_url)?;
+        self.printer_type = optional(&self.printer_type, preference)?;
+        self.material = optional(&self.material, preference)?;
         Ok(())
     }
+}
+
+fn optional(
+    field: &Option<String>,
+    check: fn(&str) -> Result<(), ApiError>,
+) -> Result<Option<String>, ApiError> {
+    let Some(text) = field.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    check(text)?;
+    Ok(Some(text.to_owned()))
+}
+
+fn notes(text: &str) -> Result<(), ApiError> {
+    if text.chars().count() > 4000 || text.contains('\0') {
+        return Err(ApiError::invalid(
+            "Use up to 4000 characters for design notes.",
+        ));
+    }
+    Ok(())
+}
+
+fn source_url(url: &str) -> Result<(), ApiError> {
+    if url.len() > crate::MAX_IMPORT_TEXT_BYTES || credential_free_http_url(url).is_none() {
+        return Err(ApiError::invalid(
+            "Use an HTTP or HTTPS link without credentials.",
+        ));
+    }
+    Ok(())
+}
+
+fn preference(text: &str) -> Result<(), ApiError> {
+    if !label(text, 120) {
+        return Err(ApiError::invalid(
+            "Use up to 120 characters per preference.",
+        ));
+    }
+    Ok(())
 }
 
 fn label(value: &str, limit: usize) -> bool {

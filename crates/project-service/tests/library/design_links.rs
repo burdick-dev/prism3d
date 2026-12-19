@@ -221,30 +221,35 @@ async fn resume_cannot_pass_a_revocation_already_in_progress() {
     let aside = json!({"action":"set_aside","id":receipt["id"]});
     let version = api.change_design(reader, aside, 200).await;
     let mut revoke = api.pool().begin().await.unwrap();
-    let blocker: i32 = sqlx::query_scalar(
-        "delete from project_members where project_id=$1 and profile_id=$2 returning pg_backend_pid()",
-    )
-    .bind(case.id)
-    .bind(reader)
-    .fetch_one(&mut *revoke)
-    .await
-    .unwrap();
+    sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
+        .bind(case.id)
+        .bind(reader)
+        .execute(&mut *revoke)
+        .await
+        .unwrap();
     let body =
         json!({"revision":version["revision"],"change":{"action":"resume","id":receipt["id"]}});
-    let mut resume = tokio::spawn(api.designs(reader, Method::PUT).json(&body).send());
-    // Wait for the request to reach the membership lock, not a fixed delay.
-    loop {
-        let blocked = sqlx::query_scalar::<_, bool>(
-            "select exists(select from pg_stat_activity
-             where datname=current_database() and $1=any(pg_blocking_pids(pid)))",
-        )
-        .bind(blocker)
-        .fetch_one(api.pool());
-        tokio::select! {
-            reply = &mut resume => panic!("resume raced ahead: {:?}",reply.unwrap().unwrap().status()),
-            result = blocked => if result.unwrap() { break; }
-        }
-    }
+    let resume = tokio::spawn(api.designs(reader, Method::PUT).json(&body).send());
+    // Observe the waiter on the blocking connection, in one bounded round trip.
+    sqlx::query(
+        "do $wait$
+         declare deadline timestamptz := clock_timestamp() + interval '5 seconds';
+         begin
+             loop
+                 perform pg_stat_clear_snapshot();
+                 exit when exists (select from pg_stat_activity
+                    where datname=current_database() and wait_event_type='Lock'
+                      and pg_backend_pid()=any(pg_blocking_pids(pid)));
+                 if clock_timestamp() >= deadline then
+                     raise exception 'resume did not wait for membership revocation';
+                 end if;
+                 perform pg_sleep(0.01);
+             end loop;
+         end; $wait$",
+    )
+    .execute(&mut *revoke)
+    .await
+    .unwrap();
     revoke.commit().await.unwrap();
     response_json(resume.await.unwrap().unwrap(), 404).await;
     assert_eq!(api.queue(reader).await["items"][0]["status"], "set_aside");

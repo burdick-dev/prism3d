@@ -50,14 +50,35 @@ enum Source {
     External { automatic: bool },
 }
 
-struct Save {
+pub(super) struct Save<'a> {
     project: Uuid,
     profile: Uuid,
     source: Source,
     parent: Option<Uuid>,
     model: Option<Uuid>,
     derivation: Option<Derivation>,
-    file: StagedFile,
+    file: &'a StagedFile,
+}
+
+impl<'a> Save<'a> {
+    pub(super) fn grouped(
+        project: Uuid,
+        profile: Uuid,
+        file: &'a StagedFile,
+        model: Option<Uuid>,
+        parent: Option<Uuid>,
+    ) -> Self {
+        Self {
+            project,
+            profile,
+            file,
+            model,
+            parent,
+            // The group, not a client-supplied per-file save ID, owns replay.
+            source: Source::Upload(Uuid::new_v4()),
+            derivation: None,
+        }
+    }
 }
 
 pub(super) async fn save(
@@ -100,7 +121,7 @@ pub(super) async fn save(
         parent: input.fields.parent,
         model: input.fields.model,
         derivation: input.fields.derivation,
-        file,
+        file: &file,
     };
     let mut tx = state.pool.begin().await?;
     if let Some(saved) = save.replay(&mut tx).await? {
@@ -125,7 +146,7 @@ pub(super) async fn save(
         ));
     }
     let saved = save.publish_upload(&mut tx).await?;
-    let incoming = (saved.revision_id, save.file.content);
+    let incoming = (saved.revision_id, file.content);
     super::working::commit(&state, tx, project, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
@@ -144,7 +165,7 @@ pub(super) async fn external(
         source: Source::External {
             automatic: actor.automatic,
         },
-        file,
+        file: &file,
         parent,
         model,
         derivation: None,

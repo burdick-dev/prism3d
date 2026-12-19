@@ -2,6 +2,7 @@
 
 mod bambu;
 mod camera;
+mod camera_preferences;
 mod changes;
 mod controls;
 mod display_preference;
@@ -24,6 +25,7 @@ mod pictures;
 mod plate;
 mod plate_image;
 mod positions;
+mod profile_preferences;
 mod protocol;
 mod prusalink;
 mod session;
@@ -35,10 +37,10 @@ mod view;
 
 pub use camera::Cameras;
 pub use changes::Changes;
-pub(crate) use display_preference::routes as display_preference_routes;
 pub use filaments::Catalog;
 pub use http::routes;
 pub use models::Model;
+pub(crate) use profile_preferences::routes as profile_preference_routes;
 pub use protocol::Control;
 pub use protocol::ControlError;
 pub use protocol::ProbeError;

@@ -63,16 +63,20 @@ export function FleetToolbar({
   results,
   view,
   display,
+  camerasHidden = 0,
   onChange,
 }: {
   hasPrinters: boolean;
   results: FleetResults;
   view: FleetView;
   display: Pick<FleetDisplay, "layout" | "setLayout">;
+  camerasHidden?: number;
   onChange: ChangeFleet;
 }) {
-  const emptySearch = results.searching && results.shown.length === 0;
-  const count = `${printerCount(results.shown.length)}${results.searching ? " found" : ""}`;
+  const emptySearch = results.searching && results.shown.length === 0 && !camerasHidden;
+  const count = camerasHidden
+    ? `${results.shown.length} of ${printerCount(results.shown.length + camerasHidden)} · ${camerasHidden} without a camera hidden`
+    : `${printerCount(results.shown.length)}${results.searching ? " found" : ""}`;
   return (
     <div className="fleet-overview">
       <div className="fleet-toolbar">

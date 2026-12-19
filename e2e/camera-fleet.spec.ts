@@ -1,0 +1,101 @@
+import { expect, type Page, test } from "@playwright/test";
+import { signIn } from "./sign-in";
+
+const frame =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#655851"/><rect x="28" y="24" width="104" height="42" fill="#e1944d"/></svg>';
+const camera = { kind: "mjpeg", shown: "http://printer.example/camera" };
+
+async function useCameraFleet(page: Page) {
+  const model = { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" };
+  const printer = { model, toolheads: [], bed_temp: 60, light_on: false, status: "connected", job_state: "standby" };
+  await page.route("**/api/printers", (route) =>
+    route.fulfill({
+      json: [
+        { ...printer, id: "atlas", name: "Atlas", camera, job_state: "printing", job_progress: 0.62 },
+        { ...printer, id: "lab", name: "Lab", camera },
+        { ...printer, id: "core", name: "Core One", camera: null },
+      ],
+    }),
+  );
+  await page.route("**/api/printers/events", (route) => route.abort());
+  await page.route("**/api/printers/*/camera/{mjpeg,snapshot}", (route) =>
+    route.fulfill({ contentType: "image/svg+xml", body: frame }),
+  );
+  await page.route("**/api/printers/camera-preferences", (route) =>
+    route.fulfill({
+      json: {
+        profile_scope: "67156da3-620e-499c-889b-8359d95ddd16",
+        live_feeds: "limited",
+        max_live_feeds: 1,
+        snapshot_interval_seconds: 5,
+        show_without_camera: true,
+      },
+    }),
+  );
+  await signIn(page);
+  await page.getByRole("button", { name: "Cameras", exact: true }).click();
+}
+
+test("Cameras limits live feeds, can replace the floating viewer, and docks when closed", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const commands: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/controls")) commands.push(request.url());
+  });
+  await useCameraFleet(page);
+  const atlas = cameraCard(page, "Atlas");
+  const lab = cameraCard(page, "Lab");
+  await expect(lab.getByRole("img", { name: "Snapshot from Lab" })).toBeVisible();
+  await expect(lab.getByText(/Snapshot · \d+ s ago/)).toBeVisible();
+  await expect(atlas.getByRole("img", { name: "Live camera" })).toBeVisible();
+  await atlas.getByRole("button", { name: "Float camera, Atlas" }).click();
+  await expect(atlas.getByText("Playing in floating view")).toBeVisible();
+  const viewer = page.getByRole("region", { name: "Atlas camera", exact: true });
+  await expect(viewer.getByRole("img", { name: "Live camera" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Live camera" })).toHaveCount(1);
+  const original = await viewer.boundingBox();
+  if (!original) throw new Error("Floating camera has no geometry");
+  await viewer.getByRole("button", { name: "Move floating camera" }).press("ArrowLeft");
+  await expect.poll(async () => (await viewer.boundingBox())?.x ?? Infinity).toBeLessThan(original.x);
+  await viewer.getByRole("button", { name: "Resize floating camera" }).press("ArrowLeft");
+  const resized = await viewer.boundingBox();
+  expect(resized?.width).toBeLessThan(original.width);
+  expect((resized?.width ?? 0) / (resized?.height ?? 1)).toBeCloseTo(16 / 9, 2);
+
+  await lab.getByRole("button", { name: "Float camera, Lab" }).click();
+  await expect(viewer).toBeHidden();
+  await expect(atlas.getByRole("img", { name: "Snapshot from Atlas" })).toBeVisible();
+  const nextViewer = page.getByRole("region", { name: "Lab camera", exact: true });
+  const replaced = await nextViewer.boundingBox();
+  expect(replaced).toEqual(original);
+  await nextViewer.getByRole("button", { name: "Close" }).click();
+  await expect(atlas.getByRole("img", { name: "Live camera" })).toBeVisible();
+  await expect(lab.getByRole("img", { name: "Snapshot from Lab" })).toBeVisible();
+  await expect(lab.getByRole("button", { name: "Float camera, Lab" })).toBeFocused();
+  expect(commands).toEqual([]);
+});
+
+test("phone Cameras has no Float and reopens the row with keyboard focus intact", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useCameraFleet(page);
+  const atlas = cameraCard(page, "Atlas");
+  await expect(atlas.getByRole("button", { name: "Full screen, Atlas" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Float camera/ })).toHaveCount(0);
+  const collapse = atlas.getByRole("button", { name: "Collapse camera, Atlas" });
+  await expect(collapse).toHaveCSS("min-height", "44px");
+  await collapse.press("Enter");
+  const reopen = atlas.getByRole("button", { name: "Open camera, Atlas" });
+  await expect(reopen).toBeFocused();
+  await expect(atlas.getByRole("img", { name: "Live camera" })).toHaveCount(0);
+  await reopen.press("Space");
+  await expect(collapse).toBeFocused();
+  await atlas.getByRole("button", { name: "Show full card, Atlas" }).press("Enter");
+  await expect(atlas.getByRole("heading", { name: "Temperatures" })).toBeVisible();
+  await expect(atlas.getByRole("button", { name: "Return to camera, Atlas" })).toBeFocused();
+  await expect(atlas.getByRole("button", { name: "Full screen", exact: true })).toBeVisible();
+  await expect(atlas.getByRole("button", { name: "Float the camera", exact: true })).toHaveCount(0);
+});
+
+function cameraCard(page: Page, name: string) {
+  return page.getByRole("article").filter({ has: page.getByRole("heading", { name, exact: true }) });
+}

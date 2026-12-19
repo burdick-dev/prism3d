@@ -13,8 +13,8 @@ import { SettingsDialog } from "./settings-dialog";
 import "./printer-display.css";
 
 const help =
-  "The view a new visit to Printers starts in. Cards and Compact are always available on Printers, and switching there never changes this default.";
-const choices = ["cards", "compact"] as const;
+  "The view a new visit to Printers starts in. Cards, Compact and Cameras are always available on Printers, and switching there never changes this default.";
+const choices = Object.keys(fleetLayouts) as FleetLayout[];
 
 export function PrinterDisplaySettings() {
   const preference = useFleetPreference();
@@ -169,8 +169,8 @@ function DefaultViewDialog({
       fallbackFocus={fallbackFocus}
     >
       <p>
-        Choose the view a new visit starts in. Cards and Compact are always available on Printers, and switching there
-        won’t change this default.
+        Choose the view a new visit starts in. Cards, Compact and Cameras are always available on Printers, and
+        switching there won’t change this default.
       </p>
       {failed ? <Banner>Could not save the default view. Try again.</Banner> : null}
       <div className="fleet-default-options">

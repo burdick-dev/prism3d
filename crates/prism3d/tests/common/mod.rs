@@ -119,18 +119,42 @@ pub fn test_provider() -> prism3d::Provider {
     providers(file, "secret").remove(0)
 }
 
-/// A session cookie for a new profile signed in with `provider`, as the callback would set it.
-pub async fn session_cookie(pool: &sqlx::PgPool, provider: uuid::Uuid) -> String {
+pub async fn add_profile(pool: &PgPool, name: &str) -> uuid::Uuid {
     let profile = uuid::Uuid::new_v4();
-    sqlx::query("insert into profiles (id, name) values ($1, 'Ada')")
+    sqlx::query("insert into profiles (id, name) values ($1, $2)")
         .bind(profile)
+        .bind(name)
         .execute(pool)
         .await
         .expect("profile");
+    profile
+}
+
+/// A session cookie for a new profile signed in with `provider`, as the callback would set it.
+pub async fn session_cookie(pool: &PgPool, provider: uuid::Uuid) -> String {
+    profile_cookie(provider, add_profile(pool, "Ada").await)
+}
+
+pub fn profile_cookie(provider: uuid::Uuid, profile: uuid::Uuid) -> String {
     format!(
         "prism3d_session={}",
         prism3d::session_cookie(SESSION_KEY, provider, profile)
     )
+}
+
+pub async fn read_profile_preference(url: &str, cookie: &str) -> serde_json::Value {
+    let response = client()
+        .get(url)
+        .header(reqwest::header::COOKIE, cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK, "GET {url}");
+    assert_eq!(
+        response.headers()[reqwest::header::CACHE_CONTROL],
+        "no-store"
+    );
+    response.json().await.unwrap()
 }
 
 /// A client that reports redirects instead of following them.

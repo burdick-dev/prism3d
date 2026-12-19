@@ -260,18 +260,22 @@ fn discovery(fields: &mut HashMap<String, String>) -> Option<Discovery> {
 fn file_name(field: &Field<'_>, mode: Mode) -> Result<String, ApiError> {
     let name = field.file_name().unwrap_or_default();
     if mode == Mode::OwnDesign {
-        let name = files::file_name(name)?;
-        if !matches!(files::kind(&name), "source" | "exchange" | "mesh" | "print") {
-            return Err(ApiError::invalid(
-                "Choose a CAD, exchange, mesh or 3MF design file.",
-            ));
-        }
-        return Ok(name);
+        return design_name(name);
     }
     if !valid_file_name(name) {
         return Err(ApiError::invalid("Choose one .3mf file with a valid name."));
     }
     Ok(name.to_owned())
+}
+
+pub(super) fn design_name(name: &str) -> Result<String, ApiError> {
+    let name = files::file_name(name)?;
+    if !matches!(files::kind(&name), "source" | "exchange" | "mesh" | "print") {
+        return Err(ApiError::invalid(
+            "Choose a CAD, exchange, mesh or 3MF design file.",
+        ));
+    }
+    Ok(name)
 }
 
 pub(super) fn valid_file_name(name: &str) -> bool {

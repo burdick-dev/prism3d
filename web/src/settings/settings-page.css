@@ -42,13 +42,19 @@
   outline-offset: 2px;
 }
 
-.settings-columns,
-.settings-stack {
+.settings-columns {
+  --columns: 1;
+  --settings-gap: 1rem;
   display: grid;
-  gap: 1rem;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: var(--settings-gap);
   align-items: start;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
+}
+
+/* useMasonry places cards on 1px rows; their positions already account for the gap. */
+.settings-columns[data-packed] {
+  grid-auto-rows: 1px;
+  row-gap: 0;
 }
 
 .settings-card {
@@ -131,40 +137,12 @@
 }
 
 @container settings (min-width: 52rem) {
-  .settings-columns,
-  .settings-stack {
-    gap: 1.25rem;
-  }
-
   .settings-columns {
-    grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+    --columns: 2;
+    --settings-gap: 1.25rem;
   }
 
   .settings-card {
     padding: 1.25rem;
-  }
-
-  .settings-workshop .settings-network {
-    grid-column: 1;
-  }
-
-  .settings-projects {
-    grid-template-areas:
-      "storage discover"
-      "policies discover";
-    /* Size the first row to storage; the spanning Discover cards grow the second row. */
-    grid-template-rows: max-content 1fr;
-  }
-
-  .settings-projects > .project-storage {
-    grid-area: storage;
-  }
-
-  .settings-projects > :not(.project-storage, .settings-project-policies) {
-    grid-area: discover;
-  }
-
-  .settings-project-policies {
-    grid-area: policies;
   }
 }

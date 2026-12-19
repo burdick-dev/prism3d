@@ -1,5 +1,7 @@
+mod bundle;
 mod download;
 mod files;
+mod grouped;
 mod inbox;
 mod intake;
 mod mesh;
@@ -95,6 +97,7 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
     Router::new()
         .route("/api/projects/library", get(list).post(intake::listing))
         .route("/api/projects/library/local", post(intake::local))
+        .route("/api/projects/library/grouped", post(grouped::import))
         .route(
             "/api/projects/library/receipts/{import_id}",
             get(intake::receipt),

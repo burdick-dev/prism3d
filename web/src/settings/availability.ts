@@ -24,7 +24,7 @@ export function useSettingsAvailability() {
     filament: omitted.clients && omitted.spoolman,
     projects: omitted.projects,
   } satisfies Record<Category, boolean>;
-  return { report, missing, networkUnavailable: omitted.proxies && omitted.tailscale };
+  return { report, missing, omitted };
 }
 
 /** Use the same service result that hides a section; the category makes no extra requests. */

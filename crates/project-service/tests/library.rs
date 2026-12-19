@@ -6,6 +6,8 @@ mod design_links;
 mod designs;
 #[path = "library/external.rs"]
 mod external;
+#[path = "library/grouped.rs"]
+mod grouped;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "library/inbox.rs"]
 mod inbox;

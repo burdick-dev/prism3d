@@ -4,6 +4,7 @@ import { PageHeader } from "../ui";
 import { ApiClients } from "./api-clients/section";
 import { Appearance } from "./appearance";
 import { SettingsAvailability, useSettingsAvailability } from "./availability";
+import { SettingsColumns } from "./columns";
 import { SettingsHeading } from "./heading";
 import { HomeAssistant } from "./home-assistant/section";
 import { useSettingsLocation } from "./location";
@@ -19,7 +20,7 @@ import "./settings-page.css";
 
 export function Settings() {
   const { requested, navigation, follow, trackCategoryLink } = useSettingsLocation();
-  const { report, missing, networkUnavailable } = useSettingsAvailability();
+  const { report, missing, omitted } = useSettingsAvailability();
   const active = missing[requested] ? "workshop" : requested;
   const unavailable = categories.find(({ key }) => key === requested && missing[key]);
   return (
@@ -47,21 +48,21 @@ export function Settings() {
       )}
       <SettingsAvailability value={report}>
         <CategoryPane active={active} category="workshop">
-          <div className="settings-columns settings-workshop">
-            <div className="settings-stack">
-              <SignInSettings />
-              <People />
-            </div>
-            <div className="settings-stack">
-              <Appearance />
-              <HomeAssistant />
-            </div>
-            <section className="settings-card settings-network" aria-label="Network" hidden={networkUnavailable}>
+          <SettingsColumns>
+            <SignInSettings />
+            <Appearance />
+            <People />
+            <HomeAssistant />
+            <section
+              className="settings-card settings-network"
+              aria-label="Network"
+              hidden={omitted.proxies && omitted.tailscale}
+            >
               <SettingsHeading title="Network" scope="Workshop" />
               <TrustedProxies />
               <TailscaleSettings />
             </section>
-          </div>
+          </SettingsColumns>
         </CategoryPane>
         <CategoryPane active={active} category="printers">
           <div className="settings-columns">
@@ -69,10 +70,10 @@ export function Settings() {
           </div>
         </CategoryPane>
         <CategoryPane active={active} category="filament">
-          <div className="settings-columns">
+          <SettingsColumns layoutKey={`${omitted.clients}:${omitted.spoolman}`}>
             <ApiClients />
             <SpoolmanAccess />
-          </div>
+          </SettingsColumns>
         </CategoryPane>
         <CategoryPane active={active} category="projects">
           <ProjectsSettings />

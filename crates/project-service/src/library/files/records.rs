@@ -210,6 +210,43 @@ impl Save<'_> {
             Some(id) => id,
             None => self.new_file(tx).await?,
         };
+        let saved = self.insert_revision(tx, file_id).await?;
+        self.record_credit(tx, saved.revision_id).await?;
+        if let Some(inputs) = &self.derivation {
+            inputs
+                .insert(tx, self.project, self.profile, &saved, true)
+                .await?;
+        }
+        Ok(saved)
+    }
+
+    async fn record_credit(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        revision: Uuid,
+    ) -> Result<(), ApiError> {
+        let method = match self.source {
+            // The group records each declaration with its matching entry.
+            Source::Grouped(_) => return Ok(()),
+            Source::External { .. } => "working_directory",
+            Source::Upload(_) => "device",
+        };
+        rights::record(
+            tx,
+            revision,
+            method,
+            None,
+            self.file.embedded.as_ref(),
+            None,
+        )
+        .await
+    }
+
+    async fn insert_revision(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        file_id: Uuid,
+    ) -> Result<Saved, ApiError> {
         let manifest = self.file.parts.as_ref().map(|p| p.manifest());
         let digest = manifest
             .map(store::manifest_digest)
@@ -225,11 +262,7 @@ impl Save<'_> {
                 ("external", None, None, Some(self.profile), None)
             }
             Source::Upload(id) | Source::Grouped(id) => {
-                let origin = if self.parent.is_some() {
-                    "parent"
-                } else {
-                    "local_upload"
-                };
+                let origin = self.parent.map_or("local_upload", |_| "parent");
                 (origin, Some(self.profile), Some(id), None, None)
             }
         };
@@ -256,29 +289,7 @@ impl Save<'_> {
         .bind(captured_by)
         .fetch_optional(&mut **tx)
         .await?;
-        let saved: Saved = saved.ok_or_else(save_conflict)?;
-        if !matches!(self.source, Source::Grouped(_)) {
-            let method = if matches!(self.source, Source::External { .. }) {
-                "working_directory"
-            } else {
-                "device"
-            };
-            rights::record(
-                tx,
-                saved.revision_id,
-                method,
-                None,
-                self.file.embedded.as_ref(),
-                None,
-            )
-            .await?;
-        }
-        if let Some(inputs) = &self.derivation {
-            inputs
-                .insert(tx, self.project, self.profile, &saved, true)
-                .await?;
-        }
-        Ok(saved)
+        saved.ok_or_else(save_conflict)
     }
 }
 

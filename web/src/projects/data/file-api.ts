@@ -103,7 +103,7 @@ export async function saveFile(save: FileSave) {
   const fallback = "Could not save the file. Try again.";
   const response = await upload(`${projectApi(save.id)}/files`, fileForm(save), fallback);
   const reply = await response.json().catch(() => null);
-  if (response.status === 422 || response.status === 403) throw new FileRejected(errorMessage(reply?.error, fallback));
+  if ([403, 422].includes(response.status)) throw new FileRejected(errorMessage(reply?.error, fallback));
   if (![200, 201].includes(response.status)) throw new Error(errorMessage(reply?.error, fallback));
   if (![reply?.file_id, reply?.revision_id].every(isNonEmptyString)) throw new Error(fallback);
 }

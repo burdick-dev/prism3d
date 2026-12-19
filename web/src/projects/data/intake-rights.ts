@@ -1,4 +1,5 @@
 import type { Claims, FileRevision, Permissions, ProjectHistory } from "./file-api";
+import { revisionProblem } from "./import-file";
 import type { previewIntake } from "./intake";
 import { webUrl } from "./web-url";
 
@@ -67,12 +68,29 @@ function canRemix({ permissions }: FileRevision) {
   return permissions?.in_scope === true && permissions.uses.remix === "allowed";
 }
 
-/** Follow the same exact parents and inputs as the service, before sending any file. */
-export function remixProblem(history: ProjectHistory | undefined, ids: string[]) {
-  if (!ids.length) return;
-  const revisions = history && sources(history, ids);
-  if (!revisions) return "Reload the project to check remix permission.";
+function remixProblem(revisions: FileRevision[]) {
   if (!revisions.some((rev) => rev.permissions)) return;
   const blocked = revisions.find((rev) => !canRemix(rev));
   if (blocked) return `Check remix permission for ${blocked.file_name} before uploading.`;
+}
+
+/** Follow the same exact parents and inputs as the service, before sending any file. */
+export function selectionProblem(
+  { history, ids }: { history?: ProjectHistory; ids: string[] },
+  parent?: FileRevision,
+  file?: File,
+) {
+  const selected = parent ? [parent.id, ...ids] : ids;
+  if (file) {
+    const problem = revisionProblem(file, parent?.file_name);
+    if (problem) return problem;
+  }
+  return checkSources(history, selected);
+}
+
+function checkSources(history: ProjectHistory | undefined, ids: string[]) {
+  if (!ids.length) return;
+  const revisions = history && sources(history, ids);
+  if (!revisions) return "Reload the project to check remix permission.";
+  return remixProblem(revisions);
 }

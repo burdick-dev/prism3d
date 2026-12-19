@@ -65,7 +65,7 @@ Choose **Resume → Open project** to return to the selected work. If the select
 
 **Check permission before choosing a file.** Choosing or dropping one 3MF (up to 64 MiB) sends it and the listing details to the workshop immediately. Your local copy stays on your device. If you're unsure you can store a copy there, cancel, choose **Copy source link** on the result and use **Workspace → My Designs → Add a design → Save a link**. This stores a private address, not a file or preview.
 
-When a MakerWorld result links to a specific profile, Discover shows its number beside the title. This identifies the link, not the file. If you download a different profile, use **Import 3MF** with the correct listing address instead. Projects doesn't read the other tab or track your downloads.
+When a MakerWorld result links to a specific profile, Discover shows its number beside the title. This identifies the link, not the file. If you download a different profile, use **Import 3MF** with the correct listing address for a new project, or [save it in an existing project](#compare-an-updated-download). Projects doesn't read the other tab or track your downloads.
 
 If the connection drops, use **Retry import** so the server can recognize a save that already succeeded. If you dismiss the error, **Resume import** on that search result brings the attempt back. After leaving the results, check Library before starting over.
 
@@ -136,6 +136,19 @@ Choose **Save revision** on the version you edited. You may change the name, but
 For example, save two different edits from revision 1. Revisions 2 and 3 both point back to 1. Neither replaces the other, and each download returns the bytes saved for that revision. You can also save a revision of the original 3MF. Its original import, cover and attribution stay intact.
 
 If the response is interrupted, use **Retry save** for the same upload. Members with read access can browse and download revisions but cannot add files or save changes. Projects checks the structure of 3MF packages. Other file types are stored as supplied, not checked for safety, executed or sent to a printer. Only open files you trust.
+
+### Compare an updated download
+
+Download the file on the original site first. Open the existing project and choose what the download represents:
+
+- For a second print profile, use **Add file**. Even an identical `bracket.3mf` gets its own history.
+- For an update to the PLA profile, choose **Save revision** on the exact PLA save you want to build on. Its PETG sibling stays untouched. Choosing an older save creates a branch, not an edit to the latest save.
+
+Select the completed file. If it came from a listing, paste its public address in **Listing URL (optional)**. Include the profile fragment when applicable. Project members can see the address, so don't paste a temporary download link or private token. Replacing the selected file clears the address.
+
+**Matching saves** compares names, exact listing addresses and, when your browser supports it, original file contents on your device. It includes older saves and shows why each one matched. Nothing is uploaded until you confirm. Matches never change the action or parent. If you chose the wrong one, cancel and reopen the correct action.
+
+Check permission to store the download before saving. The new save records its own listing and available embedded 3MF details, not the earlier save's license or permissions. Use **Attribution and permissions** to check them. A link in My Designs to a specific earlier revision still opens that revision.
 
 ## Organize models and trace a print
 

@@ -20,7 +20,12 @@ export type Permissions = {
   in_scope?: boolean;
 };
 export type RevisionRights = {
-  attribution?: { method: string; acquired_at: string; user: Claims; embedded: Claims };
+  attribution?: {
+    method: string;
+    acquired_at: string;
+    user: Claims;
+    embedded: Claims & { profile_title?: string | null };
+  };
   permissions?: Permissions | null;
 };
 
@@ -82,6 +87,7 @@ export type FileSave = {
   id: string;
   save_id: string;
   file: File;
+  source_url?: string;
   parent_revision_id?: string;
   model_id?: string;
   derivation?: Derivation;
@@ -89,11 +95,17 @@ export type FileSave = {
 
 export class FileRejected extends Error {}
 
-function fileForm({ save_id, file, parent_revision_id, model_id, derivation }: FileSave) {
-  const body = new FormData();
-  body.set("save_id", save_id);
+function setFileTarget(body: FormData, { parent_revision_id, model_id }: FileSave) {
   if (parent_revision_id) body.set("parent_revision_id", parent_revision_id);
   else if (model_id) body.set("model_id", model_id);
+}
+
+function fileForm(save: FileSave) {
+  const { save_id, file, source_url, derivation } = save;
+  const body = new FormData();
+  body.set("save_id", save_id);
+  if (source_url) body.set("source_url", source_url);
+  setFileTarget(body, save);
   if (derivation) body.set("derivation", JSON.stringify(derivation));
   body.set("file", file);
   return body;

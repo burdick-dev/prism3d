@@ -54,8 +54,8 @@ impl Claims {
     }
 }
 
-fn validate_address(address: &str) -> Result<(), ApiError> {
-    if address.len() > 4096 || credential_free_http_url(address).is_none() {
+pub(super) fn validate_address(address: &str) -> Result<(), ApiError> {
+    if address.len() > crate::MAX_IMPORT_TEXT_BYTES || credential_free_http_url(address).is_none() {
         return Err(ApiError::invalid("Use a web address without credentials."));
     }
     Ok(())
@@ -178,7 +178,10 @@ pub(super) async fn record(
     };
     let extracted = embedded.map(|info| {
         serde_json::json!({
-            "creator":info.creator,"profile_author":info.profile_author,"license":info.license
+            "creator": info.creator,
+            "profile_author": info.profile_author,
+            "profile_title": info.profile_title,
+            "license": info.license
         })
     });
     sqlx::query(

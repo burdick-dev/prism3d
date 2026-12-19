@@ -95,6 +95,67 @@ fn assert_revision(
 const CAD: &[u8] = b"\0CAD\xff\r\n";
 
 #[tokio::test]
+async fn identical_downloads_with_different_profile_links_start_separate_files() {
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let bytes = presentation::rich_fixture();
+    let first = "https://Models.Example/listing?id=12#profileId-1";
+    let second = "https://Models.Example/listing?id=12#profileId-2";
+    let request = |id, url| upload(id, FILE_NAME, &bytes, None).text("source_url", url);
+    let save_id = Uuid::new_v4();
+    let a = case.save(request(save_id, first), 201).await;
+    case.save(request(save_id, second), 409).await;
+    let b = case.save(request(Uuid::new_v4(), second), 201).await;
+    assert_ne!(a["file_id"], b["file_id"]);
+    assert_ne!(a["revision_id"], b["revision_id"]);
+    let history = case.files(case.writer).await;
+    assert_eq!(history["files"].as_array().unwrap().len(), 3);
+    for (saved, url) in [(&a, first), (&b, second)] {
+        let revisions = &file(&history, &saved["file_id"])["revisions"];
+        assert_eq!(revisions.as_array().unwrap().len(), 1);
+        let revision = &revisions[0];
+        assert_revision(revision, saved, None, case.writer, FILE_NAME, &bytes);
+        assert_eq!(revision["origin"], "local_upload");
+        let credit = &revision["attribution"];
+        assert_eq!(credit["user"], json!({"source_url":url}));
+        assert_eq!(credit["embedded"]["profile_title"], "Large and small");
+        assert!(revision["permissions"].is_null());
+    }
+}
+
+#[tokio::test]
+async fn a_file_listing_must_be_one_credential_free_web_address_of_at_most_4096_bytes() {
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let before = case.files(case.writer).await;
+    let save_id = Uuid::new_v4();
+    let request = || upload(save_id, "part.step", CAD, None);
+    let prefix = "http://models.example/";
+    let limit = format!("{prefix}{}", "a".repeat(4096 - prefix.len()));
+    for invalid in [
+        request().text("source_url", ""),
+        request().text("source_url", "file:///local.step"),
+        request().text("source_url", "https://user:pass@example.org/"),
+        request().text("source_url", "https://@example.org/"),
+        request().text("source_url", "https://example.org/a b"),
+        request().text("source_url", format!("{limit}a")),
+        request()
+            .text("source_url", SOURCE)
+            .text("source_url", SOURCE),
+        request().part("source_url", Part::text(SOURCE).file_name("link.txt")),
+    ] {
+        case.save(invalid, 422).await;
+    }
+    assert_eq!(case.files(case.writer).await, before);
+    let saved = case
+        .save(request().text("source_url", limit.clone()), 201)
+        .await;
+    let history = case.files(case.writer).await;
+    let revision = &file(&history, &saved["file_id"])["revisions"][0];
+    assert_eq!(revision["attribution"]["user"]["source_url"], limit);
+}
+
+#[tokio::test]
 async fn distinct_files_share_bytes_but_keep_their_own_revision_trees() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
@@ -293,6 +354,7 @@ async fn concurrent_retries_publish_once_and_never_reassign_a_save_id() {
     for changed in [
         upload(save_id, "notes.txt", b"two", None),
         upload(save_id, "renamed.txt", b"one", None),
+        upload(save_id, "notes.txt", b"one", None).text("source_url", SOURCE),
         upload(
             save_id,
             "notes.txt",

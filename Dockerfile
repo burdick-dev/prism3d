@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # The filament catalog (ADR 0018) is pulled from GHCR at the tag and digest pinned in
 # docker/filament-catalog.Dockerfile, unless FILAMENT_CATALOG_REFERENCE names another reference.
 ARG FILAMENT_CATALOG_REFERENCE=
@@ -5,13 +6,34 @@ ARG FILAMENT_CATALOG_REFERENCE=
 FROM rust:1-bookworm AS rust-source
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+# Compile dependencies before copying application code. Cargo needs a target for each
+# manifest. Remove both the stand-ins and their build products so even a source tree
+# older than this layer (a restored CI cache) always builds the real services.
+COPY --parents crates/*/Cargo.toml ./
+RUN set -eu; \
+    for crate in crates/*; do mkdir "$crate/src"; touch "$crate/src/lib.rs"; done; \
+    for service in prism3d filament-service project-service; do \
+        echo 'fn main() {}' > "crates/$service/src/main.rs"; \
+    done; \
+    cargo build --release --locked -p prism3d -p filament-service; \
+    cargo build --release --locked -p project-service; \
+    cargo clean --release -p prism3d -p filament -p filament-service -p project-service; \
+    rm -r crates
+
 COPY crates crates
 
+# Build in parallel from the same dependencies without unifying features. Projects
+# enables another rustls provider; filament enables serde_json's preserve_order.
 FROM rust-source AS rust
 RUN cargo build --release --locked -p prism3d -p filament-service
 
 FROM rust-source AS project-rust
 RUN cargo build --release --locked -p project-service
+
+# Seed both builds in one CI cache without requiring either image to build the other.
+FROM scratch AS rust-cache
+COPY --from=rust /src/target/release/prism3d /src/target/release/filament-service /
+COPY --from=project-rust /src/target/release/project-service /
 
 FROM oven/bun:1 AS web
 WORKDIR /src/web

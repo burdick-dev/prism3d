@@ -103,7 +103,8 @@ function Search({
   };
   return (
     <section className="choose-search" aria-label="Find in the catalog">
-      <FilamentCombobox chosen={filament} name={null} offerBlank={false} onStart={pick} />
+      {/* Until a filament is picked, its matches carry the credit; then its colors do. */}
+      <FilamentCombobox chosen={filament} name={null} offerBlank={false} credit={credit && !filament} onStart={pick} />
       {filament ? <Picked filament={filament} credit={credit} color={color} onColor={setColor} /> : null}
       <ChooseButton color={color} busy={busy} onChoose={onChoose} />
     </section>

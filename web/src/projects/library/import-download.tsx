@@ -1,7 +1,7 @@
 import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Banner, Button } from "../../ui";
-import type { SearchResult } from "../data/api";
+import { listingTitle, type SearchResult } from "../data/api";
 import { discoveryDetails, type ImportSource, InvalidFile, type ProjectImport } from "../data/library-api";
 import { projectSize, projectSource } from "../data/project-presentation";
 import { useImportDestination } from "../data/use-destination";
@@ -139,22 +139,29 @@ export function ImportDialog({
   );
 }
 
+function downloadStep(name: string) {
+  if (name === "MakerWorld") return "Choose a print profile on MakerWorld and download its 3MF.";
+  if (name === "Printables") return "Check the model’s files on Printables and download a 3MF if available.";
+  return `Download a 3MF from ${name} if available.`;
+}
+
 function Listing({ result, name }: { result: SearchResult; name: string }) {
   return (
     <>
       <div className="import-listing">
         <ResultThumbnail src={result.thumbnail_url} />
         <div>
-          <strong>{result.title}</strong>
+          <strong>{listingTitle(result)}</strong>
           {result.snippet ? <p className="library-excerpt">{result.snippet}</p> : null}
         </div>
       </div>
       <div>
-        <p>Choose a print profile on {name}, download its 3MF, then return here.</p>
+        <p>{downloadStep(name)} Sign in there if needed, then return here.</p>
         <a href={result.url} target="_blank" rel="noreferrer">
           Open {name} <span aria-hidden="true">↗</span>
         </a>
       </div>
+      <p>Check that you have permission to store this file. If unsure, cancel and save just the link in My Designs.</p>
     </>
   );
 }
@@ -179,7 +186,10 @@ function DownloadPicker({ save, destination, select }: DownloadPickerProps) {
         onSelect={(file) => select({ kind: "local", file })}
         rejection={save.error?.message}
       />
-      <p className="import-hint">Import starts when you drop or choose a file. Your local copy stays on your device.</p>
+      <p className="import-hint">
+        Dropping or choosing a file immediately uploads it with the listing details. Your local copy stays on your
+        device.
+      </p>
     </InboxPicker>
   );
 }

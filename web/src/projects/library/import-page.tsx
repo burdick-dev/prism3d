@@ -1,5 +1,6 @@
 import { type ChangeEvent, type FormEvent, useEffect, useState } from "react";
 import { Banner, Button, Field } from "../../ui";
+import { fileProblem } from "../data/import-file";
 import { discoveryDetails, type ImportSource, InvalidFile, type ProjectImport } from "../data/library-api";
 import { projectSize } from "../data/project-presentation";
 import { useImportDestination } from "../data/use-destination";
@@ -67,7 +68,7 @@ function ImportForm({ context }: { context?: ImportContext }) {
 
   return (
     <form className="project-panel library-import" aria-label="Import 3MF" onSubmit={submit}>
-      <p>Choose a 3MF file and record where it came from.</p>
+      <p>Choose a completed 3MF and its listing. Check that you have permission to store it at this location.</p>
       <SaveTo choice={choice} />
       <fieldset disabled={!!choice.pinned}>
         <ImportFile {...file} />
@@ -175,17 +176,18 @@ function ImportActions({
 }
 
 function LocalFile({ required, select }: { required: boolean; select: (source: ImportSource | null) => void }) {
-  const [invalid, setInvalid] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
 
   function choose({ currentTarget }: ChangeEvent<HTMLInputElement>) {
-    const file = currentTarget.files?.[0];
-    if (file && !/\.3mf$/i.test(file.name)) {
+    const files = currentTarget.files;
+    const error = files?.length ? fileProblem(files, false) : null;
+    setProblem(error);
+    if (error) {
       currentTarget.value = "";
-      setInvalid(true);
       select(null);
       return;
     }
-    setInvalid(false);
+    const file = files?.[0];
     select(file ? { kind: "local", file } : null);
   }
 
@@ -196,10 +198,10 @@ function LocalFile({ required, select }: { required: boolean; select: (source: I
         type="file"
         accept=".3mf"
         required={required}
-        aria-invalid={invalid || undefined}
+        aria-invalid={problem ? true : undefined}
         onChange={choose}
       />
-      {invalid ? <Banner>Choose a .3mf file from your device.</Banner> : null}
+      {problem ? <Banner>{problem}</Banner> : null}
     </>
   );
 }

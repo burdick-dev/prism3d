@@ -1,6 +1,7 @@
 import { materialName } from "../../material";
 import { colorHref } from "../data/catalog";
 import { weight } from "../data/format";
+import { receiveHref } from "../data/on-order";
 import type { Spool } from "../data/spools";
 import { toLabel } from "../label-card";
 import { Link } from "../link";
@@ -45,8 +46,25 @@ export function HeaderAction({
   return (
     <div className="spool-head-actions">
       {more}
-      {spool.archived_at ? null : <InStock spool={spool} moving={moving} onPutOn={onPutOn} onMove={onMove} />}
+      <Actions spool={spool} moving={moving} onPutOn={onPutOn} onMove={onMove} />
     </div>
+  );
+}
+
+type ActionsProps = { spool: Spool; moving: boolean; onPutOn: () => void; onMove: () => void };
+
+/** Receive for a spool on order; what a spool in stock offers; nothing for a used-up one. */
+function Actions({ spool, ...props }: ActionsProps) {
+  if (spool.on_order) return <ReceiveLink code={spool.code} />;
+  return spool.archived_at ? null : <InStock spool={spool} {...props} />;
+}
+
+/** Receive for a spool on order, which has no place, weight or label to print until it arrives. */
+export function ReceiveLink({ code }: { code: string }) {
+  return (
+    <Link className="pill primary" href={receiveHref([code])}>
+      Receive
+    </Link>
   );
 }
 
@@ -58,17 +76,7 @@ function weigh() {
 }
 
 /** What a spool in stock offers beside More. */
-function InStock({
-  spool,
-  moving,
-  onPutOn,
-  onMove,
-}: {
-  spool: Spool;
-  moving: boolean;
-  onPutOn: () => void;
-  onMove: () => void;
-}) {
+function InStock({ spool, moving, onPutOn, onMove }: ActionsProps) {
   const weighable = spool.holder || spool.bought_as !== "refill";
   return (
     <>
@@ -102,9 +110,12 @@ function placed(spool: Spool): Badge {
   return spool.place ? null : { tone: "none", text: "Not placed" };
 }
 
+/** A spool bought but not yet received. */
+const ordered = (spool: Spool): Badge => (spool.on_order ? { tone: "none", text: "On order" } : null);
+
 /** Where the spool is, when that is worth a badge. */
 export function Status({ spool }: { spool: Spool }) {
-  const status = finished(spool) ?? placed(spool);
+  const status = ordered(spool) ?? finished(spool) ?? placed(spool);
   if (!status) return null;
   return (
     <span className="status-pill">

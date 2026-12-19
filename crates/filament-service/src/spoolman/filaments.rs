@@ -52,12 +52,13 @@ pub async fn shaped(pool: &PgPool, keys: &[Value]) -> Result<Vec<Option<Value>>,
         .collect())
 }
 
-/// Every filament the spools that are not removed show, each once, by number.
+/// Every filament the spools that are not removed or on order show, each once, by number.
 async fn shown(pool: &PgPool) -> Result<Vec<Value>, sqlx::Error> {
-    let codes: Vec<String> =
-        sqlx::query_scalar("select code from spools where removed_at is null order by number")
-            .fetch_all(pool)
-            .await?;
+    let codes: Vec<String> = sqlx::query_scalar(
+        "select code from spools where removed_at is null and not on_order order by number",
+    )
+    .fetch_all(pool)
+    .await?;
     let mut keys: Vec<Value> = Vec::new();
     for key in spool_reads::read(pool, &codes)
         .await?

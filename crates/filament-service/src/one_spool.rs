@@ -57,6 +57,7 @@ struct Row {
     archived_at: Option<DateTime<Utc>>,
     archive_reason: Option<String>,
     removed_at: Option<DateTime<Utc>>,
+    on_order: bool,
     place_code: Option<String>,
     place_name: Option<String>,
     place_kind: Option<String>,
@@ -159,6 +160,9 @@ pub struct Spool {
     archive_reason: Option<String>,
     /// When it was removed from every list; `None` while it is not.
     removed_at: Option<DateTime<Utc>>,
+    /// Bought but not yet received: it has no place, and is moved, weighed, used and dried only
+    /// once it is received.
+    on_order: bool,
     /// Oldest first. The QR label is not one: every spool has it.
     tags: Vec<Tag>,
     /// The drying runs it was in, newest first.
@@ -245,7 +249,7 @@ async fn read_rows(connection: &mut PgConnection, codes: &[&str]) -> Result<Vec<
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, s.order_number, \
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
-         s.archived_at, s.archive_reason, s.removed_at, p.code as place_code, \
+         s.archived_at, s.archive_reason, s.removed_at, s.on_order, p.code as place_code, \
          place_name(p.name, p.label, pr.name) as place_name, p.kind as place_kind, \
          spot_text(place_name(p.name, p.label, pr.name), p.column_count, s.spot_column, \
          s.spot_row, s.position) as place_path, \
@@ -379,6 +383,7 @@ fn spool(row: Row, details: Option<Details>, to_choose: Option<String>, lists: L
         archived_at: row.archived_at,
         archive_reason: row.archive_reason,
         removed_at: row.removed_at,
+        on_order: row.on_order,
         tags: lists.tags,
         drying: lists.drying,
         prints: lists.prints,

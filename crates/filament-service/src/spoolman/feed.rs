@@ -252,6 +252,7 @@ async fn read(
     let reads: Vec<_> = spool_reads::read(pool, &codes)
         .await?
         .into_iter()
+        .filter(|read| !read.row.on_order)
         .filter(|read| match watched {
             Watched::One(number) => read.row.number == number,
             _ => true,
@@ -313,11 +314,14 @@ fn first_shown(
     events
 }
 
-/// Which of the spools have nothing in their history but being added.
+/// Which of the spools have nothing in their history but being added, or nothing after being
+/// received (stored with the move that put it in a place): Spoolman never saw a spool on order.
 async fn only_added(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
     sqlx::query_scalar(
         "select s.id from spools s where s.id = any($1) and not exists ( \
-           select 1 from spool_events e where e.spool_id = s.id and e.kind <> 'added')",
+           select 1 from spool_events e where e.spool_id = s.id and e.kind <> 'added' \
+           and e.created_at > coalesce((select max(r.created_at) \
+             from spool_events r where r.spool_id = s.id and r.kind = 'received'), '-infinity'))",
     )
     .bind(ids)
     .fetch_all(pool)

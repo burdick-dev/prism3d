@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type Project, projectCover } from "../data/library-api";
 import { projectKind } from "../data/project-presentation";
+import { discoveryPreview } from "../data/web-url";
 
 export function ProjectCover({ project, thumbnail = false }: { project: Project; thumbnail?: boolean }) {
   const [failed, setFailed] = useState<string[]>([]);
@@ -26,5 +27,5 @@ export function ProjectCover({ project, thumbnail = false }: { project: Project;
 
 function availableCoverSource({ id, details, discovery }: Project, failed: string[]) {
   const embedded = details?.has_cover ? projectCover(id) : undefined;
-  return [embedded, discovery?.thumbnail_url].find((url) => url && !failed.includes(url));
+  return [embedded, discoveryPreview(discovery?.thumbnail_url)].find((url) => url && !failed.includes(url));
 }

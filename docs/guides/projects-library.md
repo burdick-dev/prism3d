@@ -59,11 +59,15 @@ Choose **Resume → Open project** to return to the selected work. If the select
 
 ## Import a model
 
-1. Choose **Import this model** on a Discover result. The original listing opens in a separate window or tab. If it doesn't open, use the site link in the import dialog.
-2. Sign in on the original site if needed, pick a print profile and download the `.3mf`.
+1. To browse without importing, choose **Open on site**. To keep the listing ready for a download, choose **Import this model**. The listing opens in a separate window or tab. If it doesn't open, use the site link in the import dialog.
+2. Sign in on the original site if needed. On MakerWorld, choose a print profile. On Printables, check the model's files for a `.3mf`. Download it using the site's own controls and wait for it to finish.
 3. Return to Discover. Check **Save to**, then drop the completed file into the dashed box or use **Choose file**. If your browser's Downloads panel supplies a link instead of a file, drag from your file manager instead.
 
-Choosing or dropping one 3MF (up to 64 MiB) starts the import immediately. Your local copy stays on your device. If the connection drops, use **Retry import** so the server can recognize a save that already succeeded. If you dismiss the error, **Resume import** on that search result brings the attempt back. After leaving the results, check Library before starting over.
+**Check permission before choosing a file.** Choosing or dropping one 3MF (up to 64 MiB) sends it and the listing details to the workshop immediately. Your local copy stays on your device. If you're unsure you can store a copy there, cancel, choose **Copy source link** on the result and use **Workspace → My Designs → Add a design → Save a link**. This stores a private address, not a file or preview.
+
+When a MakerWorld result links to a specific profile, Discover shows its number beside the title. This identifies the link, not the file. If you download a different profile, use **Import 3MF** with the correct listing address instead. Projects doesn't read the other tab or track your downloads.
+
+If the connection drops, use **Retry import** so the server can recognize a save that already succeeded. If you dismiss the error, **Resume import** on that search result brings the attempt back. After leaving the results, check Library before starting over.
 
 For a file you already have or to enter your own attribution, open **Library → Projects → Import 3MF**. Choose the file, paste the listing URL, check **Save to** and select **Save project**. Leave the name, creator or license blank to use information in the 3MF when available.
 
@@ -103,6 +107,8 @@ Use **Find files** to search by name (including an earlier saved name), model, k
 ### Check credit and permissions
 
 Expand **Attribution and permissions** on a save or snapshot entry. The project header describes only the initial save. A second print profile can have a different author and license. Compare what the person entered with what the file says. “Unknown” means no claim was recorded; the profile that saved a file is not automatically its creator.
+
+Use **Open listing** there to return to that save's source for updates, creator credit or posting a make. The link appears only for a valid listing address supplied with that save. Projects never posts on your behalf.
 
 For reviewed imports, permission to store a file and publish its editable copy does not imply permission to remix it, restore a copy or export a ZIP. Check older parents and inputs as well as the latest file. A restricted or unresolved use can prevent the whole action. A different storage location or audience isn't covered by a private review. Private evidence references are not included in ZIPs.
 

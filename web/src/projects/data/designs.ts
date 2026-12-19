@@ -1,5 +1,5 @@
 import { loginPath } from "../../sign-in/flow";
-import { webUrl } from "./web-url";
+import { storedWebUrl, webUrl } from "./web-url";
 
 const path = "/api/projects/designs";
 const scopeHeader = "X-Prism3D-Design-Scope";
@@ -62,15 +62,15 @@ function nonempty(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function validSource(value: unknown) {
-  return value === null || (nonempty(value) && webUrl(value) !== null);
+function validStoredSource(value: unknown) {
+  return value === null || (nonempty(value) && storedWebUrl(value) !== null);
 }
 
 function validTextFields({ title, notes, printer_type, material, source_url }: Record<string, unknown>) {
   return (
     nonempty(title) &&
     [notes, printer_type, material].every((text) => text === null || typeof text === "string") &&
-    validSource(source_url)
+    validStoredSource(source_url)
   );
 }
 
@@ -195,7 +195,7 @@ function write(method: "POST" | "PUT", scope: string, body: unknown) {
 }
 
 function checkSource(value: unknown) {
-  if (!validSource(value)) throw new DesignError(422);
+  if (value !== null && (!nonempty(value) || !webUrl(value))) throw new DesignError(422);
 }
 
 export async function createDesign(

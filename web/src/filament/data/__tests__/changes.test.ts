@@ -2,11 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { affected } from "../changes";
 
 describe("what a change marks old", () => {
-  test("a spool: its page, the lists it is on, places, the catalog's owned counts and the suggestions", () => {
+  test("a spool: its page, the lists it is on (On order too), places, the catalog's owned counts and the suggestions", () => {
     expect(affected("spools", ["K7Q2M"])).toEqual([
       ["spool", "K7Q2M"],
       ["shelf"],
       ["used up"],
+      ["on order"],
       ["places"],
       ["place"],
       ["suggestions"],

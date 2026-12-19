@@ -48,6 +48,7 @@ use crate::my_spools;
 use crate::one_spool;
 use crate::place_edit;
 use crate::places;
+use crate::receiving;
 use crate::removal;
 use crate::rfid_tags;
 use crate::tag_links::link_tag;
@@ -58,6 +59,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/spools", get(my_spools::list).post(add))
         .route("/api/filament/spools/used-up", get(used_up::list))
+        .route("/api/filament/spools/on-order", get(receiving::list))
+        .route("/api/filament/spools/receive", post(receiving::receive))
         .route("/api/filament/spools/links", get(link_suggest::list))
         .route("/api/filament/spools/link", post(linking::link))
         .route(
@@ -239,10 +242,10 @@ async fn insert(
     let code: String = sqlx::query_scalar(
         "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
-         bought_on, lot, position, details, details_edited, order_number, notes, to_choose) \
-         values ($1, $2, (select id from places where code = $3), \
+         bought_on, lot, position, details, details_edited, order_number, notes, to_choose, \
+         on_order) values ($1, $2, (select id from places where code = $3), \
          (select id from places where code = $3 and kind = any($16)), \
-         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $17, $18, $19) returning code",
+         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $17, $18, $19, $20) returning code",
     )
     .bind(id)
     .bind(link)
@@ -263,6 +266,7 @@ async fn insert(
     .bind(spools.order_number.as_deref())
     .bind(spools.notes.as_deref())
     .bind(to_choose(spools).map(sqlx::types::Json))
+    .bind(spools.on_order)
     .fetch_one(&mut **transaction)
     .await
     .map_err(too_large)?;

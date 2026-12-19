@@ -98,7 +98,7 @@ async fn hand_added(connection: &mut PgConnection) -> Result<Vec<HandAdded>, sql
     let rows: Vec<HandAddedRow> = sqlx::query_as(
         "select s.code, s.catalog_id::text as color_id, s.starting_weight_grams as starting, \
          s.remaining_weight_grams as remaining from spools s \
-         where s.archived_at is null and s.catalog_id is not null \
+         where s.archived_at is null and not s.on_order and s.catalog_id is not null \
          and not exists (select 1 from spool_imports i where i.spool_id = s.id) order by s.number",
     )
     .fetch_all(connection)

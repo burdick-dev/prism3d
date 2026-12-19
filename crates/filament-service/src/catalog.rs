@@ -47,11 +47,12 @@ pub fn routes() -> Router<AppState> {
         .route("/api/filament/catalog/colors/{id}", get(color))
 }
 
-/// Spools that are not archived, by the catalog color they are.
+/// Spools that are not archived or on order, by the catalog color they are.
 pub async fn owned(pool: &PgPool) -> Result<Owned, sqlx::Error> {
     let rows: Vec<(String, i64)> = sqlx::query_as(
         "select catalog_id::text, count(*) from spools \
-         where archived_at is null and catalog_id is not null group by catalog_id",
+         where archived_at is null and not on_order and catalog_id is not null \
+         group by catalog_id",
     )
     .fetch_all(pool)
     .await?;

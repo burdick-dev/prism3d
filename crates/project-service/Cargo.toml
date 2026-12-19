@@ -33,9 +33,11 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["fs"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+unicode-normalization = "0.1"
 url = "2"
 uuid = { version = "1.29.3", features = ["serde", "v4"] }
-zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Preflight entry counts with zip::unstable::read::ZipIterable before indexing.
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 rustix = { version = "1", features = ["fs"] }
@@ -44,7 +46,7 @@ rustix = { version = "1", features = ["fs"] }
 reqwest = { version = "0.12", default-features = false, features = ["multipart"] }
 testcontainers = { version = "0.27", features = ["http_wait"] }
 test-support = { path = "../test-support" }
-tokio = { version = "1.54.1", features = ["io-util", "process", "time"] }
+tokio = { version = "1.54.1", features = ["io-util", "process", "time", "test-util"] }
 
 [lints]
 workspace = true

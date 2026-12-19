@@ -4,10 +4,12 @@ use axum::extract::multipart::MultipartRejection;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgTransaction};
 use uuid::Uuid;
 
+use super::grouped;
 use super::original::StagedOriginal;
 use super::presentation::Embedded;
 use super::storage::Backend;
@@ -52,7 +54,12 @@ pub(super) async fn local(
     headers: HeaderMap,
     body: Body,
 ) -> Reply {
-    upload::require_header(&headers)?;
+    require_local(&headers, profile)?;
+    import(state, profile, body, Mode::OwnDesign).await
+}
+
+pub(super) fn require_local(headers: &HeaderMap, profile: Profile) -> Result<(), ApiError> {
+    upload::require_header(headers)?;
     // The session supplies ownership. This only guards a stale selection.
     if !headers
         .get_all(SCOPE)
@@ -62,22 +69,72 @@ pub(super) async fn local(
         return Err(ApiError(
             StatusCode::PRECONDITION_FAILED,
             "Reload Library for the current profile.",
-        )
-        .into());
+        ));
     }
-    import(state, profile, body, Mode::OwnDesign).await
+    Ok(())
 }
 
 pub(super) async fn receipt(
     State(state): State<Library>,
     profile: Profile,
     path: Result<Path<Uuid>, PathRejection>,
-) -> Result<Json<Project>, ApiError> {
+) -> Result<Response, ApiError> {
     let Path(id) = path.map_err(|_| ApiError::not_found())?;
-    store::receipt(&state.pool, profile.0, id)
+    let mut db = state.pool.acquire().await?;
+    let record = lookup(&mut db, profile.0, id)
         .await?
-        .map(Json)
+        .ok_or_else(ApiError::not_found)?;
+    if let Some(entries) = record.entries {
+        return Ok(Json(grouped::Receipt {
+            project_id: record.project_id,
+            entries,
+        })
+        .into_response());
+    }
+    store::receipt(&mut *db, profile.0, id)
+        .await?
+        .map(|project| Json(project).into_response())
         .ok_or_else(ApiError::not_found)
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct Record {
+    pub project_id: Uuid,
+    pub entries: Option<sqlx::types::Json<Vec<grouped::SavedEntry>>>,
+    pub intent_sha256: Option<Vec<u8>>,
+    accessible: bool,
+}
+
+// Resolve the import namespace in one snapshot: a grouped creation has both
+// a presentation anchor and a receipt. Never mistake the former for a
+// separate single-file import, including during a concurrent commit.
+pub(super) async fn lookup(
+    db: &mut PgConnection,
+    profile: Uuid,
+    id: Uuid,
+) -> Result<Option<Record>, ApiError> {
+    let row: Option<Record> = sqlx::query_as(
+        "with receipts as (
+            select project_id, entries, intent_sha256 from project_grouped_imports
+            where profile_id=$1 and import_id=$2
+            union all
+            select f.project_id, null, i.intent_sha256 from project_imports i
+            join project_file_revisions r on r.id=i.revision_id
+            join project_files f on f.id=r.file_id
+            where i.profile_id=$1 and i.import_id=$2
+         )
+         select receipts.*, m.profile_id is not null as accessible from receipts
+         left join project_members m on m.project_id=receipts.project_id and m.profile_id=$1
+         order by entries is null limit 1",
+    )
+    .bind(profile)
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    if row.as_ref().is_some_and(|r| !r.accessible) {
+        return Err(ApiError::not_found());
+    }
+    Ok(row)
 }
 
 // Legacy receipts replay by ID, even after the Inbox source disappears.
@@ -88,28 +145,19 @@ async fn replay(
     id: Uuid,
     intent: Option<&[u8]>,
 ) -> Result<Option<Project>, ApiError> {
-    let matches: Option<bool> = sqlx::query_scalar(
-        "select intent_sha256 is not distinct from $3
-         from project_imports where profile_id=$1 and import_id=$2",
-    )
-    .bind(profile)
-    .bind(id)
-    .bind(intent)
-    .fetch_optional(&mut *db)
-    .await?;
-    let Some(matches) = matches else {
+    let Some(record) = lookup(db, profile, id).await? else {
         return Ok(None);
     };
-    let project = store::receipt(db, profile, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    if !matches {
+    if record.entries.is_some() || record.intent_sha256.as_deref() != intent {
         return Err(ApiError(
             StatusCode::CONFLICT,
             "This import ID was used for another selection.",
         ));
     }
-    Ok(Some(project))
+    store::receipt(db, profile, id)
+        .await?
+        .map(Some)
+        .ok_or_else(ApiError::not_found)
 }
 
 fn fingerprint(upload: &Import, staged: &StagedOriginal) -> Result<[u8; 32], ApiError> {

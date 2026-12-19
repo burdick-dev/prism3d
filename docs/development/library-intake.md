@@ -1,6 +1,6 @@
 # Library intake contract
 
-Target behavior for [#33](https://github.com/burdick-dev/prism3d/issues/33). The [local design API](README.md#start-a-project-with-a-local-design) implements the single-file, self-authored case. The general intake review, multi-file workflow and switch from immediate Discover uploads remain proposals. See [ADR 0023](../adr/0023-project-app.md#library-intake-and-per-revision-attribution) and [ADR 0024](../adr/0024-model-connectors.md#listing-links-are-not-download-requests).
+Target behavior for [#33](https://github.com/burdick-dev/prism3d/issues/33). The [local design API](README.md#start-a-project-with-a-local-design) and [grouped imports](README.md#import-a-reviewed-group-of-local-designs) support self-authored designs. The general rights review, new chooser and switch from immediate Discover uploads remain proposals. See [ADR 0023](../adr/0023-project-app.md#library-intake-and-per-revision-attribution) and [ADR 0024](../adr/0024-model-connectors.md#listing-links-are-not-download-requests).
 
 ## What is being imported?
 

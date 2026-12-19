@@ -133,7 +133,7 @@ function ChooseFilament({
       <p className="spool-note">
         Only this roll changes. The purchase price, place, order and spool code stay the same.
       </p>
-      {choices ? <Found choices={choices} busy={busy} onChoose={choose} /> : null}
+      <Options choices={choices} failed={error !== null} busy={busy} onChoose={choose} />
       {error ? <Banner>{error}</Banner> : null}
       <div className="spool-actions">
         <button type="button" className="pill secondary" disabled={busy} onClick={close}>
@@ -142,6 +142,25 @@ function ChooseFilament({
       </div>
     </SpoolDialog>
   );
+}
+
+/**
+ * The matches and the search once the matches are read; the search alone when they could not be,
+ * and nothing while they load.
+ */
+function Options({
+  choices,
+  failed,
+  busy,
+  onChoose,
+}: {
+  choices: Choices | null;
+  failed: boolean;
+  busy: boolean;
+  onChoose: (color: string) => void;
+}) {
+  if (choices) return <Found choices={choices} busy={busy} onChoose={onChoose} />;
+  return failed ? <Search busy={busy} onChoose={onChoose} /> : null;
 }
 
 /** The matches, and the search: open at once when there are none, else on Find another. */

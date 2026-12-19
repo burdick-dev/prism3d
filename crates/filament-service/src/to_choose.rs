@@ -28,11 +28,13 @@ struct Choices {
     attribution: Option<String>,
 }
 
-/// The likely colors of `to_choose` that `catalog` has.
+/// The likely colors of `to_choose` that `catalog` has, each once, where it first comes: two ids,
+/// or an id and an alias for it, name one color.
 fn candidates(catalog: &Catalog, to_choose: &ToChoose) -> Result<Vec<ColorChoice>, Failure> {
-    let mut colors = Vec::new();
+    let mut colors: Vec<ColorChoice> = Vec::new();
     for id in &to_choose.candidates {
-        colors.extend(catalog.color_choice(&id.to_string())?);
+        let found = catalog.color_choice(&id.to_string())?;
+        colors.extend(found.filter(|color| colors.iter().all(|seen| seen.id != color.id)));
     }
     Ok(colors)
 }

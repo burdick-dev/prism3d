@@ -58,7 +58,8 @@ test("standalone Projects offers Library, Workspace and Settings without worksho
   fakeApi({ ...noDesigns, [library]: { body: { projects: [] } } });
   const user = open(workspace, true);
   const menu = within(screen.getByRole("navigation", { name: "Main" }));
-  expect(menu.getAllByRole("link").map((link) => link.textContent)).toEqual(["Library", "Workspace", "Settings"]);
+  expect(menu.getAllByRole("link").map((link) => link.textContent)).toEqual(["Library", "Workspace"]);
+  expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   expect(await screen.findByText("0 projects")).toBeTruthy();
   await user.click(screen.getByRole("link", { name: "Browse Library" }));
   expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();

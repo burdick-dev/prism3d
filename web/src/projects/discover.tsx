@@ -4,7 +4,7 @@ import { useDiscoverSearch, useDiscoverSettings } from "./data/use-discover";
 import { useLibrary } from "./data/use-library";
 import { ImportLink } from "./library/parts";
 import { Search } from "./search";
-import { ProjectsSections } from "./sections";
+import { LibrarySections } from "./sections";
 
 export function Discover() {
   const { data } = useLibrary();
@@ -13,8 +13,8 @@ export function Discover() {
   const results = search.data?.kind === "results" ? search.data.results : [];
   return (
     <>
-      <PageHeader title="Projects" action={canImport && <ImportLink context={{ results }} />} />
-      <ProjectsSections library={false} />
+      <PageHeader title="Library" action={canImport && <ImportLink context={{ results }} />} />
+      <LibrarySections discover />
       <DiscoverContent canImport={canImport} search={search} />
     </>
   );

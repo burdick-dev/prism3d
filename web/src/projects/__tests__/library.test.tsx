@@ -48,7 +48,7 @@ function openPage(path: string, options?: Parameters<typeof userEvent.setup>[0])
 }
 
 function projectNav() {
-  return within(screen.getByRole("navigation", { name: "Projects" }));
+  return within(screen.getByRole("navigation", { name: "Library" }));
 }
 
 test("empty Library offers a local import, with Library active on both routes", async () => {
@@ -62,14 +62,14 @@ test("empty Library offers a local import, with Library active on both routes", 
   expect(window.location.pathname).toBe(importPath);
   const heading = await screen.findByRole("heading", { name: "Import 3MF" });
   expect(document.activeElement).toBe(heading);
-  expect(projectNav().getByRole("link", { name: "Library" }).getAttribute("aria-current")).toBe("page");
+  expect(projectNav().getByRole("link", { name: "Projects", current: "page" })).toBeTruthy();
   expect(projectNav().getByRole("link", { name: "Discover" }).getAttribute("href")).toBe("/projects/");
   expect(api.sent("GET", settingsPath)).toHaveLength(0);
   expect(await screen.findByText(workshop.name)).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: "Save to" })).toBeNull();
   await user.click(await screen.findByRole("button", { name: "Cancel" }));
   expect(window.location.pathname).toBe(libraryPath);
-  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Library" }));
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: "Import 3MF" }));
   expect(api.sent("POST", libraryApi)).toHaveLength(0);
 });
 
@@ -185,12 +185,14 @@ test("a saved project link navigates to detail and browser Back and Forward rest
     [`GET ${libraryApi}/proj-1`]: { body: project },
   });
   const user = openPage(libraryPath);
+  await user.type(await screen.findByRole("searchbox", { name: "Search projects" }), "brack");
   await user.click(await screen.findByRole("link", { name: "Desk bracket" }));
   expect(window.location.pathname).toBe(projectPath);
   expect(document.activeElement).toBe(await screen.findByRole("heading", { name: "Desk bracket" }));
   act(() => window.history.back());
   await waitFor(() => expect(window.location.pathname).toBe(libraryPath));
-  expect(await screen.findByRole("heading", { name: "Library" })).toBeTruthy();
+  expect((await screen.findByRole<HTMLInputElement>("searchbox", { name: "Search projects" })).value).toBe("brack");
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: "Desk bracket" }));
   act(() => window.history.forward());
   await waitFor(() => expect(window.location.pathname).toBe(projectPath));
   expect(await screen.findByRole("heading", { name: "Desk bracket" })).toBeTruthy();
@@ -200,7 +202,8 @@ test("a direct project address shows its saved file, revision download, and attr
   fakeApi({ [`GET ${libraryApi}/proj-1`]: { body: project } });
   openPage(`${projectPath}/`);
   expect(await screen.findByRole("heading", { name: "Desk bracket" })).toBeTruthy();
-  expect(projectNav().getByRole("link", { name: "Library" }).getAttribute("aria-current")).toBe("page");
+  expect(projectNav().getByRole("link", { name: "Projects", current: "page" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
   expect(screen.getByText("desk-bracket.3mf")).toBeTruthy();
   const files = within(screen.getByRole("region", { name: "Files" }));
   expect(files.getByText("Revision 1", { exact: false })).toBeTruthy();
@@ -559,7 +562,7 @@ describe("pending project details", () => {
     await act(async () => {});
     fireEvent.click(screen.getByRole("link", { name: "Back to Library" }));
     await advancePoll();
-    expect(screen.getByRole("heading", { name: "Library" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
     expect(api.sent("GET", detailPath)).toHaveLength(1);
   });
 

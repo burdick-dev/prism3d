@@ -14,13 +14,15 @@ describe("the shell's navigation", () => {
     expect(screen.getByRole("link", { name: "Filament" }).getAttribute("href")).toBe("/filament");
   });
 
-  test("Projects opens the bundled Projects app", () => {
+  test("Library opens saved projects and Workspace opens personal work, not Discover", () => {
     render(
       <Shell current="Printers">
         <p>Page</p>
       </Shell>,
     );
-    expect(screen.getByRole("link", { name: "Projects" }).getAttribute("href")).toBe("/projects/");
+    expect(screen.getByRole("link", { name: "Library" }).getAttribute("href")).toBe("/projects/library");
+    expect(screen.getByRole("link", { name: "Workspace" }).getAttribute("href")).toBe("/projects/workspace");
+    expect(screen.queryByRole("link", { name: "Projects" })).toBeNull();
   });
 });
 

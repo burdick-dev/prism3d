@@ -61,6 +61,58 @@ async fn history(case: &Library, project: Uuid) -> Value {
     .await
 }
 
+async fn listed_copy(case: &Library, receipt: &Value) -> Uuid {
+    let list = response_json(case.api.get("", Some(case.writer)).await, 200).await;
+    let projects = list["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2);
+    let id = projects
+        .iter()
+        .map(project_id)
+        .find(|id| *id != case.id)
+        .expect("new Library project");
+    assert_eq!(receipt["project_id"], json!(id));
+    id
+}
+
+#[tokio::test]
+async fn following_an_origin_needs_read_access_to_both_projects_not_a_remix_grant() {
+    let storage = Rustfs::start().await;
+    let case = reviewed(&storage).await;
+    let input = plan(&case, &case.imported["revision_id"], 1);
+    let receipt = submit(&case.api, case.writer, &input, 201).await;
+    let target = listed_copy(&case, &receipt).await;
+    let path = format!("/{target}/files");
+    let reader = lineage::add_reader(&case).await;
+    response_json(case.api.get(&path, Some(reader)).await, 404).await;
+    sqlx::query("insert into project_members (project_id,profile_id,access) values ($1,$2,'read')")
+        .bind(target)
+        .bind(reader)
+        .execute(case.api.pool())
+        .await
+        .unwrap();
+    let files = response_json(case.api.get(&path, Some(reader)).await, 200).await;
+    let link = &files["files"][0]["revisions"][0]["source_revision"];
+    assert_eq!(link["project_id"], json!(case.id));
+    let source = case.files(reader).await;
+    assert_eq!(
+        link["revision_id"],
+        source["files"][0]["revisions"][0]["id"]
+    );
+    submit(&case.api, reader, &input, 404).await;
+    sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
+        .bind(case.id)
+        .bind(reader)
+        .execute(case.api.pool())
+        .await
+        .unwrap();
+    let after = response_json(case.api.get(&path, Some(reader)).await, 200).await;
+    assert!(
+        after["files"][0]["revisions"][0]
+            .get("source_revision")
+            .is_none()
+    );
+}
+
 #[tokio::test]
 async fn a_project_starts_with_the_exact_older_original_and_an_access_checked_origin() {
     let storage = Rustfs::start().await;
@@ -76,7 +128,7 @@ async fn a_project_starts_with_the_exact_older_original_and_an_access_checked_or
     let before = case.files(case.writer).await;
     let input = plan(&case, source, 2);
     let receipt = submit(&case.api, case.writer, &input, 201).await;
-    let project = uuid(&receipt["project_id"]);
+    let project = listed_copy(&case, &receipt).await;
     let result = &receipt["entries"][0];
     assert_ne!(project, case.id);
     let detail = response_json(
@@ -225,7 +277,7 @@ async fn a_cross_location_copy_does_not_read_from_the_old_bucket_after_publicati
     invalid["source"]["location_revision"] = json!(Uuid::new_v4());
     submit(&case.api, case.writer, &invalid, 409).await;
     let receipt = submit(&case.api, case.writer, &input, 201).await;
-    let id = uuid(&receipt["project_id"]);
+    let id = listed_copy(&case, &receipt).await;
     let detail = response_json(
         case.api.get(&format!("/{id}"), Some(case.writer)).await,
         200,
@@ -270,7 +322,7 @@ async fn a_new_history_preserves_credit_and_does_not_upgrade_input_rights() {
     .await;
     let mut copy = plan(&case, output, 2);
     let result = submit(&case.api, writer, &copy, 201).await;
-    let id = uuid(&result["project_id"]);
+    let id = listed_copy(&case, &result).await;
     let current = history(&case, id).await;
     let revision = &current["files"][0]["revisions"][0];
     assert_eq!(revision["attribution"]["user"]["creator"], "A");
@@ -287,8 +339,62 @@ async fn a_new_history_preserves_credit_and_does_not_upgrade_input_rights() {
     let snapshot = snapshot_export::snapshot(&case.api, id, writer).await;
     let path = format!("/{id}/snapshots/{snapshot}/download");
     response_json(case.api.get(&path, Some(writer)).await, 403).await;
+    // Replaying the recorded inputs is safe, but adding an input to a
+    // dependency would change the credit and permissions of the copy.
+    case.put(
+        &format!("revisions/{}/inputs", uuid(output)),
+        json!({"revision_ids":[input]}),
+        200,
+    )
+    .await;
+    let extra = case
+        .save(upload(Uuid::new_v4(), "extra.step", b"extra", None), 201)
+        .await;
+    case.put(
+        &format!("revisions/{}/inputs", uuid(input)),
+        json!({"revision_ids":[extra["revision_id"]]}),
+        409,
+    )
+    .await;
     copy["permission"]["evidence"]["reference"] = json!("different letter");
     submit(&case.api, writer, &copy, 409).await;
+}
+
+#[tokio::test]
+async fn copied_history_rejects_late_inputs_on_the_source_and_its_edit_parent() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let writer = Uuid::new_v4();
+    let mut group = rights::selection(local::location(&api, writer).await);
+    group["entries"][1]["permission"]["uses"]["zip_export"] = json!("restricted");
+    let saved = rights::submit(&api, writer, &group, 201).await;
+    let case = rights::open(api, writer, &saved).await;
+    let parent = uuid(&saved["entries"][0]["revision_id"]);
+    let edit = case
+        .save(
+            upload(Uuid::new_v4(), "part.step", b"edit", Some(parent)),
+            201,
+        )
+        .await;
+    let child = uuid(&edit["revision_id"]);
+    assert_eq!(
+        rights::declare(&case, child, &permission()).await.status(),
+        204
+    );
+    let copy = plan(&case, &edit["revision_id"], 2);
+    submit(&case.api, writer, &copy, 201).await;
+    let before = case.files(writer).await;
+    let late = json!({"revision_ids":[saved["entries"][1]["revision_id"]]});
+    for revision in [parent, child] {
+        case.put(&format!("revisions/{revision}/inputs"), late.clone(), 409)
+            .await;
+    }
+    assert_eq!(case.files(writer).await, before);
+    let next = case
+        .save(upload(Uuid::new_v4(), "new.step", b"new", Some(child)), 201)
+        .await;
+    let path = format!("revisions/{}/inputs", uuid(&next["revision_id"]));
+    case.put(&path, late, 200).await;
 }
 
 #[tokio::test]
@@ -341,7 +447,7 @@ async fn a_new_model_in_another_project_keeps_its_credit_after_export_and_restor
     let from = &source["entries"][1]["revision_id"];
     let mut copy = plan(&case, from, 1);
     let first = submit(&case.api, writer, &copy, 201).await;
-    let target = uuid(&first["project_id"]);
+    let target = listed_copy(&case, &first).await;
     let detail = response_json(case.api.get(&format!("/{target}"), Some(writer)).await, 200).await;
     assert_eq!(detail["creator"], "B");
     assert_eq!(detail["license"], "Permission by letter");

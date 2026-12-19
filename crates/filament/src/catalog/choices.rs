@@ -74,6 +74,15 @@ impl Catalog {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// The ids of filament `id`'s colors.
+    pub fn filament_colors(&self, id: &str) -> Result<Vec<String>, Error> {
+        let db = self.db();
+        let mut statement =
+            db.prepare("select id from colors where filament_id = ?1 order by name, id")?;
+        let rows = statement.query_map([id], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+    }
+
     /// Color `id`'s names and hex, or `None` when the catalog lacks it.
     pub fn color_choice(&self, id: &str) -> Result<Option<ColorChoice>, Error> {
         Ok(self

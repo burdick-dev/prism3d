@@ -45,16 +45,7 @@ export function MySpools({ search }: { search: string }) {
           </h1>
           {narrow ? null : <p>Your spools, where they are, and how much is left.</p>}
         </div>
-        <div className="spools-actions">
-          {narrow ? null : (
-            <Link className="pill secondary" href="/filament/import">
-              Import spools
-            </Link>
-          )}
-          <Link className="pill primary" href={catalogAddress()}>
-            {narrow ? "+ Add" : "Add a spool"}
-          </Link>
-        </div>
+        <SpoolsActions narrow={narrow} />
       </header>
       <Sections current="My spools" />
       {error ? <Banner>{error}</Banner> : null}
@@ -114,5 +105,24 @@ function Groups({ shelf, filters }: { shelf: Shelf; filters: SpoolFilters }) {
       {groups.length === 0 ? <p className="quiet">No spool matches. Try another search.</p> : null}
       <SpoolGroups groups={groups} />
     </>
+  );
+}
+
+/** Bring in spools: from another app's export, from an invoice (#361), or one at a time. */
+function SpoolsActions({ narrow }: { narrow: boolean }) {
+  return (
+    <div className="spools-actions">
+      {narrow ? null : (
+        <Link className="pill secondary" href="/filament/import">
+          Import spools
+        </Link>
+      )}
+      <Link className="pill secondary" href="/filament/invoice">
+        {narrow ? "Invoice" : "Add from invoice"}
+      </Link>
+      <Link className="pill primary" href={catalogAddress()}>
+        {narrow ? "+ Add" : "Add a spool"}
+      </Link>
+    </div>
   );
 }

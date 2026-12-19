@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { signIn } from "./sign-in";
 
@@ -590,4 +591,25 @@ test("a spool added in another tab shows on my spools without a reload", async (
   await importRows(other, [`${tag}-1,Bambu Lab,PLA,Matte,${tag} 1,,800,200,Plastic`]);
 
   await expect(page.getByRole("link", { name: `${tag} 1` })).toBeVisible();
+});
+
+// Add from invoice (#361): the browser sends the file itself, through the proxy, and the filament
+// service reads it into a review without storing a spool. The order email is invented.
+test("an order email dropped on Add from invoice comes back as a review, and nothing is stored", async ({ page }) => {
+  await signIn(page);
+  const counts = async () => (await (await page.request.get("/api/filament/spools")).json()).counts;
+  const before = await counts();
+  const email = await readFile(
+    new URL("../crates/filament/tests/fixtures/invoices/bambu-us-order.eml", import.meta.url),
+  );
+  await page.goto("/filament/spools");
+  await page.getByRole("link", { name: "Add from invoice" }).click();
+  await page.getByLabel("Choose file").setInputFiles({ name: "order.eml", mimeType: "message/rfc822", buffer: email });
+
+  await expect(page.getByRole("heading", { level: 1, name: "Review purchase" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Bambu Lab parser · No AI · order.eml" })).toBeVisible();
+  const order = page.getByRole("region", { name: "Order details" });
+  await expect(order.getByText("us000000000000000001")).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(4);
+  expect(await counts()).toEqual(before);
 });

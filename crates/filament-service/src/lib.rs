@@ -49,6 +49,7 @@ mod printer_moves;
 mod printer_places;
 mod printer_slot;
 mod public_api;
+mod purchases;
 mod receiving;
 mod recent_prints;
 mod removal;
@@ -302,6 +303,7 @@ fn app(
         .merge(import_commit::routes())
         .merge(import_preview::routes())
         .merge(invoice_review::routes())
+        .merge(purchases::routes())
         .merge(labels::routes())
         .merge(place_climate::routes())
         .merge(spools::routes())

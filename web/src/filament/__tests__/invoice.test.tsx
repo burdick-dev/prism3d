@@ -53,7 +53,7 @@ test("the file is sent as it is, and its review shows each line, the order and t
   expect(within(summary).getByText("5 spools")).toBeTruthy();
   expect(within(summary).getByText("USD 96.00")).toBeTruthy();
   expect(screen.queryByRole("note", { name: "Already imported" })).toBeNull();
-  expect(screen.queryByRole("button", { name: /import|arrival/i })).toBeNull();
+  expect(within(summary).getByRole("button", { name: "Choose arrival" }).hasAttribute("disabled")).toBe(false);
 });
 
 test("an order already added is said once at the top, and nothing is left out", async () => {

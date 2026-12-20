@@ -180,6 +180,7 @@ test("a host on the network confirmed with a key stays private to the profile", 
   api.route(`POST ${path}`, { status: 409, body: { code: "confirm_host", error: "Confirm this host." } });
   const user = await choose("OpenAI-compatible");
   expect(screen.getByText(/A local service with no key is shared with the workshop/)).toBeTruthy();
+  expect(screen.getByText("Your profile · or the workshop’s, for a local service with no key")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: /^Ollama/ }));
   await user.type(screen.getByLabelText("API key (optional)"), key);
   await user.click(screen.getByRole("button", { name: "Connect" }));

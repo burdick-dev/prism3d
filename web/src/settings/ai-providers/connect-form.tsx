@@ -63,7 +63,7 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
       }}
     >
       <h3>{words.heading}</h3>
-      <p className="quiet">{audience(editing?.shared ?? false)}</p>
+      <p className="quiet">{whose(kind, editing)}</p>
       <p>{words.intro}</p>
       <ConnectionFields kind={kind} editing={editing} draft={draft} change={change} />
       {error ? <Banner>{error}</Banner> : null}
@@ -124,6 +124,13 @@ function AddressFields({ address, change }: { address: string; change: Fields["c
       />
     </>
   );
+}
+
+/** Who can use the connection: as it is when editing, and for a new compatible server, as its key will decide. */
+function whose(kind: Kind, editing?: Provider) {
+  if (editing) return audience(editing.shared);
+  if (kind !== "openai_compatible") return audience(false);
+  return "Your profile · or the workshop’s, for a local service with no key";
 }
 
 function keyHint(compatible: boolean, editing?: Provider) {

@@ -4,6 +4,9 @@
 mod digest;
 mod readings;
 
+/// Prusa printers show the password for this Digest user as the API key.
+pub(super) const DIGEST_USER: &str = "maker";
+
 use std::sync::LazyLock;
 
 use reqwest::Method;
@@ -64,21 +67,26 @@ pub async fn probe(http: &reqwest::Client, target: Target<'_>) -> Result<(), Pro
 pub(super) async fn verify_hardware(target: Target<'_>) -> Result<Option<[u8; 32]>, ProbeError> {
     let direct = direct_client().ok_or(ProbeError::Unreachable)?;
     probe(direct, target).await?;
-    let status = Live::default()
-        .status(direct, target)
+    let status = get_json(direct, target, "/api/v1/status")
         .await
-        .map_err(|()| ProbeError::Unreachable)?;
-    if status.job_state.is_none() {
+        .map_err(|()| ProbeError::Unreachable)?
+        .ok_or(ProbeError::Silent)?;
+    if !status["printer"]["state"].is_string() {
         return Err(ProbeError::Silent);
     }
-    Ok(status.readings.and_then(|r| r.hardware))
+    // Identity is required for setup. It must not inherit the short deadline
+    // for optional nozzle metadata, nor wait for an unrelated job name.
+    let Some((info, true)) = printer_info(direct, target).await else {
+        return Ok(None);
+    };
+    Ok(crate::printers::reported_hardware(&info))
 }
 
 /// The nozzle and hardware digest come from the same once-per-connection lookup.
 #[derive(Default)]
 pub struct Live {
     nozzles: NozzleCache,
-    hardware: Option<[u8; 32]>,
+    pub(super) hardware: Option<[u8; 32]>,
 }
 
 impl Live {
@@ -128,6 +136,14 @@ async fn printer_info(http: &reqwest::Client, target: Target<'_>) -> Option<(Val
     let anonymous = direct.get(&url).send().await.ok()?;
     match anonymous.status() {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN if target.secret.is_some() => {
+            if digest::requires_digest(target) {
+                // Only a signed answer to this challenge proves identity. A
+                // second anonymous request could instead return public info.
+                let signed = digest::respond(anonymous, Method::GET, target, INFO)
+                    .await
+                    .ok()?;
+                return Some((read_json(signed).await.ok()??, true));
+            }
             Some((get_json(direct, target, INFO).await.ok()??, true))
         }
         status if status.is_redirection() => {

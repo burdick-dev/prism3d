@@ -152,9 +152,7 @@ impl PrinterView {
             developer_mode,
             bambu_controls: developer_mode
                 .map(|mode| BambuControls::effective(mode, printer.bambu_manual)),
-            connection_revision: (developer_mode.is_some()
-                || model.protocol == super::Protocol::PrusaLink)
-                .then_some(printer.connection_revision),
+            connection_revision: printer.connection_revision,
             details,
             errors,
             settable,

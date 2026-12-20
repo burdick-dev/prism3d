@@ -393,7 +393,7 @@ async fn changing_address_never_probes_with_the_saved_key() {
 }
 
 #[tokio::test]
-async fn reconnecting_while_info_is_unavailable_keeps_the_known_hardware() {
+async fn reconnecting_without_authenticated_info_does_not_reuse_a_hardware_match() {
     let mut prusa = Prusa::new("IDLE");
     prusa.info["serial"] = json!(SERIAL);
     let (db, app, address) = workshop(&prusa).await;
@@ -403,10 +403,19 @@ async fn reconnecting_while_info_is_unavailable_keeps_the_known_hardware() {
 
     *prusa.state.lock().unwrap() = "OFFLINE";
     listed_when(&app, |p| p["status"] == "unavailable").await;
+    assert_eq!(hardware(&db).await, Some(hardware_digest()));
     prusa.info_fails.store(true, Ordering::Relaxed);
     *prusa.state.lock().unwrap() = "PRINTING";
-    listed_when(&app, |p| p["job_state"] == "printing").await;
+    let recovered = listed_when(&app, |p| p["job_state"] == "printing").await;
     assert_eq!(prusa.info_requests.lock().unwrap().len(), 4);
+    assert_eq!(hardware(&db).await, None);
+    assert!(recovered.get("connection_revision").is_none());
+
+    *prusa.state.lock().unwrap() = "OFFLINE";
+    listed_when(&app, |p| p["status"] == "unavailable").await;
+    prusa.info_fails.store(false, Ordering::Relaxed);
+    *prusa.state.lock().unwrap() = "IDLE";
+    listed_when(&app, |p| p["connection_revision"].is_string()).await;
     assert_eq!(hardware(&db).await, Some(hardware_digest()));
 }
 

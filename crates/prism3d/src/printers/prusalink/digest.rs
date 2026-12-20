@@ -1,6 +1,6 @@
-//! PrusaLink takes one secret, its API key. A request carries it as `X-Api-Key`. Firmware that
-//! wants HTTP Digest instead answers 401 with a challenge; the request is then sent again,
-//! signed with that same secret as the password of PrusaLink's `maker` user.
+//! Named PrusaLink connections use HTTP Digest on plain HTTP. Never send their
+//! password as a header, even if a challenge is missing. Standalone API-key
+//! connections without a Digest username retain their existing firmware support.
 
 use reqwest::Method;
 use reqwest::Response;
@@ -8,9 +8,6 @@ use reqwest::header::AUTHORIZATION;
 use reqwest::header::WWW_AUTHENTICATE;
 
 use crate::printers::protocol::Target;
-
-/// The user PrusaLink signs in as with Digest; Prusa printers show its password as the API key.
-const DIGEST_USER: &str = "maker";
 
 pub async fn send(
     http: &reqwest::Client,
@@ -24,21 +21,35 @@ pub async fn send(
     };
     // reqwest does not strip X-Api-Key on redirects. Keep both attempts direct.
     let direct = super::direct_client().ok_or(())?;
-    let first = direct
-        .request(method.clone(), &url)
-        .header("X-Api-Key", password)
-        .send()
-        .await
-        .map_err(|_| ())?;
+    let mut request = direct.request(method.clone(), &url);
+    if !requires_digest(target) {
+        request = request.header("X-Api-Key", password);
+    }
+    let first = request.send().await.map_err(|_| ())?;
+    respond(first, method, target, path).await
+}
+
+pub(super) fn requires_digest(target: Target<'_>) -> bool {
+    target.username.is_some() && !target.address.starts_with("https://")
+}
+
+pub(super) async fn respond(
+    first: Response,
+    method: Method,
+    target: Target<'_>,
+    path: &str,
+) -> Result<Response, ()> {
     if first.status() != reqwest::StatusCode::UNAUTHORIZED {
         return Ok(first);
     }
-    let username = target.username.unwrap_or(DIGEST_USER);
+    let password = target.secret.ok_or(())?;
+    let username = target.username.unwrap_or(super::DIGEST_USER);
     let Some(answer) = answer(&first, username, password, &method, path) else {
         return Ok(first);
     };
-    direct
-        .request(method, &url)
+    super::direct_client()
+        .ok_or(())?
+        .request(method, format!("{}{path}", target.address))
         .header(AUTHORIZATION, answer)
         .send()
         .await

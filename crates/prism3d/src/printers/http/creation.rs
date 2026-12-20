@@ -11,11 +11,15 @@ use super::{AppState, NewPrinter, Protocol, Target, inputs, models, store};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::printers::{protocol::ProbeError, prusalink};
 
-pub(super) fn watch(state: &AppState, connection: store::Connection) -> Response {
+pub(super) fn watch(
+    state: &AppState,
+    connection: store::Connection,
+    verified: Option<[u8; 32]>,
+) -> Response {
     let id = connection.id;
     state
         .sessions
-        .watch(state.http.clone(), state.pool.clone(), connection);
+        .watch(state.http.clone(), state.pool.clone(), connection, verified);
     (StatusCode::CREATED, Json(json!({ "id": id }))).into_response()
 }
 
@@ -50,7 +54,9 @@ impl<'a> NewPrinter<'a> {
             target: Target {
                 address,
                 secret: Some(secret),
-                username: None,
+                // Persist Digest mode so polls and controls use the same
+                // transport policy as the original verification.
+                username: Some(prusalink::DIGEST_USER),
                 serial: None,
             },
             model,
@@ -95,6 +101,6 @@ impl<'a> NewPrinter<'a> {
         tx.commit()
             .await
             .map_err(internal("commit PrusaLink printer"))?;
-        Ok(watch(state, connection))
+        Ok(watch(state, connection, hardware))
     }
 }

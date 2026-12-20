@@ -152,7 +152,7 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
         .insert(&state.pool, access, None)
         .await
         .map_err(internal("printer insert"))?;
-    Ok(creation::watch(&state, connection))
+    Ok(creation::watch(&state, connection, None))
 }
 
 #[derive(Deserialize)]

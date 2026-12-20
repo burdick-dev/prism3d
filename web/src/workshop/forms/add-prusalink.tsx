@@ -37,7 +37,9 @@ function refusal(status: number, code: unknown) {
         return "The Prusa connection may have changed. Close this dialog and refresh the printer list.";
     }
   }
-  if (status === 502 && code === "prusalink_auth") return "PrusaLink refused the API key. Go back and check it.";
+  if (status === 502 && code === "prusalink_auth") {
+    return "Check the PrusaLink API key. If the printer does not support Digest authentication, use an HTTPS address.";
+  }
   if (status === 502) return "Couldn’t reach PrusaLink. Check the address and make sure the printer is online.";
   if (status === 401) return notices.signedOut;
   if (status === 403) return "You need workshop admin access to add a local printer.";
@@ -188,7 +190,10 @@ function ConnectionFields({
 
   return (
     <>
-      <p>Connect this printer on your local network. Choose a name and location to show in the workshop.</p>
+      <p>
+        Use HTTPS where available. A bare address uses unencrypted HTTP with Digest authentication. Only use a trusted
+        network.
+      </p>
       <form id={formId} method="dialog" autoComplete="off" onSubmit={submit}>
         <Field label="Address" name="address" required defaultValue={initial?.address} {...type?.address} />
         <Field

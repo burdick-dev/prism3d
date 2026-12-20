@@ -21,6 +21,9 @@ const KEY: &str = "fixture-local-password";
 struct Link {
     calls: Arc<AtomicUsize>,
     reads: Arc<AtomicUsize>,
+    cleartext: Arc<AtomicUsize>,
+    info_delay: Duration,
+    key_only: bool,
     info: Value,
     anonymous: bool,
     offline: bool,
@@ -51,13 +54,51 @@ impl Link {
     }
 }
 
+fn signed(headers: &HeaderMap, uri: &Uri) -> bool {
+    let Some(value) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Digest "))
+    else {
+        return false;
+    };
+    let mut answer = digest_auth::AuthorizationHeader::parse(value).unwrap();
+    assert_eq!(answer.username, "maker");
+    assert_eq!(answer.uri, uri.path());
+    let received = std::mem::take(&mut answer.response);
+    answer.digest(&digest_auth::AuthContext::new("maker", KEY, uri.path()));
+    answer.response == received
+}
+
+fn challenge(link: &Link, headers: &HeaderMap, uri: &Uri) -> Option<Response> {
+    if headers.contains_key("x-api-key") {
+        link.cleartext.fetch_add(1, Ordering::Relaxed);
+    }
+    if link.key_only {
+        return Some(StatusCode::UNAUTHORIZED.into_response());
+    }
+    if signed(headers, uri) {
+        return None;
+    }
+    Some(
+        (
+            StatusCode::UNAUTHORIZED,
+            [(
+                header::WWW_AUTHENTICATE,
+                r#"Digest realm="Printer API", nonce="fixture", algorithm=SHA-256"#,
+            )],
+        )
+            .into_response(),
+    )
+}
+
 async fn prusalink(State(link): State<Link>, uri: Uri, headers: HeaderMap) -> Response {
     link.calls.fetch_add(1, Ordering::Relaxed);
     if uri.path() == "/api/v1/info" && link.anonymous {
         return Json(link.info).into_response();
     }
-    if headers.get("x-api-key").and_then(|key| key.to_str().ok()) != Some(KEY) {
-        return StatusCode::UNAUTHORIZED.into_response();
+    if let Some(response) = challenge(&link, &headers, &uri) {
+        return response;
     }
     match uri.path() {
         "/api/version" => {
@@ -74,10 +115,15 @@ async fn prusalink(State(link): State<Link>, uri: Uri, headers: HeaderMap) -> Re
         }))
         .into_response(),
         "/api/v1/job" => Json(json!({"file":{"name":"local.gcode"}})).into_response(),
-        // Give the setup check the serial but never the following session.
-        // A digest observed in the database must have come from creation.
-        "/api/v1/info" if link.reads.fetch_add(1, Ordering::Relaxed) == 0 => {
-            Json(link.info).into_response()
+        "/api/v1/info" => {
+            if link.reads.fetch_add(1, Ordering::Relaxed) == 0 {
+                tokio::time::sleep(link.info_delay).await;
+                Json(link.info).into_response()
+            } else {
+                // The live session must retain evidence from this setup,
+                // even if the optional nozzle lookup then fails.
+                StatusCode::SERVICE_UNAVAILABLE.into_response()
+            }
         }
         _ => StatusCode::NOT_FOUND.into_response(),
     }
@@ -143,6 +189,45 @@ async fn assert_code(response: reqwest::Response, status: StatusCode, code: &str
     for secret in [KEY, SERIAL, "127.0.0.1", "CZPX"] {
         assert!(!body.to_string().contains(secret));
     }
+}
+
+#[tokio::test]
+async fn setup_waits_for_required_info_and_never_sends_the_raw_key_over_http() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let (ada, desk) = w.owner("Ada").await;
+    let link = Link {
+        info_delay: Duration::from_millis(2250),
+        ..Link::matching()
+    };
+    let address = link.serve().await;
+    let response = w.add_local(ada, &draft(&desk, &address)).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    tokio::time::timeout(Duration::from_secs(5), observed_jobs(&db.pool))
+        .await
+        .unwrap();
+    assert_eq!(link.cleartext.load(Ordering::Relaxed), 0);
+    assert!(w.fleet(ada).await[0]["local_id"].is_string());
+    let user: String = sqlx::query_scalar("select access_user from printers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(user, "maker");
+}
+
+#[tokio::test]
+async fn a_missing_digest_challenge_cannot_trigger_an_http_key_fallback() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let (ada, desk) = w.owner("Ada").await;
+    let link = Link {
+        key_only: true,
+        ..Link::matching()
+    };
+    let response = w.add_local(ada, &draft(&desk, &link.serve().await)).await;
+    assert_code(response, StatusCode::BAD_GATEWAY, "prusalink_auth").await;
+    assert_eq!(link.cleartext.load(Ordering::Relaxed), 0);
+    w.no_local().await;
 }
 
 #[tokio::test]

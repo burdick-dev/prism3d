@@ -45,7 +45,7 @@ pub struct Printer {
     pub light_on: Option<bool>,
     pub has_token: bool,
     pub serial: Option<String>,
-    pub(super) connection_revision: Uuid,
+    pub(super) connection_revision: Option<Uuid>,
     pub(super) developer_mode: Option<String>,
     pub(super) bambu_manual: bool,
     pub details: Option<Json<Details>>,
@@ -79,7 +79,8 @@ macro_rules! printer_columns {
         "select id, name, location, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
                 print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token,
-                serial, connection_revision,
+                serial, CASE WHEN protocol = 'bambu' OR (protocol = 'prusalink' AND prusa_hardware IS NOT NULL)
+                    THEN connection_revision END AS connection_revision,
                 CASE WHEN protocol = 'bambu' THEN developer_mode END as developer_mode,
                 bambu_manual, details, errors, camera_url,
                 extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared,

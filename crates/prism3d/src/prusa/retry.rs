@@ -20,7 +20,7 @@ fn seconds(value: &str, now: DateTime<Utc>) -> Option<i64> {
         // Bound the interval before adding it to a Postgres timestamp.
         return Some(i64::from(value.parse::<u32>().unwrap_or(u32::MAX)));
     }
-    let date = DateTime::parse_from_rfc2822(value).ok()?;
+    let date = DateTime::<Utc>::from(httpdate::parse_http_date(value).ok()?);
     Some((date.timestamp() - now.timestamp()).max(0))
 }
 
@@ -33,6 +33,8 @@ mod tests {
         let now = "2030-02-03T04:05:00Z".parse().unwrap();
         assert_eq!(seconds("900", now), Some(900));
         assert_eq!(seconds("Sun, 03 Feb 2030 04:20:00 GMT", now), Some(900));
+        assert_eq!(seconds("Sunday, 03-Feb-30 04:20:00 GMT", now), Some(900));
+        assert_eq!(seconds("Sun Feb  3 04:20:00 2030", now), Some(900));
         assert_eq!(seconds("Sun, 03 Feb 2030 04:00:00 GMT", now), Some(0));
         assert_eq!(seconds(&"9".repeat(100), now), Some(i64::from(u32::MAX)));
         assert_eq!(seconds("-1", now), None);

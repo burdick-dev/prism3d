@@ -104,6 +104,8 @@ Use the printer’s **…** menu to edit its name or location or remove it from 
 
 ### Use PrusaLink and Prusa Connect together
 
+For **Add local connection**, prefer an `https://` address with a trusted certificate. A bare address uses HTTP and requires PrusaLink Digest authentication. Digest keeps the raw key out of the request but does not encrypt traffic or verify the server. Use it only on a trusted network. If the printer only accepts an API key header, use HTTPS.
+
 - **Already using Prusa Connect?** As the admin who owns the connection, choose **… → Edit printer → Add local connection**. Enter the printer address and PrusaLink API key, choose a model and enter a workshop name. Review who can see the local printer, check **Share this printer with the workshop**, then choose **Connect and share**. Workshop members see its shared details, address, status and jobs according to workshop permissions. Your Prusa account, private labels and private camera are not copied.
 - **Already using PrusaLink?** Sign in to Prism3D, choose **… → Link Prusa Connect**, then test the printer on your account. Confirm **Link to** the matching workshop printer. You can also link a match during normal Prusa Connect enrollment.
 

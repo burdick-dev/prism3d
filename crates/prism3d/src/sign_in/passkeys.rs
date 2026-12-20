@@ -112,10 +112,11 @@ async fn sign_in(
         return refused(StatusCode::FORBIDDEN, "denied");
     };
     let id = stored.id;
-    if let Err(error) = passkey_store::used(&state.pool, id, &result).await {
-        return failed("passkey use", &error);
+    match passkey_store::used(&state.pool, id, profile, &result).await {
+        Ok(Some(version)) => signed_in(&state, Way::Passkey(id), profile, version),
+        Ok(None) => refused(StatusCode::FORBIDDEN, "denied"),
+        Err(error) => failed("passkey use", &error),
     }
-    signed_in(&state, Way::Passkey(id), profile)
 }
 
 #[derive(Deserialize)]
@@ -233,12 +234,12 @@ pub(super) async fn made<T>(
 /// first, or saving failed.
 pub(super) fn saved(
     state: &AppState,
-    saved: Result<Option<Uuid>, sqlx::Error>,
+    saved: Result<Option<(Uuid, i64)>, sqlx::Error>,
     profile: Uuid,
     what: &'static str,
 ) -> Response {
     match saved {
-        Ok(Some(id)) => signed_in(state, Way::Passkey(id), profile),
+        Ok(Some((id, version))) => signed_in(state, Way::Passkey(id), profile, version),
         Ok(None) => refused(StatusCode::CONFLICT, "code"),
         Err(error) => failed(what, &error),
     }
@@ -273,14 +274,14 @@ async fn make_profile(
     name: &str,
     passkey: &Passkey,
     label: &str,
-) -> Result<Option<Uuid>, sqlx::Error> {
+) -> Result<Option<(Uuid, i64)>, sqlx::Error> {
     let mut change = state.pool.begin().await?;
     if !profiles::join(&mut change, code, profile, name).await? {
         return Ok(None);
     }
     let id = passkey_store::add(&mut change, profile, passkey, label).await?;
     change.commit().await?;
-    Ok(Some(id))
+    Ok(Some((id, 0)))
 }
 
 /// Registration options asking for a passkey the browser can find by itself, since sign-in asks
@@ -312,8 +313,8 @@ fn begun(state: &AppState, ceremony: &Ceremony, options: impl IntoResponse) -> R
     with_cookies(options.into_response(), &[cookie])
 }
 
-pub(super) fn signed_in(state: &AppState, way: Way, profile: Uuid) -> Response {
-    let session = way_cookie(&state.session_key, way, profile);
+pub(super) fn signed_in(state: &AppState, way: Way, profile: Uuid, version: i64) -> Response {
+    let session = way_cookie(&state.session_key, way, profile, version);
     let done = format!(
         "{CEREMONY_COOKIE}=; HttpOnly; SameSite=Strict; Path={CEREMONY_PATH}; Max-Age=0{}",
         secure(&state.public_url)

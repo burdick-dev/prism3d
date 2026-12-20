@@ -440,16 +440,35 @@ async fn removing_someone_withdraws_the_invites_they_made() {
         StatusCode::NO_CONTENT
     );
     let grace = browser.session().unwrap();
-    assert_eq!(invite(grace).await.unwrap().status(), StatusCode::CREATED);
+    assert_eq!(invite(grace).await.unwrap().status(), StatusCode::FORBIDDEN);
+    let grace_id: uuid::Uuid = sqlx::query_scalar("select id from profiles where name='Grace'")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("cookie", ada.parse().unwrap());
+    prism3d::permissions::change(
+        &app.state,
+        &headers,
+        grace_id,
+        0,
+        prism3d::permissions::Grant::Admin,
+    )
+    .await
+    .unwrap();
+    let mut promoted = Browser::new(&app);
+    assert_eq!(
+        promoted.sign_in(&mut grace_key).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        invite(promoted.session().unwrap()).await.unwrap().status(),
+        StatusCode::CREATED
+    );
     assert_eq!(
         invite(ada.clone()).await.unwrap().status(),
         StatusCode::CREATED
     );
-    let grace_id: String = sqlx::query_scalar("select id::text from profiles where name = 'Grace'")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-
     let removed = common::client()
         .delete(format!("{}/api/people/{grace_id}", app.url))
         .header("cookie", &ada)

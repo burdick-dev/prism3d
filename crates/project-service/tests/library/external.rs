@@ -188,7 +188,7 @@ async fn only_a_writer_can_review_and_import_a_rustfs_file_then_edit_it_in_place
 }
 
 #[tokio::test]
-async fn the_writer_can_review_an_external_capture_without_reuploading() {
+async fn external_captures_record_the_source_and_are_immediately_editable() {
     let storage = Rustfs::start().await;
     let (case, _root, directory) = Library::on_disk(&storage).await;
     let path = "Models/authorized.step";
@@ -197,16 +197,10 @@ async fn the_writer_can_review_an_external_capture_without_reuploading() {
     let scan = case.settled_scan().await;
     let entry = case.apply(&approval(&scan, "new", path)).await;
     let id = uuid(&entry["revision_id"]);
-    let grant = json!({"basis":"own_design","uses":{
-        "managed_storage":"allowed","editable_copy":"allowed","remix":"allowed"
-    }});
-    let result = rights::declare(&case, id, &grant).await;
-    assert_eq!(result.status(), 204);
     let history = case.files(case.writer).await;
     let save = &file(&history, &entry["file_id"])["revisions"][0];
     assert_eq!(save["attribution"]["method"], "working_directory");
-    assert_eq!(save["permissions"]["uses"]["remix"], "allowed");
-    assert_eq!(save["permissions"]["in_scope"], true);
+    assert!(save.get("permissions").is_none());
     case.save(
         upload(Uuid::new_v4(), "authorized.step", b"edit", Some(id)),
         201,
@@ -215,23 +209,20 @@ async fn the_writer_can_review_an_external_capture_without_reuploading() {
 }
 
 #[tokio::test]
-async fn an_old_copy_cannot_store_a_restricted_branch_before_authorization() {
+async fn a_writer_can_branch_from_an_old_copy_with_a_legacy_review_on_an_input() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
-    let mut group = rights::selection(local::location(&api, writer).await);
-    group["entries"][1]["permission"]["uses"]["remix"] = json!("restricted");
-    let saved = rights::submit(&api, writer, &group, 201).await;
-    let case = rights::open(api, writer, &saved).await;
+    let group = credit::selection(local::location(&api, writer).await);
+    let saved = credit::submit(&api, writer, &group, 201).await;
+    let case = credit::open(api, writer, &saved).await;
     let parent = uuid(&saved["entries"][0]["revision_id"]);
     let old = "Models/Model 1/part.step";
     let current = upload(Uuid::new_v4(), "part.step", b"new", Some(parent));
-    let latest = case.save(current, 201).await;
-    let grant = &group["entries"][0]["permission"];
-    let review = rights::declare(&case, uuid(&latest["revision_id"]), grant).await;
-    assert_eq!(review.status(), 204);
+    case.save(current, 201).await;
     let path = format!("revisions/{parent}/inputs");
     let input = &saved["entries"][1]["revision_id"];
+    credit::legacy_review(&case, input).await;
     case.put(&path, json!({"revision_ids":[input]}), 200).await;
     let info = status(&case.api, case.id, writer).await;
     let key = format!("{}/{old}", info["directory"].as_str().unwrap());
@@ -243,20 +234,11 @@ async fn an_old_copy_cannot_store_a_restricted_branch_before_authorization() {
     .await;
     let scan = case.settled_scan().await;
     let request = approval(&scan, "conflict", old);
-    response_json(case.external(writer, APPLY, &request).await, 403).await;
-    let digest = hex::encode(Sha256::digest(b"restricted branch"));
-    let list = storage
-        .s3
-        .list_objects_v2()
-        .bucket(&storage.bucket)
-        .prefix(format!("parts/sha256/{digest}"))
-        .send()
-        .await
-        .unwrap();
-    assert!(
-        list.contents().is_empty(),
-        "an unauthorized branch reached storage"
-    );
+    let branch = case.apply(&request).await;
+    let history = case.files(writer).await;
+    let revision = &file(&history, &branch["file_id"])["revisions"][2];
+    assert_eq!(revision["parent_revision_id"], parent.to_string());
+    assert_eq!(revision["attribution"]["method"], "working_directory");
 }
 
 #[tokio::test]

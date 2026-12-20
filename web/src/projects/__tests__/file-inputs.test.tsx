@@ -140,6 +140,27 @@ test("changing the local selection clears identical-byte matches, without changi
   expect(api.sent("POST", files)).toHaveLength(0);
 });
 
+test("large originals can be saved without buffering the entire file to suggest matches", async () => {
+  const size = 2 ** 32;
+  const large = new File(["stub"], "clip.3mf");
+  Object.defineProperty(large, "size", { value: size });
+  let read = false;
+  large.arrayBuffer = async () => {
+    read = true;
+    return new ArrayBuffer(0);
+  };
+  const { user, dialog, submit, api } = await addFile({
+    models,
+    files: [{ ...plate, revisions: [{ ...profile, size }] }],
+  });
+  await user.upload(dialog.getByLabelText("Project file"), large);
+  await dialog.findByText(/could not compare file contents/i);
+  expect(read).toBe(false);
+  expect(dialog.getByText(/same name/i)).toBeTruthy();
+  expect(submit.disabled).toBe(false);
+  expect(api.sent("POST", files)).toHaveLength(0);
+});
+
 test("the name is still compared when the device cannot read the file for hashing", async () => {
   const { user, dialog, api } = await addFile(profiles);
   const unreadable = new File(["abc"], "clip.3mf");
@@ -218,20 +239,19 @@ test("an invalid or oversized listing blocks transfer and can be removed for a l
   expect((api.sent("POST", files)[0].body as FormData).has("source_url")).toBe(false);
 });
 
-test("a restricted ancestor blocks transfer before a derived save, not an unrelated addition", async () => {
+test("a derived save keeps its selected input despite a legacy restriction on its ancestor", async () => {
   const permissions = { basis: "permission", uses: { remix: "restricted" }, in_scope: true };
   const reviewed = { ...base, revisions: [{ ...first, permissions }, second] };
   const { api, user, dialog, submit } = await addFile({ models, files: [reviewed, lid] });
   const input = await dialog.findByRole("checkbox", { name: "Base · clip.step, revision 2" });
   await user.click(input);
-  expect(dialog.getByText(/check remix permission/i)).toBeTruthy();
-  expect(submit.disabled).toBe(true);
-  expect(api.sent("POST", files)).toHaveLength(0);
-  await user.click(input);
-  expect(submit.disabled).toBe(false);
+  expect(dialog.queryAllByText(/permission/i).length).toBe(0);
+  await user.click(submit);
+  const body = api.sent("POST", files)[0].body as FormData;
+  expect(JSON.parse(String(body.get("derivation"))).revision_ids).toEqual([second.id]);
 });
 
-test("a save from a reviewed parent needs current permission for that exact source", async () => {
+test("a save from a parent with old scope metadata sends the exact parent", async () => {
   const permissions = { basis: "permission", uses: { remix: "allowed" }, in_scope: false };
   const reviewed = { ...base, revisions: [{ ...first, permissions }] };
   const { api, user } = show(<FileAction project={project} parent={{ revision: first, number: 1 }} />, {
@@ -241,24 +261,19 @@ test("a save from a reviewed parent needs current permission for that exact sour
   await user.click(screen.getByRole("button", { name: /Save revision from/ }));
   const dialog = within(screen.getByRole("dialog"));
   await user.upload(dialog.getByLabelText("Project file"), new File(["edit"], "clip.step"));
-  expect(await dialog.findByText(/check remix permission/i)).toBeTruthy();
-  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Save revision" }).disabled).toBe(true);
-  expect(api.sent("POST", files)).toHaveLength(0);
+  expect(dialog.queryAllByRole("alert").length).toBe(0);
+  await user.click(dialog.getByRole("button", { name: "Save revision" }));
+  expect((api.sent("POST", files)[0].body as FormData).get("parent_revision_id")).toBe(first.id);
 });
 
-test("a recorded conversion still follows the old input when checking whether to upload a remix", async () => {
-  const permissions = { basis: "permission", uses: { remix: "allowed" }, in_scope: true };
-  const input = { ...first, permissions: { ...permissions, uses: {} } };
-  const converted = { ...original, permissions, derivation: { revision_ids: [first.id] } };
-  const filesToReview = [
-    { ...base, revisions: [input, { ...second, permissions }] },
-    { ...plate, revisions: [converted] },
-  ];
-  const { user, dialog, submit } = await addFile({ models, files: filesToReview });
+test("incomplete input history asks for a reload without sending the file", async () => {
+  const converted = { ...original, derivation: { revision_ids: ["missing"] } };
+  const { user, api, dialog, submit } = await addFile({ models, files: [{ ...plate, revisions: [converted] }] });
   const plateInput = await dialog.findByRole("checkbox", { name: /clip.3mf/ });
   await user.click(plateInput);
-  expect(dialog.getByText(/Check remix permission for clip.step/)).toBeTruthy();
+  expect(dialog.getByRole("alert").textContent).toMatch(/reload.*revision/i);
   expect(submit.disabled).toBe(true);
+  expect(api.sent("POST", files)).toHaveLength(0);
 });
 
 test("adding a file records the chosen model and exact input revisions, even across identical names", async () => {
@@ -327,9 +342,9 @@ test("two histories with the same name in one model can be picked separately by 
   expect(JSON.parse(String(body.get("derivation"))).revision_ids).toEqual(["lid-1"]);
 });
 
-test("a definite validation rejection allows input corrections under a different save ID", async () => {
+test.each([413, 422])("a definite %i rejection allows input corrections under a different save ID", async (status) => {
   const { user, api, dialog, submit } = await addFile();
-  api.route(`POST ${files}`, { status: 422, body: { error: "Check the selected inputs." } });
+  api.route(`POST ${files}`, { status, body: { error: "Check the selected inputs." } });
   const input = await dialog.findByRole<HTMLInputElement>("checkbox", { name: /revision 2/ });
   await user.click(input);
   await user.click(submit);
@@ -343,9 +358,12 @@ test("a definite validation rejection allows input corrections under a different
   expect(edited.has("derivation")).toBe(false);
 });
 
-test("an interrupted upload retries with the same ID, model and inputs", async () => {
+test.each([
+  { problem: "network failure", reply: () => Promise.reject(new TypeError("offline")) },
+  { problem: "denied access", reply: { status: 403 } },
+])("a save retries with the same ID, model and inputs after $problem", async ({ reply }) => {
   const { api, user, dialog, submit } = await addFile();
-  api.route(`POST ${files}`, () => Promise.reject(new TypeError("offline")));
+  api.route(`POST ${files}`, reply);
   const model = await dialog.findByRole<HTMLSelectElement>("combobox", { name: "Model" });
   const input = dialog.getByRole<HTMLInputElement>("checkbox", { name: /revision 2/ });
   await user.selectOptions(model, "Base");

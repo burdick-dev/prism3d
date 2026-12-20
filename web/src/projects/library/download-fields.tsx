@@ -38,7 +38,7 @@ export function DownloadFields(props: Props) {
       <Field
         type="url"
         label="Listing URL (optional)"
-        hint="Use a public link, not a private download URL. Project members can see it. Check permission before saving."
+        hint="Use a public link, not a private download URL. Project members can see it."
         disabled={disabled}
         value={listing}
         aria-invalid={!!urlError}

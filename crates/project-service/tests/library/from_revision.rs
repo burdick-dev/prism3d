@@ -3,22 +3,12 @@ use super::*;
 
 const SCOPE: &str = "X-Prism3D-Import-Scope";
 
-fn permission() -> Value {
-    json!({
-        "basis":"permission",
-        "evidence":{"granted_by":"Designer","reference":"Private destination letter"},
-        "uses":{"managed_storage":"allowed","editable_copy":"allowed","remix":"allowed",
-                "restore":"allowed","zip_export":"allowed"}
-    })
-}
-
 fn plan(case: &Library, revision: &Value, generation: i64) -> Value {
     json!({
         "import_id": Uuid::new_v4(), "location_id":case.imported["location_id"],
         "source":{"project_id":case.id,"revision_id":revision,
                   "location_revision":case.imported["location_revision"],"generation":generation},
-        "destination":{"type":"new","title":"Independent design"},
-        "permission":permission()
+        "destination":{"type":"new","title":"Independent design"}
     })
 }
 
@@ -37,18 +27,6 @@ async fn submit(api: &Api, who: Uuid, input: &Value, status: u16) -> Value {
         .await
         .unwrap();
     response_json(reply, status).await
-}
-
-async fn reviewed(storage: &Rustfs) -> Library {
-    let case = Library::start(storage).await;
-    let revision = uuid(&case.imported["revision_id"]);
-    assert_eq!(
-        rights::declare(&case, revision, &permission())
-            .await
-            .status(),
-        204
-    );
-    case
 }
 
 async fn history(case: &Library, project: Uuid) -> Value {
@@ -75,9 +53,9 @@ async fn listed_copy(case: &Library, receipt: &Value) -> Uuid {
 }
 
 #[tokio::test]
-async fn following_an_origin_needs_read_access_to_both_projects_not_a_remix_grant() {
+async fn following_an_origin_needs_read_access_to_both_projects() {
     let storage = Rustfs::start().await;
-    let case = reviewed(&storage).await;
+    let case = Library::start(&storage).await;
     let input = plan(&case, &case.imported["revision_id"], 1);
     let receipt = submit(&case.api, case.writer, &input, 201).await;
     let target = listed_copy(&case, &receipt).await;
@@ -116,7 +94,7 @@ async fn following_an_origin_needs_read_access_to_both_projects_not_a_remix_gran
 #[tokio::test]
 async fn a_project_starts_with_the_exact_older_original_and_an_access_checked_origin() {
     let storage = Rustfs::start().await;
-    let case = reviewed(&storage).await;
+    let case = Library::start(&storage).await;
     let source = &case.imported["revision_id"];
     let sibling = upload(
         Uuid::new_v4(),
@@ -181,7 +159,7 @@ async fn a_project_starts_with_the_exact_older_original_and_an_access_checked_or
 #[tokio::test]
 async fn concurrent_model_starts_share_one_receipt_without_changing_the_original_model() {
     let storage = Rustfs::start().await;
-    let case = reviewed(&storage).await;
+    let case = Library::start(&storage).await;
     let before = case.files(case.writer).await;
     let mut input = plan(&case, &case.imported["revision_id"], 1);
     input["destination"] = json!({"type":"new_model","name":"Variant","project_id":case.id,
@@ -224,7 +202,7 @@ async fn concurrent_model_starts_share_one_receipt_without_changing_the_original
 }
 
 #[tokio::test]
-async fn source_and_destination_reviews_are_independent_and_fail_closed() {
+async fn a_copy_still_requires_the_active_profile_and_a_private_source_with_write_access() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let input = plan(&case, &case.imported["revision_id"], 1);
@@ -234,17 +212,12 @@ async fn source_and_destination_reviews_are_independent_and_fail_closed() {
         .unwrap();
     response_json(unscoped, 412).await;
     submit(&case.api, Uuid::new_v4(), &input, 404).await;
-    submit(&case.api, case.writer, &input, 403).await;
-    let mut grant = permission();
-    grant["uses"]["remix"] = json!("restricted");
-    let source = uuid(&case.imported["revision_id"]);
-    assert_eq!(rights::declare(&case, source, &grant).await.status(), 204);
-    submit(&case.api, case.writer, &input, 403).await;
     let mut missing = input.clone();
     missing["source"]["revision_id"] = json!(Uuid::new_v4());
     submit(&case.api, case.writer, &missing, 404).await;
     let reader = lineage::add_reader(&case).await;
     submit(&case.api, reader, &input, 404).await;
+    submit(&case.api, case.writer, &input, 409).await;
     let path = format!("/receipts/{}", uuid(&input["import_id"]));
     response_json(case.api.get(&path, Some(case.writer)).await, 404).await;
     let list = response_json(case.api.get("", Some(case.writer)).await, 200).await;
@@ -262,18 +235,9 @@ async fn a_cross_location_copy_does_not_read_from_the_old_bucket_after_publicati
         api: location.api,
     };
     let source = &case.imported["revision_id"];
-    assert_eq!(
-        rights::declare(&case, uuid(source), &permission())
-            .await
-            .status(),
-        204
-    );
     let mut input = plan(&case, source, 1);
     input["location_id"] = location.archive.clone();
     let mut invalid = input.clone();
-    invalid["permission"]["uses"]["editable_copy"] = json!("restricted");
-    submit(&case.api, case.writer, &invalid, 403).await;
-    invalid = input.clone();
     invalid["source"]["location_revision"] = json!(Uuid::new_v4());
     submit(&case.api, case.writer, &invalid, 409).await;
     let receipt = submit(&case.api, case.writer, &input, 201).await;
@@ -300,20 +264,16 @@ async fn a_cross_location_copy_does_not_read_from_the_old_bucket_after_publicati
 }
 
 #[tokio::test]
-async fn a_new_history_preserves_credit_and_does_not_upgrade_input_rights() {
+async fn a_new_history_preserves_input_credit_without_requiring_declarations() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
-    let mut group = rights::selection(local::location(&api, writer).await);
-    group["entries"][1]["permission"]["uses"]["zip_export"] = json!("restricted");
-    group["entries"][1]["permission"]["uses"]
-        .as_object_mut()
-        .unwrap()
-        .remove("restore");
-    let saved = rights::submit(&api, writer, &group, 201).await;
-    let case = rights::open(api, writer, &saved).await;
+    let group = credit::selection(local::location(&api, writer).await);
+    let saved = credit::submit(&api, writer, &group, 201).await;
+    let case = credit::open(api, writer, &saved).await;
     let output = &saved["entries"][0]["revision_id"];
     let input = &saved["entries"][1]["revision_id"];
+    credit::legacy_review(&case, input).await;
     case.put(
         &format!("revisions/{}/inputs", uuid(output)),
         json!({"revision_ids":[input]}),
@@ -333,14 +293,13 @@ async fn a_new_history_preserves_credit_and_does_not_upgrade_input_rights() {
             .iter()
             .any(|item| item["user"]["profile_author"] == "C")
     );
-    assert_eq!(revision["permissions"]["uses"]["zip_export"], "restricted");
-    assert!(revision["permissions"]["uses"]["restore"].is_null());
+    assert!(revision.get("permissions").is_none());
     assert!(!current.to_string().contains("Private"));
     let snapshot = snapshot_export::snapshot(&case.api, id, writer).await;
     let path = format!("/{id}/snapshots/{snapshot}/download");
-    response_json(case.api.get(&path, Some(writer)).await, 403).await;
+    assert_eq!(case.api.get(&path, Some(writer)).await.status(), 200);
     // Replaying the recorded inputs is safe, but adding an input to a
-    // dependency would change the credit and permissions of the copy.
+    // dependency would change the credit of the copy.
     case.put(
         &format!("revisions/{}/inputs", uuid(output)),
         json!({"revision_ids":[input]}),
@@ -356,7 +315,7 @@ async fn a_new_history_preserves_credit_and_does_not_upgrade_input_rights() {
         409,
     )
     .await;
-    copy["permission"]["evidence"]["reference"] = json!("different letter");
+    copy["destination"]["title"] = json!("Another copy");
     submit(&case.api, writer, &copy, 409).await;
 }
 
@@ -365,10 +324,9 @@ async fn copied_history_rejects_late_inputs_on_the_source_and_its_edit_parent() 
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
-    let mut group = rights::selection(local::location(&api, writer).await);
-    group["entries"][1]["permission"]["uses"]["zip_export"] = json!("restricted");
-    let saved = rights::submit(&api, writer, &group, 201).await;
-    let case = rights::open(api, writer, &saved).await;
+    let group = credit::selection(local::location(&api, writer).await);
+    let saved = credit::submit(&api, writer, &group, 201).await;
+    let case = credit::open(api, writer, &saved).await;
     let parent = uuid(&saved["entries"][0]["revision_id"]);
     let edit = case
         .save(
@@ -377,10 +335,6 @@ async fn copied_history_rejects_late_inputs_on_the_source_and_its_edit_parent() 
         )
         .await;
     let child = uuid(&edit["revision_id"]);
-    assert_eq!(
-        rights::declare(&case, child, &permission()).await.status(),
-        204
-    );
     let copy = plan(&case, &edit["revision_id"], 2);
     submit(&case.api, writer, &copy, 201).await;
     let before = case.files(writer).await;
@@ -398,22 +352,19 @@ async fn copied_history_rejects_late_inputs_on_the_source_and_its_edit_parent() 
 }
 
 #[tokio::test]
-async fn copying_a_copy_keeps_the_step_original_and_flat_credit_without_widening_rights() {
+async fn copying_a_copy_keeps_the_step_original_and_flat_credit() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
-    let group = rights::selection(local::location(&api, writer).await);
-    let saved = rights::submit(&api, writer, &group, 201).await;
-    let case = rights::open(api, writer, &saved).await;
-    let mut first = plan(&case, &case.imported["revision_id"], 1);
-    first["permission"] = group["entries"][0]["permission"].clone();
-    first["permission"]["uses"]["zip_export"] = json!("restricted");
+    let group = credit::selection(local::location(&api, writer).await);
+    let saved = credit::submit(&api, writer, &group, 201).await;
+    let case = credit::open(api, writer, &saved).await;
+    let first = plan(&case, &case.imported["revision_id"], 1);
     let receipt = submit(&case.api, writer, &first, 201).await;
-    let next = rights::open(case.api, writer, &receipt).await;
-    let mut second = plan(&next, &next.imported["revision_id"], 1);
-    second["permission"] = group["entries"][0]["permission"].clone();
+    let next = credit::open(case.api, writer, &receipt).await;
+    let second = plan(&next, &next.imported["revision_id"], 1);
     let result = submit(&next.api, writer, &second, 201).await;
-    let last = rights::open(next.api, writer, &result).await;
+    let last = credit::open(next.api, writer, &result).await;
     let files = last.files(writer).await;
     let revision = &files["files"][0]["revisions"][0];
     let credits = revision["attribution"]["source_credits"]
@@ -430,7 +381,7 @@ async fn copying_a_copy_keeps_the_step_original_and_flat_credit_without_widening
         revision["source_revision"]["revision_id"],
         second["source"]["revision_id"]
     );
-    assert_eq!(revision["permissions"]["uses"]["zip_export"], "restricted");
+    assert!(revision.get("permissions").is_none());
     let original = originals::download(&last.api, writer, &last.imported).await;
     assert_eq!(original.status(), 200);
     assert_eq!(original.bytes().await.unwrap(), &b"CAD"[..]);
@@ -442,15 +393,15 @@ async fn a_new_model_in_another_project_keeps_its_credit_after_export_and_restor
     let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let location = local::location(&api, writer).await;
-    let source = rights::submit(&api, writer, &rights::selection(location), 201).await;
-    let case = rights::open(api, writer, &source).await;
+    let source = credit::submit(&api, writer, &credit::selection(location), 201).await;
+    let case = credit::open(api, writer, &source).await;
     let from = &source["entries"][1]["revision_id"];
     let mut copy = plan(&case, from, 1);
     let first = submit(&case.api, writer, &copy, 201).await;
     let target = listed_copy(&case, &first).await;
     let detail = response_json(case.api.get(&format!("/{target}"), Some(writer)).await, 200).await;
     assert_eq!(detail["creator"], "B");
-    assert_eq!(detail["license"], "Permission by letter");
+    assert_eq!(detail["license"], "Personal use");
     assert_eq!(detail["details"]["profile_title"], "Large and small");
     copy["import_id"] = json!(Uuid::new_v4());
     copy["destination"] = json!({"type":"new_model","project_id":target,"name":"Second",
@@ -508,11 +459,8 @@ async fn a_new_model_in_another_project_keeps_its_credit_after_export_and_restor
 #[tokio::test]
 async fn a_legacy_package_is_not_rebuilt_or_claimed_as_an_original() {
     let storage = Rustfs::start().await;
-    let case = reviewed(&storage).await;
-    let mut input = plan(&case, &case.imported["revision_id"], 1);
-    input["permission"]["basis"] = json!("own_design");
-    submit(&case.api, case.writer, &input, 403).await;
-    input["permission"] = permission();
+    let case = Library::start(&storage).await;
+    let input = plan(&case, &case.imported["revision_id"], 1);
     sqlx::query("update project_file_revisions set original=null")
         .execute(case.api.pool())
         .await
@@ -546,12 +494,6 @@ async fn a_changed_audience_while_reading_the_original_cannot_publish_a_copy() {
         imported,
     };
     let source = &case.imported["revision_id"];
-    assert_eq!(
-        rights::declare(&case, uuid(source), &permission())
-            .await
-            .status(),
-        204
-    );
     let input = plan(&case, source, 1);
     tokio::join!(submit(&case.api, writer, &input, 409), async {
         tokio::time::timeout(Duration::from_secs(10), reading.notified())

@@ -137,47 +137,14 @@ async function selected() {
   return result;
 }
 
-test.each(["restricted", "unknown"])("withhold only restore when its permission is %s", async (restore) => {
+test.each(["restricted", "unknown"])("writers can restore and download despite legacy %s flags", async (state) => {
   const { section, user, api, button } = await writer([summary]);
-  api.route(`GET ${path}/one`, { body: { ...snapshot, zip_export: "unreviewed", restore } });
+  api.route(`GET ${path}/one`, { body: { ...snapshot, zip_export: state, restore: state } });
   await user.click(button("View snapshot Baseline"));
   await section.findByRole("heading", { name: "Baseline" });
-  expect(section.queryAllByRole("button", { name: /restore/i }).length).toBe(0);
-  const reason = restore === "unknown" ? /restore.*selected file.*clip.obj/i : /restore.*historical dependenc/i;
-  expect(section.getByText(reason).textContent).toContain(restore);
+  expect(section.queryByText(/permission/i)).toBeNull();
   expect(section.getByRole("link", { name: "Download ZIP" })).toBeTruthy();
   expect(button("Mark as release")).toBeTruthy();
-});
-
-test("an allowed use outside its scope identifies the affected revision for ZIP and restore", async () => {
-  const { section, user, api, button } = await writer([summary]);
-  const permissions = { basis: "permission", in_scope: false, uses: { zip_export: "allowed", restore: "allowed" } };
-  const files = [{ ...snapshot.files[0], permissions }];
-  api.route(`GET ${path}/one`, { body: { ...snapshot, files, zip_export: "unknown", restore: "unknown" } });
-  await user.click(button("View snapshot Baseline"));
-  await section.findByRole("heading", { name: "Baseline" });
-  expect(section.getByText(/restore.*unknown.*clip.obj, revision 1/i)).toBeTruthy();
-  expect(section.getByText(/ZIP export.*unknown.*clip.obj, revision 1/i)).toBeTruthy();
-});
-
-test("an undecided use identifies the selected revision without blocking an allowed ZIP", async () => {
-  const { section, user, api, button } = await writer([summary]);
-  const permissions = { basis: "permission", uses: { zip_export: "allowed" } };
-  const files = [{ ...snapshot.files[0], permissions }];
-  api.route(`GET ${path}/one`, { body: { ...snapshot, files, zip_export: "allowed", restore: "unknown" } });
-  await user.click(button("View snapshot Baseline"));
-  await section.findByRole("heading", { name: "Baseline" });
-  expect(section.getByText(/restore.*unknown.*clip.obj, revision 1/i)).toBeTruthy();
-  expect(section.getByRole("link", { name: "Download ZIP" })).toBeTruthy();
-});
-
-test("unknown ZIP permission still permits an unreviewed legacy restore", async () => {
-  const { section, user, api, button } = await writer([summary]);
-  api.route(`GET ${path}/one`, { body: { ...snapshot, zip_export: "unknown", restore: "unreviewed" } });
-  await user.click(button("View snapshot Baseline"));
-  await section.findByRole("heading", { name: "Baseline" });
-  expect(section.queryAllByRole("link", { name: "Download ZIP" }).length).toBe(0);
-  expect(section.getByText(/ZIP export.*unknown.*selected file.*clip.obj/i)).toBeTruthy();
   await user.click(button("Restore as new project"));
   expect(button("Confirm restore")).toBeTruthy();
 });

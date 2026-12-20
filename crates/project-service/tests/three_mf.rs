@@ -159,13 +159,9 @@ fn refuses_links_instead_of_turning_them_into_file_parts() {
 }
 
 #[test]
-fn bounds_the_archive_size_entry_count_and_expanded_bytes() {
+fn bounds_the_archive_entry_count_and_expanded_bytes() {
     let parts = &[(MODEL, b"geometry".as_slice())];
     for limits in [
-        Limits {
-            archive_bytes: 10,
-            ..Limits::default()
-        },
         Limits {
             expanded_bytes: 10,
             ..Limits::default()

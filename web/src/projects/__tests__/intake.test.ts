@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { type IntakeTarget, previewIntake, suggestGroups } from "../data/intake";
-import { reviewStorage } from "../data/intake-rights";
+import { creditPlan } from "../data/intake-credit";
 
 const destination = { type: "existing", project_id: "p", generation: 5, location_revision: "r" } as const;
 const older = {
@@ -100,15 +100,15 @@ test("existing actions require the reviewed project, binding, generation, model 
   expect(previewIntake([entry], destination, targets, current).plan).not.toBeNull();
 });
 
-test("an allowed update cannot bypass a restricted edit parent in offline grouping", () => {
-  const grant = { basis: "own_design", in_scope: true, uses: { remix: "allowed" } } as const;
+test("an update keeps its exact parent despite legacy restrictions on older revisions", () => {
   const revisions = [
-    { ...older, permissions: { ...grant, uses: { remix: "restricted" as const } } },
-    { ...older, id: "later", parent_revision_id: older.id, permissions: grant },
+    { ...older, permissions: { uses: { remix: "restricted" } } },
+    { ...older, id: "later", parent_revision_id: older.id },
   ];
   const loaded = { ...current, history: { ...history, files: [{ ...file, revisions }] } };
   const targets = new Map<string, IntakeTarget>([["a", { type: "revision", parent_revision_id: "later" }]]);
-  expect(previewIntake([{ id: "a", name: "clip.step" }], destination, targets, loaded).plan).toBeNull();
+  const { plan } = previewIntake([{ id: "a", name: "clip.step" }], destination, targets, loaded);
+  expect(plan?.entries).toEqual([{ id: "a", target: { type: "revision", parent_revision_id: "later" } }]);
 });
 
 test("a reviewed Inbox selection binds the listed name and version without sending file data", () => {
@@ -122,13 +122,10 @@ test("a reviewed Inbox selection binds the listed name and version without sendi
   const targets = new Map<string, IntakeTarget>([["a", { type: "initial_model" }]]);
   const { groups, plan } = previewIntake([source], initial, targets);
   expect(groups[0].stem).toBe("clip");
-  const permission = { basis: "own_design", uses: { managed_storage: "allowed", editable_copy: "allowed" } } as const;
-  const review = reviewStorage(plan && { ...plan, location_id: "vault" }, new Map([["a", { permission }]]));
-  expect(review.plan?.entries[0]).toEqual({
+  const review = creditPlan(plan && { ...plan, location_id: "vault" }, new Map());
+  expect(review.plan?.entries[0]).toStrictEqual({
     id: "a",
     target: { type: "initial_model" },
-    attribution: undefined,
-    permission,
     inbox: { name: "Downloads", file_name: "Clip.3mf", version: "v1" },
   });
   for (const invalid of [{ version: "" }, { name: "../part.3mf" }, { name: "clip.step" }, { size: 0 }]) {

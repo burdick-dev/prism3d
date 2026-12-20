@@ -9,23 +9,23 @@ use uuid::Uuid;
 
 use super::plan::{Entry, MAX_FILES, Plan};
 use super::{ApiError, Library, Limits, Profile, StagedFile, upload};
-use crate::library::{bundle, files, inbox};
+use crate::library::{bundle, files, inbox, worker::Reader};
 
 struct Source {
     name: String,
     file: File,
 }
 
+#[derive(Default)]
 pub(super) struct Sources {
     loose: BTreeMap<Uuid, Source>,
     bundle: Option<Source>,
-    remaining: u64,
 }
 
 async fn read_plan(mut field: Field<'_>) -> Result<Plan, ApiError> {
     let mut bytes = Vec::new();
     while let Some(chunk) = field.chunk().await.map_err(upload::multipart_failed)? {
-        if bytes.len() + chunk.len() > crate::library::rights::REVIEW_BYTES {
+        if bytes.len() + chunk.len() > super::PLAN_BYTES {
             return Err(ApiError::size_limit());
         }
         bytes.extend_from_slice(&chunk);
@@ -33,16 +33,10 @@ async fn read_plan(mut field: Field<'_>) -> Result<Plan, ApiError> {
     Plan::read(&bytes)
 }
 
-pub(super) async fn receive(
-    mut body: Multipart,
-    limits: Limits,
-) -> Result<(Plan, Sources), ApiError> {
+pub(super) async fn receive(mut body: Multipart) -> Result<(Plan, Sources), ApiError> {
     let mut plan = None;
-    let mut sources = Sources {
-        loose: BTreeMap::new(),
-        bundle: None,
-        remaining: limits.archive_bytes,
-    };
+    let mut sources = Sources::default();
+    let mut scratch = upload::Scratch::default();
     while let Some(field) = body.next_field().await.map_err(upload::multipart_failed)? {
         if (field.name(), field.file_name()) == (Some("plan"), None) && plan.is_none() {
             plan = Some(read_plan(field).await?);
@@ -50,8 +44,7 @@ pub(super) async fn receive(
         }
         let name = files::file_name(field.file_name().unwrap_or_default())?;
         let key = field.name().unwrap_or_default().to_owned();
-        let file = upload::spool(field, sources.remaining).await?;
-        sources.remaining -= size(&file)?;
+        let file = scratch.spool(field).await?;
         sources.add(&key, Source { name, file })?;
     }
     Ok((
@@ -75,7 +68,7 @@ impl Source {
         let mut hash = Sha256::new();
         self.file
             .rewind()
-            .and_then(|()| io::copy(&mut self.file, &mut hash))
+            .and_then(|()| io::copy(&mut Reader(&mut self.file), &mut hash))
             .and_then(|_| self.file.rewind())
             .map_err(|_| ApiError::local("fingerprint grouped upload"))?;
         Ok((&self.name, hex::encode(hash.finalize())))
@@ -132,19 +125,8 @@ impl Sources {
             if self.loose.contains_key(&entry.id) {
                 return Err(mismatch());
             }
-            let file = inbox::snapshot(
-                state,
-                profile,
-                &item.name,
-                &item.file_name,
-                &item.version,
-                self.remaining,
-            )
-            .await?;
-            self.remaining = self
-                .remaining
-                .checked_sub(size(&file)?)
-                .ok_or_else(ApiError::size_limit)?;
+            let file =
+                inbox::snapshot(state, profile, &item.name, &item.file_name, &item.version).await?;
             self.loose.insert(
                 entry.id,
                 Source {
@@ -157,11 +139,8 @@ impl Sources {
     }
 
     fn unpack(&mut self, limits: &mut Limits) -> Result<BTreeMap<String, File>, ApiError> {
-        // Reserve all originals before decoding any profile. The order of
-        // entries must not affect how much of the expansion budget remains.
-        for source in self.loose.values() {
-            reserve(limits, &source.file)?;
-        }
+        // Only archive extraction consumes the expansion budget. A nested
+        // 3MF counts both its unpacked ZIP member and its own decoded parts.
         let members = match self.bundle.take() {
             Some(source) => bundle::unpack(source.file, *limits)?,
             None => BTreeMap::new(),
@@ -214,7 +193,7 @@ fn reserve(limits: &mut Limits, file: &File) -> Result<(), ApiError> {
 fn stage_file(source: Source, limits: &mut Limits) -> Result<StagedFile, ApiError> {
     let name = upload::design_name(&source.name)?;
     let file = StagedFile::stage(source.file, name, *limits)?;
-    // A print profile consumes both its exact archive and its decoded parts.
+    // All profiles share the remaining archive expansion budget.
     if let Some(package) = &file.parts {
         let parts = package.manifest().parts();
         limits.entries -= parts.len();

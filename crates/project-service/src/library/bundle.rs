@@ -8,7 +8,7 @@ use std::io::{self, Read, Seek};
 use unicode_normalization::UnicodeNormalization;
 use zip::{ExtraField, ZipArchive, read::ZipFile, unstable::read::ZipIterable};
 
-use super::{ApiError, files};
+use super::{ApiError, files, worker::Reader};
 use crate::three_mf::Limits;
 
 #[cfg(test)]
@@ -21,7 +21,7 @@ const MAX_DEPTH: usize = 8;
 /// Blocking. The caller holds the transfer lease and checks file kinds, the
 /// reviewed selection and any additional 3MF expansion before publication.
 pub(super) fn unpack(input: File, limits: Limits) -> Result<BTreeMap<String, File>, ApiError> {
-    let mut archive = open_archive(input, limits)?;
+    let mut archive = open_archive(Reader(input), limits)?;
     let mut paths = BTreeMap::new();
     let mut members = BTreeMap::new();
     let mut remaining = limits.expanded_bytes;
@@ -36,12 +36,15 @@ pub(super) fn unpack(input: File, limits: Limits) -> Result<BTreeMap<String, Fil
             }
             continue;
         }
-        if members.len() == MAX_FILES || entry.size() > limits.archive_bytes {
+        if members.len() == MAX_FILES {
             return Err(ApiError::size_limit());
         }
         remaining = remaining
             .checked_sub(entry.size())
-            .ok_or_else(ApiError::size_limit)?;
+            .ok_or(ApiError(
+                axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+                "This ZIP expands beyond the unpacking limit. Add the files separately or split the bundle.",
+            ))?;
         let name = name.to_owned();
         let file = spool(entry, &name)?;
         members.insert(name, file);
@@ -58,15 +61,10 @@ fn invalid() -> ApiError {
     ApiError::invalid("Choose a valid ZIP with safe, distinct paths and regular files.")
 }
 
-fn open_archive(mut input: File, limits: Limits) -> Result<ZipArchive<File>, ApiError> {
-    if input
-        .metadata()
-        .map_err(|_| ApiError::local("size ZIP"))?
-        .len()
-        > limits.archive_bytes
-    {
-        return Err(ApiError::size_limit());
-    }
+fn open_archive(
+    mut input: Reader<File>,
+    limits: Limits,
+) -> Result<ZipArchive<Reader<File>>, ApiError> {
     // ZipArchive builds an index before exposing len(), and coalesces equal
     // names. Read the raw count first, without allocating that index.
     let mut directory =
@@ -92,7 +90,7 @@ fn open_archive(mut input: File, limits: Limits) -> Result<ZipArchive<File>, Api
     Ok(archive)
 }
 
-fn check_type(entry: &ZipFile<'_, File>) -> Result<(), ApiError> {
+fn check_type(entry: &ZipFile<'_, Reader<File>>) -> Result<(), ApiError> {
     // is_file() only excludes directories and symlinks. Check the Unix type
     // bits even if the writer identified itself as DOS. Zero means unspecified.
     let attributes = entry.external_attributes();
@@ -188,12 +186,12 @@ fn ambiguous_character(c: char) -> bool {
     )
 }
 
-fn spool(entry: ZipFile<'_, File>, name: &str) -> Result<File, ApiError> {
+fn spool(entry: ZipFile<'_, Reader<File>>, name: &str) -> Result<File, ApiError> {
     let mut output = tempfile::tempfile().map_err(|_| ApiError::local("create ZIP member"))?;
     let size = entry.size();
     // Read through EOF for the ZIP decoder's CRC check, but never inflate a
     // dishonest member beyond the reserved size plus one probe byte.
-    let mut reader = entry.take(size.saturating_add(1));
+    let mut reader = Reader(entry).take(size.saturating_add(1));
     let copied = io::copy(&mut reader, &mut output).map_err(|error| match error.kind() {
         io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => invalid(),
         _ => ApiError::local("spool ZIP member"),

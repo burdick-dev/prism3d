@@ -102,6 +102,6 @@ Default to a completed file the person selects. This includes MakerWorld and Pri
 
 ~~Only dropping or choosing a completed file sends it to Projects.~~
 
-Under [reviewed intake](../development/library-intake.md#transition-from-immediate-3mf-uploads), dropping or choosing a completed file selects it locally. Transfer requires a separate confirmation after checking permission for the selected use, destination and recipients.
+Under [reviewed intake](../development/library-intake.md#transition-from-immediate-3mf-uploads), dropping or choosing a completed file selects it locally. The person confirms the files and destination before transfer. No license declaration is required.
 
-Only offer a separate retrieval action for a specifically supported source and operation. Before enabling it, document the current authorization, account scope, attribution obligations and retention limits, including whether Projects may keep a copy. Search, details, retrieval and persistent storage are independent capabilities. The network safeguards above still apply to any permitted retrieval. A source's API terms do not replace [the rights attached to the selected revision](0023-project-app.md#library-intake-and-per-revision-attribution).
+Only offer a separate retrieval action for a specifically supported source and operation. Before enabling it, document the current authorization, account scope, attribution obligations and retention limits, including whether Projects may keep a copy. Search, details, retrieval and persistent storage are independent capabilities. The network safeguards above still apply to any permitted retrieval. A source's API terms are separate from [revision attribution](0023-project-app.md#library-intake-and-per-revision-attribution).

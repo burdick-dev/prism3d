@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::plan::{Destination, Entry, Target};
 use super::{ApiError, Receipt, Request, SavedEntry, Staged, StagedFile, conflict, intake, store};
-use crate::library::{Import, files, rights};
+use crate::library::{Import, credit, files};
 
 struct DestinationIds {
     project: Uuid,
@@ -88,11 +88,7 @@ impl Request {
             .ok_or_else(|| ApiError::invalid("Choose the initial file."))?;
         let claims = first.attribution.as_ref();
         let upload = Import {
-            mode: if first.permission.as_ref().is_some_and(|p| !p.own()) {
-                intake::Mode::Attributed
-            } else {
-                intake::Mode::OwnDesign
-            },
+            mode: self.plan.origin(),
             method: first.method(),
             import_id: self.plan.import_id,
             location_id: Some(self.plan.location_id),
@@ -157,13 +153,12 @@ impl Request {
                 let save = self.save(&destination, entry.target, file);
                 self.result(entry, &save.publish_upload(tx).await?)
             };
-            rights::record(
+            credit::record(
                 tx,
                 result.revision_id,
                 entry.method(),
                 entry.attribution.as_ref(),
                 file.embedded.as_ref(),
-                entry.permission.as_ref(),
             )
             .await?;
             entries.push(result);

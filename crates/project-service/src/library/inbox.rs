@@ -95,9 +95,7 @@ pub(super) async fn list(
         .inboxes
         .root(profile, &request.name)
         .ok_or(ApiError(StatusCode::NOT_FOUND, "Inbox not found."))?;
-    files::list(path, state.limits.archive_bytes)
-        .await
-        .map(Json)
+    files::list(path, i64::MAX as u64).await.map(Json)
 }
 
 pub(super) async fn snapshot(
@@ -106,11 +104,10 @@ pub(super) async fn snapshot(
     inbox: &str,
     file_name: &str,
     version: &str,
-    maximum: u64,
 ) -> Result<std::fs::File, ApiError> {
     let path = state
         .inboxes
         .root(profile, inbox)
         .ok_or_else(|| ApiError::invalid("Choose an available Inbox."))?;
-    files::snapshot(path, file_name, version, maximum).await
+    files::snapshot(path, file_name, version, i64::MAX as u64).await
 }

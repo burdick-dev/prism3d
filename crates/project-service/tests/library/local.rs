@@ -378,7 +378,111 @@ async fn the_import_scope_is_a_precondition_not_authentication_or_an_upload_head
 }
 
 #[tokio::test]
-async fn only_explicit_local_designs_at_the_reviewed_destination_can_start_a_history() {
+async fn too_many_3mf_parts_reports_an_unpacking_limit_without_committing_the_import() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let profile = Uuid::new_v4();
+    let id = Uuid::new_v4();
+    let destination = location(&api, profile).await;
+    // Cross the 2,048-entry boundary with a small archive, not a large upload.
+    let mut zip = ZipWriter::new_append(Cursor::new(fixture())).unwrap();
+    for index in PARTS.len()..2049 {
+        zip.start_file(
+            format!("Metadata/{index}.txt"),
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+    }
+    let archive = zip.finish().unwrap().into_inner();
+    let request = upload(id, destination, FILE_NAME, &archive);
+    let rejected = response_json(send(&api, profile, request).await, 413).await;
+    assert_eq!(
+        rejected["error"],
+        "This 3MF exceeds the unpacking limit for expanded data or parts. Try re-exporting the model."
+    );
+    response_json(
+        api.get(&format!("/receipts/{id}"), Some(profile)).await,
+        404,
+    )
+    .await;
+    assert_eq!(
+        response_json(api.get("", Some(profile)).await, 200).await["projects"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn a_large_3mf_round_trips_without_a_compressed_file_cutoff() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let profile = Uuid::new_v4();
+    let location = location(&api, profile).await;
+    let bytes = tokio::task::spawn_blocking(|| {
+        let mut zip = ZipWriter::new_append(Cursor::new(fixture())).unwrap();
+        zip.start_file(
+            "Metadata/payload.bin",
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+        for _ in 0..1024 {
+            zip.write_all(&[7; 65536]).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    })
+    .await
+    .unwrap();
+    assert!(bytes.len() > 64 * 1024 * 1024);
+    let digest = Sha256::digest(&bytes);
+    let form = Form::new()
+        .text("import_id", Uuid::new_v4().to_string())
+        .text("location_id", location.to_string())
+        .part("file", Part::bytes(bytes).file_name(FILE_NAME));
+    let saved = response_json(send(&api, profile, form).await, 201).await;
+    assert_eq!(saved["original"]["sha256"], hex::encode(digest));
+    let response = originals::download(&api, profile, &saved).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(Sha256::digest(response.bytes().await.unwrap()), digest);
+}
+
+#[tokio::test]
+async fn a_local_file_without_an_ownership_claim_keeps_its_credit_and_receipt() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let profile = Uuid::new_v4();
+    let dest = location(&api, profile).await;
+    let id = Uuid::new_v4();
+    let selected = || {
+        Form::new()
+            .text("import_id", id.to_string())
+            .text("location_id", dest.to_string())
+            .text("creator", "Ada")
+            .part("file", Part::bytes(STEP.to_vec()).file_name("clip.step"))
+    };
+    let saved = response_json(send(&api, profile, selected()).await, 201).await;
+    assert_eq!(
+        response_json(send(&api, profile, selected()).await, 200).await,
+        saved
+    );
+    response_json(
+        send(
+            &api,
+            profile,
+            selected().text("storage_basis", "own_design"),
+        )
+        .await,
+        409,
+    )
+    .await;
+    let path = format!("/{}/files", project_id(&saved));
+    let files = response_json(api.get(&path, Some(profile)).await, 200).await;
+    let revision = &files["files"][0]["revisions"][0];
+    assert_eq!(revision["origin"], "attributed_import");
+    assert_eq!(revision["attribution"]["user"], json!({"creator":"Ada"}));
+    assert!(revision.get("permissions").is_none());
+}
+
+#[tokio::test]
+async fn local_imports_require_an_explicit_destination_and_a_valid_design() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
@@ -391,7 +495,7 @@ async fn only_explicit_local_designs_at_the_reviewed_destination_can_start_a_his
             .part("file", Part::text("mesh").file_name("clip.obj"))
     };
     for bad in [
-        base().text("location_id", dest.to_string()),
+        base(),
         base().text("storage_basis", "own_design"),
         base()
             .text("location_id", dest.to_string())

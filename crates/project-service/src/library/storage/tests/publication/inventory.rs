@@ -14,7 +14,6 @@ use crate::library::storage::eligible_working_path;
 use crate::library::storage::inventory::ENTRIES;
 
 const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-const OVERSIZED: u64 = 64 * 1024 * 1024 + 1;
 
 async fn project() -> (TempDir, Backend, Vec<u8>) {
     let dir = root().await;
@@ -151,11 +150,24 @@ async fn unstable_and_unsafe_leaves(root: &Path) {
             .success()
     );
     settled(&path.join("empty"), b"").await;
-    let large = File::create(path.join("large")).await.unwrap();
-    large.set_len(OVERSIZED).await.unwrap();
-    large.set_modified(UNIX_EPOCH).await.unwrap();
     let future = SystemTime::now() + Duration::from_secs(60);
     write_dated(&path.join("fresh"), b"abc", future).await;
+}
+
+#[tokio::test]
+async fn settled_files_above_the_old_upload_limit_are_scanned() {
+    let (dir, backend, receipt) = project().await;
+    let large = File::create(dir.path().join(DIR).join("large.step"))
+        .await
+        .unwrap();
+    // A large import must not prevent scanning the entire directory.
+    let size = 256 * 1024 * 1024 + 1;
+    large.set_len(size).await.unwrap();
+    large.set_modified(UNIX_EPOCH).await.unwrap();
+    let files = success(backend.scan_working(DIR, &receipt).await);
+    assert_eq!(files[0].size, size);
+    assert!(files[0].settled());
+    assert!(files[0].sha256.is_some());
 }
 
 #[tokio::test]
@@ -169,7 +181,6 @@ async fn unstable_or_unsafe_leaves_are_present_but_cannot_be_imported() {
         ("escape", 0, None),
         ("pipe", 0, None),
         ("empty", 0, None),
-        ("large", OVERSIZED, None),
         ("fresh", 3, Some(ABC)),
     ];
     assert_eq!(files.len(), expected.len());

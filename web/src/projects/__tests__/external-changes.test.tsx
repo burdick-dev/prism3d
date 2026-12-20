@@ -148,26 +148,18 @@ test("a scan spanning a hidden tab is stale even if its reply arrives after visi
   }
 });
 
-test("an automatic permission refusal rescans before saving another eligible edit", async () => {
+test("an access failure pauses automatic capture instead of continuing with another edit", async () => {
   const { api } = openProject({ body: ready });
   const other = { ...modified, file_id: "second", path: "other.obj", revision_id: "other" };
   const changes = [modified, other];
   const capture = { revision: "policy", paths: changes.map((item) => item.path) };
-  const after = { ...binding, changes, capture: { ...capture, paths: [other.path] } };
   api.route(`POST ${scan}`, { body: { ...binding, changes, capture } });
-  api.route(`POST ${apply}`, () => {
-    api.route(`POST ${scan}`, { body: after });
-    api.route(`POST ${apply}`, () => {
-      api.route(`POST ${scan}`, { body: empty });
-      return { body: { file_id: other.file_id, revision_id: "next" } };
-    });
-    return { status: 403 };
-  });
-  await screen.findByText("No external changes.");
-  expect(api.sent("POST", scan).length).toBeGreaterThanOrEqual(3);
-  expect(api.sent("POST", apply).map(({ body }) => body)).toEqual(
-    changes.map((change) => ({ ...binding, change, automatic: "policy" })),
-  );
+  api.route(`POST ${apply}`, { status: 403 });
+  expect((await screen.findByRole("alert")).textContent).toMatch(/scan again/i);
+  expect(screen.getByText(/Automatic capture.*paused/i)).toBeTruthy();
+  expect(api.sent("POST", apply).map(({ body }) => body)).toEqual([
+    { ...binding, change: modified, automatic: "policy" },
+  ]);
 });
 
 test("a policy captures only a due edit and does not retry a rejected automatic save", async () => {
@@ -288,7 +280,7 @@ test("a pending file cannot be saved, and gets only one automatic follow-up even
     const { api } = review(busy);
     await act(async () => {});
     const waiting = within(screen.getByRole("group", { name: busy.path }));
-    expect(waiting.getByText(/busy.*too new.*too large/i)).toBeTruthy();
+    expect(waiting.getByText(/busy.*too new/i)).toBeTruthy();
     expect(waiting.queryByRole("button")).toBeNull();
     api.route(`POST ${scan}`, { body: { ...binding, changes: [busy, modified] } });
     await act(async () => jest.advanceTimersByTime(3000));

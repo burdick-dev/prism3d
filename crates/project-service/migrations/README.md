@@ -108,10 +108,12 @@ cached embedded claims and save time. Acquisition method is `legacy` where
 the original route wasn't recorded. No grant is backfilled. The migration
 reads database records, not stored files or community sites.
 
-Stop all old writers before applying it: they neither record credit nor
-check usage restrictions. Protect the database and backups as private; they
-contain evidence references. Use the coordinated upgrade and recovery
-procedure above rather than downgrading a binary or deleting review rows.
+Stop all old writers before applying it: they do not record credit.
+Usage reviews are now retired. Current writers store only attribution and
+do not consult or copy legacy reviews. No data migration is needed. Protect
+the database and backups as private; they can still contain old evidence
+references. Use the coordinated upgrade and recovery procedure above rather
+than downgrading a binary or deleting review rows.
 
 Migration 17 records the exact source of a `revision` origin separately from
 edit parents and inputs. Existing revisions have no source pointer. Stop all

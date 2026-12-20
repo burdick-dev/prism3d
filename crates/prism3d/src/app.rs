@@ -37,6 +37,8 @@ pub struct AppState {
     pub changes: printers::Changes,
     /// The key that seals AI provider keys (ADR 0027); without one, no key can be saved.
     pub settings_key: Option<Arc<crate::ai::SettingsKey>>,
+    /// Where AI providers are, and the limits on reaching them.
+    pub ai_reach: crate::ai::Reach,
 }
 
 pub fn web_root() -> std::path::PathBuf {

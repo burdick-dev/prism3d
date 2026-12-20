@@ -55,6 +55,8 @@ pub struct Options {
     pub providers: Vec<prism3d::Provider>,
     /// The deployment's settings key, which AI provider keys need.
     pub settings_key: Option<prism3d::SettingsKey>,
+    /// Where the native AI providers are: fakes in tests, never the real APIs.
+    pub ai_reach: prism3d::AiReach,
 }
 
 impl Default for Options {
@@ -68,6 +70,15 @@ impl Default for Options {
             bare_address: false,
             providers: Vec::new(),
             settings_key: prism3d::SettingsKey::from_hex(&"ab".repeat(32)),
+            ai_reach: prism3d::AiReach {
+                endpoints: prism3d::AiEndpoints {
+                    anthropic: "http://127.0.0.1:9/v1".to_string(),
+                    openai: "http://127.0.0.1:9/v1".to_string(),
+                    gemini: "http://127.0.0.1:9/v1beta".to_string(),
+                },
+                timeout: Duration::from_secs(5),
+                most_bytes: 64 * 1024,
+            },
         }
     }
 }
@@ -114,6 +125,7 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
         cameras: options.cameras,
         changes,
         settings_key: options.settings_key.map(Arc::new),
+        ai_reach: options.ai_reach,
     };
     let router = prism3d::router(state.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });

@@ -21,6 +21,8 @@ use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
+use super::check;
+use super::check::Target;
 use super::key_check;
 use super::provider;
 use super::provider::Edit;
@@ -40,15 +42,18 @@ use crate::sign_in::current_profile;
 const UNAUTHORIZED: ApiError = ApiError::Status(StatusCode::UNAUTHORIZED);
 const NOT_FOUND: ApiError = ApiError::Status(StatusCode::NOT_FOUND);
 
+const CHANGED: &str = "This provider was changed while it was being checked. Try again.";
+
 const DUPLICATE: &str = "This provider is already connected at this address.";
 
-const NO_SETTINGS_KEY: &str = "This server cannot keep a provider key: it has no settings key, or \
+pub(super) const NO_SETTINGS_KEY: &str = "This server cannot keep a provider key: it has no settings key, or \
                                not the one saved keys were sealed with. Its log says which.";
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/ai/providers", get(read).post(add))
         .route("/api/ai/providers/{id}", put(change).delete(remove))
+        .route("/api/ai/providers/{id}/models", get(saved_models))
         .layer(middleware::map_response(no_store))
 }
 
@@ -142,6 +147,8 @@ async fn add(
     let checked = Checked::of(&sent)?;
     let id = Uuid::new_v4();
     let sealed = sealed(&state, id, &sent)?;
+    let key = new_key(&sent)?;
+    check::connects(&state, &checked.target(), key.as_deref()).await?;
     let outcome = store::add(&state.pool, id, &checked.writing(&state, sealed.as_deref()))
         .await
         .map_err(error::internal("add an AI provider"))?;
@@ -155,22 +162,49 @@ async fn change(
     form: Result<Json<Edit>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let kind = store::kind(&state.pool, id)
+    let current = store::one(&state.pool, id)
         .await
         .map_err(error::internal("read an AI provider"))?
         .ok_or(NOT_FOUND)?;
     let sent = Sent {
-        kind,
+        kind: current.kind,
         address: form.address.as_deref(),
         confirmed_host: form.confirmed_host.as_deref(),
         key: form.key.as_deref(),
     };
     let checked = Checked::of(&sent)?;
     let sealed = sealed(&state, id, &sent)?;
-    let outcome = store::change(&state.pool, id, &checked.writing(&state, sealed.as_deref()))
+    let keeps_key = sealed.is_none() && current.address.as_deref() == checked.url();
+    let key = edit_key(&state, &current, &sent, keeps_key)?;
+    check::connects(&state, &checked.target(), key.as_deref()).await?;
+    let writing = Writing {
+        keeps_key,
+        ..checked.writing(&state, sealed.as_deref())
+    };
+    let outcome = store::change(&state.pool, id, &writing)
         .await
         .map_err(error::internal("change an AI provider"))?;
     Ok(Json(saved(outcome)?).into_response())
+}
+
+/// The models a provider offers, as Settings lists them to choose from.
+#[derive(Serialize)]
+struct Offered {
+    models: Vec<super::models::Model>,
+}
+
+/// The models a connected provider offers.
+async fn saved_models(
+    State(state): State<AppState>,
+    SignedIn: SignedIn,
+    Path(id): Path<Uuid>,
+) -> ApiResult {
+    let saved = store::one(&state.pool, id)
+        .await
+        .map_err(error::internal("read an AI provider"))?
+        .ok_or(NOT_FOUND)?;
+    let models = check::saved(&state, &saved).await?;
+    Ok(Json(Offered { models }).into_response())
 }
 
 async fn remove(
@@ -189,7 +223,7 @@ async fn remove(
 
 /// A host on the network the person has not confirmed is a conflict the page answers by asking;
 /// any other refusal is shown as it is.
-fn refused(refusal: Refusal) -> ApiError {
+pub(super) fn refused(refusal: Refusal) -> ApiError {
     match refusal {
         Refusal::ConfirmHost => ApiError::CodedConflict {
             code: "confirm_host",
@@ -223,18 +257,55 @@ impl Checked {
         })
     }
 
+    fn url(&self) -> Option<&str> {
+        self.address.as_ref().map(|address| address.url.as_str())
+    }
+
+    fn target(&self) -> Target<'_> {
+        Target {
+            kind: self.kind,
+            address: self
+                .address
+                .as_ref()
+                .map(|address| (address.url.as_str(), address.confirmed.is_some())),
+        }
+    }
+
     fn writing<'a>(&'a self, state: &'a AppState, sealed: Option<&'a [u8]>) -> Writing<'a> {
         Writing {
             kind: self.kind,
-            address: self.address.as_ref().map(|address| address.url.as_str()),
+            address: self.url(),
             confirmed_host: self
                 .address
                 .as_ref()
                 .and_then(|address| address.confirmed.as_deref()),
             sealed_key: sealed,
             sealed_by: sealed.and(state.settings_key.as_deref()),
+            keeps_key: false,
         }
     }
+}
+
+/// The key an edit is checked with: the saved one when it keeps it, else the one it sent.
+fn edit_key(
+    state: &AppState,
+    current: &Saved,
+    sent: &Sent<'_>,
+    keeps_key: bool,
+) -> ApiResult<Option<String>> {
+    if keeps_key {
+        check::saved_key(state, current)
+    } else {
+        new_key(sent)
+    }
+}
+
+/// The form's new key, as the provider is sent it; none when it sent none.
+fn new_key(sent: &Sent<'_>) -> ApiResult<Option<String>> {
+    sent_key(sent.key)
+        .map(provider::key)
+        .transpose()
+        .map_err(refused)
 }
 
 /// The form's new key, sealed for the provider `id` of its kind; none when it sent none.
@@ -251,6 +322,7 @@ fn saved(outcome: Outcome) -> ApiResult<Summary> {
         Outcome::Duplicate => Err(ApiError::Conflict(DUPLICATE)),
         Outcome::KeyNeeded => Err(refused(Refusal::KeyNeeded)),
         Outcome::KeyMismatch => Err(ApiError::Conflict(NO_SETTINGS_KEY)),
+        Outcome::Changed => Err(ApiError::Conflict(CHANGED)),
     }
 }
 

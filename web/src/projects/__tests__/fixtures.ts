@@ -31,6 +31,7 @@ export const settings = {
     },
   ],
   provider: "brave",
+  provider_revision: "1",
   has_api_key: true,
   key_needs_replacement: false,
   credentials_available: true,

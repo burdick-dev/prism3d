@@ -1,20 +1,29 @@
 use std::env;
+use std::future::IntoFuture;
 use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use prism3d::AppState;
-use prism3d::Provider;
+use prism3d::{AppState, HomeAssistantMonitor, Provider};
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
+    tracing_subscriber::registry()
+        // Tungstenite logs frame payloads (including HA auth) and peer close reasons.
+        // This filter applies even when RUST_LOG requests protocol tracing.
+        .with(tracing_subscriber::filter::filter_fn(|metadata| {
+            !metadata.target().starts_with("tungstenite::protocol")
+        }))
+        .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
+        .with(tracing_subscriber::fmt::layer())
         .init();
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
@@ -37,6 +46,7 @@ struct Config {
 
 /// Where the image puts the filament catalog it builds; `PRISM3D_FILAMENTS` overrides it.
 const DEFAULT_FILAMENTS: &str = "/usr/share/prism3d/filaments.json";
+const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 
 fn config() -> Result<Config, String> {
     let database_url = env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
@@ -101,6 +111,9 @@ async fn run() -> Result<(), String> {
     let changes = prism3d::Changes::start(pool.clone(), filaments.clone(), sessions.clone())
         .await
         .map_err(|error| format!("listening for printer changes failed: {error}"))?;
+    let home_assistant = HomeAssistantMonitor::start(&pool)
+        .await
+        .map_err(|_| "Home Assistant settings could not be loaded")?;
     let state = AppState {
         pool,
         session_key: Arc::new(config.session_key),
@@ -116,6 +129,7 @@ async fn run() -> Result<(), String> {
         web_root,
         filaments,
         changes,
+        home_assistant,
         settings_key: settings_key.map(Arc::new),
         ai_reach: prism3d::AiReach::default(),
     };
@@ -125,9 +139,37 @@ async fn run() -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
-    axum::serve(listener, prism3d::router(state))
-        .await
-        .map_err(|error| format!("server failed: {error}"))
+    serve(listener, prism3d::router(state)).await
+}
+
+async fn serve(listener: tokio::net::TcpListener, router: axum::Router) -> Result<(), String> {
+    // Install the shutdown handler before announcing readiness. Docker sends SIGTERM.
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|error| format!("could not listen for SIGTERM: {error}"))?;
+    let shutdown = async move {
+        #[cfg(unix)]
+        terminate.recv().await;
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    tracing::info!(address = ?listener.local_addr(), "prism3d listening");
+    let draining = Arc::new(tokio::sync::Notify::new());
+    let shutdown_started = draining.clone();
+    let server = axum::serve(listener, router).with_graceful_shutdown(async move {
+        shutdown.await;
+        shutdown_started.notify_one();
+    });
+    tokio::select! {
+        result = server.into_future() => result.map_err(|error| format!("server failed: {error}")),
+        () = drain_deadline(&draining) => Ok(()),
+    }
+}
+
+async fn drain_deadline(draining: &tokio::sync::Notify) {
+    draining.notified().await;
+    // Long-lived streams may never finish on their own. After this period the runtime drops them.
+    tokio::time::sleep(SHUTDOWN_DRAIN).await;
 }
 
 fn decode_key(value: String) -> Option<Vec<u8>> {

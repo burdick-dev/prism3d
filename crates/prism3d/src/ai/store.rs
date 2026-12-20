@@ -63,8 +63,9 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Saved>, sqlx::Error> {
     sqlx::query_as(concat!(
         "select ",
         columns!(),
-        " from ai_providers order by created_at, id"
+        " from ai_providers where kind = any($1) order by created_at, id"
     ))
+    .bind(Kind::KNOWN)
     .fetch_all(pool)
     .await
 }
@@ -74,9 +75,10 @@ pub async fn one(pool: &PgPool, id: Uuid) -> Result<Option<Saved>, sqlx::Error> 
     sqlx::query_as(concat!(
         "select ",
         columns!(),
-        " from ai_providers where id = $1"
+        " from ai_providers where id = $1 and kind = any($2)"
     ))
     .bind(id)
+    .bind(Kind::KNOWN)
     .fetch_optional(pool)
     .await
 }
@@ -121,9 +123,10 @@ pub async fn change(
     let current: Option<Saved> = sqlx::query_as(concat!(
         "select ",
         columns!(),
-        " from ai_providers where id = $1 for update"
+        " from ai_providers where id = $1 and kind = any($2) for update"
     ))
     .bind(id)
+    .bind(Kind::KNOWN)
     .fetch_optional(&mut *change)
     .await?;
     let sealed = match current {

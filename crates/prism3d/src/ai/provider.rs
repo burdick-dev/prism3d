@@ -26,6 +26,11 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Every kind this version knows, as the database names them. Reads keep to these, so a kind a
+    /// newer Prism3D adds is passed over here rather than failing the whole list mid-upgrade.
+    pub const KNOWN: [&'static str; 5] =
+        ["anthropic", "openai", "gemini", "xai", "openai_compatible"];
+
     /// Native providers have their own address and always need a key.
     pub fn native(self) -> bool {
         self != Self::OpenaiCompatible

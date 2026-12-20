@@ -26,57 +26,75 @@ export function useCameraViewsHere() {
   return useContext(CameraViewsContext);
 }
 
-/** Sends a light control; `leaving` when the page is closing. */
-export type SwitchLight = (printer: Printer, control: "light_on" | "light_off", leaving: boolean) => Promise<unknown>;
+/** True only when the server accepted the command; `leaving` when the page is closing. */
+export type SwitchLight = (printer: Printer, control: "light_on" | "light_off", leaving: boolean) => Promise<boolean>;
 
 /**
- * Opening a feed turns the printer's light on if it is off. Hiding the feed, or leaving the page,
- * turns it off again, but only if the feed turned it on. Each printer's light requests go one after
- * another, so a quick open and close can't arrive out of order and leave the light on.
+ * A release waits for its own light-on answer. A new visit to the same feed waits for any prior
+ * release, so an old light-off cannot overtake the new light-on.
  */
+function useCameraLights(switchLight: SwitchLight) {
+  const releases = useRef(new Map<string, (leaving?: boolean) => void>());
+  const releasing = useRef(new Map<string, Promise<void>>());
+  const switcher = useRef(switchLight);
+  switcher.current = switchLight;
+
+  useEffect(() => {
+    const lights = releases.current;
+    const releaseAll = (leaving: boolean) => {
+      for (const release of lights.values()) release(leaving);
+      lights.clear();
+    };
+    // Navigating away can replace the document without unmounting.
+    const leaving = () => releaseAll(true);
+    window.addEventListener("pagehide", leaving);
+    return () => {
+      window.removeEventListener("pagehide", leaving);
+      releaseAll(false);
+    };
+  }, []);
+
+  function turnOn(printer: Printer) {
+    const before = releasing.current.get(printer.id) ?? Promise.resolve();
+    let closed = false;
+    const accepted = before.then(() => !closed && switcher.current(printer, "light_on", false)).catch(() => false);
+    releases.current.set(printer.id, (leaving = false) => {
+      closed = true;
+      const cleanup = accepted
+        .then(async (ok) => {
+          if (ok) await switcher.current(printer, "light_off", leaving);
+        })
+        .catch(() => {});
+      releasing.current.set(printer.id, cleanup);
+    });
+  }
+
+  function release(id: string) {
+    releases.current.get(id)?.();
+    releases.current.delete(id);
+  }
+
+  return { turnOn, release };
+}
+
 export function useCameraViews(switchLight: SwitchLight): CameraViews {
   const [watched, setWatched] = useState<ReadonlySet<string>>(new Set());
   const [floating, setFloating] = useState<{ id: string; fromFleet: boolean } | null>(null);
   const canFloat = useCanFloatCamera();
+  const lights = useCameraLights(switchLight);
   useEffect(() => {
     if (!canFloat) setFloating(null);
   }, [canFloat]);
-  /** Printers whose light a feed turned on. */
-  const lit = useRef(new Map<string, Printer>());
-  const switcher = useRef(switchLight);
-  switcher.current = switchLight;
-  const queues = useRef(new Map<string, Promise<unknown>>());
-
-  function send(printer: Printer, control: "light_on" | "light_off", leaving = false) {
-    const before = queues.current.get(printer.id) ?? Promise.resolve();
-    const next = before.then(() => switcher.current(printer, control, leaving)).catch(() => {});
-    queues.current.set(printer.id, next);
-  }
-  const sendRef = useRef(send);
-  sendRef.current = send;
 
   useEffect(() => {
-    const turnedOn = lit.current;
-    // A link to another page replaces the document without unmounting, so the light goes off as the
-    // page closes, with a request that outlives it. It still waits its turn behind a light on.
-    const leaving = () => {
-      for (const printer of turnedOn.values()) sendRef.current(printer, "light_off", true);
-      turnedOn.clear();
-    };
     const restored = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       // pagehide already released any lights this visit switched on.
       setWatched(new Set());
       setFloating(null);
     };
-    window.addEventListener("pagehide", leaving);
     window.addEventListener("pageshow", restored);
-    return () => {
-      window.removeEventListener("pagehide", leaving);
-      window.removeEventListener("pageshow", restored);
-      for (const printer of turnedOn.values()) sendRef.current(printer, "light_off");
-      turnedOn.clear();
-    };
+    return () => window.removeEventListener("pageshow", restored);
   }, []);
 
   function toggle(printer: Printer) {
@@ -84,13 +102,12 @@ export function useCameraViews(switchLight: SwitchLight): CameraViews {
     if (next.has(printer.id)) {
       next.delete(printer.id);
       if (floating?.id === printer.id) setFloating(null);
-      if (lit.current.delete(printer.id)) send(printer, "light_off");
+      lights.release(printer.id);
     } else {
       next.add(printer.id);
       // `null` is a printer with no light Prism3D can switch.
       if (printer.light_on === false && availableControls(printer).automatic) {
-        lit.current.set(printer.id, printer);
-        send(printer, "light_on");
+        lights.turnOn(printer);
       }
     }
     setWatched(next);

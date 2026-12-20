@@ -19,6 +19,10 @@ pub struct Session {
 }
 
 impl Session {
+    pub(super) fn expired(&self) -> bool {
+        self.exp <= now()
+    }
+
     pub fn recent(&self) -> bool {
         self.exp > now() + SESSION_SECONDS - LOGIN_SECONDS
     }
@@ -73,7 +77,7 @@ pub fn way_cookie(key: &[u8], way: Way, profile_id: Uuid, version: i64) -> Strin
 
 pub fn open_session(key: &[u8], value: &str) -> Option<Session> {
     let session: Session = open(key, value)?;
-    if session.exp <= now() {
+    if session.expired() {
         return None;
     }
     Some(session)

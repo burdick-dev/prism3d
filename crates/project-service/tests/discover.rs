@@ -298,6 +298,8 @@ async fn upgrading_a_checked_brave_key_keeps_its_revision_and_health() {
     let api = Discover::start(&postgres.url, "").await;
     let settings = api.read(ADA).await;
     let brave = &settings["providers"][0];
+    assert_eq!(settings.get("default_provider"), Some(&Value::Null));
+    assert_eq!(brave["key_refused"], true);
     assert_eq!(brave["connection_revision"], "8");
     assert!(brave["checked_at"].is_null(), "no vault is installed");
     let row: (i64, i64, String) = sqlx::query_as(
@@ -314,5 +316,63 @@ async fn upgrading_a_checked_brave_key_keeps_its_revision_and_health() {
             1735732800,
             "The provider rejected the saved API key.".into()
         )
+    );
+}
+
+#[tokio::test]
+async fn upgrading_does_not_infer_a_default_and_disabling_searxng_keeps_the_saved_choice() {
+    let postgres = test_support::postgres().await;
+    let mut migrations = sqlx::migrate!("./migrations");
+    migrations.dangerous_set_table_name("_project_migrations");
+    migrations.run_to(25, &postgres.pool).await.unwrap();
+    sqlx::query("insert into discover_searxng (profile_id, engines, revision) values ($1, $2, $3)")
+        .bind(ADA.parse::<uuid::Uuid>().unwrap())
+        .bind(["duckduckgo"].as_slice())
+        .bind(uuid::Uuid::new_v4())
+        .execute(&postgres.pool)
+        .await
+        .unwrap();
+
+    let enabled = Discover::start(&postgres.url, "PROJECT_SEARXNG_ENABLED").await;
+    let before = enabled.read(ADA).await;
+    assert_eq!(before.get("default_provider"), Some(&Value::Null));
+    assert_eq!(before["providers"][0]["key_refused"], false);
+    let save = json!({"action":"set_default_provider","default_provider":"searxng"});
+    assert_eq!(enabled.update(save.clone()).await, StatusCode::NO_CONTENT);
+    let invalid = sqlx::query(
+        "update discover_settings set default_provider = 'mojeek' where profile_id = $1",
+    )
+    .bind(ADA.parse::<uuid::Uuid>().unwrap())
+    .execute(&postgres.pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        invalid.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+
+    let disabled = Discover::start(&postgres.url, "").await;
+    let settings = disabled.read(ADA).await;
+    assert_eq!(settings["default_provider"], "searxng");
+    assert!(
+        settings["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|provider| provider["id"] != "searxng")
+    );
+    assert_eq!(
+        disabled.update(save).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        disabled
+            .update(json!({"action":"set_default_provider","default_provider":null}))
+            .await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        disabled.read(ADA).await.get("default_provider"),
+        Some(&Value::Null)
     );
 }

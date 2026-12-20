@@ -1,6 +1,7 @@
 import { Banner, Button, PageHeader } from "../ui";
-import { availableProviders } from "./data/provider";
-import { useDiscoverSearch, useDiscoverSettings } from "./data/use-discover";
+import type { DiscoverSettings } from "./data/api";
+import { hasBuiltInSearch, initialProvider } from "./data/provider";
+import { useDiscoverSearch, useDiscoverSettings, useSearxngCatalog } from "./data/use-discover";
 import { useLibrary } from "./data/use-library";
 import { ImportLink } from "./library/parts";
 import { Search } from "./search";
@@ -38,13 +39,28 @@ function DiscoverContent({ canImport, search }: { canImport: boolean; search: Re
       </section>
     );
   }
-  const providers = availableProviders(settings.data);
-  if (providers.length) {
-    return (
-      <Search providers={providers} communities={settings.data.communities} canImport={canImport} search={search} />
-    );
-  }
-  return <Setup replaceKey={settings.data.providers.some((provider) => provider.key_needs_replacement)} />;
+  return <ConfiguredDiscover settings={settings.data} canImport={canImport} search={search} />;
+}
+
+function ConfiguredDiscover({
+  settings,
+  canImport,
+  search,
+}: {
+  settings: DiscoverSettings;
+  canImport: boolean;
+  search: ReturnType<typeof useDiscoverSearch>;
+}) {
+  const catalog = useSearxngCatalog(hasBuiltInSearch(settings));
+  // A saved hosted default can search even while Discover checks the built-in options.
+  const needsCatalog = !settings.default_provider || settings.default_provider === "searxng";
+  if (needsCatalog && catalog.isLoading) return <p role="status">Loading search providers…</p>;
+  const initial = initialProvider(settings, catalog.data);
+  if (initial)
+    return <Search settings={settings} initial={initial} catalog={catalog} canImport={canImport} search={search} />;
+  return (
+    <Setup replaceKey={settings.providers.some((provider) => provider.key_needs_replacement || provider.key_refused)} />
+  );
 }
 
 function Setup({ replaceKey }: { replaceKey: boolean }) {

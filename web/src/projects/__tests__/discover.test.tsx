@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
 import { copySourceStatus } from "../result-card";
-import { brave, emptyPage, searchPath, settings, settingsPath, tavily } from "./fixtures";
+import { brave, configuredEngines, emptyPage, searchPath, settings, settingsPath, tavily } from "./fixtures";
+import { chooseProvider, providerPicker } from "./provider-picker";
 
 function openPage(path = "/projects/") {
   window.history.replaceState(null, "", path);
@@ -16,6 +17,7 @@ function openPage(path = "/projects/") {
 test("submits only on request with the selected domains and offers the original source", async () => {
   const url = "https://models.example/cable-guide";
   const api = fakeApi({
+    ...configuredEngines,
     [`GET ${settingsPath}`]: { body: settings },
     [`POST ${searchPath}`]: {
       body: {
@@ -59,6 +61,7 @@ test("Discover shows available thumbnails and falls back to text if an image fai
   const thumbnail = "https://imgs.search.brave.com/cable-guide-preview";
   const source = "https://models.example/cable-guide";
   fakeApi({
+    ...configuredEngines,
     [`GET ${settingsPath}`]: { body: settings },
     [`POST ${searchPath}`]: {
       body: {
@@ -109,6 +112,7 @@ test("refuses an empty selection instead of broadening the search", async () => 
 
 test("an empty scoped search can be edited or explicitly retried across all communities", async () => {
   const api = fakeApi({
+    ...configuredEngines,
     [`GET ${settingsPath}`]: { body: settings },
     [`POST ${searchPath}`]: { body: emptyPage },
   });
@@ -120,21 +124,21 @@ test("an empty scoped search can be edited or explicitly retried across all comm
   expect(await screen.findByRole("heading", { name: "No results from Printables" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Edit search" }));
   expect(document.activeElement).toBe(input);
-  const picker = screen.getByRole("combobox", { name: "Search with" });
-  await user.selectOptions(picker, "brave");
+  await chooseProvider(user, "Brave Search");
   await user.click(screen.getByRole("button", { name: "Search all model sites" }));
   expect(api.sent("POST", searchPath).map((request) => request.body)).toEqual([
     { provider: "searxng", query: "bracket", domains: ["printables.com"] },
     { provider: "searxng", query: "bracket", domains: ["printables.com", "models.example"] },
   ]);
   expect(await screen.findByRole("heading", { name: "No results found" })).toBeTruthy();
-  expect(picker).toHaveProperty("value", "brave");
+  expect(providerPicker().textContent).toContain("Brave Search");
   await user.click(screen.getByRole("button", { name: "Search" }));
   expect(await screen.findByText("Brave Search: “bracket”")).toBeTruthy();
 });
 
 test("an HTTP search error can retry the same submitted search without losing the input", async () => {
   const api = fakeApi({
+    ...configuredEngines,
     [`GET ${settingsPath}`]: { body: settings },
     [`POST ${searchPath}`]: { status: 503 },
   });
@@ -144,9 +148,8 @@ test("an HTTP search error can retry the same submitted search without losing th
   expect(await screen.findByRole("heading", { name: "Built-in search isn’t responding" })).toBeTruthy();
   expect(input.value).toBe("bracket");
   await user.click(screen.getByRole("button", { name: "Switch provider" }));
-  const picker = screen.getByRole("combobox", { name: "Search with" });
-  expect(document.activeElement).toBe(picker);
-  await user.selectOptions(picker, "brave");
+  expect(document.activeElement).toBe(screen.getByRole("radio", { name: /SearXNG/ }));
+  await chooseProvider(user, "Brave Search");
   expect(api.sent("POST", searchPath)).toHaveLength(1);
   api.route(`POST ${searchPath}`, { body: emptyPage });
   await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -230,6 +233,7 @@ test("a signed-out search returns to Discover after signing in", async () => {
 
 test("Discover opens without example searches and results cannot open non-web URLs", async () => {
   const api = fakeApi({
+    ...configuredEngines,
     [`GET ${settingsPath}`]: { body: settings },
     [`POST ${searchPath}`]: {
       body: {

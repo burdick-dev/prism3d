@@ -1,0 +1,301 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use bytes::BytesMut;
+use rumqttc::{ConnAck, ConnectReturnCode, Packet, Publish, QoS};
+use rustls::pki_types::PrivateKeyDer;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::timeout;
+use tokio_rustls::{TlsAcceptor, server::TlsStream};
+use tracing::instrument::WithSubscriber;
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+
+use super::{Live, ftps, probe};
+use crate::BambuTrust;
+use crate::printers::protocol::{ControlError, ProbeError, StatusError, Target};
+
+const SERIAL: &str = "00M09A350100123";
+const OTHER: &str = "01P00A000000000";
+const CODE: &str = "12345678";
+const WAIT: Duration = Duration::from_secs(3);
+
+fn trust() -> BambuTrust {
+    BambuTrust::from_roots([test_support::bambu_ca().certificate_der().into()]).unwrap()
+}
+
+fn acceptor(serial: &str) -> TlsAcceptor {
+    let leaf = test_support::bambu_ca().issue(serial);
+    let key = PrivateKeyDer::Pkcs8(leaf.signing_key.serialize_der().into());
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS12])
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![leaf.cert.der().clone()], key)
+        .unwrap();
+    TlsAcceptor::from(Arc::new(config))
+}
+
+fn target(address: &str) -> Target<'_> {
+    Target {
+        address,
+        username: None,
+        secret: Some(CODE),
+        serial: Some(SERIAL),
+    }
+}
+
+async fn rejected(listener: &TcpListener, acceptor: TlsAcceptor) {
+    let (tcp, _) = listener.accept().await.unwrap();
+    let error = match acceptor.accept(tcp).await {
+        Ok(_) => panic!("the peer must not establish TLS and accept any application bytes"),
+        Err(error) => error,
+    };
+    // A TLS alert from the client proves it reached this server and rejected the certificate.
+    assert!(
+        matches!(
+            error
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<rustls::Error>()),
+            Some(rustls::Error::AlertReceived(
+                rustls::AlertDescription::BadCertificate
+                    | rustls::AlertDescription::UnknownCA
+                    | rustls::AlertDescription::AccessDenied
+            ))
+        ),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn mqtt_rejects_an_untrusted_leaf_or_wrong_serial_before_sending_connect() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    for (serial, trust) in [(SERIAL, BambuTrust::default()), (OTHER, trust())] {
+        let (checked, ()) = timeout(WAIT, async {
+            tokio::join!(
+                probe(target(&address), &trust),
+                rejected(&listener, acceptor(serial))
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(checked, Err(ProbeError::BambuCertificate));
+    }
+}
+
+async fn packet(tls: &mut TlsStream<TcpStream>, buffer: &mut BytesMut) -> Packet {
+    loop {
+        match Packet::read(buffer, 1024) {
+            Ok(packet) => return packet,
+            Err(rumqttc::Error::InsufficientBytes(_)) => {
+                assert_ne!(tls.read_buf(buffer).await.unwrap(), 0);
+            }
+            Err(error) => panic!("fixture received invalid MQTT: {error}"),
+        }
+    }
+}
+
+/// A new key and certificate for the same serial on every accept; no shared server session cache.
+async fn mqtt_connect(
+    listener: &TcpListener,
+    result: ConnectReturnCode,
+) -> (TlsStream<TcpStream>, BytesMut) {
+    let (tcp, _) = listener.accept().await.unwrap();
+    let mut tls = acceptor(SERIAL).accept(tcp).await.unwrap();
+    let mut buffer = BytesMut::new();
+    let Packet::Connect(connect) = packet(&mut tls, &mut buffer).await else {
+        panic!("expected MQTT CONNECT after TLS");
+    };
+    assert_eq!(connect.login, Some(rumqttc::Login::new("bblp", CODE)));
+    let mut reply = BytesMut::new();
+    ConnAck::new(result, false).write(&mut reply).unwrap();
+    tls.write_all(&reply).await.unwrap();
+    (tls, buffer)
+}
+
+async fn mqtt_peer(listener: &TcpListener) -> TlsStream<TcpStream> {
+    let (mut tls, mut buffer) = mqtt_connect(listener, ConnectReturnCode::Success).await;
+    assert!(matches!(
+        packet(&mut tls, &mut buffer).await,
+        Packet::Subscribe(_)
+    ));
+    assert!(matches!(
+        packet(&mut tls, &mut buffer).await,
+        Packet::Publish(_)
+    ));
+    let mut reply = BytesMut::new();
+    Publish::new(
+        format!("device/{SERIAL}/report"),
+        QoS::AtMostOnce,
+        br#"{"print":{"gcode_state":"RUNNING","fun":"41C18FFF"}}"#.as_slice(),
+    )
+    .write(&mut reply)
+    .unwrap();
+    tls.write_all(&reply).await.unwrap();
+    tls
+}
+
+#[tokio::test]
+async fn mqtt_login_refusal_is_a_bad_token_for_probe_but_unreachable_for_control() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let target = target(&address);
+    let trust = trust();
+    let refused = ConnectReturnCode::BadUserNamePassword;
+    timeout(WAIT, async {
+        let (checked, _peer) =
+            tokio::join!(probe(target, &trust), mqtt_connect(&listener, refused));
+        assert_eq!(checked, Err(ProbeError::BadToken));
+
+        let mut live = Live::new(trust);
+        let (control, _peer) = tokio::join!(
+            live.refresh_before_control(target),
+            mqtt_connect(&listener, refused)
+        );
+        assert_eq!(control, Err(ControlError::Unreachable));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn mqtt_reconnect_refuses_the_wrong_certificate_then_accepts_normal_renewal() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let target = target(&address);
+    let mut live = Live::new(trust());
+    timeout(WAIT, async {
+        let (status, peer) = tokio::join!(live.status(target), mqtt_peer(&listener));
+        assert!(status.is_ok());
+        drop(peer);
+        while live.link.as_ref().is_some_and(super::Link::is_alive) {
+            tokio::task::yield_now().await;
+        }
+
+        let (status, ()) = tokio::join!(live.status(target), rejected(&listener, acceptor(OTHER)));
+        assert!(matches!(status, Err(StatusError::BambuCertificate)));
+        let (control, ()) = tokio::join!(
+            live.refresh_before_control(target),
+            rejected(&listener, acceptor(OTHER))
+        );
+        assert_eq!(control, Err(ControlError::BambuCertificate));
+
+        let (status, _peer) = tokio::join!(live.status(target), mqtt_peer(&listener));
+        assert!(status.is_ok());
+    })
+    .await
+    .unwrap();
+}
+
+struct FtpsWarning(Arc<AtomicBool>);
+
+impl<S: tracing::Subscriber> Layer<S> for FtpsWarning {
+    fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+        let metadata = event.metadata();
+        if *metadata.level() == tracing::Level::WARN && metadata.target().ends_with("bambu::ftps") {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+async fn open_files_and_capture_warning(
+    listener: &TcpListener,
+    peer: impl Future<Output = ()>,
+) -> (Option<ftps::Files>, bool) {
+    let port = listener.local_addr().unwrap().port();
+    let warned = Arc::new(AtomicBool::new(false));
+    let subscriber = tracing_subscriber::registry().with(FtpsWarning(warned.clone()));
+    let (files, ()) = timeout(WAIT, async {
+        tokio::join!(
+            ftps::Files::open("127.0.0.1", port, CODE, trust().files_config(SERIAL)),
+            peer
+        )
+    })
+    .with_subscriber(subscriber)
+    .await
+    .unwrap();
+    (files, warned.load(Ordering::Relaxed))
+}
+
+#[tokio::test]
+async fn ftps_does_not_send_user_or_pass_when_the_control_handshake_is_rejected() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (files, warned) =
+        open_files_and_capture_warning(&listener, rejected(&listener, acceptor(OTHER))).await;
+    assert!(files.is_none());
+    assert!(warned);
+}
+
+#[tokio::test]
+async fn ftps_disconnect_during_tls_does_not_warn_about_the_certificate() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (files, warned) = open_files_and_capture_warning(&listener, async {
+        let (mut tcp, _) = listener.accept().await.unwrap();
+        // Let the client start TLS, then close before presenting any certificate.
+        assert_ne!(tcp.read(&mut [0; 512]).await.unwrap(), 0);
+        tcp.shutdown().await.unwrap();
+    })
+    .await;
+    assert!(files.is_none());
+    assert!(!warned);
+}
+
+async fn files_peer(control: &TcpListener, data: &TcpListener) {
+    let (tcp, _) = control.accept().await.unwrap();
+    let mut stream = BufReader::new(acceptor(SERIAL).accept(tcp).await.unwrap());
+    let port = data.local_addr().unwrap().port();
+    stream
+        .get_mut()
+        .write_all(b"220 Bambu FTP\r\n")
+        .await
+        .unwrap();
+    let session = [
+        ("USER bblp".to_owned(), "331 password".to_owned()),
+        (format!("PASS {CODE}"), "230 signed in".to_owned()),
+        ("PBSZ 0".to_owned(), "200 ok".to_owned()),
+        ("PROT P".to_owned(), "200 ok".to_owned()),
+        ("TYPE I".to_owned(), "200 ok".to_owned()),
+        (
+            "PASV".to_owned(),
+            format!("227 (10,9,9,9,{},{})", port / 256, port % 256),
+        ),
+        ("REST 0".to_owned(), "350 restarting".to_owned()),
+        ("RETR /file".to_owned(), "150 sending".to_owned()),
+    ];
+    let mut line = String::new();
+    for (command, reply) in session {
+        line.clear();
+        stream.read_line(&mut line).await.unwrap();
+        assert_eq!(line.trim_end(), command);
+        stream
+            .get_mut()
+            .write_all(format!("{reply}\r\n").as_bytes())
+            .await
+            .unwrap();
+    }
+    // A different server session cache forces a full handshake. The data peer must also be
+    // authenticated, even though the control channel has already signed in successfully.
+    rejected(data, acceptor(OTHER)).await;
+}
+
+#[tokio::test]
+async fn ftps_rejects_a_data_peer_with_a_different_serial() {
+    let control = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let data = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = control.local_addr().unwrap().port();
+    timeout(WAIT, async {
+        tokio::join!(files_peer(&control, &data), async {
+            let mut files =
+                ftps::Files::open("127.0.0.1", port, CODE, trust().files_config(SERIAL))
+                    .await
+                    .expect("trusted control channel must sign in");
+            assert!(files.read("/file", 0, 8).await.is_none());
+        });
+    })
+    .await
+    .unwrap();
+}

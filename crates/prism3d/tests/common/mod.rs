@@ -87,6 +87,12 @@ pub async fn serve_with_database() -> (Database, App) {
     (db, app)
 }
 
+/// Trust only the fixture CA when connecting to loopback Bambu peers.
+pub fn bambu_trust() -> prism3d::BambuTrust {
+    prism3d::BambuTrust::from_roots([test_support::bambu_ca().certificate_der().into()])
+        .expect("the loopback Bambu CA is valid")
+}
+
 pub async fn serve_with(pool: &PgPool, options: Options) -> App {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -95,7 +101,12 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
         "http://127.0.0.1:{}",
         listener.local_addr().expect("addr").port()
     );
-    let sessions = options.sessions.seeing(options.cameras.clone());
+    let bambu = bambu_trust();
+    let cameras = options.cameras.trusting_bambu(bambu.clone());
+    let sessions = options
+        .sessions
+        .trusting_bambu(bambu)
+        .seeing(cameras.clone());
     let changes =
         prism3d::Changes::start(pool.clone(), options.filaments.clone(), sessions.clone())
             .await
@@ -115,7 +126,7 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
         workshop_index: options.workshop_index,
         web_root: options.web_root,
         filaments: options.filaments,
-        cameras: options.cameras,
+        cameras,
         changes,
         home_assistant: prism3d::HomeAssistantMonitor::start(pool)
             .await

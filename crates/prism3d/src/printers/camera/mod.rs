@@ -14,6 +14,7 @@ mod pieces;
 mod queue;
 mod relay;
 mod rtsp;
+mod source;
 mod still;
 
 use std::time::Duration;
@@ -23,6 +24,7 @@ use url::Url;
 
 pub use feed::Cameras;
 pub use http::routes;
+pub(super) use source::of_printer;
 
 /// How long a camera may take to answer, and to send its next frame, before it counts as
 /// unreachable.
@@ -46,40 +48,7 @@ pub fn parse(entered: &str) -> Option<Url> {
     (known && url.host_str().is_some_and(|host| !host.is_empty())).then_some(url)
 }
 
-/// The camera a printer is watched through: the one saved for it, or else a Bambu printer's own,
-/// on `bambu_port` if one is given rather than its model's own.
-pub fn of(
-    saved: Option<&str>,
-    model: Option<&str>,
-    address: &str,
-    secret: Option<&str>,
-    bambu_port: Option<u16>,
-) -> Option<Url> {
-    match saved {
-        Some(saved) => parse(saved),
-        None => bambu::camera(model?, address, secret?, bambu_port),
-    }
-}
-
-/// The printer's camera, found as the camera routes find it, or `None` when it has none.
-pub(crate) async fn of_printer(
-    pool: &sqlx::PgPool,
-    cameras: &Cameras,
-    id: uuid::Uuid,
-) -> Result<Option<Url>, sqlx::Error> {
-    let Some(source) = crate::printers::store::camera(pool, id).await? else {
-        return Ok(None);
-    };
-    Ok(of(
-        source.saved.as_deref(),
-        source.model.as_deref(),
-        &source.address,
-        source.secret.as_deref(),
-        cameras.bambu_port(),
-    ))
-}
-
-/// What the card shows of a printer's camera, found as `of` finds it.
+/// What the card shows of a printer's camera, found as `of_printer` finds it.
 pub fn shown_for(
     saved: Option<&str>,
     model: Option<&str>,
@@ -95,9 +64,8 @@ pub fn shown_for(
 
 pub fn kind(url: &Url) -> Kind {
     match url.scheme() {
-        "rtsp" | bambu::SCHEME => Kind::Rtsp,
+        "rtsp" => Kind::Rtsp,
         "http" | "https" if !url.path().to_ascii_lowercase().ends_with(".m3u8") => Kind::Mjpeg,
-        bambu::CHAMBER_SCHEME => Kind::Mjpeg,
         _ => Kind::Unsupported,
     }
 }

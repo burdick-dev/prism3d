@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::intake::Mode;
 use super::presentation::Discovery;
 use super::{ApiError, Import, Library, credential_free_http_url, files, inbox};
-use crate::three_mf::{self, Limits};
+use crate::three_mf;
 use crate::{MAX_IMPORT_TEXT_BYTES, Profile};
 
 const MAX_NAME: usize = 255;
@@ -68,15 +68,7 @@ impl Source {
         match self {
             Self::Local(file) => Ok(file),
             Self::Inbox { name, version } => {
-                inbox::snapshot(
-                    state,
-                    profile,
-                    &name,
-                    file_name,
-                    &version,
-                    state.limits.archive_bytes,
-                )
-                .await
+                inbox::snapshot(state, profile, &name, file_name, &version).await
             }
         }
     }
@@ -94,12 +86,8 @@ pub(super) fn require_header(headers: &HeaderMap) -> Result<(), ApiError> {
     Ok(())
 }
 
-pub(super) async fn receive(
-    multipart: Multipart,
-    limits: Limits,
-    mode: Mode,
-) -> Result<(Import, Source), Failure> {
-    timeout(UPLOAD_TIMEOUT, parse(multipart, limits, mode))
+pub(super) async fn receive(multipart: Multipart, mode: Mode) -> Result<(Import, Source), Failure> {
+    timeout(UPLOAD_TIMEOUT, parse(multipart, mode))
         .await
         .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out. Try again."))?
 }
@@ -109,14 +97,14 @@ struct Form {
     file: Option<(String, StdFile)>,
 }
 
-async fn read_form(mut multipart: Multipart, limits: Limits, mode: Mode) -> Result<Form, Failure> {
+async fn read_form(mut multipart: Multipart, mode: Mode) -> Result<Form, Failure> {
     let mut fields = HashMap::new();
     let mut file = None;
     while let Some(field) = multipart.next_field().await.map_err(multipart_failed)? {
         match field.name() {
             Some("file") if file.is_none() => {
                 let name = file_name(&field, mode).map_err(Failure::File)?;
-                file = Some((name, spool(field, limits.archive_bytes).await?));
+                file = Some((name, spool(field).await?));
             }
             Some(name) if allowed_text(&fields, name, &field, mode) => {
                 let name = name.to_owned();
@@ -140,23 +128,20 @@ fn allowed_text(
 fn listing_url(url: Option<String>, mode: Mode) -> Result<Option<String>, ApiError> {
     match url {
         Some(url) if credential_free_http_url(&url).is_some() => Ok(Some(url)),
-        None if mode == Mode::OwnDesign => Ok(None),
+        None if mode != Mode::Listing => Ok(None),
         _ => Err(ApiError::invalid(
             "Enter an http or https listing URL without credentials.",
         )),
     }
 }
 
-async fn parse(
-    multipart: Multipart,
-    limits: Limits,
-    mode: Mode,
-) -> Result<(Import, Source), Failure> {
-    let Form { mut fields, file } = read_form(multipart, limits, mode).await?;
-    let (file_name, source) = match mode {
-        Mode::Listing => import_source(file, &mut fields)?,
-        Mode::OwnDesign => local_source(file, &fields)?,
-        Mode::Attributed => return Err(ApiError::invalid("Use a reviewed import plan.").into()),
+async fn parse(multipart: Multipart, mode: Mode) -> Result<(Import, Source), Failure> {
+    let Form { mut fields, file } = read_form(multipart, mode).await?;
+    let (file_name, source, mode) = if mode == Mode::Listing {
+        let (name, source) = import_source(file, &mut fields)?;
+        (name, source, mode)
+    } else {
+        local_source(file, &fields)?
     };
     let import_id = fields
         .remove("import_id")
@@ -196,17 +181,19 @@ async fn parse(
 fn local_source(
     file: Option<(String, StdFile)>,
     fields: &HashMap<String, String>,
-) -> Result<(String, Source), ApiError> {
-    if fields.get("storage_basis").map(String::as_str) != Some("own_design") {
-        return Err(ApiError::invalid(
-            "Confirm this is your own design for managed storage.",
-        ));
-    }
+) -> Result<(String, Source, Mode), ApiError> {
+    // Earlier clients explicitly identified self-authored designs. A file
+    // chosen on this device alone tells us nothing about its creator.
+    let mode = match fields.get("storage_basis").map(String::as_str) {
+        None => Mode::Attributed,
+        Some("own_design") => Mode::OwnDesign,
+        Some(_) => return Err(ApiError::invalid("Unknown storage basis.")),
+    };
     if !fields.contains_key("location_id") {
         return Err(ApiError::invalid("Choose a storage location."));
     }
     let (name, file) = file.ok_or_else(|| ApiError::invalid("Choose one local design file."))?;
-    Ok((name, Source::Local(file)))
+    Ok((name, Source::Local(file), mode))
 }
 
 fn import_source(
@@ -234,7 +221,7 @@ fn import_source(
 fn import_field(name: &str, mode: Mode) -> bool {
     match name {
         "import_id" | "location_id" | "title" | "source_url" | "creator" | "license" => true,
-        "storage_basis" => mode == Mode::OwnDesign,
+        "storage_basis" => mode != Mode::Listing,
         "inbox"
         | "inbox_file"
         | "inbox_version"
@@ -272,7 +259,7 @@ fn discovery(fields: &mut HashMap<String, String>) -> Option<Discovery> {
 
 fn file_name(field: &Field<'_>, mode: Mode) -> Result<String, ApiError> {
     let name = field.file_name().unwrap_or_default();
-    if mode == Mode::OwnDesign {
+    if mode != Mode::Listing {
         return design_name(name);
     }
     if !valid_file_name(name) {
@@ -308,16 +295,13 @@ pub(super) fn has_3mf_extension(name: &str) -> bool {
     })
 }
 
-pub(super) async fn spool(mut field: Field<'_>, mut remaining: u64) -> Result<StdFile, ApiError> {
+pub(super) async fn spool(mut field: Field<'_>) -> Result<StdFile, ApiError> {
     let file = tokio::task::spawn_blocking(tempfile::tempfile)
         .await
         .map_err(|_| ApiError::local("create upload temp file"))?
         .map_err(|_| ApiError::local("create upload temp file"))?;
     let mut file = File::from_std(file);
     while let Some(chunk) = field.chunk().await.map_err(multipart_failed)? {
-        remaining = remaining
-            .checked_sub(chunk.len() as u64)
-            .ok_or_else(ApiError::size_limit)?;
         file.write_all(&chunk)
             .await
             .map_err(|_| ApiError::local("spool upload"))?;
@@ -348,7 +332,10 @@ pub(super) fn stage_error(error: three_mf::Error) -> ApiError {
     use std::io::ErrorKind;
     use three_mf::Error;
     match error {
-        Error::Limit(_) => ApiError::size_limit(),
+        Error::Limit(_) => ApiError(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "This 3MF exceeds the unpacking limit for expanded data or parts. Try re-exporting the model.",
+        ),
         Error::Io(error)
             if !matches!(
                 error.kind(),

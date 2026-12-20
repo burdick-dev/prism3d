@@ -17,7 +17,6 @@ impl Filesystem {
             let mut scan = Scan {
                 directory,
                 remaining: inventory::ENTRIES,
-                bytes: inventory::HASH_BUDGET,
                 files: Vec::new(),
             };
             scan.visit(project, "")?;
@@ -182,7 +181,6 @@ impl Root {
 struct Scan<'a> {
     directory: &'a str,
     remaining: usize,
-    bytes: u64,
     files: Vec<Observed>,
 }
 
@@ -233,7 +231,6 @@ impl Scan<'_> {
         };
         let mut file = Observed::pending(path, size);
         if inventory::hashable(size) {
-            self.bytes = self.bytes.checked_sub(size).ok_or(ErrorKind::InvalidData)?;
             let (digest, quiet) = dir.copy(name, &stat, &mut io::sink())?;
             file.sha256 = Some(digest);
             file.quiet_seconds = quiet;

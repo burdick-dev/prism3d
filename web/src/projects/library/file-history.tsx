@@ -81,7 +81,7 @@ function RevisionRow({ project, file, revision, number, parent }: RowProps) {
         </div>
         <RevisionActions project={project} revision={revision} number={number} />
       </div>
-      <RevisionCredit revision={revision} label={label} />
+      <RevisionCredit attribution={revision.attribution} label={label} />
       <Lineage revision={revision} />
       {imported && <ImportDownloads project={project} />}
     </fieldset>
@@ -94,7 +94,8 @@ function FileTitle({ name }: { name: string }) {
 }
 
 function revisionSummary(number: number, parent?: number, origin?: FileRevision["origin"]) {
-  const local = origin === "own_design" ? "Own design" : origin === "local_upload" && "Local upload";
+  const imported = origin === "attributed_import" || origin === "own_design";
+  const local = imported ? "Imported file" : origin === "local_upload" && "Local upload";
   const ancestry = parent ? `From revision ${parent}` : local;
   return [`Revision ${number}`, ancestry].filter(Boolean).join(" · ");
 }

@@ -18,10 +18,14 @@ function candidates(history: ProjectHistory) {
 
 type Candidate = ReturnType<typeof candidates>[number];
 
+// Web Crypto needs a contiguous buffer (and can make a second copy).
+// Bound this optional hint, not the file sent to Library.
+const comparisonBufferBytes = 64 * 1024 * 1024;
+
 async function digest(file: File) {
   // Web Crypto may be unavailable on a workshop served over HTTP. Never
   // upload a candidate or download a saved original to compare them.
-  if (!crypto.subtle) return null;
+  if (!crypto.subtle || file.size > comparisonBufferBytes) return null;
   const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

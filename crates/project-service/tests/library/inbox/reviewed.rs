@@ -4,7 +4,7 @@ async fn plan(inbox: &Inbox) -> Value {
     let location = inbox.connect().await;
     inbox.put(&fixture()).await;
     let version = inbox.version().await;
-    let mut plan = rights::selection(revisions::uuid(&json!(location)));
+    let mut plan = credit::selection(revisions::uuid(&json!(location)));
     plan["entries"][1]["inbox"] = json!({
         "name":"My models", "file_name":FILE_NAME, "version":version
     });
@@ -56,7 +56,7 @@ async fn a_reviewed_inbox_and_device_group_replays_without_reopening_the_source(
             rev["attribution"]["user"],
             plan["entries"][i]["attribution"]
         );
-        assert_eq!(rev["permissions"]["in_scope"], true);
+        assert!(rev.get("permissions").is_none());
     }
     for private in [
         "My models",
@@ -76,22 +76,11 @@ async fn a_reviewed_inbox_and_device_group_replays_without_reopening_the_source(
 }
 
 #[tokio::test]
-async fn inbox_access_version_and_review_are_required_before_publishing_any_entry() {
+async fn inbox_access_and_version_are_required_before_publishing_any_entry() {
     let inbox = Inbox::start().await;
     let plan = plan(&inbox).await;
     let unauthorized = grouped::send(&inbox.api, Uuid::new_v4(), mixed(&plan)).await;
     response_json(unauthorized, 422).await;
-    let mut invalid = plan.clone();
-    invalid["entries"][1]["permission"]["uses"]["editable_copy"] = json!("restricted");
-    submit(&inbox, &invalid, 403).await;
-    let mut unchecked = plan.clone();
-    unchecked["storage_basis"] = json!("own_design");
-    for entry in unchecked["entries"].as_array_mut().unwrap() {
-        let fields = entry.as_object_mut().unwrap();
-        fields.remove("permission");
-        fields.remove("attribution");
-    }
-    submit(&inbox, &unchecked, 403).await;
     let mut ambiguous = plan.clone();
     ambiguous["entries"][1]["member"] = json!("part.3mf");
     submit(&inbox, &ambiguous, 422).await;

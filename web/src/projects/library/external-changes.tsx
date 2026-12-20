@@ -63,7 +63,7 @@ function ReviewList(props: ReviewPropsWithScan) {
 }
 
 // Polls must not reset a model choice for an unchanged new file. Other
-// decisions, especially permission to branch, belong to just one scan.
+// decisions, especially confirming a branch, belong to just one scan.
 function reviewKey(change: ExternalChange, scan: Changes["scan"]) {
   if (change.kind === "new" && scan.data?.capture) return JSON.stringify(change);
   return `${scan.dataUpdatedAt}:${change.path}`;
@@ -108,7 +108,7 @@ function changeDescription({ kind, previous_path, revision_number }: ExternalCha
     renamed: `Moved from ${previous_path}. Keep the same file and ${revision}.`,
     missing: `Missing copy. Nothing was deleted from history. Restore ${revision} only if the path is still empty.`,
     conflict: `Conflict: this edit started from older ${revision}. Saving a branch keeps the newer revision.`,
-    pending: "Pending: the file may be busy, too new or too large. Scan again later.",
+    pending: "Pending: the file may be busy, too new or empty. Scan again later.",
   };
   return descriptions[kind];
 }

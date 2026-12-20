@@ -218,14 +218,14 @@ test("MakerWorld keeps the profile link and only visits the site on a user actio
   await tab.close();
   await expect(dialog.getByText("Fixture profile · Profile 8765")).toBeVisible();
   await expect(dialog.getByRole("link", { name: "Open MakerWorld" })).toHaveAttribute("href", url);
-  await expect(dialog.getByText(/permission to store/)).toBeVisible();
+  await expect(dialog.getByText(/permission to store/)).toHaveCount(0);
   const zone = dialog.getByRole("group", { name: "3MF file" });
   await zone.drop({ data: { "text/uri-list": url } });
   await expect(dialog.getByRole("alert")).toContainText("not a link");
   await zone.drop({ files: clipFile("community.3mf") });
   await expect(page.getByRole("link", { name: "View on MakerWorld" })).toHaveAttribute("href", url);
   await page.reload();
-  await page.getByText("Attribution and permissions", { exact: true }).click();
+  await page.getByLabel("Attribution for community.3mf, revision 1", { exact: true }).click();
   await expect(page.getByRole("row", { name: "Creator Unknown Workshop Fixtures" })).toBeVisible();
   await expect(page.getByRole("row", { name: "Profile author Unknown Workshop Profiles" })).toBeVisible();
   await expect(page.getByRole("row", { name: "License Unknown CC BY 4.0" })).toBeVisible();
@@ -438,10 +438,10 @@ test("a second profile stays separate when a renamed download updates the first"
   const sibling = files.getByRole("group", { name: "compare.3mf, revision 1", exact: true }).filter({
     has: page.getByRole("link", { name: "Download compare.3mf, revision 1" }),
   });
-  await sibling.getByText("Attribution and permissions", { exact: true }).click();
+  await sibling.getByLabel("Attribution for compare.3mf, revision 1", { exact: true }).click();
   await expect(sibling.getByRole("link", { name: "Open listing on MakerWorld" })).toHaveAttribute("href", source);
   const latest = files.getByRole("group", { name: "updated.3mf, revision 2", exact: true });
-  await latest.getByText("Attribution and permissions", { exact: true }).click();
+  await latest.getByLabel("Attribution for updated.3mf, revision 2", { exact: true }).click();
   await expect(latest.getByRole("link", { name: "Open listing on Printables" })).toHaveAttribute("href", listing);
   await expect(latest.getByText("Embedded profile: Two-material cable clip")).toBeVisible();
   const saved = await download(page, "Download updated.3mf, revision 2");

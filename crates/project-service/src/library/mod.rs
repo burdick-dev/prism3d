@@ -1,4 +1,5 @@
 mod bundle;
+mod credit;
 mod download;
 mod files;
 mod grouped;
@@ -10,7 +11,6 @@ mod moves;
 mod original;
 mod policies;
 mod presentation;
-mod rights;
 mod settings;
 mod snapshots;
 mod storage;
@@ -94,11 +94,21 @@ impl Library {
     }
 }
 
+// These multipart handlers stream originals to disk under a transfer
+// lease and timeout. Text fields, plans and archive expansion stay bounded.
+fn uploads() -> Router<Library> {
+    Router::new()
+        .route("/api/projects/library", post(intake::listing))
+        .route("/api/projects/library/local", post(intake::local))
+        .route("/api/projects/library/{id}/files", post(files::save))
+        .route("/api/projects/library/grouped", post(grouped::import))
+        .layer(DefaultBodyLimit::disable())
+}
+
 pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
     let limits = Limits::default();
-    Router::new()
-        .route("/api/projects/library", get(list).post(intake::listing))
-        .route("/api/projects/library/local", post(intake::local))
+    uploads()
+        .route("/api/projects/library", get(list))
         .merge(grouped::routes())
         .route(
             "/api/projects/library/receipts/{import_id}",
@@ -108,12 +118,8 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
         .route("/api/projects/library/{id}", get(detail))
         .merge(working::routes())
         .merge(policies::routes())
-        .merge(rights::routes())
         .merge(snapshots::routes())
-        .route(
-            "/api/projects/library/{id}/files",
-            get(files::list).post(files::save),
-        )
+        .route("/api/projects/library/{id}/files", get(files::list))
         .route(
             "/api/projects/library/{id}/models",
             post(models::create).layer(DefaultBodyLimit::max(16 * 1024)),
@@ -156,9 +162,6 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
         .method_not_allowed_fallback(|| async {
             ApiError(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed.")
         })
-        .layer(DefaultBodyLimit::max(
-            limits.archive_bytes as usize + 128 * 1024,
-        ))
         .layer(axum::middleware::from_fn(crate::no_store))
         .with_state(Library {
             pool,
@@ -263,7 +266,7 @@ impl ApiError {
     fn size_limit() -> Self {
         Self(
             StatusCode::PAYLOAD_TOO_LARGE,
-            "The upload exceeds the file size or 3MF part limit.",
+            "The selection exceeds a processing limit. Check the file count and import details.",
         )
     }
 

@@ -2,6 +2,7 @@
 //! Library's presentation anchor remains independent of the import receipt.
 mod from_revision;
 mod input;
+mod legacy;
 mod plan;
 mod publish;
 
@@ -22,13 +23,13 @@ use super::{
 };
 use plan::{Destination, Plan};
 
+const PLAN_BYTES: usize = 64 * 1024;
+
 pub(super) fn routes() -> Router<Library> {
-    Router::new()
-        .route("/api/projects/library/grouped", post(import))
-        .route(
-            "/api/projects/library/from-revision",
-            post(from_revision::start).layer(DefaultBodyLimit::max(super::rights::REVIEW_BYTES)),
-        )
+    Router::new().route(
+        "/api/projects/library/from-revision",
+        post(from_revision::start).layer(DefaultBodyLimit::max(PLAN_BYTES)),
+    )
 }
 
 #[derive(Serialize)]
@@ -71,7 +72,7 @@ struct Staged {
 
 type Reply = Result<(StatusCode, Json<Receipt>), ApiError>;
 
-async fn import(
+pub(super) async fn import(
     State(state): State<Library>,
     profile: Profile,
     headers: HeaderMap,
@@ -82,7 +83,7 @@ async fn import(
     let limits = state.limits;
     let body =
         body.map_err(|_| ApiError(StatusCode::BAD_REQUEST, "Send a multipart selection."))?;
-    let (plan, sources) = timeout(upload::UPLOAD_TIMEOUT, input::receive(body, limits))
+    let (plan, sources) = timeout(upload::UPLOAD_TIMEOUT, input::receive(body))
         .await
         .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out."))??;
     let (plan, input) = with_codec(lease.clone(), move || {
@@ -118,7 +119,7 @@ async fn import(
     })
     .await?;
     request.check_targets(&mut tx, &staged.files).await?;
-    store_group(&staged.files, |file| file.store(&backend, limits, &lease)).await?;
+    store_group(&staged.files, |file| file.store(&backend, &lease)).await?;
     request.commit(&state, tx, lease, staged).await
 }
 

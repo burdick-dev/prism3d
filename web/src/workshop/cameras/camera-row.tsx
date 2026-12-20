@@ -1,5 +1,6 @@
 import { reachLabel } from "../card/job-state";
 import { clockAt } from "../data/card-text";
+import { type FleetPrinter, type PersonalPrinter, snapshotTimeLeft } from "../data/fleet-printer";
 import { formatLeft, type Printer, progressPercent, reach, secondsLeft } from "../data/printers";
 import { CameraTileAction, CameraTileActions } from "./camera-tile-actions";
 
@@ -12,6 +13,18 @@ export function CameraNotice({ printer, open }: { printer: Printer; open: () => 
       <span aria-hidden="true">▲</span> {text}
     </button>
   );
+}
+
+function snapshotStatus({ reading, progress, remaining, snapshot }: PersonalPrinter) {
+  return [
+    reading.label,
+    progress == null ? null : `${progress}%`,
+    remaining == null ? null : snapshotTimeLeft(remaining),
+    "Prusa Connect",
+    `Last checked ${new Date(snapshot.checked_at).toLocaleString()}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function rowStatus(printer: Printer) {
@@ -29,17 +42,26 @@ function rowStatus(printer: Printer) {
     .join(" · ");
 }
 
-export function CameraRow({ printer, open, showCard }: { printer: Printer; open: () => void; showCard: () => void }) {
+export function CameraRow({
+  printer,
+  open,
+  showCard,
+}: {
+  printer: FleetPrinter;
+  open: () => void;
+  showCard: () => void;
+}) {
   const { camera, name } = printer;
+  const personal = "snapshot" in printer;
   return (
-    <article className="camera-row">
+    <article className="camera-row" data-snapshot={personal || undefined} aria-label={name}>
       <h2 title={name}>
-        <span className={`camera-row-dot ${reach(printer)}`} aria-hidden="true" />
+        <span className={`camera-row-dot ${personal ? printer.reading.tone : reach(printer)}`} aria-hidden="true" />
         {name}
       </h2>
-      <p>{rowStatus(printer)}</p>
+      <p>{personal ? snapshotStatus(printer) : rowStatus(printer)}</p>
       <CameraTileActions>
-        <CameraNotice printer={printer} open={showCard} />
+        {!personal && <CameraNotice printer={printer} open={showCard} />}
         {camera ? (
           <CameraTileAction focusTarget="reopen" icon="reopen" label={`Open camera, ${name}`} onClick={open} />
         ) : (

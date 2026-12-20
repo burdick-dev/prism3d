@@ -1,12 +1,12 @@
 import { useEffect } from "react";
-import { cameraPlayback, cameraResults } from "./camera-fleet";
+import { cameraOffline, cameraPlayback, cameraResults } from "./camera-fleet";
 import { defaultCameraPreferences, useCameraPreferences } from "./camera-preferences";
 import { useCameraViewsHere } from "./camera-views";
 import type { FleetResults } from "./fleet";
-import { type Printer, reach } from "./printers";
+import type { FleetPrinter } from "./fleet-printer";
 import type { FleetDisplay } from "./use-fleet-display";
 
-export function useCameraLayout(fleet: Printer[], results: FleetResults, display: FleetDisplay) {
+export function useCameraLayout(fleet: FleetPrinter[], results: FleetResults, display: FleetDisplay) {
   const enabled = display.layout === "cameras";
   const floating = useFloatingFeed(fleet, enabled);
   const { data, isPending, isError, refetch } = useCameraPreferences(enabled);
@@ -26,12 +26,16 @@ export function useCameraLayout(fleet: Printer[], results: FleetResults, display
   return {
     results: shown,
     floating,
-    playback: { playback, snapshotInterval: preferences.snapshotIntervalSeconds },
+    playback: {
+      playback,
+      snapshotInterval: preferences.snapshotIntervalSeconds,
+      hidden: results.shown.length - shown.shown.length,
+    },
     retry: isError ? () => void refetch() : undefined,
   };
 }
 
-function useFloatingFeed(fleet: Printer[], inCameras: boolean) {
+function useFloatingFeed(fleet: FleetPrinter[], inCameras: boolean) {
   const views = useCameraViewsHere();
   const id = views?.floating;
   const dock = views?.dock;
@@ -47,7 +51,7 @@ function useFloatingFeed(fleet: Printer[], inCameras: boolean) {
   return { printer: viewable(source), dock };
 }
 
-function viewable(printer?: Printer) {
-  if (!printer?.camera || reach(printer) === "offline") return undefined;
+function viewable(printer?: FleetPrinter) {
+  if (!printer?.camera || cameraOffline(printer)) return undefined;
   return printer.camera.kind === "unsupported" ? undefined : printer;
 }

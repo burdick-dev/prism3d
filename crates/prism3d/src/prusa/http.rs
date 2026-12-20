@@ -19,6 +19,7 @@ use crate::error::{ApiError, ApiResult, internal};
 use crate::sign_in::current_profile;
 
 mod fleet;
+pub(crate) use fleet::buddy_camera;
 
 pub(crate) fn routes() -> Router<AppState> {
     let base = "/api/connected-accounts/prusa";
@@ -32,6 +33,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route(&format!("{base}/disconnect"), post(disconnect))
         .layer(DefaultBodyLimit::max(1024))
         .merge(fleet::routes(base))
+        .merge(crate::printers::buddy_camera_routes())
         .layer(middleware::map_response(private))
 }
 

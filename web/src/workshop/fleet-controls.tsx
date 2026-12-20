@@ -1,7 +1,8 @@
 import { type RefObject, useId, useRef } from "react";
 import { Select } from "../ui";
 import type { FleetResults, FleetView, GroupBy, PrintOrder, StatusFilter } from "./data/fleet";
-import { fleetCounts, type Printer } from "./data/printers";
+import type { FleetPrinter } from "./data/fleet-printer";
+import { fleetCounts } from "./data/printers";
 import type { FleetDisplay } from "./data/use-fleet-display";
 import { FleetResultLine } from "./fleet-layout-switch";
 
@@ -21,7 +22,7 @@ export function FleetStatusFilters({
   searching,
   onChange,
 }: {
-  printers: readonly Printer[];
+  printers: readonly FleetPrinter[];
   selected: StatusFilter;
   searching: boolean;
   onChange: ChangeFleet;
@@ -79,7 +80,9 @@ export function FleetToolbar({
           searching={results.searching}
           camerasButton={camerasButton}
         />
-        {hasPrinters ? <FleetResultControls view={view} results={results} onChange={onChange} /> : null}
+        {hasPrinters ? (
+          <FleetResultControls view={view} results={results} camerasHidden={camerasHidden} onChange={onChange} />
+        ) : null}
       </div>
     </div>
   );
@@ -127,15 +130,17 @@ function FleetSearch({ query, searching, onChange }: { query: string; searching:
 function FleetResultControls({
   view,
   results,
+  camerasHidden,
   onChange,
 }: {
   view: FleetView;
   results: FleetResults;
+  camerasHidden: number;
   onChange: ChangeFleet;
 }) {
   if (results.searching) return null;
   const canGroup = results.shown.length > 1;
-  const singleScope = results.shown.length === 1 ? results.only : null;
+  const singleScope = !canGroup && (results.shown.length || camerasHidden) ? results.only : null;
   const printing = view.status === "printing";
   const all = view.status === "all";
   if (!canGroup && !singleScope && !printing && !all) return null;
@@ -193,7 +198,8 @@ function FleetGroupControls({
           onChange={(event) => {
             const key = event.currentTarget.value;
             const group = results.choices.find((choice) => choice.key === key);
-            onChange({ only: group ? { key, label: group.label } : null });
+            const personal = group?.printers.every((printer) => "snapshot" in printer);
+            onChange({ only: group ? { key, label: personal ? "this group" : group.label } : null });
           }}
         >
           <option value="">All groups</option>

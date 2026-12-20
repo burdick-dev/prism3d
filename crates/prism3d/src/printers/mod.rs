@@ -38,6 +38,7 @@ mod view;
 
 pub use bambu::tls::BambuTrust;
 pub use camera::Cameras;
+pub(crate) use camera::buddy_camera_routes;
 pub use changes::Changes;
 pub use filaments::Catalog;
 pub(crate) use hardware::reported_hardware;

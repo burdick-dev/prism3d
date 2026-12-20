@@ -19,7 +19,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use http::routes;
+pub(crate) use http::{buddy_camera, routes};
 pub use registration::Connector;
 
 const ISSUER: &str = "https://mcp.prusa3d.com/";

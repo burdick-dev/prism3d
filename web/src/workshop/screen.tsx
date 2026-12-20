@@ -163,6 +163,7 @@ function FleetScreen() {
         <CameraViewsContext.Provider value={cameras}>
           <Workshop
             printers={printers}
+            models={models}
             view={fleet}
             display={display}
             onChange={(change) => setFleet((current) => ({ ...current, ...change }))}

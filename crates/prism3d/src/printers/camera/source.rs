@@ -22,6 +22,10 @@ use crate::printers::store;
 #[derive(Clone)]
 pub(in crate::printers) enum Source {
     Entered(Url),
+    Buddy {
+        id: Uuid,
+        url: Url,
+    },
     Bambu {
         camera: bambu::Camera,
         serial: Option<String>,
@@ -36,6 +40,7 @@ impl Source {
     pub(super) fn kind(&self) -> Kind {
         match self {
             Self::Entered(url) => kind(url),
+            Self::Buddy { .. } => Kind::Rtsp,
             Self::Bambu { camera, .. } => camera.transport.kind(),
         }
     }
@@ -44,6 +49,11 @@ impl Source {
         let hash = Sha256::new().chain_update(salt.as_bytes());
         let hash = match self {
             Self::Entered(url) => hash.chain_update([0]).chain_update(url.as_str()),
+            // Never reuse another binding's frames, even at the same LAN address.
+            Self::Buddy { id, url } => hash
+                .chain_update([2])
+                .chain_update(id.as_bytes())
+                .chain_update(url.as_str()),
             Self::Bambu {
                 camera,
                 serial,
@@ -68,6 +78,7 @@ impl Source {
         feed: &Feed,
     ) -> Failure {
         match self {
+            Self::Buddy { url, .. } => rtsp::buddy(url, feed).await,
             Self::Entered(url) => match self.kind() {
                 Kind::Rtsp => rtsp::read(url, feed, None).await,
                 Kind::Mjpeg => mjpeg::read(http, url, feed).await,

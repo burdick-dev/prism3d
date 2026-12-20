@@ -3,20 +3,28 @@ import type { ReactNode } from "react";
 import type { FeedLight } from "../card/feed-controls";
 import { reachLabel } from "../card/job-state";
 import { LightAction } from "../card/light-action";
+import { type FleetPrinter, type PersonalPrinter, snapshotTimeLeft } from "../data/fleet-printer";
 import { formatLeft, type Printer, progressPercent, reach, secondsLeft } from "../data/printers";
 
+function cameraStatus(printer: FleetPrinter) {
+  if ("snapshot" in printer) return printer.reading;
+  const tone = reach(printer);
+  const label = printer.details?.preparing && tone === "printing" ? "Preparing" : reachLabel(tone);
+  return { tone, label };
+}
+
 /** The name and state at the top left; tile callers can put notices underneath. */
-export function CameraIdentity({ printer, children }: { printer: Printer; children?: ReactNode }) {
-  const state = reach(printer);
+export function CameraIdentity({ printer, children }: { printer: FleetPrinter; children?: ReactNode }) {
+  const { tone, label } = cameraStatus(printer);
   return (
-    <div className="camera-identity" data-state={state}>
+    <div className="camera-identity" data-state={tone}>
       <div className="camera-identity-pill">
         <i aria-hidden="true" />
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Camera tiles start keyboard navigation at the printer's name. */}
         <h2 title={printer.name} tabIndex={0}>
           {printer.name}
         </h2>
-        <span>{printer.details?.preparing && state === "printing" ? "Preparing" : reachLabel(state)}</span>
+        <span>{label}</span>
       </div>
       {children}
     </div>
@@ -31,6 +39,16 @@ function jobDetail(printer: Printer) {
   const { layer, total_layers: total } = printer.details ?? {};
   const layers = layer != null && total != null ? `Layer ${layer} of ${total}` : null;
   return joinFacts(printer.job_name?.trim(), layers);
+}
+
+function snapshotFacts({ remaining, progress, snapshot }: PersonalPrinter) {
+  return {
+    headline:
+      joinFacts(progress == null ? null : `${progress}%`, remaining == null ? null : snapshotTimeLeft(remaining)) ||
+      "Buddy3D",
+    detail: `Prusa Connect · Last checked ${new Date(snapshot.checked_at).toLocaleString()}`,
+    progress,
+  };
 }
 
 function jobFacts(printer: Printer) {
@@ -51,8 +69,8 @@ function jobFacts(printer: Printer) {
 }
 
 /** The shared bottom overlay. The light only runs a command when activated. */
-export function CameraPrintOverlay({ printer, light }: { printer: Printer; light: FeedLight }) {
-  const { headline, detail, progress } = jobFacts(printer);
+export function CameraPrintOverlay({ printer, light }: { printer: FleetPrinter; light: FeedLight }) {
+  const { headline, detail, progress } = "snapshot" in printer ? snapshotFacts(printer) : jobFacts(printer);
   return (
     <div className="camera-print-overlay">
       <div className="camera-print-facts">

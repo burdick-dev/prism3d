@@ -210,9 +210,16 @@ impl Sessions {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SendError {
+    Forbidden,
     /// No session is running for that printer, because it is not saved or was removed.
     NotWatched,
     Control(ControlError),
+}
+
+impl From<ControlError> for SendError {
+    fn from(error: ControlError) -> Self {
+        Self::Control(error)
+    }
 }
 
 struct Handle {

@@ -45,7 +45,6 @@ pub(super) async fn switch(
     body: Result<Json<Request>, JsonRejection>,
 ) -> ApiResult<StatusCode> {
     let Json(request) = body.map_err(request_error)?;
-    drop(crate::printers::operation(&app, &headers, printer_id).await?);
     let (saved, mut target) = preflight(&app.pool, printer_id, request.revision).await?;
     let mut tx = timeout(
         SETUP_WAIT,
@@ -71,7 +70,20 @@ pub(super) async fn switch(
         if !target.verify_owner().await.map_err(|_| VERIFY_FAILED)? {
             return Err(SWITCH_UNAVAILABLE);
         }
-        crate::printers::hold_operation(&app, &headers, printer_id, &mut tx).await
+        // An outlet has no atomic "only if idle" command. The route requires
+        // an Admin; recheck that grant after the network preflight too.
+        if !crate::permissions::recheck(
+            &app,
+            &headers,
+            &mut tx,
+            crate::permissions::Action::Administer,
+        )
+        .await
+        .map_err(internal("verify power access"))?
+        {
+            return Err(ApiError::Status(StatusCode::FORBIDDEN));
+        }
+        Ok(())
     })
     .await
     .map_err(|_| SETUP_TIMEOUT)??;

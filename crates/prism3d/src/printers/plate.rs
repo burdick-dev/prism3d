@@ -33,7 +33,20 @@ pub(super) async fn cleared(
     headers: axum::http::HeaderMap,
     Json(body): Json<Cleared>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = super::operation(&state, &headers, id).await?;
+    let caller = crate::sign_in::current_session(&state, &headers)
+        .await
+        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let mut tx = state
+        .pool
+        .begin()
+        .await
+        .map_err(internal("begin plate clearance"))?;
+    if !super::access::hold_operation(&caller, id, &mut tx)
+        .await
+        .map_err(internal("verify printer access"))?
+    {
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
+    }
     if store::clear_plate(&mut tx, id, body.ended_at)
         .await
         .map_err(internal("plate cleared"))?

@@ -198,23 +198,14 @@ pub(super) async fn send(
     headers: axum::http::HeaderMap,
     Json(body): Json<ControlBody>,
 ) -> ApiResult<StatusCode> {
-    // Even if the last observed job just ended, a delayed transport command
-    // must never interrupt the next externally started job.
-    let transport = matches!(body.control, Action::Pause | Action::Resume | Action::Stop);
-    let automatic = body.automatic;
+    let caller = crate::sign_in::current_session(&state, &headers)
+        .await
+        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let automatic = body.automatic != Some(false);
     let control = requested(&state, id, body).await?;
-    let _guard = if transport {
-        crate::permissions::begin(&state, &headers, crate::permissions::Action::Administer).await?
-    } else {
-        super::operation(&state, &headers, id).await?
-    };
-    let sent = if automatic == Some(false) {
-        state.sessions.send(id, control).await
-    } else {
-        state.sessions.send_automatic(id, control).await
-    };
-    match sent {
+    match state.sessions.send(id, control, automatic, caller).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(SendError::Forbidden) => Err(ApiError::Status(StatusCode::FORBIDDEN)),
         Err(SendError::NotWatched) => Err(ApiError::Status(StatusCode::NOT_FOUND)),
         Err(SendError::Control(ControlError::Refused)) => Err(ApiError::Conflict("refused")),
         Err(SendError::Control(ControlError::Unsupported)) => {

@@ -4,13 +4,45 @@ use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
 use super::{SendError, Session, Sessions, Tasks};
+use crate::permissions::{self, Action};
 use crate::printers::protocol::{Control, ControlError, Live};
 use crate::printers::store;
+use crate::sign_in;
 
 pub(super) struct Command {
     control: Control,
     automatic: bool,
-    reply: oneshot::Sender<Result<(), ControlError>>,
+    caller: sign_in::Session,
+    reply: oneshot::Sender<Result<(), SendError>>,
+}
+
+impl Command {
+    /// The worker owns the lock until dispatch finishes, even if the HTTP
+    /// request disappears. A queued request holds no database connection.
+    async fn authorize(
+        &self,
+        pool: &sqlx::PgPool,
+        id: Uuid,
+    ) -> Result<sqlx::PgTransaction<'static>, SendError> {
+        let mut tx = pool.begin().await.map_err(unavailable)?;
+        // A delayed transport command must not interrupt a new, unowned print.
+        let allowed = match self.control {
+            Control::Pause | Control::Resume | Control::Stop => {
+                permissions::hold(&mut tx, &self.caller, Action::Administer).await
+            }
+            _ => crate::printers::access::hold_operation(&self.caller, id, &mut tx).await,
+        }
+        .map_err(unavailable)?;
+        if !allowed || self.reply.is_closed() {
+            return Err(SendError::Forbidden);
+        }
+        Ok(tx)
+    }
+}
+
+fn unavailable(error: sqlx::Error) -> ControlError {
+    tracing::warn!(%error, "could not verify printer control permissions");
+    ControlError::Unreachable
 }
 
 impl Sessions {
@@ -26,23 +58,12 @@ impl Sessions {
     }
 
     /// Asks a printer's session to send a control, and waits for the printer's answer.
-    pub async fn send(&self, id: Uuid, control: Control) -> Result<(), SendError> {
-        self.send_control(id, control, false).await
-    }
-
-    pub(in crate::printers) async fn send_automatic(
-        &self,
-        id: Uuid,
-        control: Control,
-    ) -> Result<(), SendError> {
-        self.send_control(id, control, true).await
-    }
-
-    async fn send_control(
+    pub(in crate::printers) async fn send(
         &self,
         id: Uuid,
         control: Control,
         automatic: bool,
+        caller: sign_in::Session,
     ) -> Result<(), SendError> {
         let commands = self.commands(id)?;
         let (reply, answer) = oneshot::channel();
@@ -50,54 +71,46 @@ impl Sessions {
             .send(Command {
                 control,
                 automatic,
+                caller,
                 reply,
             })
             .await
             .map_err(|_| SendError::NotWatched)?;
-        answer
-            .await
-            .map_err(|_| SendError::NotWatched)?
-            .map_err(SendError::Control)
+        answer.await.map_err(|_| SendError::NotWatched)?
     }
 }
 
 impl Session {
-    pub(super) async fn obey(
-        &mut self,
-        Command {
-            control,
-            automatic,
-            reply,
-        }: Command,
-    ) {
-        let result = self.send_control(control.clone(), automatic).await;
-        if let Err(error) = result {
-            tracing::warn!(printer = %self.id, ?control, ?error, "control failed");
+    pub(super) async fn obey(&mut self, command: Command) {
+        if command.reply.is_closed() {
+            return;
         }
-        let _ = reply.send(result);
+        let result = self.send_control(&command).await;
+        if let Err(error) = &result {
+            tracing::warn!(printer = %self.id, control = ?command.control, ?error, "control failed");
+        }
+        let _ = command.reply.send(result);
     }
 
-    async fn send_control(
-        &mut self,
-        control: Control,
-        automatic: bool,
-    ) -> Result<(), ControlError> {
+    async fn send_control(&mut self, command: &Command) -> Result<(), SendError> {
         let target = self.printer.target();
         let Live::Bambu(live) = &mut self.live else {
-            return self.live.control(&self.http, target, control).await;
+            let _guard = command.authorize(&self.pool, self.id).await?;
+            return Ok(self
+                .live
+                .control(&self.http, target, command.control.clone())
+                .await?);
         };
         live.refresh_before_control(target).await?;
         let _gate = self.configuration.lock().await;
-        let manual = store::manual_for(&self.pool, &self.printer)
+        let mut tx = command.authorize(&self.pool, self.id).await?;
+        let manual = store::manual_for(&mut *tx, &self.printer)
             .await
-            .map_err(|error| {
-                tracing::warn!(printer = %self.id, %error, "Bambu permission could not be read");
-                ControlError::Unreachable
-            })?
+            .map_err(unavailable)?
             .ok_or(ControlError::Unreachable)?;
-        publish_if_current(&self.tasks, self.id, || {
-            live.control(control, automatic, manual)
-        })
+        Ok(publish_if_current(&self.tasks, self.id, || {
+            live.control(command.control.clone(), command.automatic, manual)
+        })?)
     }
 }
 
@@ -120,6 +133,58 @@ fn publish_if_current(
 mod tests {
     use super::*;
     use crate::printers::session::Handle;
+
+    #[tokio::test]
+    async fn a_queued_control_rechecks_the_original_session_at_dispatch() -> Result<(), sqlx::Error>
+    {
+        let db = test_support::postgres().await;
+        crate::migrate(&db.pool).await.expect("migrate");
+        let profile = Uuid::new_v4();
+        sqlx::query("insert into profiles (id, name, workshop_role) values ($1, 'Ada', 'admin')")
+            .bind(profile)
+            .execute(&db.pool)
+            .await?;
+        let link: Uuid = sqlx::query_scalar(
+            "insert into profile_sign_ins (profile_id, issuer, subject, provider_name)
+             values ($1,'https://issuer.test','ada','Test') returning link_id",
+        )
+        .bind(profile)
+        .fetch_one(&db.pool)
+        .await?;
+        let caller = serde_json::from_value(serde_json::json!({
+            "profile_id":profile, "version":0, "exp":u64::MAX,
+            "way":{"Linked":{"provider":Uuid::new_v4(),"link":link}}
+        }))
+        .unwrap();
+        let sessions = Sessions::default();
+        let id = Uuid::new_v4();
+        let (commands, mut inbox) = mpsc::channel(1);
+        sessions.tasks.lock().unwrap().insert(
+            id,
+            Handle {
+                task: tokio::spawn(std::future::pending()),
+                commands,
+            },
+        );
+        let request = sessions.send(id, Control::Stop, false, caller);
+        tokio::pin!(request);
+        let command = tokio::select! {
+            command = inbox.recv() => command.unwrap(),
+            _ = &mut request => panic!("request finished before dispatch"),
+        };
+        // The command was valid at enqueue. Revocation need not wait for a busy worker.
+        drop(command.authorize(&db.pool, id).await.expect("authorized"));
+        sqlx::query("update profiles set access_version=access_version+1 where id=$1")
+            .bind(profile)
+            .execute(&db.pool)
+            .await?;
+        assert!(matches!(
+            command.authorize(&db.pool, id).await,
+            Err(SendError::Forbidden)
+        ));
+        sessions.stop(id);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn a_replaced_session_cannot_publish() {
@@ -154,8 +219,8 @@ mod tests {
         assert!(broken.join().is_err());
 
         assert_eq!(
-            sessions.send(Uuid::new_v4(), Control::LightOn).await,
-            Err(SendError::Control(ControlError::Unreachable))
+            sessions.commands(Uuid::new_v4()).unwrap_err(),
+            SendError::Control(ControlError::Unreachable)
         );
         assert_eq!(
             publish_if_current(&sessions.tasks, Uuid::new_v4(), || panic!(

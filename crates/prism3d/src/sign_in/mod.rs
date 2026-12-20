@@ -21,6 +21,7 @@ mod rules;
 mod session;
 mod settings_api;
 
+pub(crate) use cookie::Session;
 pub(crate) use cookie::code_challenge;
 pub(crate) use cookie::random_token;
 pub use cookie::session_cookie;
@@ -39,5 +40,6 @@ pub use provider_file::read_providers;
 pub use provider_file::read_providers_file;
 pub use session::admitted;
 pub(crate) use session::current_profile;
+pub(crate) use session::current_session;
 pub use session::routes as session_routes;
 pub use settings_api::routes as settings_routes;

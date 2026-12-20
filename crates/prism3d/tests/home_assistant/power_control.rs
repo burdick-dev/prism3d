@@ -4,6 +4,31 @@ use super::*;
 mod bambu;
 
 #[tokio::test]
+async fn members_cannot_switch_an_outlet_even_if_the_last_poll_was_idle() {
+    let workshop = PowerWorkshop::start().await;
+    let revision = bind(&workshop).await;
+    sqlx::query("update printers set job_state='standby' where id=$1")
+        .bind(workshop.printer)
+        .execute(&workshop.db.pool)
+        .await
+        .unwrap();
+    let cookie = common::session_cookie(&workshop.db.pool, common::test_provider().id).await;
+    let response = workshop
+        .http
+        .post(format!(
+            "{}/api/home-assistant/power/{}/switch",
+            workshop.app.url, workshop.printer
+        ))
+        .header("cookie", cookie)
+        .json(&json!({"state":"off","revision":revision}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_no_service(&workshop);
+}
+
+#[tokio::test]
 async fn power_on_targets_only_the_bound_switch_even_without_a_printer_session() {
     let workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;

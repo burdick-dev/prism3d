@@ -215,7 +215,7 @@ pub(crate) async fn recheck(
 
 /// Profile first, then the exact credential. Both locks outlive the
 /// decision so the write and a concurrent revocation are serialized.
-pub(super) async fn hold(
+pub(crate) async fn hold(
     db: &mut PgConnection,
     caller: &Session,
     action: Action,
@@ -223,7 +223,9 @@ pub(super) async fn hold(
     let Some(actor) = access(db, caller.profile_id, caller.version).await? else {
         return Ok(false);
     };
-    Ok(actor.allows(action) && passkey_store::hold_way(db, caller.way, caller.profile_id).await?)
+    Ok(actor.allows(action)
+        && passkey_store::hold_way(db, caller.way, caller.profile_id).await?
+        && !caller.expired())
 }
 
 async fn access(

@@ -37,7 +37,7 @@ mod temperatures;
 mod usage;
 mod view;
 
-pub(crate) use access::{authorize, hold_operation, operation};
+pub(crate) use access::authorize;
 pub use bambu::tls::BambuTrust;
 pub use camera::Cameras;
 pub(crate) use camera::buddy_camera_routes;

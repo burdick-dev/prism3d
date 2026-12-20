@@ -6,15 +6,14 @@ use serde::Deserialize;
 use serde::Serialize;
 use sqlx::PgConnection;
 use sqlx::types::chrono::Utc;
-use uuid::Uuid;
 
 use super::store;
 use super::tokens;
 use super::tokens::Tokens;
 use crate::ai::http::NO_SETTINGS_KEY;
-use crate::ai::provider::Kind;
 use crate::ai::reach::Failure;
 use crate::ai::store::Saved;
+use crate::ai::vault::Bound;
 use crate::app::AppState;
 use crate::error;
 use crate::error::ApiError;
@@ -48,20 +47,20 @@ impl Credential {
         self.expires_at - SECONDS_TO_SPARE > Utc::now().timestamp()
     }
 
-    /// Sealed for the ChatGPT provider `id`.
-    pub fn sealed(&self, state: &AppState, id: Uuid) -> ApiResult<Vec<u8>> {
+    /// Sealed for the ChatGPT connection `bound`.
+    pub fn sealed(&self, state: &AppState, bound: Bound) -> ApiResult<Vec<u8>> {
         let vault = state.settings_key.as_ref().ok_or(NO_SETTINGS_KEY_ERROR)?;
         let json = serde_json::to_string(self).map_err(error::internal("save a sign-in"))?;
         vault
-            .seal(id, Kind::Chatgpt, &json)
+            .seal(bound, &json)
             .ok_or_else(|| ApiError::internal("seal a sign-in", "sealing failed"))
     }
 
-    fn opened(state: &AppState, id: Uuid, sealed: &[u8]) -> ApiResult<Self> {
+    fn opened(state: &AppState, bound: Bound, sealed: &[u8]) -> ApiResult<Self> {
         let json = state
             .settings_key
             .as_ref()
-            .and_then(|vault| vault.open(id, Kind::Chatgpt, sealed))
+            .and_then(|vault| vault.open(bound, sealed))
             .ok_or(NO_SETTINGS_KEY_ERROR)?;
         serde_json::from_str(&json).map_err(error::internal("read a sign-in"))
     }
@@ -72,26 +71,26 @@ const NO_SETTINGS_KEY_ERROR: ApiError = ApiError::Conflict(NO_SETTINGS_KEY);
 /// An access token for the connected ChatGPT provider, refreshed first if it is about to expire.
 pub async fn access_token(state: &AppState, saved: &Saved) -> ApiResult<String> {
     let sealed = saved.sealed_key.as_deref().unwrap_or_default();
-    let credential = Credential::opened(state, saved.id, sealed)?;
+    let credential = Credential::opened(state, saved.bound(), sealed)?;
     if credential.fresh() {
         return Ok(credential.access_token);
     }
-    refresh(state, saved.id).await
+    refresh(state, saved.bound()).await
 }
 
 /// Refreshes the saved sign-in while holding it, unless another request refreshed it meanwhile.
-async fn refresh(state: &AppState, id: Uuid) -> ApiResult<String> {
+async fn refresh(state: &AppState, bound: Bound) -> ApiResult<String> {
     let mut change = state
         .pool
         .begin()
         .await
         .map_err(error::internal("refresh"))?;
-    let held = held(state, &mut change, id).await?;
+    let held = held(state, &mut change, bound).await?;
     if held.fresh() {
         return Ok(held.access_token);
     }
     let renewed = renewed(state, &held).await?;
-    store::refreshed(&mut change, id, &renewed.sealed(state, id)?)
+    store::refreshed(&mut change, bound.id, &renewed.sealed(state, bound)?)
         .await
         .map_err(error::internal("save a sign-in"))?;
     change
@@ -102,12 +101,12 @@ async fn refresh(state: &AppState, id: Uuid) -> ApiResult<String> {
 }
 
 /// The saved sign-in, held until `change` ends.
-async fn held(state: &AppState, change: &mut PgConnection, id: Uuid) -> ApiResult<Credential> {
-    let sealed = store::held(change, id)
+async fn held(state: &AppState, change: &mut PgConnection, bound: Bound) -> ApiResult<Credential> {
+    let sealed = store::held(change, bound.id)
         .await
         .map_err(error::internal("hold a sign-in"))?
         .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
-    Credential::opened(state, id, &sealed)
+    Credential::opened(state, bound, &sealed)
 }
 
 /// The sign-in with fresh tokens, keeping its refresh token when OpenAI sends no new one.
@@ -123,7 +122,7 @@ async fn renewed(state: &AppState, held: &Credential) -> ApiResult<Credential> {
 /// says whether it was revoked, failed, or could not be tried, for the account holder to act on.
 pub async fn revoke(state: &AppState, removed: &Saved) {
     let sealed = removed.sealed_key.as_deref().unwrap_or_default();
-    let Ok(credential) = Credential::opened(state, removed.id, sealed) else {
+    let Ok(credential) = Credential::opened(state, removed.bound(), sealed) else {
         tracing::warn!("a removed ChatGPT sign-in was not revoked: this server cannot open it");
         return;
     };

@@ -1,4 +1,4 @@
-//! Connecting ChatGPT (ADR 0027): signing in with ChatGPT, once for the workshop, instead of a key.
+//! Connecting ChatGPT (ADR 0027): each person signs in with their own ChatGPT plan, instead of a key.
 //! Starting a sign-in gives the address that opens it; finishing takes the address the browser was
 //! sent to, redeems it, checks the plan lists its models, and only then saves the sign-in.
 
@@ -38,6 +38,7 @@ use super::models;
 use super::models::Asking;
 use super::provider::Kind;
 use super::store::Writing;
+use super::vault::Bound;
 use crate::app::AppState;
 use crate::error;
 use crate::error::ApiError;
@@ -66,7 +67,7 @@ struct Start {
 /// Starts a sign-in. Without a settings key nothing could be saved, so none starts.
 async fn start(
     State(state): State<AppState>,
-    SignedIn: SignedIn,
+    SignedIn(profile): SignedIn,
     form: Result<Json<Start>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
@@ -78,7 +79,7 @@ async fn start(
         .await
         .map_err(error::internal("read the ChatGPT host"))?;
     let pending = Pending::new(&host, form.replacing);
-    store::begin(&state.pool, &pending)
+    store::begin(&state.pool, profile, &pending)
         .await
         .map_err(error::internal("start a ChatGPT sign-in"))?;
     let address = sign_in::authorize_url(&state.ai_reach.endpoints.chatgpt_auth, &host, &pending)
@@ -97,19 +98,23 @@ struct Finish {
 /// replaced, only once the plan lists its models.
 async fn finish(
     State(state): State<AppState>,
-    SignedIn: SignedIn,
+    SignedIn(profile): SignedIn,
     form: Result<Json<Finish>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let (pending, credential) = redeemed(&state, &form.address).await?;
+    let (pending, credential) = redeemed(&state, profile, &form.address).await?;
     listed(&state, &credential.access_token).await?;
-    saved_sign_in(&state, &pending, &credential).await
+    saved_sign_in(&state, profile, &pending, &credential).await
 }
 
-/// The started sign-in the pasted address finishes, and the sign-in it redeems.
-async fn redeemed(state: &AppState, address: &str) -> ApiResult<(Pending, Credential)> {
+/// The sign-in `profile` started that the pasted address finishes, and the sign-in it redeems.
+async fn redeemed(
+    state: &AppState,
+    profile: Uuid,
+    address: &str,
+) -> ApiResult<(Pending, Credential)> {
     let callback = sign_in::callback(address).map_err(Refusal::error)?;
-    let (pending, client_id) = taken(state, &callback).await?;
+    let (pending, client_id) = taken(state, profile, &callback).await?;
     let grant = Grant {
         client_id: &client_id,
         code: &callback.code,
@@ -125,15 +130,20 @@ async fn redeemed(state: &AppState, address: &str) -> ApiResult<(Pending, Creden
     Ok((pending, credential))
 }
 
-/// The started sign-in the address finishes, and its client id. An address missing its client id
-/// leaves the sign-in to be finished with the whole address; one that checks out takes it, once.
-async fn taken(state: &AppState, callback: &Callback) -> ApiResult<(Pending, String)> {
-    let pending = store::find(&state.pool, &callback.state)
+/// The sign-in `profile` started that the address finishes, and its client id. An address missing
+/// its client id leaves the sign-in to be finished with the whole address; one that checks out
+/// takes it, once. Another profile's sign-in reads as expired, as if there were none.
+async fn taken(
+    state: &AppState,
+    profile: Uuid,
+    callback: &Callback,
+) -> ApiResult<(Pending, String)> {
+    let pending = store::find(&state.pool, profile, &callback.state)
         .await
         .map_err(error::internal("finish a ChatGPT sign-in"))?
         .ok_or(Refusal::Expired.error())?;
     let client_id = sign_in::client_id(&pending, callback).map_err(Refusal::error)?;
-    let taken = store::take(&state.pool, &callback.state)
+    let taken = store::take(&state.pool, profile, &callback.state)
         .await
         .map_err(error::internal("finish a ChatGPT sign-in"))?;
     match taken {
@@ -155,14 +165,25 @@ async fn listed(state: &AppState, access_token: &str) -> ApiResult<()> {
         .map_err(unreached)
 }
 
-/// Saves the sign-in: ChatGPT is connected where none was, or the connection the person started
-/// from is replaced, if it is still as they saw it.
-async fn saved_sign_in(state: &AppState, pending: &Pending, credential: &Credential) -> ApiResult {
+/// Saves the sign-in as `profile`'s own: ChatGPT is connected where it had none, or the connection
+/// the person started from is replaced, if it is still as they saw it.
+async fn saved_sign_in(
+    state: &AppState,
+    profile: Uuid,
+    pending: &Pending,
+    credential: &Credential,
+) -> ApiResult {
     let id = pending
         .replaces
         .map_or_else(Uuid::new_v4, |replacing| replacing.id);
-    let sealed = credential.sealed(state, id)?;
+    let bound = Bound {
+        id,
+        owner: Some(profile),
+        kind: Kind::Chatgpt,
+    };
+    let sealed = credential.sealed(state, bound)?;
     let writing = Writing {
+        owner: Some(profile),
         kind: Kind::Chatgpt,
         address: None,
         confirmed_host: None,
@@ -172,6 +193,7 @@ async fn saved_sign_in(state: &AppState, pending: &Pending, credential: &Credent
     };
     let saving = Saving {
         id,
+        owner: profile,
         replaces: pending.replaces.map(|replacing| replacing.revision),
         client_id: &credential.client_id,
         writing: &writing,

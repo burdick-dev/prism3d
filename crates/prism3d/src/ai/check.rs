@@ -57,7 +57,7 @@ pub fn saved_key(state: &AppState, saved: &Saved) -> ApiResult<Option<String>> {
     state
         .settings_key
         .as_ref()
-        .and_then(|vault| vault.open(saved.id, saved.kind, sealed))
+        .and_then(|vault| vault.open(saved.bound(), sealed))
         .map(Some)
         .ok_or(ApiError::Conflict(NO_SETTINGS_KEY))
 }

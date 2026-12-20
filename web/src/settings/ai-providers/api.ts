@@ -11,8 +11,15 @@ export type Provider = {
   address: string | null;
   confirmed_host: string | null;
   has_key: boolean;
+  /** The workshop's local service, for every profile, rather than the person's own. */
+  shared: boolean;
   updated_at: string;
 };
+
+/** Who can use a connection: the person alone, or, for a local service with no key, everyone in the workshop. */
+export function audience(shared: boolean) {
+  return shared ? "Shared local service · everyone in the workshop can use it" : "Your profile · only you can use it";
+}
 
 export type Providers = { providers: Provider[]; keeps_keys: boolean };
 

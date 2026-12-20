@@ -1,5 +1,7 @@
-//! The server's connected AI providers (ADR 0027), which every profile uses. A provider is only the
-//! connection: each profile chooses, for each feature, a model from those the providers list.
+//! The connected AI providers (ADR 0027). A connection belongs to the profile that made it, and only
+//! that profile sees, uses or changes it; a confirmed local service with no key belongs to the
+//! workshop, for every profile. A provider is only the connection: each profile chooses, for each
+//! feature, a model from those its providers list.
 
 use sqlx::PgConnection;
 use sqlx::PgPool;
@@ -9,12 +11,16 @@ use uuid::Uuid;
 
 use super::key_check::still_current;
 use super::provider::Kind;
+use super::vault::Bound;
 use super::vault::SettingsKey;
 
 /// A provider as it is kept.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Saved {
     pub id: Uuid,
+    /// The profile the connection belongs to; none for the workshop's.
+    #[sqlx(rename = "owner_id")]
+    pub owner: Option<Uuid>,
     pub kind: Kind,
     pub address: Option<String>,
     pub confirmed_host: Option<String>,
@@ -22,8 +28,27 @@ pub struct Saved {
     pub updated_at: DateTime<Utc>,
 }
 
+impl Saved {
+    /// What its key is sealed for.
+    pub fn bound(&self) -> Bound {
+        Bound {
+            id: self.id,
+            owner: self.owner,
+            kind: self.kind,
+        }
+    }
+}
+
+/// Whether a connection belongs to the workshop: an OpenAI-compatible service at a host confirmed
+/// on the network, with no key. Any other is its owner's alone.
+pub fn for_workshop(kind: Kind, confirmed_host: Option<&str>, has_key: bool) -> bool {
+    kind == Kind::OpenaiCompatible && confirmed_host.is_some() && !has_key
+}
+
 /// What a save writes.
 pub struct Writing<'a> {
+    /// The profile a new connection belongs to; none for the workshop's.
+    pub owner: Option<Uuid>,
     pub kind: Kind,
     pub address: Option<&'a str>,
     pub confirmed_host: Option<&'a str>,
@@ -54,31 +79,34 @@ pub enum Outcome {
 
 macro_rules! columns {
     () => {
-        "id, kind, address, confirmed_host, sealed_key, updated_at"
+        "id, owner_id, kind, address, confirmed_host, sealed_key, updated_at"
     };
 }
 
-/// The providers, in the order they were added.
-pub async fn list(pool: &PgPool) -> Result<Vec<Saved>, sqlx::Error> {
+/// The providers `profile` may use, its own and the workshop's, in the order they were added.
+pub async fn list(pool: &PgPool, profile: Uuid) -> Result<Vec<Saved>, sqlx::Error> {
     sqlx::query_as(concat!(
         "select ",
         columns!(),
-        " from ai_providers where kind = any($1) order by created_at, id"
+        " from ai_providers where kind = any($1) and (owner_id = $2 or owner_id is null) ",
+        "order by created_at, id"
     ))
     .bind(Kind::KNOWN)
+    .bind(profile)
     .fetch_all(pool)
     .await
 }
 
-/// The provider `id`, if it is connected.
-pub async fn one(pool: &PgPool, id: Uuid) -> Result<Option<Saved>, sqlx::Error> {
+/// The provider `id`, if it is connected and `profile` may use it.
+pub async fn one(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Option<Saved>, sqlx::Error> {
     sqlx::query_as(concat!(
         "select ",
         columns!(),
-        " from ai_providers where id = $1 and kind = any($2)"
+        " from ai_providers where id = $1 and kind = any($2) and (owner_id = $3 or owner_id is null)"
     ))
     .bind(id)
     .bind(Kind::KNOWN)
+    .bind(profile)
     .fetch_optional(pool)
     .await
 }
@@ -93,11 +121,12 @@ pub async fn add(pool: &PgPool, id: Uuid, writing: &Writing<'_>) -> Result<Outco
         return Ok(refused);
     }
     let added: Option<Saved> = sqlx::query_as(concat!(
-        "insert into ai_providers (id, kind, address, confirmed_host, sealed_key) ",
-        "values ($1, $2, $3, $4, $5) on conflict do nothing returning ",
+        "insert into ai_providers (id, owner_id, kind, address, confirmed_host, sealed_key) ",
+        "values ($1, $2, $3, $4, $5, $6) on conflict do nothing returning ",
         columns!()
     ))
     .bind(id)
+    .bind(writing.owner)
     .bind(writing.kind)
     .bind(writing.address)
     .bind(writing.confirmed_host)
@@ -117,10 +146,11 @@ fn written(saved: Result<Saved, sqlx::Error>) -> Result<Outcome, sqlx::Error> {
     }
 }
 
-/// Changes a provider. Without a new key, the one it has stays while its address does. The row is
-/// locked first, so a key another change puts in meanwhile is never undone.
+/// Changes a provider `profile` may use. Without a new key, the one it has stays while its address
+/// does. The row is locked first, so a key another change puts in meanwhile is never undone.
 pub async fn change(
     pool: &PgPool,
+    profile: Uuid,
     id: Uuid,
     revision: DateTime<Utc>,
     writing: &Writing<'_>,
@@ -132,10 +162,12 @@ pub async fn change(
     let current: Option<Saved> = sqlx::query_as(concat!(
         "select ",
         columns!(),
-        " from ai_providers where id = $1 and kind = any($2) for update"
+        " from ai_providers where id = $1 and kind = any($2) ",
+        "and (owner_id = $3 or owner_id is null) for update"
     ))
     .bind(id)
     .bind(Kind::KNOWN)
+    .bind(profile)
     .fetch_optional(&mut *change)
     .await?;
     let sealed = match current {
@@ -203,14 +235,63 @@ fn key_needed(writing: &Writing<'_>, sealed: Option<&[u8]>) -> Option<Outcome> {
     (writing.kind.native() && sealed.is_none()).then_some(Outcome::KeyNeeded)
 }
 
-/// Removes the provider `id`; answers what it was, or none when it was not connected.
-pub async fn remove(pool: &PgPool, id: Uuid) -> Result<Option<Saved>, sqlx::Error> {
+/// Removes the provider `id` if `profile` may use it; answers what it was, or none when it was not
+/// connected.
+pub async fn remove(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Option<Saved>, sqlx::Error> {
     sqlx::query_as(concat!(
-        "delete from ai_providers where id = $1 and kind = any($2) returning ",
+        "delete from ai_providers where id = $1 and kind = any($2) ",
+        "and (owner_id = $3 or owner_id is null) returning ",
         columns!()
     ))
     .bind(id)
     .bind(Kind::KNOWN)
+    .bind(profile)
     .fetch_optional(pool)
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn saved(address: &str, key: Option<&[u8]>) -> Saved {
+        Saved {
+            id: Uuid::nil(),
+            owner: Some(Uuid::nil()),
+            kind: Kind::OpenaiCompatible,
+            address: Some(address.to_string()),
+            confirmed_host: None,
+            sealed_key: key.map(<[u8]>::to_vec),
+            updated_at: Utc::now(),
+        }
+    }
+
+    fn writing(address: &str) -> Writing<'_> {
+        Writing {
+            owner: None,
+            kind: Kind::OpenaiCompatible,
+            address: Some(address),
+            confirmed_host: None,
+            sealed_key: None,
+            sealed_by: None,
+            keeps_key: false,
+        }
+    }
+
+    #[test]
+    fn only_a_confirmed_local_service_with_no_key_is_the_workshops() {
+        let compatible = Kind::OpenaiCompatible;
+        assert!(for_workshop(compatible, Some("ollama:11434"), false));
+        assert!(!for_workshop(compatible, Some("ollama:11434"), true));
+        assert!(!for_workshop(compatible, None, false));
+        assert!(!for_workshop(Kind::Anthropic, Some("ollama:11434"), false));
+    }
+
+    #[test]
+    fn a_new_address_drops_the_key() {
+        let current = saved("https://a.example/v1", Some(b"sealed"));
+        let kept = kept_key(current.clone(), &writing("https://a.example/v1"));
+        assert_eq!(kept.as_deref(), Some(b"sealed".as_slice()));
+        assert_eq!(kept_key(current, &writing("https://b.example/v1")), None);
+    }
 }

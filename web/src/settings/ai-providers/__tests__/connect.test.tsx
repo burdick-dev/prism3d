@@ -93,6 +93,8 @@ test("a host on the network is connected only after it is allowed, with the host
 
   await screen.findByRole("heading", { name: "Allow this address?" });
   expect(screen.getByText(ollama.address as string)).toBeTruthy();
+  expect(screen.getByText("Shared local service · everyone in the workshop can use it")).toBeTruthy();
+  expect(screen.getByText(/Confirming adds this as a shared local service/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Confirm host & connect" }));
 
   await screen.findByText("Saved after a successful check");
@@ -171,4 +173,27 @@ test("xAI connects with a key, like the other native providers", async () => {
   await user.click(screen.getByRole("button", { name: "Connect" }));
   expect(await screen.findByRole("heading", { name: "xAI" })).toBeTruthy();
   expect(api.sent("POST", path).map(({ body }) => body)).toEqual([{ kind: "xai", key }]);
+});
+
+test("a host on the network confirmed with a key stays private to the profile", async () => {
+  const api = providersApi();
+  api.route(`POST ${path}`, { status: 409, body: { code: "confirm_host", error: "Confirm this host." } });
+  const user = await choose("OpenAI-compatible");
+  expect(screen.getByText(/A local service with no key is shared with the workshop/)).toBeTruthy();
+  expect(screen.getByText("Your profile · or the workshop’s, for a local service with no key")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /^Ollama/ }));
+  await user.type(screen.getByLabelText("API key (optional)"), key);
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+
+  await screen.findByRole("heading", { name: "Allow this address?" });
+  expect(screen.getByText("Your profile · only you can use it")).toBeTruthy();
+  expect(screen.queryByText(/Confirming adds this as a shared local service/)).toBeNull();
+});
+
+test("choosing a provider says connections are the person's own", async () => {
+  providersApi();
+  await choose("Anthropic");
+  await userEvent.setup().click(screen.getByRole("button", { name: "Change provider" }));
+  expect(screen.getByText("Add a provider / Your profile")).toBeTruthy();
+  expect(screen.getByText("Your profile · only you can use it")).toBeTruthy();
 });

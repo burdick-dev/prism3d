@@ -19,6 +19,7 @@ fn shown(provider: &Value, model: &str) -> Value {
     json!({
         "kind": provider["kind"],
         "address": provider["address"],
+        "shared": provider["shared"],
         "model": model,
         "provider": provider["id"],
     })
@@ -151,4 +152,79 @@ async fn a_choice_needs_a_connected_provider_and_a_model_name() {
     );
     let (_, chosen) = workshop.invoice_models(&ada, None).await;
     assert_eq!(chosen["preferred"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_choice_is_never_served_by_another_profiles_provider() {
+    let db = common::database().await;
+    let (workshop, ada, grace, claude, local) = connected(&db.pool).await;
+    let (status, refused) = workshop
+        .invoice_models(
+            &grace,
+            Some(json!({ "preferred": pick(&claude, "claude-sonnet-5-5") })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        refused["error"],
+        "This provider is not connected. Choose a model from a connected one."
+    );
+    let picks = json!({ "preferred": pick(&local, "qwen3-vl") });
+    let (_, chosen) = workshop.invoice_models(&grace, Some(picks)).await;
+    assert_eq!(chosen["preferred"], shown(&local, "qwen3-vl"));
+
+    let adas = json!({ "preferred": pick(&claude, "claude-sonnet-5-5") });
+    workshop.invoice_models(&ada, Some(adas)).await;
+    workshop.remove(&ada, &claude["id"]).await;
+    let (_, graces) = workshop.add(&grace, anthropic(Some(KEY))).await;
+    let (_, chosen) = workshop.invoice_models(&ada, None).await;
+    assert_eq!(chosen["preferred"]["provider"], Value::Null);
+    assert_ne!(chosen["preferred"]["provider"], graces["id"]);
+}
+
+#[tokio::test]
+async fn a_choice_stays_with_the_workshops_service_or_the_persons_own() {
+    let db = common::database().await;
+    let (workshop, ada, _, _, local) = connected(&db.pool).await;
+    let (_, own) = workshop.add(&ada, workshop.local("v1", Some(KEY))).await;
+    assert_eq!(own["address"], local["address"]);
+    let picks = json!({
+        "preferred": pick(&local, "qwen3-vl"),
+        "backup": pick(&own, "qwen3-vl"),
+    });
+    let (status, chosen) = workshop.invoice_models(&ada, Some(picks)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(chosen["preferred"], shown(&local, "qwen3-vl"));
+    assert_eq!(chosen["backup"], shown(&own, "qwen3-vl"));
+
+    workshop.remove(&ada, &local["id"]).await;
+    let (_, chosen) = workshop.invoice_models(&ada, None).await;
+    assert_eq!(chosen["preferred"]["provider"], Value::Null);
+    assert_eq!(chosen["preferred"]["shared"], true);
+    assert_eq!(chosen["backup"], shown(&own, "qwen3-vl"));
+}
+
+#[tokio::test]
+async fn removing_a_profile_removes_its_connections_and_keeps_everyone_elses() {
+    let db = common::database().await;
+    let (workshop, _, grace, claude, local) = connected(&db.pool).await;
+    let (_, graces) = workshop.add(&grace, anthropic(Some(KEY))).await;
+    let picks = json!({
+        "preferred": pick(&graces, "claude-sonnet-5-5"),
+        "backup": pick(&local, "qwen3-vl"),
+    });
+    let (_, chosen) = workshop.invoice_models(&grace, Some(picks)).await;
+    sqlx::query("delete from profiles where name = 'Ada'")
+        .execute(&db.pool)
+        .await
+        .expect("remove Ada");
+    let kept: Vec<uuid::Uuid> =
+        sqlx::query_scalar("select id from ai_providers order by created_at")
+            .fetch_all(&db.pool)
+            .await
+            .expect("read providers");
+    let id = |provider: &Value| provider["id"].as_str().and_then(|id| id.parse().ok());
+    assert!(!kept.contains(&id(&claude).expect("an id")));
+    assert_eq!(workshop.listed(&grace).await, vec![local, graces]);
+    assert_eq!(workshop.invoice_models(&grace, None).await.1, chosen);
 }

@@ -11,37 +11,30 @@ async function cardBox(card: Locator) {
   return box;
 }
 
-test("General settings fill the shorter column and stack on a phone", async ({ page }) => {
-  await page.setViewportSize({ width: 1356, height: 844 });
-  await signIn(page);
-  await page.goto("/settings");
-  await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeVisible();
-  const cards = ["Sign-in", "Appearance", "People", "Home Assistant", "AI providers", "Network"].map((name) =>
-    page.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) }),
+function settingsCards(page: Page, names: readonly string[]) {
+  return names.map((name) =>
+    page.locator(".settings-card, .project-storage, .discover-community-panel").filter({
+      has: page.getByRole("heading", { name, exact: true }),
+    }),
   );
+}
 
-  async function expectPacked() {
-    await expect(async () => {
-      const [left, right, ...rest] = await Promise.all(cards.map(cardBox));
-      expect(right.x).toBeGreaterThan(left.x);
-      expect(right.y).toBe(left.y);
-      const columns = [left, right];
-      for (const card of rest) {
-        const [shorter] = columns.sort((a, b) => a.y + a.height - (b.y + b.height) || a.x - b.x);
-        expect(card.x).toBe(shorter.x);
-        expect(Math.abs(card.y - (shorter.y + shorter.height) - 20)).toBeLessThan(1);
-        columns[0] = card;
-      }
-    }).toPass({ timeout: 3000 });
-  }
+async function expectPacked(cards: Locator[]) {
+  await expect(async () => {
+    const [left, right, ...rest] = await Promise.all(cards.map(cardBox));
+    expect(right.x).toBeGreaterThan(left.x);
+    expect(right.y).toBe(left.y);
+    const columns = [left, right];
+    for (const card of rest) {
+      const [shorter] = columns.sort((a, b) => a.y + a.height - (b.y + b.height) || a.x - b.x);
+      expect(card.x).toBe(shorter.x);
+      expect(Math.abs(card.y - (shorter.y + shorter.height) - 20)).toBeLessThan(1);
+      columns[0] = card;
+    }
+  }).toPass({ timeout: 3000 });
+}
 
-  await expect(page.getByRole("textbox", { name: "Home Assistant URL" })).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "Home Assistant" }).getByRole("button", { name: "Test and save" }),
-  ).toBeVisible();
-  await expectPacked();
-
-  await page.setViewportSize({ width: 390, height: 844 });
+async function expectStacked(cards: Locator[]) {
   await expect(async () => {
     const stacked = await Promise.all(cards.map(cardBox));
     for (const [index, card] of stacked.entries()) {
@@ -49,6 +42,65 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
       if (index > 0) expect(card.y).toBeGreaterThan(stacked[index - 1].y + stacked[index - 1].height);
     }
   }).toPass({ timeout: 3000 });
+}
+
+test("General settings fill the shorter column and stack on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 1356, height: 844 });
+  await signIn(page);
+  await page.goto("/settings");
+  await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeVisible();
+  const cards = settingsCards(page, ["Sign-in", "Appearance", "People", "Home Assistant", "AI providers", "Network"]);
+
+  await expect(page.getByRole("textbox", { name: "Home Assistant URL" })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Home Assistant" }).getByRole("button", { name: "Test and save" }),
+  ).toBeVisible();
+  await expectPacked(cards);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectStacked(cards);
+});
+
+for (const [category, names] of [
+  ["Printers", ["Fleet display", "Cameras view"]],
+  ["Filament", ["Filament API clients", "Spoolman-compatible API"]],
+] as const) {
+  test(`${category} settings share the desktop columns and stack on a phone`, async ({ page }) => {
+    await page.setViewportSize({ width: 1356, height: 844 });
+    await signIn(page);
+    await page.goto("/settings");
+    await categories(page).getByRole("link", { name: category }).click();
+    const cards = settingsCards(page, names);
+    await expectPacked(cards);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectStacked(cards);
+  });
+}
+
+test("Library packs each card separately after Discover settings load", async ({ page }) => {
+  await page.setViewportSize({ width: 1356, height: 844 });
+  await signIn(page);
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/projects/discover/settings", async (route) => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto("/settings?category=projects");
+  await expect(page.getByText("Loading Discover settings…")).toBeVisible();
+  release();
+  const cards = settingsCards(page, [
+    "Storage locations",
+    "Search providers",
+    "Discover communities",
+    "Community accounts",
+    "Project configuration",
+  ]);
+  await expectPacked(cards);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectStacked(cards);
 });
 
 test("an existing Projects settings URL returns to Library after sign-in and reload", async ({ page }) => {

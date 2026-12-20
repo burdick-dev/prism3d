@@ -41,6 +41,9 @@ pub(super) enum Action {
 #[derive(Deserialize)]
 pub(super) struct ControlBody {
     control: Action,
+    /// Only an explicit false can rely on manual consent. Older clients omitted this field
+    /// for both user actions and background camera lighting.
+    automatic: Option<bool>,
     /// For `set_temperature`: a toolhead's label, `bed`, or `chamber`.
     heater: Option<String>,
     /// For `set_temperature`: degrees; 0 turns the heater off.
@@ -194,8 +197,14 @@ pub(super) async fn send(
     Path(id): Path<Uuid>,
     Json(body): Json<ControlBody>,
 ) -> ApiResult<StatusCode> {
+    let automatic = body.automatic;
     let control = requested(&state, id, body).await?;
-    match state.sessions.send(id, control).await {
+    let sent = if automatic == Some(false) {
+        state.sessions.send(id, control).await
+    } else {
+        state.sessions.send_automatic(id, control).await
+    };
+    match sent {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(SendError::NotWatched) => Err(ApiError::Status(StatusCode::NOT_FOUND)),
         Err(SendError::Control(ControlError::Refused)) => Err(ApiError::Conflict("refused")),
@@ -204,6 +213,12 @@ pub(super) async fn send(
         }
         Err(SendError::Control(ControlError::Busy)) => Err(ApiError::Conflict("printing")),
         Err(SendError::Control(ControlError::Motion(refusal))) => Err(motion_refusal(refusal)),
+        Err(SendError::Control(ControlError::BambuMonitoringOnly)) => {
+            Err(ApiError::Conflict("bambu_controls"))
+        }
+        Err(SendError::Control(ControlError::BambuAutomatic)) => {
+            Err(ApiError::Conflict("bambu_automatic"))
+        }
         Err(SendError::Control(ControlError::Unreachable)) => {
             Err(ApiError::Unavailable("unreachable"))
         }

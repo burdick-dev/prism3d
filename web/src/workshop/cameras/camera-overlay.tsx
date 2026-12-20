@@ -63,7 +63,9 @@ export function CameraPrintOverlay({ printer, light }: { printer: Printer; light
           </p>
         ) : null}
       </div>
-      {light ? <LightAction name="Light" on={light.on} onToggle={light.onToggle} camera /> : null}
+      {light ? (
+        <LightAction name="Light" on={light.on} disabled={light.disabled} onToggle={light.onToggle} camera />
+      ) : null}
       {progress != null ? (
         <div
           className="camera-print-progress"

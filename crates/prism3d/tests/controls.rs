@@ -160,21 +160,8 @@ async fn control(app: &App, id: Uuid, control: &str) -> reqwest::Response {
         .unwrap()
 }
 
-/// The printer as the workshop screen sees it, once `ready` holds.
 async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
-    for _ in 0..40 {
-        let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        if ready(&printers[0]) {
-            return printers[0].clone();
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    panic!("the printer never reached the expected state");
+    common::listed_when(app, std::time::Duration::from_secs(2), ready).await
 }
 
 #[tokio::test]
@@ -186,6 +173,25 @@ async fn pause_resume_and_stop_each_send_their_print_action() {
         assert_eq!(control(&app, id, name).await.status(), 204, "{name}");
     }
     assert_eq!(printer.sent(), ["pause", "resume", "cancel"]);
+}
+
+#[tokio::test]
+async fn automatic_moonraker_controls_do_not_require_bambu_permission() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    let response = reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}/controls", app.url))
+        .json(&json!({"control": "pause", "automatic": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 204);
+    assert_eq!(printer.sent(), ["pause"]);
+    let listed = listed_when(&app, |printer| printer["job_state"] == "printing").await;
+    assert!(listed.get("developer_mode").is_none());
+    assert!(listed.get("bambu_controls").is_none());
+    assert!(listed.get("connection_revision").is_none());
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@ import { CameraSurface } from "../card/camera";
 import type { FeedLight } from "../card/feed-controls";
 import type { CameraPlayback } from "../data/camera-fleet";
 import { type CameraViews, useCameraViewsHere } from "../data/camera-views";
-import type { Camera, Printer } from "../data/printers";
+import { bambuControls, type Camera, type Printer } from "../data/printers";
 import { CameraIdentity, CameraPrintOverlay } from "./camera-overlay";
 import { CameraPlaybackView } from "./camera-playback";
 import { CameraNotice } from "./camera-row";
@@ -84,7 +84,12 @@ function TileOverlay({
       </CameraIdentity>
       <CameraTileActions>
         <TileWindowAction printer={printer} playback={playback} screen={screen} play={play} />
-        <CameraTileAction icon="card" focusTarget="card" label={`Show full card, ${name}`} onClick={showCard} />
+        <CameraTileAction
+          icon="card"
+          focusTarget="card"
+          label={`Show full card${bambuControls(printer) === "monitoring_only" ? " and controls" : ""}, ${name}`}
+          onClick={showCard}
+        />
         <CameraTileAction
           icon="collapse"
           focusTarget="collapse"

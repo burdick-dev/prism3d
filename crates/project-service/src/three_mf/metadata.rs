@@ -10,7 +10,6 @@ use flate2::read::GzDecoder;
 use super::{BlobKey, MIB, Manifest, Part, copy_and_hash};
 
 mod cover;
-mod description;
 mod model;
 mod relationships;
 

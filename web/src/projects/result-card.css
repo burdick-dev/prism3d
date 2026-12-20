@@ -1,0 +1,100 @@
+.discover-heading {
+  overflow-wrap: anywhere;
+}
+
+.discover-heading h2 {
+  font: var(--type-headline);
+}
+
+.discover-heading p,
+.project-result-actions p {
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+.discover-gallery {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (width < 1100px) {
+  .discover-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width < 640px) {
+  .discover-gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.project-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.project-result-main {
+  position: relative;
+}
+
+.project-result .project-result-thumbnail {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 1.6;
+  margin-bottom: 0.75rem;
+}
+
+.project-result h3 {
+  color: var(--ink);
+  font: var(--type-card-title);
+  text-transform: none;
+  letter-spacing: normal;
+  margin-top: 0.25rem;
+}
+
+.project-result h3 button {
+  text-align: start;
+  padding: 0;
+  border-radius: 0.25rem;
+  color: inherit;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+/* Extend the title's hit area over the picture and excerpt, not the actions. */
+.project-result h3 button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.project-result h3 button:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.project-snippet {
+  margin-top: 0.25rem;
+  font: var(--type-body);
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.project-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.project-result-actions p:empty {
+  position: absolute;
+}

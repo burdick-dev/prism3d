@@ -9,8 +9,7 @@
   max-width: none;
 }
 
-.settings-projects .discover-community-panel,
-.settings-projects .discover-settings-panels > form {
+.settings-projects .discover-community-panel {
   padding: 1rem;
 }
 
@@ -56,22 +55,10 @@
   color: var(--muted);
 }
 
-.discover-provider-help a {
-  color: var(--ink);
-  font: var(--type-body-strong);
-}
-
 .discover-settings-actions,
 .discover-community-fields {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.discover-key-removal {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 0.5rem;
 }
 

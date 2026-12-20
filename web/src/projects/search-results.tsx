@@ -1,27 +1,25 @@
-import { useId, useState } from "react";
 import { Button } from "../ui";
-import { type Community, listingTitle, type SearchResult, type SearchScope } from "./data/api";
-import type { useDiscoverSearch } from "./data/use-discover";
-import { ImportDownload } from "./library/import-download";
-import { LIBRARY } from "./location";
-import { ProjectLink } from "./project-link";
-import { ResultThumbnail } from "./result-thumbnail";
+import type { Community, SearchScope } from "./data/api";
+import type { DiscoverMatches, useDiscoverSearch } from "./data/use-discover";
+import { ResultCard } from "./result-card";
 
 type SearchViewProps = {
+  search: ReturnType<typeof useDiscoverSearch>;
   submitted: SearchScope;
+  provider: string;
+  staged?: string;
   communities: Community[];
   canImport: boolean;
   edit: () => void;
-  searchAll: (query: string) => void;
+  switchProvider?: () => void;
+  searchAll: (submitted: SearchScope) => void;
 };
 
-export function SearchResults({ search, ...view }: SearchViewProps & { search: ReturnType<typeof useDiscoverSearch> }) {
-  const { submitted, edit } = view;
-  if (search.isError) {
-    return <SearchUnavailable query={submitted.query} retry={() => search.mutate(submitted)} />;
-  }
-  if (!search.isSuccess) return <p role="status">Searching model sites…</p>;
-  if (search.data.kind === "scope_too_long") {
+export function SearchResults(view: SearchViewProps) {
+  const { search, submitted, edit, provider, communities, searchAll } = view;
+  const { matches } = search;
+  if (!matches && search.isError) return <SearchUnavailable {...view} />;
+  if (!matches && search.tooLong) {
     return (
       <section className="card project-panel">
         <div role="alert">
@@ -35,60 +33,115 @@ export function SearchResults({ search, ...view }: SearchViewProps & { search: R
       </section>
     );
   }
-  return <SearchMatches {...view} results={search.data.results} />;
-}
-
-function SearchMatches({
-  results,
-  submitted,
-  communities,
-  canImport,
-  edit,
-  searchAll,
-}: SearchViewProps & { results: SearchResult[] }) {
-  const { query } = submitted;
-  if (!results.length) {
+  if (!matches) return <p role="status">Searching model sites with {provider}…</p>;
+  const { results, next_page, partial } = matches;
+  if (!results.length && !next_page) {
     return (
       <NoResults
-        query={query}
+        query={submitted.query}
+        provider={provider}
+        partial={partial}
         empty={emptySearch(submitted, communities)}
         edit={edit}
-        searchAll={() => searchAll(query)}
+        searchAll={() => searchAll(submitted)}
       />
     );
   }
+  return <Gallery {...view} matches={matches} />;
+}
+
+function Gallery({ matches, ...view }: SearchViewProps & { matches: DiscoverMatches }) {
+  const { submitted, provider, staged, communities, canImport } = view;
+  const { results, partial } = matches;
   return (
     <section className="project-results" aria-label="Search results">
-      <header className="project-result-heading">
-        <h2>Results for “{query}”</h2>
+      <header className="discover-heading">
+        <h2>
+          Results from {provider} for “{submitted.query}”
+        </h2>
         <p role="status">
-          {results.length} {results.length === 1 ? "result" : "results"}. Listings open in a separate window or tab.
+          {results.length} {results.length === 1 ? "result" : "results"} loaded
+          {matches.duplicates ? " · Duplicates removed" : null}
+          {partial ? " · Some engines did not answer, so results may be incomplete." : null}
         </p>
+        {staged ? (
+          <p>
+            {staged} is selected. Press Search to ask {staged}.
+          </p>
+        ) : null}
       </header>
-      {results.map((result) => (
-        <ResultCard key={result.url} result={result} canImport={canImport} />
-      ))}
+      <div className="discover-gallery">
+        {results.map((result) => (
+          <ResultCard
+            key={result.url}
+            result={result}
+            canImport={canImport}
+            provider={provider}
+            community={communities.find(({ domain }) => domain === result.domain)?.name ?? result.domain}
+          />
+        ))}
+      </div>
+      <Continuation {...view} />
     </section>
   );
 }
 
-function SearchUnavailable({ query, retry }: { query: string; retry: () => void }) {
+function Continuation({ search, provider, staged, switchProvider }: SearchViewProps) {
+  if (!search.matches?.next_page) {
+    return (
+      <p className="quiet" role="status">
+        End of results
+      </p>
+    );
+  }
+  if (search.isError || search.tooLong) {
+    return (
+      <div className="project-panel">
+        <p role="alert">Could not load more from {provider}. Your earlier matches are still here.</p>
+        <Recovery retry={search.retry} switchProvider={switchProvider} />
+      </div>
+    );
+  }
   return (
-    <section className="card project-panel">
+    <div className="project-chips">
+      <Button type="button" className="project-chip" disabled={search.isPending} onClick={search.loadMore}>
+        {search.isPending ? "Loading more…" : "Load more"}
+      </Button>
+      {staged && <p className="quiet">More results will come from {provider}.</p>}
+    </div>
+  );
+}
+
+function SearchUnavailable({ submitted, provider, search, switchProvider }: SearchViewProps) {
+  const builtin = submitted.provider === "searxng";
+  return (
+    <section className="project-panel">
       <div role="alert">
-        <h2>Web search is unavailable</h2>
-        <p>Your search is still here. Try again or go back to Library.</p>
-        <p className="project-query">Search: “{query}”</p>
+        <h2>{builtin ? "Built-in search" : provider} isn’t responding</h2>
+        <p>{provider} did not answer. Your query and sites are kept.</p>
+        <p className="project-query">Search: “{submitted.query}”</p>
       </div>
-      <div className="project-chips">
-        <Button type="button" onClick={retry}>
-          Try again
-        </Button>
-        <ProjectLink className="project-chip" href={LIBRARY}>
-          Go to Library
-        </ProjectLink>
-      </div>
+      <Recovery retry={search.retry} switchProvider={switchProvider} />
     </section>
+  );
+}
+
+function Recovery({ retry, switchProvider }: { retry: () => void; switchProvider?: () => void }) {
+  return (
+    <div className="project-chips">
+      <Button className="project-chip" type="button" onClick={retry}>
+        Try again
+      </Button>
+      {switchProvider ? (
+        <Button className="project-chip" type="button" onClick={switchProvider}>
+          Switch provider
+        </Button>
+      ) : (
+        <a className="project-chip" href="/settings?category=projects">
+          Open Library settings
+        </a>
+      )}
+    </div>
   );
 }
 
@@ -107,11 +160,15 @@ function emptySearch(submitted: SearchScope, communities: Community[]) {
 
 function NoResults({
   query,
+  provider,
+  partial,
   empty,
   edit,
   searchAll,
 }: {
   query: string;
+  provider: string;
+  partial: boolean;
   empty: ReturnType<typeof emptySearch>;
   edit: () => void;
   searchAll: () => void;
@@ -120,7 +177,10 @@ function NoResults({
     <section className="card project-panel" aria-live="polite">
       <h2>{empty.title}</h2>
       <p>{empty.advice}</p>
-      <p className="project-query">Search: “{query}”</p>
+      <p className="project-query">
+        {provider}: “{query}”
+      </p>
+      {partial && <p>Some engines did not answer, so results may be incomplete.</p>}
       <div className="project-chips">
         {empty.canBroaden ? (
           <Button type="button" onClick={searchAll}>
@@ -132,42 +192,5 @@ function NoResults({
         </Button>
       </div>
     </section>
-  );
-}
-
-function ResultCard({ result, canImport }: { result: SearchResult; canImport: boolean }) {
-  const title = useId();
-  const [copyStatus, setCopyStatus] = useState("");
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(result.url);
-      setCopyStatus("Source link copied.");
-    } catch {
-      setCopyStatus("Could not copy the source link.");
-    }
-  }
-
-  return (
-    <article className="card project-result" aria-labelledby={title}>
-      <div className="project-result-main">
-        <ResultThumbnail key={result.thumbnail_url} src={result.thumbnail_url} />
-        <div>
-          <p className="project-label">{result.domain}</p>
-          <h3 id={title}>{listingTitle(result)}</h3>
-          {result.snippet ? <p className="project-snippet">{result.snippet}</p> : null}
-        </div>
-      </div>
-      <div className="project-result-actions">
-        {canImport ? <ImportDownload result={result} /> : null}
-        <a className={canImport ? "project-chip" : "project-open"} href={result.url} target="_blank" rel="noreferrer">
-          Open on site <span aria-hidden="true">↗</span>
-        </a>
-        <Button type="button" className="project-chip" onClick={() => void copy()}>
-          Copy source link
-        </Button>
-        <p role="status">{copyStatus}</p>
-      </div>
-    </article>
   );
 }

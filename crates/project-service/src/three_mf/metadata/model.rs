@@ -9,7 +9,8 @@ use quick_xml::{
     name::ResolveResult,
 };
 
-use super::{Metadata, description};
+use super::Metadata;
+use crate::description;
 
 const CORE_NS: &str = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const LABEL_BYTES: usize = 2 * 1024;
@@ -99,7 +100,7 @@ impl Field {
 
     fn normalize(self, raw: &str) -> String {
         match self {
-            Self::Description => description::plain_text(raw),
+            Self::Description => description::slicer_text(raw),
             _ => raw.split_whitespace().collect::<Vec<_>>().join(" "),
         }
     }

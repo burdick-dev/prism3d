@@ -1,17 +1,29 @@
-# Set up Projects Discover
+# Find models in Library → Discover
 
-From your Prism3D checkout, `docker compose up --build -d` builds and starts the workshop, including Projects. Open `/projects/` at your workshop address. Bundled Projects reuses your Prism3D sign-in.
+From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Library → Discover** (`/projects/`) and sign in with your [Prism3D profile](first-sign-in.md). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
 
-Discover search needs **two different keys**:
+1. Choose one search provider and select one or more model sites. **Settings → Library → Discover communities** lets you add public domains to your own filters.
+2. Enter a query and press **Search**. Changing provider keeps your query and sites without sending anything. The results still identify the provider that returned them. There is no automatic fallback.
+3. **Load more** requests another page from the original provider where supported. The count is the number of distinct results loaded, not an estimate of all matching models. If a page fails, retry without losing earlier results.
+4. Select a model to see the available pictures and longer excerpt. Opening the preview does not read the listing. **Open on site** opens it separately. [Import this model](projects-library.md) lets you choose a completed file after downloading it yourself.
 
-| Key | Who sets it and where |
-| --- | --- |
-| `PROJECT_DISCOVER_KEY` | The workshop operator sets this encryption key on the Projects service. It protects everyone's saved search credentials. It is not sent to a search provider. |
-| Web search API key | Each person gets their own key from [Brave Search](https://api-dashboard.search.brave.com/documentation/quickstart) or [Mojeek](https://docs.mojeek.com/quickstart) and enters it in Prism3D Settings. |
+**Privacy:** SearXNG is private to the Compose stack, not offline. It sends submitted queries and site filters to Brave and Google. A hosted provider receives your query and site filters instead when selected. Your browser loads trusted previews from Brave's image proxy; results without a trusted picture still show the title and available text. Prism3D doesn't save search history or run a separate image search. A saved import can retain the selected title, short excerpt and preview URL as fallbacks for missing 3MF details, not the whole gallery.
 
-Without `PROJECT_DISCOVER_KEY`, Projects can open, but Settings says **This server cannot use search credentials** and the API key field is disabled.
+## Run without SearXNG
 
-## Enable Discover search in Docker Compose
+To omit built-in search, use a current Docker Compose v2 with `!reset` support:
+
+```sh
+docker compose -f compose.yaml -f compose.no-searxng.yaml up --build -d
+```
+
+Keep both `-f` arguments on subsequent commands. Include any other override files explicitly. If retiring an existing instance, first stop and remove just that disposable service with `docker compose rm -sf searxng`. The override also tells Projects not to offer SearXNG. Simply stopping the container leaves it listed as installed but unavailable. Projects starts independently; if search fails, check `docker compose ps searxng`, retry or explicitly select a different configured provider.
+
+Without SearXNG, each person needs **one** working hosted connection for Discover. Saved projects and manual imports remain available without search.
+
+## Connect hosted search providers
+
+The workshop operator sets `PROJECT_DISCOVER_KEY` to protect saved API keys. It is never sent to the search provider. Without it you cannot save or use personal API keys; built-in search still works.
 
 If your workshop already has a `PROJECT_DISCOVER_KEY`, keep using that secret. Otherwise, create one once and save it outside the repository:
 
@@ -38,10 +50,14 @@ If Projects is already running and all you changed is the encryption key, load i
 
 If `/projects/` returns **404 after an upgrade**, check that `docker compose ps projects` shows the service running. If your bundled Caddy proxy was already running before the upgrade, recreate just the proxy to load the current routes: `docker compose up -d --no-deps --force-recreate proxy`. The workshop address is briefly unavailable while Caddy restarts.
 
-## Configure your search provider
+In **Settings → Library → Search providers**, add a connection with your own [Brave Search](https://api-dashboard.search.brave.com/documentation/quickstart) or [Tavily](https://app.tavily.com/) API key, **not** `PROJECT_DISCOVER_KEY`. **Test and save** checks it before replacing anything. Each provider can be tested, changed and removed separately. Tests, searches and additional pages can consume credits. Check your provider's plan and terms.
 
-1. Open **Library** and sign in if prompted. The Library needs your profile, but **Require sign-in** can stay off for the rest of the workshop. See [first sign-in](first-sign-in.md) if you haven't set up a profile.
-2. Open **Settings → Library**. Under **Search provider**, choose the provider with which you've activated API access, paste that provider's **Web search API key**, then use **Test connection** and **Save settings**. Don't paste `PROJECT_DISCOVER_KEY` into this form.
-3. Open **Library → Discover**, select which communities to search, and enter a query. Results open on the original site. You can add custom community domains in Settings; they don't need separate accounts or keys.
+Tavily Basic returns at most 20 candidates in one request. Brave supports up to ten pages of 20 candidates. Filtering and duplicate removal can reduce those numbers. [Serper](https://serper.dev/terms) is a business-to-business service, disabled by default. Only eligible deployments should set `PROJECT_SERPER_ENABLED=true` before bringing up Projects. Discover uses the first organic results page only for Serper; it does not assume additional pages or charges.
 
-Your queries go to the provider you choose. Check its API plans, costs, and terms before setting up access; you only need one provider. When Brave Web Search supplies a thumbnail through Brave's image proxy, your browser loads it from Brave. Results without a thumbnail still show their title and any available excerpt. Prism3D doesn't save search history, make a separate image search, or download files from source sites. If you choose **Import this model** and save a project, Library retains that result's title, excerpt, and preview URL when available as fallbacks for details missing from the 3MF.
+## Community accounts
+
+Search keys are not community logins. This version doesn't connect to Bambu Cloud (MakerWorld), Printables, Thingiverse or MyMiniFactory. Sign in on the community site itself. Never supply its password or session cookie to Discover.
+
+## Upgrading
+
+Back up Postgres and the existing `PROJECT_DISCOVER_KEY` separately and stop older Projects instances before applying migration 18. Upgrade Projects and the Settings web app together. The migration keeps existing Brave credentials and custom communities and discards the retired Mojeek key. It does not revoke that key at its issuer. Do not downgrade against the upgraded database; restore the matching backup if you need to roll back.

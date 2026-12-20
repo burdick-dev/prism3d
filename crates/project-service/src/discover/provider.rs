@@ -1,93 +1,64 @@
-//! Translate the two hosted web-search APIs into the same transient result format.
+//! Each explicit search goes to one fixed endpoint and returns one transient page.
 
-use std::collections::HashSet;
 use std::time::Duration;
 
-use reqwest::Client;
-use reqwest::Response;
-use serde::Deserialize;
-use serde::Serialize;
-use serde_json::Value;
-use url::Url;
+use reqwest::{Client, RequestBuilder, Response, header::HeaderValue};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
-use super::communities::contains_host;
+use super::credentials::valid_key;
 
-const BRAVE: &str = "https://api.search.brave.com/res/v1/web/search";
-const BRAVE_IMAGE_HOST: &str = "imgs.search.brave.com";
-const MOJEEK: &str = "https://api.mojeek.com/search";
+mod images;
+mod response;
+mod text;
+pub(crate) use images::brave_preview_url;
+pub use response::ResultItem;
+use response::normalize;
+
+#[cfg(test)]
+mod tests;
+
 const MAX_REPLY: usize = 512 * 1024;
+const PAGE_SIZE: usize = 20;
 
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
+    Searxng,
     Brave,
-    Mojeek,
+    Tavily,
+    Serper,
 }
 
 impl Provider {
     pub fn id(self) -> &'static str {
         match self {
+            Self::Searxng => "searxng",
             Self::Brave => "brave",
-            Self::Mojeek => "mojeek",
+            Self::Tavily => "tavily",
+            Self::Serper => "serper",
         }
     }
 
-    pub fn from_id(id: &str) -> Option<Self> {
-        [Self::Brave, Self::Mojeek]
-            .into_iter()
-            .find(|p| p.id() == id)
+    fn last_page(self) -> u8 {
+        match self {
+            Self::Searxng | Self::Brave => 10,
+            Self::Tavily | Self::Serper => 1,
+        }
     }
 }
 
-#[derive(Serialize)]
-pub struct Choice {
-    id: Provider,
-    name: &'static str,
-    key_url: &'static str,
-    terms_url: &'static str,
+#[derive(Default, Serialize)]
+pub struct SearchResults {
+    pub results: Vec<ResultItem>,
+    pub next_page: Option<u8>,
+    pub partial: bool,
 }
 
-pub fn choices() -> [Choice; 2] {
-    [
-        Choice {
-            id: Provider::Brave,
-            name: "Brave Search",
-            key_url: "https://api-dashboard.search.brave.com/documentation/quickstart",
-            terms_url: "https://api-dashboard.search.brave.com/documentation/resources/terms-of-service",
-        },
-        Choice {
-            id: Provider::Mojeek,
-            name: "Mojeek",
-            key_url: "https://docs.mojeek.com/quickstart",
-            terms_url: "https://www.mojeek.com/about/legal/api-terms.html",
-        },
-    ]
-}
-
-#[derive(Deserialize)]
-struct Hit {
-    title: String,
-    url: String,
-    #[serde(alias = "desc")]
-    description: Option<String>,
-    thumbnail: Option<Value>,
-}
-
-#[derive(Serialize)]
-pub struct ResultItem {
-    title: String,
-    url: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    listing_profile_id: Option<String>,
-    domain: String,
-    snippet: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    thumbnail_url: Option<String>,
-}
-
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
     ScopeTooLong,
+    InvalidPage,
     KeyRejected,
     Limit,
     Unavailable,
@@ -96,8 +67,10 @@ pub enum Failure {
 #[derive(Clone)]
 pub struct WebSearch {
     http: Client,
+    searxng: String,
     brave: String,
-    mojeek: String,
+    tavily: String,
+    serper: String,
 }
 
 impl WebSearch {
@@ -105,18 +78,23 @@ impl WebSearch {
         Ok(Self {
             http: Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
+                .retry(reqwest::retry::never())
                 .timeout(Duration::from_secs(8))
                 .build()?,
-            brave: BRAVE.into(),
-            mojeek: MOJEEK.into(),
+            searxng: "http://searxng:8080/search".into(),
+            brave: "https://api.search.brave.com/res/v1/web/search".into(),
+            tavily: "https://api.tavily.com/search".into(),
+            serper: "https://google.serper.dev/search".into(),
         })
     }
 
     #[cfg(test)]
     pub fn fixture(base: &str) -> Self {
         Self {
+            searxng: format!("{base}/searxng"),
             brave: format!("{base}/brave"),
-            mojeek: format!("{base}/mojeek"),
+            tavily: format!("{base}/tavily"),
+            serper: format!("{base}/serper"),
             ..Self::new().unwrap()
         }
     }
@@ -124,57 +102,109 @@ impl WebSearch {
     pub async fn search(
         &self,
         provider: Provider,
-        key: &str,
+        key: Option<&str>,
         query: &str,
         domains: &[String],
-    ) -> Result<Vec<ResultItem>, Failure> {
-        // Community domains are query inputs, never destinations.
+        page: u8,
+    ) -> Result<SearchResults, Failure> {
+        if !(1..=provider.last_page()).contains(&page) {
+            return Err(Failure::InvalidPage);
+        }
+        // Don't pay for a site-wide query if there were only operators.
+        let terms = search_terms(query);
+        if terms.is_empty() {
+            return Ok(SearchResults::default());
+        }
         let request = match provider {
-            Provider::Brave => {
-                let scopes: Vec<_> = domains.iter().map(|site| format!("site:{site}")).collect();
-                let q = format!("{query} ({})", scopes.join(" OR "));
-                if q.chars().count() > 600 || q.split_whitespace().count() > 75 {
-                    return Err(Failure::ScopeTooLong);
-                }
-                let mut token = reqwest::header::HeaderValue::from_str(key)
-                    .map_err(|_| Failure::KeyRejected)?;
-                token.set_sensitive(true);
-                self.http
-                    .get(&self.brave)
-                    .header("X-Subscription-Token", token)
-                    .query(&[
-                        ("q", q.as_str()),
-                        ("count", "10"),
-                        ("result_filter", "web"),
-                        ("text_decorations", "false"),
-                        ("spellcheck", "false"),
-                        ("safesearch", "strict"),
-                    ])
-            }
-            Provider::Mojeek => {
-                let scopes: Vec<_> = domains.iter().map(|site| format!(".{site}")).collect();
-                self.http.get(&self.mojeek).query(&[
-                    ("api_key", key),
-                    ("q", query),
-                    ("fi", &scopes.join(",")),
-                    ("fmt", "json"),
-                    ("safe", "1"),
-                ])
-            }
+            Provider::Searxng => self.http.post(&self.searxng).form(&[
+                ("q", scoped_query(&terms, domains)?.as_str()),
+                ("format", "json"),
+                ("categories", "general"),
+                ("safesearch", "2"),
+                ("pageno", &page.to_string()),
+            ]),
+            Provider::Brave => self.brave_search(
+                sensitive(api_key(key)?)?,
+                &scoped_query(&terms, domains)?,
+                page,
+            ),
+            Provider::Tavily => self
+                .http
+                .post(&self.tavily)
+                .bearer_auth(api_key(key)?)
+                .json(&json!({
+                    "query": terms, "include_domains": domains, "search_depth": "basic",
+                    "safe_search": true, "max_results": PAGE_SIZE, "include_images": true,
+                    "include_answer": false, "include_raw_content": false
+                })),
+            Provider::Serper => self
+                .http
+                .post(&self.serper)
+                .header("X-API-KEY", sensitive(api_key(key)?)?)
+                .json(&json!({"q":scoped_query(&terms, domains)?, "safe":"active"})),
         };
-        // Neither the request URL (which may contain a key) nor the response is logged.
+        // Do not log the request, response, or errors containing the query.
         let response = request.send().await.map_err(|_| Failure::Unavailable)?;
-        let bytes = read_response(response).await?;
-        let hits = parse(provider, &bytes)?;
-        Ok(scoped_results(provider, hits, domains))
+        let bytes = read_response(provider, response).await?;
+        normalize(provider, &bytes, domains, page)
+    }
+
+    fn brave_search(&self, token: HeaderValue, q: &str, page: u8) -> RequestBuilder {
+        self.http
+            .get(&self.brave)
+            .header("X-Subscription-Token", token)
+            .query(&[
+                ("q", q),
+                ("count", &PAGE_SIZE.to_string()),
+                ("offset", &(page - 1).to_string()),
+                ("result_filter", "web"),
+                ("text_decorations", "false"),
+                ("extra_snippets", "true"),
+                ("spellcheck", "false"),
+                ("safesearch", "strict"),
+            ])
     }
 }
 
-async fn read_response(mut response: Response) -> Result<Vec<u8>, Failure> {
+fn api_key(key: Option<&str>) -> Result<&str, Failure> {
+    key.filter(|k| valid_key(k)).ok_or(Failure::KeyRejected)
+}
+
+fn sensitive(key: &str) -> Result<HeaderValue, Failure> {
+    let mut value = HeaderValue::from_str(key).map_err(|_| Failure::KeyRejected)?;
+    value.set_sensitive(true);
+    Ok(value)
+}
+
+// Neither engine selection, language and timeout overrides nor redirects are
+// search terms in SearXNG. Only the validated communities may add site filters.
+fn search_terms(query: &str) -> String {
+    query
+        .replace(['(', ')', '|', '"', '\\'], " ")
+        .split_whitespace()
+        .filter(|word| !word.starts_with(['!', '?', '<', ':']))
+        // Allow model scales such as 1:12, not site: or other named operators.
+        .filter(|word| !word.contains(':') || word.bytes().all(|b| b.is_ascii_digit() || b == b':'))
+        .filter(|word| !word.eq_ignore_ascii_case("or"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn scoped_query(query: &str, domains: &[String]) -> Result<String, Failure> {
+    let scopes: Vec<_> = domains.iter().map(|site| format!("site:{site}")).collect();
+    let q = format!("{query} ({})", scopes.join(" OR "));
+    if q.chars().count() > 600 || q.split_whitespace().count() > 75 {
+        return Err(Failure::ScopeTooLong);
+    }
+    Ok(q)
+}
+
+async fn read_response(provider: Provider, mut response: Response) -> Result<Vec<u8>, Failure> {
     match response.status().as_u16() {
         200 => {}
-        401 | 403 => return Err(Failure::KeyRejected),
+        401 | 403 if provider != Provider::Searxng => return Err(Failure::KeyRejected),
         429 => return Err(Failure::Limit),
+        432 | 433 if provider == Provider::Tavily => return Err(Failure::Limit),
         _ => return Err(Failure::Unavailable),
     }
     let mut bytes = Vec::new();
@@ -185,192 +215,4 @@ async fn read_response(mut response: Response) -> Result<Vec<u8>, Failure> {
         bytes.extend_from_slice(&part);
     }
     Ok(bytes)
-}
-
-fn parse(provider: Provider, bytes: &[u8]) -> Result<Vec<Hit>, Failure> {
-    #[derive(Deserialize)]
-    struct Brave {
-        web: Option<Results>,
-    }
-    #[derive(Deserialize)]
-    struct Mojeek {
-        response: MojeekResponse,
-    }
-    #[derive(Deserialize)]
-    struct MojeekResponse {
-        status: String,
-        #[serde(flatten)]
-        results: Results,
-    }
-    #[derive(Default, Deserialize)]
-    struct Results {
-        #[serde(default)]
-        results: Vec<Hit>,
-    }
-    match provider {
-        Provider::Brave => serde_json::from_slice::<Brave>(bytes)
-            .map(|b| b.web.unwrap_or_default().results)
-            .map_err(|_| Failure::Unavailable),
-        Provider::Mojeek => {
-            let found = serde_json::from_slice::<Mojeek>(bytes)
-                .map_err(|_| Failure::Unavailable)?
-                .response;
-            match found.status.as_str() {
-                "OK" => Ok(found.results.results),
-                "Access Denied: invalid key/password" => Err(Failure::KeyRejected),
-                "ERROR: Daily Limit Reached" => Err(Failure::Limit),
-                _ => Err(Failure::Unavailable),
-            }
-        }
-    }
-}
-
-fn scoped_results(provider: Provider, hits: Vec<Hit>, domains: &[String]) -> Vec<ResultItem> {
-    let mut seen = HashSet::new();
-    hits.into_iter()
-        .filter_map(|hit| {
-            let mut url = Url::parse(&hit.url).ok()?;
-            let title = hit.title.trim();
-            if title.is_empty() || !web_link(&url) {
-                return None;
-            }
-            let host = url.host_str()?;
-            let domain = domains
-                .iter()
-                .filter(|d| contains_host(d, host))
-                .max_by_key(|d| d.len())?
-                .clone();
-            let listing_profile_id = makerworld_profile(&url);
-            if listing_profile_id.is_none() {
-                url.set_fragment(None);
-            }
-            let url: String = url.into();
-            if !seen.insert(url.clone()) {
-                return None;
-            }
-            Some(ResultItem {
-                title: title.chars().take(200).collect(),
-                url,
-                listing_profile_id,
-                domain,
-                snippet: hit
-                    .description
-                    .map(|s| s.trim().chars().take(400).collect::<String>())
-                    .filter(|s| !s.is_empty()),
-                thumbnail_url: match provider {
-                    Provider::Brave => hit.thumbnail.as_ref().and_then(brave_thumbnail),
-                    Provider::Mojeek => None,
-                },
-            })
-        })
-        .take(10)
-        .collect()
-}
-
-// This anchor selects a print profile, not just a scroll position. Keep it
-// in the result identity and listing link without resolving it on the site.
-fn makerworld_profile(url: &Url) -> Option<String> {
-    if !matches!(url.host_str()?, "makerworld.com" | "www.makerworld.com")
-        || !url.path().contains("/models/")
-    {
-        return None;
-    }
-    let id = url.fragment()?.strip_prefix("profileId-")?;
-    (1..=20)
-        .contains(&id.len())
-        .then_some(id)
-        .filter(|id| id.bytes().all(|b| b.is_ascii_digit()))
-        .map(str::to_owned)
-}
-
-/// Use Brave's served preview only, not the original image or a site logo.
-fn brave_thumbnail(thumbnail: &Value) -> Option<String> {
-    if thumbnail.get("logo").and_then(Value::as_bool) == Some(true) {
-        return None;
-    }
-    brave_preview_url(thumbnail.get("src")?.as_str()?)
-        .filter(|url| url.len() <= crate::MAX_IMPORT_TEXT_BYTES)
-}
-
-pub(crate) fn brave_preview_url(src: &str) -> Option<String> {
-    let url = Url::parse(src).ok()?;
-    let from_brave = url.scheme() == "https" && url.host_str() == Some(BRAVE_IMAGE_HOST);
-    (from_brave && web_link(&url)).then(|| url.into())
-}
-
-fn web_link(url: &Url) -> bool {
-    matches!(url.scheme(), "https" | "http")
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.port().is_none()
-}
-
-#[cfg(test)]
-mod tests {
-    mod handoff;
-    mod preview;
-
-    use super::Provider;
-    use super::parse;
-    use super::scoped_results;
-
-    #[test]
-    fn only_selected_hosts_and_web_links_survive_either_response() {
-        let hits = r#"[
-            {"title":"Clip","url":"https://www.printables.com/model/1","description":"Model excerpt"},
-            {"title":"Repeat","url":"https://www.printables.com/model/1#other"},
-            {"title":"Wrong domain","url":"https://printables.com.example/model/2"},
-            {"title":"Non-web","url":"ftp://printables.com/model/3"},
-            {"title":"Other model site","url":"https://makerworld.com/en/models/4"},
-            {"title":"Lid","url":"https://printables.com/model/5"},
-            {"title":"Unexpected port","url":"https://printables.com:5000/model/6"},
-            {"title":"No credentials in results","url":"https://user:secret@printables.com/model/6"}
-        ]"#;
-        for (provider, payload) in [
-            (
-                Provider::Brave,
-                format!(r#"{{"web":{{"results":{hits}}}}}"#),
-            ),
-            (
-                Provider::Mojeek,
-                format!(r#"{{"response":{{"status":"OK","results":{hits}}}}}"#),
-            ),
-        ] {
-            let results = scoped_results(
-                provider,
-                parse(provider, payload.as_bytes()).unwrap(),
-                &["printables.com".into()],
-            );
-            let titles: Vec<_> = results.iter().map(|result| result.title.as_str()).collect();
-            assert_eq!(titles, ["Clip", "Lid"]);
-            assert_eq!(results[0].snippet.as_deref(), Some("Model excerpt"));
-            assert_eq!(results[1].snippet, None);
-        }
-    }
-
-    #[test]
-    fn mojeek_response_status_can_report_failure_even_with_http_success() {
-        use super::Failure;
-
-        for (payload, expected) in [
-            (
-                r#"{"response":{"status":"ERROR: Daily Limit Reached"}}"#,
-                Failure::Limit,
-            ),
-            (
-                r#"{"response":{"status":"Access Denied: invalid key/password","results":[]}}"#,
-                Failure::KeyRejected,
-            ),
-            (
-                r#"{"response":{"status":"ERROR: service unavailable"}}"#,
-                Failure::Unavailable,
-            ),
-        ] {
-            let failure = parse(Provider::Mojeek, payload.as_bytes()).err().unwrap();
-            assert_eq!(
-                std::mem::discriminant(&failure),
-                std::mem::discriminant(&expected)
-            );
-        }
-    }
 }

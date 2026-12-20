@@ -1,6 +1,7 @@
 //! Project service startup and routing.
 
 mod config;
+mod description;
 mod designs;
 mod discover;
 mod library;

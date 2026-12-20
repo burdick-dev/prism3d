@@ -4,30 +4,39 @@ import { discoveryPreview, webUrl } from "./web-url";
 const root = "/api/projects/discover";
 
 export type Community = { domain: string; name: string };
-export type SearchProviderInfo = { id: string; name: string; key_url: string; terms_url: string };
-export type DiscoverSettings = {
-  providers: SearchProviderInfo[];
-  provider: string | null;
+export type SearchProviderInfo = {
+  id: string;
+  name: string;
+  key_url: string | null;
+  terms_url: string | null;
   has_api_key: boolean;
   key_needs_replacement: boolean;
+  checked_at: number | null;
+};
+export type DiscoverSettings = {
+  providers: SearchProviderInfo[];
   credentials_available: boolean;
   communities: (Community & { custom: boolean })[];
 };
 export type SettingsAction =
   | { action: "save_provider"; provider: string; api_key: string }
-  | { action: "remove_provider" }
+  | { action: "remove_provider"; provider: string }
   | { action: "add_community"; community: Community }
   | { action: "remove_community"; domain: string };
-export type SearchScope = { query: string; domains: string[] };
+export type SearchScope = { provider: string; query: string; domains: string[]; page?: number };
 export type SearchResult = {
   title: string;
   url: string;
   listing_profile_id?: string;
   domain: string;
+  engine_count?: number;
   snippet: string | null;
   thumbnail_url?: string;
+  details?: string;
+  images?: string[];
 };
-type SearchReply = { kind: "results"; results: SearchResult[] } | { kind: "scope_too_long" };
+type SearchPage = { results: SearchResult[]; next_page: number | null; partial: boolean };
+type SearchReply = ({ kind: "results" } & SearchPage) | { kind: "scope_too_long" };
 
 /** A listing anchor identifies a link, not the contents of the selected file. */
 export function listingTitle({ title, listing_profile_id }: SearchResult) {
@@ -73,12 +82,19 @@ export async function searchDiscover(scope: SearchScope): Promise<SearchReply> {
     if (error?.code === "scope_too_long") return { kind: "scope_too_long" };
   }
   requireSuccess(response);
-  const { results }: { results: SearchResult[] } = await response.json();
-  const listings = results.filter(({ url }) => webUrl(url));
+  const { results, next_page, partial }: SearchPage = await response.json();
   return {
     kind: "results",
-    results: listings.map((item) => ({ ...item, thumbnail_url: discoveryPreview(item.thumbnail_url) })),
+    next_page,
+    partial,
+    results: results.filter(({ url }) => webUrl(url)).map(withSafePreviews),
   };
+}
+
+function withSafePreviews(item: SearchResult): SearchResult {
+  const previews = [item.thumbnail_url, ...(item.images ?? [])].map(discoveryPreview);
+  const images = [...new Set(previews.filter((src) => src !== undefined))];
+  return { ...item, thumbnail_url: images[0], images };
 }
 
 function json(method: string, body: unknown): RequestInit {

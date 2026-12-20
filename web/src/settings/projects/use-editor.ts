@@ -10,9 +10,10 @@ const savedMessages: Record<SettingsAction["action"], string> = {
   remove_community: "Community removed.",
 };
 const saveFailed = "Could not save Discover settings. Check your entries and try again.";
+type Refresh = () => Promise<{ isError: boolean }>;
 
 /** Keep one operation in flight, including the reload that follows a write. */
-export function useEditor(refresh: () => Promise<{ isError: boolean }>) {
+export function useEditor(refresh: Refresh) {
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
@@ -26,22 +27,10 @@ export function useEditor(refresh: () => Promise<{ isError: boolean }>) {
     running.current = true;
     setBusy(true);
     clear();
-    const kind = "provider" in update ? "provider-error" : "error";
     try {
-      const outcome = await putDiscoverSettings(update);
-      if (outcome !== "saved") {
-        setFeedback({ kind, message: saveRejection(update.action, outcome) });
-        return false;
-      }
-      if ((await refresh()).isError) {
-        setFeedback({ kind: "reload-error", message: "Settings were saved, but could not be reloaded." });
-      } else {
-        setFeedback({ kind: "success", message: savedMessages[update.action] });
-      }
-      return true;
-    } catch {
-      setFeedback({ kind, message: saveFailed });
-      return false;
+      const result = await saveSettings(update, refresh);
+      setFeedback(result);
+      return result.kind === "success" || result.kind === "reload-error";
     } finally {
       running.current = false;
       setBusy(false);
@@ -53,7 +42,34 @@ export function useEditor(refresh: () => Promise<{ isError: boolean }>) {
     void refresh();
   }
 
-  return { busy, feedback, clear, reload, save };
+  async function refreshCheck(result: "verified" | "conflict") {
+    clear();
+    await refresh();
+    if (result === "conflict") {
+      setFeedback({
+        kind: "error",
+        message: "The saved connection changed during the test. Review the current settings.",
+      });
+    }
+  }
+
+  return { busy, feedback, clear, reload, save, refreshCheck };
+}
+
+async function saveSettings(update: SettingsAction, refresh: Refresh): Promise<Feedback> {
+  const kind = "provider" in update ? "provider-error" : "error";
+  try {
+    const outcome = await putDiscoverSettings(update);
+    if (outcome !== "saved") return { kind, message: saveRejection(update.action, outcome) };
+    return savedFeedback(update.action, (await refresh()).isError);
+  } catch {
+    return { kind, message: saveFailed };
+  }
+}
+
+function savedFeedback(action: SettingsAction["action"], reloadFailed: boolean): Feedback {
+  if (reloadFailed) return { kind: "reload-error", message: "Settings were saved, but could not be reloaded." };
+  return { kind: "success", message: savedMessages[action] };
 }
 
 function saveRejection(action: SettingsAction["action"], outcome: "invalid" | "conflict") {

@@ -12,6 +12,29 @@ use super::{Failure, PROVIDERS, Provider, fixture};
 type Fields = HashMap<String, String>;
 const KEY: Option<&str> = Some("fixture-only-key");
 
+#[cfg(unix)]
+#[tokio::test]
+async fn bundled_search_reaches_the_private_socket_without_a_tcp_listener() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("search.sock");
+    let socket = tokio::net::UnixListener::bind(&path).unwrap();
+    let app = Router::new().route("/search", post(searxng));
+    tokio::spawn(async move { axum::serve(socket, app).await });
+    let web = super::WebSearch::with_socket(&path).unwrap();
+    let result = web
+        .search(
+            Provider::Searxng,
+            None,
+            "clip 1:12",
+            &["printables.com".into(), "models.example".into()],
+            1,
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.results.len(), 1);
+    assert_eq!(result.next_page, Some(2));
+}
+
 #[tokio::test]
 async fn searxng_uses_only_form_parameters_not_engine_bangs_credentials_or_a_total() {
     let web = fixture(Router::new().route("/searxng", post(searxng))).await;
@@ -173,7 +196,7 @@ async fn serper_requests_organic_results_only_once_without_guessing_a_next_page(
 }
 
 #[tokio::test]
-async fn invalid_pages_keys_or_overlong_scopes_fail_before_network_access() {
+async fn invalid_pages_fail_before_network_access() {
     let web = fixture(Router::new()).await;
     let domains = ["printables.com".into()];
     for provider in PROVIDERS {
@@ -189,6 +212,12 @@ async fn invalid_pages_keys_or_overlong_scopes_fail_before_network_access() {
             ));
         }
     }
+}
+
+#[tokio::test]
+async fn missing_or_invalid_keys_fail_before_network_access() {
+    let web = fixture(Router::new()).await;
+    let domains = ["printables.com".into()];
     for provider in [Provider::Brave, Provider::Serper, Provider::Tavily] {
         for key in [None, Some(""), Some("bad\nheader")] {
             assert!(matches!(
@@ -197,6 +226,12 @@ async fn invalid_pages_keys_or_overlong_scopes_fail_before_network_access() {
             ));
         }
     }
+}
+
+#[tokio::test]
+async fn overlong_scopes_fail_before_network_access() {
+    let web = fixture(Router::new()).await;
+    let domains = ["printables.com".into()];
     for query in ["clip ".repeat(75), "x".repeat(600)] {
         assert!(matches!(
             web.search(Provider::Brave, KEY, &query, &domains, 1).await,

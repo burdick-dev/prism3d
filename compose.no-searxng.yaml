@@ -4,8 +4,6 @@ services:
   projects:
     environment:
       PROJECT_SEARXNG_ENABLED: "false"
-    networks:
-      project_search: !reset null
 
 networks:
   project_search: !reset null

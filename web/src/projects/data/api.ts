@@ -11,6 +11,7 @@ export type SearchProviderInfo = {
   terms_url: string | null;
   has_api_key: boolean;
   key_needs_replacement: boolean;
+  connection_revision?: string | null;
   checked_at: number | null;
 };
 export type DiscoverSettings = {
@@ -70,9 +71,11 @@ export async function putDiscoverSettings(update: SettingsAction): Promise<"save
   }
 }
 
-export async function testDiscoverConnection(provider: string, api_key?: string): Promise<void> {
+export async function testDiscoverConnection(provider: string, api_key?: string): Promise<"verified" | "conflict"> {
   const response = await request("/test", json("POST", { provider, api_key }));
-  if (response.status !== 204) throw new Error("Unexpected Discover connection test response");
+  if (response.status === 409) return "conflict";
+  if (response.status === 204) return "verified";
+  throw new Error("Unexpected Discover connection test response");
 }
 
 export async function searchDiscover(scope: SearchScope): Promise<SearchReply> {

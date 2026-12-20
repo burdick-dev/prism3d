@@ -40,15 +40,7 @@ pub(super) fn normalize(
         return Err(Failure::Unavailable);
     }
     let hits = hits(provider, &body)?;
-    let partial = provider == Provider::Searxng
-        && body["unresponsive_engines"]
-            .as_array()
-            .is_some_and(|failed| !failed.is_empty());
-    // SearXNG doesn't report which remaining engines succeeded. Do not
-    // present an empty response with engine failures as "no matches".
-    if hits.is_empty() && partial {
-        return Err(Failure::Unavailable);
-    }
+    let partial = partial_results(provider, &body, hits)?;
     let mut seen = HashSet::new();
     let limit = match provider {
         Provider::Brave | Provider::Tavily => PAGE_SIZE,
@@ -61,19 +53,32 @@ pub(super) fn normalize(
         .take(limit)
         .collect();
     Ok(SearchResults {
-        next_page: next_page(provider, page, &body, &results),
+        next_page: next_page(provider, page, &body, hits),
         results,
         partial,
     })
 }
 
-fn next_page(provider: Provider, page: u8, body: &Value, results: &[ResultItem]) -> Option<u8> {
+fn partial_results(provider: Provider, body: &Value, hits: &[Value]) -> Result<bool, Failure> {
+    let partial = provider == Provider::Searxng
+        && body["unresponsive_engines"]
+            .as_array()
+            .is_some_and(|failed| !failed.is_empty());
+    // SearXNG doesn't report which remaining engines succeeded. Do not
+    // present an empty response with engine failures as "no matches".
+    if hits.is_empty() && partial {
+        return Err(Failure::Unavailable);
+    }
+    Ok(partial)
+}
+
+fn next_page(provider: Provider, page: u8, body: &Value, hits: &[Value]) -> Option<u8> {
     if page >= provider.last_page() {
         return None;
     }
     match provider {
-        // SearXNG supplies no reliable total. The client stops on repeated pages.
-        Provider::Searxng if !results.is_empty() => Some(page + 1),
+        // SearXNG supplies no reliable total. Only an empty raw page signals the end.
+        Provider::Searxng if !hits.is_empty() => Some(page + 1),
         // Brave can have more matches even if this entire page was out of scope.
         Provider::Brave if body["query"]["more_results_available"] == true => Some(page + 1),
         _ => None,
@@ -101,34 +106,39 @@ fn serper_hits(body: &Value) -> Result<&[Value], Failure> {
     if !body["message"].is_null() || body["statusCode"].as_u64().is_some_and(|s| s != 200) {
         return Err(Failure::Unavailable);
     }
-    if let Some(rows) = body.get("organic") {
-        return rows
+    match body.get("organic") {
+        Some(rows) => rows
             .as_array()
             .map(Vec::as_slice)
-            .ok_or(Failure::Unavailable);
+            .ok_or(Failure::Unavailable),
+        None if completed_serper_search(body) => Ok(&[]),
+        None => Err(Failure::Unavailable),
     }
-    // Tolerate an omitted list only for a recognizable completed web search.
-    // A bare 200 or an unrelated response must not validate a draft API key.
-    let params = &body["searchParameters"];
-    if params["type"] == "search"
-        && params["q"].as_str().is_some_and(|q| !q.trim().is_empty())
-        && body["credits"].is_u64()
-    {
-        return Ok(&[]);
-    }
-    Err(Failure::Unavailable)
 }
 
-fn listing(provider: Provider, hit: &Value, domains: &[String]) -> Option<ResultItem> {
+// A bare 200 or an unrelated response must not validate a draft API key.
+fn completed_serper_search(body: &Value) -> bool {
+    let params = &body["searchParameters"];
+    params["type"] == "search"
+        && params["q"].as_str().is_some_and(|q| !q.trim().is_empty())
+        && body["credits"].is_u64()
+}
+
+fn listing_url(provider: Provider, hit: &Value) -> Option<Url> {
     let link = if provider == Provider::Serper {
         "link"
     } else {
         "url"
     };
-    let mut url = credential_free_http_url(hit[link].as_str()?)?;
+    let url = credential_free_http_url(hit[link].as_str()?)?;
     if url.port().is_some() || url.as_str().len() > MAX_IMPORT_TEXT_BYTES {
         return None;
     }
+    Some(url)
+}
+
+fn listing(provider: Provider, hit: &Value, domains: &[String]) -> Option<ResultItem> {
+    let mut url = listing_url(provider, hit)?;
     let host = url.host_str()?;
     let domain = domains
         .iter()

@@ -24,8 +24,14 @@ fn append_extras(text: &mut String, extras: &Value) {
     let Some(extras) = extras.as_array() else {
         return;
     };
-    for extra in extras.iter().filter_map(Value::as_str).take(5).map(plain) {
-        if extra.is_empty() || text.contains(&extra) {
+    let paragraphs = extras
+        .iter()
+        .filter_map(Value::as_str)
+        .take(5)
+        .map(plain)
+        .filter(|extra| !extra.is_empty());
+    for extra in paragraphs {
+        if text.contains(&extra) {
             continue;
         }
         if !text.is_empty() {

@@ -16,10 +16,10 @@ const firstPage = { results: models, partial: true, next_page: 2 };
 const post = `POST ${searchPath}`;
 
 function clipSearch(provider: string, domains: string[], page: number, reply: { body?: unknown; status?: number }) {
+  const expected = { provider, query: "clip", domains, page };
   return ({ body }: Sent) => {
-    const scope = body as SearchScope;
-    const matches = scope.provider === provider && scope.query === "clip" && (scope.page ?? 1) === page;
-    return matches && scope.domains.join(",") === domains.join(",") ? reply : { status: 422 };
+    const scope = { page: 1, ...(body as SearchScope) };
+    return Bun.deepEquals(scope, expected) ? reply : { status: 422 };
   };
 }
 
@@ -122,17 +122,21 @@ test("further pages use the submitted scope, keep matches on failure and stop on
   expect(screen.getAllByRole("article")).toHaveLength(13);
 });
 
-test("Brave can offer another page after filtering every hit, but not a non-advancing page", async () => {
-  const { user, api, input, provider } = await open();
-  await user.selectOptions(provider, "brave");
-  api.route(post, { body: { ...emptyPage, next_page: 2 } });
-  await user.type(input, "clip{Enter}");
-  expect(await screen.findByText(/0 results loaded/)).toBeTruthy();
-  api.route(post, { body: { results: [models[0]], partial: false, next_page: 2 } });
-  await user.click(screen.getByRole("button", { name: "Load more" }));
-  expect(await screen.findByRole("article", { name: "Cable clip 1" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
-});
+test.each(["searxng", "brave"])(
+  "%s can offer another page after filtering every hit, but not a non-advancing page",
+  async (id) => {
+    const { user, api, input, provider } = await open();
+    const domains = ["printables.com", "models.example"];
+    await user.selectOptions(provider, id);
+    api.route(post, clipSearch(id, domains, 1, { body: { ...emptyPage, next_page: 2 } }));
+    await user.type(input, "clip{Enter}");
+    expect(await screen.findByText(/0 results loaded/)).toBeTruthy();
+    api.route(post, clipSearch(id, domains, 2, { body: { results: [models[0]], partial: false, next_page: 2 } }));
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByRole("article", { name: "Cable clip 1" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  },
+);
 
 test("a delayed continuation cannot append to the replacement search", async () => {
   const { user, api, input } = await open();

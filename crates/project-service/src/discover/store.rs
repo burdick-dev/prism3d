@@ -72,8 +72,8 @@ pub async fn checked(
     profile: Uuid,
     provider: &str,
     sealed: &[u8],
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
         "update discover_credentials set checked_at = now()
          where profile_id = $1 and provider = $2 and credential = $3",
     )
@@ -82,7 +82,7 @@ pub async fn checked(
     .bind(sealed)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(updated.rows_affected() == 1)
 }
 
 pub async fn remove_provider(

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
+import { copySourceStatus } from "../result-card";
 import { brave, emptyPage, searchPath, settings, settingsPath, tavily } from "./fixtures";
 
 function openPage(path = "/projects/") {
@@ -47,6 +48,11 @@ test("submits only on request with the selected domains and offers the original 
   await user.click(screen.getByRole("button", { name: "Copy source link" }));
   expect(await navigator.clipboard.readText()).toBe(url);
   expect(await screen.findByText("Source link copied.")).toBeTruthy();
+});
+
+test("a failed copy reports failure instead of claiming the source link was copied", async () => {
+  const status = await copySourceStatus(() => Promise.reject(new Error("Write denied")));
+  expect(status).toBe("Could not copy the source link.");
 });
 
 test("Discover shows available thumbnails and falls back to text if an image fails", async () => {

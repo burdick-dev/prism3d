@@ -11,7 +11,6 @@ use super::credentials::valid_key;
 mod images;
 mod response;
 mod text;
-pub(crate) use images::brave_preview_url;
 pub use response::ResultItem;
 use response::normalize;
 
@@ -67,6 +66,7 @@ pub enum Failure {
 #[derive(Clone)]
 pub struct WebSearch {
     http: Client,
+    local: Option<Client>,
     searxng: String,
     brave: String,
     tavily: String,
@@ -75,13 +75,28 @@ pub struct WebSearch {
 
 impl WebSearch {
     pub fn new() -> Result<Self, reqwest::Error> {
-        Ok(Self {
-            http: Client::builder()
+        Self::with_socket("/run/project-search/searxng.sock".as_ref())
+    }
+
+    fn with_socket(path: &std::path::Path) -> Result<Self, reqwest::Error> {
+        let client = || {
+            Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .retry(reqwest::retry::never())
                 .timeout(Duration::from_secs(8))
-                .build()?,
-            searxng: "http://searxng:8080/search".into(),
+        };
+        // Never route a hosted request (including its credentials) over the shared socket.
+        #[cfg(unix)]
+        let local = Some(client().unix_socket(path).build()?);
+        #[cfg(not(unix))]
+        let local = {
+            let _ = path;
+            None
+        };
+        Ok(Self {
+            http: client().build()?,
+            local,
+            searxng: "http://searxng/search".into(),
             brave: "https://api.search.brave.com/res/v1/web/search".into(),
             tavily: "https://api.tavily.com/search".into(),
             serper: "https://google.serper.dev/search".into(),
@@ -90,12 +105,14 @@ impl WebSearch {
 
     #[cfg(test)]
     pub fn fixture(base: &str) -> Self {
+        let web = Self::new().unwrap();
         Self {
+            local: Some(web.http.clone()),
             searxng: format!("{base}/searxng"),
             brave: format!("{base}/brave"),
             tavily: format!("{base}/tavily"),
             serper: format!("{base}/serper"),
-            ..Self::new().unwrap()
+            ..web
         }
     }
 
@@ -116,13 +133,18 @@ impl WebSearch {
             return Ok(SearchResults::default());
         }
         let request = match provider {
-            Provider::Searxng => self.http.post(&self.searxng).form(&[
-                ("q", scoped_query(&terms, domains)?.as_str()),
-                ("format", "json"),
-                ("categories", "general"),
-                ("safesearch", "2"),
-                ("pageno", &page.to_string()),
-            ]),
+            Provider::Searxng => self
+                .local
+                .as_ref()
+                .ok_or(Failure::Unavailable)?
+                .post(&self.searxng)
+                .form(&[
+                    ("q", scoped_query(&terms, domains)?.as_str()),
+                    ("format", "json"),
+                    ("categories", "general"),
+                    ("safesearch", "2"),
+                    ("pageno", &page.to_string()),
+                ]),
             Provider::Brave => self.brave_search(
                 sensitive(api_key(key)?)?,
                 &scoped_query(&terms, domains)?,
@@ -197,6 +219,10 @@ fn scoped_query(query: &str, domains: &[String]) -> Result<String, Failure> {
         return Err(Failure::ScopeTooLong);
     }
     Ok(q)
+}
+
+pub(crate) fn brave_preview_url(src: &str) -> Option<String> {
+    images::preview(src).map(Into::into)
 }
 
 async fn read_response(provider: Provider, mut response: Response) -> Result<Vec<u8>, Failure> {

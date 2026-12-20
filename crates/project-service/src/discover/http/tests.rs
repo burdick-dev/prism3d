@@ -78,14 +78,20 @@ struct ApiClient {
 
 impl ApiClient {
     async fn start(pool: &PgPool, key: Option<u8>) -> Self {
-        crate::migrate(pool).await.unwrap();
-        let providers = fixture(
+        Self::with_providers(
+            pool,
+            key,
             Router::new()
                 .route("/brave", get(brave))
                 .route("/tavily", post(tavily))
                 .route("/searxng", post(searxng)),
         )
-        .await;
+        .await
+    }
+
+    async fn with_providers(pool: &PgPool, key: Option<u8>, routes: Router) -> Self {
+        crate::migrate(pool).await.unwrap();
+        let providers = fixture(routes).await;
         let url = fixture(router(Discover {
             pool: pool.clone(),
             providers: settings::enabled(true, false),
@@ -159,6 +165,51 @@ async fn bundled_search_pages_and_tests_without_a_vault_or_hosted_key() {
         .post("test", json!({"provider":"searxng","api_key":SEARCH_KEY}))
         .await;
     assert_eq!(leaked.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        api.edit(json!({"action":"remove_provider","provider":"searxng"}))
+            .await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}
+
+#[tokio::test]
+async fn a_saved_check_cannot_certify_a_replacement_connection() {
+    let db = test_support::postgres().await;
+    let editor = Arc::new(ApiClient::start(&db.pool, Some(7)).await);
+    assert_eq!(
+        editor.save("brave", SEARCH_KEY).await,
+        StatusCode::NO_CONTENT
+    );
+    let original = editor.providers(PROFILE).await[1]["connection_revision"].clone();
+    let replace = editor.clone();
+    // Re-save even the same key during the upstream request, before its answer arrives.
+    let routes = Router::new().route(
+        "/brave",
+        get(move || async move {
+            assert_eq!(
+                replace.save("brave", SEARCH_KEY).await,
+                StatusCode::NO_CONTENT
+            );
+            Json(json!({"web":{"results":[]}}))
+        }),
+    );
+    let tester = ApiClient::with_providers(&db.pool, Some(7), routes).await;
+    let test = json!({"provider":"brave"});
+    assert_eq!(
+        tester.post("test", test.clone()).await.status(),
+        StatusCode::CONFLICT
+    );
+    let current = editor.providers(PROFILE).await[1]["connection_revision"].clone();
+    assert!(original.is_string() && current.is_string());
+    assert_ne!(original, current);
+    assert_eq!(
+        editor.post("test", test).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        editor.providers(PROFILE).await[1]["connection_revision"],
+        current
+    );
 }
 
 #[tokio::test]

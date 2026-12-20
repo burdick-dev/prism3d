@@ -24,8 +24,7 @@ export function Search({
   const domains = communities.filter(({ domain }) => !excluded.includes(domain)).map(({ domain }) => domain);
   const query = input.trim();
   const submitted = search.scope;
-  const pending = search.isPending && !search.matches;
-  const ready = query && domains.length > 0 && !pending;
+  const ready = canSearch(search, query, domains);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -73,11 +72,7 @@ export function Search({
             Search
           </Button>
         </div>
-        <p>
-          {provider.id === "searxng"
-            ? "Built in · No key · Your query is sent to upstream search engines."
-            : `Uses your ${provider.name} key.`}
-        </p>
+        <p>{providerHint(provider)}</p>
         <SiteChips communities={communities} domains={domains} onToggle={toggleSite} />
       </form>
       {submitted ? (
@@ -95,6 +90,18 @@ export function Search({
       ) : null}
     </>
   );
+}
+
+function canSearch(search: ReturnType<typeof useDiscoverSearch>, query: string, domains: string[]) {
+  // A new search can replace a pending continuation, but not another first page.
+  const waitingForFirstPage = search.isPending && !search.matches;
+  return query.length > 0 && domains.length > 0 && !waitingForFirstPage;
+}
+
+function providerHint(provider: SearchProviderInfo) {
+  return provider.id === "searxng"
+    ? "Built in · No key · Your query is sent to upstream search engines."
+    : `Uses your ${provider.name} key.`;
 }
 
 function SiteChips({

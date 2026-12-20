@@ -18,22 +18,7 @@ type SearchViewProps = {
 export function SearchResults(view: SearchViewProps) {
   const { search, submitted, edit, provider, communities, searchAll } = view;
   const { matches } = search;
-  if (!matches && search.isError) return <SearchUnavailable {...view} />;
-  if (!matches && search.tooLong) {
-    return (
-      <section className="card project-panel">
-        <div role="alert">
-          <h2>Search scope is too long</h2>
-          <p>Shorten your query or select fewer communities, then search again.</p>
-          <p className="project-query">Search: “{submitted.query}”</p>
-        </div>
-        <Button type="button" className="project-chip" onClick={edit}>
-          Edit search
-        </Button>
-      </section>
-    );
-  }
-  if (!matches) return <p role="status">Searching model sites with {provider}…</p>;
+  if (!matches) return <FirstPageStatus {...view} />;
   const { results, next_page, partial } = matches;
   if (!results.length && !next_page) {
     return (
@@ -50,20 +35,33 @@ export function SearchResults(view: SearchViewProps) {
   return <Gallery {...view} matches={matches} />;
 }
 
+function FirstPageStatus(view: SearchViewProps) {
+  const { search, submitted, edit, provider } = view;
+  if (search.isError) return <SearchUnavailable {...view} />;
+  if (!search.tooLong) return <p role="status">Searching model sites with {provider}…</p>;
+  return (
+    <section className="card project-panel">
+      <div role="alert">
+        <h2>Search scope is too long</h2>
+        <p>Shorten your query or select fewer communities, then search again.</p>
+        <p className="project-query">Search: “{submitted.query}”</p>
+      </div>
+      <Button type="button" className="project-chip" onClick={edit}>
+        Edit search
+      </Button>
+    </section>
+  );
+}
+
 function Gallery({ matches, ...view }: SearchViewProps & { matches: DiscoverMatches }) {
   const { submitted, provider, staged, communities, canImport } = view;
-  const { results, partial } = matches;
   return (
     <section className="project-results" aria-label="Search results">
       <header className="discover-heading">
         <h2>
           Results from {provider} for “{submitted.query}”
         </h2>
-        <p role="status">
-          {results.length} {results.length === 1 ? "result" : "results"} loaded
-          {matches.duplicates ? " · Duplicates removed" : null}
-          {partial ? " · Some engines did not answer, so results may be incomplete." : null}
-        </p>
+        <ResultSummary matches={matches} />
         {staged ? (
           <p>
             {staged} is selected. Press Search to ask {staged}.
@@ -71,7 +69,7 @@ function Gallery({ matches, ...view }: SearchViewProps & { matches: DiscoverMatc
         ) : null}
       </header>
       <div className="discover-gallery">
-        {results.map((result) => (
+        {matches.results.map((result) => (
           <ResultCard
             key={result.url}
             result={result}
@@ -83,6 +81,17 @@ function Gallery({ matches, ...view }: SearchViewProps & { matches: DiscoverMatc
       </div>
       <Continuation {...view} />
     </section>
+  );
+}
+
+function ResultSummary({ matches }: { matches: DiscoverMatches }) {
+  const { results, duplicates, partial } = matches;
+  return (
+    <p role="status">
+      {results.length} {results.length === 1 ? "result" : "results"} loaded
+      {duplicates ? " · Duplicates removed" : null}
+      {partial ? " · Some engines did not answer, so results may be incomplete." : null}
+    </p>
   );
 }
 
@@ -102,6 +111,10 @@ function Continuation({ search, provider, staged, switchProvider }: SearchViewPr
       </div>
     );
   }
+  return <LoadMore search={search} provider={provider} staged={staged} />;
+}
+
+function LoadMore({ search, provider, staged }: Pick<SearchViewProps, "search" | "provider" | "staged">) {
   return (
     <div className="project-chips">
       <Button type="button" className="project-chip" disabled={search.isPending} onClick={search.loadMore}>

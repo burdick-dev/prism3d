@@ -7,7 +7,7 @@ use rustix::io::Errno;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{ApiError, Filesystem, Root, directory_flags};
+use super::{ApiError, Filesystem, Reader, Root, directory_flags};
 use crate::library::storage::publication::{MANIFEST_LIMIT, ProjectManifest, WorkingFile};
 
 impl Filesystem {
@@ -67,7 +67,7 @@ impl Root {
         sha256: [u8; 32],
     ) -> io::Result<bool> {
         let create = |out: &mut File| {
-            if io::copy(&mut file.take(size + 1), out)? != size {
+            if io::copy(&mut Reader(file).take(size + 1), out)? != size {
                 return Err(io::Error::other("working file length changed"));
             }
             Ok(())
@@ -177,6 +177,6 @@ fn matches_working_copy(existing: File, size: u64, sha256: [u8; 32]) -> io::Resu
         return Ok(false);
     }
     let mut hash = Sha256::new();
-    let count = io::copy(&mut existing.take(size + 1), &mut hash)?;
+    let count = io::copy(&mut Reader(existing).take(size + 1), &mut hash)?;
     Ok(count == size && hash.finalize()[..] == sha256)
 }

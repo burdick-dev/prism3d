@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { useId } from "react";
 import { duplicateNames } from "../browser/catalog";
 import { projectDownload } from "../data/library-api";
 import { projectSize } from "../data/project-presentation";
@@ -19,9 +19,7 @@ export function CapturedFiles({ snapshot }: { snapshot: Detail }) {
   const revisions = revisionLabels([...snapshot.files, ...dependencies]);
   return (
     <>
-      <SnapshotAction snapshot={snapshot} action="zip_export">
-        <Archive snapshot={snapshot} />
-      </SnapshotAction>
+      <Archive snapshot={snapshot} />
       {groups(snapshot).map(({ id, name, entries }) => (
         <Group key={id} name={name} projectId={project_id} entries={entries} revisions={revisions} />
       ))}
@@ -32,36 +30,6 @@ export function CapturedFiles({ snapshot }: { snapshot: Detail }) {
   );
 }
 
-type Action = "zip_export" | "restore";
-
-function effectiveUse({ permissions }: Entry, action: Action) {
-  const declared = permissions?.uses[action] ?? "unknown";
-  if (declared === "allowed" && permissions?.in_scope === false) return "unknown";
-  return declared;
-}
-
-function affectedRevision(snapshot: Detail, action: Action) {
-  const matches = (entry: Entry) => effectiveUse(entry, action) === snapshot[action];
-  const dependency = snapshot.dependencies.find(matches);
-  const entry = dependency ?? snapshot.files.find(matches);
-  if (!entry) return "Check selected files and historical dependencies.";
-  const names = revisionLabels([...snapshot.files, ...snapshot.dependencies]);
-  return `${dependency ? "Historical dependency" : "Selected file"}: ${names.get(entry.revision_id)}.`;
-}
-
-type ActionProps = { snapshot: Detail; action: Action; children: ReactNode };
-
-export function SnapshotAction({ snapshot, action, children }: ActionProps) {
-  const state = snapshot[action];
-  if (state !== "restricted" && state !== "unknown") return children;
-  const name = action === "zip_export" ? "ZIP export" : "Restore";
-  return (
-    <p>
-      {name} unavailable: permission is {state}. {affectedRevision(snapshot, action)}
-    </p>
-  );
-}
-
 function Archive({ snapshot }: { snapshot: Detail }) {
   const files = [...snapshot.files, ...snapshot.dependencies];
   const bytes = files.reduce((sum, file) => sum + (file.size ?? 0), 0);
@@ -69,8 +37,8 @@ function Archive({ snapshot }: { snapshot: Detail }) {
   return (
     <div className="library-file-row">
       <p className="library-file-meta">
-        Check older revisions before sharing. The ZIP includes edit parents, saved inputs and the original import.
-        Limit: 1,000 files including dependencies, 512 MiB.
+        The ZIP includes edit parents, saved inputs and the original import. Limit: 1,000 files including dependencies,
+        512 MiB.
       </p>
       {tooLarge ? (
         <p>Too large for a ZIP. Download revisions individually.</p>
@@ -142,7 +110,7 @@ function Revision({ projectId, entry, revisions }: Context & { entry: Entry }) {
         </p>
         {rebuilt && <p>Rebuilt from parts. This may differ from the imported 3MF.</p>}
         <Sources entry={entry} revisions={revisions} />
-        <RevisionCredit revision={entry} label={name} />
+        <RevisionCredit attribution={entry.attribution} label={name} />
       </div>
       <a className="project-chip" href={href} aria-label={`${action} ${name}`} download>
         {action}

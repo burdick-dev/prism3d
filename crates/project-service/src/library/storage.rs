@@ -32,20 +32,6 @@ pub(super) fn open_fetched(spool: &TempDir, key: BlobKey) -> std::io::Result<std
     std::fs::File::open(entry)
 }
 
-pub(super) async fn with_worker<T: Send + 'static>(
-    permit: tokio::sync::SemaphorePermit<'static>,
-    operation: &'static str,
-    job: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, ApiError> {
-    tokio::task::spawn_blocking(move || {
-        // A timed-out request cannot cancel a worker stuck on a mounted drive.
-        let _permit = permit;
-        job()
-    })
-    .await
-    .map_err(|_| ApiError::internal(operation))
-}
-
 async fn blocking<T: Send + 'static>(
     operation: &'static str,
     job: impl FnOnce() -> std::io::Result<T> + Send + 'static,
@@ -62,7 +48,7 @@ async fn run<T: Send + 'static>(
     let permit = workers
         .try_acquire()
         .map_err(|_| ApiError::storage(operation))?;
-    with_worker(permit, operation, job)
+    super::worker::run(permit, operation, job)
         .await?
         .map_err(|_| ApiError::storage(operation))
 }

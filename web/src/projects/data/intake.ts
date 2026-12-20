@@ -1,6 +1,5 @@
 import type { ProjectHistory, ProjectModel } from "./file-api";
-import { extension, fileProblem } from "./import-file";
-import { checkSources } from "./intake-rights";
+import { extension, fileProblem, missingSources } from "./import-file";
 import type { InboxSource, Project } from "./library-api";
 
 export type IntakeCandidate = { id: string; name: string };
@@ -46,7 +45,7 @@ function acceptUpdate(history: ProjectHistory, updates: Set<string>, parent: str
   const file = history.files.find(({ revisions }) => revisions.some(({ id }) => id === parent));
   const revision = file?.revisions.find(({ id }) => id === parent);
   if (!file || !revision || updates.has(file.id)) return false;
-  if (extension(name) !== extension(revision.file_name) || checkSources(history, [parent])) return false;
+  if (extension(name) !== extension(revision.file_name) || missingSources(history, [parent])) return false;
   updates.add(file.id);
   return true;
 }
@@ -87,7 +86,7 @@ function decisions(
   return { destination, entries };
 }
 
-/** Offline only. This produces grouping decisions, not storage consent or a request. */
+/** Offline only. This produces grouping decisions, not a request. */
 export function previewIntake(
   selection: readonly Selection[],
   destination: Destination,

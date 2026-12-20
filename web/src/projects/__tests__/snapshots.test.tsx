@@ -95,23 +95,14 @@ test("readers open captured groups and download exact revisions, legacy parents 
     `${detail}/revisions/import/download`,
   );
   expect(section.getByRole("link", { name: "Download ZIP" }).getAttribute("href")).toBe(`${path}/saved/download`);
-  expect(section.getByText(/before sharing/i)).toBeTruthy();
+  expect(section.getByText(/ZIP includes edit parents/i)).toBeTruthy();
+  expect(section.queryAllByText(/before sharing/i).length).toBe(0);
   expect(section.queryByRole("textbox")).toBeNull();
   expect(section.queryByRole("button", { name: /release|restore|create/i })).toBeNull();
   expect(api.sent("POST", scan)).toHaveLength(0);
 });
 
-test("unreviewed historical inputs are named when their ZIP permission is unknown", async () => {
-  const { user, api, section, view } = await browse();
-  const permissions = { basis: "permission", uses: { zip_export: "allowed" } };
-  const files = saved.files.map((file) => ({ ...file, permissions }));
-  api.route(`GET ${path}/saved`, { body: { ...saved, files, zip_export: "unknown" } });
-  await user.click(view);
-  expect(await section.findByText(/ZIP export.*unknown.*historical dependency.*old.3mf, revision 1/i)).toBeTruthy();
-  expect(section.queryByRole("link", { name: "Download ZIP" })).toBeNull();
-});
-
-test("a historical input can prevent ZIP export without hiding its credits or individual download", async () => {
+test("a reader can download a ZIP and inspect historical credits despite legacy restrictions", async () => {
   const { user, api, section, view } = await browse();
   const attribution = {
     method: "download",
@@ -121,25 +112,20 @@ test("a historical input can prevent ZIP export without hiding its credits or in
   };
   const permissions = { basis: "permission", uses: { zip_export: "restricted" } };
   const dependencies = [{ ...original, attribution, permissions }];
-  const files = [{ ...clip, permissions: { basis: "own_design", uses: { zip_export: "allowed" } } }, plate];
-  api.route(`GET ${path}/saved`, { body: { ...saved, files, dependencies, zip_export: "restricted" } });
+  api.route(`GET ${path}/saved`, { body: { ...saved, dependencies, zip_export: "restricted", restore: "allowed" } });
   await user.click(view);
   const older = within(await section.findByRole("region", { name: "Dependencies" }));
-  expect(section.queryAllByRole("link", { name: "Download ZIP" }).length).toBe(0);
-  expect(section.getByText(/ZIP export.*restricted.*historical dependency.*old.3mf, revision 1/i)).toBeTruthy();
+  expect(section.getByRole("link", { name: "Download ZIP" })).toBeTruthy();
+  expect(section.queryByRole("button", { name: /restore/i })).toBeNull();
   expect(older.getByRole("link", { name: /download rebuilt old.3mf/i })).toBeTruthy();
-  await user.click(older.getByText(/attribution and permissions/i));
+  await user.click(older.getByLabelText("Attribution for old.3mf, revision 1"));
   expect(older.getByRole("row", { name: "Creator River Unknown" })).toBeTruthy();
   const source = older.getByRole("link", { name: "Open listing on Printables" });
   expect(source.getAttribute("href")).toBe(attribution.user.source_url);
   expect(source.getAttribute("rel")).toContain("noreferrer");
   expect(source.getAttribute("target")).toBe("_blank");
   expect(older.getByRole("row", { name: "Profile author Unknown Sam" })).toBeTruthy();
-  expect(older.getByText(/ZIP export: restricted/)).toBeTruthy();
-  const selected = within(section.getByRole("region", { name: "Clasp" }));
-  await user.click(selected.getByText(/attribution and permissions/i));
-  expect(selected.getByText(/own design/i)).toBeTruthy();
-  expect(selected.getByText(/ZIP export: allowed/)).toBeTruthy();
+  expect(section.queryByText(/permission|ZIP export:/i)).toBeNull();
 });
 
 test("a missing snapshot never displays the previous selection or upstream error text", async () => {

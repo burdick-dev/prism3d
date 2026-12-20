@@ -86,8 +86,9 @@ mod platform {
     use tokio::time::Instant;
 
     use super::{ApiError, Entry, Listing, Path, unavailable};
-    use crate::library::storage::{read_only, with_worker};
+    use crate::library::storage::read_only;
     use crate::library::upload::valid_file_name;
+    use crate::library::worker;
 
     const SCAN_LIMIT: usize = 1024;
     const RESULT_LIMIT: usize = 100;
@@ -104,7 +105,7 @@ mod platform {
         static WORKERS: Semaphore = Semaphore::const_new(4);
         tokio::time::timeout_at(deadline, async {
             let permit = WORKERS.acquire().await.map_err(|_| unavailable())?;
-            with_worker(permit, "read Inbox", job).await?
+            worker::run(permit, "read Inbox", job).await?
         })
         .await
         .map_err(|_| unavailable())?
@@ -314,7 +315,7 @@ mod platform {
     ) -> Result<(), ApiError> {
         let root = Root::open(path)?;
         let (mut file, entry) = root.selection(name, version, maximum)?;
-        let mut bounded = (&mut file).take(entry.size + 1);
+        let mut bounded = worker::Reader(&mut file).take(entry.size + 1);
         let copied = io::copy(&mut bounded, &mut output).map_err(|_| unavailable())?;
         let after = file.metadata().map_err(|_| stale())?;
         if copied != entry.size || root.version(name, &after) != version {

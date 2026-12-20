@@ -102,12 +102,9 @@ pub(super) async fn save(
         )
     })?;
     let limits = state.limits;
-    let input = timeout(
-        upload::UPLOAD_TIMEOUT,
-        receive(multipart, limits.archive_bytes),
-    )
-    .await
-    .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "File upload timed out."))??;
+    let input = timeout(upload::UPLOAD_TIMEOUT, receive(multipart))
+        .await
+        .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "File upload timed out."))??;
     let file = with_codec(lease.clone(), move || {
         StagedFile::stage(input.file, input.name, limits)
     })
@@ -134,7 +131,7 @@ pub(super) async fn save(
     save.check_targets(&mut tx).await?;
     settings::reserve(&mut tx, binding.0).await?;
     let backend = settings::backend(&mut tx, &state, binding.0).await?;
-    timeout(STORAGE_TIMEOUT, save.file.store(&backend, limits, &lease))
+    timeout(STORAGE_TIMEOUT, save.file.store(&backend, &lease))
         .await
         .map_err(|_| ApiError::storage("time out storing project file"))??;
     // Only hold project and membership locks while publishing. A move or
@@ -210,7 +207,7 @@ impl Fields {
             }
             Some("source_url") if self.source_url.is_none() => {
                 let url = upload::read_text(field).await?;
-                super::rights::validate_address(&url)?;
+                super::credit::validate_address(&url)?;
                 self.source_url = Some(url);
             }
             Some("parent_revision_id") if self.parent.is_none() => {
@@ -228,7 +225,7 @@ impl Fields {
     }
 }
 
-async fn receive(mut multipart: Multipart, limit: u64) -> Result<Input, ApiError> {
+async fn receive(mut multipart: Multipart) -> Result<Input, ApiError> {
     let mut fields = Fields::default();
     let mut file = None;
     while let Some(field) = multipart
@@ -239,7 +236,7 @@ async fn receive(mut multipart: Multipart, limit: u64) -> Result<Input, ApiError
         match field.name() {
             Some("file") if file.is_none() => {
                 let name = file_name(field.file_name().unwrap_or_default())?;
-                file = Some((name, upload::spool(field, limit).await?));
+                file = Some((name, upload::Scratch::default().spool(field).await?));
             }
             _ => fields.read(field).await?,
         }

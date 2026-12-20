@@ -59,7 +59,7 @@ pub(super) async fn local(
     body: Body,
 ) -> Reply {
     require_local(&headers, profile)?;
-    import(state, profile, body, Mode::OwnDesign).await
+    import(state, profile, body, Mode::Attributed).await
 }
 
 pub(super) fn require_local(headers: &HeaderMap, profile: Profile) -> Result<(), ApiError> {
@@ -178,7 +178,10 @@ fn fingerprint(upload: &Import, staged: &StagedOriginal) -> Result<[u8; 32], Api
     // A receipt must survive changes to the presentation and wire structs.
     // The profile and import ID already form the receipt's primary key.
     let bytes = serde_json::to_vec(&(
-        "own_design:v1",
+        match upload.mode {
+            Mode::OwnDesign => "own_design:v1",
+            _ => "local:v1",
+        },
         upload.location_id,
         &upload.title,
         &upload.source_url,
@@ -199,8 +202,7 @@ async fn import(state: Library, profile: Profile, body: Body, mode: Mode) -> Rep
             "Send the import as multipart form data.",
         )
     })?;
-    let limits = state.limits;
-    let (upload, source) = upload::receive(multipart, limits, mode).await?;
+    let (upload, source) = upload::receive(multipart, mode).await?;
     let import_id = upload.import_id;
     if mode == Mode::Listing {
         let mut db = state.pool.acquire().await?;
@@ -214,11 +216,11 @@ async fn import(state: Library, profile: Profile, body: Body, mode: Mode) -> Rep
         .map_err(Failure::File)?;
     let file_name = upload.file_name.clone();
     let original = with_codec(lease.clone(), move || {
-        StagedOriginal::capture(file, file_name, limits)
+        StagedOriginal::capture(file, file_name)
     })
     .await
     .map_err(Failure::File)?;
-    let intent = (mode == Mode::OwnDesign)
+    let intent = (mode != Mode::Listing)
         .then(|| fingerprint(&upload, &original))
         .transpose()?;
     publish(
@@ -267,7 +269,7 @@ async fn publish(
     let staged = with_codec(lease.clone(), move || original.validate(limits))
         .await
         .map_err(Failure::File)?;
-    tokio::time::timeout(STORAGE_TIMEOUT, staged.store(&backend, limits, &lease))
+    tokio::time::timeout(STORAGE_TIMEOUT, staged.store(&backend, &lease))
         .await
         .map_err(|_| ApiError::storage("time out storing project file"))??;
     // Serialize receipt creation only after I/O. The location reservation
@@ -285,13 +287,12 @@ async fn publish(
         intent,
     };
     let project = store::insert(&mut tx, profile.0, input, location).await?;
-    super::rights::record(
+    super::credit::record(
         &mut tx,
         project.revision_id,
         method,
         None,
         staged.embedded.as_ref(),
-        None,
     )
     .await?;
     let incoming = (project.revision_id, staged.content);

@@ -16,7 +16,7 @@ export function DropZone({
       label="3MF file"
       accept=".3mf"
       prompt={destination ? "Drop your downloaded 3MF here" : "Choose an available location before importing"}
-      detail="One .3mf file · Up to 64 MiB"
+      detail="One .3mf file"
       release={["Release to import", destination ?? ""]}
       disabled={!destination}
       check={fileProblem}

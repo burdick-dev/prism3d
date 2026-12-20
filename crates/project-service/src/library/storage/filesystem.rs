@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::read_only::{MARKER, directory, directory_flags, regular_file};
 use super::{ApiError, BlobKey, Limits, blocking, spool_limit};
+use crate::library::worker::Reader;
 
 #[derive(Clone)]
 pub(in crate::library) struct Filesystem {
@@ -176,9 +177,9 @@ impl VerificationBudget {
         let invalid = io::ErrorKind::InvalidData;
         let size = file.metadata()?.len();
         self.compressed = self.compressed.checked_sub(size).ok_or(invalid)?;
-        let mut gzip = GzDecoder::new(BufReader::new(file.take(size + 1)));
+        let mut gzip = GzDecoder::new(BufReader::new(Reader(file).take(size + 1)));
         let mut hash = Sha256::new();
-        let bytes = io::copy(&mut gzip.by_ref().take(self.expanded + 1), &mut hash)?;
+        let bytes = io::copy(&mut Reader(&mut gzip).take(self.expanded + 1), &mut hash)?;
         self.expanded = self.expanded.checked_sub(bytes).ok_or(invalid)?;
         if !gzip.into_inner().fill_buf()?.is_empty() || hash.finalize()[..] != key.bytes() {
             return Err(invalid.into());
@@ -230,7 +231,7 @@ impl Root {
         let existing = match self.file(&name) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                if self.publish(&name, open_spooled(path)?)? {
+                if self.publish(&name, Reader(open_spooled(path)?))? {
                     return Ok(());
                 }
                 // Verify the concurrent winner just like any existing blob.
@@ -251,7 +252,7 @@ impl Root {
         let flags =
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW;
         let mut output = File::from(fs::openat(spool, name, flags, Mode::RUSR | Mode::WUSR)?);
-        if io::copy(&mut source.take(size + 1), &mut output)? != size {
+        if io::copy(&mut Reader(source).take(size + 1), &mut output)? != size {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(size)

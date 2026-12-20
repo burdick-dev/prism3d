@@ -98,8 +98,12 @@ for (const [width, scheme, accent, axis] of [
     await page.keyboard.press("Enter");
     await expect(library).toHaveAttribute("aria-current", "page");
 
-    const storage = await page.getByRole("heading", { name: "Storage locations" }).boundingBox();
-    const discover = await page.getByRole("heading", { name: "Discover search" }).boundingBox();
+    const storageHeading = page.getByRole("heading", { name: "Storage locations" });
+    const discoverHeading = page.getByRole("heading", { name: "Discover search" });
+    await expect(storageHeading).toBeVisible();
+    await expect(discoverHeading).toBeVisible();
+    const storage = await storageHeading.boundingBox();
+    const discover = await discoverHeading.boundingBox();
     if (!storage || !discover) throw new Error("The Library settings were not laid out");
     expect(discover[axis]).toBeGreaterThan(storage[axis]);
     await page.goBack();

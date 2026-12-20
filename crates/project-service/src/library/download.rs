@@ -54,7 +54,7 @@ async fn serve(
         _ => {
             let original = revision.original.ok_or_else(ApiError::not_found)?.0;
             let backend = settings::reader(&state, revision.location_id).await?;
-            super::original::download(original, &backend, state.limits, &lease).await?
+            super::original::download(original, &backend, &lease).await?
         }
     };
     let stream = ReaderStream::new(tokio::fs::File::from_std(file)).map(move |chunk| {

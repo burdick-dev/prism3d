@@ -12,7 +12,9 @@ Compose creates a private RustFS bucket for the Library and manages its local cr
 
 ## Upgrading to local designs
 
-Projects applies migrations 14 (local designs), 15 (grouped import receipts), 16 (revision credit and permissions) and 17 (starting from a saved revision) before it starts listening. **Do not run old and new Projects instances together.** Older instances may expect every project to have a listing URL, miss a grouped retry or bypass permission checks.
+Projects applies migrations 14 (local designs), 15 (grouped import receipts), 16 (revision credit and legacy reviews) and 17 (starting from a saved revision) before it starts listening. **Do not run old and new Projects instances together.** Older instances may expect a listing URL, miss a grouped retry, require a declaration or reject large originals. Existing private reviews stay in the database but are no longer collected or enforced.
+
+**Do not roll back just the binary.** After a save above 64 MiB, a version with the former file limit cannot download or move that original, even with the same database and storage. The revision, receipt and bytes are still there. Restart a compatible version to regain access without losing later saves.
 
 An instance older than migration 17 cannot restore a snapshot containing a revision copied from another history. It omits the required source reference. If this happens, the snapshot is intact. Stop the old instances and retry the restore on the upgraded service. Disabling new copies does not fix restores of existing snapshots.
 
@@ -24,7 +26,7 @@ If reverting is unavoidable, first back up the current state separately. Restore
 
 ## Find your projects
 
-The [grouped import API](../development/README.md#import-a-reviewed-group-of-local-designs) can save your own designs together. A CAD original, its STEP and mesh exports, and two print profiles can share one project without sharing a file history. This is an API capability, not a new file chooser. **Import 3MF**, Discover and Inbox still take one completed 3MF at a time. Do not drop a ZIP into those controls.
+The [grouped import API](../development/README.md#import-a-reviewed-group-of-local-designs) can save related files together. A CAD original, its STEP and mesh exports, and two print profiles can share one project without sharing a file history. This is an API capability, not a new file chooser. **Import 3MF**, Discover and Inbox still take one completed 3MF at a time. Do not drop a ZIP into those controls.
 
 The former **Projects** menu entry is now two destinations. Choose **Library → Projects** (`/projects/library`) to browse saved projects or **Library → Discover** to search model sites. Existing `/projects`, `/projects/` and `/projects/discover` bookmarks still open Discover. Import and individual project links keep their destinations.
 
@@ -65,7 +67,11 @@ Choose **Resume → Open project** to return to the selected work. If the select
 2. Sign in on the original site if needed. On MakerWorld, choose a print profile. On Printables, check the model's files for a `.3mf`. Download it using the site's own controls and wait for it to finish.
 3. Return to Discover. Check **Save to**, then drop the completed file into the dashed box or use **Choose file**. If your browser's Downloads panel supplies a link instead of a file, drag from your file manager instead.
 
-**Check permission before choosing a file.** Choosing or dropping one 3MF (up to 64 MiB) sends it and the listing details to the workshop immediately. Your local copy stays on your device. If you're unsure you can store a copy there, cancel, choose **Copy source link** on the result and use **Workspace → My Designs → Add a design → Save a link**. This stores a private address, not a file or preview.
+Choosing or dropping one 3MF sends it and the listing details to the workshop immediately. Your local copy stays on your device. To bookmark it instead, choose **Copy source link** on the result and use **Workspace → My Designs → Add a design → Save a link**. This stores a private address, not a file or preview.
+
+Library doesn't reject a file based on its download size. Large transfers still need enough time and temporary storage. A ZIP or 3MF can expand to many times its original size, so Projects limits how much it unpacks. If you reach that limit, try a smaller bundle, add the files separately or re-export the 3MF.
+
+If Projects reports a temporary storage problem, check free space on the **Projects server**, not just the Library destination. An upload and its staged copy can exist at the same time. Free up space or provide a larger temporary volume and retry.
 
 When a MakerWorld result links to a specific profile, Discover shows its number beside the title. This identifies the link, not the file. If you download a different profile, use **Import 3MF** with the correct listing address for a new project, or [save it in an existing project](#compare-an-updated-download). Projects doesn't read the other tab or track your downloads.
 
@@ -92,7 +98,7 @@ The `projects_blobs` Compose volume holds the files and Postgres holds the Libra
 
 ### Projects without a listing
 
-The Projects API can also start a project from your own CAD, exchange, mesh or 3MF file. The **Import 3MF** screen still expects a listing. Projects created without one have no external listing link. A STEP file, for example, has **Download original**, not a rebuilt 3MF. You can add representations, save revisions, capture a snapshot or link the project to My Designs just as you can for an imported 3MF.
+The Projects API can also start a project from a CAD, exchange, mesh or 3MF file. The **Import 3MF** screen still expects a listing. Projects created without one have no external listing link. A STEP file, for example, has **Download original**, not a rebuilt 3MF. You can add representations, save revisions, capture a snapshot or link the project to My Designs just as you can for an imported 3MF.
 
 ## Browse a project's files
 
@@ -106,15 +112,13 @@ Use **Find files** to search by name (including an earlier saved name), model, k
 
 **Trace** opens a revision's recorded inputs and direct outputs. Follow any step to inspect its own tool, settings and connections. An edit parent is not an input. **Open in history** takes you to the exact revision, even if it was hidden by a filter. A missing input record means Projects does not know that relationship.
 
-### Check credit and permissions
+### Check attribution
 
-Expand **Attribution and permissions** on a save or snapshot entry. The project header describes only the initial save. A second print profile can have a different author and license. Compare what the person entered with what the file says. “Unknown” means no claim was recorded; the profile that saved a file is not automatically its creator.
+Expand **Attribution** on a save or snapshot entry. The project header describes only the initial save. A second print profile can have a different author and license. Compare what the person entered with what the file says. “Unknown” means no claim was recorded; the profile that saved a file is not automatically its creator.
 
 Use **Open listing** there to return to that save's source for updates, creator credit or posting a make. The link appears only for a valid listing address supplied with that save. Projects never posts on your behalf.
 
-For reviewed imports, permission to store a file and publish its editable copy does not imply permission to remix it, restore a copy or export a ZIP. Check older parents and inputs as well as the latest file. A restricted or unresolved use can prevent the whole action. A different storage location or audience isn't covered by a private review. Private evidence references are not included in ZIPs.
-
-If permission is unclear, keep a link in **My Designs** instead of uploading. “Unreviewed” describes the existing workflow, not permission to distribute a design. A listing link, successful download or personal printing license isn't proof that the file may be hosted or shared.
+License information is an optional note. It doesn't change who can access or edit the project.
 
 ### Preview a revision
 
@@ -131,7 +135,7 @@ If a format isn't supported, including STEP and native CAD files, download the r
 
 ## Add a file or save a revision
 
-Open a saved project and choose **Add file** under **Files**. Add one non-empty file at a time, up to 64 MiB. You can keep CAD source, STEP exports, meshes, G-code, assembly instructions, images and other supporting files together. Files stay in the project's storage location. Adding one doesn't create another Library entry or replace the imported 3MF.
+Open a saved project and choose **Add file** under **Files**. Add one non-empty file at a time. You can keep CAD source, STEP exports, meshes, G-code, assembly instructions, images and other supporting files together. Files stay in the project's storage location. Adding one doesn't create another Library entry or replace the imported 3MF.
 
 Choose **Save revision** on the version you edited. You may change the name, but keep the same extension. To store a different representation, such as a STEP export of a CAD file, use **Add file** instead. Two files with the same name still have separate histories.
 
@@ -150,7 +154,7 @@ Select the completed file. If it came from a listing, paste its public address i
 
 **Matching saves** compares names, exact listing addresses and, when your browser supports it, original file contents on your device. It includes older saves and shows why each one matched. Nothing is uploaded until you confirm. Matches never change the action or parent. If you chose the wrong one, cancel and reopen the correct action.
 
-Check permission to store the download before saving. The new save records its own listing and available embedded 3MF details, not the earlier save's license or permissions. Use **Attribution and permissions** to check them. A link in My Designs to a specific earlier revision still opens that revision.
+The new save records its own listing and available embedded 3MF details, not the earlier save's license. Use **Attribution** to check them. A link in My Designs to a specific earlier revision still opens that revision.
 
 ## Organize models and trace a print
 
@@ -165,7 +169,7 @@ For example, to document a two-part print made in external tools:
 
 Inputs are optional. Leave them blank if you don't know what was used. You can record up to 32 inputs from other files in the same project. Once recorded, they stay with that revision. To change them, save a new revision. The parent selected by **Save revision** describes an edit to the same file, not the files used to produce it.
 
-Record known inputs **before** starting a project or model from a saved revision. The copy keeps the credit and restrictions of the source, its parents and its inputs. You can't add inputs later to those source revisions. Save a new revision to record a different set of inputs.
+Record known inputs **before** starting a project or model from a saved revision. The copy keeps the credit of the source, its parents and its inputs. You can't add inputs later to those source revisions. Save a new revision to record a different set of inputs.
 
 ## Save a project snapshot
 
@@ -212,13 +216,13 @@ Folders appear as needed. Unassigned CAD, exchange and mesh files go directly un
 | Moved or renamed | **Confirm move** follows the new path without changing the saved revision, its original filename or its model. Projects suggests a move only for an unambiguous match of content and extension. |
 | Missing copy | **Restore copy** recreates the file from saved bytes if the path is still empty. Nothing is deleted from history. |
 | Edited older copy | Confirm that you want to branch, then **Save branch**. The older copy determines the parent. Both lines of work remain downloadable. |
-| Pending | Wait for the editor to finish, then scan again. Check for an empty, oversized, linked or blocked file if it stays pending. |
+| Pending | Wait for the editor to finish, then scan again. Check for an empty, linked or blocked file if it stays pending. |
 
 Projects waits at least two seconds after a write before accepting a copy. It checks the file again when you confirm. If the bytes, project or storage location have changed, scan again and review the new result. External revisions are labeled **External edit**: the reviewer is not assumed to be the author. Adding a file never runs it or sends it to a printer.
 
 If a file was renamed **and** edited, Projects may show a new file and a missing copy. To continue its existing history, use **Save revision** on the revision you edited and upload the changed file instead of adding an unrelated history. Browser uploads still use distinct names such as `Clamp~r2.FCStd`. The manifest identifies the newest save of each file, including a save from an earlier branch. Older copies and paths left behind by regrouping are not removed. Allow space for these copies in addition to immutable history.
 
-**Limits:** Scans check only this project's directory, not other projects or private blobs. They skip hidden files, common temporary, lock and backup names, and likely credentials. Keep secrets outside the working directory; filename filters cannot identify all sensitive content. A scan supports up to 1,000 entries, eight path components and 256 MiB of file hashing. A single file must be nonempty and at most 64 MiB to import. Incomplete listings, storage outages and a missing or altered `project.json` are errors, not evidence of deletion. For a damaged manifest, preserve the existing copy elsewhere and restore the exact **Download project.json** bytes at the project root.
+**Limits:** Scans check only this project's directory, not other projects or private blobs. They skip hidden files, common temporary, lock and backup names, and likely credentials. Keep secrets outside the working directory; filename filters cannot identify all sensitive content. A scan supports up to 1,000 entries and eight path components. Incomplete listings, storage outages and a missing or altered `project.json` are errors, not evidence of deletion. For a damaged manifest, preserve the existing copy elsewhere and restore the exact **Download project.json** bytes at the project root.
 
 **Update pending** does not undo the Library save. If a file already occupies the intended path, preserve it elsewhere before choosing **Retry update**. Check permissions and available space if storage is unavailable. An older project without a directory can be prepared by a writer with **Prepare working directory**, or on the next change. A 3MF rebuilt from legacy parts is marked `rebuilt` in the manifest, not presented as an exact original.
 
@@ -321,7 +325,7 @@ services:
 1. In a Discover import, check **Save to**, then **Choose from Inbox**. Choose the folder if there are several. Use **Import** on the file you want. Discover supplies the original listing.
 2. Alternatively, in **Library → Import 3MF**, use **Choose from Inbox** and select the file. Enter the original listing URL, check the destination and choose **Save project**.
 
-Use **Refresh Inbox** after a transfer completes. Only files directly in the folder are eligible. Hidden files, links, empty files, downloads over 64 MiB and files modified in the last two seconds are excluded. If the folder's clock is ahead of the server, Projects waits two seconds and lists only future-dated files that stayed unchanged. For reliable handoff, transfer under a temporary name, then rename to `.3mf` when complete. The server checks that the selection hasn't changed and validates the 3MF before saving.
+Use **Refresh Inbox** after a transfer completes. Only files directly in the folder are eligible. Hidden files, links, empty files and files modified in the last two seconds are excluded. If the folder's clock is ahead of the server, Projects waits two seconds and lists only future-dated files that stayed unchanged. For reliable handoff, transfer under a temporary name, then rename to `.3mf` when complete. The server checks that the selection hasn't changed and validates the 3MF before saving.
 
 If the file changed or the package is invalid, refresh the Inbox and choose a completed 3MF again. If the problem is a form field or destination, correct it without reselecting the file.
 

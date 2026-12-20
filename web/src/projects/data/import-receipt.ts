@@ -67,7 +67,7 @@ function matchesEntries(saved: SavedEntry[], expected: readonly ExpectedEntry[])
   return saved.every((entry, index) => matches(entry, expected[index]));
 }
 
-/** Read only. Even a confirmed miss is not permission to upload a reviewed group. */
+/** Read only. Never start a group upload, even after a confirmed miss. */
 export async function recoverGroup(attempt: GroupAttempt, scope: string): Promise<GroupReceipt | null> {
   if (!scope || !attempt.entries.length) throw new Error(uncertain);
   const response = await lookup(attempt.import_id, scope);

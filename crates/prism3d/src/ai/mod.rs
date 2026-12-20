@@ -6,7 +6,7 @@ mod chatgpt;
 mod check;
 mod choices;
 mod http;
-mod key_check;
+pub(crate) mod key_check;
 mod models;
 mod provider;
 mod reach;

@@ -26,14 +26,24 @@ import { usePrinters } from "./data/use-printers";
 import { RemoveDialog } from "./dialogs/remove-dialog";
 import { StopDialog } from "./dialogs/stop-dialog";
 import { AddPrinter } from "./forms/add-printer";
+import { AddPrusa } from "./forms/add-prusa";
 import { EditPrinter } from "./forms/edit-printer";
 import { Workshop } from "./workshop";
 
 type View = { kind: "workshop" } | { kind: "add" } | { kind: "edit"; id: string };
 type Confirming = { kind: "remove" | "stop"; printer: Printer };
 
-/** The workshop: the printer list, the add and edit forms, and the remove and stop dialogs. */
 export function WorkshopScreen() {
+  // AddPrusa consumes the return parameters. Open the fleet afresh after review.
+  const [returning, setReturning] = useState(
+    () => window.location.pathname === "/" && new URLSearchParams(window.location.search).has("prusa"),
+  );
+  if (returning) return <AddPrusa onCancel={() => setReturning(false)} />;
+  return <FleetScreen />;
+}
+
+/** The workshop: the printer list, the add and edit forms, and the remove and stop dialogs. */
+function FleetScreen() {
   const { printers, error, reload } = usePrinters();
   useEffect(() => startChanges(), []);
   const models = useModels();

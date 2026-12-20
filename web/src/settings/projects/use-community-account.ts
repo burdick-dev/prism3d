@@ -24,8 +24,7 @@ const returns: Record<string, string> = {
 
 type Feedback = { kind: "error" | "success"; message: string };
 
-function callbackNotice(): Feedback | undefined {
-  const values = new URLSearchParams(window.location.search).getAll("community");
+export function callbackNotice(values: string[]): Feedback | undefined {
   if (values.length !== 1) return;
   // Even a `connected` return is not evidence of a grant. Only show the status read from Settings.
   if (Object.hasOwn(returns, values[0])) return { kind: "error", message: returns[values[0]] };
@@ -68,10 +67,10 @@ function useAccountStatus(client: QueryClient) {
   );
 }
 
-export function useCommunityAccount() {
+export function useCommunityAccount(initialNotice?: Feedback) {
   const [client] = useState(() => new QueryClient());
   const query = useAccountStatus(client);
-  const [notice, setNotice] = useState(callbackNotice);
+  const [notice, setNotice] = useState(initialNotice);
   const [dialog, setDialog] = useState<"connect" | "disconnect">();
   const mutation = useMutation(
     {

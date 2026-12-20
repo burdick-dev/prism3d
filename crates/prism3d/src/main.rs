@@ -141,6 +141,9 @@ async fn run() -> Result<(), String> {
         changes,
         home_assistant,
         settings_key: settings_key.map(Arc::new),
+        prusa: env::var("PRISM3D_PRUSA_MCP_ENABLED")
+            .is_ok_and(|value| value == "true")
+            .then(prism3d::prusa::Connector::enabled),
         ai_reach: prism3d::AiReach::default(),
     };
     prism3d::resume(&state.pool, &state.http, &state.sessions)

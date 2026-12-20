@@ -101,6 +101,8 @@ impl PrinterStatus {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Readings {
+    /// Private hardware digest from the authenticated connection, never part of card details.
+    pub hardware: Option<[u8; 32]>,
     /// The active toolhead, or the only one.
     pub nozzle: Option<f64>,
     pub bed: Option<f64>,

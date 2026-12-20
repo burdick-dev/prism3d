@@ -1,0 +1,24 @@
+.accounts-shortcut,
+.settings-page > .heading > a {
+  font: var(--type-body);
+}
+
+.accounts-shortcut a,
+.settings-page > .heading > a {
+  color: var(--accent);
+}
+
+#connected-accounts {
+  max-width: 40.375rem;
+  margin-inline: auto;
+  scroll-margin-block-start: 5rem;
+}
+
+#connected-accounts > .section-head {
+  margin-bottom: 0;
+}
+
+#connected-accounts .section-head p {
+  margin-top: 0.875rem;
+  color: var(--muted);
+}

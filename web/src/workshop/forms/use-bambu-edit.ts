@@ -4,33 +4,59 @@ import type { BambuControls, DeveloperMode, Printer } from "../data/printers";
 import { formJson } from "../data/requests";
 import { useBambuCheck } from "./use-bambu-check";
 
+type ControlsDraft = {
+  /** A refusal blocks saved controls until a successful check, even if the fields are restored. */
+  fallback: "saved" | "changed" | "refused";
+  mode?: DeveloperMode;
+  choice?: BambuControls;
+};
+
+// A new observation can withdraw an incompatible staged choice, but never enables controls on its own.
+const choiceAfterCheck = {
+  on: { unstaged: undefined, monitoring_only: "monitoring_only", manual: undefined, verified: "verified" },
+  off: {
+    unstaged: "monitoring_only",
+    monitoring_only: "monitoring_only",
+    manual: "monitoring_only",
+    verified: "monitoring_only",
+  },
+  unverified: {
+    unstaged: undefined,
+    monitoring_only: "monitoring_only",
+    manual: "manual",
+    verified: "monitoring_only",
+  },
+} as const satisfies Record<DeveloperMode, Record<BambuControls | "unstaged", BambuControls | undefined>>;
+
 export function useBambuEdit(printer: Printer) {
   const bambu = useBambuCheck(printer.id);
   // The still-open form must not adopt a newer binding from a fleet refresh.
-  const [revision] = useState(() => printer.connection_revision);
-  const [changed, setChanged] = useState(false);
-  const [mode, setMode] = useState<DeveloperMode>();
-  const [choice, setChoice] = useState<BambuControls>();
-  const [needsCheck, setNeedsCheck] = useState(false);
+  const [binding] = useState(() => ({
+    address: printer.address,
+    serial: printer.serial,
+    revision: printer.connection_revision,
+  }));
+  const [controls, setControls] = useState<ControlsDraft>({ fallback: "saved" });
   const [manual, setManual] = useState(false);
+  const saved = printer.connection_revision === binding.revision ? printer : undefined;
+  const { observed, choice, status } = controlsForDraft(controls, saved);
 
   function change(event: FormEvent<HTMLFormElement>) {
     if (!(event.target instanceof HTMLInputElement) || !connectionFields.includes(event.target.name)) return;
-    setChanged(connectionChanged(editDraft(event.currentTarget), printer));
-    setMode(undefined);
-    setChoice(undefined);
-    bambu.dismiss();
+    const fallback = connectionChanged(editDraft(event.currentTarget), binding) ? "changed" : "saved";
+    setControls((current) => ({ fallback: current.fallback === "refused" ? "refused" : fallback }));
+    dismiss();
   }
 
   async function recheck(draft: PrinterDraft) {
     const found = await bambu.check(scoped(draft));
     if (found === "cancelled") return;
     if (found === "failed") return refused();
-    setNeedsCheck(false);
-    setMode(found);
-    // Never present a previous enabling choice once a newer check contradicts it.
-    if (found === "off" || (found === "unverified" && choice === "verified")) setChoice("monitoring_only");
-    if (found === "on" && choice === "manual") setChoice(undefined);
+    setControls((current) => ({
+      fallback: connectionChanged(draft, binding) ? "changed" : "saved",
+      mode: found,
+      choice: choiceAfterCheck[found][current.choice ?? "unstaged"],
+    }));
   }
 
   function dismiss() {
@@ -39,31 +65,29 @@ export function useBambuEdit(printer: Printer) {
   }
 
   function choose(controls: BambuControls) {
-    setChoice(controls);
+    setControls((current) => ({ ...current, choice: controls }));
     dismiss();
   }
 
-  const observed = mode ?? (changed || needsCheck ? undefined : printer.developer_mode);
-  const controls = choice ?? (changed || needsCheck ? undefined : printer.bambu_controls);
-
   function saveDraft(form: HTMLFormElement) {
-    const draft = editDraft(form);
-    const different = connectionChanged(draft, printer);
-    // An actual connection change never reuses consent from the saved connection; an explicit check
-    // and choice on this draft can still authorize it. The server revalidates either way.
-    const requested = choice === "manual" && observed === "off" ? "monitoring_only" : choice;
-    const selected = requested ?? (different ? "monitoring_only" : undefined);
-    return scoped(selected ? { ...draft, bambu_controls: selected } : draft);
+    const draft = scoped(editDraft(form));
+    // Do not submit the saved controls as a choice; a new connection without a choice starts in monitoring.
+    const selected = choice ?? (connectionChanged(draft, binding) ? "monitoring_only" : undefined);
+    if (selected) draft.bambu_controls = selected;
+    return draft;
   }
 
   function scoped(draft: PrinterDraft): PrinterDraft {
-    return revision ? { ...draft, connection_revision: revision } : draft;
+    return binding.revision ? { ...draft, connection_revision: binding.revision } : draft;
   }
 
   function refused() {
-    setChoice((current) => (current === "monitoring_only" ? current : undefined));
-    setMode((current) => (current === "off" ? current : undefined));
-    setNeedsCheck(true);
+    // Losing verification cannot undo a known Off or a staged withdrawal.
+    setControls((current) => ({
+      fallback: "refused",
+      mode: current.mode === "off" ? current.mode : undefined,
+      choice: current.choice === "monitoring_only" ? current.choice : undefined,
+    }));
   }
 
   return {
@@ -78,9 +102,17 @@ export function useBambuEdit(printer: Printer) {
     saveDraft,
     setManual,
     staged: choice !== undefined,
-    status: controls,
+    status,
     step: bambu.step,
   };
+}
+
+function controlsForDraft(draft: ControlsDraft, saved?: Printer) {
+  const savedControls = draft.fallback === "saved" ? saved : undefined;
+  const observed = draft.mode ?? savedControls?.developer_mode;
+  // A fleet poll for the same binding can report Off while a manual choice is staged.
+  const choice = observed === "off" && draft.choice === "manual" ? "monitoring_only" : draft.choice;
+  return { observed, choice, status: choice ?? savedControls?.bambu_controls };
 }
 
 const connectionFields = ["address", "serial", "token"];
@@ -89,10 +121,10 @@ export function editDraft(form: HTMLFormElement) {
   return formJson(form, ["forget_token", "forget_camera"]);
 }
 
-function connectionChanged(draft: PrinterDraft, printer: Printer) {
+function connectionChanged(draft: PrinterDraft, saved: Pick<Printer, "address" | "serial">) {
   return (
-    String(draft.address).trim() !== printer.address ||
-    String(draft.serial ?? "").trim() !== (printer.serial ?? "") ||
+    String(draft.address).trim() !== saved.address ||
+    String(draft.serial ?? "").trim() !== (saved.serial ?? "") ||
     String(draft.token ?? "").trim() !== ""
   );
 }

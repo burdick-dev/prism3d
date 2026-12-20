@@ -4,9 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { history, printer, x1cModel } from "../../__tests__/fixtures";
 import { type NozzleInfo, noDetails } from "../../data/details";
+import { setAirDuct, setTemperature } from "../../data/printer-api";
 import type { Printer, Slot } from "../../data/printers";
 import { notices, type Outcome } from "../../data/requests";
 import { PrinterCard } from "../printer-card";
+import { Temperatures } from "../temperatures";
 
 const nozzle = (filament_id: string | null): NozzleInfo => ({
   diameter: 0.4,
@@ -56,6 +58,28 @@ const panel = (name: string) => screen.queryByRole("dialog", { name });
 const tile = (name: RegExp) => screen.getByRole("button", { name });
 /** Opens the fold under the graph, where Set temperature is. */
 const fold = (shown: ReturnType<typeof within>) => shown.getByText("Details and Set temperature");
+
+async function openBambuChamber(access: Pick<Printer, "bambu_controls" | "developer_mode">) {
+  const user = userEvent.setup();
+  const api = fakeApi({
+    "GET /api/printers/1/history": { body: history() },
+    "POST /api/printers/1/controls": { status: 204 },
+  });
+  const bambu = h2c({
+    model: x1cModel,
+    chamber_temp: 41,
+    settable: ["chamber"],
+    details: { ...noDetails, air_duct: { mode: 0, modes: [0, 1] } },
+    ...access,
+  });
+  const actions = {
+    onSetTemperature: (heater: string, target: number) => setTemperature(bambu, heater, target),
+    onSetAirDuct: (mode: number) => setAirDuct(bambu, mode),
+  };
+  render(<Temperatures printer={bambu} actions={actions} />);
+  await user.click(tile(/^Chamber/));
+  return { user, api, shown: within(screen.getByRole("dialog", { name: "Chamber" })) };
+}
 
 describe("a temperature tile's panel", () => {
   test("shows the reading, the target, and the nozzle's details, with the toolhead in use marked Active", async () => {
@@ -185,7 +209,36 @@ describe("a temperature tile's panel, setting", () => {
   });
 });
 
-describe("a temperature tile's panel, more", () => {
+describe("the Bambu chamber panel", () => {
+  test("a reported Off mode keeps chamber details read-only even if setters are supplied", async () => {
+    const { user, api, shown } = await openBambuChamber({ bambu_controls: "manual", developer_mode: "off" });
+    expect(shown.getByText("41°")).toBeTruthy();
+    expect(shown.getByText("Built in")).toBeTruthy();
+    expect(shown.getByText("Monitoring only")).toBeTruthy();
+    expect(shown.queryByText("Details and Set temperature")?.textContent).toBeUndefined();
+    await user.click(shown.getByText("Details"));
+    const duct = shown.getByRole<HTMLButtonElement>("button", { name: "Air duct: Exhaust" });
+    expect(duct.disabled).toBe(true);
+    await user.click(duct);
+    expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
+  });
+
+  test.each([
+    { bambu_controls: "manual", developer_mode: "unverified" },
+    { bambu_controls: "verified", developer_mode: "on" },
+  ] as const)("a $bambu_controls connection offers explicit chamber changes", async (access) => {
+    const { user, api, shown } = await openBambuChamber(access);
+    await user.click(fold(shown));
+    await user.click(shown.getByRole("button", { name: "Air duct: Exhaust" }));
+    await user.click(shown.getByRole("button", { name: "45°" }));
+    await user.click(shown.getByRole("button", { name: "Heat to 45°" }));
+    expect(screen.queryByRole("dialog", { name: "Chamber" })).toBeNull();
+    expect(api.sent("POST", "/api/printers/1/controls").map(({ body }) => body)).toEqual([
+      { control: "set_air_duct", mode: 1 },
+      { control: "set_temperature", heater: "chamber", target: 45 },
+    ]);
+  });
+
   test("a monitoring card without an editor keeps chamber readings and shows a disabled air duct", async () => {
     const user = userEvent.setup();
     const api = fakeApi({ "GET /api/printers/1/history": { body: history() } });
@@ -214,7 +267,9 @@ describe("a temperature tile's panel, more", () => {
     expect(shown.queryByRole("alert")).toBeNull();
     expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
   });
+});
 
+describe("a temperature tile's panel, dismissal and updates", () => {
   test("one is open at a time; its own tile, the close button, or pressing elsewhere closes it", async () => {
     const user = userEvent.setup();
     card(h2c());

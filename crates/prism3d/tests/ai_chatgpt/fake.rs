@@ -199,6 +199,13 @@ fn redeem(accounts: &Accounts, form: &TokenForm) -> Response {
         Some("http://127.0.0.1:1455/auth/callback")
     );
     let code = form.code.clone().expect("a code");
+    if code.contains("moved") {
+        let to = [(axum::http::header::LOCATION, "/api/accounts/oauth/token")];
+        return (StatusCode::TEMPORARY_REDIRECT, to).into_response();
+    }
+    if code.contains("denied") {
+        return refused("invalid_client");
+    }
     let Some(started) = accounts.started.lock().expect("started").remove(&code) else {
         return refused("invalid_grant");
     };

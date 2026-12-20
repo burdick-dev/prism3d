@@ -116,6 +116,22 @@ async fn a_sign_in_finishes_once_and_only_from_its_own_address() {
     let (status, _) = workshop.finish(&ada, &other_client).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
 
+    let unapproved = workshop
+        .approved(&ada, "first")
+        .await
+        .replace("code=first", "code=never");
+    assert_eq!(
+        workshop.finish(&ada, &unapproved).await.1["code"],
+        "sign_in_expired"
+    );
+    let denied = workshop.approved(&ada, "denied").await;
+    assert_eq!(
+        workshop.finish(&ada, &denied).await.1["code"],
+        "sign_in_refused"
+    );
+    let moved = workshop.approved(&ada, "moved").await;
+    assert_eq!(workshop.finish(&ada, &moved).await.1["code"], "redirect");
+
     let later = workshop.approved(&ada, "second").await;
     assert_eq!(workshop.finish(&ada, &later).await.0, StatusCode::CREATED);
     let (status, used) = workshop.finish(&ada, &later).await;

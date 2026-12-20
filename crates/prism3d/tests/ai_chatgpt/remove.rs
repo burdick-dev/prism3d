@@ -40,3 +40,17 @@ async fn a_revocation_that_fails_still_removes_chatgpt() {
     assert_eq!(removed(&workshop, "second").await, StatusCode::NO_CONTENT);
     assert!(workshop.accounts.revoked().is_empty());
 }
+
+#[tokio::test]
+async fn a_sign_in_this_server_cannot_open_is_removed_without_revoking() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let ada = workshop.person().await;
+    let pasted = workshop.approved(&ada, "first").await;
+    let (_, connected) = workshop.finish(&ada, &pasted).await;
+    let keyless = Workshop::new(&db.pool, None).await;
+    let path = format!("/providers/{}", connected["id"].as_str().expect("an id"));
+    let status = keyless.send(&ada, Method::DELETE, &path, None).await.0;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(keyless.accounts.revoked().is_empty());
+}

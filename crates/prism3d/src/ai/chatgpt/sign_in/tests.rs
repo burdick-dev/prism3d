@@ -141,6 +141,8 @@ fn a_wrong_address_is_the_persons_to_fix_and_the_rest_are_chatgpts_answer() {
         );
     }
     let all = [Refusal::WrongAddress, Refusal::Expired, Refusal::Refused];
+    let codes: std::collections::HashSet<_> = all.iter().map(|refusal| refusal.code()).collect();
+    assert_eq!(codes.len(), all.len());
     assert!(all.iter().all(|refusal| refusal.message().ends_with('.')));
     assert!(
         all.iter()

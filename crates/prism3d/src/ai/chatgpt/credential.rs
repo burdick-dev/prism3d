@@ -117,10 +117,7 @@ pub async fn revoke(state: &AppState, removed: &Saved) {
     };
     let (client_id, token) = (&credential.client_id, &credential.refresh_token);
     if let Err(failure) = tokens::revoke(&state.ai_reach, client_id, token).await {
-        tracing::warn!(
-            code = failure.code(),
-            "revoking a removed ChatGPT sign-in failed"
-        );
+        tracing::warn!(code = failure.code(), "revoking a ChatGPT sign-in failed");
     }
 }
 

@@ -24,7 +24,46 @@ pub(crate) use registration::Registration;
 
 const SERVICE: &str = "myminifactory";
 const CALLBACK: &str = "/api/projects/community-accounts/myminifactory/callback";
-type Api<T> = Result<T, StatusCode>;
+type Api<T> = Result<T, ApiError>;
+
+enum ApiError {
+    Disabled,
+    Forbidden,
+    Stale,
+    Malformed,
+    Provider(Failure),
+    Internal,
+}
+
+impl ApiError {
+    fn internal(operation: &'static str) -> Self {
+        // Provider responses, callback parameters and database errors can contain secrets.
+        tracing::error!(operation, "Community account operation failed");
+        Self::Internal
+    }
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(_: sqlx::Error) -> Self {
+        Self::internal("access account storage")
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> axum::response::Response {
+        let status = match self {
+            Self::Disabled => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Stale => StatusCode::CONFLICT,
+            Self::Malformed => StatusCode::BAD_REQUEST,
+            Self::Provider(Failure::Invalid) => StatusCode::GONE,
+            Self::Provider(Failure::Limited) => StatusCode::TOO_MANY_REQUESTS,
+            Self::Provider(Failure::Unavailable) => StatusCode::BAD_GATEWAY,
+            Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        status.into_response()
+    }
+}
 
 #[derive(Clone)]
 struct Accounts {
@@ -57,9 +96,7 @@ struct Summary {
 }
 
 async fn status(State(accounts): State<Accounts>, Profile(profile): Profile) -> Api<Json<Summary>> {
-    let saved = store::read(&accounts.pool, profile)
-        .await
-        .map_err(database_failed)?;
+    let saved = store::read(&accounts.pool, profile).await?;
     let enabled = accounts.registration.is_some();
     let status = match &saved {
         None => "not_connected",
@@ -78,9 +115,7 @@ async fn status(State(accounts): State<Accounts>, Profile(profile): Profile) -> 
 
 impl Accounts {
     fn configured(&self) -> Api<&Registration> {
-        self.registration
-            .as_deref()
-            .ok_or(StatusCode::SERVICE_UNAVAILABLE)
+        self.registration.as_deref().ok_or(ApiError::Disabled)
     }
 
     fn open(&self, profile: Uuid, saved: &store::Saved) -> Option<String> {
@@ -101,7 +136,7 @@ struct Action {
 
 impl Action {
     fn saved_revision(&self) -> Api<Uuid> {
-        self.revision.parse().map_err(|_| StatusCode::CONFLICT)
+        self.revision.parse().map_err(|_| ApiError::Stale)
     }
 }
 
@@ -118,14 +153,14 @@ async fn connect(
 ) -> Api<Json<Consent>> {
     let app = accounts.configured()?;
     if headers.get(header::ORIGIN).and_then(|h| h.to_str().ok()) != Some(&app.origin) {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(ApiError::Forbidden);
     }
     let revision = match action.revision.as_str() {
         "0" => None,
         _ => Some(action.saved_revision()?),
     };
     let mut random = [0u8; 32];
-    getrandom::fill(&mut random).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    getrandom::fill(&mut random).map_err(|_| ApiError::internal("generate consent state"))?;
     let state = hex::encode(random);
     let hash = app.state_hash(&state);
     require_current(store::begin(&accounts.pool, profile, revision, &hash).await)?;
@@ -149,13 +184,13 @@ async fn callback(
     // Never reflect the query, provider text or a caller-controlled return path.
     let outcome = match params {
         Ok(Query(reply)) => finish(&accounts, profile, reply).await,
-        Err(_) => Err(StatusCode::BAD_REQUEST),
+        Err(_) => Err(ApiError::Malformed),
     };
     let notice = match outcome {
         Ok(()) => "connected",
-        Err(StatusCode::CONFLICT) => "stale",
-        Err(StatusCode::FORBIDDEN) => "cancelled",
-        Err(StatusCode::TOO_MANY_REQUESTS) => "limited",
+        Err(ApiError::Stale) => "stale",
+        Err(ApiError::Forbidden) => "cancelled",
+        Err(ApiError::Provider(Failure::Limited)) => "limited",
         Err(_) => "failed",
     };
     let location = format!("/settings?category=projects&community={notice}#community-accounts");
@@ -170,18 +205,22 @@ async fn finish(accounts: &Accounts, profile: Uuid, reply: Callback) -> Api<()> 
     let hash = app.state_hash(&reply.state);
     require_current(store::claim(&accounts.pool, profile, &hash).await)?;
     if reply.error.as_deref() == Some("access_denied") {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(ApiError::Forbidden);
     }
     let code = reply
         .code
         .filter(|_| reply.error.is_none())
-        .ok_or(StatusCode::BAD_REQUEST)?;
-    let grant = app.client.exchange(&code).await.map_err(provider_failed)?;
+        .ok_or(ApiError::Malformed)?;
+    let grant = app
+        .client
+        .exchange(&code)
+        .await
+        .map_err(ApiError::Provider)?;
     let revision = Uuid::new_v4();
     let sealed = app
         .vault
         .seal(profile, &app.purpose(revision), &grant.token)
-        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        .ok_or_else(|| ApiError::internal("seal access token"))?;
     require_current(
         store::install(
             &accounts.pool,
@@ -203,20 +242,21 @@ async fn test_connection(
     let app = accounts.configured()?;
     let revision = action.saved_revision()?;
     let saved = store::read(&accounts.pool, profile)
-        .await
-        .map_err(database_failed)?
+        .await?
         .filter(|saved| saved.revision == revision)
-        .ok_or(StatusCode::CONFLICT)?;
-    let token = accounts.open(profile, &saved).ok_or(StatusCode::GONE)?;
+        .ok_or(ApiError::Stale)?;
+    let token = accounts
+        .open(profile, &saved)
+        .ok_or(ApiError::Provider(Failure::Invalid))?;
     let expiry = match app.client.check(&token).await {
         Ok(expiry) => Some(expiry),
         Err(Failure::Invalid) => None,
-        Err(other) => return Err(provider_failed(other)),
+        Err(other) => return Err(ApiError::Provider(other)),
     };
     require_current(store::checked(&accounts.pool, profile, revision, expiry).await)?;
     expiry
         .map(|_| StatusCode::NO_CONTENT)
-        .ok_or(StatusCode::GONE)
+        .ok_or(ApiError::Provider(Failure::Invalid))
 }
 
 async fn disconnect(
@@ -230,21 +270,5 @@ async fn disconnect(
 }
 
 fn require_current(result: Result<bool, sqlx::Error>) -> Api<()> {
-    result
-        .map_err(database_failed)?
-        .then_some(())
-        .ok_or(StatusCode::CONFLICT)
-}
-
-fn database_failed(_: sqlx::Error) -> StatusCode {
-    tracing::error!("Community account database operation failed");
-    StatusCode::INTERNAL_SERVER_ERROR
-}
-
-fn provider_failed(failure: Failure) -> StatusCode {
-    match failure {
-        Failure::Invalid => StatusCode::GONE,
-        Failure::Limited => StatusCode::TOO_MANY_REQUESTS,
-        Failure::Unavailable => StatusCode::BAD_GATEWAY,
-    }
+    result?.then_some(()).ok_or(ApiError::Stale)
 }

@@ -119,3 +119,10 @@ older instances before upgrading: their restore query omits the required
 pointer when copying a snapshot that contains this origin. The transaction
 fails without committing a restore receipt. Retry on a compatible instance
 using the [upgrade procedure](../../../docs/guides/projects-library.md#upgrading-to-local-designs).
+
+Migration 18 records the last observed Discover connection health for each
+saved provider. Previously saved providers start unchecked. Provider edits
+invalidate in-flight observations, and the order of checks keeps a late
+response from overwriting a newer result. No queries, results or keys are added
+to the health record. Upgrade Project service instances together so all
+provider edits perform verification and invalidate old health.

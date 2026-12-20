@@ -5,12 +5,18 @@ const root = "/api/projects/discover";
 
 export type Community = { domain: string; name: string };
 export type SearchProviderInfo = { id: string; name: string; key_url: string; terms_url: string };
+export type DiscoverConnectionStatus = {
+  state: "connected" | "not_connected" | "checking";
+  checked_at?: string;
+  reason?: string;
+};
 export type DiscoverSettings = {
   providers: SearchProviderInfo[];
   provider: string | null;
   has_api_key: boolean;
   key_needs_replacement: boolean;
   credentials_available: boolean;
+  status?: DiscoverConnectionStatus;
   communities: (Community & { custom: boolean })[];
 };
 export type SettingsAction =

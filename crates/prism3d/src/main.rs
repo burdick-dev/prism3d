@@ -5,16 +5,23 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use prism3d::AppState;
-use prism3d::Provider;
+use prism3d::{AppState, HomeAssistantMonitor, Provider};
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
+    tracing_subscriber::registry()
+        // Tungstenite logs frame payloads (including HA auth) and peer close reasons.
+        // This filter applies even when RUST_LOG requests protocol tracing.
+        .with(tracing_subscriber::filter::filter_fn(|metadata| {
+            !metadata.target().starts_with("tungstenite::protocol")
+        }))
+        .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
+        .with(tracing_subscriber::fmt::layer())
         .init();
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
@@ -93,6 +100,9 @@ async fn run() -> Result<(), String> {
     let changes = prism3d::Changes::start(pool.clone(), filaments.clone(), sessions.clone())
         .await
         .map_err(|error| format!("listening for printer changes failed: {error}"))?;
+    let home_assistant = HomeAssistantMonitor::start(&pool)
+        .await
+        .map_err(|_| "Home Assistant settings could not be loaded")?;
     let state = AppState {
         pool,
         session_key: Arc::new(config.session_key),
@@ -108,6 +118,7 @@ async fn run() -> Result<(), String> {
         web_root,
         filaments,
         changes,
+        home_assistant,
     };
     prism3d::resume(&state.pool, &state.http, &state.sessions)
         .await

@@ -35,11 +35,10 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
     }).toPass({ timeout: 3000 });
   }
 
-  const connect = page.getByRole("button", { name: "Connect Home Assistant" });
-  await expect(connect).toBeVisible();
-  await expectPacked();
-  await connect.click();
   await expect(page.getByRole("textbox", { name: "Home Assistant URL" })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Home Assistant" }).getByRole("button", { name: "Test and save" }),
+  ).toBeVisible();
   await expectPacked();
 
   await page.setViewportSize({ width: 390, height: 844 });

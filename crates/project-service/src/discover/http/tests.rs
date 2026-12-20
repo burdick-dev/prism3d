@@ -1,5 +1,8 @@
 //! Exercise the real search and settings routes against disposable storage and HTTP fixtures.
 
+mod health;
+mod ownership;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -7,6 +10,8 @@ use axum::Router;
 use axum::extract::Query;
 use axum::http::HeaderMap;
 use reqwest::Client;
+use reqwest::Method;
+use reqwest::RequestBuilder;
 use serde_json::Value;
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -15,6 +20,70 @@ use super::*;
 
 const PROFILE: &str = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
 const SEARCH_KEY: &str = "fixture-only-key";
+const MOJEEK_KEY: &str = "mojeek-fixture-key";
+
+struct ApiClient {
+    client: Client,
+    url: String,
+}
+
+impl ApiClient {
+    fn new(url: String) -> Self {
+        Self {
+            client: Client::new(),
+            url,
+        }
+    }
+
+    fn request(&self, method: Method, path: &str) -> RequestBuilder {
+        self.client
+            .request(method, format!("{}/{path}", self.url))
+            .header("X-Prism3D-Profile", PROFILE)
+    }
+
+    async fn read(&self) -> Value {
+        self.request(Method::GET, "settings")
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+
+    async fn update(&self, body: Value) -> StatusCode {
+        self.write(Method::PUT, "settings", body).await
+    }
+
+    async fn write(&self, method: Method, path: &str, body: Value) -> StatusCode {
+        self.request(method, path)
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status()
+    }
+
+    async fn save(&self, provider: &str, key: &str) -> StatusCode {
+        self.update(json!({"action":"save_provider","provider":provider,"api_key":key}))
+            .await
+    }
+
+    async fn test(&self, body: Value) -> StatusCode {
+        self.write(Method::POST, "test", body).await
+    }
+
+    async fn search(&self, query: &str) -> StatusCode {
+        self.write(
+            Method::POST,
+            "search",
+            json!({"query":query, "domains":["printables.com"]}),
+        )
+        .await
+    }
+}
 
 async fn fixture(router: Router) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -30,6 +99,8 @@ async fn provider_fixture() -> String {
                 Some(SEARCH_KEY) => {}
                 Some("quota-exhausted") => return (StatusCode::TOO_MANY_REQUESTS, Json(json!({}))),
                 Some("provider-unavailable") => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({}))),
+                Some("unrecognized-reply") => return (StatusCode::OK, Json(json!({"error":"upstream error"}))),
+                Some("valid-empty-reply") => return (StatusCode::OK, Json(json!({"type":"search"}))),
                 _ => return (StatusCode::UNAUTHORIZED, Json(json!({}))),
             }
             assert_eq!(query["q"], "example (site:example.com)");
@@ -37,7 +108,11 @@ async fn provider_fixture() -> String {
             (StatusCode::OK, Json(json!({"web":{"results":[]}})))
         }))
         .route("/mojeek", get(|Query(query): Query<HashMap<String, String>>| async move {
-            assert_eq!(query["api_key"], SEARCH_KEY);
+            assert_eq!(query["api_key"], MOJEEK_KEY);
+            if query["q"] == "example" {
+                assert_eq!(query["fi"], ".example.com");
+                return Json(json!({"response":{"status":"OK","results":[]}}));
+            }
             assert_eq!(query["fi"], ".printables.com,.models.example");
             assert_eq!(query["q"], "clip");
             Json(json!({"response":{"status":"OK","results":[
@@ -50,13 +125,17 @@ async fn provider_fixture() -> String {
 }
 
 async fn discover_fixture(pool: &PgPool) -> String {
-    crate::migrate(pool).await.unwrap();
     let providers = provider_fixture().await;
+    discover_with(pool, &providers, 7).await
+}
+
+async fn discover_with(pool: &PgPool, providers: &str, vault_byte: u8) -> String {
+    crate::migrate(pool).await.unwrap();
     let url = fixture(router(Discover {
         pool: pool.clone(),
         builtin: Arc::new(communities::defaults()),
-        vault: Some(Arc::new(Vault([7; 32]))),
-        web: provider::WebSearch::fixture(&providers),
+        vault: Some(Arc::new(Vault([vault_byte; 32]))),
+        web: provider::WebSearch::fixture(providers),
     }))
     .await;
     format!("{url}/api/projects/discover")
@@ -137,7 +216,7 @@ async fn saved_credentials_and_selected_domains_drive_transient_search() {
         );
     }
     assert_eq!(
-        save(json!({"action":"save_provider","provider":"mojeek","api_key":SEARCH_KEY}))
+        save(json!({"action":"save_provider","provider":"mojeek","api_key":MOJEEK_KEY}))
             .await
             .unwrap()
             .status(),

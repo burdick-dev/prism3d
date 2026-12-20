@@ -1,6 +1,6 @@
 //! Persist the printer service's connection without returning its credential to clients.
 
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 #[derive(sqlx::FromRow)]
@@ -14,16 +14,17 @@ pub(super) struct SavedConnection {
     #[sqlx(flatten)]
     pub credentials: Connection,
     pub source_id: Uuid,
+    pub revision: Uuid,
 }
 
-pub(super) async fn url(pool: &PgPool) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query_scalar("select url from home_assistant_connection")
+pub(super) async fn load(pool: &PgPool) -> Result<Option<SavedConnection>, sqlx::Error> {
+    sqlx::query_as("select url, access_token, source_id, revision from home_assistant_connection")
         .fetch_optional(pool)
         .await
 }
 
-pub(super) async fn load(pool: &PgPool) -> Result<Option<SavedConnection>, sqlx::Error> {
-    sqlx::query_as("select url, access_token, source_id from home_assistant_connection")
+pub(super) async fn summary(pool: &PgPool) -> Result<Option<(String, Uuid)>, sqlx::Error> {
+    sqlx::query_as("select url, revision from home_assistant_connection")
         .fetch_optional(pool)
         .await
 }
@@ -34,70 +35,92 @@ pub(super) async fn revision(pool: &PgPool) -> Result<Option<Uuid>, sqlx::Error>
         .await
 }
 
-pub(super) enum SaveError {
+pub(super) enum WriteError {
     ConnectionChanged,
     PowerBound,
+    ClimateBound,
     Database(sqlx::Error),
 }
 
-pub(super) async fn is_current(
-    pool: &PgPool,
-    saved: &SavedConnection,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "select exists (
-            select 1 from home_assistant_connection
-            where source_id = $1 and url = $2 and access_token = $3
-        )",
-    )
-    .bind(saved.source_id)
-    .bind(&saved.credentials.url)
-    .bind(&saved.credentials.access_token)
-    .fetch_one(pool)
-    .await
+impl From<sqlx::Error> for WriteError {
+    fn from(error: sqlx::Error) -> Self {
+        if is_power_source_violation(&error) {
+            Self::PowerBound
+        } else {
+            Self::Database(error)
+        }
+    }
 }
 
 pub(super) async fn save(
     pool: &PgPool,
     connection: &Connection,
     expected_revision: Option<Uuid>,
-) -> Result<(), SaveError> {
+) -> Result<Uuid, WriteError> {
     let result = if let Some(revision) = expected_revision {
-        sqlx::query(
+        sqlx::query_scalar(
             "update home_assistant_connection
              set url = $1,
                  access_token = $2,
                  revision = default,
                  source_id = case when url <> $1 then gen_random_uuid() else source_id end
-             where revision = $3",
+             where revision = $3
+             returning revision",
         )
         .bind(&connection.url)
         .bind(&connection.access_token)
         .bind(revision)
-        .execute(pool)
+        .fetch_optional(pool)
         .await
     } else {
-        sqlx::query(
+        sqlx::query_scalar(
             "insert into home_assistant_connection (url, access_token) values ($1, $2)
-             on conflict do nothing",
+             on conflict do nothing returning revision",
         )
         .bind(&connection.url)
         .bind(&connection.access_token)
-        .execute(pool)
+        .fetch_optional(pool)
         .await
     };
-    let saved = result.map_err(|error| {
-        if is_power_source_violation(&error) {
-            SaveError::PowerBound
-        } else {
-            SaveError::Database(error)
+    result?.ok_or(WriteError::ConnectionChanged)
+}
+
+pub(super) async fn remove(pool: &PgPool) -> Result<(), WriteError> {
+    let mut tx = pool
+        .begin_with("begin isolation level read committed")
+        .await?;
+    // The filament service holds a share lock on this same row while writing a
+    // climate binding. Acquire the exclusive lock before reading its bindings.
+    let source_id: Option<Uuid> =
+        sqlx::query_scalar("select source_id from home_assistant_connection for update")
+            .fetch_optional(&mut *tx)
+            .await?;
+    if let Some(source_id) = source_id {
+        if climate_bound(&mut tx, source_id).await? {
+            return Err(WriteError::ClimateBound);
         }
-    })?;
-    if saved.rows_affected() == 0 {
-        Err(SaveError::ConnectionChanged)
-    } else {
-        Ok(())
+        sqlx::query("delete from home_assistant_connection where source_id = $1")
+            .bind(source_id)
+            .execute(&mut *tx)
+            .await?;
     }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn climate_bound(tx: &mut PgConnection, source_id: Uuid) -> sqlx::Result<bool> {
+    // A printer-service-only database may not have run the filament migrations.
+    let installed: bool =
+        sqlx::query_scalar("select to_regclass('place_climate_bindings') is not null")
+            .fetch_one(&mut *tx)
+            .await?;
+    if !installed {
+        return Ok(false);
+    }
+    sqlx::query_scalar("select exists (select 1 from place_climate_bindings where source_id = $1)")
+        .bind(source_id)
+        .fetch_one(tx)
+        .await
 }
 
 pub(super) fn is_power_source_violation(error: &sqlx::Error) -> bool {

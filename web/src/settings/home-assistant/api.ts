@@ -1,9 +1,14 @@
 import { signInToSettings } from "../paths";
+import type { SavedConnectionStatus } from "../saved-connection";
 import type { Discovery } from "./sensors";
 
 const path = "/api/settings/home-assistant";
 
-export type Connection = { url: string | null; token_saved: boolean };
+export type Connection = {
+  url: string | null;
+  token_saved: boolean;
+  status?: (SavedConnectionStatus & { state: Exclude<SavedConnectionStatus["state"], "unchecked"> }) | null;
+};
 export type ConnectionInput = { url: string; token?: string };
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; code?: string };
 type RequestOptions = { method?: string; body?: unknown; signal?: AbortSignal; redact?: string };
@@ -26,6 +31,10 @@ export function saveConnection(body: ConnectionInput) {
     body,
     redact: body.token,
   });
+}
+
+export function removeConnection() {
+  return requestEmpty(path, "Could not remove the Home Assistant connection.", { method: "DELETE" });
 }
 
 export function readDevices(signal: AbortSignal) {

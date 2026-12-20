@@ -1,16 +1,12 @@
-import { useState } from "react";
-import {
-  type Connection,
-  type ConnectionInput,
-  type Result,
-  readConnection,
-  saveConnection,
-  testConnection,
-} from "./api";
+import { useContext, useState } from "react";
+import { DialogVisibility } from "../../dialog-visibility";
+import type { SavedConnectionStatus } from "../saved-connection";
+import type { ConnectionInput } from "./api";
+import { useSavedConnection } from "./use-saved-connection";
 
-type Action = "test" | "save";
-type Feedback = { error?: string; success?: string };
-type Check = "untested" | "connected" | "failed";
+type Draft = { url: string; token: string; replacing: boolean };
+const emptyDraft: Draft = { url: "", token: "", replacing: false };
+const unchecked: SavedConnectionStatus = { state: "unchecked" };
 
 function normalizeUrl(value: string) {
   const url = URL.parse(value.trim());
@@ -20,89 +16,85 @@ function normalizeUrl(value: string) {
   return url.href.replace(/\/+$/, "");
 }
 
-export function useConnection(initial: Connection) {
-  const [saved, setSaved] = useState(initial);
-  const [draft, setDraft] = useState<Required<ConnectionInput> | null>(null);
-  const [check, setCheck] = useState<Check>("untested");
-  const [pending, setPending] = useState<Action | null>(null);
-  const [feedback, setFeedback] = useState<Feedback>({});
-  const savedUrl = saved.token_saved ? saved.url : null;
-  const address = draft ? normalizeUrl(draft.url) : savedUrl;
-  const reuseToken = savedUrl !== null && address === savedUrl;
+function draftInput(address: string | null, draft: Draft, keep: boolean): ConnectionInput | string {
+  if (!address) return "Enter an HTTP or HTTPS Home Assistant URL without credentials, a query, or a fragment.";
+  if (keep && !draft.replacing) return { url: address };
+  const token = draft.token.trim();
+  return token ? { url: address, token } : "Enter a Home Assistant access token.";
+}
 
-  function edit() {
-    setFeedback({});
-    setDraft({ url: saved.url ?? "", token: "" });
-  }
+export function useConnection() {
+  const visible = useContext(DialogVisibility);
+  const remote = useSavedConnection(visible);
+  const { saved, readError, pending, perform } = remote;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(emptyDraft);
+  const [error, setError] = useState<string>();
+  const [completed, setCompleted] = useState<"saved" | "removed">();
+  const savedUrl = saved?.token_saved ? saved.url : null;
+  const status = saved?.status ?? unchecked;
+  const address = normalizeUrl(draft.url);
+  const canKeep = savedUrl !== null && (!address || address === normalizeUrl(savedUrl));
 
-  function change(next: Required<ConnectionInput>) {
-    setFeedback({});
+  function change(next: Draft) {
+    setError(undefined);
     setDraft(next);
   }
 
-  function cancel() {
-    setFeedback({});
-    setDraft(null);
-  }
-
-  async function refuse(failure: Extract<Result<never>, { ok: false }>) {
-    let { error } = failure;
-    if (failure.status === 409 && failure.code === "home_assistant_connection_changed") {
-      setCheck("failed");
-      const current = await readConnection();
-      if (current.ok) setSaved(current.data);
-      else error = `${error} ${current.error}`;
-    }
-    setFeedback({ error });
-  }
-
-  async function save(body: ConnectionInput) {
-    const result = await saveConnection(body);
-    if (!result.ok) return refuse(result);
-    setSaved(result.data);
-    setDraft(null);
-    setCheck("connected");
-    setFeedback({ success: "Connection saved." });
-  }
-
-  async function test(body: ConnectionInput) {
-    const result = await testConnection(body);
-    if (!draft) setCheck(result.ok ? "connected" : "failed");
-    if (!result.ok) return refuse(result);
-    const success = draft ? "Connection test passed. Changes are not saved yet." : "Connection test passed.";
-    setFeedback({ success });
-  }
-
-  async function run(action: Action) {
-    if (pending) return;
-    const token = draft?.token.trim();
-    if (!address) {
-      setFeedback({ error: "Enter an HTTP or HTTPS Home Assistant URL without credentials, a query, or a fragment." });
-      return;
-    }
-    if (!token && !reuseToken) {
-      setFeedback({ error: "Enter a Home Assistant access token." });
-      return;
-    }
-    const body = token ? { url: address, token } : { url: address };
-    setPending(action);
-    setFeedback({});
-    await (action === "save" ? save(body) : test(body));
-    setPending(null);
+  function finish(next: typeof completed) {
+    change(emptyDraft);
+    setEditing(false);
+    setCompleted(next);
   }
 
   return {
+    visible,
+    saved,
     savedUrl,
-    address,
-    check,
-    canBrowse: savedUrl !== null && check !== "failed",
-    draft,
-    reuseToken,
+    readError,
+    refresh: remote.refresh,
     pending,
-    feedback,
-    edit,
+    status,
+    draft,
+    editing,
+    address,
+    canKeep,
+    error,
+    completed,
     change,
-    cancel,
-    run,
+    edit() {
+      change({ ...emptyDraft, url: savedUrl ?? "" });
+      setCompleted(undefined);
+      setEditing(true);
+    },
+    cancel: () => finish(undefined),
+    save() {
+      const body = draftInput(address, draft, canKeep);
+      if (typeof body === "string") return setError(body);
+      perform("save", async () => {
+        setError(undefined);
+        setCompleted(undefined);
+        const result = await remote.save(body);
+        if (result.ok) finish("saved");
+        else setError(result.error);
+      });
+    },
+    test() {
+      if (!savedUrl) return;
+      perform("test", async () => {
+        setError(undefined);
+        setCompleted(undefined);
+        const result = await remote.test(savedUrl);
+        if (!result.ok) setError(result.error);
+      });
+    },
+    remove(onFailure: (error: string) => void) {
+      perform("remove", async () => {
+        setCompleted(undefined);
+        const result = await remote.remove();
+        if (result.ok) finish("removed");
+        else onFailure(result.error);
+      });
+    },
   };
 }

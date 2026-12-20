@@ -91,6 +91,24 @@ pub enum Failure {
     KeyRejected,
     Limit,
     Unavailable,
+    UnexpectedReply,
+}
+
+impl Failure {
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::KeyRejected => "The provider rejected the saved API key.",
+            Self::Limit => "The provider's request limit was reached.",
+            Self::Unavailable => "The search provider could not be reached.",
+            Self::UnexpectedReply => "The search provider did not return a usable response.",
+            Self::ScopeTooLong => "The search is too long for this provider.",
+        }
+    }
+
+    pub fn indicates_connection_failure(&self) -> bool {
+        // A local scope limit says nothing about the saved connection.
+        !matches!(self, Self::ScopeTooLong)
+    }
 }
 
 #[derive(Clone)]
@@ -119,6 +137,12 @@ impl WebSearch {
             mojeek: format!("{base}/mojeek"),
             ..Self::new().unwrap()
         }
+    }
+
+    pub async fn verify(&self, provider: Provider, key: &str) -> Result<(), Failure> {
+        self.search(provider, key, "example", &["example.com".into()])
+            .await
+            .map(|_| ())
     }
 
     pub async fn search(
@@ -175,12 +199,13 @@ async fn read_response(mut response: Response) -> Result<Vec<u8>, Failure> {
         200 => {}
         401 | 403 => return Err(Failure::KeyRejected),
         429 => return Err(Failure::Limit),
-        _ => return Err(Failure::Unavailable),
+        500..=599 => return Err(Failure::Unavailable),
+        _ => return Err(Failure::UnexpectedReply),
     }
     let mut bytes = Vec::new();
     while let Some(part) = response.chunk().await.map_err(|_| Failure::Unavailable)? {
         if bytes.len() + part.len() > MAX_REPLY {
-            return Err(Failure::Unavailable);
+            return Err(Failure::UnexpectedReply);
         }
         bytes.extend_from_slice(&part);
     }
@@ -190,6 +215,8 @@ async fn read_response(mut response: Response) -> Result<Vec<u8>, Failure> {
 fn parse(provider: Provider, bytes: &[u8]) -> Result<Vec<Hit>, Failure> {
     #[derive(Deserialize)]
     struct Brave {
+        #[serde(rename = "type")]
+        kind: Option<String>,
         web: Option<Results>,
     }
     #[derive(Deserialize)]
@@ -202,24 +229,30 @@ fn parse(provider: Provider, bytes: &[u8]) -> Result<Vec<Hit>, Failure> {
         #[serde(flatten)]
         results: Results,
     }
-    #[derive(Default, Deserialize)]
+    #[derive(Deserialize)]
     struct Results {
         #[serde(default)]
         results: Vec<Hit>,
     }
     match provider {
-        Provider::Brave => serde_json::from_slice::<Brave>(bytes)
-            .map(|b| b.web.unwrap_or_default().results)
-            .map_err(|_| Failure::Unavailable),
+        Provider::Brave => {
+            let found =
+                serde_json::from_slice::<Brave>(bytes).map_err(|_| Failure::UnexpectedReply)?;
+            match found.web {
+                Some(web) => Ok(web.results),
+                None if found.kind.as_deref() == Some("search") => Ok(Vec::new()),
+                None => Err(Failure::UnexpectedReply),
+            }
+        }
         Provider::Mojeek => {
             let found = serde_json::from_slice::<Mojeek>(bytes)
-                .map_err(|_| Failure::Unavailable)?
+                .map_err(|_| Failure::UnexpectedReply)?
                 .response;
             match found.status.as_str() {
                 "OK" => Ok(found.results.results),
                 "Access Denied: invalid key/password" => Err(Failure::KeyRejected),
                 "ERROR: Daily Limit Reached" => Err(Failure::Limit),
-                _ => Err(Failure::Unavailable),
+                _ => Err(Failure::UnexpectedReply),
             }
         }
     }
@@ -306,71 +339,4 @@ fn web_link(url: &Url) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    mod handoff;
-    mod preview;
-
-    use super::Provider;
-    use super::parse;
-    use super::scoped_results;
-
-    #[test]
-    fn only_selected_hosts_and_web_links_survive_either_response() {
-        let hits = r#"[
-            {"title":"Clip","url":"https://www.printables.com/model/1","description":"Model excerpt"},
-            {"title":"Repeat","url":"https://www.printables.com/model/1#other"},
-            {"title":"Wrong domain","url":"https://printables.com.example/model/2"},
-            {"title":"Non-web","url":"ftp://printables.com/model/3"},
-            {"title":"Other model site","url":"https://makerworld.com/en/models/4"},
-            {"title":"Lid","url":"https://printables.com/model/5"},
-            {"title":"Unexpected port","url":"https://printables.com:5000/model/6"},
-            {"title":"No credentials in results","url":"https://user:secret@printables.com/model/6"}
-        ]"#;
-        for (provider, payload) in [
-            (
-                Provider::Brave,
-                format!(r#"{{"web":{{"results":{hits}}}}}"#),
-            ),
-            (
-                Provider::Mojeek,
-                format!(r#"{{"response":{{"status":"OK","results":{hits}}}}}"#),
-            ),
-        ] {
-            let results = scoped_results(
-                provider,
-                parse(provider, payload.as_bytes()).unwrap(),
-                &["printables.com".into()],
-            );
-            let titles: Vec<_> = results.iter().map(|result| result.title.as_str()).collect();
-            assert_eq!(titles, ["Clip", "Lid"]);
-            assert_eq!(results[0].snippet.as_deref(), Some("Model excerpt"));
-            assert_eq!(results[1].snippet, None);
-        }
-    }
-
-    #[test]
-    fn mojeek_response_status_can_report_failure_even_with_http_success() {
-        use super::Failure;
-
-        for (payload, expected) in [
-            (
-                r#"{"response":{"status":"ERROR: Daily Limit Reached"}}"#,
-                Failure::Limit,
-            ),
-            (
-                r#"{"response":{"status":"Access Denied: invalid key/password","results":[]}}"#,
-                Failure::KeyRejected,
-            ),
-            (
-                r#"{"response":{"status":"ERROR: service unavailable"}}"#,
-                Failure::Unavailable,
-            ),
-        ] {
-            let failure = parse(Provider::Mojeek, payload.as_bytes()).err().unwrap();
-            assert_eq!(
-                std::mem::discriminant(&failure),
-                std::mem::discriminant(&expected)
-            );
-        }
-    }
-}
+mod tests;

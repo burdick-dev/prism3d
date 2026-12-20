@@ -123,22 +123,27 @@ impl Plan {
     pub fn read(bytes: &[u8]) -> Result<Self, ApiError> {
         let mut plan: Self = serde_json::from_slice(bytes)
             .map_err(|_| ApiError::invalid("Check the import plan and attribution fields."))?;
-        if !(1..=MAX_FILES).contains(&plan.entries.len()) {
-            return Err(ApiError::invalid("Choose between 1 and 32 files."));
-        }
-        let mut ids = BTreeSet::new();
-        for entry in &plan.entries {
-            if !ids.insert(entry.id) {
-                return Err(ApiError::invalid("Give each entry a distinct ID."));
-            }
-            entry.validate(&plan.destination)?;
-        }
+        let ids = plan.validate_entries()?;
         plan.destination.validate_initial(&ids)?;
         if let Some(details) = plan.discovery.take() {
             plan.check_listing(&details)?;
             plan.discovery = details.normalized();
         }
         Ok(plan)
+    }
+
+    fn validate_entries(&self) -> Result<BTreeSet<Uuid>, ApiError> {
+        if !(1..=MAX_FILES).contains(&self.entries.len()) {
+            return Err(ApiError::invalid("Choose between 1 and 32 files."));
+        }
+        let mut ids = BTreeSet::new();
+        for entry in &self.entries {
+            if !ids.insert(entry.id) {
+                return Err(ApiError::invalid("Give each entry a distinct ID."));
+            }
+            entry.validate(&self.destination)?;
+        }
+        Ok(ids)
     }
 
     fn check_listing(&self, details: &Discovery) -> Result<(), ApiError> {

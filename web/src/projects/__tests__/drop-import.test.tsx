@@ -89,6 +89,20 @@ test("the dialog keeps the listing, opens no upload on cancel and restores the i
   expect(api.sent("POST", grouped)).toHaveLength(0);
 });
 
+test("a late close notification cannot dismiss a reopened Discover review", async () => {
+  const { api, dialog, trigger, user } = await begin();
+  act(() => dialog.close());
+  expect(document.activeElement === trigger).toBe(true);
+  await user.click(trigger);
+  const reopened = screen.getByRole<HTMLDialogElement>("dialog");
+  drop(within(reopened).getByRole("group", { name: "Design files" }), [file()]);
+  await within(reopened).findByText(workshop.name);
+  fireEvent(reopened, new Event("close"));
+  expect(reopened.open).toBe(true);
+  expect(within(reopened).getByRole("form", { name: "Review import" })).toBeTruthy();
+  expect(api.sent("POST", grouped)).toHaveLength(0);
+});
+
 test("a listing can become a private bookmark without submitting files or putting the URL in history", async () => {
   const { api, user, dialog } = await begin();
   api.route("GET /api/projects/designs", { body: { scope: "writer", revision: "one", items: [] } });

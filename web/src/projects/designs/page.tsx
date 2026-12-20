@@ -58,19 +58,10 @@ function Changed({ refresh, show }: Props) {
 
 function Content(props: Props & { write: DesignWrite }) {
   const { screen, show, queue, write } = props;
-  if (!("id" in screen)) {
-    if (screen.kind === "choose") return <Choose show={show} />;
-    if (screen.kind === "pick") return <Picker queue={queue} show={show} write={write} projectId={screen.projectId} />;
-    return (
-      <DesignForm
-        mode={screen.kind}
-        show={show}
-        write={write}
-        bookmark={screen.kind === "link" ? screen.bookmark : undefined}
-      />
-    );
-  }
-  return <WorkItem {...props} screen={screen} />;
+  if ("id" in screen) return <WorkItem {...props} screen={screen} />;
+  if (screen.kind === "choose") return <Choose show={show} />;
+  if (screen.kind === "pick") return <Picker queue={queue} show={show} write={write} projectId={screen.projectId} />;
+  return <DesignForm mode={screen.kind} show={show} write={write} bookmark={screen.bookmark} />;
 }
 
 function WorkItem(props: Props & { screen: ItemScreen; write: DesignWrite }) {

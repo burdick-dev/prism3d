@@ -19,7 +19,7 @@ function origin(source: Snapshot | undefined, revision: string) {
 }
 
 function newModel(project: Snapshot | undefined, name: string) {
-  if (!project || name.length > 80) return null;
+  if (!project || !name || name.length > 80) return null;
   return {
     location_id: project.project.location_id,
     destination: { type: "new_model" as const, ...project.binding, name },
@@ -27,7 +27,7 @@ function newModel(project: Snapshot | undefined, name: string) {
 }
 
 function newProject(location: string | undefined, title: string) {
-  if (!location) return null;
+  if (!location || !title) return null;
   return { location_id: location, destination: { type: "new" as const, title } };
 }
 
@@ -64,7 +64,7 @@ function useProjects() {
 function selection(projects: ReturnType<typeof useProjects>, name: string, location?: string): RevisionStart | null {
   const source = origin(projects.source.current, projects.revision);
   const target = projects.model ? newModel(projects.destination.current, name) : newProject(location, name);
-  if (!source || !target || !name) return null;
+  if (!source || !target) return null;
   return { source, ...target };
 }
 

@@ -3,6 +3,72 @@ use tokio::sync::mpsc;
 use tokio::time::{advance, pause, resume, sleep, timeout};
 
 #[tokio::test]
+async fn stale_removal_cannot_delete_a_connection_rotated_while_waiting_for_the_row() {
+    let (db, app) = common::serve_with_database().await;
+    let ha = home_assistant().await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let http = common::client();
+    save_connection(&http, &settings, &ha, TOKEN).await;
+    let displayed = read_json(&http, &settings).await;
+    let mut replacement = db.pool.begin().await.unwrap();
+    let blocker = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *replacement)
+        .await
+        .unwrap();
+    let revision: Uuid = sqlx::query_scalar(
+        "update home_assistant_connection set access_token = $1, revision = default returning revision",
+    )
+    .bind(ROTATED_TOKEN)
+    .fetch_one(&mut *replacement)
+    .await
+    .unwrap();
+
+    let removal = remove_displayed(&http, &settings, &displayed);
+    tokio::pin!(removal);
+    tokio::select! {
+        () = wait_for_pg_waiter(&db.pool, Some(blocker)) => {}
+        result = &mut removal => panic!("removal must wait for the row lock: {result:?}"),
+    }
+    replacement.commit().await.unwrap();
+    assert_connection_changed(removal.await).await;
+    let current = read_json(&http, &settings).await;
+    assert_eq!(current["url"], ha);
+    assert_eq!(current["revision"], json!(revision));
+}
+
+async fn remove_displayed(http: &Client, settings: &str, displayed: &Value) -> Response {
+    http.delete(settings)
+        .query(&[("revision", displayed["revision"].as_str().unwrap())])
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn removal_rejects_missing_empty_malformed_and_nil_revisions() {
+    let (_db, app) = common::serve_with_database().await;
+    let ha = home_assistant().await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let http = common::client();
+    save_connection(&http, &settings, &ha, TOKEN).await;
+    let before = read_json(&http, &settings).await;
+    for query in [
+        "",
+        "?revision=",
+        "?revision=bad",
+        "?revision=00000000-0000-0000-0000-000000000000",
+    ] {
+        let response = http
+            .delete(format!("{settings}{query}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(read_json(&http, &settings).await, before);
+    }
+}
+
+#[tokio::test]
 async fn failed_drafts_leave_the_saved_status_but_failed_saved_tests_replace_it() {
     let (_db, app) = common::serve_with_database().await;
     let ha = start_home_assistant().await;
@@ -62,16 +128,13 @@ async fn removing_a_saved_connection_requires_detaching_power_first() {
     workshop.bind_meter().await;
     let settings = format!("{}{SETTINGS}", workshop.app.url);
     let before = read_json(&workshop.http, &settings).await;
-    let remove = || async {
-        workshop
-            .http
-            .delete(&settings)
-            .send()
-            .await
-            .unwrap()
-            .status()
-    };
-    assert_eq!(remove().await, StatusCode::CONFLICT);
+    let remove = || remove_displayed(&workshop.http, &settings, &before);
+    let refused = remove().await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        refused.json::<Value>().await.unwrap(),
+        json!({"error": "Remove printer power bindings before changing or removing the Home Assistant connection."})
+    );
     assert_eq!(read_json(&workshop.http, &settings).await, before);
     assert_eq!(
         workshop.readings().await["readings"][0]["power"]["state"],
@@ -85,8 +148,8 @@ async fn removing_a_saved_connection_requires_detaching_power_first() {
             .await,
         StatusCode::NO_CONTENT
     );
-    assert_eq!(remove().await, StatusCode::NO_CONTENT);
-    assert_eq!(remove().await, StatusCode::NO_CONTENT);
+    assert_eq!(remove().await.status(), StatusCode::NO_CONTENT);
+    assert_connection_changed(remove().await).await;
     assert_eq!(
         read_json(&workshop.http, &settings).await,
         json!({"url": null, "token_saved": false})
@@ -114,9 +177,14 @@ async fn removing_a_saved_connection_keeps_place_climate_bindings() {
          select '6b923e9d-1e89-463c-bcea-45ce6bda376a', gen_random_uuid(), 'meter', 'Meter', url, source_id, 'sensor.humidity'
          from home_assistant_source",
     ).execute(&db.pool).await.unwrap();
-    let result = http.delete(&settings).send().await.unwrap();
+    let before = read_json(&http, &settings).await;
+    let result = remove_displayed(&http, &settings, &before).await;
     assert_eq!(result.status(), StatusCode::CONFLICT);
-    assert_eq!(read_json(&http, &settings).await["url"], ha);
+    assert_eq!(
+        result.json::<Value>().await.unwrap(),
+        json!({"error": "Remove place climate sensor bindings before removing the Home Assistant connection."})
+    );
+    assert_eq!(read_json(&http, &settings).await, before);
     let bindings: i64 = sqlx::query_scalar("select count(*) from place_climate_bindings")
         .fetch_one(&db.pool)
         .await
@@ -205,8 +273,11 @@ async fn an_old_first_save_cannot_recreate_a_connection_after_a_save_and_remove(
         result = &mut pending => panic!("first save completed before authentication: {result:?}"),
     }
     save_connection(&http, &settings, &fast, ROTATED_TOKEN).await;
+    let displayed = read_json(&http, &settings).await;
     assert_eq!(
-        http.delete(&settings).send().await.unwrap().status(),
+        remove_displayed(&http, &settings, &displayed)
+            .await
+            .status(),
         StatusCode::NO_CONTENT
     );
     resume.send(AuthReply::Accept).unwrap();
@@ -218,31 +289,80 @@ async fn an_old_first_save_cannot_recreate_a_connection_after_a_save_and_remove(
 }
 
 #[tokio::test]
-async fn a_transient_try_now_failure_does_not_stop_the_disconnected_monitor() {
+async fn a_transient_manual_test_reports_the_error_and_keeps_periodic_checks_running() {
     let mut remote = MonitorRemote::start().await;
     let (_db, app) = remote.serve_with_saved_token().await;
     let settings = format!("{}{SETTINGS}", app.url);
     let http = common::client();
-    let mut socket = remote.connect().await;
-    remote.authenticate(&mut socket, TOKEN, true).await;
-    respond_to_ping(&mut socket).await;
-    wait_for_state(&http, &settings, "connected").await;
-    wait_for_close(&mut socket).await;
+    let connected = remote.establish_connection(&http, &settings).await;
 
-    close_next_check(&mut remote, 31).await;
-    close_next_check(&mut remote, 6).await;
-    let outage = wait_for_state(&http, &settings, "disconnected").await;
-    let test = http
+    let result = remote
+        .fail_manual_check(http.post(format!("{settings}/test")))
+        .await;
+    assert_eq!(result.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        result.json::<Value>().await.unwrap(),
+        json!({"error": "Home Assistant could not be reached."})
+    );
+    assert_eq!(read_json(&http, &settings).await["status"], connected);
+
+    advance_clock(Duration::from_secs(31)).await;
+    let mut periodic = remote.connect().await;
+    remote.authenticate(&mut periodic, TOKEN, true).await;
+    respond_to_ping(&mut periodic).await;
+    wait_for_close(&mut periodic).await;
+}
+
+#[tokio::test]
+async fn a_rejected_manual_test_immediately_stops_periodic_checks() {
+    let mut remote = MonitorRemote::start().await;
+    let (_db, app) = remote.serve_with_saved_token().await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let http = common::client();
+    remote.establish_connection(&http, &settings).await;
+
+    let request = http
         .post(format!("{settings}/test"))
         .json(&json!({"url": remote.url}))
         .send();
     let ((), result) = tokio::join!(
         async {
-            let mut manual = remote.connect().await;
-            manual.send(Message::Close(None)).await.unwrap();
+            let mut rejected = remote.connect().await;
+            remote.authenticate(&mut rejected, TOKEN, false).await;
+            wait_for_close(&mut rejected).await;
         },
-        async { test.await.unwrap() },
+        request,
     );
+    assert_eq!(result.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let failed = read_json(&http, &settings).await["status"].clone();
+    assert_eq!(failed["state"], "not_connected");
+    assert_eq!(
+        failed["reason"],
+        "Home Assistant rejected the access token."
+    );
+
+    advance_clock(Duration::from_secs(120)).await;
+    assert_eq!(read_json(&http, &settings).await["status"], failed);
+    assert!(
+        remote.incoming.try_recv().is_err(),
+        "do not retry rejected tokens"
+    );
+}
+
+#[tokio::test]
+async fn a_transient_try_now_failure_does_not_stop_the_disconnected_monitor() {
+    let mut remote = MonitorRemote::start().await;
+    let (_db, app) = remote.serve_with_saved_token().await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let http = common::client();
+    remote.establish_connection(&http, &settings).await;
+
+    close_next_check(&mut remote, 31).await;
+    close_next_check(&mut remote, 6).await;
+    let outage = wait_for_state(&http, &settings, "disconnected").await;
+    let result = remote
+        .fail_manual_check(http.post(format!("{settings}/test")))
+        .await;
     assert_eq!(result.status(), StatusCode::SERVICE_UNAVAILABLE);
     let still_disconnected = wait_for_state(&http, &settings, "disconnected").await;
     assert_eq!(
@@ -399,14 +519,17 @@ async fn replacing_or_removing_a_connection_cancels_an_in_flight_check() {
     save.await.unwrap();
     wait_for_close(&mut old_probe).await;
     wait_for_close(&mut new_socket).await;
-    assert_eq!(read_json(&http, &settings).await["url"], new.url);
+    let displayed = read_json(&http, &settings).await;
+    assert_eq!(displayed["url"], new.url);
 
     advance_clock(Duration::from_secs(31)).await;
     let mut new_probe = new.connect().await;
     new.authenticate(&mut new_probe, ROTATED_TOKEN, true).await;
     ping(&mut new_probe).await;
     assert_eq!(
-        http.delete(&settings).send().await.unwrap().status(),
+        remove_displayed(&http, &settings, &displayed)
+            .await
+            .status(),
         StatusCode::NO_CONTENT
     );
     wait_for_close(&mut new_probe).await;
@@ -500,6 +623,27 @@ impl MonitorRemote {
             .await
             .expect("the saved connection should open a socket")
             .unwrap()
+    }
+
+    async fn establish_connection(&mut self, http: &Client, settings: &str) -> Value {
+        let mut socket = self.connect().await;
+        self.authenticate(&mut socket, TOKEN, true).await;
+        respond_to_ping(&mut socket).await;
+        let status = wait_for_state(http, settings, "connected").await;
+        wait_for_close(&mut socket).await;
+        status
+    }
+
+    async fn fail_manual_check(&mut self, request: reqwest::RequestBuilder) -> Response {
+        let request = request.json(&json!({"url": self.url})).send();
+        let ((), result) = tokio::join!(
+            async {
+                let mut socket = self.connect().await;
+                socket.send(Message::Close(None)).await.unwrap();
+            },
+            request,
+        );
+        result.unwrap()
     }
 
     async fn authenticate(&self, socket: &mut WebSocket, token: &str, accept: bool) {

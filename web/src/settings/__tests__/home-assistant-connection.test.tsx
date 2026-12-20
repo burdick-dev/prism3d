@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Settings } from "../settings";
-import { connectionPath, homeAssistantApi, testPath, token, url } from "./home-assistant-fixtures";
+import { connectionPath, homeAssistantApi, revision, testPath, token, url } from "./home-assistant-fixtures";
 
 const httpUrl = "http://home-assistant.example:8123";
 const replacementUrl = "https://replacement-home-assistant.example";
+const replacementRevision = "2f0848f7-fd74-4a13-ba7f-b9dbb6d4befe";
 const unencryptedToken = /Home Assistant.*token.*unencrypted/i;
 const changedConnection = "The saved Home Assistant connection changed. Reload settings and try again.";
 const changedResponse = {
@@ -28,7 +29,7 @@ function openSettings() {
 
 test("first setup saves the credentials through one tested write and focuses the summary heading", async () => {
   const api = homeAssistantApi();
-  api.route(`PUT ${connectionPath}`, { body: { url, token_saved: true, status: connected } });
+  api.route(`PUT ${connectionPath}`, { body: { url, token_saved: true, revision, status: connected } });
   const { user } = openSettings();
   await user.type(await urlField(), url);
   expect(tokenField().type).toBe("password");
@@ -68,7 +69,7 @@ test("a saved HTTP address stays hidden while connected but warns in the editor"
 
 test("Replace opens an empty token field and Keep discards the replacement", async () => {
   const api = homeAssistantApi(url);
-  api.route(`PUT ${connectionPath}`, { body: { url, token_saved: true, status: connected } });
+  api.route(`PUT ${connectionPath}`, { body: { url, token_saved: true, revision, status: connected } });
   const { user } = openSettings();
   await user.click(await editButton());
   expect(screen.getByText("Saved token will be kept")).toBeTruthy();
@@ -90,7 +91,9 @@ test("Replace opens an empty token field and Keep discards the replacement", asy
 
 test("a changed URL requires a new token instead of reusing the saved one", async () => {
   const api = homeAssistantApi(url);
-  api.route(`PUT ${connectionPath}`, { body: { url: replacementUrl, token_saved: true, status: connected } });
+  api.route(`PUT ${connectionPath}`, {
+    body: { url: replacementUrl, token_saved: true, revision: replacementRevision, status: connected },
+  });
   const { user } = openSettings();
   await user.click(await editButton());
   const address = await urlField();
@@ -146,6 +149,7 @@ test("a saved test waits for a fresh public snapshot and sends only the saved UR
     body: {
       url,
       token_saved: true,
+      revision,
       status: { state: "not_connected", checked_at: checkedAt, reason: "Token refused." },
     },
   });
@@ -174,6 +178,7 @@ test("Try now recovers a disconnected saved connection without editing its crede
     body: {
       url,
       token_saved: true,
+      revision,
       status: { state: "disconnected", disconnected_at: checkedAt, reason: "Home Assistant stopped answering." },
     },
   });
@@ -186,7 +191,7 @@ test("Try now recovers a disconnected saved connection without editing its crede
   expect(screen.queryByRole("button", { name: "Add sensor" })).toBeNull();
 
   api.route(`POST ${testPath}`, () => {
-    api.route(`GET ${connectionPath}`, { body: { url, token_saved: true, status: connected } });
+    api.route(`GET ${connectionPath}`, { body: { url, token_saved: true, revision, status: connected } });
     return { status: 204 };
   });
   await user.click(retry);
@@ -203,6 +208,7 @@ test("a mounted saved card picks up status changes using only public settings re
     body: {
       url,
       token_saved: true,
+      revision,
       status: { state: "not_connected", checked_at: checkedAt, reason: "Token expired." },
     },
   });
@@ -232,7 +238,7 @@ test("Remove needs confirmation, reports a binding refusal, and returns to setup
   expect(screen.getByText("Connected")).toBeTruthy();
 
   api.route(`DELETE ${connectionPath}`, () => {
-    api.route(`GET ${connectionPath}`, { body: { url: null, token_saved: false, status: null } });
+    api.route(`GET ${connectionPath}`, { body: { url: null, token_saved: false } });
     return { status: 204 };
   });
   const readsBeforeRemove = api.sent("GET", connectionPath).length;
@@ -244,12 +250,48 @@ test("Remove needs confirmation, reports a binding refusal, and returns to setup
   expect(api.sent("GET", connectionPath).length).toBeGreaterThan(readsBeforeRemove);
 });
 
+test("an open removal confirmation keeps its revision across a poll and requires a new confirmation after conflict", async () => {
+  const api = homeAssistantApi(url);
+  const { user } = openSettings();
+  await editButton();
+  await user.click(removeButton());
+  const confirm = () =>
+    within(screen.getByRole("alertdialog", { name: "Remove connection?" })).getByRole("button", {
+      name: "Remove connection",
+    });
+  const replacement = { url, token_saved: true, revision: replacementRevision };
+  api.route(`GET ${connectionPath}`, {
+    body: { ...replacement, status: { state: "not_connected", checked_at: checkedAt, reason: "Check failed." } },
+  });
+  await screen.findByText("Not connected", {}, { timeout: 12_000 });
+  api.route(`DELETE ${connectionPath}`, ({ query }) => {
+    if (query === `?revision=${replacementRevision}`) {
+      api.route(`GET ${connectionPath}`, { body: { url: null, token_saved: false } });
+      return { status: 204 };
+    }
+    api.route(`GET ${connectionPath}`, { body: { ...replacement, status: connected } });
+    return changedResponse;
+  });
+
+  await user.click(confirm());
+  expect(api.sent("DELETE", connectionPath)[0]?.query).toBe(`?revision=${revision}`);
+  expect((await screen.findByRole("alert")).textContent).toBe(changedConnection);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByText("Connected")).toBeTruthy();
+
+  await user.click(removeButton());
+  await user.click(confirm());
+  expect((await urlField()).value).toBe("");
+}, 13_000);
+
 test("a concurrent saved test refreshes to the new destination and preserves the server's unchecked state", async () => {
   const api = homeAssistantApi(url);
   api.route(`POST ${testPath}`, changedResponse);
   const { user } = openSettings();
   const testConnection = await screen.findByRole("button", { name: "Test connection" });
-  api.route(`GET ${connectionPath}`, { body: { url: replacementUrl, token_saved: true, status: null } });
+  api.route(`GET ${connectionPath}`, {
+    body: { url: replacementUrl, token_saved: true, revision: replacementRevision },
+  });
   await user.click(testConnection);
   expect((await screen.findByRole("alert")).textContent).toBe(changedConnection);
   expect(screen.queryByText("Connected")).toBeNull();
@@ -266,7 +308,12 @@ test("a stale tokenless save refreshes the saved connection without dropping dra
   await user.type(address, "/");
 
   api.route(`GET ${connectionPath}`, {
-    body: { url: replacementUrl, token_saved: true, status: { state: "not_connected", reason: "Token rejected." } },
+    body: {
+      url: replacementUrl,
+      token_saved: true,
+      revision: replacementRevision,
+      status: { state: "not_connected", reason: "Token rejected." },
+    },
   });
   await user.click(saveButton());
   expect((await screen.findByRole("alert")).textContent).toBe(changedConnection);
@@ -283,7 +330,7 @@ test("a failed settings read can be retried without assuming no connection exist
   const { user } = openSettings();
   expect((await screen.findByRole("alert")).textContent).toMatch(/could not read/i);
   expect(screen.queryByLabelText("Home Assistant URL")).toBeNull();
-  api.route(`GET ${connectionPath}`, { body: { url, token_saved: true } });
+  api.route(`GET ${connectionPath}`, { body: { url, token_saved: true, revision } });
   await user.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByRole("button", { name: "Test connection" })).toBeTruthy();
   expect(screen.queryByText("Connected")).toBeNull();

@@ -75,16 +75,7 @@ pub(super) struct Current {
     latest_recheck: u64,
 }
 
-pub(super) struct Recheck {
-    order: u64,
-    was_disconnected: bool,
-}
-
-impl Recheck {
-    pub(super) fn keep_retrying(&self, error: client::Error) -> bool {
-        self.was_disconnected && error.can_retry()
-    }
-}
+pub(super) struct Recheck(u64);
 
 struct Active {
     revision: Uuid,
@@ -116,16 +107,29 @@ impl Current {
         self.configuration += 1;
     }
 
-    pub(super) fn begin_recheck(&mut self, revision: Uuid) -> Recheck {
+    pub(super) fn begin_recheck(&mut self) -> Recheck {
         self.latest_recheck += 1;
-        Recheck {
-            order: self.latest_recheck,
-            was_disconnected: matches!(self.status(revision), Some(Status::Disconnected { .. })),
-        }
+        Recheck(self.latest_recheck)
     }
 
     pub(super) fn is_latest(&self, recheck: &Recheck) -> bool {
-        self.latest_recheck == recheck.order
+        self.latest_recheck == recheck.0
+    }
+
+    pub(super) fn apply_test_result(
+        &mut self,
+        saved: store::SavedConnection,
+        result: Result<(), client::Error>,
+    ) {
+        match result {
+            Ok(()) => {
+                self.verified(saved.revision, saved.credentials);
+            }
+            Err(error) if !error.can_retry() => self.fail(saved.revision, error),
+            // A transient manual failure is reported to the caller. Let periodic
+            // checks continue to confirm an outage and manage retry timing.
+            Err(_) => {}
+        }
     }
 
     pub(super) fn verified(&mut self, revision: Uuid, credential: store::Connection) -> Status {
@@ -150,7 +154,7 @@ impl Current {
         status
     }
 
-    pub(super) fn fail(&mut self, revision: Uuid, error: client::Error) {
+    fn fail(&mut self, revision: Uuid, error: client::Error) {
         self.active = Some(Active {
             revision,
             status: watch::channel(Status::not_connected(error)).1,

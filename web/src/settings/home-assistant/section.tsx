@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Banner, Button } from "../../ui";
 import { ScopeBadge } from "../heading";
 import { ConnectionForm } from "./connection-form";
@@ -8,7 +8,8 @@ import "./home-assistant.css";
 
 export function HomeAssistant() {
   const editor = useConnection();
-  const { completed, editing, readError, saved, savedUrl, visible } = editor;
+  const { completed, editing, visible } = editor;
+  const savedUrl = editing ? null : editor.savedUrl;
   const heading = useRef<HTMLHeadingElement>(null);
   const statusId = useId();
   useEffect(() => {
@@ -19,7 +20,7 @@ export function HomeAssistant() {
     <section className="settings-card ha-settings" aria-label="Home Assistant">
       <header className="section-head">
         <div className="settings-heading-row">
-          <h2 ref={heading} tabIndex={-1} aria-describedby={!editing && savedUrl ? statusId : undefined}>
+          <h2 ref={heading} tabIndex={-1} aria-describedby={savedUrl ? statusId : undefined}>
             {editing ? "Edit Home Assistant connection" : "Home Assistant"}
           </h2>
           <ScopeBadge scope="Workshop" />
@@ -30,25 +31,7 @@ export function HomeAssistant() {
             : "Connect Home Assistant to find workshop sensors."}
         </p>
       </header>
-      {saved ? (
-        <ConnectionBody editor={editor} savedUrl={editing ? null : savedUrl} statusId={statusId} />
-      ) : readError ? (
-        <div className="ha-panel">
-          <Banner>{readError}</Banner>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={editor.pending !== null}
-            onClick={() => void editor.refresh()}
-          >
-            Retry
-          </Button>
-        </div>
-      ) : (
-        <p className="quiet" role="status">
-          Loading Home Assistant settings…
-        </p>
-      )}
+      <ConnectionBody editor={editor} savedUrl={savedUrl} statusId={statusId} />
     </section>
   );
 }
@@ -56,22 +39,41 @@ export function HomeAssistant() {
 type Editor = ReturnType<typeof useConnection>;
 
 function ConnectionBody({ editor, savedUrl, statusId }: { editor: Editor; savedUrl: string | null; statusId: string }) {
-  const { completed, error, readError } = editor;
-  let notice: ReactNode;
-  if (error || readError) {
-    notice = (
-      <Banner>
-        {error}
-        {error && readError ? " " : null}
-        {readError ? `${readError} The status may be out of date.` : null}
-      </Banner>
-    );
-  } else if (completed) {
-    notice = <p role="status">Connection {completed}.</p>;
-  }
+  if (!editor.saved) return <ConnectionRead editor={editor} />;
+  const notice = connectionNotice(editor);
   return savedUrl ? (
     <SavedSettings key={savedUrl} url={savedUrl} editor={editor} notice={notice} statusId={statusId} />
   ) : (
     <ConnectionForm editor={editor} notice={notice} />
   );
+}
+
+function ConnectionRead({ editor }: { editor: Editor }) {
+  if (!editor.readError) {
+    return (
+      <p className="quiet" role="status">
+        Loading Home Assistant settings…
+      </p>
+    );
+  }
+  return (
+    <div className="ha-panel">
+      <Banner>{editor.readError}</Banner>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={editor.pending !== null}
+        onClick={() => void editor.refresh()}
+      >
+        Retry
+      </Button>
+    </div>
+  );
+}
+
+function connectionNotice({ completed, error, readError }: Editor) {
+  const staleStatus = readError && `${readError} The status may be out of date.`;
+  const message = [error, staleStatus].filter(Boolean).join(" ");
+  if (message) return <Banner>{message}</Banner>;
+  return completed ? <p role="status">Connection {completed}.</p> : null;
 }

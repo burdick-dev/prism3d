@@ -1,10 +1,11 @@
 //! The workshop API for testing, saving, and using the Home Assistant connection.
 
 use axum::Router;
-use axum::extract::{Json, State};
+use axum::extract::{Json, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::{client, devices, monitor, store};
 use crate::app::AppState;
@@ -21,19 +22,22 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(super::power::routes())
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 struct Settings {
     url: Option<String>,
     token_saved: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<monitor::Status>,
 }
 
 impl Settings {
-    fn new(url: Option<String>, status: Option<monitor::Status>) -> Self {
+    fn saved(url: String, revision: Uuid, status: Option<monitor::Status>) -> Self {
         Self {
-            token_saved: url.is_some(),
-            url,
+            token_saved: true,
+            url: Some(url),
+            revision: Some(revision),
             status,
         }
     }
@@ -43,6 +47,11 @@ impl Settings {
 struct Draft {
     url: String,
     token: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Removal {
+    revision: Uuid,
 }
 
 const CONNECTION_CHANGED: ApiError = ApiError::CodedConflict {
@@ -75,8 +84,8 @@ async fn show(State(app): State<AppState>) -> ApiResult<Json<Settings>> {
         .await
         .map_err(internal("read Home Assistant settings"))?;
     Ok(Json(match summary {
-        Some((url, revision)) => Settings::new(Some(url), current.status(revision)),
-        None => Settings::new(None, None),
+        Some((url, revision)) => Settings::saved(url, revision, current.status(revision)),
+        None => Settings::default(),
     }))
 }
 
@@ -86,21 +95,9 @@ async fn test(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResul
     if let PreparedConnection::Saved(saved) = prepared {
         let mut current = app.home_assistant.lock().await;
         verify_recheck(&app, &current, &saved).await?;
-        let connection = saved.connection;
-        match result {
-            Ok(()) => {
-                current.verified(connection.revision, connection.credentials);
-            }
-            Err(error) => {
-                if !saved.check.keep_retrying(error) {
-                    current.fail(connection.revision, error);
-                }
-                return Err(connection_error(error));
-            }
-        }
-    } else {
-        result.map_err(connection_error)?;
+        current.apply_test_result(saved.connection, result);
     }
+    result.map_err(connection_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -143,7 +140,7 @@ async fn save_draft(app: AppState, credentials: store::Connection) -> ApiResult<
 async fn commit_draft(
     app: AppState,
     credentials: store::Connection,
-    expected_revision: Option<uuid::Uuid>,
+    expected_revision: Option<Uuid>,
     generation: u64,
 ) -> ApiResult<Json<Settings>> {
     let mut current = app.home_assistant.lock().await;
@@ -159,18 +156,24 @@ async fn commit_draft(
 
 fn verified_settings(
     current: &mut monitor::Current,
-    revision: uuid::Uuid,
+    revision: Uuid,
     credentials: store::Connection,
 ) -> Json<Settings> {
     let url = credentials.url.clone();
     let status = current.verified(revision, credentials);
-    Json(Settings::new(Some(url), Some(status)))
+    Json(Settings::saved(url, revision, Some(status)))
 }
 
-async fn remove(State(app): State<AppState>) -> ApiResult<StatusCode> {
+async fn remove(
+    State(app): State<AppState>,
+    Query(removal): Query<Removal>,
+) -> ApiResult<StatusCode> {
+    if removal.revision.is_nil() {
+        return Err(ApiError::Status(StatusCode::BAD_REQUEST));
+    }
     tokio::spawn(async move {
         let mut current = app.home_assistant.lock().await;
-        store::remove(&app.pool)
+        store::remove(&app.pool, removal.revision)
             .await
             .map_err(write_error("remove Home Assistant settings"))?;
         current.remove();
@@ -221,7 +224,7 @@ async fn prepare(app: &AppState, draft: &Draft) -> ApiResult<PreparedConnection>
     if connection.credentials.url != url {
         return Err(CONNECTION_CHANGED);
     }
-    let check = current.begin_recheck(connection.revision);
+    let check = current.begin_recheck();
     Ok(PreparedConnection::Saved(PreparedRecheck {
         connection,
         check,
@@ -252,7 +255,7 @@ fn write_error(what: &'static str) -> impl FnOnce(store::WriteError) -> ApiError
 #[derive(Serialize)]
 struct Devices {
     source: String,
-    source_id: uuid::Uuid,
+    source_id: Uuid,
     devices: Vec<devices::Device>,
 }
 

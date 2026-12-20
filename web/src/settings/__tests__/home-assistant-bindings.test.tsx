@@ -8,6 +8,7 @@ import {
   devicesPath,
   homeAssistantApi,
   powerPath,
+  revision,
   source,
   sourceId,
   testPath,
@@ -213,6 +214,7 @@ test.each([
         body: {
           url,
           token_saved: true,
+          revision,
           status: { state: "not_connected", reason: "Home Assistant could not be reached." },
         },
       });

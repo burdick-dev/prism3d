@@ -24,13 +24,17 @@ type SummaryProps = {
   removeLabel?: string;
 };
 
-const statusLabels = {
-  unchecked: "Connection saved",
-  checking: "Checking…",
-  connected: "Connected",
-  not_connected: "Not connected",
-  disconnected: "Disconnected",
+const regularActions = { test: "Test connection", edit: "secondary", needsAttention: false } as const;
+const needsEdit = { ...regularActions, edit: "primary", needsAttention: true } as const;
+const statusViews = {
+  unchecked: { label: "Connection saved", ...regularActions },
+  checking: { label: "Checking…", ...regularActions },
+  connected: { label: "Connected", ...regularActions },
+  not_connected: { label: "Not connected", ...needsEdit },
+  disconnected: { label: "Disconnected", ...needsEdit, test: "Try now" },
 };
+
+const checking: SavedConnectionStatus = { state: "checking" };
 
 export function ConnectionSummary({
   status,
@@ -46,35 +50,18 @@ export function ConnectionSummary({
   onRemove,
   removeLabel = "Remove connection",
 }: SummaryProps) {
-  const state = testing ? "checking" : status.state;
-  const disconnected = state === "disconnected";
-  const needsAttention = disconnected || state === "not_connected";
+  const shown = testing ? checking : status;
+  const view = statusViews[shown.state];
   const disabled = Boolean(testing || busy);
   return (
     <div className="saved-connection">
-      <div className="saved-connection-summary">
-        <div className="saved-connection-status" id={statusId} role="status">
-          <span className="saved-connection-label">Status</span>
-          <div className={`saved-connection-state ${state}`}>
-            {needsAttention || state === "connected" ? (
-              <ConnectionIndicator bolt={showBolt} cut={needsAttention} />
-            ) : null}
-            <strong>{statusLabels[state]}</strong>
-            <span className="saved-connection-time">
-              {state === "connected" ? <CheckTime at={status.checked_at} /> : null}
-            </span>
-          </div>
-          {needsAttention ? <ConnectionProblem status={status} retrying={disconnected} /> : null}
-        </div>
-        {identity ? <div className="saved-connection-details">{identity}</div> : null}
-        {needsAttention && details ? <div className="saved-connection-details">{details}</div> : null}
-      </div>
+      <ConnectionReport status={shown} statusId={statusId} showBolt={showBolt} identity={identity} details={details} />
       {notice}
       <div className="saved-connection-actions">
         <Button type="button" variant="secondary" disabled={disabled} onClick={onTest}>
-          {disconnected ? "Try now" : "Test connection"}
+          {view.test}
         </Button>
-        <Button type="button" variant={needsAttention ? "primary" : "secondary"} disabled={disabled} onClick={onEdit}>
+        <Button type="button" variant={view.edit} disabled={disabled} onClick={onEdit}>
           Edit connection
         </Button>
       </div>
@@ -82,6 +69,46 @@ export function ConnectionSummary({
         <button type="button" className="saved-connection-link" disabled={disabled} onClick={onRemove}>
           {removeLabel}
         </button>
+      ) : null}
+    </div>
+  );
+}
+
+function ConnectionReport({
+  status,
+  statusId,
+  showBolt,
+  identity,
+  details,
+}: Pick<SummaryProps, "status" | "statusId" | "showBolt" | "identity" | "details">) {
+  const { state } = status;
+  const { needsAttention } = statusViews[state];
+  const diagnostics = needsAttention ? details : null;
+  return (
+    <div className="saved-connection-summary">
+      <div className="saved-connection-status" id={statusId} role="status">
+        <span className="saved-connection-label">Status</span>
+        <ConnectionState status={status} showBolt={showBolt} />
+        {needsAttention ? <ConnectionProblem status={status} retrying={state === "disconnected"} /> : null}
+      </div>
+      {identity ? <div className="saved-connection-details">{identity}</div> : null}
+      {diagnostics ? <div className="saved-connection-details">{diagnostics}</div> : null}
+    </div>
+  );
+}
+
+function ConnectionState({ status, showBolt }: Pick<SummaryProps, "status" | "showBolt">) {
+  const { state } = status;
+  const { label, needsAttention } = statusViews[state];
+  const connected = state === "connected";
+  return (
+    <div className={`saved-connection-state ${state}`}>
+      {needsAttention || connected ? <ConnectionIndicator bolt={showBolt} cut={needsAttention} /> : null}
+      <strong>{label}</strong>
+      {connected ? (
+        <span className="saved-connection-time">
+          <CheckTime at={status.checked_at} />
+        </span>
       ) : null}
     </div>
   );

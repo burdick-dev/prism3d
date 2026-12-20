@@ -18,17 +18,10 @@ export function SavedSettings({
   notice: ReactNode;
   statusId: string;
 }) {
-  const { pending, status, readError } = editor;
-  const [showRemove, setShowRemove] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  const { pending, status } = editor;
+  const revision = editor.saved?.revision;
+  const [removeRevision, setRemoveRevision] = useState<string>();
   const checking = pending === "test" || status.state === "checking";
-  const canBrowse = !readError && (status.state === "connected" || status.state === "unchecked");
-
-  function closeRemove() {
-    if (pending === "remove") return;
-    setShowRemove(false);
-    setRemoveError(null);
-  }
 
   return (
     <>
@@ -42,27 +35,41 @@ export function SavedSettings({
         notice={notice ?? <StatusNotice state={status.state} />}
         onTest={editor.test}
         onEdit={editor.edit}
-        onRemove={() => setShowRemove(true)}
+        onRemove={revision ? () => setRemoveRevision(revision) : undefined}
         removeLabel="Remove connection"
       />
-      <SensorBindings canAdd={canBrowse} testing={pending !== null || checking} />
-      {showRemove ? (
-        <ConfirmDialog
-          title="Remove connection?"
-          confirm="Remove connection"
-          busyConfirm="Removing…"
-          notice={removeError}
-          busy={pending === "remove"}
-          onCancel={closeRemove}
-          onConfirm={() => {
-            setRemoveError(null);
-            editor.remove(setRemoveError);
-          }}
-        >
-          Remove the saved Home Assistant address and token from Prism3D? Nothing is changed in Home Assistant.
-        </ConfirmDialog>
+      <SensorBindings canAdd={canBrowse(editor)} testing={pending !== null || checking} />
+      {removeRevision ? (
+        <RemoveConnection revision={removeRevision} editor={editor} close={() => setRemoveRevision(undefined)} />
       ) : null}
     </>
+  );
+}
+
+function canBrowse({ readError, status }: Editor) {
+  return !readError && (status.state === "connected" || status.state === "unchecked");
+}
+
+function RemoveConnection({ revision, editor, close }: { revision: string; editor: Editor; close: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const busy = editor.pending === "remove";
+  return (
+    <ConfirmDialog
+      title="Remove connection?"
+      confirm="Remove connection"
+      busyConfirm="Removing…"
+      notice={error}
+      busy={busy}
+      onCancel={() => {
+        if (!busy) close();
+      }}
+      onConfirm={() => {
+        setError(null);
+        editor.remove(revision, close, setError);
+      }}
+    >
+      Remove the saved Home Assistant address and token from Prism3D? Nothing is changed in Home Assistant.
+    </ConfirmDialog>
   );
 }
 

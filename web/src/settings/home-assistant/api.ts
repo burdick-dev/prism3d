@@ -4,14 +4,18 @@ import type { Discovery } from "./sensors";
 
 const path = "/api/settings/home-assistant";
 
-export type Connection = {
-  url: string | null;
-  token_saved: boolean;
-  status?: (SavedConnectionStatus & { state: Exclude<SavedConnectionStatus["state"], "unchecked"> }) | null;
-};
+type MonitorStatus = SavedConnectionStatus & { state: Exclude<SavedConnectionStatus["state"], "unchecked"> };
+
+export type Connection =
+  | { url: null; token_saved: false; revision?: never; status?: null }
+  | { url: string; token_saved: true; revision: string; status?: MonitorStatus | null };
 export type ConnectionInput = { url: string; token?: string };
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; code?: string };
 type RequestOptions = { method?: string; body?: unknown; signal?: AbortSignal; redact?: string };
+
+export function isConnectionChanged(result: Result<unknown>) {
+  return !result.ok && result.status === 409 && result.code === "home_assistant_connection_changed";
+}
 
 export function readConnection(signal?: AbortSignal) {
   return requestJson<Connection>(path, "Could not read the Home Assistant settings.", { signal });
@@ -33,8 +37,9 @@ export function saveConnection(body: ConnectionInput) {
   });
 }
 
-export function removeConnection() {
-  return requestEmpty(path, "Could not remove the Home Assistant connection.", { method: "DELETE" });
+export function removeConnection(revision: string) {
+  const query = new URLSearchParams({ revision });
+  return requestEmpty(`${path}?${query}`, "Could not remove the Home Assistant connection.", { method: "DELETE" });
 }
 
 export function readDevices(signal: AbortSignal) {

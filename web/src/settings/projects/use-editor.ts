@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { putDiscoverSettings, type SettingsAction, testDiscoverConnection } from "../../projects/data/api";
 
 type EditorAction = SettingsAction["action"] | "test_provider";
-type Result = { kind: "success" | "error" | "reload-error"; message: string };
+type Result = { kind: "success" | "error" | "reload-error" | "rate-limited"; message: string };
 type Feedback = Result & { action: EditorAction };
 
 const savedMessages: Record<SettingsAction["action"], string> = {
@@ -14,6 +14,11 @@ const savedMessages: Record<SettingsAction["action"], string> = {
 const saveFailed = "Could not save Discover settings. Check your entries and try again.";
 const providerSaveFailed = "Could not save Discover search. Check the provider and API key and try again.";
 export const testFailed = "Could not test the connection. Check the provider and API key and try again.";
+const testRateLimited = "The search provider reached its request limit. Try again later.";
+
+export function isProviderFormAction(action: EditorAction | undefined) {
+  return action === "save_provider" || action === "test_provider";
+}
 
 /** Keep one operation in flight, including the reload that follows a write. */
 export function useEditor(refresh: () => Promise<{ isError: boolean }>) {
@@ -26,26 +31,26 @@ export function useEditor(refresh: () => Promise<{ isError: boolean }>) {
   }
 
   async function run(action: EditorAction, effect: () => Promise<Result>, fallback: string) {
-    if (running.current) return false;
+    if (running.current) return;
     running.current = true;
     setOperation(action);
     clear();
     try {
       const result = await effect();
       setFeedback({ ...result, action });
-      return result.kind !== "error";
+      return result.kind;
     } catch {
       setFeedback({ kind: "error", message: fallback, action });
-      return false;
+      return "error";
     } finally {
       running.current = false;
       setOperation(undefined);
     }
   }
 
-  function save(update: SettingsAction) {
+  async function save(update: SettingsAction) {
     const fallback = update.action === "save_provider" ? providerSaveFailed : saveFailed;
-    return run(
+    const result = await run(
       update.action,
       async () => {
         const outcome = await putDiscoverSettings(update);
@@ -57,19 +62,18 @@ export function useEditor(refresh: () => Promise<{ isError: boolean }>) {
       },
       fallback,
     );
+    return result === "success" || result === "reload-error";
   }
 
   function test(provider: string) {
     return run(
       "test_provider",
       async () => {
-        const passed = await testDiscoverConnection(provider).then(
-          () => true,
-          () => false,
-        );
+        const outcome = await testDiscoverConnection(provider).catch(() => "failed" as const);
+        if (outcome === "rate-limited") return { kind: "rate-limited", message: testRateLimited };
         // A failed provider test can update the saved status too.
         await refresh();
-        return passed
+        return outcome === "passed"
           ? { kind: "success", message: "Connection test passed." }
           : { kind: "error", message: testFailed };
       },

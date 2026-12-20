@@ -13,7 +13,7 @@ Reading an invoice photo ([ADR 0026](0026-spools-from-invoices.md)) needs a lang
 - No feature requires AI. Without a provider, each one still works, or says what a provider would add.
 - No provider is built in or preferred. A local model is as much a choice as a hosted one.
 - A provider is connected once, not once for each app or each person.
-- A key, or a subscription sign-in, never reaches the browser.
+- A saved key, or a subscription sign-in, is never sent back to the browser.
 - Prism3D serves one person or one household, not a community workshop. Sharing rules fit that, and are revisited if makers' communities take it up.
 - Which model a feature uses is a person's preference.
 - Each setting is stored by the service that acts on it ([ADR 0011](0011-settings.md)), and the filament product can run without Prism3D ([ADR 0022](0022-filament-product.md)).

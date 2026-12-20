@@ -126,7 +126,12 @@ services:
     logging:
       driver: none
     volumes:
-      - ./docker/searxng.template.yml:/usr/local/searxng/settings.template.yml:ro
+      - type: bind
+        source: ${SEARXNG_SETTINGS_TEMPLATE:-./docker/searxng.template.yml}
+        target: /usr/local/searxng/settings.template.yml
+        read_only: true
+        bind:
+          create_host_path: false
       - project_search_socket:/run/project-search
     # The image renders the template with a fresh secret on each start.
     tmpfs:

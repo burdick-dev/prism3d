@@ -1,7 +1,10 @@
+import { useRef } from "react";
+import { useMasonry } from "../masonry";
 import { Button } from "../ui";
 import type { Community, SearchScope } from "./data/api";
 import type { DiscoverMatches, useDiscoverSearch } from "./data/use-discover";
 import { ResultCard } from "./result-card";
+import { partialDetails, SearxngChanged, SearxngSetup } from "./searxng-search-status";
 
 type SearchViewProps = {
   search: ReturnType<typeof useDiscoverSearch>;
@@ -19,13 +22,13 @@ export function SearchResults(view: SearchViewProps) {
   const { search, submitted, edit, provider, communities, searchAll } = view;
   const { matches } = search;
   if (!matches) return <FirstPageStatus {...view} />;
-  const { results, next_page, partial } = matches;
+  const { results, next_page, partial, failed_engines } = matches;
   if (!results.length && !next_page) {
     return (
       <NoResults
         query={submitted.query}
         provider={provider}
-        partial={partial}
+        partial={partialDetails(partial, failed_engines)}
         empty={emptySearch(submitted, communities)}
         edit={edit}
         searchAll={() => searchAll(submitted)}
@@ -37,6 +40,7 @@ export function SearchResults(view: SearchViewProps) {
 
 function FirstPageStatus(view: SearchViewProps) {
   const { search, submitted, edit, provider } = view;
+  if (search.engineIssue) return <EngineIssue {...view} />;
   if (search.isError) return <SearchUnavailable {...view} />;
   if (!search.tooLong) return <p role="status">Searching model sites with {provider}…</p>;
   return (
@@ -55,6 +59,8 @@ function FirstPageStatus(view: SearchViewProps) {
 
 function Gallery({ matches, ...view }: SearchViewProps & { matches: DiscoverMatches }) {
   const { submitted, provider, staged, communities, canImport } = view;
+  const grid = useRef<HTMLDivElement>(null);
+  useMasonry(grid, matches.results.map(({ url }) => url).join("\n"));
   return (
     <section className="project-results" aria-label="Search results">
       <header className="discover-heading">
@@ -68,7 +74,7 @@ function Gallery({ matches, ...view }: SearchViewProps & { matches: DiscoverMatc
           </p>
         ) : null}
       </header>
-      <div className="discover-gallery">
+      <div ref={grid} className="discover-gallery">
         {matches.results.map((result) => (
           <ResultCard
             key={result.url}
@@ -85,17 +91,20 @@ function Gallery({ matches, ...view }: SearchViewProps & { matches: DiscoverMatc
 }
 
 function ResultSummary({ matches }: { matches: DiscoverMatches }) {
-  const { results, duplicates, partial } = matches;
+  const { results, duplicates, partial, failed_engines } = matches;
+  const notice = partialDetails(partial, failed_engines);
   return (
     <p role="status">
       {results.length} {results.length === 1 ? "result" : "results"} loaded
       {duplicates ? " · Duplicates removed" : null}
-      {partial ? " · Some engines did not answer, so results may be incomplete." : null}
+      {notice ? ` · ${notice}` : null}
     </p>
   );
 }
 
-function Continuation({ search, provider, staged, switchProvider }: SearchViewProps) {
+function Continuation(view: SearchViewProps) {
+  const { search, provider, staged, switchProvider } = view;
+  if (search.engineIssue) return <EngineIssue {...view} />;
   if (!search.matches?.next_page) {
     return (
       <p className="quiet" role="status">
@@ -112,6 +121,14 @@ function Continuation({ search, provider, staged, switchProvider }: SearchViewPr
     );
   }
   return <LoadMore search={search} provider={provider} staged={staged} />;
+}
+
+function EngineIssue({ search, switchProvider }: SearchViewProps) {
+  const { engineIssue, matches, restart } = search;
+  if (engineIssue === "searxng_engines_changed") {
+    return <SearxngChanged matches={matches} restart={restart} switchProvider={switchProvider} />;
+  }
+  return engineIssue ? <SearxngSetup issue={engineIssue} switchProvider={switchProvider} /> : null;
 }
 
 function LoadMore({ search, provider, staged }: Pick<SearchViewProps, "search" | "provider" | "staged">) {
@@ -181,7 +198,7 @@ function NoResults({
 }: {
   query: string;
   provider: string;
-  partial: boolean;
+  partial?: string;
   empty: ReturnType<typeof emptySearch>;
   edit: () => void;
   searchAll: () => void;
@@ -193,7 +210,7 @@ function NoResults({
       <p className="project-query">
         {provider}: “{query}”
       </p>
-      {partial && <p>Some engines did not answer, so results may be incomplete.</p>}
+      {partial && <p>{partial}</p>}
       <div className="project-chips">
         {empty.canBroaden ? (
           <Button type="button" onClick={searchAll}>

@@ -38,7 +38,7 @@ trap 'compose down -v -t 1; rm -f "$override"' EXIT
 check_search() {
   compose up --no-build --wait --wait-timeout 60 -d searxng
   compose exec -T projects curl -fsS --max-time 5 \
-    --unix-socket /run/project-search/searxng.sock http://searxng/healthz
+    --unix-socket /run/project-search/searxng.sock http://localhost/healthz
 }
 compose up --no-build --no-deps -d projects
 check_search

@@ -15,7 +15,6 @@ import { labelTab, NewLabel, SaveButtons, showLabel } from "./new-label";
 /** A spool in a printer's slot (Figma 223:3426): its form filled in, and where it is. */
 export type FromSlot = {
   form: Form;
-  placed?: string;
   /** The AMS or external holder the slot is, when the filament service has one: "H2D Workshop A". */
   printer: string | null;
   /** "Position 3" in that AMS, or "AMS 1 › Slot 3" without a place; none on an external holder. */
@@ -96,7 +95,6 @@ export function Adding({ filament, color, back, from, held = false, notice, init
         <div className="add-side">
           <NewLabel of={{ color: color.id, like: form.like }} grams={amount(form.starting, "g")} place={form.place} />
           {notice}
-          {from?.placed ? <p>Saving moves spool {from.placed} to Holding.</p> : null}
           {failure ? <Banner>{failure}</Banner> : null}
           <SaveButtons saving={saving} held={held} onPrint={() => void save(true)} />
         </div>

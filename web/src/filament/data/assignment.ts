@@ -1,7 +1,8 @@
 import { materialName } from "../../material";
 import { searched } from "../../spool-search";
-import type { Chip, PlaceCard, Places } from "./places";
-import { slotName } from "./rfid-tags";
+import { type Chip, moveSpool, type PlaceCard, type Places } from "./places";
+import { keys, refresh } from "./query";
+import { linkRfidTag, slotName } from "./rfid-tags";
 import { HOLDING } from "./spools";
 import { placeText } from "./spots";
 
@@ -32,6 +33,22 @@ export function changed(target: Target, places: Places): boolean {
 }
 
 export type Choice = { chip: Chip; from: string };
+
+/** Submit only the replacement that was confirmed. A dryer never displaces its other spools. */
+export async function assignSpool(target: Target, code: string, link: boolean) {
+  const { report, occupants } = destination(target);
+  const { place, position } = target;
+  const expected = place.kind === "dryer" ? undefined : { place: place.code, occupants };
+  const spot = position === null ? null : { position };
+  const result =
+    link && report?.rfid_tag
+      ? await linkRfidTag(code, report.rfid_tag, expected)
+      : await moveSpool(code, place.code, spot, expected);
+  if (result.ok) {
+    for (const key of [keys.places, keys.shelf, ["place"], ["spool"]]) void refresh(key);
+  }
+  return result;
+}
 
 /** Search all in-stock spools, including Holding. A report is a hint, never an automatic choice. */
 export function choices(places: Places, target: Target, query: string): Choice[] {

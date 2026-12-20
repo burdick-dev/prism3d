@@ -157,19 +157,7 @@ pub async fn add_spools(
         printer_places::sync(&state.pool).await?;
     }
     let mut transaction = state.pool.begin().await?;
-    if let Some(tag) = &ready.spools.rfid_tag {
-        let slot = rfid_tags::reported(&mut transaction, tag).await?;
-        let requested = ready.spools.place.as_deref().map(places::normal);
-        if (requested.is_some() && requested != slot.place)
-            || (ready.spools.position.is_some() && ready.spools.position != slot.position)
-        {
-            return Err(Failure::Conflict(
-                "The RFID tag is in a different slot. Choose its current slot.".to_string(),
-            ));
-        }
-        ready.spools.place = slot.place;
-        ready.spools.position = slot.position;
-    }
+    rfid_tags::locate_new(&mut transaction, &mut ready.spools).await?;
     let added = insert_all(&mut transaction, &ready).await?;
     let spools = &ready.spools;
     if let [spool] = added.as_slice() {

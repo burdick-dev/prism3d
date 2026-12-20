@@ -2,7 +2,7 @@ import { type FormEvent, useState } from "react";
 import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { addPlace, deletePlace, editPlace, type PlaceCard, type PlaceForm, type StoredKind } from "../data/places";
-import { gridOf } from "../data/spots";
+import { type Grid, gridOf } from "../data/spots";
 import { SpoolDialog } from "../spool-page/dialog";
 
 /** What Edit place needs of the place it edits. */
@@ -36,6 +36,14 @@ function initialGrid(place: Editable | null): GridDraft {
   return { enabled: grid !== null, columns: String(grid?.columns ?? 2), rows: String(grid?.rows ?? 2) };
 }
 
+function checkedGrid(grid: GridDraft): Grid | string {
+  if (!grid.enabled) return { columns: 1, rows: 1 };
+  const columns = whole(grid.columns);
+  const rows = whole(grid.rows);
+  if (columns === null || rows === null) return "Enter the columns and rows as whole numbers.";
+  return gridOf({ columns, rows }) ?? "Choose at least two spots or turn off columns and rows.";
+}
+
 /** The form as it is sent, or why it cannot be. An AMS only changes its name. */
 function formOf(
   fields: { name: string; kind: StoredKind; grid: GridDraft; dehumidifier: boolean },
@@ -45,12 +53,9 @@ function formOf(
   const form: PlaceForm = { name: fields.name, kind: adding ? fields.kind : undefined };
   if (ams) return { name: fields.name };
   if (fields.kind === "dryer") return form;
-  const { grid } = fields;
-  const columns = grid.enabled ? whole(grid.columns) : 1;
-  const rows = grid.enabled ? whole(grid.rows) : 1;
-  if (columns === null || rows === null) return "Enter the columns and rows as whole numbers.";
-  if (grid.enabled && !gridOf({ columns, rows })) return "Choose at least two spots or turn off columns and rows.";
-  return { ...form, columns, rows, dehumidifier: fields.kind === "cabinet" ? fields.dehumidifier : undefined };
+  const grid = checkedGrid(fields.grid);
+  if (typeof grid === "string") return grid;
+  return { ...form, ...grid, dehumidifier: fields.kind === "cabinet" ? fields.dehumidifier : undefined };
 }
 
 function GridFields({ grid, change }: { grid: GridDraft; change: (grid: GridDraft) => void }) {

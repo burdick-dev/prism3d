@@ -18,6 +18,7 @@ use axum::routing::post;
 use filament::catalog::Catalog;
 use filament::catalog::Family;
 use filament::place::Destination;
+use filament::spool::Checked;
 use filament::spool::CheckedTag;
 use filament::spool::RfidTag;
 use filament::spool_code::SpoolCode;
@@ -46,9 +47,28 @@ pub fn routes() -> Router<AppState> {
         .route("/api/filament/rfid-tags/unlinked", get(unlinked))
 }
 
+/// A new spool can take its place from its tag. An explicit destination must still agree.
+pub async fn locate_new(change: &mut Change<'_>, spools: &mut Checked) -> Result<(), Failure> {
+    let Some(tag) = &spools.rfid_tag else {
+        return Ok(());
+    };
+    let slot = reported(change, tag).await?;
+    let requested = spools.place.as_deref().map(crate::places::normal);
+    if (requested.is_some() && requested != slot.place)
+        || (spools.position.is_some() && spools.position != slot.position)
+    {
+        return Err(Failure::Conflict(
+            "The RFID tag is in a different slot. Choose its current slot.".to_string(),
+        ));
+    }
+    spools.place = slot.place;
+    spools.position = slot.position;
+    Ok(())
+}
+
 /// Resolve the physical place from the same report that authorizes the link. Keep the report
 /// stable until the tag and placement commit together.
-pub async fn reported(change: &mut Change<'_>, tag: &CheckedTag) -> Result<Destination, Failure> {
+async fn reported(change: &mut Change<'_>, tag: &CheckedTag) -> Result<Destination, Failure> {
     let slot = &tag.slot;
     let place: Option<String> = sqlx::query_scalar(concat!(
         "select p.code from printer_positions pp ",

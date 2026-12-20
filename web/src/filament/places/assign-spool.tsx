@@ -1,9 +1,7 @@
 import { createContext, type ReactNode, useState } from "react";
 import { Banner } from "../../ui";
-import { type Choice, changed, choices, destination, type Target } from "../data/assignment";
-import { chipText, moveSpool, type Places } from "../data/places";
-import { keys, refresh } from "../data/query";
-import { linkRfidTag } from "../data/rfid-tags";
+import { assignSpool, type Choice, changed, choices, destination, type Target } from "../data/assignment";
+import { chipText, type Places } from "../data/places";
 import { codesText, listedText } from "../data/spool-names";
 import { SpoolDialog } from "../spool-page/dialog";
 import { ChipLabel } from "./place-grid";
@@ -85,44 +83,44 @@ function Picker({ target, places, close }: PickerProps) {
 
 type ConfirmProps = Omit<PickerProps, "places"> & { chosen: Choice; stale: boolean; back: () => void };
 
+function PlacementNote({ dryer, displaced }: { dryer: boolean; displaced: string[] }) {
+  if (dryer) return <p>Moving a spool here does not record a drying run.</p>;
+  return (
+    <>
+      <p>This records where the spool is. It does not load filament or send anything to the printer.</p>
+      {displaced.length ? <p>Moving this spool sends {codesText(displaced)} to Holding.</p> : null}
+    </>
+  );
+}
+
+function confirmation(here: boolean, label: string, from: string, name: string) {
+  if (here) return { title: `Link ${label} here?`, detail: `Already in ${name}.`, action: "Link RFID tag" };
+  return { title: `Move ${label} here?`, detail: `From ${from} to ${name}.`, action: "Move here" };
+}
+
 /** Linking is a separate, explicit choice. The service validates the tag and moves in one write. */
 function Confirm({ target, chosen: { chip, from }, stale, close, back }: ConfirmProps) {
   const [link, setLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { name, report, occupants } = destination(target);
-  const tag = report?.rfid_tag;
   const here = occupants.includes(chip.code);
+  const { title, detail, action } = confirmation(here, listedText(chip.color?.name, chip.code), from, name);
   const assign = async () => {
     setBusy(true);
-    const spot = target.position === null ? null : { position: target.position };
-    const expected = target.place.kind === "dryer" ? undefined : { place: target.place.code, occupants };
-    const result =
-      tag && link
-        ? await linkRfidTag(chip.code, tag, expected)
-        : await moveSpool(chip.code, target.place.code, spot, expected);
+    const result = await assignSpool(target, chip.code, link);
     setBusy(false);
     if (!result.ok) return setError(result.error);
-    for (const key of [keys.places, keys.shelf, ["place"], ["spool"]]) void refresh(key);
     close();
   };
-  const label = listedText(chip.color?.name, chip.code);
   return (
-    <SpoolDialog
-      title={here ? `Link ${label} here?` : `Move ${label} here?`}
-      detail={here ? `Already in ${name}.` : `From ${from} to ${name}.`}
-      onClose={() => !busy && close()}
-    >
+    <SpoolDialog title={title} detail={detail} onClose={() => !busy && close()}>
       <div className="spool-form">
-        {target.place.kind === "dryer" ? (
-          <p>Moving a spool here does not record a drying run.</p>
-        ) : (
-          <p>This records where the spool is. It does not load filament or send anything to the printer.</p>
-        )}
-        {occupants.length && !here && target.place.kind !== "dryer" ? (
-          <p>Spool {codesText(occupants)} is recorded there now and moves to Holding.</p>
-        ) : null}
-        {tag ? (
+        <PlacementNote
+          dryer={target.place.kind === "dryer"}
+          displaced={occupants.filter((code) => code !== chip.code)}
+        />
+        {report?.rfid_tag ? (
           <>
             <label className="place-check">
               <input
@@ -141,15 +139,23 @@ function Confirm({ target, chosen: { chip, from }, stale, close, back }: Confirm
         ) : null}
         {stale ? <Banner>The spool or place changed. Close the dialog and choose again.</Banner> : null}
         {error ? <Banner>{error}</Banner> : null}
-        <div className="spool-actions">
-          <button type="button" className="pill secondary" disabled={busy} onClick={back}>
-            Back
-          </button>
-          <button type="button" className="pill primary" disabled={busy || stale || (here && !link)} onClick={assign}>
-            {busy ? "Saving…" : here ? "Link RFID tag" : "Move here"}
-          </button>
-        </div>
+        <ConfirmActions busy={busy} blocked={stale || (here && !link)} back={back} assign={assign} action={action} />
       </div>
     </SpoolDialog>
+  );
+}
+
+type Actions = { busy: boolean; blocked: boolean; back: () => void; assign: () => void; action: string };
+
+function ConfirmActions({ busy, blocked, back, assign, action }: Actions) {
+  return (
+    <div className="spool-actions">
+      <button type="button" className="pill secondary" disabled={busy} onClick={back}>
+        Back
+      </button>
+      <button type="button" className="pill primary" disabled={busy || blocked} onClick={assign}>
+        {busy ? "Saving…" : action}
+      </button>
+    </div>
   );
 }

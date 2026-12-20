@@ -91,13 +91,8 @@ function SlotForm({
   const tag = tagOfParams(params);
   const which = useWhichSpool(tag ? color.id : null);
   const form = fromSlot(color, tag, slot.place, slotPercent(params));
-  const from = {
-    form,
-    printer: slot.place?.name ?? null,
-    slot: slotWhere(slot, params),
-    search: slotOnly(params),
-    placed: slot.placed?.code,
-  };
+  const from = { form, printer: slot.place?.name ?? null, slot: slotWhere(slot, params), search: slotOnly(params) };
+  const placed = slot.placed?.code;
   const where = slot.place ? slotName(slot.place.name, slot.place.position) : slotPath(params);
   return (
     <>
@@ -107,14 +102,14 @@ function SlotForm({
         back={back}
         from={from}
         held={Boolean(tag) && !which.ready}
-        notice={tag && which.unread ? <Banner>{UNREAD_UNTAGGED}</Banner> : null}
+        notice={<SlotNotice unread={Boolean(tag) && which.unread} placed={placed} />}
       />
       {tag && which.asking && which.spools ? (
         <WhichSpool
           colorId={color.id}
           tag={tag}
           where={where}
-          placed={from.placed}
+          placed={placed}
           spools={which.spools}
           onNew={which.answer}
         />
@@ -124,6 +119,15 @@ function SlotForm({
 }
 
 const UNREAD_UNTAGGED = "Your spools without an RFID tag could not be read. Reload the page to try again.";
+
+function SlotNotice({ unread, placed }: { unread: boolean; placed?: string }) {
+  return (
+    <>
+      {unread ? <Banner>{UNREAD_UNTAGGED}</Banner> : null}
+      {placed ? <p>Saving moves spool {placed} to Holding.</p> : null}
+    </>
+  );
+}
 
 /** "Position 3" in an AMS place, nothing more on an external holder's place, or the slot as the printer names it. */
 function slotWhere(slot: PrinterSlot, params: URLSearchParams): string | null {

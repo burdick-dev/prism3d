@@ -3,7 +3,7 @@ import { Banner, Button } from "../../ui";
 import { SettingsHeading } from "../heading";
 import { useResource } from "../home-assistant/use-resource";
 import { type Kind, kindLabel, type Provider, type Providers, providerName, readProviders } from "./api";
-import { ConfirmHost, ConnectForm } from "./connect-form";
+import { ConfirmHost, ConnectForm, Connecting } from "./connect-form";
 import { ProviderDetails } from "./provider";
 import { useProviders } from "./use-providers";
 import "./ai-providers.css";
@@ -51,6 +51,7 @@ function ProviderSettings({ initial }: { initial: Providers }) {
           pending={pending}
           error={error}
           onConnect={(draft) => void connect(view.kind, draft, view.editing)}
+          onEdit={editor.edited}
           onStop={editor.stop}
           onBack={() =>
             view.editing ? show({ at: "provider", provider: view.editing, checked: false }) : show({ at: "choose" })
@@ -58,6 +59,8 @@ function ProviderSettings({ initial }: { initial: Providers }) {
         />
       );
     case "confirm":
+      if (pending)
+        return <Connecting label={kindLabel[view.kind]} editing={view.editing !== undefined} onStop={editor.stop} />;
       return (
         <ConfirmHost
           address={view.draft.address.trim()}

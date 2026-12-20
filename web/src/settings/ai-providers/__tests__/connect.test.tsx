@@ -51,6 +51,26 @@ test("a refused key keeps the form, says nothing was saved, and never shows the 
   expect(document.body.textContent).not.toContain(key);
 });
 
+test("changing what was refused clears the refusal", async () => {
+  const api = providersApi();
+  api.route(`POST ${path}`, { status: 422, body: { error: "Enter the API key." } });
+  const user = await choose("OpenAI-compatible");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await screen.findByRole("alert");
+  await user.click(screen.getByRole("button", { name: /^Ollama/ }));
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await screen.findByRole("alert");
+  await user.type(screen.getByLabelText("Address"), "x");
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await screen.findByRole("alert");
+  await user.type(screen.getByLabelText("API key (optional)"), "x");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test("a dropped network says what failed without claiming the server answered", async () => {
   const api = providersApi();
   api.route(`POST ${path}`, () => Promise.reject(new TypeError("dropped")));
@@ -82,6 +102,24 @@ test("a host on the network is connected only after it is allowed, with the host
   ]);
 });
 
+test("an allowed host shows the check in progress, which can be stopped", async () => {
+  const api = providersApi();
+  api.route(`POST ${path}`, ({ body }) =>
+    (body as { confirmed_host?: string }).confirmed_host
+      ? new Promise(() => {})
+      : { status: 409, body: { code: "confirm_host", error: "Confirm this host." } },
+  );
+  const user = await choose("OpenAI-compatible");
+  await user.click(screen.getByRole("button", { name: /^Ollama/ }));
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await user.click(await screen.findByRole("button", { name: "Confirm host & connect" }));
+
+  expect((await screen.findByRole("status")).textContent).toContain("Nothing is saved yet");
+  expect(screen.queryByRole("button", { name: "Confirm host & connect" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(await screen.findByRole("button", { name: "Confirm host & connect" })).toBeTruthy();
+});
+
 test("cancelling a host confirmation returns to the form with the address kept", async () => {
   const api = providersApi();
   api.route(`POST ${path}`, { status: 409, body: { code: "confirm_host", error: "Confirm this host." } });
@@ -102,8 +140,9 @@ test("cancelling a check stops waiting and reads the list again", async () => {
 
   api.route(`GET ${path}`, { body: { providers: [anthropic], keeps_keys: true } });
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
-  expect(api.sent("GET", path)).toHaveLength(2);
+  await user.click(await screen.findByRole("button", { name: "Change provider" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect((await screen.findByRole("button", { name: /^Anthropic/ })).textContent).toContain("Key saved");
 });
 
 test("change provider goes back to the kinds, and cancel to the list", async () => {

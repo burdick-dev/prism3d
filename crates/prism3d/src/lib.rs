@@ -37,3 +37,18 @@ pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     sqlx::migrate!().run(pool).await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    /// Two branches can each take the next migration number. A workshop that applied one of
+    /// them would then refuse to start, so no number is used twice.
+    #[test]
+    fn every_migration_has_its_own_number() {
+        let migrator = sqlx::migrate!();
+        let mut versions: Vec<i64> = migrator.iter().map(|migration| migration.version).collect();
+        let count = versions.len();
+        versions.sort_unstable();
+        versions.dedup();
+        assert_eq!(versions.len(), count, "two migrations share a number");
+    }
+}

@@ -67,13 +67,16 @@ function matchesEntries(saved: SavedEntry[], expected: readonly ExpectedEntry[])
   return saved.every((entry, index) => matches(entry, expected[index]));
 }
 
-/** Read only. Never start a group upload, even after a confirmed miss. */
-export async function recoverGroup(attempt: GroupAttempt, scope: string): Promise<GroupReceipt | null> {
-  if (!scope || !attempt.entries.length) throw new Error(uncertain);
-  const response = await lookup(attempt.import_id, scope);
-  if (!response) return null;
+export async function groupReceipt(response: Response, attempt: GroupAttempt): Promise<GroupReceipt> {
   const result: GroupReceipt = await response.json();
   if (!matchesDestination(result, attempt.destination)) throw new Error(uncertain);
   if (!matchesEntries(result.entries, attempt.entries)) throw new Error(uncertain);
   return result;
+}
+
+/** Read only. Never start a group upload, even after a confirmed miss. */
+export async function recoverGroup(attempt: GroupAttempt, scope: string): Promise<GroupReceipt | null> {
+  if (!scope || !attempt.entries.length) throw new Error(uncertain);
+  const response = await lookup(attempt.import_id, scope);
+  return response ? groupReceipt(response, attempt) : null;
 }

@@ -35,11 +35,10 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
     }).toPass({ timeout: 3000 });
   }
 
-  const connect = page.getByRole("button", { name: "Connect Home Assistant" });
-  await expect(connect).toBeVisible();
-  await expectPacked();
-  await connect.click();
   await expect(page.getByRole("textbox", { name: "Home Assistant URL" })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Home Assistant" }).getByRole("button", { name: "Test and save" }),
+  ).toBeVisible();
   await expectPacked();
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -100,7 +99,7 @@ for (const [width, scheme, accent, axis] of [
     await expect(library).toHaveAttribute("aria-current", "page");
 
     const storageHeading = page.getByRole("heading", { name: "Storage locations" });
-    const discoverHeading = page.getByRole("heading", { name: "Discover search" });
+    const discoverHeading = page.getByRole("heading", { name: "Search providers" });
     await expect(storageHeading).toBeVisible();
     await expect(discoverHeading).toBeVisible();
     const storage = await storageHeading.boundingBox();

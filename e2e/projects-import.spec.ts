@@ -91,7 +91,11 @@ async function loseFirstSaveResponse(page: Page, beforeAbort?: () => Promise<voi
 test("a lost import response preserves both the rebuilt 3MF and the exact original", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  await page.getByRole("link", { name: "Import 3MF", exact: true }).click();
+  await page.getByRole("link", { name: "Discover", exact: true }).click();
+  const legacy = page.getByRole("link", { name: "Import 3MF", exact: true });
+  await expect(legacy).toHaveAttribute("href", "/projects/library/import?source=listing");
+  await legacy.click();
+  await expect(page).toHaveURL("/projects/library/import?source=listing");
 
   const clip = clipFile("workshop-clip.3mf");
   await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
@@ -168,10 +172,7 @@ async function findWallHook(page: Page, title: string, site = printables) {
   await page.route("**/api/projects/discover/settings", (route) =>
     route.fulfill({
       json: {
-        provider: "brave",
-        providers: [{ id: "brave", name: "Brave Search" }],
-        has_api_key: true,
-        key_needs_replacement: false,
+        providers: [{ id: "brave", name: "Brave Search", has_api_key: true, key_needs_replacement: false }],
         credentials_available: true,
         communities: [{ domain: site.domain, name: site.name, custom: false }],
       },
@@ -180,6 +181,8 @@ async function findWallHook(page: Page, title: string, site = printables) {
   await page.route("**/api/projects/discover/search", (route) =>
     route.fulfill({
       json: {
+        partial: false,
+        next_page: null,
         results: [
           {
             title,
@@ -336,7 +339,7 @@ test("Discover imports a server Inbox file with its listing and no local file ch
 
 test("correcting a rejected title preserves the Inbox file and listing", async ({ page }) => {
   await signIn(page);
-  await page.goto("/projects/library/import");
+  await page.goto("/projects/library/import?source=listing");
   await page.getByRole("button", { name: "Choose from Inbox" }).click();
   await page.getByRole("button", { name: "Select hook.3mf" }).click();
   await page.getByLabel("Original listing URL", { exact: true }).fill(listing);
@@ -354,7 +357,7 @@ test("correcting a rejected title preserves the Inbox file and listing", async (
 
 async function importClip(page: Page, filename: string, title: string) {
   await signIn(page);
-  await page.goto("/projects/library/import");
+  await page.goto("/projects/library/import?source=listing");
   const clip = clipFile(filename);
   await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
   await page.getByLabel("Project name", { exact: true }).fill(title);
@@ -809,7 +812,7 @@ test("a filesystem becomes the default, then an explicit move enables external e
   const archive = storage.getByRole("group", { name: "Design Archive" });
   await archive.getByRole("button", { name: "Make default" }).click();
   await expect(archive.getByText("Default", { exact: true })).toBeVisible();
-  await page.goto("/projects/library/import");
+  await page.goto("/projects/library/import?source=listing");
   const target = page.getByRole("combobox", { name: "Save to" });
   await expect(target.locator("option:checked")).toContainText("Design Archive");
   const archiveId = await target.inputValue();

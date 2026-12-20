@@ -11,6 +11,8 @@ use crate::library::{Inboxes, Storage, StorageKey, SupportFolders};
 pub struct Config {
     pub(crate) builtin: Vec<communities::Entry>,
     pub(crate) vault: Option<Vault>,
+    pub(crate) searxng: bool,
+    pub(crate) serper: bool,
     pub(crate) web_root: Option<PathBuf>,
     pub(crate) storage: Storage,
     pub(crate) storage_key: Option<StorageKey>,
@@ -24,6 +26,8 @@ impl Default for Config {
         Self {
             builtin: communities::defaults(),
             vault: None,
+            searxng: false,
+            serper: false,
             web_root: None,
             storage: Storage::default(),
             storage_key: None,
@@ -36,7 +40,11 @@ impl Default for Config {
 
 impl Config {
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let mut config = Self::default();
+        let mut config = Self {
+            searxng: lookup("PROJECT_SEARXNG_ENABLED").as_deref() == Some("true"),
+            serper: lookup("PROJECT_SERPER_ENABLED").as_deref() == Some("true"),
+            ..Self::default()
+        };
         if let Some(raw) = lookup("PROJECT_DISCOVER_KEY").filter(|s| !s.is_empty()) {
             let key = STANDARD
                 .decode(raw)

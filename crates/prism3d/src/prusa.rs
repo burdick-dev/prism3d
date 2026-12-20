@@ -161,13 +161,14 @@ impl Registration {
         let expires = started
             .checked_add(Duration::from_secs(reply.expires_in))
             .ok_or(Failure::Unavailable)?;
-        if !reply.token_type.eq_ignore_ascii_case("bearer")
-            || !credential(&reply.access_token)
+        if !reply.token_type.eq_ignore_ascii_case("bearer") || expires <= SystemTime::now() {
+            return Err(Failure::Unavailable);
+        }
+        if !credential(&reply.access_token)
             || reply
                 .refresh_token
                 .as_deref()
                 .is_some_and(|s| !credential(s))
-            || expires <= SystemTime::now()
         {
             return Err(Failure::Unavailable);
         }
@@ -188,12 +189,10 @@ impl Pending {
         issuer: &str,
         code: &str,
     ) -> Result<Grant, Failure> {
-        if profile != self.profile
-            || state != self.state
-            || issuer != ISSUER
-            || Instant::now() >= self.deadline
-            || !credential(code)
-        {
+        if profile != self.profile || state != self.state || issuer != ISSUER {
+            return Err(Failure::InvalidCallback);
+        }
+        if Instant::now() >= self.deadline || !credential(code) {
             return Err(Failure::InvalidCallback);
         }
         let app = self.registration;

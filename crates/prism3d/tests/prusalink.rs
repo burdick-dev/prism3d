@@ -19,9 +19,9 @@ use axum::response::Response;
 use axum::routing::any;
 use common::App;
 use common::database;
-use md5::Digest as _;
 use serde_json::Value;
 use serde_json::json;
+use sha2::Digest as _;
 
 const REALM: &str = "Printer API";
 const SERIAL: &str = "CZPX0422X003XC01234";
@@ -82,8 +82,8 @@ impl Prusa {
     }
 }
 
-fn md5_hex(text: &str) -> String {
-    format!("{:x}", md5::Md5::digest(text.as_bytes()))
+fn sha256_hex(text: &str) -> String {
+    format!("{:x}", sha2::Sha256::digest(text.as_bytes()))
 }
 
 fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method) -> bool {
@@ -115,14 +115,16 @@ fn digest_answered(prusa: &Prusa, headers: &HeaderMap, method: &Method) -> bool 
         .filter_map(|part| part.trim().split_once('='))
         .map(|(key, value)| (key, value.trim_matches('"')))
         .collect();
-    let ha1 = md5_hex(&format!("maker:{REALM}:{}", prusa.password));
-    let ha2 = md5_hex(&format!(
+    let ha1 = sha256_hex(&format!("maker:{REALM}:{}", prusa.password));
+    let ha2 = sha256_hex(&format!(
         "{}:{}",
         method.as_str(),
         fields.get("uri").unwrap_or(&"")
     ));
-    let expected = md5_hex(&format!("{ha1}:{}:{ha2}", prusa.nonce));
-    fields.get("username") == Some(&"maker") && fields.get("response") == Some(&expected.as_str())
+    let expected = sha256_hex(&format!("{ha1}:{}:{ha2}", prusa.nonce));
+    fields.get("algorithm") == Some(&"SHA-256")
+        && fields.get("username") == Some(&"maker")
+        && fields.get("response") == Some(&expected.as_str())
 }
 
 fn challenge(prusa: &Prusa) -> Response {
@@ -130,7 +132,7 @@ fn challenge(prusa: &Prusa) -> Response {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let header = format!(
-        r#"Digest realm="{REALM}", nonce="{}", stale=FALSE"#,
+        r#"Digest realm="{REALM}", nonce="{}", algorithm=SHA-256, stale=FALSE"#,
         prusa.nonce
     );
     (StatusCode::UNAUTHORIZED, [("www-authenticate", header)]).into_response()
@@ -438,7 +440,7 @@ async fn an_idle_prusa_has_no_job() {
 }
 
 #[tokio::test]
-async fn a_printer_that_wants_digest_signs_in_as_maker_with_the_api_key() {
+async fn a_printer_that_wants_sha256_digest_signs_in_as_maker_with_the_api_key() {
     let mut prusa = Prusa::with(Auth::Digest, "PRINTING");
     prusa.info["serial_number"] = json!(SERIAL);
     let (db, app, address) = workshop(&prusa).await;

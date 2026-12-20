@@ -90,8 +90,11 @@ async fn authentication_outages_and_malformed_handshakes_stop_verification() {
     wrong_version["result"]["protocolVersion"] = json!("unsupported");
     let mut wrong_id = hello();
     wrong_id["id"] = json!(2);
+    let mut missing_tools = hello();
+    missing_tools["result"]["capabilities"] = json!({});
     for reply in [
         Redirect::temporary("/elsewhere").into_response(),
+        Json(missing_tools).into_response(),
         Json(wrong_version).into_response(),
         Json(wrong_id).into_response(),
         ([("mcp-session-id", "not valid")], Json(hello())).into_response(),

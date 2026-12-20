@@ -170,7 +170,7 @@ impl Accounts<'_> {
                 "delete from prusa_printers p using prusa_accounts a
                  where p.profile_id = $1 and p.account_id = $2
                    and a.profile_id = p.profile_id and a.id = p.account_id
-                   and (a.subject_hash <> $3 or a.sealed_grant is null)",
+                   and a.subject_hash <> $3",
             )
             .bind(self.profile)
             .bind(id)

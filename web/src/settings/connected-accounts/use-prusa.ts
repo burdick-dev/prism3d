@@ -33,18 +33,17 @@ type View = {
 type PrinterJob =
   | { action: "test-printers"; account: Connection; printers: Printer[] }
   | { action: "enroll"; account: Connection; printers: Enrollment[] };
-type Job =
-  | { action: "load"; callback?: ReturnType<typeof signInReturn> }
-  | { action: "connect"; name: string; account?: Connection }
-  | PrinterJob
-  | Change;
+export type PrusaReturn = ReturnType<typeof signInReturn>;
+type Load = { action: "load"; callback?: PrusaReturn };
+type Job = Load | { action: "connect"; name: string; account?: Connection } | PrinterJob | Change;
+type State = { view: View; job?: Job; retry?: Load };
 
 function loadFailure(error: unknown): View {
   if (error instanceof PrusaError && error.status === 401) return { guest: true };
   return { error: "Could not load your Prusa connections. Try again." };
 }
 
-async function load(callback: ReturnType<typeof signInReturn> | undefined, signal: AbortSignal): Promise<View> {
+async function load(callback: PrusaReturn | undefined, signal: AbortSignal): Promise<View> {
   const accounts = await readAccounts(signal);
   signal.throwIfAborted();
   if (!accounts.enabled || !callback?.id) return { accounts, error: callback?.error };
@@ -115,23 +114,28 @@ async function run(job: Job, view: View, destination: Destination, signal: Abort
   return refreshed(await readAccounts(signal), job, update);
 }
 
-export function usePrusa(destination: Destination = "general") {
-  const [{ view, job }, setState] = useState<{ view: View; job?: Job }>(() => ({
+export function usePrusa(destination: Destination, callback?: PrusaReturn) {
+  const [{ view, job, retry }, setState] = useState<State>(() => ({
     view: {},
-    job: { action: "load", callback: signInReturn(destination) },
+    job: { action: "load", callback: callback ?? signInReturn(destination) },
   }));
 
   useEffect(() => {
     if (!job) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void run(job, view, destination, signal)
-      .catch(loadFailure)
-      .then((next) => {
+    void run(job, view, destination, signal).then(
+      (next) => {
         if (signal.aborted) return;
         const account = job.action === "load" ? next.panel?.account : undefined;
         setState({ view: next, job: account && { action: "printers", account } });
-      });
+      },
+      (error) => {
+        if (signal.aborted) return;
+        const failed = loadFailure(error);
+        setState({ view: failed, retry: job.action === "load" && !failed.guest ? job : undefined });
+      },
+    );
     return () => controller.abort();
   }, [job, view, destination]);
 
@@ -140,6 +144,10 @@ export function usePrusa(destination: Destination = "general") {
   }
 
   function start(task: Job) {
+    if (task.action === "load") {
+      setState({ view: {}, job: retry ?? task });
+      return;
+    }
     if (task.action === "test-printers" || task.action === "enroll") {
       setState({ view: { ...view, error: undefined }, job: task });
       return;
@@ -152,7 +160,7 @@ export function usePrusa(destination: Destination = "general") {
     const { accounts, panel, discovery, checks } = view;
     if (!discovery) return;
     const printers = discovery.printers.map((printer) =>
-      checks?.get(printer) === "already_added" ? { ...printer, already_added: true } : printer,
+      checks?.get(printer)?.status === "already_added" ? { ...printer, already_added: true } : printer,
     );
     setState({ view: { accounts, panel, discovery: { ...discovery, printers }, reviewing: true } });
   }

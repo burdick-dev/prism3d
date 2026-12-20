@@ -1,34 +1,54 @@
 //! Register on first consent, never on startup, status reads or callbacks.
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
+use reqwest::{Certificate, Client};
 use sqlx::PgPool;
 use tokio::sync::OnceCell;
 
-use super::{ISSUER, Registration, credential, http::provider_error};
+use super::{Failure, ISSUER, Registration, credential, http::provider_error};
 use crate::error::{ApiError, ApiResult, internal};
 
 #[derive(Clone)]
 pub struct Connector {
-    issuer: String,
+    fixture: Option<(SocketAddr, Certificate)>,
     app: Arc<OnceCell<Registration>>,
 }
 
 impl Connector {
     pub fn enabled() -> Self {
         Self {
-            issuer: ISSUER.into(),
+            fixture: None,
             app: Arc::default(),
         }
     }
 
     /// In-process protocol fixtures. There is no runtime endpoint override.
-    pub fn loopback(address: SocketAddr) -> Self {
+    pub fn loopback(address: SocketAddr, certificate: Certificate) -> Self {
         assert!(address.ip().is_loopback());
         Self {
-            issuer: format!("http://{address}/"),
+            fixture: Some((address, certificate)),
             app: Arc::default(),
         }
+    }
+
+    pub(super) fn transport(&self) -> Result<(Client, String), Failure> {
+        let mut client = Client::builder()
+            .https_only(true)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(Duration::from_secs(8));
+        let issuer = match &self.fixture {
+            Some((address, certificate)) => {
+                client = client
+                    .tls_built_in_root_certs(false)
+                    .add_root_certificate(certificate.clone());
+                format!("https://{address}/")
+            }
+            None => ISSUER.to_owned(),
+        };
+        Ok((client.build().map_err(|_| Failure::Unavailable)?, issuer))
     }
 
     pub(super) async fn registration(
@@ -49,17 +69,18 @@ impl Connector {
                 .await
                 .map_err(internal("read Prusa client"))?;
                 if let Some(client_id) = id {
+                    let (http, issuer) = self.transport().map_err(provider_error)?;
                     return Ok(Registration {
-                        http: Registration::client().map_err(provider_error)?,
+                        http,
                         client_id,
                         redirect_uri: redirect_uri.clone(),
-                        issuer: self.issuer.clone(),
+                        issuer,
                     });
                 }
                 if !allow_registration {
                     return Err(ApiError::Unavailable("Start a new Prusa connection."));
                 }
-                let mut app = Registration::register_at(origin, &self.issuer)
+                let mut app = Registration::register_at(origin, self)
                     .await
                     .map_err(provider_error)?;
                 // Concurrent service starts must agree on the winning public client.

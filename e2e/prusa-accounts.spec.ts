@@ -147,9 +147,9 @@ for (const width of [390, 1356]) {
     await page.route(`**${base}/test-printers`, (route) => {
       expect(route.request().postDataJSON()).toEqual({ ...account, printers: retry ? [team] : [personal, team] });
       const results = retry
-        ? [{ ...team, status: "passed" }]
+        ? [{ ...team, status: "passed", proof: "team-review" }]
         : [
-            { ...personal, status: "passed" },
+            { ...personal, status: "passed", proof: "personal-review" },
             { ...team, status: "offline" },
           ];
       retry = true;
@@ -159,8 +159,8 @@ for (const width of [390, 1356]) {
       expect(route.request().postDataJSON()).toEqual({
         ...account,
         printers: [
-          { ...personal, name: studio.name, location: null },
-          { ...team, name: "Blue", location: "Office" },
+          { ...personal, name: studio.name, location: null, proof: "personal-review" },
+          { ...team, name: "Blue", location: "Office", proof: "team-review" },
         ],
       });
       return route.fulfill({ status: 204 });

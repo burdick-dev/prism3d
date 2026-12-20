@@ -11,7 +11,8 @@ use axum::{Form, Json, Router};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
-use crate::common;
+#[path = "tls.rs"]
+mod tls;
 
 pub const CLIENT: &str = "fixture+app";
 pub const PRIVATE: &str = "fixture-private-";
@@ -43,16 +44,17 @@ pub struct Prusa {
 
 impl Prusa {
     pub async fn serve(&self) -> prism3d::prusa::Connector {
-        prism3d::prusa::Connector::loopback(self.listen().await)
+        let (address, certificate) = self.listen().await;
+        prism3d::prusa::Connector::loopback(address, certificate)
     }
 
-    pub async fn listen(&self) -> std::net::SocketAddr {
+    pub async fn listen(&self) -> (std::net::SocketAddr, reqwest::Certificate) {
         let router = Router::new()
             .route("/register", post(register))
             .route("/token", post(token))
             .route("/mcp", post(mcp))
             .with_state(self.clone());
-        common::serve_fake(router).await.parse().unwrap()
+        tls::serve(router).await
     }
 
     pub fn calls(&self) -> Calls {

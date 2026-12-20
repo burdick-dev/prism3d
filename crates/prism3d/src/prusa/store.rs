@@ -54,7 +54,7 @@ pub(super) async fn list(pool: &PgPool, profile: Uuid) -> ApiResult<Vec<Saved>> 
     sqlx::query_as(
         "select id, name, revision, subject_hash, sealed_grant, checked_at,
           exists (select 1 from prusa_printers p where p.profile_id = a.profile_id
-                  and p.account_id = a.id) as has_printers
+                  and p.account_id = a.id and p.verified_revision = a.revision) as has_printers
          from prusa_accounts a where profile_id = $1 order by lower(name)",
     )
     .bind(profile)

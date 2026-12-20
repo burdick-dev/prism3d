@@ -4,10 +4,10 @@ import { signInToSettings } from "../paths";
 import { SettingsDialog } from "../settings-dialog";
 import type { Accounts, Connection } from "./api";
 import { Connect, Manage, Remove, statusLabel } from "./prusa-panels";
-import { type Prusa, usePrusa } from "./use-prusa";
+import { type Prusa, type PrusaReturn, usePrusa } from "./use-prusa";
 
-export function PrusaAccounts() {
-  const state = usePrusa();
+export function PrusaAccounts({ callback }: { callback: PrusaReturn }) {
+  const state = usePrusa("general", callback);
   const { accounts, panel } = state;
   const title = useRef<HTMLElement>(null);
   if (state.guest) return <SignInFirst />;

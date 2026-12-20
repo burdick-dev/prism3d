@@ -34,6 +34,7 @@ alter table printers add column prusa_hardware bytea;
 create table prusa_printers (
     profile_id uuid not null,
     account_id uuid not null,
+    verified_revision uuid not null,
     id uuid primary key,
     organization_id text not null, -- empty for personal
     provider_id text not null,

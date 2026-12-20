@@ -41,6 +41,7 @@ struct Batch<T> {
 pub(super) struct Draft {
     id: String,
     organization_id: Option<String>,
+    proof: String,
     name: String,
     location: Option<String>,
 }
@@ -199,6 +200,8 @@ fn status(printer: Option<&Printer>) -> &'static str {
 
 async fn save_selection(
     change: &mut fleet::Change<'_>,
+    access: &Accounts<'_>,
+    action: Action,
     page: &PrinterPage,
     drafts: Vec<Draft>,
 ) -> ApiResult {
@@ -208,12 +211,28 @@ async fn save_selection(
             .find(&draft.key())
             .filter(|p| status(Some(p)) == "passed")
             .ok_or(STALE)?;
+        access.require_proof(action, printer, &draft.proof)?;
         batch
             .insert(printer, &draft.name, draft.location.as_deref())
             .await?;
     }
     batch.commit().await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+fn test_result(
+    access: &Accounts<'_>,
+    action: Action,
+    key: &Key,
+    page: &PrinterPage,
+) -> ApiResult<Value> {
+    let printer = page.find(key);
+    let status = status(printer);
+    let mut result = json!({"id":key.id, "organization_id":key.organization_id, "status":status});
+    if let Some(p) = printer.filter(|_| status == "passed") {
+        result["proof"] = json!(access.proof(action, p)?);
+    }
+    Ok(result)
 }
 
 impl Request {
@@ -238,12 +257,15 @@ impl Request {
         let reply = match self {
             Self::Discover => Ok(Json(&page).into_response()),
             Self::Test(keys) => {
-                let results: Vec<_> = keys.iter().map(|key| {
-                    json!({"id":key.id,"organization_id":key.organization_id,"status":status(page.find(key))})
-                }).collect();
+                let results = keys
+                    .iter()
+                    .map(|key| test_result(access, action, key, &page))
+                    .collect::<ApiResult<Vec<_>>>()?;
                 Ok(Json(json!({"results":results})).into_response())
             }
-            Self::Enroll(drafts) => save_selection(&mut change, &page, drafts).await,
+            Self::Enroll(drafts) => {
+                save_selection(&mut change, access, action, &page, drafts).await
+            }
             Self::Refresh(id, key) => match page.find(&key) {
                 Some(p) if p.tested => change
                     .refresh(id, p)

@@ -9,6 +9,7 @@ import { CameraSettings } from "./camera-settings";
 import { SettingsColumns } from "./columns";
 import { SettingsHeading } from "./heading";
 import { HomeAssistant } from "./home-assistant/section";
+import { InvoiceModels } from "./invoice-models/section";
 import { useSettingsLocation } from "./location";
 import { type Category, categories, settingsPath } from "./paths";
 import { People } from "./people/section";
@@ -77,6 +78,7 @@ export function Settings() {
           <SettingsColumns layoutKey={`${omitted.clients}:${omitted.spoolman}`}>
             <ApiClients />
             <SpoolmanAccess />
+            <InvoiceModels />
           </SettingsColumns>
         </CategoryPane>
         <CategoryPane active={active} category="projects">

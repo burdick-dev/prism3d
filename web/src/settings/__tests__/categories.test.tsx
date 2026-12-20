@@ -9,6 +9,8 @@ function open(path = "/settings") {
   const api = homeAssistantApi();
   api.route("GET /api/filament/clients", { status: 403 });
   api.route(`GET ${settingsPath}`, { body: settings });
+  api.route("GET /api/ai/providers", { body: { providers: [], keeps_keys: true } });
+  api.route("GET /api/ai/models/invoice", { body: { preferred: null, backup: null } });
   window.history.replaceState(null, "", path);
   render(<Settings />);
   return { api, user: userEvent.setup() };
@@ -106,4 +108,14 @@ test("returns focus to General when the focused Library category disappears", as
   const general = categories().getByRole("link", { name: "General", current: "page" });
   // The notice renders before the effect that restores keyboard focus.
   await waitFor(() => expect(document.activeElement === general).toBe(true));
+});
+
+test("Filament holds the invoice model card, whose link to General changes the category in place", async () => {
+  const { user } = open("/settings?category=filament");
+  const card = within(await screen.findByRole("region", { name: "Invoice reading" }));
+  expect(card.getByRole("heading", { name: "Model for reading invoices" })).toBeTruthy();
+  await user.click(await card.findByRole("link", { name: "Connect a provider" }));
+  expect(window.location.search).toBe("");
+  expect(categories().getByRole("link", { name: "General", current: "page" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Home Assistant" })).toBeTruthy();
 });

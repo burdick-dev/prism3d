@@ -1,0 +1,17 @@
+/* A chosen model its provider no longer lists, and a provider list that could not be read. */
+.ai-gone {
+  color: var(--danger);
+}
+
+.ai-group {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.ai-group p {
+  margin: 0;
+}
+
+a.ai-row {
+  text-decoration: none;
+}

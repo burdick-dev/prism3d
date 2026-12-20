@@ -42,3 +42,20 @@ impl<R: Seek> Seek for Reader<R> {
         self.0.seek(pos)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+
+    #[tokio::test]
+    async fn failed_worker_releases_its_permit_and_returns_a_generic_error() {
+        let slots = Arc::new(tokio::sync::Semaphore::new(1));
+        let permit = slots.clone().try_acquire_owned().unwrap();
+        let result = run(permit, "decode", || panic!("private decoder details")).await;
+        let ApiError(status, message) = result.unwrap_err();
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!message.contains("private"));
+        assert!(slots.try_acquire().is_ok());
+    }
+}

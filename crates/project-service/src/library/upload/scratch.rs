@@ -8,6 +8,12 @@ use tokio::io::AsyncWriteExt;
 use super::{ApiError, Field, StdFile, multipart_failed};
 use crate::library::{CONCURRENT_TRANSFERS, storage};
 
+// A failed worker, space query or write all leave the spool unusable. Keep
+// OS errors and local paths out of the response.
+fn spool_error(_: impl std::error::Error) -> ApiError {
+    ApiError::local("spool upload")
+}
+
 #[derive(Default)]
 pub(in crate::library) struct Scratch {
     available: u64,
@@ -36,8 +42,8 @@ impl Scratch {
     ) -> Result<StdFile, ApiError> {
         let file = tokio::task::spawn_blocking(tempfile::tempfile)
             .await
-            .map_err(|_| ApiError::local("create upload temp file"))?
-            .map_err(|_| ApiError::local("create upload temp file"))?;
+            .map_err(spool_error)?
+            .map_err(spool_error)?;
         let mut file = File::from_std(file);
         self.fields += 1;
         let mut until_probe = 0;
@@ -52,28 +58,23 @@ impl Scratch {
                 until_probe = 1024 * 1024;
             }
             self.charge(chunk.len() as u64)?;
-            file.write_all(&chunk)
-                .await
-                .map_err(|_| ApiError::local("spool upload"))?;
+            file.write_all(&chunk).await.map_err(spool_error)?;
             until_probe = until_probe.saturating_sub(chunk.len());
         }
-        file.flush()
-            .await
-            .map_err(|_| ApiError::local("flush upload"))?;
+        file.flush().await.map_err(spool_error)?;
         Ok(file.into_std().await)
     }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 async fn probe(mut file: File) -> Result<(File, u64), ApiError> {
-    let failure = || ApiError::local("check upload scratch capacity");
-    file.flush().await.map_err(|_| failure())?;
+    file.flush().await.map_err(spool_error)?;
     tokio::task::spawn_blocking(move || {
-        let stat = rustix::fs::fstatvfs(&file).map_err(|_| failure())?;
+        let stat = rustix::fs::fstatvfs(&file).map_err(spool_error)?;
         Ok((file, stat.f_bavail.saturating_mul(stat.f_frsize)))
     })
     .await
-    .map_err(|_| failure())?
+    .map_err(spool_error)?
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -85,6 +86,22 @@ async fn probe(file: File) -> Result<(File, u64), ApiError> {
 mod tests {
     use super::*;
     use axum::http::StatusCode;
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn capacity_probe_reports_a_pending_write_failure_as_unavailable() {
+        // Tokio queues the write. The next flush must surface its failure
+        // rather than giving the upload a fresh allowance.
+        let scratch = tokio::task::spawn_blocking(tempfile::NamedTempFile::new)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut file = File::open(scratch.path()).await.unwrap();
+        file.write_all(b"x").await.unwrap();
+        let ApiError(status, message) = probe(file).await.unwrap_err();
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(message.contains("temporary storage"));
+    }
 
     #[test]
     fn scratch_accounts_for_staging_across_fields_and_other_transfers() {

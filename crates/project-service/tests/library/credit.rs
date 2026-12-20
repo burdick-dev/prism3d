@@ -54,7 +54,8 @@ pub(super) async fn open(api: Api, writer: Uuid, receipt: &Value) -> Library {
 // Simulate a revision saved before usage reviews were retired. No client
 // request should create, expose, copy, or depend on this private record.
 pub(super) async fn legacy_review(case: &Library, revision: &Value) {
-    sqlx::query(
+    let revision = uuid(revision);
+    let attached = sqlx::query_scalar::<_, Uuid>(
         "with old as (
             insert into project_usage_reviews (profile_id,location_id,basis,uses,evidence)
             select $1,location_id,'permission',
@@ -66,8 +67,12 @@ pub(super) async fn legacy_review(case: &Library, revision: &Value) {
          update project_revision_credits set review_id=old.id from old
          where revision_id=$4 returning revision_id",
     )
-    .bind(case.writer).bind(PRIVATE).bind(case.id).bind(uuid(revision))
-    .fetch_one(case.api.pool()).await.unwrap();
+    .bind(case.writer).bind(PRIVATE).bind(case.id).bind(revision)
+    .fetch_one(case.api.pool()).await;
+    assert!(
+        matches!(attached, Ok(id) if id == revision),
+        "legacy review fixture: {attached:?}"
+    );
 }
 
 #[tokio::test]

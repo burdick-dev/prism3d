@@ -53,7 +53,9 @@ async fn previously_saved_credentials_stay_unchecked_until_the_first_test() {
     let db = test_support::postgres().await;
     let api = ApiClient::new(discover_fixture(&db.pool).await);
     let profile = PROFILE.parse().unwrap();
-    let credential = Vault([7; 32]).seal(profile, "brave", SEARCH_KEY).unwrap();
+    let mut vault_key = [0u8; 32];
+    getrandom::fill(&mut vault_key).unwrap();
+    let credential = Vault(vault_key).seal(profile, "brave", SEARCH_KEY).unwrap();
     sqlx::query(
         "insert into discover_settings (profile_id, provider, credential) values ($1, 'brave', $2)",
     )

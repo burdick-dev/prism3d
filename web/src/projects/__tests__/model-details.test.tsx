@@ -3,7 +3,16 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
-import { emptyPage, oneLocation, searchPath, settingsPath, storagePath, withMakerWorld } from "./fixtures";
+import {
+  configuredEngines,
+  emptyPage,
+  oneLocation,
+  searchPath,
+  settingsPath,
+  storagePath,
+  withMakerWorld,
+} from "./fixtures";
+import { chooseProvider, providerPicker } from "./provider-picker";
 
 const first = "https://imgs.search.brave.com/front";
 const second = "https://imgs.search.brave.com/back";
@@ -19,6 +28,7 @@ const title = "Spool holder · Profile 45";
 
 async function open(images: string[], details?: string) {
   const api = fakeApi({
+    ...configuredEngines,
     ...oneLocation,
     "GET /api/projects/library": { body: { storage_configured: true, projects: [] } },
     [`GET ${settingsPath}`]: { body: withMakerWorld },
@@ -33,16 +43,15 @@ async function open(images: string[], details?: string) {
   await user.click(screen.getByRole("button", { name: "Printables" }));
   await user.type(input, "spool{Enter}");
   const trigger = await screen.findByRole("button", { name: title });
-  const provider = screen.getByRole<HTMLSelectElement>("combobox", { name: "Search with" });
-  await user.selectOptions(provider, "brave");
+  await chooseProvider(user, "Brave Search");
   await user.click(trigger);
   const dialog = within(screen.getByRole("dialog", { name: "Model details" }));
-  return { api, user, dialog, trigger, provider, input };
+  return { api, user, dialog, trigger, input };
 }
 
 test("details browse only distinct trusted pictures and keep the original provider and listing", async () => {
   const excerpt = "A removable axle. Fits spools with a 52 mm center hole.";
-  const { api, user, dialog, trigger, provider, input } = await open([first, first, rejected, second], excerpt);
+  const { api, user, dialog, trigger, input } = await open([first, first, rejected, second], excerpt);
   expect(dialog.getByRole("heading", { name: title })).toBeTruthy();
   expect(dialog.getByText(excerpt)).toBeTruthy();
   expect(dialog.getByText("Preview from SearXNG · Open on MakerWorld for the full listing")).toBeTruthy();
@@ -67,7 +76,7 @@ test("details browse only distinct trusted pictures and keep the original provid
   await user.click(dialog.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement === trigger).toBe(true);
-  expect(provider.value).toBe("brave");
+  expect(providerPicker().textContent).toContain("Brave Search");
   expect(input.value).toBe("spool");
   expect(screen.getByRole("button", { name: "Printables", pressed: false })).toBeTruthy();
 });

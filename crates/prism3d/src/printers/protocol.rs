@@ -1,5 +1,7 @@
 //! The protocols Prism3D can speak to a printer. A new protocol is a new variant and module.
 
+use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -92,12 +94,16 @@ impl BambuControls {
     }
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct BambuObservation {
     pub mode: DeveloperMode,
     /// Either On or Off cancels manual consent even if a later report is inconclusive.
     pub conclusive_seen: bool,
 }
+
+/// A live report is accepted only after its mode and any revocation have been saved.
+pub(super) type RecordBambuMode =
+    Arc<dyn Fn(BambuObservation) -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
 
 /// Where a printer is and how to sign in to it. The secret is the printer's API key. PrusaLink
 /// also uses it as the Digest password when the firmware asks for Digest; `username` overrides
@@ -298,10 +304,9 @@ impl Live {
         }
     }
 
-    pub(super) fn bambu_observation(&self, answered: bool) -> Option<BambuObservation> {
-        match self {
-            Live::Bambu(live) => Some(live.observation(answered)),
-            _ => None,
+    pub(super) fn record_bambu_mode_with(&mut self, record: RecordBambuMode) {
+        if let Live::Bambu(live) = self {
+            live.record_mode_with(record);
         }
     }
 

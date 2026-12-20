@@ -74,7 +74,7 @@ test("only the explicit light action sends a command for a manually enabled came
   expect(feed.getByRole("img", { name: "Live camera" })).toBeTruthy();
   expect(api.sent("POST", controlPath)).toHaveLength(0);
   await user.click(feed.getByRole("button", { name: "Light" }));
-  expect(api.sent("POST", controlPath).map(({ body }) => body)).toEqual([{ control: "light_on" }]);
+  expect(api.sent("POST", controlPath).map(({ body }) => body)).toEqual([{ control: "light_on", automatic: false }]);
   await user.click(camera);
   expect(api.sent("POST", controlPath)).toHaveLength(1);
 });

@@ -258,7 +258,9 @@ describe("editing a Bambu Lab printer", () => {
     expect((screen.getByLabelText("Serial number") as HTMLInputElement).value).toBe("00M09A350100123");
     const code = screen.getByLabelText("LAN access code");
     expect(code.getAttribute("placeholder")).toBe("An access code is saved");
-    expect(description(code)).toBe("Leave empty to keep the saved code, or enter a new one.");
+    expect(description(code)).toBe(
+      "Leave empty to keep the saved code at this address. If the address changes, enter the code again.",
+    );
     expect(screen.queryByRole("button", { name: "Forget the saved key" })).toBeNull();
     expect(screen.getByText(/A new address, serial, or access code is tested/)).toBeTruthy();
   });
@@ -485,28 +487,28 @@ describe("recovering from a refused Bambu edit check or save", () => {
   });
 });
 
-describe("binding an open Bambu edit to its saved connection", () => {
-  function openBoundEdit() {
-    const submitted: PrinterDraft[] = [];
-    const form = (overrides: Partial<Printer>) => (
-      <EditPrinter
-        printer={{ ...x1c, has_token: true, developer_mode: "unverified", connection_revision: revision, ...overrides }}
-        models={[x1cModel]}
-        notice={null}
-        onCancel={noop}
-        onSubmit={(draft) => submitted.push(draft)}
-      />
-    );
-    const { rerender } = render(form({}));
-    return { submitted, refresh: (overrides: Partial<Printer>) => rerender(form(overrides)), user: userEvent.setup() };
-  }
+function openBoundEdit() {
+  const submitted: PrinterDraft[] = [];
+  const form = (overrides: Partial<Printer>) => (
+    <EditPrinter
+      printer={{ ...x1c, has_token: true, developer_mode: "unverified", connection_revision: revision, ...overrides }}
+      models={[x1cModel]}
+      notice={null}
+      onCancel={noop}
+      onSubmit={(draft) => submitted.push(draft)}
+    />
+  );
+  const { rerender } = render(form({}));
+  return { submitted, refresh: (overrides: Partial<Printer>) => rerender(form(overrides)), user: userEvent.setup() };
+}
 
+describe("binding an open Bambu edit to its saved connection", () => {
   test("an open edit keeps the revision it checked even when the fleet reports another binding", async () => {
     const api = fakeApi({ [editCheck]: { body: { developer_mode: "unverified" } } });
     const { submitted, refresh, user } = openBoundEdit();
     await user.click(screen.getByRole("button", { name: "Recheck controls" }));
     await confirmManual(user);
-    refresh({ connection_revision: replacementRevision });
+    refresh({ connection_revision: replacementRevision, developer_mode: "off", bambu_controls: "monitoring_only" });
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(api.sent("POST", `${editPath}/bambu-check`)[0].body).toMatchObject({ connection_revision: revision });
@@ -524,6 +526,116 @@ describe("binding an open Bambu edit to its saved connection", () => {
       address: "replacement.local",
       connection_revision: revision,
       bambu_controls: "monitoring_only",
+    });
+  });
+});
+
+describe("an open Bambu edit receiving fleet Developer Mode reports", () => {
+  test("later fleet Off supersedes a cached recheck result for the same connection", async () => {
+    fakeApi({ [editCheck]: { body: { developer_mode: "unverified" } } });
+    const { submitted, refresh, user } = openBoundEdit();
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    await screen.findByRole("heading", { name: "Monitoring works" });
+    refresh({ developer_mode: "off", bambu_controls: "monitoring_only" });
+
+    expect(screen.queryByRole("heading", { name: "Developer Mode is off" })?.textContent).toBe("Developer Mode is off");
+    expect(screen.queryByRole("button", { name: "I checked Developer Mode" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Monitoring only · Developer Mode is off")).toBeTruthy();
+    expect(submitted).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(submitted[0]).toMatchObject({ token: "", connection_revision: revision });
+    expect(submitted[0]).not.toHaveProperty("bambu_controls");
+  });
+
+  test.each(["fields", "recheck"])(
+    "fleet Off retires manual staged from %s even after a later Unverified report",
+    async (source) => {
+      fakeApi({ [editCheck]: { body: { developer_mode: "unverified" } } });
+      const { submitted, refresh, user } = openBoundEdit();
+      if (source === "recheck") await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+      await confirmManual(user);
+
+      refresh({ developer_mode: "off", bambu_controls: "monitoring_only" });
+      expect(Boolean(screen.queryByText("Monitoring only · Developer Mode is off"))).toBe(true);
+      refresh({ developer_mode: "unverified", bambu_controls: "monitoring_only" });
+      expect(Boolean(screen.queryByRole("button", { name: "I checked Developer Mode" }))).toBe(true);
+      expect(submitted).toEqual([]);
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(submitted[0]).toMatchObject({
+        token: "",
+        connection_revision: revision,
+        bambu_controls: "monitoring_only",
+      });
+    },
+  );
+
+  test("fleet Off closes an open confirmation and discards its checked box", async () => {
+    fakeApi({ [editCheck]: { body: { developer_mode: "unverified" } } });
+    const { submitted, refresh, user } = openBoundEdit();
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    await user.click(await screen.findByRole("button", { name: "I checked Developer Mode" }));
+    await user.keyboard(" ");
+    expect((screen.getByRole("button", { name: "Allow controls" }) as HTMLButtonElement).disabled).toBe(false);
+
+    refresh({ developer_mode: "off", bambu_controls: "monitoring_only" });
+    expect(Boolean(screen.queryByRole("button", { name: "Allow controls" }))).toBe(false);
+    expect(Boolean(screen.queryByRole("button", { name: "I checked Developer Mode" }))).toBe(false);
+    refresh({ developer_mode: "unverified", bambu_controls: "monitoring_only" });
+    expect(screen.queryByRole("heading", { name: "Allow controls?" })).toBeNull();
+
+    await confirmManual(user);
+    expect(submitted).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(submitted[0]).toMatchObject({ token: "", connection_revision: revision, bambu_controls: "manual" });
+  });
+});
+
+describe("reconciling fleet reports with a Bambu edit check", () => {
+  test("an in-flight same-connection check cannot replace a newer fleet Off", async () => {
+    const pending = Promise.withResolvers<{ body: { developer_mode: "unverified" } }>();
+    fakeApi({ [editCheck]: () => pending.promise });
+    const { refresh, user } = openBoundEdit();
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    await screen.findByRole("heading", { name: "Checking the printer…" });
+    refresh({ developer_mode: "off", bambu_controls: "monitoring_only" });
+    await act(async () => pending.resolve({ body: { developer_mode: "unverified" } }));
+
+    expect(screen.queryByRole("heading", { name: "Developer Mode is off" })?.textContent).toBe("Developer Mode is off");
+    expect(screen.queryByRole("button", { name: "I checked Developer Mode" })).toBeNull();
+  });
+
+  test("an unchanged fleet Off snapshot does not mask a fresh recheck", async () => {
+    fakeApi({ [editCheck]: { body: { developer_mode: "unverified" } } });
+    const { refresh, user } = openBoundEdit();
+    const off = { developer_mode: "off", bambu_controls: "monitoring_only" } as const;
+    refresh(off);
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    await screen.findByRole("heading", { name: "Monitoring works" });
+    refresh({ ...off, name: "Renamed X1C" });
+
+    expect(screen.getByRole("button", { name: "I checked Developer Mode" })).toBeTruthy();
+  });
+
+  test("fleet Off does not invalidate a check and confirmation for a different draft access code", async () => {
+    const api = fakeApi({ [editCheck]: { body: { developer_mode: "unverified" } } });
+    const { submitted, refresh, user } = openBoundEdit();
+    await user.type(screen.getByLabelText("LAN access code"), newPrinter.token);
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    await user.click(await screen.findByRole("button", { name: "I checked Developer Mode" }));
+    refresh({ developer_mode: "off", bambu_controls: "monitoring_only" });
+    await user.keyboard(" ");
+    await user.click(screen.getByRole("button", { name: "Allow controls" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(api.sent("POST", `${editPath}/bambu-check`)[0].body).toMatchObject({
+      token: newPrinter.token,
+      connection_revision: revision,
+    });
+    expect(submitted[0]).toMatchObject({
+      token: newPrinter.token,
+      connection_revision: revision,
+      bambu_controls: "manual",
     });
   });
 });

@@ -234,8 +234,8 @@ describe("the Bambu chamber panel", () => {
     await user.click(shown.getByRole("button", { name: "Heat to 45°" }));
     expect(screen.queryByRole("dialog", { name: "Chamber" })).toBeNull();
     expect(api.sent("POST", "/api/printers/1/controls").map(({ body }) => body)).toEqual([
-      { control: "set_air_duct", mode: 1 },
-      { control: "set_temperature", heater: "chamber", target: 45 },
+      { control: "set_air_duct", mode: 1, automatic: false },
+      { control: "set_temperature", heater: "chamber", target: 45, automatic: false },
     ]);
   });
 

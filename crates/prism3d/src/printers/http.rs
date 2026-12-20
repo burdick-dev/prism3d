@@ -140,6 +140,7 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
         store::Connection {
             id,
             revision,
+            bambu_observation_version: 0,
             protocol: model.protocol,
             address: address.clone(),
             username: target.username.map(str::to_string),
@@ -199,7 +200,12 @@ async fn edit(
         .protocol
         .normalize_address(&body.address)
         .map_err(|_| ApiError::Refused("address"))?;
-    let token = inputs::edited_token(body.token.as_deref(), body.forget_token, &existing.token);
+    let token = bambu_setup::edit_token(
+        &existing,
+        &address,
+        body.token.as_deref(),
+        body.forget_token,
+    )?;
     let serial = inputs::edited_serial(body.serial.as_deref(), &existing.serial);
     let connection = store::Connection {
         address,
@@ -224,6 +230,7 @@ async fn edit(
     let camera = camera
         .as_ref()
         .map(|camera| camera.as_ref().map(url::Url::as_str));
+    let developer_mode = permission.as_ref().and_then(|change| change.mode);
     let changes = store::Changes {
         name,
         location,
@@ -233,7 +240,9 @@ async fn edit(
         camera,
         revision: existing.revision,
         restart_as: restart.then(Uuid::new_v4),
-        developer_mode: permission.as_ref().and_then(|change| change.mode),
+        observed_bambu_version: (developer_mode.is_some() && !reconnect)
+            .then_some(existing.bambu_observation_version),
+        developer_mode,
         bambu_manual: permission.map(|change| change.manual),
     };
     apply_edit(&state, id, changes, &connection).await?;

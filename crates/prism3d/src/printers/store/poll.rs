@@ -3,7 +3,6 @@ use sqlx::types::Json;
 
 use super::Connection;
 use crate::printers::errors::DOOR_OPEN;
-use crate::printers::protocol::BambuObservation;
 use crate::printers::status::PrinterStatus;
 
 /// Saves one poll. `false` means no printer row matched: the printer was removed, or edited to
@@ -13,7 +12,6 @@ pub(in crate::printers) async fn record(
     pool: &PgPool,
     printer: &Connection,
     update: &PrinterStatus,
-    bambu: Option<BambuObservation>,
 ) -> Result<bool, sqlx::Error> {
     // A printer that does not answer says nothing new: its last job and readings stay, timed by
     // when it was last seen. A pause, resume or end first seen after it answers again happened
@@ -59,8 +57,9 @@ pub(in crate::printers) async fn record(
              details = CASE WHEN $6 THEN $15 ELSE details END,
              errors = CASE WHEN $19 THEN $20 ELSE errors END,
              door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END,
-             developer_mode = coalesce($23, developer_mode),
-             bambu_manual = bambu_manual AND coalesce($23, developer_mode) = 'unverified' AND NOT $24
+             developer_mode = CASE WHEN NOT $19 THEN 'unverified' ELSE developer_mode END,
+             bambu_observation_version = bambu_observation_version +
+                 CASE WHEN NOT $19 AND developer_mode <> 'unverified' THEN 1 ELSE 0 END
          where id = $1 and address = $16 and access_token is not distinct from $17
            and serial is not distinct from $18 and connection_revision = $22",
     )
@@ -86,8 +85,6 @@ pub(in crate::printers) async fn record(
     .bind(Json(&update.errors))
     .bind(update.errors.iter().any(|error| error.message == DOOR_OPEN))
     .bind(printer.revision)
-    .bind(bambu.map(|report| report.mode.as_str()))
-    .bind(bambu.is_some_and(|report| report.conclusive_seen))
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)
@@ -96,13 +93,14 @@ pub(in crate::printers) async fn record(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::printers::protocol::BambuObservation;
     use crate::printers::protocol::DeveloperMode;
     use crate::printers::store;
     use serde_json::json;
     use uuid::Uuid;
 
     #[tokio::test]
-    async fn a_conclusive_mode_saves_readings_and_clears_manual_even_without_history() {
+    async fn telemetry_does_not_restore_consent_or_keep_a_mode_from_an_unavailable_connection() {
         let postgres = test_support::postgres().await;
         let pool = &postgres.pool;
         crate::migrate(pool).await.expect("migrate");
@@ -121,17 +119,22 @@ mod tests {
         }));
 
         assert!(
-            record(
+            store::record_mode(
                 pool,
                 &printer,
-                &status,
-                Some(BambuObservation {
+                BambuObservation {
                     mode: DeveloperMode::Off,
                     ..BambuObservation::default()
-                }),
+                },
             )
             .await
             .expect("record Off without depending on the observation history")
+        );
+        assert!(record(pool, &printer, &status).await.unwrap());
+        assert!(
+            record(pool, &printer, &PrinterStatus::unavailable())
+                .await
+                .unwrap()
         );
         let stored: (String, bool, String, f64) = sqlx::query_as(
             "select developer_mode, bambu_manual, job_state, bed_temp from printers where id = $1",
@@ -140,6 +143,9 @@ mod tests {
         .fetch_one(pool)
         .await
         .expect("stored poll");
-        assert_eq!(stored, ("off".into(), false, "printing".into(), 61.0));
+        assert_eq!(
+            stored,
+            ("unverified".into(), false, "printing".into(), 61.0)
+        );
     }
 }

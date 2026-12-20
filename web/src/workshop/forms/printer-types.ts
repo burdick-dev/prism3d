@@ -64,7 +64,7 @@ export const printerTypes: PrinterType[] = [
       hint: "The printer must be in LAN Only mode. Developer Mode is needed for controls.",
       saved: {
         placeholder: "An access code is saved",
-        hint: "Leave empty to keep the saved code, or enter a new one.",
+        hint: "Leave empty to keep the saved code at this address. If the address changes, enter the code again.",
       },
     },
     tested: "address, serial, or access code",

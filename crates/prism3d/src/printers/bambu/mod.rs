@@ -30,7 +30,7 @@ use self::link::Link;
 use self::link::LinkError;
 use self::requests::request;
 use super::protocol::{
-    BambuControls, BambuObservation, Control, ControlError, DeveloperMode, ProbeError, Target,
+    BambuControls, Control, ControlError, DeveloperMode, ProbeError, RecordBambuMode, Target,
 };
 use super::status::PrinterStatus;
 use crate::printers::pictures::Image;
@@ -58,15 +58,19 @@ pub fn normalize_address(input: &str) -> Result<String, &'static str> {
 
 /// Connects and classifies the mode from a usable report, without publishing any control.
 pub async fn probe(target: Target<'_>) -> Result<DeveloperMode, ProbeError> {
-    let link = open(target).await?;
+    let link = open(target, None, false).await?;
     link.report(FIRST_REPORT).await.ok_or(ProbeError::Silent)?;
     Ok(link.observation().mode)
 }
 
-async fn open(target: Target<'_>) -> Result<Link, ProbeError> {
+async fn open(
+    target: Target<'_>,
+    record: Option<RecordBambuMode>,
+    conclusive_seen: bool,
+) -> Result<Link, ProbeError> {
     let serial = target.serial.ok_or(ProbeError::NeedsSerial)?;
     let code = target.secret.ok_or(ProbeError::NeedsToken)?;
-    Link::open(target.address, serial, code)
+    Link::open(target.address, serial, code, record, conclusive_seen)
         .await
         .map_err(|error| match error {
             LinkError::Refused => ProbeError::BadToken,
@@ -77,6 +81,7 @@ async fn open(target: Target<'_>) -> Result<Link, ProbeError> {
 /// A session's connection to one printer, opened on first use and again after it drops.
 pub struct Live {
     link: Option<Link>,
+    record: Option<RecordBambuMode>,
     /// Carries a revoked manual confirmation through MQTT reconnects within this session.
     conclusive_on_previous_link: bool,
     files_port: u16,
@@ -88,6 +93,7 @@ impl Default for Live {
     fn default() -> Self {
         Self {
             link: None,
+            record: None,
             conclusive_on_previous_link: false,
             files_port: ftps::PORT,
             planned: None,
@@ -96,6 +102,10 @@ impl Default for Live {
 }
 
 impl Live {
+    pub(super) fn record_mode_with(&mut self, record: RecordBambuMode) {
+        self.record = Some(record);
+    }
+
     /// Reaches the printer's files on `port` rather than 990, as a test's fake printer serves them.
     pub fn reach_files_on(&mut self, port: u16) {
         self.files_port = port;
@@ -115,7 +125,13 @@ impl Live {
     async fn link(&mut self, target: Target<'_>) -> Option<&Link> {
         if !self.link.as_ref().is_some_and(Link::is_alive) {
             self.reset_link();
-            self.link = open(target).await.ok();
+            self.link = open(
+                target,
+                self.record.clone(),
+                self.conclusive_on_previous_link,
+            )
+            .await
+            .ok();
         }
         self.link.as_ref()
     }
@@ -134,18 +150,6 @@ impl Live {
             }
         }
         Ok(status)
-    }
-
-    pub(super) fn observation(&self, answered: bool) -> BambuObservation {
-        let mut observed = self
-            .link
-            .as_ref()
-            .map_or_else(BambuObservation::default, Link::observation);
-        observed.conclusive_seen |= self.conclusive_on_previous_link;
-        if !answered || !self.link.as_ref().is_some_and(Link::is_alive) {
-            observed.mode = DeveloperMode::Unverified;
-        }
-        observed
     }
 
     fn reset_link(&mut self) {
@@ -177,7 +181,7 @@ impl Live {
     ) -> Result<(), ControlError> {
         let link = self.link.as_ref().ok_or(ControlError::Unreachable)?;
         link.publish_control(REFRESH_REPORT, |report, observed| {
-            let manual = manual && !observed.conclusive_seen && !self.conclusive_on_previous_link;
+            let manual = manual && !observed.conclusive_seen;
             BambuControls::effective(observed.mode, manual).allow(automatic)?;
             request(report, control)
         })

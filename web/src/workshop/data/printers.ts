@@ -201,7 +201,7 @@ export function bambuControls(printer: Printer): BambuControls | undefined {
   return printer.bambu_controls ?? "monitoring_only";
 }
 
-/** Pause while printing, Resume while paused, Stop in either; offline, those of its last job, disabled. */
+/** Job controls follow the last job state; Move needs a live, idle printer reporting motion. */
 export function availableControls(printer: Printer) {
   const online = reach(printer) !== "offline";
   const job = printer.job_state;
@@ -211,6 +211,7 @@ export function availableControls(printer: Printer) {
     resume: job === "paused",
     stop: job === "printing" || job === "paused",
     light: online && printer.light_on !== null,
+    motion: online && idle(printer) ? printer.details?.motion : undefined,
     online,
     monitoring: access === "monitoring_only",
     automatic: access === undefined || access === "verified",

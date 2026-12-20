@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Banner, Button } from "../../ui";
-import { availableControls, type Control, idle, type Printer } from "../data/printers";
+import { availableControls, type Control, type Printer } from "../data/printers";
 import { notices } from "../data/requests";
 import type { PrinterPowerReading } from "../data/use-power-readings";
 import "./controls.css";
@@ -33,7 +33,7 @@ export function CardControls({
   return (
     <>
       <div className="actions card-controls">
-        {actions ? <JobControls printer={printer} can={can} actions={actions} /> : null}
+        {actions ? <JobControls can={can} actions={actions} /> : null}
         <DeviceControls
           printer={printer}
           light={can.light ? actions : undefined}
@@ -49,15 +49,7 @@ export function CardControls({
 
 const transportLabels = { pause: "Pause", resume: "Resume" } as const;
 
-function JobControls({
-  printer,
-  can,
-  actions,
-}: {
-  printer: Printer;
-  can: ReturnType<typeof availableControls>;
-  actions: CardControlActions;
-}) {
+function JobControls({ can, actions }: { can: ReturnType<typeof availableControls>; actions: CardControlActions }) {
   const { busy, onControl, onStop, onJog, onHome } = actions;
   // A job that can be stopped gets exactly one transport action, even when it is offline.
   if (can.stop) {
@@ -84,8 +76,8 @@ function JobControls({
     );
   }
 
-  const motion = printer.details?.motion;
-  if (!can.online || !idle(printer) || !motion || !onJog || !onHome) return null;
+  const { motion } = can;
+  if (!motion || !onJog || !onHome) return null;
   return <JogControl motion={motion} onJog={onJog} onHome={onHome} disabled={can.monitoring} />;
 }
 

@@ -1,21 +1,45 @@
 import "./forms.css";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, PageHeader } from "../../ui";
+import { bambuControlCopy } from "../data/bambu-control-copy";
 import type { BambuControls, DeveloperMode } from "../data/printers";
 
-const results = {
+type ResultView = {
+  title: string;
+  detail: string;
+  callout?: ReactNode;
+  followUp?: { action: "retry" | "manual"; label: string };
+  choice: { controls: Exclude<BambuControls, "manual">; add: string; edit: string };
+};
+
+const continueMonitoring = "Continue monitoring only";
+
+const results: Record<DeveloperMode, ResultView> = {
   on: {
-    title: "Developer Mode is on",
-    detail: "Prism3D can monitor and control this printer.",
+    ...bambuControlCopy.verified,
+    choice: { controls: "verified", add: "Save printer", edit: "Use verified controls" },
   },
   off: {
-    title: "Developer Mode is off",
+    title: bambuControlCopy.off.detail,
     detail: "Prism3D can monitor this printer, but the printer will not accept controls.",
+    callout: (
+      <p className="bambu-callout off">
+        To use controls, turn on LAN Only and Developer Mode on the printer, then check again. Prism3D never changes
+        these settings.
+      </p>
+    ),
+    followUp: { action: "retry", label: "Check again" },
+    choice: { controls: "monitoring_only", add: continueMonitoring, edit: continueMonitoring },
   },
   unverified: {
     title: "Monitoring works",
     detail:
       "This printer did not report whether Developer Mode is on, so Prism3D cannot verify that it will accept controls.",
+    callout: (
+      <p className="bambu-callout">It will be saved for monitoring only unless you confirm Developer Mode yourself.</p>
+    ),
+    followUp: { action: "manual", label: bambuControlCopy.manualAction },
+    choice: { controls: "monitoring_only", add: "Save for monitoring only", edit: continueMonitoring },
   },
 };
 
@@ -48,44 +72,27 @@ export function BambuResult({
   onManual: () => void;
   onChoose: (controls: BambuControls) => void;
 }) {
+  const { title, detail, callout, followUp, choice } = results[mode];
+  const handlers = { retry: onRetry, manual: onManual };
+  const label = editing ? choice.edit : choice.add;
   return (
-    <Panel {...results[mode]}>
-      {mode === "off" && (
-        <p className="bambu-callout off">
-          To use controls, turn on LAN Only and Developer Mode on the printer, then check again. Prism3D never changes
-          these settings.
-        </p>
-      )}
-      {mode === "unverified" && (
-        <p className="bambu-callout">
-          It will be saved for monitoring only unless you confirm Developer Mode yourself.
-        </p>
-      )}
+    <Panel title={title} detail={detail}>
+      {callout}
       <div className="bambu-actions">
         <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
-        {mode === "off" && (
-          <Button type="button" variant="secondary" disabled={busy} onClick={onRetry}>
-            Check again
+        {followUp && (
+          <Button type="button" variant="secondary" disabled={busy} onClick={handlers[followUp.action]}>
+            {followUp.label}
           </Button>
         )}
-        {mode === "unverified" && (
-          <Button type="button" variant="secondary" disabled={busy} onClick={onManual}>
-            I checked Developer Mode
-          </Button>
-        )}
-        <Button type="button" disabled={busy} onClick={() => onChoose(mode === "on" ? "verified" : "monitoring_only")}>
-          {busy ? "Saving…" : primaryLabel(mode, editing)}
+        <Button type="button" disabled={busy} onClick={() => onChoose(choice.controls)}>
+          {busy ? "Saving…" : label}
         </Button>
       </div>
     </Panel>
   );
-}
-
-function primaryLabel(mode: DeveloperMode, editing: boolean) {
-  if (mode === "on") return editing ? "Use verified controls" : "Save printer";
-  return mode === "off" || editing ? "Continue monitoring only" : "Save for monitoring only";
 }
 
 export function AllowBambuControls({

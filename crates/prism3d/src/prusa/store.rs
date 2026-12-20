@@ -86,7 +86,10 @@ impl Accounts<'_> {
     fn context(&self, purpose: &str, binding: &[u8]) -> Vec<u8> {
         let mut context = format!(
             "prism3d.prusa.profile.v1\0{purpose}\0{}\0{}\0{}\0{}\0",
-            self.profile, self.app.issuer, self.app.client_id, self.app.redirect_uri,
+            self.profile,
+            self.app.transport.issuer(),
+            self.app.client_id,
+            self.app.redirect_uri,
         )
         .into_bytes();
         context.extend_from_slice(binding);

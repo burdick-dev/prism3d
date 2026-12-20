@@ -12,7 +12,7 @@ use super::{Connector, Failure, Grant, ISSUER, MAX_REPLY, RESOURCE, Registration
 
 mod discovery;
 #[path = "../../tests/prusa_accounts/tls.rs"]
-mod tls;
+pub(super) mod tls;
 
 type Fields = HashMap<String, String>;
 const ORIGIN: &str = "https://workshop.example";
@@ -52,18 +52,24 @@ async fn finish(app: &Registration, profile: Uuid) -> Result<Grant, Failure> {
 }
 
 #[tokio::test]
-async fn both_transports_reject_plain_http_before_connecting() {
+async fn requests_are_pinned_to_the_https_issuer_and_expected_paths() {
     let (address, certificate) = tls::serve(Router::new()).await;
     let local = Connector::loopback(address, certificate);
-    for connector in [Connector::enabled(), local] {
-        let (http, issuer) = connector.transport().unwrap();
-        assert!(issuer.starts_with("https://"));
-        let error = http
-            .get(format!("http://{address}/"))
-            .send()
-            .await
-            .unwrap_err();
-        assert!(error.is_builder());
+    for (connector, expected) in [
+        (Connector::enabled(), "https://mcp.prusa3d.com/".to_owned()),
+        (local, format!("https://{address}/")),
+    ] {
+        let transport = connector.transport().unwrap();
+        assert_eq!(transport.issuer(), expected);
+        for (request, path) in [
+            (transport.register(), "register"),
+            (transport.token(), "token"),
+            (transport.mcp(), "mcp"),
+        ] {
+            let request = request.build().unwrap();
+            assert_eq!(request.method(), reqwest::Method::POST);
+            assert_eq!(request.url().as_str(), format!("{expected}{path}"));
+        }
     }
 }
 

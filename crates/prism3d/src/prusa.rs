@@ -3,7 +3,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use reqwest::{Client, RequestBuilder, StatusCode};
+use reqwest::{RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::json;
 use tokio::time::Instant;
@@ -44,10 +44,9 @@ enum Failure {
 
 #[derive(Clone)]
 struct Registration {
-    http: Client,
+    transport: registration::Transport,
     client_id: String,
     redirect_uri: String,
-    issuer: String,
 }
 
 struct Pending {
@@ -96,8 +95,8 @@ impl Registration {
 
     async fn register_at(origin: &str, connector: &Connector) -> Result<Self, Failure> {
         let redirect_uri = Self::callback(origin)?;
-        let (http, issuer) = connector.transport()?;
-        let request = http.post(format!("{issuer}register")).json(&json!({
+        let transport = connector.transport()?;
+        let request = transport.register().json(&json!({
             "client_name": "Prism3D",
             "redirect_uris": [&redirect_uri],
             "token_endpoint_auth_method": "none",
@@ -114,10 +113,9 @@ impl Registration {
             return Err(Failure::Registration);
         }
         Ok(Self {
-            http,
+            transport,
             client_id: app.client_id,
             redirect_uri,
-            issuer,
         })
     }
 
@@ -146,8 +144,7 @@ impl Registration {
 
     async fn token(&self, fields: &[(&str, &str)]) -> Result<Tokens, Failure> {
         let started = SystemTime::now();
-        let reply: Issued =
-            send(self.http.post(format!("{}token", self.issuer)).form(fields)).await?;
+        let reply: Issued = send(self.transport.token().form(fields)).await?;
         let expires = started
             .checked_add(Duration::from_secs(reply.expires_in))
             .ok_or(Failure::Unavailable)?;

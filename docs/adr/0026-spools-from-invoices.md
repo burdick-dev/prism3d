@@ -37,7 +37,7 @@ Chosen option: "Read a dropped file on the filament service: a parser for each e
 
 It does not take pasted text, an order URL, or Outlook's `.msg`. Order pages need the person's store sign-in, which the server does not hold. The drop zone is the one Projects uses for a 3MF, made general: the label, the accepted types and the file check are its caller's.
 
-**Who reads it.** The filament service reads the file. It tries the vendor parsers first. A parser recognises its vendor's PDF or email and reads it exactly. If none does, and the person has an AI provider ([ADR 0027](0027-one-ai-provider.md)), the service sends the file to it and reads back the same lines a parser gives. Without one, the import says which vendors it reads and that a provider in Settings reads the rest. An image always needs the provider. The public filament API ([ADR 0021](0021-public-filament-api.md)) does not take invoices. The review is for a person to check the matches and counts before anything is stored, and a script would skip that check and could spend the person's AI provider unwatched.
+**Who reads it.** The filament service reads the file. It tries the vendor parsers first. A parser recognises its vendor's PDF or email and reads it exactly. If none does, and the person has chosen a model for reading invoices ([ADR 0027](0027-one-ai-provider.md)), the service sends the file to that model and reads back the same lines a parser gives. Without one, the import says which vendors it reads and that a model chosen in Settings reads the rest. An image always needs a model. The public filament API ([ADR 0021](0021-public-filament-api.md)) does not take invoices. The review is for a person to check the matches and counts before anything is stored, and a script would skip that check and could spend the AI provider unwatched.
 
 **Which vendors get a parser.** A vendor gets a parser when its real invoices and emails show a stable layout that names the filament well enough to match the catalog. Bambu Lab and Prusa are in, subject to real samples. A marketplace such as Amazon, whose lines are each seller's own product titles, is read by the AI reader; a parser may still read its order number, date and prices.
 
@@ -57,7 +57,7 @@ Each spool gets the seller, the order number, the order date as bought on, and a
 
 **Repeats.** When spools from the same seller and order number already exist, the review says so once at the top, with when they were added. It adds every line still on, and skips nothing by itself.
 
-**The file is not kept.** The service reads the file, answers the review, and keeps nothing of it once the import is stored or abandoned. No invoice is stored, logged, or sent anywhere but the person's AI provider, and then only when no parser reads it.
+**The file is not kept.** The service reads the file, answers the review, and keeps nothing of it once the import is stored or abandoned. No invoice is stored, logged, or sent anywhere but the provider of the person's chosen model, and then only when no parser reads it.
 
 ### Consequences
 
@@ -102,7 +102,7 @@ Each spool gets the seller, the order number, the order date as bought on, and a
 
 ## More Information
 
-- [ADR 0027](0027-one-ai-provider.md) records the AI provider this uses.
+- [ADR 0027](0027-one-ai-provider.md) records the AI providers and the choice of model this uses.
 - [ADR 0019](0019-physical-places.md) records places, which an On order spool does not have yet.
 - A desk audit (December 2026), from storefront data rather than real invoices, found:
   - Bambu Lab's variant names carry the product line, colour, five-digit colour code, refill or spool, and weight, as in `PLA Basic - Jade White (10100) / Refill / 1kg`. Invoices are downloadable from order history.

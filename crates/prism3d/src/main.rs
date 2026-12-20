@@ -32,6 +32,7 @@ struct Config {
     public_url: String,
     bind: SocketAddr,
     providers: Vec<Provider>,
+    settings_key: Option<prism3d::SettingsKey>,
 }
 
 /// Where the image puts the filament catalog it builds; `PRISM3D_FILAMENTS` overrides it.
@@ -58,12 +59,14 @@ fn config() -> Result<Config, String> {
         env::var("PRISM3D_PROVIDERS_FILE").ok().as_deref(),
         &prism3d::Secrets::deployment(),
     )?;
+    let settings_key = prism3d::SettingsKey::configured(env::var("PRISM3D_SETTINGS_KEY_FILE"))?;
     Ok(Config {
         database_url,
         session_key,
         public_url,
         bind,
         providers,
+        settings_key,
     })
 }
 
@@ -76,6 +79,11 @@ async fn run() -> Result<(), String> {
     prism3d::migrate(&pool)
         .await
         .map_err(|error| format!("database migration failed: {error}"))?;
+    // Set only after the old settings key is lost for good: keys it sealed are then forgotten.
+    let replace = env::var("PRISM3D_SETTINGS_KEY_REPLACE").is_ok_and(|value| value == "true");
+    let settings_key = prism3d::checked_settings_key(&pool, config.settings_key, replace)
+        .await
+        .map_err(|error| format!("checking the settings key failed: {error}"))?;
     // The first person to sign in enters this code to make the first profile (ADR 0004). It is
     // printed for whoever runs the deployment, and works only while no profile exists.
     if let Some(code) = prism3d::setup_code(&pool)
@@ -108,6 +116,7 @@ async fn run() -> Result<(), String> {
         web_root,
         filaments,
         changes,
+        settings_key: settings_key.map(Arc::new),
     };
     prism3d::resume(&state.pool, &state.http, &state.sessions)
         .await

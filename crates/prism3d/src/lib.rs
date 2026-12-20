@@ -1,5 +1,6 @@
 use sqlx::PgPool;
 
+mod ai;
 mod app;
 mod error;
 mod home_assistant;
@@ -7,6 +8,8 @@ mod pages;
 mod printers;
 mod sign_in;
 
+pub use ai::SettingsKey;
+pub use ai::checked_settings_key;
 pub use app::AppState;
 pub use app::router;
 pub use app::web_root;

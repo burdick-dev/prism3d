@@ -16,7 +16,7 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
   await signIn(page);
   await page.goto("/settings");
   await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeVisible();
-  const cards = ["Sign-in", "Appearance", "People", "Home Assistant", "Network"].map((name) =>
+  const cards = ["Sign-in", "Appearance", "People", "Home Assistant", "AI providers", "Network"].map((name) =>
     page.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) }),
   );
 

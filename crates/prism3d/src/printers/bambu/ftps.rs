@@ -2,6 +2,8 @@
 //! `bblp` with the LAN access code, and passive transfers over a private data connection that
 //! resumes the control connection's TLS session, which the printer insists on.
 
+use std::sync::Arc;
+
 use rustls::pki_types::ServerName;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
@@ -31,11 +33,16 @@ pub struct Files {
 
 impl Files {
     /// Connects to `host` on `port` and signs in as `bblp`, ready for private binary transfers.
-    pub async fn open(host: &str, port: u16, access_code: &str) -> Option<Self> {
-        let connector = TlsConnector::from(tls::files_config());
+    pub async fn open(
+        host: &str,
+        port: u16,
+        access_code: &str,
+        config: Arc<rustls::ClientConfig>,
+    ) -> Option<Self> {
+        let connector = TlsConnector::from(config);
         let name = ServerName::try_from(host.to_string()).ok()?;
         let tcp = TcpStream::connect((host, port)).await.ok()?;
-        let control = connector.connect(name.clone(), tcp).await.ok()?;
+        let control = secure(&connector, &name, tcp, "control").await?;
         let mut files = Self {
             control: BufReader::new(control),
             host: host.to_string(),
@@ -68,7 +75,7 @@ impl Files {
             return None;
         }
         // The printer starts TLS on the data connection only once it has accepted the transfer.
-        let data = self.connector.connect(self.name.clone(), data).await.ok()?;
+        let data = secure(&self.connector, &self.name, data, "data").await?;
         let mut bytes = Vec::with_capacity(len.min(1024 * 1024));
         data.take(len as u64).read_to_end(&mut bytes).await.ok()?;
         // 226 when the whole rest of the file was read, 426 or 451 when the transfer was cut short.
@@ -136,6 +143,29 @@ impl Files {
             return None;
         }
         Some(line.trim_end().to_string())
+    }
+}
+
+/// File fetches are optional; log certificate failures without exposing any FTP commands.
+async fn secure(
+    connector: &TlsConnector,
+    name: &ServerName<'static>,
+    tcp: TcpStream,
+    channel: &str,
+) -> Option<TlsStream<TcpStream>> {
+    let peer = tcp.peer_addr().ok();
+    match connector.connect(name.clone(), tcp).await {
+        Ok(stream) => Some(stream),
+        Err(error) => {
+            if tls::is_certificate_error(&error) {
+                tracing::warn!(
+                    ?peer,
+                    channel,
+                    "Bambu FTPS certificate could not be verified"
+                );
+            }
+            None
+        }
     }
 }
 

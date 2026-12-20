@@ -1,6 +1,7 @@
 //! Helpers the workspace's integration tests share: a disposable Postgres, and the test filament
 //! catalog. Only `[dev-dependencies]` use this crate.
 
+mod bambu_tls;
 mod catalog;
 
 use std::collections::hash_map::RandomState;
@@ -18,6 +19,7 @@ use testcontainers::core::WaitFor;
 use testcontainers::runners::AsyncRunner;
 use tokio::sync::Mutex;
 
+pub use bambu_tls::{TestCa, bambu_ca};
 pub use catalog::ROWS as CATALOG_ROWS;
 pub use catalog::SCHEMA as CATALOG_SCHEMA;
 pub use catalog::catalog;

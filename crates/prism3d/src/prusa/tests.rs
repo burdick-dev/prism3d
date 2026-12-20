@@ -56,7 +56,7 @@ async fn requests_are_pinned_to_the_https_issuer_and_expected_paths() {
     let (address, certificate) = tls::serve(Router::new()).await;
     let local = Connector::loopback(address, certificate);
     for (connector, expected) in [
-        (Connector::enabled(), "https://mcp.prusa3d.com/".to_owned()),
+        (Connector::default(), "https://mcp.prusa3d.com/".to_owned()),
         (local, format!("https://{address}/")),
     ] {
         let transport = connector.transport().unwrap();

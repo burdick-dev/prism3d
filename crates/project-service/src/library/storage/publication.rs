@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{ApiError, Backend, Limits, spool_limit};
+use super::{ApiError, Backend};
 
 pub(in crate::library) const MANIFEST_LIMIT: usize = 4 * 1024 * 1024;
 pub(super) const MANIFEST: &str = "project.json";
@@ -104,7 +104,7 @@ impl Backend {
         size: u64,
         sha256: &str,
     ) -> Result<(), ApiError> {
-        if !valid_working_path(path) || size > spool_limit(Limits::default()) {
+        if !valid_working_path(path) || !super::inventory::hashable(size) {
             return Err(ApiError::storage("validate working file"));
         }
         let mut digest = [0; 32];

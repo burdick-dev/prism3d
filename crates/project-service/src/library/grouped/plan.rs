@@ -5,14 +5,15 @@ use uuid::Uuid;
 
 use super::{ApiError, StagedFile};
 pub(super) use crate::library::bundle::MAX_FILES;
-use crate::library::rights::{self, Claims, Permission};
+use crate::library::credit::Claims;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Plan {
     pub import_id: Uuid,
     pub location_id: Uuid,
-    storage_basis: Basis,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    storage_basis: Option<Basis>,
     pub destination: Destination,
     pub entries: Vec<Entry>,
 }
@@ -56,7 +57,7 @@ pub(super) struct Entry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attribution: Option<Claims>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub permission: Option<Permission>,
+    permission: Option<super::legacy::Permission>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inbox: Option<InboxSelection>,
 }
@@ -72,29 +73,17 @@ impl Entry {
         }
     }
 
-    fn validate_source(&self) -> Result<(), ApiError> {
+    fn validate(&self, destination: &Destination) -> Result<(), ApiError> {
         if self.inbox.is_some() && self.member.is_some() {
             return Err(ApiError::invalid(
                 "Choose either an Inbox file or a ZIP member.",
             ));
         }
-        Ok(())
-    }
-
-    fn validate_credit(&self, basis: &Basis) -> Result<(), ApiError> {
-        match (basis, &self.permission) {
-            (Basis::OwnDesign, None) if self.attribution.is_none() && self.inbox.is_none() => {
-                Ok(())
-            }
-            (Basis::Reviewed, Some(permission)) => {
-                permission.validate()?;
-                if let Some(claims) = &self.attribution {
-                    claims.validate()?;
-                }
-                Ok(())
-            }
-            _ => Err(rights::unresolved()),
+        destination.check(self)?;
+        if let Some(claims) = &self.attribution {
+            claims.validate()?;
         }
+        Ok(())
     }
 }
 
@@ -108,6 +97,13 @@ pub(super) enum Target {
 }
 
 impl Plan {
+    pub fn origin(&self) -> super::intake::Mode {
+        match self.storage_basis {
+            Some(Basis::OwnDesign) => super::intake::Mode::OwnDesign,
+            _ => super::intake::Mode::Attributed,
+        }
+    }
+
     pub fn initial_file<'a>(&self, files: &'a [StagedFile]) -> Option<&'a StagedFile> {
         let Destination::New {
             initial_entry_id, ..
@@ -122,9 +118,8 @@ impl Plan {
     }
 
     pub fn read(bytes: &[u8]) -> Result<Self, ApiError> {
-        let mut plan: Self = serde_json::from_slice(bytes).map_err(|_| {
-            ApiError::invalid("Check the import plan, credit and permission fields.")
-        })?;
+        let mut plan: Self = serde_json::from_slice(bytes)
+            .map_err(|_| ApiError::invalid("Check the import plan and attribution fields."))?;
         if !(1..=MAX_FILES).contains(&plan.entries.len()) {
             return Err(ApiError::invalid("Choose between 1 and 32 files."));
         }
@@ -133,9 +128,7 @@ impl Plan {
             if !ids.insert(entry.id) {
                 return Err(ApiError::invalid("Give each entry a distinct ID."));
             }
-            entry.validate_source()?;
-            plan.destination.check(entry)?;
-            entry.validate_credit(&plan.storage_basis)?;
+            entry.validate(&plan.destination)?;
         }
         plan.destination.validate_initial(&ids)?;
         Ok(plan)

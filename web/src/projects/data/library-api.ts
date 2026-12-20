@@ -202,7 +202,8 @@ async function readSaveReply(response: Response, source: ImportSource): Promise<
 function saveError(status: number, source: ImportSource, reply: SaveReply | null) {
   const error = reply?.error;
   if (status === 409) return new DestinationConflict(errorMessage(error, saveFallback));
-  if (status === 413) return new InvalidFile(errorMessage(error, "The 3MF exceeds the size or part limit."));
+  if (status === 413)
+    return new InvalidFile(errorMessage(error, "The service reached a processing limit for this 3MF."));
   if (status === 422) return validationError(source, reply);
   return new Error(errorMessage(error, saveFallback));
 }

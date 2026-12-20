@@ -707,6 +707,7 @@ test("only a confirmed receipt miss for the original profile resends the same mu
   const creator = screen.getByRole<HTMLInputElement>("textbox", { name: "Creator (optional)" });
   await user.type(creator, project.creator);
   const license = screen.getByRole<HTMLInputElement>("textbox", { name: "License (optional)" });
+  expect(screen.queryAllByText(/permission to store/i).length).toBe(0);
   await user.type(license, project.license);
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
   await user.click(save);

@@ -6,10 +6,9 @@ use std::time::SystemTime;
 use axum::http::StatusCode;
 
 use super::publication::{MANIFEST, ProjectManifest, valid_directory, valid_relative_path};
-use super::{ApiError, Backend, Limits};
+use super::{ApiError, Backend};
 
 pub(super) const ENTRIES: usize = 1000;
-pub(super) const HASH_BUDGET: u64 = 256 * 1024 * 1024;
 const DEPTH: usize = 8;
 
 #[derive(Debug)]
@@ -39,7 +38,7 @@ impl Observed {
 }
 
 pub(super) fn hashable(size: u64) -> bool {
-    (1..=Limits::default().archive_bytes).contains(&size)
+    size > 0 && i64::try_from(size).is_ok()
 }
 
 pub(super) const SETTLE_SECONDS: u64 = 2;

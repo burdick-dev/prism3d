@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, PgTransaction};
 use uuid::Uuid;
 
-use super::{ApiError, Library, Profile, models::Model, rights, store};
+use super::{ApiError, Library, Profile, models::Model, store};
 
 type ProjectPath = Result<Path<Uuid>, PathRejection>;
 type SnapshotPath = Result<Path<(Uuid, Uuid)>, PathRejection>;
@@ -73,9 +73,6 @@ struct Detail {
     files: Vec<Entry>,
     #[sqlx(skip)]
     dependencies: Vec<Entry>,
-    #[sqlx(skip)]
-    #[serde(flatten)]
-    access: rights::Access,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -89,8 +86,6 @@ struct Entry {
     parent_revision_id: Option<Uuid>,
     origin: String,
     attribution: serde_json::Value,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    permissions: Option<serde_json::Value>,
     derivation: Option<serde_json::Value>,
     size: Option<i64>,
     sha256: Option<String>,
@@ -165,11 +160,11 @@ async fn detail(
     let entries: Vec<Entry> = sqlx::query_as(
         "select e.selected, e.file_id as id, e.model_id, f.kind,
                 coalesce(r.original->>'file_name', f.file_name) as file_name,
-                e.revision_id, r.revision_number, r.parent_revision_id, r.origin, a.attribution, a.permissions,
+                e.revision_id, r.revision_number, r.parent_revision_id, r.origin, a.attribution,
                 l.derivation, (r.original->>'size')::bigint as size, r.original->>'sha256' as sha256
          from project_snapshot_entries e join project_files f on f.id=e.file_id
          join project_file_revisions r on r.id=e.revision_id
-         join project_revision_attribution a on a.revision_id=r.id
+         join project_revision_credits a on a.revision_id=r.id
          left join project_revision_lineage l on l.revision_id=e.derivation_id
          where e.snapshot_id=$1 order by lower(f.file_name), f.id, r.revision_number",
     )
@@ -177,8 +172,6 @@ async fn detail(
     .fetch_all(pool)
     .await?;
     (item.files, item.dependencies) = entries.into_iter().partition(|entry| entry.selected);
-    let mut db = pool.acquire().await?;
-    item.access = rights::snapshot(&mut db, project, profile, snapshot).await?;
     Ok(item)
 }
 

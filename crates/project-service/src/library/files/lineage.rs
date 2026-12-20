@@ -132,7 +132,7 @@ fn description(value: Option<String>, maximum: usize) -> Result<Option<String>, 
 
 /// Walk forward through edits and inputs once, under the same project lock
 /// as copy publication. A dependent cannot be an input, and a copy already
-/// froze the credit and permissions of every revision it depended on.
+/// froze the credit of every revision it depended on.
 async fn check_annotation(
     tx: &mut PgTransaction<'_>,
     output: Uuid,

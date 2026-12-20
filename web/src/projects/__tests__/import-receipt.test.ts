@@ -19,7 +19,7 @@ const second = {
 };
 const receipt = { project_id: "bracket", entries: [first, second] };
 
-test("group recovery reads the ordered receipt without resending files, Inbox details or evidence", async () => {
+test("group recovery reads the ordered receipt without resending files or Inbox details", async () => {
   const api = fakeApi({ [`GET ${path}`]: { body: receipt } });
   expect(await recoverGroup(plan, "writer")).toEqual(receipt);
   const [request] = api.sent("GET", path);

@@ -88,7 +88,7 @@ function ProjectRecord({ project, focus }: { project: Project; focus: boolean })
         <ProjectCover project={project} />
         <div className="library-attribution">
           <ProjectAttribution project={project} focus={focusHeading} />
-          <ProjectStorage project={project} history={history.data} />
+          <ProjectStorage project={project} />
           <WorkingDirectory project={project} {...publication} />
         </div>
       </div>
@@ -137,12 +137,12 @@ function ProjectAttribution({ project, focus }: { project: Project; focus: boole
   );
 }
 
-function ProjectStorage({ project, history }: { project: Project; history?: ProjectHistory }) {
+function ProjectStorage({ project }: { project: Project }) {
   return (
     <div className="project-chips">
       <span className="project-label">Storage location</span>
       <strong>{project.location_name}</strong>
-      {project.can_move && <MoveProject key={project.location_id} project={project} history={history} />}
+      {project.can_move && <MoveProject key={project.location_id} project={project} />}
     </div>
   );
 }

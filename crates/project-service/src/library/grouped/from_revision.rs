@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{ApiError, Lease, Library, Profile, Receipt, Reply, STORAGE_TIMEOUT, StagedFile};
 use super::{conflict, intake, plan, private_project, settings, store, with_codec, working};
-use crate::library::{models, original, rights};
+use crate::library::{models, original};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -44,7 +44,8 @@ pub(super) struct Selection {
     source: Source,
     location_id: Uuid,
     destination: Destination,
-    permission: rights::Permission,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    permission: Option<super::legacy::Permission>,
 }
 
 struct Request {
@@ -59,7 +60,6 @@ impl Request {
             Destination::New { title } => *title = plan::valid_title(title)?,
             Destination::NewModel { name, .. } => *name = models::valid_name(name)?,
         }
-        selection.permission.validate()?;
         let bytes = serde_json::to_vec(&("from-revision:v1", &selection))
             .map_err(|_| ApiError::internal("encode revision start"))?;
         Ok(Self {
@@ -114,11 +114,6 @@ impl Request {
         Ok(())
     }
 
-    async fn authorize(&self, tx: &mut PgTransaction<'_>) -> Result<rights::Access, ApiError> {
-        let source = &self.selection.source;
-        rights::copy_access(tx, source.project_id, self.profile, source.revision_id).await
-    }
-
     async fn stage(
         &self,
         tx: &mut PgTransaction<'_>,
@@ -150,14 +145,12 @@ impl Request {
             revision.manifest.as_deref(),
             revision.manifest_sha256.as_deref(),
         )?;
-        self.authorize(tx).await?;
         self.credit(tx).await?;
-        rights::reserve_copy(tx, source.project_id).await?;
         settings::reserve(tx, location).await?;
         settings::reserve(tx, self.selection.location_id).await?;
         let backend = settings::backend(tx, state, location).await?;
         let limits = state.limits;
-        let (file, _) = original::download(original, &backend, limits, lease).await?;
+        let (file, _) = original::download(original, &backend, lease).await?;
         let staged = with_codec(lease.clone(), move || {
             StagedFile::stage(file, revision.file_name, limits)
         })
@@ -168,7 +161,7 @@ impl Request {
         )?;
         self.check(tx).await?;
         let destination = settings::backend(tx, state, self.selection.location_id).await?;
-        staged.store(&destination, limits, lease).await?;
+        staged.store(&destination, lease).await?;
         Ok(staged)
     }
 }
@@ -181,7 +174,7 @@ pub(super) async fn start(
 ) -> Reply {
     intake::require_local(&headers, profile)?;
     let Json(selection) =
-        body.map_err(|_| ApiError::invalid("Check the source, destination and permission."))?;
+        body.map_err(|_| ApiError::invalid("Check the source and destination."))?;
     let request = Request::new(selection, profile.0)?;
     let mut tx = state.pool.begin().await?;
     if let Some(saved) = request.replay(&mut tx).await? {

@@ -46,10 +46,11 @@ function openProject() {
   return user;
 }
 
-test("arbitrary uploads accept exactly 64 MiB and reject larger files", () => {
+test("a large native file can be saved without a client size cutoff", () => {
   const size = 64 * 1024 * 1024;
   expect(revisionProblem({ name: "clip.gcode", size })).toBeNull();
-  expect(revisionProblem({ name: "clip.gcode", size: size + 1 })).toMatch(/64 MiB/);
+  expect(revisionProblem({ name: "clip.gcode", size: size + 1 })).toBeNull();
+  expect(revisionProblem({ name: "clip.step", size: 2 ** 32 }, "old.step")).toBeNull();
 });
 
 test("extensionless files can branch only to another extensionless name", () => {
@@ -66,7 +67,7 @@ test("a service without file counts retains the import without requesting file h
   expect(api.sent("GET", files)).toHaveLength(0);
 });
 
-test("a location-bound save explains why the project cannot move", async () => {
+test("a writer can still move a project after loading old location-bound metadata", async () => {
   const permissions = { basis: "permission", uses: { managed_storage: "allowed" } };
   const reviewed = { ...imported, revisions: [{ ...root, permissions }] };
   fakeApi({
@@ -74,9 +75,9 @@ test("a location-bound save explains why the project cannot move", async () => {
     [`GET ${files}`]: { body: { files: [reviewed, exchange] } },
   });
   openProject();
-  expect(await screen.findByText(/permission for a new storage location/i)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Move project" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Add file" })).toBeTruthy();
+  await screen.findByRole("button", { name: "Add file" });
+  expect(screen.getByRole("button", { name: "Move project" })).toBeTruthy();
+  expect(screen.queryByText(/permission/i)).toBeNull();
 });
 
 test("the initial credit note also applies to a single file's later revisions", async () => {
@@ -120,7 +121,7 @@ test("history keeps conflicting credits on their own save and treats metadata as
   });
   const user = openProject();
   const initial = within(await screen.findByRole("group", { name: "clip.3mf, revision 1" }));
-  await user.click(initial.getByText(/attribution and permissions/i));
+  await user.click(initial.getByLabelText("Attribution for clip.3mf, revision 1"));
   expect(initial.getByText("download")).toBeTruthy();
   expect(initial.getByText("2026-04-01T10:00:00Z")).toBeTruthy();
   expect(initial.getByRole("row", { name: /User.*Embedded/ })).toBeTruthy();
@@ -130,16 +131,14 @@ test("history keeps conflicting credits on their own save and treats metadata as
   expect(initial.getByRole("row", { name: "License CC BY <img src='/tracking'>" })).toBeTruthy();
   expect(initial.getByRole("row", { name: "License URL Unknown https://example.org/terms" })).toBeTruthy();
   expect(initial.getByRole("row", { name: "Source https://example.org/model javascript:alert(1)" })).toBeTruthy();
-  const credit = within(initial.getByRole("group", { name: /attribution and permissions/i }));
+  const credit = within(initial.getByRole("group", { name: "Credit for clip.3mf, revision 1" }));
   expect(credit.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([attribution.user.source_url]);
   expect(credit.getByRole("link", { name: "Open listing on example.org" })).toBeTruthy();
   expect(api.sent("GET", "/model")).toHaveLength(0);
   expect(api.sent("GET", "/terms")).toHaveLength(0);
-  expect(initial.getByText(/Managed storage: allowed/)).toBeTruthy();
-  expect(initial.getByText(/ZIP export: restricted/)).toBeTruthy();
-  expect(initial.getByText(/Restore: unknown/)).toBeTruthy();
+  expect(initial.queryByText(/permission|managed storage|ZIP export|restore:/i)).toBeNull();
   const later = within(screen.getByRole("group", { name: "thin.STEP, revision 2" }));
-  expect(later.getByText(/attribution unknown.*permissions unreviewed/i)).toBeTruthy();
+  expect(later.getByText("Attribution unknown")).toBeTruthy();
   expect(later.queryByText(/Ada|CC BY/)).toBeNull();
 });
 
@@ -157,13 +156,13 @@ test("a license on a later save is not a permission or a reason to fill missing 
   });
   const user = openProject();
   const row = within(await screen.findByRole("group", { name: "thin.STEP, revision 2" }));
-  await user.click(row.getByText(/attribution and permissions/i));
+  await user.click(row.getByLabelText("Attribution for thin.STEP, revision 2"));
   expect(row.getByRole("row", { name: "Creator Unknown Unknown" })).toBeTruthy();
   expect(row.getByRole("row", { name: "License CC0 Unknown" })).toBeTruthy();
-  const credit = within(row.getByRole("group", { name: /attribution and permissions/i }));
+  const credit = within(row.getByRole("group", { name: "Credit for thin.STEP, revision 2" }));
   expect(credit.getByText(attribution.embedded.source_url)).toBeTruthy();
   expect(credit.queryAllByRole("link")).toHaveLength(0);
-  expect(row.getByText(/permissions unreviewed/i)).toBeTruthy();
+  expect(row.queryByText(/permission/i)).toBeNull();
 });
 
 test("read-only history shows both branches with their actual parent and exact downloads, not write actions", async () => {

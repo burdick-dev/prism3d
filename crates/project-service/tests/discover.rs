@@ -59,8 +59,9 @@ async fn community_sign_in_requires_an_installed_integration_and_a_trusted_profi
     let db = test_support::postgres().await;
     let server = Discover::start(&db.url, "").await;
     let base = server.url.trim_end_matches("/discover");
-    let account = format!("{base}/community-accounts/myminifactory");
-    let get = server.client.get(&account);
+    let get = server
+        .client
+        .get(format!("{base}/community-accounts/myminifactory"));
     assert_eq!(
         get.try_clone().unwrap().send().await.unwrap().status(),
         StatusCode::UNAUTHORIZED

@@ -39,7 +39,7 @@ pub async fn start(database_url: &str, bind: SocketAddr) -> Result<(TcpListener,
 pub async fn start_configured(
     database_url: &str,
     bind: SocketAddr,
-    mut config: Config,
+    config: Config,
 ) -> Result<(TcpListener, Router), String> {
     let pool = PgPool::connect(database_url)
         .await
@@ -69,6 +69,7 @@ pub async fn start_configured(
             )
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
+    let mut config = config;
     let router = router
         .merge(designs::routes(pool.clone()))
         .merge(library::routes(pool.clone(), &config))

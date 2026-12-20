@@ -77,4 +77,14 @@ Review rejects a browser that publishes the event or holds object-storage creden
 
 ## Amendments
 
-None.
+~~None.~~
+
+### Dispatch requires confirmation
+
+> Slicing never starts a print. It saves a revision and its event.
+
+~~Slicing never starts a print. It saves a revision and its event.~~
+
+Saving a sliced revision or staging an immutable standalone artifact in Projects commits **no print event**. Explicit submission may create Production Queue work, not a start. Only an authorized confirmation in Prism3D commits a durable dispatch instruction. That transaction identifies the job, exact revision or artifact, service-resolved storage reference, plate, printer, mapping and confirming profile. Never resolve “latest” or accept a browser-supplied object key.
+
+This replaces the upload-time event and consumer described above. The printer service remains the only connection owner. Its separate print-recorded event identifies the exact managed input, if any, for idempotent retention in Projects. Observing an external job does not authorize file retrieval. See [#31](https://github.com/burdick-dev/prism3d/issues/31) and [#299](https://github.com/burdick-dev/prism3d/issues/299).

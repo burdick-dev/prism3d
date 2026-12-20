@@ -1,5 +1,7 @@
 //! The bundled Library API, backed by disposable Postgres and RustFS.
 
+#[path = "library/artifacts.rs"]
+mod artifacts;
 #[path = "library/credit.rs"]
 mod credit;
 #[path = "library/design_links.rs"]
@@ -29,6 +31,8 @@ mod moves;
 mod originals;
 #[path = "library/presentation.rs"]
 mod presentation;
+#[path = "library/protection.rs"]
+mod protection;
 #[path = "library/revisions.rs"]
 mod revisions;
 #[path = "library/settings.rs"]
@@ -217,6 +221,7 @@ async fn overlapping_rustfs_fixtures_share_a_server_but_isolate_the_same_key() {
 
 struct Api {
     postgres: Arc<test_support::Postgres>,
+    router: axum::Router,
     server: tokio::task::JoinHandle<Result<(), std::io::Error>>,
     endpoint: String,
     client: Client,
@@ -234,6 +239,7 @@ impl Api {
                 .unwrap();
         Self {
             postgres,
+            router: router.clone(),
             endpoint: format!(
                 "http://{}/api/projects/library",
                 listener.local_addr().unwrap()

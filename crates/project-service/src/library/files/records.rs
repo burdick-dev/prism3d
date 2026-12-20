@@ -40,7 +40,9 @@ pub(super) async fn history(
                 'age_us', (extract(epoch from now()-r.saved_at)*1000000)::bigint,
                 'day', to_char(r.saved_at at time zone 'UTC','YYYYMMDD')::integer,
                 'saved_at', r.saved_at, 'saved_by', r.saved_by, 'origin', r.origin
-            ) || case when source_member.profile_id is null then '{}'::jsonb else
+            ) || case when r.saved_by=$1 and r.source_artifact_id is not null then
+                jsonb_build_object('source_artifact_id',r.source_artifact_id)
+                when source_member.profile_id is null then '{}'::jsonb else
                 jsonb_build_object('source_revision', jsonb_build_object(
                     'project_id', source_member.project_id, 'revision_id', r.source_revision_id))
                 end order by r.revision_number) as revisions
@@ -70,18 +72,12 @@ pub(super) async fn history(
         .fetch_one(&mut *tx)
         .await?;
     let rules = Layers::project(&mut tx, project).await?;
-    let protected = sqlx::query_scalar(
-        "select input_revision_id from project_revision_inputs where project_id=$1
-         union select r.id from project_files f join project_file_revisions r on r.file_id=f.id
-            where f.project_id=$1 and exists (
-                select from project_file_revisions copy where copy.source_revision_id=r.id)
-         union select revision_id from project_snapshot_entries where project_id=$1",
-    )
-    .bind(project)
-    .fetch_all(&mut *tx)
-    .await?
-    .into_iter()
-    .collect();
+    let protected = sqlx::query_scalar(include_str!("protected.sql"))
+        .bind(project)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect();
     for file in &mut files {
         rules
             .rule(&file.kind)
@@ -112,7 +108,7 @@ impl Save<'_> {
         let existing: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
             "select r.file_id, r.id, f.project_id = $3
                 and r.parent_revision_id is not distinct from $4
-                and r.original = $5
+                and r.original = $5 and r.source_artifact_id is null
                 and r.save_model_id is not distinct from $6
                 and lineage.derivation is not distinct from $7
                 and r.source_url is not distinct from $8 as matches
@@ -188,7 +184,10 @@ impl Save<'_> {
         )
         .bind(self.project)
         .bind(name)
-        .bind(kind(name))
+        .bind(match self.source {
+            Source::Artifact(_) => "sliced",
+            _ => kind(name),
+        })
         .bind(self.model)
         .fetch_one(&mut **tx)
         .await
@@ -236,7 +235,7 @@ impl Save<'_> {
             // The group records credit with its matching entry.
             Source::Grouped(_) => return Ok(()),
             Source::External { .. } => "working_directory",
-            Source::Upload(_) => "device",
+            Source::Upload(_) | Source::Artifact(_) => "device",
         };
         credit::record(tx, revision, method, None, self.file.embedded.as_ref()).await
     }
@@ -260,6 +259,13 @@ impl Save<'_> {
             Source::External { automatic: false } => {
                 ("external", None, None, Some(self.profile), None)
             }
+            Source::Artifact(_) => (
+                "local_upload",
+                Some(self.profile),
+                Some(Uuid::new_v4()),
+                None,
+                None,
+            ),
             Source::Upload(id) | Source::Grouped(id) => {
                 let origin = self.parent.map_or("local_upload", |_| "parent");
                 (origin, Some(self.profile), Some(id), None, None)
@@ -269,10 +275,10 @@ impl Save<'_> {
             "insert into project_file_revisions
              (id, file_id, revision_number, parent_revision_id, saved_by, saved_at,
               origin, save_id, original, manifest, manifest_sha256, save_model_id,
-              reviewed_by, captured_by, source_url)
+              reviewed_by, captured_by, source_url, source_artifact_id)
              values (gen_random_uuid(), $1,
                 (select coalesce(max(revision_number),0)+1 from project_file_revisions where file_id=$1),
-                $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
              on conflict (saved_by, save_id) do nothing
              returning id as revision_id, file_id"
         )
@@ -288,6 +294,10 @@ impl Save<'_> {
         .bind(reviewer)
         .bind(captured_by)
         .bind(&self.source_url)
+        .bind(match self.source {
+            Source::Artifact(id) => Some(id),
+            _ => None,
+        })
         .fetch_optional(&mut **tx)
         .await?;
         saved.ok_or_else(save_conflict)

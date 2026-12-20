@@ -57,6 +57,22 @@ async fn serve(
             super::original::download(original, &backend, &lease).await?
         }
     };
+    Ok(serve_file(
+        file,
+        length,
+        &revision.file_name,
+        package,
+        lease,
+    ))
+}
+
+pub(super) fn serve_file(
+    file: File,
+    length: u64,
+    file_name: &str,
+    package: bool,
+    lease: Lease,
+) -> Response {
     let stream = ReaderStream::new(tokio::fs::File::from_std(file)).map(move |chunk| {
         // Include the open temporary file in the transfer limit.
         let _lease = &lease;
@@ -69,14 +85,11 @@ async fn serve(
     } else {
         "application/octet-stream"
     };
-    Ok((
+    (
         [
             (header::CONTENT_TYPE, HeaderValue::from_static(mime)),
             (header::CONTENT_LENGTH, HeaderValue::from(length)),
-            (
-                header::CONTENT_DISPOSITION,
-                attachment(&revision.file_name, package),
-            ),
+            (header::CONTENT_DISPOSITION, attachment(file_name, package)),
             (
                 header::X_CONTENT_TYPE_OPTIONS,
                 HeaderValue::from_static("nosniff"),
@@ -84,7 +97,7 @@ async fn serve(
         ],
         Body::from_stream(stream),
     )
-        .into_response())
+        .into_response()
 }
 
 pub(super) async fn rebuild(

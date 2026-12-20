@@ -65,11 +65,14 @@ pub(super) async fn record(
     sqlx::query(
         "insert into project_revision_credits (revision_id,attribution)
          select r.id,jsonb_strip_nulls(jsonb_build_object(
-            'method',$2::text,'acquired_at',r.saved_at,
+            'method',$2::text,'acquired_at',coalesce(a.created_at,r.saved_at),
             'user',coalesce($3::jsonb,jsonb_build_object(
                 'creator',r.creator,'source_url',r.source_url,'license',r.license)),
             'embedded',coalesce($4::jsonb,'{}'::jsonb)))
-         from project_file_revisions r where r.id=$1",
+            || case when a.id is null then '{}'::jsonb else jsonb_build_object(
+                'slice',jsonb_build_object('kind',a.kind,'plates',a.plates)) end
+         from project_file_revisions r left join project_artifacts a on a.id=r.source_artifact_id
+         where r.id=$1",
     )
     .bind(revision)
     .bind(method)

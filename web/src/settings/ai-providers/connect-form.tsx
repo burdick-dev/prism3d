@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAccess } from "../../access";
 import { Banner, Button, Field } from "../../ui";
 import { audience, type Kind, kindLabel, type Provider } from "./api";
 import type { Draft } from "./use-providers";
@@ -45,6 +46,7 @@ function wording(kind: Kind, editing?: Provider) {
 
 /** Connecting a provider, or changing one: Prism3D checks it and saves it only if the check works. */
 export function ConnectForm({ kind, editing, initial, pending, error, onConnect, onEdit, onStop, onBack }: Props) {
+  const personal = useAccess().role !== "admin";
   const [draft, setDraft] = useState<Draft>(initial ?? { address: editing?.address ?? "", key: "" });
   const change = (next: Partial<Draft>) => {
     setDraft({ ...draft, ...next });
@@ -52,6 +54,7 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
   };
   if (pending) return <Connecting label={kindLabel[kind]} editing={editing !== undefined} onStop={onStop} />;
   const words = wording(kind, editing);
+  const needsKey = personal && kind === "openai_compatible" && !editing?.has_key && !draft.key.trim();
 
   return (
     <form
@@ -59,16 +62,19 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        if (needsKey) return;
         onConnect(draft);
       }}
     >
       <h3>{words.heading}</h3>
-      <p className="quiet">{whose(kind, editing)}</p>
+      <p className="quiet">{personal ? audience(false) : whose(kind, editing)}</p>
       <p>{words.intro}</p>
       <ConnectionFields kind={kind} editing={editing} draft={draft} change={change} />
       {error ? <Banner>{error}</Banner> : null}
       <div className="actions">
-        <Button type="submit">{words.submit}</Button>
+        <Button type="submit" disabled={needsKey}>
+          {words.submit}
+        </Button>
         <Button type="button" variant="secondary" onClick={onBack}>
           {words.back}
         </Button>
@@ -82,15 +88,16 @@ type Fields = { kind: Kind; editing?: Provider; draft: Draft; change: (next: Par
 /** The address, for an OpenAI-compatible server, and the key. */
 function ConnectionFields({ kind, editing, draft, change }: Fields) {
   const compatible = kind === "openai_compatible";
+  const personal = useAccess().role !== "admin" && compatible && !editing?.has_key;
   return (
     <>
       {compatible ? <AddressFields address={draft.address} change={change} /> : null}
       <Field
-        label={compatible ? "API key (optional)" : "API key"}
+        label={compatible && !personal ? "API key (optional)" : "API key"}
         type="password"
         value={draft.key}
         autoComplete="new-password"
-        hint={keyHint(compatible, editing)}
+        hint={personal ? "Only Admins can add shared local services without a key." : keyHint(compatible, editing)}
         onChange={(event) => change({ key: event.target.value })}
       />
     </>

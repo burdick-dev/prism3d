@@ -4,7 +4,8 @@ export const settingsPath = "/api/projects/discover/settings";
 export const searchPath = "/api/projects/discover/search";
 export const enginesPath = "/api/projects/discover/searxng";
 export const testPath = "/api/projects/discover/test";
-export const storagePath = "/api/projects/storage/settings";
+export const storagePath = "/api/projects/storage/destinations";
+export const storageSettingsPath = "/api/projects/storage/settings";
 export const workshop = {
   id: "workshop",
   name: "Workshop Library",

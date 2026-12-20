@@ -3,6 +3,7 @@ import { useMasonry } from "../../masonry";
 import { materialName } from "../../material";
 import { counted, grams, weight } from "../data/format";
 import { type Group, groupKey, type ListedSpool } from "../data/spools";
+import { StockChange } from "../frame";
 import { Link } from "../link";
 import { ListedCode } from "../listed-code";
 import { Meter } from "../meter";
@@ -77,7 +78,9 @@ export function SpoolRow({ spool }: { spool: ListedSpool }) {
         {spool.to_choose ? (
           <p>
             {weight(spool.starting_grams)} ·{" "}
-            <Link href={`/filament/spools/${spool.code}?choose`}>Choose a match →</Link>
+            <StockChange>
+              <Link href={`/filament/spools/${spool.code}?choose`}>Choose a match →</Link>
+            </StockChange>
           </p>
         ) : null}
       </div>

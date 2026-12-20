@@ -17,6 +17,7 @@ use futures::StreamExt;
 use serde_json::Value;
 use serde_json::json;
 
+#[path = "common/equipment.rs"]
 mod common;
 
 /// The picture the camera shows the `open`th time it is opened.

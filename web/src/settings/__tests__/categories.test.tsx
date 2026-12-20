@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { act, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { settings, settingsPath, storagePath } from "../../projects/__tests__/fixtures";
+import { act, render, screen, waitFor, waitForElementToBeRemoved, within } from "../../__tests__/as-admin";
+import { settings, settingsPath, storageSettingsPath as storagePath } from "../../projects/__tests__/fixtures";
 import { Settings } from "../settings";
 import { connectionPath, homeAssistantApi } from "./home-assistant-fixtures";
 

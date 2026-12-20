@@ -1,5 +1,7 @@
 //! Home Assistant settings through the workshop API, against Postgres and a fake HA endpoint.
+#[path = "common/equipment.rs"]
 mod common;
+mod passkey_support;
 #[path = "home_assistant/power_control.rs"]
 mod power_control;
 #[path = "home_assistant/saved_connection.rs"]
@@ -606,7 +608,7 @@ fn discovery_source_id(discovery: &Value) -> Uuid {
 #[tokio::test]
 async fn discovery_and_connection_settings_require_a_session_when_sign_in_is_enabled() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::anonymous::serve(&db.pool).await;
     sqlx::query("update sign_in_policy set required = true")
         .execute(&db.pool)
         .await

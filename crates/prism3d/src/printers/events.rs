@@ -28,10 +28,14 @@ const LIFETIME: Duration = Duration::from_secs(15 * 60);
 /// after the browser sees the stream open is never missed.
 pub(super) async fn stream(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    axum::Extension(access): axum::Extension<crate::permissions::Access>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let receiver = state.changes.sender.subscribe();
+    let admin = access.allows(crate::permissions::Action::Administer);
     let events = messages(receiver, Instant::now() + LIFETIME)
-        .flat_map(|message| stream::iter(events(message).into_iter().map(Ok)));
+        .take_until(super::access::revoked(state, headers, access))
+        .flat_map(move |message| stream::iter(events(message, admin).into_iter().map(Ok)));
     // A comment first, so the browser and the proxy see the stream open at once.
     let opened = stream::once(async { Ok(Event::default().comment("open")) });
     Sse::new(opened.chain(events)).keep_alive(KeepAlive::new().interval(HEARTBEAT))
@@ -53,14 +57,18 @@ fn messages(receiver: broadcast::Receiver<Message>, end: Instant) -> impl Stream
     })
 }
 
-fn events(message: Message) -> Vec<Event> {
+fn events(message: Message, admin: bool) -> Vec<Event> {
     let Message::Changed { printers, sampled } = message else {
         return vec![Event::default().event("reset").data("{}")];
     };
     let mut events: Vec<Event> = printers
         .into_iter()
         .map(|(id, view)| match view {
-            Some(view) => Event::default().event("printer").data(&*view),
+            Some(view) => Event::default().event("printer").data(if admin {
+                &view.admin
+            } else {
+                &view.monitoring
+            }),
             None => Event::default()
                 .event("removed")
                 .data(json!({ "id": id }).to_string()),

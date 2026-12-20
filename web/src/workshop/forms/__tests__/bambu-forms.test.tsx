@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { description } from "../../../__tests__/a11y";
+import { act, render, screen } from "../../../__tests__/as-admin";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { coreOneModel, genericModel, printer, u1Model, x1cModel } from "../../__tests__/fixtures";
 import type { PrinterDraft } from "../../data/bambu-setup";

@@ -273,8 +273,9 @@ async fn power_switch_does_not_accept_extra_targets_or_toggle() {
 
 #[tokio::test]
 async fn power_switch_requires_a_session_when_sign_in_is_enabled() {
-    let workshop = PowerWorkshop::start().await;
+    let mut workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
+    workshop.app = common::anonymous::serve(&workshop.db.pool).await;
     sqlx::query("update sign_in_policy set required = true")
         .execute(&workshop.db.pool)
         .await

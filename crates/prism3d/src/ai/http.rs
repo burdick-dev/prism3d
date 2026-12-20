@@ -155,6 +155,7 @@ async fn read(State(state): State<AppState>, SignedIn(profile): SignedIn) -> Api
 async fn add(
     State(state): State<AppState>,
     SignedIn(profile): SignedIn,
+    headers: axum::http::HeaderMap,
     form: Result<Json<Form>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
@@ -169,6 +170,7 @@ async fn add(
     };
     let checked = Checked::of(&sent)?;
     let owner = checked.owner(profile, sent_key(sent.key).is_some());
+    let _permission = guard_shared(&state, &headers, owner).await?;
     let bound = Bound {
         id: Uuid::new_v4(),
         owner,
@@ -190,11 +192,13 @@ async fn add(
 async fn change(
     State(state): State<AppState>,
     SignedIn(profile): SignedIn,
+    headers: axum::http::HeaderMap,
     Path(id): Path<Uuid>,
     form: Result<Json<Edit>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
     let current = editable(&state, profile, id, form.revision).await?;
+    let _permission = guard_shared(&state, &headers, current.owner).await?;
     let sent = Sent {
         kind: current.kind,
         address: form.address.as_deref(),
@@ -268,8 +272,14 @@ async fn saved_models(
 async fn remove(
     State(state): State<AppState>,
     SignedIn(profile): SignedIn,
+    headers: axum::http::HeaderMap,
     Path(id): Path<Uuid>,
 ) -> ApiResult {
+    let current = store::one(&state.pool, profile, id)
+        .await
+        .map_err(error::internal("read AI provider ownership"))?
+        .ok_or(NOT_FOUND)?;
+    let _permission = guard_shared(&state, &headers, current.owner).await?;
     let removed = store::remove(&state.pool, profile, id)
         .await
         .map_err(error::internal("remove an AI provider"))?
@@ -278,6 +288,21 @@ async fn remove(
         super::chatgpt::revoke(&state, &removed).await;
     }
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// A shared service can be used by Members but only configured by Admins.
+/// The owner is immutable; personal connections remain filtered by the store.
+async fn guard_shared(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+    owner: Option<Uuid>,
+) -> ApiResult<Option<sqlx::PgTransaction<'static>>> {
+    if owner.is_some() {
+        return Ok(None);
+    }
+    crate::permissions::begin(state, headers, crate::permissions::Action::Administer)
+        .await
+        .map(Some)
 }
 
 /// A host on the network the person has not confirmed is a conflict the page answers by asking;

@@ -105,6 +105,10 @@ pub fn bambu_trust() -> prism3d::BambuTrust {
 }
 
 pub async fn serve_with(pool: &PgPool, options: Options) -> App {
+    serve_with_cookie(pool, options, None).await
+}
+
+pub async fn serve_with_cookie(pool: &PgPool, options: Options, cookie: Option<String>) -> App {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind app");
@@ -146,7 +150,19 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
         prusa: options.prusa,
         ai_reach: options.ai_reach,
     };
-    let router = prism3d::router(state.clone());
+    let mut router = prism3d::router(state.clone());
+    if let Some(cookie) = cookie {
+        let value = axum::http::HeaderValue::from_str(&cookie).unwrap();
+        router = router.layer(axum::middleware::map_request(
+            move |mut request: axum::extract::Request| {
+                request
+                    .headers_mut()
+                    .entry(axum::http::header::COOKIE)
+                    .or_insert(value.clone());
+                async move { request }
+            },
+        ));
+    }
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
     App { url, state }
 }
@@ -210,6 +226,16 @@ pub async fn add_profile(pool: &PgPool, name: &str) -> uuid::Uuid {
 /// A session cookie for a new profile signed in with `provider`, as the callback would set it.
 pub async fn session_cookie(pool: &PgPool, provider: uuid::Uuid) -> String {
     profile_cookie(pool, provider, add_profile(pool, "Ada").await).await
+}
+
+pub async fn admin_cookie(pool: &PgPool, provider: uuid::Uuid) -> String {
+    let id = add_profile(pool, "Workshop admin").await;
+    sqlx::query("update profiles set workshop_role='admin' where id=$1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    profile_cookie(pool, provider, id).await
 }
 
 pub async fn profile_cookie(pool: &PgPool, provider: uuid::Uuid, profile: uuid::Uuid) -> String {

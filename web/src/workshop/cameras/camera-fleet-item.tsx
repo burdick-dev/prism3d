@@ -18,7 +18,7 @@ import { CameraTileAction } from "./camera-tile-actions";
 type Display = Pick<FleetDisplay, "cameraCard" | "showCameraCard" | "playCamera" | "toggleCameraMedia" | "cameraMuted">;
 type CardData = {
   printer: Printer;
-  actions: CardActions;
+  actions?: CardActions;
   printTotal?: string;
   powerReading?: PrinterPowerReading;
   refreshPower: () => void;
@@ -59,7 +59,7 @@ export function CameraFleetItem({
 
   const showCard = () => change("card", "return");
   const media = { printer, playback, interval, play };
-  const light = feedLight(printer, actions.onControl);
+  const light = feedLight(printer, actions?.onControl);
   return (
     <div className="camera-fleet-item" data-camera-printer={id} ref={slot}>
       {mode === "card" ? (
@@ -122,7 +122,7 @@ function FleetPrinterCard({
               playback={playback}
               interval={interval}
               play={play}
-              light={feedLight(printer, actions.onControl)}
+              light={feedLight(printer, actions?.onControl)}
             />
           ) : null,
         open: !muted && !waiting && playback !== "offline",

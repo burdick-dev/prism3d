@@ -86,7 +86,11 @@ async fn history(
     Ok(Json(view))
 }
 
-async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>> {
+async fn list(
+    State(state): State<AppState>,
+    axum::Extension(access): axum::Extension<crate::permissions::Access>,
+) -> ApiResult<Json<Vec<PrinterView>>> {
+    let admin = access.allows(crate::permissions::Action::Administer);
     let printers = store::list(&state.pool)
         .await
         .map_err(internal("printer list"))?;
@@ -94,6 +98,7 @@ async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>
         printers
             .into_iter()
             .map(|printer| PrinterView::shown(printer, &state.filaments, &state.sessions))
+            .map(|view| if admin { view } else { view.monitoring() })
             .collect(),
     ))
 }

@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect } from "react";
+import { signInHere, useAccess } from "../access";
 import { Shell } from "../shell";
 import { ADD_SPOOL, AddSpool } from "./add-spool/add-spool";
 import { Catalog } from "./catalog/catalog";
@@ -30,7 +31,18 @@ export function FilamentApp() {
     if (root) navigate(search ? MY_SPOOLS + search : mySpoolsAddress(), true);
     else if (scanned !== null) navigate(`/filament/spools/${scanned}`, true);
   }, [root, scanned, search]);
-  const page = pageAt(path, search);
+  const guest = useAccess().role === "guest";
+  const page =
+    guest && [ADD_SPOOL, IMPORT_SPOOLS, ADD_FROM_INVOICE, RECEIVE].includes(path)
+      ? {
+          key: path,
+          view: (
+            <p>
+              <a href={signInHere()}>Sign in</a> to change filament inventory.
+            </p>
+          ),
+        }
+      : pageAt(path, search);
   useTopOn(page.key);
   useEffect(() => startChanges(), []);
   return (

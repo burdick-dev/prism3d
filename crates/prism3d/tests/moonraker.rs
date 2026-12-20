@@ -17,6 +17,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+#[path = "common/equipment.rs"]
 mod common;
 #[path = "moonraker/fleet.rs"]
 mod fleet;
@@ -176,31 +177,29 @@ async fn signed_in_app(db: &Database) -> (App, String) {
         ..common::Options::default()
     };
     (
-        common::serve_with(&db.pool, options).await,
-        common::session_cookie(&db.pool, provider.id).await,
+        common::anonymous::serve_with(&db.pool, options).await,
+        common::admin_cookie(&db.pool, provider.id).await,
     )
 }
 
 async fn add_printer(app: &App, cookie: &str, body: &Value) -> reqwest::Response {
-    common::client()
-        .post(format!("{}/api/printers", app.url))
-        .header("cookie", cookie)
-        .json(body)
-        .send()
-        .await
-        .unwrap()
+    let request = common::client().post(format!("{}/api/printers", app.url));
+    let request = if cookie.is_empty() {
+        request
+    } else {
+        request.header("cookie", cookie)
+    };
+    request.json(body).send().await.unwrap()
 }
 
 async fn list_printers(app: &App, cookie: &str) -> String {
-    common::client()
-        .get(format!("{}/api/printers", app.url))
-        .header("cookie", cookie)
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap()
+    let request = common::client().get(format!("{}/api/printers", app.url));
+    let request = if cookie.is_empty() {
+        request
+    } else {
+        request.header("cookie", cookie)
+    };
+    request.send().await.unwrap().text().await.unwrap()
 }
 
 async fn printers_with_address(pool: &PgPool) -> i64 {

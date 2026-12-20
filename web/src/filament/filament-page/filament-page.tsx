@@ -5,7 +5,7 @@ import { summary } from "../data/format";
 import { useArrivalFocus } from "../data/location";
 import { fromOf } from "../data/printer-slot";
 import { useFilament } from "../data/use-catalog";
-import { Attribution } from "../frame";
+import { Attribution, StockChange } from "../frame";
 import { Link } from "../link";
 import { Colors } from "./colors";
 import { Datasheet } from "./datasheet";
@@ -74,9 +74,11 @@ export function FilamentPage({ id, search = "" }: { id: string; search?: string 
         </div>
         {first ? (
           // The form starts on the first color; its Change link comes back here to pick another.
-          <Link className="pill primary" href={addSpoolHref(filament.id, first.id, from)}>
-            Add a spool
-          </Link>
+          <StockChange>
+            <Link className="pill primary" href={addSpoolHref(filament.id, first.id, from)}>
+              Add a spool
+            </Link>
+          </StockChange>
         ) : null}
       </header>
       <div className="filament-columns">

@@ -623,8 +623,10 @@ async fn the_login_page_lists_every_provider_escaped_and_keeps_next() {
 async fn the_provider_list_shows_every_listed_provider_by_name_and_protocol_only() {
     let db = common::database().await;
     let workshop = signed_in_forge_workshop(&db).await;
-    let cookie = member_cookie(&workshop.app, workshop.provider).await;
+    let member = member_cookie(&workshop.app, workshop.provider).await;
+    let cookie = admin_cookie(&workshop.app, workshop.provider).await;
     let url = format!("{}/api/identity-providers", workshop.app.url);
+    assert_eq!(fetch(url.clone(), Some(&member)).await.status(), 403);
     let listed = fetch(url, Some(&cookie)).await;
     assert_eq!(listed.status(), 200);
     let listed: Value = listed.json().await.unwrap();
@@ -655,7 +657,7 @@ async fn the_provider_list_shows_every_listed_provider_by_name_and_protocol_only
 async fn settings_cannot_add_change_or_offer_presets_for_a_provider() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = signed_in_workshop(&db).await;
-    let cookie = member_cookie(&app, provider).await;
+    let cookie = admin_cookie(&app, provider).await;
     let body = json!({
         "name": "Another",
         "protocol": "oidc",
@@ -819,8 +821,9 @@ async fn only_an_admin_can_change_the_sign_in_switch_in_either_mode() {
 
     assert_eq!(set_required(&app, Some(&cookie), false).await, 204);
     let open = fetch(format!("{}/settings", app.url), None).await;
-    assert_eq!(open.status(), 200);
-    let list = fetch(format!("{}/api/identity-providers", app.url), None).await;
+    assert_eq!(open.status(), 303);
+    assert_eq!(location(&open), "/login?next=/settings");
+    let list = fetch(format!("{}/api/identity-providers", app.url), Some(&cookie)).await;
     assert_eq!(list.status(), 200);
     let list = list.text().await.unwrap();
     assert!(list.contains("Workshop"));

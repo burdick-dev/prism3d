@@ -1,5 +1,6 @@
 //! Printers: their connections, what they report, how they are stored, and their API.
 
+mod access;
 mod bambu;
 mod camera;
 mod camera_preferences;
@@ -36,6 +37,7 @@ mod temperatures;
 mod usage;
 mod view;
 
+pub(crate) use access::{authorize, operation};
 pub use bambu::tls::BambuTrust;
 pub use camera::Cameras;
 pub use changes::Changes;

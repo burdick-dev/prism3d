@@ -1,5 +1,6 @@
 import "./card.css";
 import { type ReactNode, useId } from "react";
+import { useAccess } from "../../access";
 import { noDetails } from "../data/details";
 import { doorRaised, printerMessages, ranOutSlot } from "../data/errors";
 import { availableControls, idle, type Printer, type Reach, reach } from "../data/printers";
@@ -21,7 +22,7 @@ import { CardNozzles } from "./readings";
 import { LastTemperatures, Temperatures } from "./temperatures";
 
 export type CardActions = CardControlActions & {
-  onEdit: () => void;
+  onEdit?: () => void;
   onRemove: () => void;
   /** Sets a heater's target; the setter shows a refusal. */
   onSetTemperature?: (heater: string, target: number) => Promise<Outcome>;
@@ -57,6 +58,8 @@ export function PrinterCard({
   refreshPower?: () => void;
 }) {
   const state = reach(printer);
+  const access = useAccess();
+  if (access.role !== "admin" && actions) actions = { ...actions, onEdit: undefined };
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
   const readingsId = useId();
@@ -82,6 +85,13 @@ export function PrinterCard({
         />
       ) : null}
       <ControlAccess printer={printer} onEdit={actions?.onEdit} />
+      {!actions && access.role === "member" && (
+        <p className="quiet">
+          {access.printer_ids !== null && !access.printer_ids.includes(printer.id)
+            ? "View only · Printer access restricted"
+            : "View only · No verified print owner"}
+        </p>
+      )}
       <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} printTotal={printTotal} />
       <div id={readingsId} hidden={!showDetails}>
         {showDetails ? <CardReadings printer={printer} state={state} actions={actions} /> : null}
@@ -116,7 +126,7 @@ function CardHeader({
       </div>
       <div className="card-tools">
         <CameraHeaderButton printer={printer} state={state} cameraSlot={cameraSlot} />
-        {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
+        {actions?.onEdit ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
         {disclosure ? <DetailsDisclosure name={printer.name} panel={readingsId} {...disclosure} /> : null}
         {headerAction}
       </div>

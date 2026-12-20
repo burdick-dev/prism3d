@@ -2,6 +2,7 @@
 //! removed one as removed, a new sample by its printer, and a listener that lost its connection
 //! tells every stream to read everything again.
 
+#[path = "common/equipment.rs"]
 mod common;
 
 use std::time::Duration;
@@ -53,6 +54,28 @@ async fn add(app: &common::App, address: &str) -> String {
 
 fn names(id: &str) -> impl Fn(&Value) -> bool + '_ {
     move |data| data["id"] == id
+}
+
+#[tokio::test]
+async fn guest_snapshots_and_events_both_hide_connection_details() {
+    let db = database().await;
+    let admin = common::serve(&db.pool).await;
+    let guest = common::anonymous::serve(&db.pool).await;
+    let mut events = Stream::open(&guest).await;
+    let address = common::serve_fake(moonraker()).await;
+    let id = add(&admin, &address).await;
+    let event = events.next_where("printer", names(&id)).await;
+    let list: Value = reqwest::get(format!("{}/api/printers", guest.url))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    for printer in [&event, &list[0]] {
+        assert_eq!(printer["name"], "Voron");
+        assert_eq!(printer["address"], "");
+        assert!(!printer.to_string().contains(&address));
+    }
 }
 
 #[tokio::test]

@@ -41,9 +41,11 @@ pub(super) struct Request {
 pub(super) async fn switch(
     State(app): State<AppState>,
     Path(printer_id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     body: Result<Json<Request>, JsonRejection>,
 ) -> ApiResult<StatusCode> {
     let Json(request) = body.map_err(request_error)?;
+    drop(crate::printers::operation(&app, &headers, printer_id).await?);
     let (saved, mut target) = preflight(&app.pool, printer_id, request.revision).await?;
     let mut tx = timeout(
         SETUP_WAIT,
@@ -74,6 +76,7 @@ pub(super) async fn switch(
     .await
     .map_err(|_| SETUP_TIMEOUT)??;
 
+    let _guard = crate::printers::operation(&app, &headers, printer_id).await?;
     let sent = tokio::select! {
         biased;
         () = sleep_until(dispatch_by) => return Err(COMMAND_UNCONFIRMED),

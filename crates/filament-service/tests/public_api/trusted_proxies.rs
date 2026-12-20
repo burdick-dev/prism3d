@@ -23,7 +23,7 @@ async fn settings(
     body: Option<Value>,
     from: &str,
 ) -> (u16, Value) {
-    let mut request = reqwest::Client::new()
+    let mut request = support::workshop_client("admin")
         .request(method, service.url(path))
         .header("x-prism3d-client-address", from);
     if let Some(body) = body {

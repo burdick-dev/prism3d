@@ -3,6 +3,7 @@ import { shortDay } from "../data/drying";
 import { day, money, weight } from "../data/format";
 import { whereLines } from "../data/places";
 import type { Spool } from "../data/spools";
+import { StockChange } from "../frame";
 
 /**
  * Where the spool is, and the way back to its storage (Figma 143:2311, 150:2532, 154:2601). The
@@ -29,16 +30,18 @@ export function WhereItIs({
       {where.explain ? <p className="spool-note">{where.explain}</p> : null}
       {error ? <Banner>{error}</Banner> : null}
       {spool.archived_at ? null : (
-        <div className="spool-where-actions">
-          <button type="button" className="pill secondary" disabled={returning} onClick={onMove}>
-            Move
-          </button>
-          {where.home ? (
-            <button type="button" className="pill secondary" disabled={returning} onClick={onReturn}>
-              Return to its home
+        <StockChange>
+          <div className="spool-where-actions">
+            <button type="button" className="pill secondary" disabled={returning} onClick={onMove}>
+              Move
             </button>
-          ) : null}
-        </div>
+            {where.home ? (
+              <button type="button" className="pill secondary" disabled={returning} onClick={onReturn}>
+                Return to its home
+              </button>
+            ) : null}
+          </div>
+        </StockChange>
       )}
     </section>
   );
@@ -68,9 +71,11 @@ export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void })
     <section className="spool-panel" aria-labelledby="details-title">
       <header>
         <h2 id="details-title">Purchase details</h2>
-        <button type="button" className="text-link" onClick={onEdit}>
-          Edit
-        </button>
+        <StockChange>
+          <button type="button" className="text-link" onClick={onEdit}>
+            Edit
+          </button>
+        </StockChange>
       </header>
       <Rows rows={purchase} />
       {use.some(([, value]) => value !== null) ? <Rows rows={use} /> : null}

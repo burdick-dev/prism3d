@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { act, fireEvent, render, screen, within } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsSettings } from "../../settings/projects/section";
 import { ProjectsApp } from "../app";
 import { detail, openProject, project, ready, scan } from "./directory-fixtures";
-import { archive, settings, settingsPath, storagePath, workshop } from "./fixtures";
+import { archive, settings, settingsPath, storageSettingsPath as storagePath, workshop } from "./fixtures";
 
 const workshopPath = "/api/projects/revision-policies";
 const locationPath = `${workshopPath}/locations/nas`;

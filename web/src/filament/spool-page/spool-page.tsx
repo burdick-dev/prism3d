@@ -6,6 +6,7 @@ import { mySpoolsAddress } from "../data/remembered-search";
 import type { Spool as SpoolType } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useSpool } from "../data/use-spools";
+import { StockChange } from "../frame";
 import { LabelCard } from "../label-card";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
@@ -109,16 +110,20 @@ function SpoolTitle({
         <p className="spool-meta">
           <Meta spool={spool} narrow={narrow} />
         </p>
-        <CustomLinks spool={spool} onDetails={() => setOpen("details")} onLink={() => setLinking(true)} />
+        <StockChange>
+          <CustomLinks spool={spool} onDetails={() => setOpen("details")} onLink={() => setLinking(true)} />
+        </StockChange>
       </div>
-      <HeaderAction
-        spool={spool}
-        moving={returning}
-        onPutOn={() => setOpen("holder")}
-        onMove={() => setOpen("move")}
-        onOpen={setOpen}
-        onLink={spool.custom ? () => setLinking(true) : undefined}
-      />
+      <StockChange>
+        <HeaderAction
+          spool={spool}
+          moving={returning}
+          onPutOn={() => setOpen("holder")}
+          onMove={() => setOpen("move")}
+          onOpen={setOpen}
+          onLink={spool.custom ? () => setLinking(true) : undefined}
+        />
+      </StockChange>
     </header>
   );
 }
@@ -200,17 +205,19 @@ export function SpoolPage({ code, search = "" }: { code: string; search?: string
         setOpen={setOpen}
         setLinking={setLinking}
       />
-      <SpoolLink
-        spool={spool}
-        suggestion={suggestion}
-        linking={linking}
-        onReview={() => setLinking(true)}
-        onLinked={replace}
-        onClose={() => setLinking(false)}
-      />
-      <ToChoose spool={spool} search={search} onChosen={replace} />
-      <UsedUpBanner spool={spool} onChanged={replace} />
-      <OnOrderBanner spool={spool} />
+      <StockChange>
+        <SpoolLink
+          spool={spool}
+          suggestion={suggestion}
+          linking={linking}
+          onReview={() => setLinking(true)}
+          onLinked={replace}
+          onClose={() => setLinking(false)}
+        />
+        <ToChoose spool={spool} search={search} onChosen={replace} />
+        <UsedUpBanner spool={spool} onChanged={replace} />
+        <OnOrderBanner spool={spool} />
+      </StockChange>
       <div className="spool-columns">
         <div className="spool-main">
           <InHandWeight spool={spool} narrow={narrow} onChanged={replace} onMove={() => setOpen("holder")} />

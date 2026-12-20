@@ -15,7 +15,7 @@ export const unread = "The sign-in settings could not be read.";
 export const unchanged = "Sign-in could not be changed.";
 export const needPasskeys = noPasskeys;
 export const isOn = "On. Everyone signs in with a passkey or a provider.";
-export const isOff = "The workshop stays open until this is on.";
+export const isOff = "Off. Guests can view Printers and Filament without signing in.";
 
 /** What the Require sign-in row says: why it cannot be turned on, or whether it is on. */
 export function requireText({ required, passkeys }: { required: boolean; passkeys: boolean }): string {

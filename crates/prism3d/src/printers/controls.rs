@@ -195,10 +195,19 @@ fn fan_refusal(refusal: fans::Refusal) -> ApiError {
 pub(super) async fn send(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<ControlBody>,
 ) -> ApiResult<StatusCode> {
+    // Even if the last observed job just ended, a delayed transport command
+    // must never interrupt the next externally started job.
+    let transport = matches!(body.control, Action::Pause | Action::Resume | Action::Stop);
     let automatic = body.automatic;
     let control = requested(&state, id, body).await?;
+    let _guard = if transport {
+        crate::permissions::begin(&state, &headers, crate::permissions::Action::Administer).await?
+    } else {
+        super::operation(&state, &headers, id).await?
+    };
     let sent = if automatic == Some(false) {
         state.sessions.send(id, control).await
     } else {

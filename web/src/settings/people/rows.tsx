@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { useAccess } from "../../access";
 import { Button } from "../../ui";
+import { AccessEditor } from "./access-editor";
 import { Passkeys } from "./passkeys";
 import { inviteLine, type People, type Person, type ShownCode, signsInWith, until } from "./people";
 
@@ -43,8 +45,8 @@ function Row({
 export type Handlers = {
   onRemove: (person: Person) => void;
   onWithdraw: (id: string) => void;
-  /** Makes an "Add a device" code for you, or a recovery code for someone else. */
-  onCode: (person: Person) => void;
+  onCode: (purpose: ShownCode["for"]) => void;
+  onChanged: () => Promise<void>;
   onRename: (id: string, label: string) => Promise<boolean>;
   onRemovePasskey: (person: Person, id: string) => void;
 };
@@ -62,44 +64,58 @@ function PersonRow({
   busy: boolean;
   handlers: Handlers;
 }) {
+  const admin = useAccess().role === "admin" && signedIn;
   const title = (
     <>
       {person.name}
       {you ? <span className="you"> · You</span> : null}
+      <span className="role-badge">
+        {person.suspended ? "Suspended" : person.workshop_role === "admin" ? "Admin" : "Member"}
+      </span>
     </>
   );
-  const changes = signedIn
-    ? [
-        { label: you ? "Add a device" : "Recovery code", onClick: () => handlers.onCode(person) },
-        { label: "Remove", onClick: () => handlers.onRemove(person) },
-      ]
-    : [];
+  const changes: Change[] = [];
+  if (you && signedIn) {
+    changes.push({ label: "Add a device", onClick: () => handlers.onCode("you") });
+    changes.push({ label: "Recovery code", onClick: () => handlers.onCode(person.id) });
+  }
+  if (admin) changes.push({ label: "Remove", onClick: () => handlers.onRemove(person) });
   return (
-    <Row title={title} detail={signsInWith(person)} changes={changes} busy={busy}>
-      <Passkeys
-        person={person}
-        own={you}
-        signedIn={signedIn}
-        busy={busy}
-        onRename={handlers.onRename}
-        onRemove={(id) => handlers.onRemovePasskey(person, id)}
-      />
+    <Row
+      title={title}
+      detail={you ? signsInWith(person) : "Personal sign-in methods are private."}
+      changes={changes}
+      busy={busy}
+    >
+      {admin && <AccessEditor key={person.access_version} person={person} own={you} onChanged={handlers.onChanged} />}
+      {you && (
+        <Passkeys
+          person={person}
+          own={you}
+          signedIn={signedIn}
+          busy={busy}
+          onRename={handlers.onRename}
+          onRemove={(id) => handlers.onRemovePasskey(person, id)}
+        />
+      )}
     </Row>
   );
 }
 
 /** A device or recovery code, shown once, with where it is entered. */
-export function MadeCode({ shown, name }: { shown: ShownCode; name: string }) {
-  const where = "On the sign-in page, under Adding a device?";
-  const ends = `It works once, until ${until(shown.made.expires_at)}, and is not shown again.`;
+export function MadeCode({ shown, dismiss }: { shown: ShownCode; dismiss: () => void }) {
   return (
     <div className="invite-code" role="status">
       <p>
-        {shown.for === "you"
-          ? `Enter this code on your new device. ${where} ${ends}`
-          : `Give this recovery code to ${name}, to add a passkey to their profile. ${where} ${ends}`}
+        {shown.made.expires_at
+          ? `Enter this code on your new device. It works once, until ${until(shown.made.expires_at)}.`
+          : "Save this recovery code offline. It replaces your previous code. Using it replaces all passkeys and signs out your other sessions."}{" "}
+        Enter it under Adding a device? on the sign-in page. It will not be shown again.
       </p>
       <code>{shown.made.code}</code>
+      <Button type="button" variant="secondary" onClick={dismiss}>
+        Done
+      </Button>
     </div>
   );
 }
@@ -116,27 +132,31 @@ export function Rows({
   signedIn: boolean;
   handlers: Handlers;
 }) {
+  const admin = useAccess().role === "admin" && signedIn;
   return (
     <div className="providers">
-      {list.people.map((person) => (
-        <PersonRow
-          key={person.id}
-          person={person}
-          you={person.id === list.you}
-          signedIn={signedIn}
-          busy={busy}
-          handlers={handlers}
-        />
-      ))}
-      {list.invites.map((open) => (
-        <Row
-          key={open.id}
-          title="Invite code"
-          detail={inviteLine(open)}
-          busy={busy}
-          changes={signedIn ? [{ label: "Withdraw", onClick: () => handlers.onWithdraw(open.id) }] : []}
-        />
-      ))}
+      {list.people
+        .filter((person) => admin || person.id === list.you)
+        .map((person) => (
+          <PersonRow
+            key={person.id}
+            person={person}
+            you={person.id === list.you}
+            signedIn={signedIn}
+            busy={busy}
+            handlers={handlers}
+          />
+        ))}
+      {admin &&
+        list.invites.map((open) => (
+          <Row
+            key={open.id}
+            title="Invite code"
+            detail={inviteLine(open)}
+            busy={busy}
+            changes={signedIn ? [{ label: "Withdraw", onClick: () => handlers.onWithdraw(open.id) }] : []}
+          />
+        ))}
     </div>
   );
 }

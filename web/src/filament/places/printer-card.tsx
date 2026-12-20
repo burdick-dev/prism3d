@@ -12,6 +12,7 @@ import {
   reportedAt,
   reportedLine,
 } from "../data/printer-places";
+import { StockChange } from "../frame";
 import { Link } from "../link";
 import { PlaceClimate } from "./climate";
 import { Head, placeHref } from "./place-card";
@@ -150,11 +151,18 @@ export function DetachedCard({
 }) {
   const links =
     place.kind === "ams" ? (
-      <p className="place-links">
-        <button type="button" className="text-link" aria-label={`Rename ${place.name}`} onClick={() => onRename(place)}>
-          Rename
-        </button>
-      </p>
+      <StockChange>
+        <p className="place-links">
+          <button
+            type="button"
+            className="text-link"
+            aria-label={`Rename ${place.name}`}
+            onClick={() => onRename(place)}
+          >
+            Rename
+          </button>
+        </p>
+      </StockChange>
     ) : null;
   return (
     <section className="place-card printer" aria-label={place.name}>

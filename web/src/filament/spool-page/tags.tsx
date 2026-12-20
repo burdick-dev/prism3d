@@ -3,6 +3,7 @@ import { Banner } from "../../ui";
 import { day } from "../data/format";
 import { addTag, removeTag } from "../data/spool-changes";
 import type { Spool, SpoolTag } from "../data/spools";
+import { StockChange } from "../frame";
 import { SpoolDialog } from "./dialog";
 
 /** "6A1F…C2D0": a long ID's start and end, as a phone or a Bambu tray shows it. */
@@ -47,9 +48,11 @@ export function Tags({
         <h2 id="tags-title">Tags</h2>
         {/* A used up spool has let its tags go; it takes a new one once it is put back. */}
         {archived ? null : (
-          <button type="button" className="text-link" onClick={onAdd}>
-            {narrow ? "Add" : "Add a tag"}
-          </button>
+          <StockChange>
+            <button type="button" className="text-link" onClick={onAdd}>
+              {narrow ? "Add" : "Add a tag"}
+            </button>
+          </StockChange>
         )}
       </header>
       <ul>
@@ -66,9 +69,11 @@ export function Tags({
               <strong>RFID tag</strong>
               <small>None yet</small>
             </span>
-            <button type="button" className="text-link" onClick={onLink}>
-              Link from slot…
-            </button>
+            <StockChange>
+              <button type="button" className="text-link" onClick={onLink}>
+                Link from slot…
+              </button>
+            </StockChange>
           </li>
         ) : null}
         {spool.tags.map((tag) => (
@@ -105,7 +110,9 @@ function TagRow({
         <strong>{tag.kind === "nfc" ? "NFC tag" : "RFID tag"}</strong>
         <small title={tag.value}>{tagDetail(tag, narrow)}</small>
       </span>
-      <TagEnd tag={tag} busy={busy} onRemove={onRemove} />
+      <StockChange>
+        <TagEnd tag={tag} busy={busy} onRemove={onRemove} />
+      </StockChange>
     </li>
   );
 }

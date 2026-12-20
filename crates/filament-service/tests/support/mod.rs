@@ -7,6 +7,23 @@ use sqlx::PgPool;
 
 pub const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 
+/// The headers a private listener receives from the workshop proxy.
+pub fn workshop_client(role: &'static str) -> reqwest::Client {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        "x-prism3d-role",
+        reqwest::header::HeaderValue::from_static(role),
+    );
+    headers.insert(
+        "x-prism3d-profile",
+        uuid::Uuid::new_v4().to_string().parse().unwrap(),
+    );
+    reqwest::Client::builder()
+        .default_headers(headers)
+        .build()
+        .unwrap()
+}
+
 /// Skip a service timer on this test's runtime. Resume before waiting for real I/O:
 /// a paused clock otherwise jumps to the timeout while the database or socket is busy.
 #[allow(dead_code)]
@@ -63,7 +80,7 @@ async fn started(postgres: test_support::Postgres, settings: Settings) -> Servic
         _postgres: postgres,
         url,
         address,
-        client: reqwest::Client::new(),
+        client: workshop_client("admin"),
     }
 }
 

@@ -1,11 +1,12 @@
 import { useState } from "react";
+import { useAccess } from "../../access";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner } from "../../ui";
 import { SettingsHeading } from "../heading";
 import { Invite } from "./invite";
 import { lastPasskey, lastProfile, type Person, type ShownCode } from "./people";
 import "./people.css";
-import { invite, makeCode, remove, rename, type Screen } from "./requests";
+import { invite, load, makeCode, remove, rename, type Screen } from "./requests";
 import { type Handlers, MadeCode, Rows } from "./rows";
 import { usePeopleScreen, useWrite } from "./state";
 
@@ -15,6 +16,7 @@ type Removal = { title: string; body: string; path: string; last: string };
 type Write = <T>(work: () => Promise<T>) => Promise<T | undefined>;
 
 export function People() {
+  const admin = useAccess().role === "admin";
   const people = usePeopleScreen();
   const { error, notice, setNotice, screen } = people;
   const { busy, write } = useWrite(() => setNotice(null));
@@ -22,9 +24,10 @@ export function People() {
 
   return (
     <section className="settings-card people">
-      <SettingsHeading title="People" scope="Workshop">
-        Everyone here can run the workshop, invite people and remove anyone. Prism3D keeps only the name each person
-        chose.
+      <SettingsHeading title={admin ? "People" : "My devices"} scope={admin ? "Workshop" : "Your profile"}>
+        {admin
+          ? "Invite Members and manage access. Only a profile’s owner can manage its sign-in methods."
+          : "Manage your passkeys and save a personal recovery code."}
       </SettingsHeading>
       <Banners messages={[error, removing ? null : notice]} />
       <PeopleRoster state={people} busy={busy} write={write} setRemoving={setRemoving} />
@@ -59,34 +62,27 @@ function PeopleRoster({
   write: Write;
   setRemoving: (removal: Removal | null) => void;
 }) {
+  const admin = useAccess().role === "admin";
   if (!list) return null;
   const signedIn = Boolean(list.you);
-  const handlers = handlersFor(screen, write, list.you, setRemoving);
+  const handlers = handlersFor(screen, write, setRemoving);
   return (
     <>
       <Rows list={list} busy={busy} signedIn={signedIn} handlers={handlers} />
-      <DeviceCode code={code} people={list.people} />
-      <Invite signedIn={signedIn} busy={busy} created={created} onInvite={() => void write(() => invite(screen))} />
+      {code && <MadeCode shown={code} dismiss={() => screen.setCode(null)} />}
+      {admin && (
+        <Invite signedIn={signedIn} busy={busy} created={created} onInvite={() => void write(() => invite(screen))} />
+      )}
     </>
   );
 }
 
-function DeviceCode({ code, people }: { code: ShownCode | null; people: Person[] }) {
-  if (!code) return null;
-  const person = people.find((entry) => entry.id === code.for);
-  return <MadeCode shown={code} name={person?.name ?? ""} />;
-}
-
-function handlersFor(
-  screen: Screen,
-  write: Write,
-  you: string | null,
-  setRemoving: (removal: Removal) => void,
-): Handlers {
+function handlersFor(screen: Screen, write: Write, setRemoving: (removal: Removal) => void): Handlers {
   return {
     onRemove: (person) => setRemoving(profileRemoval(person)),
     onWithdraw: (id) => void write(() => remove(`/api/people/invites/${id}`, screen)),
-    onCode: (person) => void write(() => makeCode(person.id === you ? "you" : person.id, screen)),
+    onCode: (purpose: ShownCode["for"]) => void write(() => makeCode(purpose, screen)),
+    onChanged: () => load(screen),
     onRename: async (id, label) => Boolean(await write(() => rename(id, label, screen))),
     onRemovePasskey: (person, id) => setRemoving(passkeyRemoval(person, id)),
   };

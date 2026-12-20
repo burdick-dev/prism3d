@@ -30,8 +30,10 @@ pub(super) struct Cleared {
 pub(super) async fn cleared(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<Cleared>,
 ) -> ApiResult<StatusCode> {
+    let _guard = super::operation(&state, &headers, id).await?;
     if store::clear_plate(&state.pool, id, body.ended_at)
         .await
         .map_err(internal("plate cleared"))?

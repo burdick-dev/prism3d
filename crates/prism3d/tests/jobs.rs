@@ -15,6 +15,7 @@ use serde_json::Value;
 use serde_json::json;
 use uuid::Uuid;
 
+#[path = "common/equipment.rs"]
 mod common;
 
 /// What the fake printer is doing: its print state, file, and history job id. `None` for the

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { render, screen } from "../../__tests__/as-admin";
 import { Settings } from "../settings";
 import { climatePath, connectionPath, homeAssistantApi, revision, token, url } from "./home-assistant-fixtures";
 

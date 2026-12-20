@@ -14,6 +14,7 @@
 }
 
 .invite-code code {
+  overflow-wrap: anywhere;
   font-size: 1.3rem;
   font-weight: 650;
   letter-spacing: 0.08em;
@@ -32,6 +33,25 @@
 
 .people .provider {
   flex-wrap: wrap;
+}
+
+.people .role-badge {
+  display: inline-block;
+  margin-inline-start: 0.5rem;
+  border-radius: 1rem;
+  background: var(--sunken);
+  padding: 0.15rem 0.55rem;
+  font-size: 0.8rem;
+}
+
+.people .access-editor {
+  display: grid;
+  gap: 0.75rem;
+  flex-basis: 100%;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
 }
 
 .people .row-actions {

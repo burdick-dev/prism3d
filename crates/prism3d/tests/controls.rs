@@ -1,5 +1,6 @@
 //! Pause, resume, stop, and the light, sent through the printer's session to a fake Moonraker.
 
+#[path = "common/equipment.rs"]
 mod common;
 
 use std::sync::Arc;
@@ -165,6 +166,53 @@ async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
 }
 
 #[tokio::test]
+async fn guest_and_restricted_controls_never_reach_the_machine() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.has_light.store(true, Ordering::Relaxed);
+    let (app, id) = workshop(&db, &printer).await;
+    let provider = common::test_provider();
+    let grace = common::add_profile(&db.pool, "Grace").await;
+    let cookie = common::profile_cookie(&db.pool, provider.id, grace).await;
+    let send = |session: &str, action: &str| {
+        common::client()
+            .post(format!("{}/api/printers/{id}/controls", app.url))
+            .header("cookie", session)
+            .header("X-Prism3D-Role", "admin")
+            .json(&json!({"control":action}))
+            .send()
+    };
+    listed_when(&app, |p| p["job_state"] == "printing").await;
+    assert_eq!(send("invalid", "light_on").await.unwrap().status(), 401);
+    assert_eq!(send(&cookie, "light_on").await.unwrap().status(), 403);
+    assert_eq!(send(&cookie, "pause").await.unwrap().status(), 403);
+    let edit = common::client()
+        .delete(format!("{}/api/printers/{id}", app.url))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(edit.status(), 403);
+    printer.idle.store(true, Ordering::Relaxed);
+    listed_when(&app, |p| p["job_state"] == "standby").await;
+    sqlx::query("update profiles set printer_ids='{}' where id=$1")
+        .bind(grace)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(send(&cookie, "light_on").await.unwrap().status(), 403);
+    assert!(printer.sent().is_empty());
+    sqlx::query("update profiles set printer_ids=array[$2::uuid] where id=$1")
+        .bind(grace)
+        .bind(id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(send(&cookie, "light_on").await.unwrap().status(), 204);
+    assert_eq!(printer.sent().len(), 1);
+}
+
+#[tokio::test]
 async fn pause_resume_and_stop_each_send_their_print_action() {
     let db = database().await;
     let printer = Printer::default();
@@ -272,7 +320,8 @@ async fn an_unknown_control_or_a_printer_without_a_session_is_refused() {
 async fn an_unsigned_caller_cannot_send_a_control_once_sign_in_is_required() {
     let db = database().await;
     let printer = Printer::default();
-    let (app, id) = workshop(&db, &printer).await;
+    let (_admin, id) = workshop(&db, &printer).await;
+    let app = common::anonymous::serve(&db.pool).await;
     sqlx::query("update sign_in_policy set required = true")
         .execute(&db.pool)
         .await

@@ -105,7 +105,7 @@ export function getInbox(name: string, signal: AbortSignal) {
 }
 
 export async function getLocations(signal: AbortSignal) {
-  const { locations } = await read<{ locations: StorageLocation[] }>("/api/projects/storage/settings", signal);
+  const { locations } = await read<{ locations: StorageLocation[] }>("/api/projects/storage/destinations", signal);
   return locations.map(({ id, name, kind, is_default, available }) => ({ id, name, kind, is_default, available }));
 }
 

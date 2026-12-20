@@ -1,4 +1,5 @@
 import type { FocusEvent, Ref } from "react";
+import { signInHere } from "./access";
 import { LIBRARY, WORKSPACE } from "./projects/paths";
 import { prism3dRepository, SidebarAbout } from "./sidebar-about";
 import { useIconTooltip } from "./use-icon-tooltip";
@@ -19,7 +20,7 @@ const settings = {
   icon: "m8 2-.5 2.2-1.2.7-2.2-.7-1.8 3.1L4 8.8v1.4l-1.7 1.5 1.8 3.1 2.2-.7 1.2.7L8 17h3.6l.5-2.2 1.2-.7 2.2.7 1.8-3.1-1.7-1.5V8.8l1.7-1.5-1.8-3.1-2.2.7-1.2-.7-.5-2.2H8Zm4.5 7.5a2.7 2.7 0 1 1-5.4 0 2.7 2.7 0 0 1 5.4 0Z",
 };
 
-const workshop = [
+const monitoring = [
   {
     label: "Printers",
     href: "/",
@@ -30,20 +31,24 @@ const workshop = [
     href: "/filament",
     icon: "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-5.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10 4.5v3m0 5v3M4.5 10h3m5 0h3M10 18h8",
   },
-  ...projects,
 ];
+
+const workshop = [...monitoring, ...projects];
 
 type Destination = (typeof workshop)[number];
 
 type NavigationProps = {
   current: string;
+  guest: boolean;
   standaloneProjects: boolean;
   collapsed: boolean;
   onSelect: () => void;
 };
 
-export function WorkshopLinks({ current, standaloneProjects, collapsed, onSelect }: NavigationProps) {
-  return (standaloneProjects ? projects : workshop).map((item) => (
+export function WorkshopLinks({ current, guest, standaloneProjects, collapsed, onSelect }: NavigationProps) {
+  const signIn = { label: "Sign in", href: signInHere(), icon: "M10 3h7v14h-7M3 10h10m-4-4 4 4-4 4" };
+  const destinations = standaloneProjects ? projects : guest ? [...monitoring, signIn] : workshop;
+  return destinations.map((item) => (
     <SidebarLink key={item.href} item={item} active={item.label === current} collapsed={collapsed} onClick={onSelect} />
   ));
 }

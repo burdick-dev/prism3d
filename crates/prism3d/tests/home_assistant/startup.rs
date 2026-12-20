@@ -21,11 +21,27 @@ async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
         .await
         .expect("seed saved Home Assistant connection");
 
-    let mut server = command(&db.url).spawn().expect("start prism3d");
+    let setup = common::anonymous::serve(&db.pool).await;
+    let mut browser = passkey_support::Browser::new(&setup);
+    let mut key = passkey_support::Authenticator::new(&browser.origin);
+    let code = prism3d::setup_code(&db.pool).await.unwrap().unwrap();
+    assert_eq!(
+        browser.join(&mut key, &code, "Admin").await,
+        StatusCode::NO_CONTENT
+    );
+    let mut server = command(&db.url)
+        .env(
+            "PRISM3D_SESSION_KEY",
+            STANDARD.encode(common::session_key()),
+        )
+        .spawn()
+        .expect("start prism3d");
     let mut output = BufReader::new(server.stdout.take().expect("startup stdout"));
     let mut logs = String::new();
     let address = ready_address(&mut output, &mut logs).await;
-    let http = common::client();
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert("cookie", browser.session().unwrap().parse().unwrap());
+    let http = Client::builder().default_headers(headers).build().unwrap();
     let settings = format!("http://{address}{SETTINGS}");
     let saved = timeout(Duration::from_secs(5), connected_settings(&http, &settings))
         .await

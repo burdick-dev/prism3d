@@ -86,6 +86,18 @@ fn shown(model: &Model, details: Details) -> Details {
 }
 
 impl PrinterView {
+    /// Keep camera playback and telemetry, not configuration or device identifiers.
+    pub(super) fn monitoring(mut self) -> Self {
+        self.address.clear();
+        self.serial = None;
+        self.has_token = false;
+        self.connection_revision = None;
+        if let Some(camera) = &mut self.camera {
+            camera.shown.clear();
+        }
+        self
+    }
+
     /// The printer as the card shows it, with the plate image and finish photo its session keeps.
     pub(super) fn shown(printer: store::Printer, filaments: &Catalog, sessions: &Sessions) -> Self {
         let id = printer.id;

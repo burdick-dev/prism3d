@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useAccess } from "../access";
 import { DialogVisibility } from "../dialog-visibility";
 import { PageHeader } from "../ui";
 import { AiProviders } from "./ai-providers/section";
@@ -31,13 +32,23 @@ function resolveView(requested: SettingsView, missing: Record<Category, boolean>
 }
 
 export function Settings() {
+  const admin = useAccess().role === "admin";
   const { requested, navigation, follow, trackCategoryLink } = useSettingsLocation();
   const visit = useAccountVisit();
   const { report, missing, omitted } = useSettingsAvailability();
   const { active, unavailable } = resolveView(requested, missing);
   return (
     <div className="settings-page">
-      <PageHeader title="Settings" />
+      <PageHeader
+        title="Settings"
+        action={
+          <form action="/logout" method="post">
+            <button type="submit" className="secondary">
+              Sign out
+            </button>
+          </form>
+        }
+      />
       <nav ref={navigation} className="settings-categories" aria-label="Settings categories">
         {categories
           .filter(({ key }) => !missing[key])
@@ -61,21 +72,23 @@ export function Settings() {
       <SettingsAvailability value={report}>
         <CategoryPane active={active} category="workshop">
           <SettingsColumns>
-            <SignInSettings />
+            {admin && <SignInSettings />}
             <Appearance />
             <People />
-            <HomeAssistant />
+            {admin && <HomeAssistant />}
             <AiProviders />
             <ConnectedAccounts visit={visit} targeted={requested === "accounts"} />
-            <section
-              className="settings-card settings-network"
-              aria-label="Network"
-              hidden={omitted.proxies && omitted.tailscale}
-            >
-              <SettingsHeading title="Network" scope="Workshop" />
-              <TrustedProxies />
-              <TailscaleSettings />
-            </section>
+            {admin && (
+              <section
+                className="settings-card settings-network"
+                aria-label="Network"
+                hidden={omitted.proxies && omitted.tailscale}
+              >
+                <SettingsHeading title="Network" scope="Workshop" />
+                <TrustedProxies />
+                <TailscaleSettings />
+              </section>
+            )}
           </SettingsColumns>
         </CategoryPane>
         <CategoryPane active={active} category="printers">
@@ -86,8 +99,8 @@ export function Settings() {
         </CategoryPane>
         <CategoryPane active={active} category="filament">
           <SettingsColumns layoutKey={`${omitted.clients}:${omitted.spoolman}`}>
-            <ApiClients />
-            <SpoolmanAccess />
+            {admin && <ApiClients />}
+            {admin && <SpoolmanAccess />}
             <InvoiceModels />
           </SettingsColumns>
         </CategoryPane>

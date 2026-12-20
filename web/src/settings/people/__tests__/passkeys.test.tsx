@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "../../../__tests__/as-admin";
 import { badLabel, lastPasskey, unchanged } from "../people";
 import { People } from "../section";
 import { changes, workshop as openWorkshop } from "./workshop";
@@ -21,14 +21,14 @@ function workshop(people: unknown[] = [ada, grace], you: string | null = "ada") 
 const passkeysOf = (name: string) => screen.getByRole("list", { name: `${name}'s passkeys` });
 
 describe("passkeys in the people list", () => {
-  test("each profile lists its passkeys and how it signs in", async () => {
+  test("even an Admin sees only personal passkeys", async () => {
     workshop();
     render(<People />);
     expect(await screen.findByText("Signs in with 2 passkeys")).toBeTruthy();
-    expect(screen.getByText("Signs in with a passkey, GitHub")).toBeTruthy();
+    expect(screen.queryByText("Signs in with a passkey, GitHub")).toBeNull();
     expect(within(passkeysOf("Ada")).getByText("Laptop")).toBeTruthy();
     expect(within(passkeysOf("Ada")).getByText(/not used yet/)).toBeTruthy();
-    expect(within(passkeysOf("Grace")).getByText("Grace's laptop")).toBeTruthy();
+    expect(screen.queryByText("Grace's laptop")).toBeNull();
   });
 
   test("only the owner renames, and no one is offered a profile's last passkey to remove", async () => {
@@ -37,7 +37,7 @@ describe("passkeys in the people list", () => {
     const own = await waitFor(() => passkeysOf("Ada"));
     expect(within(own).getAllByRole("button", { name: "Rename" })).toHaveLength(2);
     expect(within(own).getAllByRole("button", { name: "Remove" })).toHaveLength(2);
-    expect(within(passkeysOf("Grace")).queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Grace's passkeys" })).toBeNull();
   });
 
   test("renames a passkey in place and shows the saved name", async () => {
@@ -107,19 +107,18 @@ describe("device and recovery codes", () => {
     expect(api.sent("POST", "/api/people/device-code")).toHaveLength(1);
   });
 
-  test("a recovery code is made for the person it names, and goes when they are removed", async () => {
+  test("only personal recovery is offered and the code can be dismissed", async () => {
     const api = workshop();
-    api.route("POST /api/people/grace/recovery-code", { status: 201, body: code });
-    api.route("DELETE /api/people/grace", { status: 204 });
+    api.route("POST /api/people/ada/recovery-code", { status: 201, body: { ...code, expires_at: null } });
     render(<People />);
     const row = (await screen.findByText("Grace")).closest("article") as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: "Recovery code" }));
+    expect(within(row).queryByRole("button", { name: "Recovery code" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Recovery code" }));
     const shown = await screen.findByRole("status");
-    expect(shown.textContent).toContain("Give this recovery code to Grace");
+    expect(shown.textContent).toContain("Save this recovery code offline");
     expect(within(shown).getByText(code.code)).toBeTruthy();
 
-    fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(shown).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryAllByText(code.code).length).toBe(0));
   });
 

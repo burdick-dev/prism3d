@@ -42,8 +42,12 @@ struct ProviderView {
     protocol: String,
 }
 
-async fn list_providers(State(state): State<AppState>) -> Json<Vec<ProviderView>> {
-    Json(
+async fn list_providers(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Vec<ProviderView>>> {
+    let _guard = permissions::begin(&state, &headers, Action::Administer).await?;
+    Ok(Json(
         state
             .providers
             .iter()
@@ -53,7 +57,7 @@ async fn list_providers(State(state): State<AppState>) -> Json<Vec<ProviderView>
                 protocol: provider.protocol.clone(),
             })
             .collect(),
-    )
+    ))
 }
 
 #[derive(Serialize)]
@@ -61,7 +65,11 @@ struct SignInPolicy {
     required: bool,
 }
 
-async fn sign_in_policy(State(state): State<AppState>) -> ApiResult<Json<SignInPolicy>> {
+async fn sign_in_policy(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<SignInPolicy>> {
+    let _guard = permissions::begin(&state, &headers, Action::Administer).await?;
     let required = policy::required(&state.pool)
         .await
         .map_err(internal("sign-in policy read"))?;

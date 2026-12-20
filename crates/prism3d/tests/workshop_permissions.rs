@@ -51,6 +51,123 @@ async fn login(app: &common::App, key: &mut Authenticator) -> String {
 }
 
 #[tokio::test]
+async fn the_proxy_gets_the_verified_role_in_either_mode_not_a_browser_header() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let (grace, _, profile) = grace_joins(&app, &ada).await;
+    let check = |path: &str, cookie: &str| {
+        common::client()
+            .get(format!("{}/api/session/{path}", app.url))
+            .headers(headers(cookie))
+            .send()
+    };
+    for required in [true, false] {
+        sqlx::query("update sign_in_policy set required=$1")
+            .bind(required)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        let guest = check("check", "").await.unwrap();
+        assert_eq!(guest.status(), if required { 401 } else { 204 });
+        assert!(!guest.headers().contains_key("x-prism3d-profile"));
+        if !required {
+            assert_eq!(guest.headers()["x-prism3d-role"], "guest");
+        }
+        for path in ["check", "profile"] {
+            let member = check(path, &grace).await.unwrap();
+            assert_eq!(member.headers()["x-prism3d-role"], "member");
+            assert_eq!(member.headers()["x-prism3d-profile"], profile);
+            assert_eq!(
+                check(path, &ada).await.unwrap().headers()["x-prism3d-role"],
+                "admin"
+            );
+        }
+        assert_eq!(
+            check("check?require_profile=true", &grace)
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        assert_eq!(
+            check("check?require_profile=true", &ada)
+                .await
+                .unwrap()
+                .status(),
+            if required { 204 } else { 403 }
+        );
+    }
+}
+
+#[tokio::test]
+async fn only_an_admin_can_change_grants_and_stale_forms_never_overwrite_new_access() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let (grace, mut key, profile) = grace_joins(&app, &ada).await;
+    let admin = id(&preview(&app, &ada, StatusCode::OK).await).to_string();
+    let change = |cookie: &str, target: &str, grant: Value| {
+        common::client()
+            .put(format!("{}/api/people/{target}/access", app.url))
+            .headers(headers(cookie))
+            .json(&grant)
+            .send()
+    };
+    let promote = json!({"role":"admin","version":0});
+    let suspend = json!({"role":"suspended","version":0});
+    assert_eq!(
+        change("", &profile, promote.clone())
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    assert_eq!(
+        change(&grace, &profile, promote.clone())
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        change(&ada, &admin, suspend.clone())
+            .await
+            .unwrap()
+            .status(),
+        409
+    );
+    assert_eq!(
+        change(&ada, &profile, json!({"role":"member","version":0}))
+            .await
+            .unwrap()
+            .status(),
+        422
+    );
+    assert_eq!(change(&ada, &profile, promote).await.unwrap().status(), 204);
+    preview(&app, &grace, StatusCode::UNAUTHORIZED).await;
+    assert_eq!(change(&ada, &profile, suspend).await.unwrap().status(), 409);
+    let fresh = login(&app, &mut key).await;
+    assert_eq!(preview(&app, &fresh, StatusCode::OK).await["role"], "admin");
+    let restrict = json!({"role":"member","version":1,"printer_ids":[]});
+    assert_eq!(
+        change(&ada, &profile, restrict).await.unwrap().status(),
+        204
+    );
+    let restricted = login(&app, &mut key).await;
+    assert_eq!(
+        preview(&app, &restricted, StatusCode::OK).await["printer_ids"],
+        json!([])
+    );
+    assert_eq!(
+        change(&ada, &profile, json!({"role":"suspended","version":2}))
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    preview(&app, &restricted, StatusCode::UNAUTHORIZED).await;
+}
+
+#[tokio::test]
 async fn setup_and_invitation_choose_roles_and_guests_have_no_authority() {
     let db = common::database().await;
     let app = common::serve(&db.pool).await;

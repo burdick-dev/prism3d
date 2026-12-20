@@ -1,4 +1,5 @@
 import { type MouseEventHandler, useId } from "react";
+import { useAccess } from "../../access";
 import { ProjectsUnavailable } from "../../projects/data/api";
 import { useDiscoverSettings } from "../../projects/data/use-discover";
 import { Banner, Button } from "../../ui";
@@ -16,11 +17,12 @@ import "./settings.css";
 
 export function ProjectsSettings({ onOpenAccounts }: { onOpenAccounts?: MouseEventHandler<HTMLAnchorElement> }) {
   const settings = useDiscoverSettings({ optional: true });
-  const storage = useStorageSettings();
+  const admin = useAccess().role === "admin";
+  const storage = useStorageSettings(admin);
   const editor = useEditor(settings.refetch);
   const title = useId();
   const discoverUnavailable = isDiscoverUnavailable(settings);
-  const unavailable = discoverUnavailable && storage.isLoadingError;
+  const unavailable = discoverUnavailable && (!admin || storage.isLoadingError);
   useSectionAvailability("projects", unavailable);
   return (
     <section className="settings-projects" aria-labelledby={title}>
@@ -31,10 +33,17 @@ export function ProjectsSettings({ onOpenAccounts }: { onOpenAccounts?: MouseEve
         <EditorStatus busy={editor.busy} feedback={editor.feedback} />
       )}
       <SettingsColumns layoutKey={discoverUnavailable ? "unavailable" : settings.status}>
-        <StoragePanel storage={storage} />
+        {admin && <StoragePanel storage={storage} />}
         <DiscoverSettingsContent settings={settings} editor={editor} />
         <AccountsShortcut onOpen={onOpenAccounts} />
-        <ProjectPolicySettings storage={storage} />
+        {admin ? (
+          <ProjectPolicySettings storage={storage} />
+        ) : (
+          <div className="settings-card">
+            <SettingsHeading title="Project configuration" scope="Your profile" />
+            <RevisionPolicies locations={[]} />
+          </div>
+        )}
       </SettingsColumns>
     </section>
   );

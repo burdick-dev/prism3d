@@ -4,6 +4,7 @@ import type { Climate } from "../data/place-climate";
 import { byMaterial, type Chip, type PlaceCard, placeSummary } from "../data/places";
 import { colorKey } from "../data/spools";
 import { condensed, gridOf } from "../data/spots";
+import { StockChange } from "../frame";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 import { PlaceClimate } from "./climate";
@@ -106,19 +107,21 @@ export function StorageCard({
       <Link className="text-link" href={placeHref(place.code) + PLACE_CODE} aria-label={`Code for ${place.name}`}>
         Code
       </Link>
-      {place.kind === "dryer" ? (
-        <button
-          type="button"
-          className="text-link"
-          aria-label={`Record drying in ${place.name}`}
-          onClick={() => onDry(place, place.spools)}
-        >
-          Record drying
+      <StockChange>
+        {place.kind === "dryer" ? (
+          <button
+            type="button"
+            className="text-link"
+            aria-label={`Record drying in ${place.name}`}
+            onClick={() => onDry(place, place.spools)}
+          >
+            Record drying
+          </button>
+        ) : null}
+        <button type="button" className="text-link" onClick={() => onEdit(place)}>
+          Edit
         </button>
-      ) : null}
-      <button type="button" className="text-link" onClick={() => onEdit(place)}>
-        Edit
-      </button>
+      </StockChange>
     </p>
   );
   return (

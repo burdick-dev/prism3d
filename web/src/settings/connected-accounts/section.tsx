@@ -2,6 +2,7 @@ import { type MouseEventHandler, useContext, useEffect, useId, useRef, useState 
 import { DialogVisibility } from "../../dialog-visibility";
 import { useSectionAvailability } from "../availability";
 import { SettingsHeading } from "../heading";
+import { focusSettingsTarget } from "../location";
 import { settingsPath } from "../paths";
 import { CommunityAccounts } from "../projects/community-accounts";
 import { callbackNotice, useCommunityAccount } from "../projects/use-community-account";
@@ -9,16 +10,14 @@ import { signInReturn } from "./notices";
 import { PrusaAccounts } from "./prusa";
 import "./accounts.css";
 
-type Shortcut = { library?: boolean; onOpen?: MouseEventHandler<HTMLAnchorElement> };
+type Shortcut = { onOpen?: MouseEventHandler<HTMLAnchorElement> };
 
-export function AccountsShortcut({ library, onOpen }: Shortcut) {
+export function AccountsShortcut({ onOpen }: Shortcut) {
   const heading = useId();
   return (
     <section className="settings-card accounts-shortcut" aria-labelledby={heading}>
       <SettingsHeading id={heading} title="Connected accounts" scope="Your profile">
-        {library
-          ? "Connected accounts are private to your profile and are managed in Settings → General."
-          : "Connect a Prusa account or a model site. Only you can see and use your connections."}
+        Manage your printer and model site accounts in General.
       </SettingsHeading>
       <a href={settingsPath("accounts")} onClick={onOpen}>
         Manage connected accounts
@@ -34,30 +33,18 @@ function readReturn() {
 
 type Hints = ReturnType<typeof readReturn>;
 
-export function ConnectedAccounts({ visit }: { visit: number | null }) {
+export function ConnectedAccounts({ visit, targeted = false }: { visit: number | null; targeted?: boolean }) {
   // Settings cleans the URL before paint, even when this tab has not yet been visible.
   const [hints, setHints] = useState<Hints | undefined>(readReturn);
-  useEffect(() => {
-    if (visit !== null) setHints(undefined);
-  }, [visit]);
-  return visit === null ? null : <PersonalAccounts key={visit} hints={hints} />;
-}
-
-function PersonalAccounts({ hints }: { hints?: Hints }) {
-  const active = useContext(DialogVisibility);
-  const [opened, setOpened] = useState(active);
-  const community = useCommunityAccount(hints?.notice);
-  // Library remains available if MyMiniFactory is its only working integration.
-  useSectionAvailability("community", community.unavailable);
-  const [returning] = useState(hints?.returning ?? false);
   const card = useRef<HTMLElement>(null);
   const heading = useId();
   useEffect(() => {
-    if (!active) return;
-    setOpened(true);
-    if (!returning) card.current?.focus();
-  }, [active, returning]);
-  if (!active && !opened) return null;
+    if (visit !== null) setHints(undefined);
+  }, [visit]);
+  useEffect(() => {
+    if (targeted && card.current) return focusSettingsTarget(card.current, "start");
+  }, [targeted]);
+  // Keep the card in the column layout while private content resets between visits.
   return (
     <section
       ref={card}
@@ -67,15 +54,29 @@ function PersonalAccounts({ hints }: { hints?: Hints }) {
       aria-labelledby={heading}
     >
       <SettingsHeading title="Connected accounts" id={heading} scope="Your profile">
-        Private to your profile. Nobody else in the workshop can see your accounts, their names, their status or a
-        sign-in in progress. Only you can use them. Removing your profile removes its connections.
+        Only you can see and use these connections.
       </SettingsHeading>
+      {visit !== null && <PersonalAccounts key={visit} hints={hints} />}
+    </section>
+  );
+}
+
+function PersonalAccounts({ hints }: { hints?: Hints }) {
+  const active = useContext(DialogVisibility);
+  const [opened, setOpened] = useState(active);
+  const community = useCommunityAccount(hints?.notice);
+  // Library remains available if MyMiniFactory is its only working integration.
+  useSectionAvailability("community", community.unavailable);
+  const [returning] = useState(hints?.returning ?? false);
+  useEffect(() => {
+    if (active) setOpened(true);
+  }, [active]);
+  if (!active && !opened) return null;
+  return (
+    <>
       <PrusaAccounts callback={hints?.prusa ?? {}} />
       <CommunityAccounts state={community} returning={returning} />
-      <p className="quiet">
-        Search providers are separate. Public search, model details, Open on site and manual import work without an
-        account.
-      </p>
-    </section>
+      <p className="quiet">Public search and manual imports work without an account.</p>
+    </>
   );
 }

@@ -32,6 +32,28 @@ function followInPlace(event: MouseEvent<HTMLAnchorElement>) {
   return !event.defaultPrevented && event.button === 0 && !modified;
 }
 
+// The other cards load independently and can move a deep link to a different
+// column after focus. Follow the layout only until the person takes over.
+export function focusSettingsTarget(target: HTMLElement, block: ScrollLogicalPosition) {
+  target.focus({ preventScroll: true });
+  const reveal = () => target.scrollIntoView({ block });
+  reveal();
+  const columns = target.closest(".settings-columns");
+  if (!columns || typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(reveal);
+  observer.observe(columns);
+  const controller = new AbortController();
+  function stop() {
+    observer.disconnect();
+    controller.abort();
+  }
+  target.addEventListener("blur", stop, { signal: controller.signal });
+  for (const event of ["pointerdown", "wheel", "keydown", "touchstart"]) {
+    window.addEventListener(event, stop, { signal: controller.signal, passive: true });
+  }
+  return stop;
+}
+
 export function useSettingsLocation() {
   const [requested, setRequested] = useState(readView);
   useLayoutEffect(() => normalizeReturn(requested), [requested]);
@@ -73,7 +95,7 @@ export function useSettingsLocation() {
     if (!followedHistory.current) return;
     followedHistory.current = false;
     // A dialog in the previous category must release focus before history restores it.
-    focusCurrentLink();
+    if (requested !== "accounts") focusCurrentLink();
   }, [focusCurrentLink, requested]);
 
   function follow(event: MouseEvent<HTMLAnchorElement>, category: SettingsView) {

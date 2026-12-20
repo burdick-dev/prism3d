@@ -1,0 +1,154 @@
+//! Each person's preferred and backup invoice models (ADR 0027): their own, picked from a
+//! connected provider, kept while that provider is gone and back when it is connected again.
+
+use reqwest::StatusCode;
+use serde_json::Value;
+use serde_json::json;
+
+use crate::KEY;
+use crate::Workshop;
+use crate::anthropic;
+use crate::common;
+use crate::settings_key;
+
+fn pick(provider: &Value, model: &str) -> Value {
+    json!({ "provider": provider["id"], "model": model })
+}
+
+fn shown(provider: &Value, model: &str) -> Value {
+    json!({
+        "kind": provider["kind"],
+        "address": provider["address"],
+        "model": model,
+        "provider": provider["id"],
+    })
+}
+
+/// A workshop with Anthropic and a local server connected, and Ada and Grace signed in.
+async fn connected(pool: &sqlx::PgPool) -> (Workshop, String, String, Value, Value) {
+    let workshop = Workshop::new(pool, settings_key()).await;
+    let ada = workshop.person("Ada").await;
+    let grace = workshop.person("Grace").await;
+    let (_, claude) = workshop.add(&ada, anthropic(Some(KEY))).await;
+    let (_, local) = workshop.add(&ada, workshop.local("v1", None)).await;
+    (workshop, ada, grace, claude, local)
+}
+
+#[tokio::test]
+async fn each_person_chooses_their_own_preferred_and_backup_model() {
+    let db = common::database().await;
+    let (workshop, ada, grace, claude, local) = connected(&db.pool).await;
+    let none = json!({ "preferred": null, "backup": null });
+    assert_eq!(
+        workshop.invoice_models(&ada, None).await,
+        (StatusCode::OK, none.clone())
+    );
+    let picks = json!({
+        "preferred": pick(&claude, " claude-sonnet-5-5 "),
+        "backup": pick(&local, "qwen3-vl"),
+    });
+    let (status, chosen) = workshop.invoice_models(&ada, Some(picks)).await;
+    assert_eq!(status, StatusCode::OK);
+    let both = json!({
+        "preferred": shown(&claude, "claude-sonnet-5-5"),
+        "backup": shown(&local, "qwen3-vl"),
+    });
+    assert_eq!(chosen, both);
+    assert_eq!(workshop.invoice_models(&ada, None).await.1, both);
+    assert_eq!(workshop.invoice_models(&grace, None).await.1, none);
+    let cleared = json!({ "preferred": null });
+    assert_eq!(workshop.invoice_models(&ada, Some(cleared)).await.1, none);
+}
+
+#[tokio::test]
+async fn a_backup_is_a_different_model_and_never_stands_alone() {
+    let db = common::database().await;
+    let (workshop, ada, _, claude, local) = connected(&db.pool).await;
+    let twice = json!({
+        "preferred": pick(&claude, "claude-sonnet-5-5"),
+        "backup": pick(&claude, "claude-sonnet-5-5"),
+    });
+    let (status, refused) = workshop.invoice_models(&ada, Some(twice)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused["error"], "Choose a different backup model.");
+    let same_provider = json!({
+        "preferred": pick(&claude, "claude-sonnet-5-5"),
+        "backup": pick(&claude, "claude-text"),
+    });
+    let (status, _) = workshop.invoice_models(&ada, Some(same_provider)).await;
+    assert_eq!(status, StatusCode::OK);
+    // Clearing the preferred model while a backup is chosen makes the backup the preferred one.
+    let alone = json!({ "preferred": null, "backup": pick(&local, "gpt-5") });
+    let (_, promoted) = workshop.invoice_models(&ada, Some(alone)).await;
+    assert_eq!(
+        promoted,
+        json!({ "preferred": shown(&local, "gpt-5"), "backup": null })
+    );
+}
+
+#[tokio::test]
+async fn a_choice_outlives_its_provider_and_returns_with_it() {
+    let db = common::database().await;
+    let (workshop, ada, _, claude, local) = connected(&db.pool).await;
+    let picks = json!({
+        "preferred": pick(&claude, "claude-sonnet-5-5"),
+        "backup": pick(&local, "gpt-5"),
+    });
+    workshop.invoice_models(&ada, Some(picks)).await;
+    assert_eq!(
+        workshop.remove(&ada, &claude["id"]).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, chosen) = workshop.invoice_models(&ada, None).await;
+    assert_eq!(chosen["preferred"]["provider"], Value::Null);
+    assert_eq!(chosen["preferred"]["model"], "claude-sonnet-5-5");
+    assert_eq!(chosen["backup"], shown(&local, "gpt-5"));
+    let (_, again) = workshop.add(&ada, anthropic(Some(KEY))).await;
+    let (_, chosen) = workshop.invoice_models(&ada, None).await;
+    assert_eq!(chosen["preferred"], shown(&again, "claude-sonnet-5-5"));
+}
+
+#[tokio::test]
+async fn a_choice_needs_a_connected_provider_and_a_model_name() {
+    let db = common::database().await;
+    let (workshop, ada, _, claude, _) = connected(&db.pool).await;
+    let gone = json!({ "id": uuid::Uuid::new_v4().to_string() });
+    for (picks, why) in [
+        (
+            json!({ "preferred": pick(&gone, "m") }),
+            "This provider is not connected. Choose a model from a connected one.",
+        ),
+        (
+            json!({ "preferred": pick(&claude, "  ") }),
+            "Choose a model from the provider's list.",
+        ),
+        (
+            json!({ "preferred": pick(&claude, "a\nb") }),
+            "Choose a model from the provider's list.",
+        ),
+        (
+            json!({ "preferred": pick(&claude, &"m".repeat(201)) }),
+            "Choose a model from the provider's list.",
+        ),
+    ] {
+        let (status, refused) = workshop.invoice_models(&ada, Some(picks)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"], why);
+    }
+    let stray = json!({ "preferred": null, "other": 1 });
+    assert_eq!(
+        workshop.invoice_models(&ada, Some(stray)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        workshop.invoice_models("", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let picks = json!({ "preferred": pick(&claude, "m") });
+    assert_eq!(
+        workshop.invoice_models("", Some(picks)).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (_, chosen) = workshop.invoice_models(&ada, None).await;
+    assert_eq!(chosen["preferred"], Value::Null);
+}

@@ -101,6 +101,14 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
+    async fn hardware(pool: &PgPool, id: Uuid) -> Option<Vec<u8>> {
+        sqlx::query_scalar("select prusa_hardware from printers where id = $1")
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
     #[tokio::test]
     async fn a_recovered_poll_keeps_hardware_until_info_reports_a_new_serial() {
         let postgres = test_support::postgres().await;
@@ -120,17 +128,13 @@ mod tests {
                 .unwrap()
         );
         // Status has recovered but the optional info lookup is still backing off.
-        for (reported, expected) in [(None, 42), (Some([43; 32]), 43)] {
-            poll.readings.as_mut().unwrap().hardware = reported;
-            assert!(record(pool, &printer, &poll).await.unwrap());
-            let hardware: Option<Vec<u8>> =
-                sqlx::query_scalar("select prusa_hardware from printers where id = $1")
-                    .bind(id)
-                    .fetch_one(pool)
-                    .await
-                    .unwrap();
-            assert_eq!(hardware, Some(vec![expected; 32]));
-        }
+        poll.readings.as_mut().unwrap().hardware = None;
+        assert!(record(pool, &printer, &poll).await.unwrap());
+        assert_eq!(hardware(pool, id).await, Some(vec![42; 32]));
+
+        poll.readings.as_mut().unwrap().hardware = Some([43; 32]);
+        assert!(record(pool, &printer, &poll).await.unwrap());
+        assert_eq!(hardware(pool, id).await, Some(vec![43; 32]));
     }
 
     #[tokio::test]
@@ -158,13 +162,7 @@ mod tests {
         poll.state = "connected".into();
         poll.readings.as_mut().unwrap().hardware = Some([42; 32]);
         assert!(!record(pool, &old, &poll).await.unwrap());
-        let hardware: Option<Vec<u8>> =
-            sqlx::query_scalar("select prusa_hardware from printers where id = $1")
-                .bind(id)
-                .fetch_one(pool)
-                .await
-                .unwrap();
-        assert_eq!(hardware, None);
+        assert_eq!(hardware(pool, id).await, None);
     }
 
     #[tokio::test]

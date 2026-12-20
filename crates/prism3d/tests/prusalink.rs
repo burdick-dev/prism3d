@@ -3,7 +3,6 @@
 
 mod common;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -82,11 +81,7 @@ impl Prusa {
     }
 }
 
-fn sha256_hex(text: &str) -> String {
-    format!("{:x}", sha2::Sha256::digest(text.as_bytes()))
-}
-
-fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method) -> bool {
+fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method, uri: &Uri) -> bool {
     match prusa.auth {
         Auth::ApiKey => {
             headers
@@ -94,37 +89,42 @@ fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method) -> bool {
                 .and_then(|value| value.to_str().ok())
                 == Some(prusa.password)
         }
-        Auth::Digest => digest_answered(prusa, headers, method),
+        Auth::Digest => digest_answered(prusa, headers, method, uri),
         Auth::Open => true,
     }
 }
 
-/// Checks a Digest answer the way the printer does, independent of the client's library.
-fn digest_answered(prusa: &Prusa, headers: &HeaderMap, method: &Method) -> bool {
+/// Verify the challenge and actual request before checking the Digest response.
+fn digest_answered(prusa: &Prusa, headers: &HeaderMap, method: &Method, uri: &Uri) -> bool {
     let Some(header) = headers
         .get("authorization")
         .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Digest "))
     else {
         return false;
     };
-    let Some(params) = header.strip_prefix("Digest ") else {
+    let Ok(mut answer) = digest_auth::AuthorizationHeader::parse(header) else {
         return false;
     };
-    let fields: HashMap<&str, &str> = params
-        .split(',')
-        .filter_map(|part| part.trim().split_once('='))
-        .map(|(key, value)| (key, value.trim_matches('"')))
-        .collect();
-    let ha1 = sha256_hex(&format!("maker:{REALM}:{}", prusa.password));
-    let ha2 = sha256_hex(&format!(
-        "{}:{}",
-        method.as_str(),
-        fields.get("uri").unwrap_or(&"")
-    ));
-    let expected = sha256_hex(&format!("{ha1}:{}:{ha2}", prusa.nonce));
-    fields.get("algorithm") == Some(&"SHA-256")
-        && fields.get("username") == Some(&"maker")
-        && fields.get("response") == Some(&expected.as_str())
+    if answer.realm != REALM || answer.nonce != prusa.nonce.to_string() {
+        return false;
+    }
+    if answer.algorithm.to_string() != "SHA-256"
+        || answer.username != "maker"
+        || answer.uri != uri.path()
+    {
+        return false;
+    }
+    let context = digest_auth::AuthContext::new_with_method(
+        "maker",
+        prusa.password,
+        uri.path(),
+        None::<&[u8]>,
+        digest_auth::HttpMethod::from(method.as_str()),
+    );
+    let received = std::mem::take(&mut answer.response);
+    answer.digest(&context);
+    answer.response == received
 }
 
 fn challenge(prusa: &Prusa) -> Response {
@@ -139,7 +139,7 @@ fn challenge(prusa: &Prusa) -> Response {
 }
 
 async fn api(State(prusa): State<Prusa>, method: Method, uri: Uri, headers: HeaderMap) -> Response {
-    if !signed_in(&prusa, &headers, &method) {
+    if !signed_in(&prusa, &headers, &method, &uri) {
         return challenge(&prusa);
     }
     match (method.as_str(), uri.path()) {
@@ -178,10 +178,11 @@ fn status(prusa: &Prusa) -> Value {
 async fn job(
     State(prusa): State<Prusa>,
     method: Method,
+    uri: Uri,
     headers: HeaderMap,
     Path(rest): Path<String>,
 ) -> Response {
-    if !signed_in(&prusa, &headers, &method) {
+    if !signed_in(&prusa, &headers, &method, &uri) {
         return challenge(&prusa);
     }
     prusa.sent.lock().unwrap().push(format!("{method} {rest}"));

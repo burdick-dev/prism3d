@@ -243,11 +243,16 @@ impl<'a> Change<'a> {
     }
 
     pub async fn refresh(&mut self, id: Uuid, printer: &Printer) -> ApiResult<()> {
+        // The account lock serializes writers. Refuse a newly reported
+        // serial already in use without aborting the reconciliation.
         let updated = sqlx::query(
             "update prusa_printers set online = $4, state = $5, model = $6, checked_at = now(),
              hardware = coalesce(hardware, $7)
              where profile_id = $1 and account_id = $2 and id = $3
-             and (hardware is null or $7 is null or hardware = $7)",
+             and (hardware is null or $7 is null or hardware = $7)
+             and not exists (select 1 from prusa_printers other
+                 where other.profile_id = $1 and other.account_id = $2
+                   and other.id <> $3 and other.hardware = $7)",
         )
         .bind(self.profile)
         .bind(self.account)

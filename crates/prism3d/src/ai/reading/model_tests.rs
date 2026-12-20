@@ -103,3 +103,35 @@ fn an_answer_is_found_inside_a_code_fence_or_not_at_all() {
     assert!(found("} backwards {").is_none());
     assert!(found("{\"purchase\": \"yes\"}").is_none());
 }
+
+#[tokio::test]
+async fn a_key_that_cannot_be_used_fails_with_a_code_the_screen_shows() {
+    use super::Failed;
+    use crate::error::ApiError;
+
+    let body = |failed: Failed| async {
+        let response = failed.response(true);
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .expect("body");
+        (
+            status,
+            serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+        )
+    };
+    let sign_in = ApiError::Upstream {
+        code: "sign_in_again",
+        reason: "Sign in again.",
+    };
+    let (status, read) = body(Failed::from(sign_in)).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        read,
+        json!({ "code": "sign_in_again", "error": "Sign in again.", "backup": true })
+    );
+    let (_, read) = body(Failed::from(ApiError::Conflict("No settings key."))).await;
+    assert_eq!(read["code"], "no_settings_key");
+    let (status, _) = body(Failed::from(ApiError::Status(StatusCode::NOT_FOUND))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

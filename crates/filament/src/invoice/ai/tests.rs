@@ -126,6 +126,58 @@ PolyTerra PLA Charcoal\nTotal 19.99"
 }
 
 #[test]
+fn an_attached_pdfs_text_is_sent_after_the_body() {
+    use base64::Engine;
+    let attached = base64::engine::general_purpose::STANDARD.encode(pdf(Some("Order PM-2")));
+    let email = format!(
+        "From: orders@example.com\r\nSubject: Invoice\r\nMIME-Version: 1.0\r\n\
+Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n\
+See attached.\r\n--b\r\nContent-Type: application/pdf\r\n\
+Content-Disposition: attachment; filename=invoice.pdf\r\n\
+Content-Transfer-Encoding: base64\r\n\r\n{attached}\r\n--b--\r\n"
+    );
+    assert_eq!(
+        content(email.as_bytes()),
+        Ok(Content::Text(
+            "From: orders@example.com\nSubject: Invoice\nSee attached.\nOrder PM-2".to_string()
+        ))
+    );
+}
+
+#[test]
+fn a_photo_is_named_by_its_own_kind() {
+    for (file, media_type) in [
+        (b"\xFF\xD8\xFF not decoded".to_vec(), "image/jpeg"),
+        (b"GIF89a not decoded".to_vec(), "image/gif"),
+        (b"RIFF\0\0\0\0WEBP not decoded".to_vec(), "image/webp"),
+    ] {
+        let Ok(Content::Image {
+            media_type: sent,
+            data,
+        }) = content(&file)
+        else {
+            panic!("not an image: {media_type}");
+        };
+        assert_eq!((sent, data), (media_type, file));
+    }
+}
+
+#[test]
+fn a_heavy_photo_of_few_pixels_is_sent_again_as_a_jpeg_at_its_size() {
+    let photo = DynamicImage::ImageRgb8(RgbImage::from_fn(1200, 1200, |x, y| {
+        [(x * 7 + y * 13) as u8, (x * y) as u8, (x ^ y) as u8].into()
+    }));
+    // Padding after a PNG's end makes it heavy without more pixels.
+    let mut png = Cursor::new(Vec::new());
+    photo.write_to(&mut png, ImageFormat::Png).expect("png");
+    let mut png = png.into_inner();
+    png.resize(super::photo::MOST_BYTES + 1, 0);
+    let (media_type, sent) = image_of(content(&png).expect("content"));
+    assert_eq!(media_type, "image/jpeg");
+    assert_eq!((sent.width(), sent.height()), (1200, 1200));
+}
+
+#[test]
 fn a_file_no_reader_takes_is_refused() {
     assert_eq!(content(b"plain words"), Err(Refusal::NotSupported));
     assert_eq!(content(b"%PDF-1.7 broken"), Err(Refusal::Unreadable));
@@ -135,10 +187,10 @@ fn a_file_no_reader_takes_is_refused() {
 
 #[test]
 fn long_text_is_cut_at_a_character() {
-    let lines = vec!["é".repeat(super::MOST_TEXT)];
+    let lines = vec![format!("a{}", "é".repeat(super::MOST_TEXT))];
     let text = super::capped(&lines);
     assert!(text.len() <= super::MOST_TEXT);
-    assert!(text.chars().all(|letter| letter == 'é'));
+    assert!(text.chars().skip(1).all(|letter| letter == 'é'));
 }
 
 /// Every object in the schema names all its properties as required and allows no others, as

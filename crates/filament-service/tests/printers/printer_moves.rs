@@ -310,19 +310,24 @@ async fn a_spot_loaded_with_no_spool_placed_in_it_shows_what_the_printer_reports
 }
 
 #[tokio::test]
-async fn a_tagged_spool_placed_in_a_spot_that_reports_no_tag_is_not_doubted() {
+async fn a_tagged_spool_does_not_hide_a_different_color_when_no_tag_is_read() {
     let (service, ams) = h2d().await;
-    spool(&service, &ams, Some(1), Some(TAG_A)).await;
+    let code = spool(&service, &ams, Some(1), Some(TAG_A)).await;
     let pla = Content {
         material: Some("PLA"),
         color: Some("#FFFFFF"),
         ..Content::default()
     };
     report(&service, H2D, (None, 1), pla, None).await;
+    let answer = places(&service).await;
+    let unit = place(&answer, "H2D A");
     assert_eq!(
-        place(&places(&service).await, "H2D A")["reported"],
-        json!([]),
-        "the spot has a spool, so it is not shown as empty"
+        unit["reported"],
+        json!([{ "position": 1, "filament": "White PLA" }])
+    );
+    assert_eq!(
+        unit["spools"][0]["code"], code,
+        "color alone cannot move a spool"
     );
 }
 
@@ -417,7 +422,7 @@ async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_
 async fn an_ams_no_longer_reported_keeps_its_spools_and_says_why() {
     let (service, ams) = h2d().await;
     let code = spool(&service, &ams, Some(4), None).await;
-    sqlx::query("update printers set offline_since = now() where id = $1")
+    sqlx::query("update printers set status = 'unavailable', offline_since = now() where id = $1")
         .bind(H2D)
         .execute(&service.pool)
         .await
@@ -429,6 +434,16 @@ async fn an_ams_no_longer_reported_keeps_its_spools_and_says_why() {
         (&json!(true), &json!(true)),
         "an offline printer's AMS stays attached, and its printer says it is offline"
     );
+
+    // The workshop keeps offline_since to show how long the outage lasted after recovery.
+    sqlx::query("update printers set status = 'ready', job_state = 'printing', back_at = now() where id = $1")
+        .bind(H2D)
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    let back = places(&service).await;
+    assert_eq!(place(&back, "H2D A")["printer"]["offline"], false);
+    assert_eq!(place(&back, "H2D A")["printer"]["job_state"], "printing");
 
     // Unplugged, with a report newer than the spool's placement that says position 4 is empty:
     // only a report from an AMS attached now is applied, so the spool stays.
@@ -444,6 +459,7 @@ async fn an_ams_no_longer_reported_keeps_its_spools_and_says_why() {
     let places_now = places(&service).await;
     let unplugged = place(&places_now, "H2D A");
     assert_eq!(unplugged["attached"], false);
+    assert_eq!(unplugged["readings"], json!([]));
     assert_eq!(unplugged["spools"][0]["code"], code);
     assert_eq!(unplugged["spools"][0]["position"], 4);
     assert_eq!(moves(&one(&service, &code).await), 0);
@@ -481,7 +497,10 @@ async fn a_move_a_person_records_after_the_printer_saw_the_spool_wins() {
 
     // The printer saw it in position 1 before the person moved it to the dryer.
     report(&service, H2D, (None, 1), tagged(TAG_A), Some(seen)).await;
-    places(&service).await;
+    let after = places(&service).await;
+    let reading = &place(&after, "H2D A")["readings"][0];
+    assert_eq!(reading["loaded"], true);
+    assert_eq!(reading["linked_code"], code);
     assert_eq!(one(&service, &code).await["place"]["path"], "Dryer");
 
     // Seen there again after the move, it is moved.

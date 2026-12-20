@@ -111,10 +111,21 @@ function appendListings(earlier: DiscoverMatches["results"], page: DiscoverMatch
 }
 
 export function useDiscoverSearch() {
+  const [blockedProviders, setBlockedProviders] = useState<ReadonlySet<string>>(() => new Set());
   // Only the latest explicit mutation is observed. A late page from an
   // earlier search cannot mutate the replacement search's list.
   const { data, variables, isError, isPending, mutate } = useMutation(
-    { mutationFn: searchPage, networkMode: "always", gcTime: 0 },
+    {
+      mutationFn: searchPage,
+      networkMode: "always",
+      gcTime: 0,
+      onSuccess: (page, { scope }) => {
+        if (page.kind === "search_provider_setup_required") {
+          // A later successful search with a different provider does not fix this connection.
+          setBlockedProviders((current) => new Set([...current, scope.provider]));
+        }
+      },
+    },
     useDiscoverClient(),
   );
   const scope = variables?.scope;
@@ -136,6 +147,8 @@ export function useDiscoverSearch() {
     isPending,
     isError,
     tooLong: kind === "scope_too_long",
+    needsProviderSetup: kind === "search_provider_setup_required",
+    blockedProviders,
     engineIssue,
     submit: (scope: SearchScope) => mutate({ scope }),
     retry: () => variables && mutate(variables),

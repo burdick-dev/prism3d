@@ -7,8 +7,8 @@ import { useBambuCheck } from "./use-bambu-check";
 type ControlsDraft = {
   /** A refusal blocks saved controls until a successful check, even if the fields are restored. */
   fallback: "saved" | "changed" | "refused";
-  fleetOff: boolean;
-  offVersion: number;
+  fleetMode?: DeveloperMode;
+  fleetVersion: number;
   mode?: DeveloperMode;
   choice?: BambuControls;
   confirming?: boolean;
@@ -40,8 +40,8 @@ export function useBambuEdit(printer: Printer) {
     revision: printer.connection_revision,
   }));
   const saved = printer.connection_revision === binding.revision ? printer : undefined;
-  const [controls, setControls] = useControlsDraft(saved?.developer_mode === "off");
-  const { choice, offVersion } = controls;
+  const [controls, setControls] = useControlsDraft(saved?.developer_mode);
+  const { choice, fleetVersion } = controls;
   const savedControls = controls.fallback === "saved" ? saved : undefined;
   const observed = controls.mode ?? savedControls?.developer_mode;
   const manual = controls.confirming === true && observed === "unverified";
@@ -49,9 +49,9 @@ export function useBambuEdit(printer: Printer) {
   function change(event: FormEvent<HTMLFormElement>) {
     if (!(event.target instanceof HTMLInputElement) || !connectionFields.includes(event.target.name)) return;
     const fallback = draftBinding(editDraft(event.currentTarget), binding);
-    setControls(({ fleetOff, offVersion, fallback: previous }) => ({
-      fleetOff,
-      offVersion,
+    setControls(({ fleetMode, fleetVersion, fallback: previous }) => ({
+      fleetMode,
+      fleetVersion,
       fallback: previous === "refused" ? previous : fallback,
     }));
     dismiss();
@@ -62,7 +62,7 @@ export function useBambuEdit(printer: Printer) {
     if (found === "cancelled") return;
     if (found === "failed") return refused();
     const fallback = draftBinding(draft, binding);
-    setControls((current) => afterRecheck(current, fallback, found, offVersion));
+    setControls((current) => afterRecheck(current, fallback, found, fleetVersion));
   }
 
   function setManual(confirming: boolean) {
@@ -113,20 +113,21 @@ export function useBambuEdit(printer: Printer) {
   };
 }
 
-function useControlsDraft(fleetOff: boolean) {
-  const [draft, setDraft] = useState<ControlsDraft>({ fallback: "saved", fleetOff, offVersion: 0 });
-  // Only a transition to Off supersedes a check; polling an unchanged snapshot does not.
-  if (fleetOff !== draft.fleetOff) setDraft(afterFleetTransition(draft, fleetOff));
+function useControlsDraft(fleetMode?: DeveloperMode) {
+  const [draft, setDraft] = useState<ControlsDraft>({ fallback: "saved", fleetMode, fleetVersion: 0 });
+  // Polling an unchanged snapshot does not supersede a check.
+  if (fleetMode !== draft.fleetMode) setDraft(afterFleetTransition(draft, fleetMode));
   return [draft, setDraft] as const;
 }
 
-function afterFleetTransition(draft: ControlsDraft, fleetOff: boolean): ControlsDraft {
-  const next = { ...draft, fleetOff, offVersion: draft.offVersion + Number(fleetOff) };
-  if (!fleetOff || draft.fallback !== "saved") return next;
+function afterFleetTransition(draft: ControlsDraft, fleetMode?: DeveloperMode): ControlsDraft {
+  const conclusive = fleetMode === "on" || fleetMode === "off";
+  const next = { ...draft, fleetMode, fleetVersion: draft.fleetVersion + Number(conclusive) };
+  if (!conclusive || draft.fallback !== "saved") return next;
   return {
     ...next,
     mode: undefined,
-    choice: draft.choice && choiceAfterCheck.off[draft.choice],
+    choice: draft.choice && choiceAfterCheck[fleetMode][draft.choice],
     confirming: false,
   };
 }
@@ -135,10 +136,10 @@ function afterRecheck(
   current: ControlsDraft,
   fallback: "saved" | "changed",
   found: DeveloperMode,
-  offVersion: number,
+  fleetVersion: number,
 ): ControlsDraft {
-  // A same-binding check that was in flight when fleet reported Off cannot restore older evidence.
-  if (fallback === "saved" && current.offVersion !== offVersion) return { ...current, fallback };
+  // A same-binding check cannot overwrite a conclusive fleet report that arrived while it was in flight.
+  if (fallback === "saved" && current.fleetVersion !== fleetVersion) return { ...current, fallback };
   return { ...current, fallback, mode: found, choice: choiceAfterCheck[found][current.choice ?? "unstaged"] };
 }
 

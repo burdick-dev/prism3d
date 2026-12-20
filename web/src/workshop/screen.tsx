@@ -7,6 +7,7 @@ import { initialFleetView } from "./data/fleet";
 import {
   addPrinter,
   clearPlate,
+  controlCameraLight,
   controlPrinter,
   home,
   jog,
@@ -48,10 +49,12 @@ export function WorkshopScreen() {
   const display = useFleetDisplay();
   // The light follows a feed outside `run`, so a write already under way doesn't stop it.
   const cameras = useCameraViews(async (printer, which, leaving) => {
-    const outcome = await controlPrinter(printer, which, { keepalive: leaving, automatic: true });
-    if (leaving) return;
-    if (!outcome.ok) setFlash(outcome.notice);
-    void reload();
+    const outcome = await controlCameraLight(printer, which, leaving);
+    if (outcome && !leaving) {
+      if (!outcome.ok) setFlash(outcome.notice);
+      void reload();
+    }
+    return outcome?.ok === true;
   });
 
   function show(next: View, message: string | null = null) {

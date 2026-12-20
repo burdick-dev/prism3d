@@ -1,4 +1,5 @@
-import type { Control, Printer } from "./printers";
+import { availableControls, type Control, type Printer } from "./printers";
+import { keys, workshopClient } from "./query";
 import {
   airDuctOutcome,
   controlOutcome,
@@ -39,6 +40,21 @@ export async function controlPrinter(
 ): Promise<Outcome> {
   const sent = await sendControl(printer, { control }, { automatic, keepalive });
   return sent ? controlOutcome(sent.status, sent.error, printer.name) : lost;
+}
+
+/** A queued camera command must still match the latest known binding when it is sent. */
+export async function controlCameraLight(printer: Printer, control: "light_on" | "light_off", keepalive: boolean) {
+  const current = workshopClient.getQueryData<Printer[]>(keys.printers)?.find(({ id }) => id === printer.id);
+  if (!current || current.model.protocol !== printer.model.protocol) return null;
+  // The controls endpoint takes only an ID. This check can reject observed replacements, not unseen ones.
+  if (
+    printer.model.protocol === "bambu" &&
+    (!printer.connection_revision || current.connection_revision !== printer.connection_revision)
+  ) {
+    return null;
+  }
+  if (!availableControls(current).automatic) return null;
+  return controlPrinter(printer, control, { automatic: true, keepalive });
 }
 
 /** Sets a heater's target: a toolhead's label, `bed`, or `chamber`; 0 turns it off. */

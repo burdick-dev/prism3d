@@ -201,18 +201,27 @@ export function bambuControls(printer: Printer): BambuControls | undefined {
   return printer.bambu_controls ?? "monitoring_only";
 }
 
-/** Job controls follow the last job state; Move needs a live, idle printer reporting motion. */
+/** The card can show job actions from the last report, even when it can't send them. */
 export function availableControls(printer: Printer) {
-  const online = reach(printer) !== "offline";
-  const job = printer.job_state;
+  const pause = printer.job_state === "printing";
+  const resume = printer.job_state === "paused";
+  return { pause, resume, stop: pause || resume, ...liveControls(printer), ...controlAccess(printer) };
+}
+
+/** Device controls need a live report; Move also needs a known, idle job state. */
+function liveControls(printer: Printer) {
+  if (reach(printer) === "offline") return { light: false, motion: undefined, online: false };
+  return {
+    light: printer.light_on !== null,
+    motion: idle(printer) ? printer.details?.motion : undefined,
+    online: true,
+  };
+}
+
+/** Access gates command execution without hiding the controls the printer supports. */
+function controlAccess(printer: Printer) {
   const access = bambuControls(printer);
   return {
-    pause: job === "printing",
-    resume: job === "paused",
-    stop: job === "printing" || job === "paused",
-    light: online && printer.light_on !== null,
-    motion: online && idle(printer) ? printer.details?.motion : undefined,
-    online,
     monitoring: access === "monitoring_only",
     automatic: access === undefined || access === "verified",
   };

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { noDetails } from "../data/details";
 import type { Printer } from "../data/printers";
@@ -11,6 +11,7 @@ const controlPath = "/api/printers/1/controls";
 const atlas = printer({
   name: "Atlas",
   model: x1cModel,
+  connection_revision: "21090142-e0ce-44dd-8b2b-21ce5bfedfea",
   light_on: false,
   camera: { kind: "mjpeg", shown: "http://printer.example/camera" },
   bed_temp: 56,
@@ -24,9 +25,11 @@ const atlas = printer({
     air_duct: { mode: 0, modes: [0, 1] },
   },
 });
+const verified = { ...atlas, bambu_controls: "verified", developer_mode: "on" } as const;
 
 function open(access: Pick<Printer, "bambu_controls" | "developer_mode">) {
   const api = workshop([{ ...atlas, ...access }]);
+  const changes = api.stream("/api/printers/events");
   api.route(`POST ${controlPath}`, { status: 204 });
   api.route("GET /api/filament/printer-slot", { body: { spool: null, placed: null, place: null } });
   api.route("GET /api/home-assistant/power/readings", {
@@ -41,8 +44,13 @@ function open(access: Pick<Printer, "bambu_controls" | "developer_mode">) {
       ],
     },
   });
-  render(<WorkshopScreen />);
-  return { api, user: userEvent.setup() };
+  const view = render(<WorkshopScreen />);
+  const controls = () => api.sent("POST", controlPath).map(({ body }) => body);
+  const report = (printer: Printer) => {
+    api.route("GET /api/printers", { body: [printer] });
+    return act(async () => changes.send("printer", printer));
+  };
+  return { api, view, controls, report, user: userEvent.setup() };
 }
 
 test("monitoring keeps telemetry and plug power while disabling printer commands", async () => {
@@ -79,15 +87,81 @@ test("only the explicit light action sends a command for a manually enabled came
   expect(api.sent("POST", controlPath)).toHaveLength(1);
 });
 
-test("a verified card's automatic camera light is identified to the server", async () => {
-  const { api, user } = open({ bambu_controls: "verified", developer_mode: "on" });
+test.each(["close", "unmount"] as const)(
+  "camera %s releases a pending activation only after acceptance",
+  async (end) => {
+    const { api, view, controls, user } = open(verified);
+    const activation = Promise.withResolvers<{ status: number }>();
+    api.route(`POST ${controlPath}`, () => (controls().length === 1 ? activation.promise : { status: 204 }));
+
+    const camera = await screen.findByRole("button", { name: "Camera on Atlas" });
+    await user.click(camera);
+    if (end === "close") await user.click(camera);
+    else view.unmount();
+    expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
+    expect(controls()).toEqual([{ control: "light_on", automatic: true }]);
+
+    await act(async () => activation.resolve({ status: 204 }));
+    expect(controls()).toEqual([
+      { control: "light_on", automatic: true },
+      { control: "light_off", automatic: true },
+    ]);
+  },
+);
+
+test.each([
+  ["a refused", /Automatic printer controls are unavailable/],
+  ["an unacknowledged", /The connection was lost/],
+] as const)(
+  "closing a feed after %s light-on leaves a light switched on by someone else alone",
+  async (failure, notice) => {
+    const { api, controls, report, user } = open(verified);
+    api.route(`POST ${controlPath}`, () => {
+      if (failure === "an unacknowledged") throw new TypeError("Network error");
+      return { status: 409, body: { error: "bambu_automatic" } };
+    });
+    const camera = await screen.findByRole("button", { name: "Camera on Atlas" });
+    await user.click(camera);
+    expect(await screen.findByText(notice)).toBeTruthy();
+
+    api.route(`POST ${controlPath}`, { status: 204 });
+    await report({ ...verified, light_on: true });
+    await screen.findByRole("switch", { name: "Light on Atlas", checked: true });
+    await user.click(camera);
+    expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
+    expect(controls()).toEqual([{ control: "light_on", automatic: true }]);
+  },
+);
+
+test("pending light cleanup does not target a verified replacement with the same printer ID", async () => {
+  const { api, controls, report, user } = open(verified);
+  const activation = Promise.withResolvers<{ status: number }>();
+  api.route(`POST ${controlPath}`, () => (controls().length === 1 ? activation.promise : { status: 204 }));
   const camera = await screen.findByRole("button", { name: "Camera on Atlas" });
   await user.click(camera);
   await user.click(camera);
-  expect(api.sent("POST", controlPath).map(({ body }) => body)).toEqual([
-    { control: "light_on", automatic: true },
-    { control: "light_off", automatic: true },
-  ]);
+  await report({
+    ...verified,
+    connection_revision: "973e93fa-9c64-46f7-8dd9-6d872bb6c689",
+    light_on: true,
+  });
+  await screen.findByRole("switch", { name: "Light on Atlas", checked: true });
+
+  await act(async () => activation.resolve({ status: 204 }));
+  expect(controls()).toEqual([{ control: "light_on", automatic: true }]);
+});
+
+test("closing after verification is lost neither sends manual cleanup nor retries on recovery", async () => {
+  const { controls, report, user } = open(verified);
+  const camera = await screen.findByRole("button", { name: "Camera on Atlas" });
+  await user.click(camera);
+  await waitFor(() => expect(controls()).toEqual([{ control: "light_on", automatic: true }]));
+  await report({ ...verified, bambu_controls: "manual", developer_mode: "unverified", light_on: true });
+  expect(await screen.findByText("Not verified by Prism3D")).toBeTruthy();
+  await user.click(camera);
+  await report({ ...verified, light_on: true });
+  await screen.findByRole("switch", { name: "Light on Atlas", checked: true });
+  expect(controls()).toEqual([{ control: "light_on", automatic: true }]);
 });
 
 test("a monitoring card keeps fan and filament details read-only and offers Edit printer from the details", async () => {

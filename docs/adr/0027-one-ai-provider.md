@@ -67,7 +67,7 @@ The installation's host and client IDs do not identify an owner. Completion, rep
 
 **Addresses on the network.** An OpenAI-compatible address may be on the local network, such as `http://ollama:11434` beside the Compose stack or `http://ollama.local:11434`. It is allowed only after the person confirms that host when they save it. A confirmed private address may use plain HTTP, because a local model usually has no certificate. Any other address uses HTTPS, and Anthropic, OpenAI, Gemini and xAI always do. No request follows a redirect from HTTPS to HTTP. The server then connects to that host and no other, checks the address after DNS resolution (plain HTTP goes only to private addresses, so a confirmed name that resolves to a public one is not contacted), refuses a redirect to a different host, and caps the response size and the time, as for a self-hosted connector in [ADR 0024](0024-model-connectors.md).
 
-**What is sent.** A feature sends the provider only what it needs, and only when it needs the model: the invoice import sends a file only when no parser reads it. Before the first request of a kind to a provider, including after the person's choice of model changes, the feature says which provider will receive it.
+**What is sent.** A feature sends the provider only what it needs, and only when it needs the model: the invoice import sends a file only when no parser reads it. Where a person hands a feature something it may send, the screen always says so in plain text: the invoice import's file picker says that photos and documents no parser reads are read with AI, using the models the person chose in Settings. It names no provider or model and asks for no confirmation; choosing the file is the consent.
 
 ### Consequences
 

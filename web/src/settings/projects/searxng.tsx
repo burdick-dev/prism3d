@@ -1,19 +1,21 @@
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { DialogVisibility } from "../../dialog-visibility";
+import type { SearxngEngines } from "../../projects/data/api";
 import { useSearxngEngines } from "../../projects/data/use-discover";
 import { Button } from "../../ui";
+import { providerRowId } from "./default-provider-options";
 import { EnginePicker } from "./searxng-picker";
 import { EngineOverview } from "./searxng-summary";
 import { useBuiltInCheck } from "./use-provider-check";
 import "./searxng.css";
 
 export const discoverGuide = "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/discover.md";
-type ProviderList = (row: ReactNode, installed: boolean) => ReactNode;
+type ProviderList = (row: ReactNode, installed: boolean, catalog: SearxngEngines | null | undefined) => ReactNode;
 type Mode = "list" | "overview" | "picker";
 
 function NotInstalled() {
   return (
-    <fieldset className="connection-row" aria-label="SearXNG">
+    <fieldset className="connection-row" aria-label="SearXNG" id={providerRowId("searxng")}>
       <div>
         <strong>SearXNG</strong>
         <p>Not installed on this server</p>
@@ -50,10 +52,10 @@ export function BuiltInSearch({ installed, list }: { installed: boolean; list: P
   const selected = catalog.data?.selected;
   const check = useBuiltInCheck(selected);
   const title = useId();
-  if (!installed || catalog.data === null) return list(<NotInstalled />, false);
+  if (!installed || catalog.data === null) return list(<NotInstalled />, false, null);
   if (mode === "list") {
     return list(
-      <fieldset className="connection-row" aria-label="SearXNG">
+      <fieldset className="connection-row" aria-label="SearXNG" id={providerRowId("searxng")}>
         <div>
           <strong>SearXNG</strong>
           <p>Built in · No key · {engineListLabel(selected, catalog.isFetching)}</p>
@@ -63,6 +65,7 @@ export function BuiltInSearch({ installed, list }: { installed: boolean; list: P
         </Button>
       </fieldset>,
       true,
+      catalog.isError ? null : catalog.data,
     );
   }
   return (

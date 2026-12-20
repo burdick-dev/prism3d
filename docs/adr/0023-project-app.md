@@ -282,3 +282,13 @@ Saving a revision or [staging a standalone artifact](../development/README.md#st
 Protect queued, active and uncertain starts until reconciled. Sending is not recording a print, and recording is not accepting a successful plate. A print-recorded event protects the exact revision or artifact and its dependencies independently of project lifetime. Observation alone never stores a copy. Archiving an external file requires explicit per-job authorization and verified file identity and destination.
 
 Unknown external settings and slicer versions stay unknown. Only reproducible, unprotected slices can be cache candidates. Before releasing bytes account for all references, including pins, snapshots, dependencies, shared parts, artifacts and print records. Until that audit and an explicit discard or expiry policy exist, keep committed uploads and do not reclaim orphaned objects automatically.
+
+### Workshop permissions and project access
+
+> Project access authorizes operations on Library data, not operation of a printer.
+
+~~Project access authorizes operations on Library data, not operation of a printer.~~
+
+Projects checks project `read` or `write` membership and private artifact ownership. Prism3D independently checks [workshop permissions](0004-oidc-sign-in.md#separate-admission-identity-and-workshop-permissions). Neither check substitutes for the other. `write` permits editing, branching, slicing and offering that project's exact revision for production; submitting it also requires the workshop's submission capability. A standalone upload requires the submitting profile's own artifact instead. A project invitation never changes workshop privileges.
+
+A Member can submit and [confirm dispatch](0009-sliced-file-event.md#dispatch-requires-confirmation) for their own eligible plate. No second person approves it. An Admin can coordinate shared work without joining the project. The service resolves the exact authorized input for that job, not a general download for the person starting it. If the submitter loses access before dispatch, hold the work until access is restored or a new authorized input is submitted. Do not release a live or uncertain job's storage protection. Neither an Admin role nor a shared queue entry grants access to source files, personal designs or private downloads. Standalone Projects retains its own access boundary without a workshop dependency.

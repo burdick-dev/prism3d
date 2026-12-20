@@ -3,6 +3,8 @@ import type { DiscoverSettings, SearchProviderInfo } from "../../projects/data/a
 import { Button } from "../../ui";
 import { ScopeBadge } from "../heading";
 import { CheckedTime } from "./checked-time";
+import { DefaultSearchProvider } from "./default-provider";
+import { providerRowId } from "./default-provider-options";
 import { ProviderDialog } from "./provider-dialog";
 import { BuiltInSearch, discoverGuide } from "./searxng";
 import type { useEditor } from "./use-editor";
@@ -18,28 +20,23 @@ export function SearchProviders({ settings, editor }: { settings: DiscoverSettin
   return (
     <BuiltInSearch
       installed={installed}
-      list={(builtIn, available) => (
-        <ProviderList installed={available} builtIn={builtIn}>
-          {!available && !hosted.length && <p>No web search providers are available.</p>}
-          <HostedSetup available={vault} count={hosted.length} />
-          {hosted.map((provider) => (
-            <HostedProvider key={provider.id} provider={provider} vault={vault} editor={editor} />
-          ))}
+      list={(builtIn, available, catalog) => (
+        <ProviderList installed={available}>
+          <DefaultSearchProvider settings={settings} catalog={catalog} editor={editor}>
+            {builtIn}
+            {!available && !hosted.length && <p>No web search providers are available.</p>}
+            <HostedSetup available={vault} count={hosted.length} />
+            {hosted.map((provider) => (
+              <HostedProvider key={provider.id} provider={provider} vault={vault} editor={editor} />
+            ))}
+          </DefaultSearchProvider>
         </ProviderList>
       )}
     />
   );
 }
 
-function ProviderList({
-  installed,
-  builtIn,
-  children,
-}: {
-  installed: boolean;
-  builtIn: ReactNode;
-  children: ReactNode;
-}) {
+function ProviderList({ installed, children }: { installed: boolean; children: ReactNode }) {
   const title = useId();
   return (
     <section className="settings-card connection-list" aria-labelledby={title}>
@@ -52,7 +49,6 @@ function ProviderList({
           ? "Discover searches with one provider at a time. Only you can use your hosted connections."
           : "Without built-in search, Discover needs at least one hosted provider."}
       </p>
-      {builtIn}
       {children}
     </section>
   );
@@ -81,7 +77,7 @@ function HostedProvider({ provider, vault, editor }: { provider: SearchProviderI
   const status = <ConnectionStatus provider={provider} vault={vault} check={check} />;
   return (
     <>
-      <fieldset className="connection-row" aria-label={name}>
+      <fieldset className="connection-row" aria-label={name} id={providerRowId(provider.id)}>
         <div>
           <strong ref={heading} tabIndex={-1}>
             {name}

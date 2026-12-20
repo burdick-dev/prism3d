@@ -168,3 +168,9 @@ in `discover_searxng`. No presets are backfilled, so a profile must choose an
 engine before it can use built-in search. The revision keeps pagination bound
 to the same selection. The table stores no queries, results, or credentials;
 hosted providers and custom communities are unchanged.
+
+Migration 26 adds an optional default search provider to `discover_settings`.
+No preference is backfilled. A removed or disabled connection does not clear
+the saved choice; the person can repair the connection, choose a different
+default, or clear it. Credentials, engine selections and communities are
+unchanged.

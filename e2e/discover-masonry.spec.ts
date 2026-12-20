@@ -13,6 +13,9 @@ const results = titles.map((title, index) => ({
 }));
 
 async function fixtureSearch(page: Page) {
+  await page.route("**/api/projects/discover/searxng", (route) =>
+    route.fulfill({ json: { available: ["DuckDuckGo"], selected: ["DuckDuckGo"] } }),
+  );
   await page.route("**/api/projects/library", (route) =>
     route.fulfill({ json: { storage_configured: true, projects: [] } }),
   );

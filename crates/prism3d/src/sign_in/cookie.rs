@@ -14,7 +14,14 @@ const LOGIN_SECONDS: u64 = 5 * 60;
 pub struct Session {
     pub way: Way,
     pub profile_id: Uuid,
+    pub version: i64,
     pub exp: u64,
+}
+
+impl Session {
+    pub fn recent(&self) -> bool {
+        self.exp > now() + SESSION_SECONDS - LOGIN_SECONDS
+    }
 }
 
 /// How a session signed in. It lasts while that way in does: the passkey is still on the profile,
@@ -22,7 +29,7 @@ pub struct Session {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Way {
     Passkey(Uuid),
-    Provider(Uuid),
+    Linked { provider: Uuid, link: Uuid },
 }
 
 /// A code someone entered to make their profile, and the name they chose.
@@ -44,14 +51,21 @@ pub struct LoginState {
 }
 
 /// A session signed in through a provider.
-pub fn session_cookie(key: &[u8], provider_id: Uuid, profile_id: Uuid) -> String {
-    way_cookie(key, Way::Provider(provider_id), profile_id)
+pub fn session_cookie(
+    key: &[u8],
+    provider: Uuid,
+    link: Uuid,
+    profile_id: Uuid,
+    version: i64,
+) -> String {
+    way_cookie(key, Way::Linked { provider, link }, profile_id, version)
 }
 
-pub fn way_cookie(key: &[u8], way: Way, profile_id: Uuid) -> String {
+pub fn way_cookie(key: &[u8], way: Way, profile_id: Uuid, version: i64) -> String {
     let session = Session {
         way,
         profile_id,
+        version,
         exp: now() + SESSION_SECONDS,
     };
     seal(key, &session)
@@ -199,14 +213,23 @@ mod tests {
     #[test]
     fn session_round_trip_names_its_profile() {
         let profile = Uuid::from_u128(7);
-        let cookie = session_cookie(&key(), Uuid::nil(), profile);
+        let cookie = session_cookie(&key(), Uuid::nil(), Uuid::new_v4(), profile, 0);
         let session = open_session(&key(), &cookie).expect("session");
         assert_eq!(session.profile_id, profile);
     }
 
     #[test]
+    fn an_old_session_is_not_fresh_proof_for_recovery() {
+        let cookie = session_cookie(&key(), Uuid::nil(), Uuid::new_v4(), Uuid::new_v4(), 0);
+        let mut session = open_session(&key(), &cookie).unwrap();
+        assert!(session.recent());
+        session.exp -= super::LOGIN_SECONDS;
+        assert!(!session.recent());
+    }
+
+    #[test]
     fn tampered_session_is_rejected() {
-        let cookie = session_cookie(&key(), Uuid::nil(), Uuid::nil());
+        let cookie = session_cookie(&key(), Uuid::nil(), Uuid::new_v4(), Uuid::nil(), 0);
         let mut chars: Vec<u8> = cookie.into_bytes();
         chars[0] ^= 0x1;
         let tampered = String::from_utf8_lossy(&chars);

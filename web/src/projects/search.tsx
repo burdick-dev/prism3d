@@ -1,38 +1,51 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "../ui";
-import type { Community, SearchProviderInfo, SearchScope, SearxngEngines } from "./data/api";
-import { engineSetupIssue, type SearxngSetupIssue } from "./data/searxng";
-import { type useDiscoverSearch, useSearxngCatalog } from "./data/use-discover";
+import type { Community, DiscoverSettings, SearchScope, SearxngEngines } from "./data/api";
+import { providerName, visitProvider } from "./data/provider";
+import type { useDiscoverSearch, useSearxngCatalog } from "./data/use-discover";
+import { ProviderSetup } from "./provider-search-status";
+import { SearchProviderPicker } from "./search-provider-picker";
 import { SearchResults } from "./search-results";
 import { SearxngSetup } from "./searxng-search-status";
 
-export function Search({
-  communities,
-  providers,
-  canImport,
-  search,
-}: {
-  communities: Community[];
-  providers: SearchProviderInfo[];
+type SearchProps = {
+  settings: DiscoverSettings;
+  initial: string;
+  catalog: ReturnType<typeof useSearxngCatalog>;
   canImport: boolean;
   search: ReturnType<typeof useDiscoverSearch>;
-}) {
+};
+
+export function Search({ settings, initial, catalog, canImport, search }: SearchProps) {
+  const { communities } = settings;
   const [input, setInput] = useState("");
-  const [selected, setSelected] = useState(providers[0].id);
+  const [selected, setSelected] = useState(initial);
   const [excluded, setExcluded] = useState<string[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  const picker = useRef<HTMLSelectElement>(null);
-  const provider = providers.find(({ id }) => id === selected) ?? providers[0];
-  const { catalog, setup, notice } = useBuiltInStatus(provider.id === "searxng", search.engineIssue);
+  const picker = useRef<HTMLButtonElement>(null);
+  const { data: engines, refetch } = catalog;
+  const engineIssue = search.engineIssue;
+  useEffect(() => {
+    if (engineIssue) void refetch();
+  }, [engineIssue, refetch]);
+  const status = visitProvider(settings, engines, selected, search.blockedProviders);
+  const { name, isDefault, available } = status;
   const domains = communities.filter(({ domain }) => !excluded.includes(domain)).map(({ domain }) => domain);
   const query = input.trim();
-  const submitted = search.scope;
-  const ready = canSearch(search, query, domains, setup);
-  const switchProvider = providers.length > 1 ? () => picker.current?.focus() : undefined;
+  const ready = canSearch(search, query, domains, status);
+  const switchProvider = status.canSwitch ? () => setPickerOpen(true) : undefined;
+
+  function closePicker() {
+    setPickerOpen(false);
+    picker.current?.focus();
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (ready) search.submit({ provider: provider.id, query, domains });
+    if (!ready) return;
+    if (pickerOpen) closePicker();
+    search.submit({ provider: selected, query, domains });
   }
 
   function searchAll({ query, provider }: SearchScope) {
@@ -57,69 +70,118 @@ export function Search({
             value={input}
             onChange={(event) => setInput(event.target.value)}
           />
-          <label className="project-search-provider">
-            <span>Search with</span>
-            <select
-              aria-label="Search with"
-              ref={picker}
-              value={provider.id}
-              onChange={(event) => setSelected(event.target.value)}
-            >
-              {providers.map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <button
+            ref={picker}
+            type="button"
+            className="project-chip project-search-provider"
+            aria-label={pickerLabel(name, isDefault)}
+            aria-expanded={pickerOpen}
+            aria-controls={pickerOpen ? "discover-provider-picker" : undefined}
+            onClick={() => setPickerOpen(!pickerOpen)}
+          >
+            {name} <span aria-hidden="true">▾</span>
+          </button>
           <Button type="submit" disabled={!ready}>
             Search
           </Button>
         </div>
-        <p>{providerHint(provider, catalog)}</p>
+        <p>{providerHint(selected, name, engines, status)}</p>
         <SiteChips communities={communities} domains={domains} onToggle={toggleSite} />
       </form>
-      {notice && <SearxngSetup issue={notice} switchProvider={switchProvider} />}
-      {submitted ? (
-        <SearchResults
-          search={search}
-          submitted={submitted}
-          provider={providers.find(({ id }) => id === submitted.provider)?.name ?? submitted.provider}
-          staged={provider.id === submitted.provider ? undefined : provider.name}
-          communities={communities}
-          canImport={canImport}
-          edit={() => field.current?.focus()}
-          switchProvider={switchProvider}
-          searchAll={searchAll}
+      {pickerOpen && (
+        <SearchProviderPicker
+          choices={settings.providers}
+          available={available}
+          loadingEngines={catalog.isLoading}
+          selected={selected}
+          saved={settings.default_provider}
+          onSelect={setSelected}
+          close={closePicker}
         />
-      ) : null}
+      )}
+      <SetupNotice status={status} engineIssue={engineIssue} switchProvider={switchProvider} />
+      <SubmittedResults
+        {...{ search, status, settings, selected, canImport, switchProvider, searchAll }}
+        edit={() => field.current?.focus()}
+      />
     </>
   );
 }
 
-function useBuiltInStatus(builtin: boolean, issue: ReturnType<typeof useDiscoverSearch>["engineIssue"]) {
-  const { data: catalog, refetch } = useSearxngCatalog(builtin);
-  useEffect(() => {
-    if (builtin && issue) void refetch();
-  }, [builtin, issue, refetch]);
-  const setup = builtin ? engineSetupIssue(catalog) : undefined;
-  // A submitted search with an engine issue already shows its own recovery.
-  return { catalog, setup, notice: issue ? undefined : setup };
+function pickerLabel(name: string, saved: boolean) {
+  return `Search with: ${name}${saved ? ", your default" : ""}`;
+}
+
+type ProviderStatus = ReturnType<typeof visitProvider>;
+
+function SetupNotice({
+  status,
+  engineIssue,
+  switchProvider,
+}: {
+  status: ProviderStatus;
+  engineIssue: SearchProps["search"]["engineIssue"];
+  switchProvider?: () => void;
+}) {
+  if (status.needsSetup) {
+    return <ProviderSetup name={status.name} isDefault={status.isDefault} switchProvider={switchProvider} />;
+  }
+  return status.engines && !engineIssue ? (
+    <SearxngSetup issue={status.engines} switchProvider={switchProvider} />
+  ) : null;
+}
+
+function SubmittedResults({
+  search,
+  status,
+  selected,
+  settings,
+  ...actions
+}: Pick<SearchProps, "search" | "settings" | "canImport"> & {
+  status: ProviderStatus;
+  selected: string;
+  switchProvider?: () => void;
+  edit: () => void;
+  searchAll: (scope: SearchScope) => void;
+}) {
+  const submitted = search.scope;
+  if (!submitted) return null;
+  const provider =
+    settings.providers.find(({ id }) => id === submitted.provider)?.name ?? providerName(submitted.provider);
+  const sameProvider = selected === submitted.provider;
+  return (
+    <SearchResults
+      {...actions}
+      search={search}
+      submitted={submitted}
+      provider={provider}
+      staged={sameProvider ? undefined : status.name}
+      setupBlocked={sameProvider && status.needsSetup}
+      isDefault={submitted.provider === settings.default_provider}
+      communities={settings.communities}
+    />
+  );
 }
 
 function canSearch(
   search: ReturnType<typeof useDiscoverSearch>,
   query: string,
   domains: string[],
-  setup: SearxngSetupIssue | undefined,
+  { needsSetup, engines }: Pick<ProviderStatus, "needsSetup" | "engines">,
 ) {
   // A new search can replace a pending continuation, but not another first page.
   const waitingForFirstPage = search.isPending && !search.matches;
-  return !setup && query.length > 0 && domains.length > 0 && !waitingForFirstPage;
+  return !needsSetup && !engines && query.length > 0 && domains.length > 0 && !waitingForFirstPage;
 }
 
-function providerHint(provider: SearchProviderInfo, catalog?: SearxngEngines | null) {
-  if (provider.id !== "searxng") return `Uses your ${provider.name} key.`;
+function providerHint(
+  id: string,
+  name: string,
+  catalog: SearxngEngines | null | undefined,
+  { isDefault, needsSetup }: { isDefault: boolean; needsSetup: boolean },
+) {
+  if (needsSetup) return `${isDefault ? "Your default provider · " : ""}Its saved connection can’t be used.`;
+  if (id !== "searxng") return `Uses your ${name} key.`;
   if (!catalog) return "Built in · No key · Your query is sent to upstream search engines.";
   const { selected } = catalog;
   return selected.length

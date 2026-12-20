@@ -3,6 +3,7 @@ import { useMasonry } from "../masonry";
 import { Button } from "../ui";
 import type { Community, SearchScope } from "./data/api";
 import type { DiscoverMatches, useDiscoverSearch } from "./data/use-discover";
+import { ProviderSetup } from "./provider-search-status";
 import { ResultCard } from "./result-card";
 import { partialDetails, SearxngChanged, SearxngSetup } from "./searxng-search-status";
 
@@ -11,6 +12,8 @@ type SearchViewProps = {
   submitted: SearchScope;
   provider: string;
   staged?: string;
+  setupBlocked: boolean;
+  isDefault: boolean;
   communities: Community[];
   canImport: boolean;
   edit: () => void;
@@ -39,7 +42,10 @@ export function SearchResults(view: SearchViewProps) {
 }
 
 function FirstPageStatus(view: SearchViewProps) {
-  const { search, submitted, edit, provider } = view;
+  const { search, submitted, edit, provider, setupBlocked, isDefault, switchProvider } = view;
+  if (setupBlocked) return null;
+  if (search.needsProviderSetup)
+    return <ProviderSetup name={provider} isDefault={isDefault} switchProvider={switchProvider} />;
   if (search.engineIssue) return <EngineIssue {...view} />;
   if (search.isError) return <SearchUnavailable {...view} />;
   if (!search.tooLong) return <p role="status">Searching model sites with {provider}…</p>;
@@ -103,7 +109,10 @@ function ResultSummary({ matches }: { matches: DiscoverMatches }) {
 }
 
 function Continuation(view: SearchViewProps) {
-  const { search, provider, staged, switchProvider } = view;
+  const { search, provider, staged, switchProvider, setupBlocked, isDefault } = view;
+  if (setupBlocked) return null;
+  if (search.needsProviderSetup)
+    return <ProviderSetup name={provider} isDefault={isDefault} switchProvider={switchProvider} />;
   if (search.engineIssue) return <EngineIssue {...view} />;
   if (!search.matches?.next_page) {
     return (

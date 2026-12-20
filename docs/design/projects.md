@@ -41,6 +41,15 @@ For [#33](https://github.com/burdick-dev/prism3d/issues/33), iterate on the [Lib
 - In revision and snapshot rows, keep user claims separate from embedded text. Do not load a link to display credit. License information is optional. Never ask for proof or disable an action because of a license.
 - Make review, correction, cancellation and retry work with a keyboard and on a phone. Confirm the saved selection only after a receipt. See the [intake contract](../development/library-intake.md) for examples and failure cases.
 
+## Discover search and model details
+
+For [#426](https://github.com/burdick-dev/prism3d/issues/426), use the [desktop gallery](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-12116), [phone gallery](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-14740) and [walkthrough notes](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=953-13914).
+
+- **Search with** picks one provider. **Search in** selects community sites. Keep the query, sites and current results when the provider changes; only Search submits the new selection. Label the results with the provider that answered. Load more and retry belong to that search, even after the controls change. Don't automatically spend credits.
+- Show each distinct listing once, retaining MakerWorld profile links. Count loaded results, not a guessed total. Leave existing results visible when a later page fails.
+- [Model details](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=960-14344) uses only the selected search result. Multiple trusted pictures have Previous, Next and a count; [one](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=962-14416) stands alone; [no picture](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=960-14458) needs neither an empty box nor an error. Preserve the query, scroll and keyboard focus on close.
+- [Settings → Library](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=452-339) manages each hosted search key independently. The built-in default needs no key. [Community accounts](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=966-18093) are separate. When no integration is authorized, offer no sign-in action or credential field. Searching and the existing file handoff do not require a connected community account.
+
 ## First: drop one 3MF from Discover
 
 Discover import for [#33](https://github.com/burdick-dev/prism3d/issues/33) and storage locations following [#15](https://github.com/burdick-dev/prism3d/issues/15). For setup, see the [Library guide](../guides/projects-library.md).

@@ -1,0 +1,11 @@
+# docker compose -f compose.yaml -f compose.no-searxng.yaml up -d
+services:
+  searxng: !reset null
+  projects:
+    environment:
+      PROJECT_SEARXNG_ENABLED: "false"
+    networks:
+      project_search: !reset null
+
+networks:
+  project_search: !reset null

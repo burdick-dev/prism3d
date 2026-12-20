@@ -1,54 +1,50 @@
 import { type FormEvent, useRef, useState } from "react";
 import { Button } from "../ui";
-import type { Community } from "./data/api";
+import type { Community, SearchProviderInfo, SearchScope } from "./data/api";
 import type { useDiscoverSearch } from "./data/use-discover";
 import { SearchResults } from "./search-results";
 
 export function Search({
   communities,
+  providers,
   canImport,
   search,
 }: {
   communities: Community[];
+  providers: SearchProviderInfo[];
   canImport: boolean;
   search: ReturnType<typeof useDiscoverSearch>;
 }) {
   const [input, setInput] = useState("");
+  const [selected, setSelected] = useState(providers[0].id);
   const [excluded, setExcluded] = useState<string[]>([]);
   const field = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
+  const provider = providers.find(({ id }) => id === selected) ?? providers[0];
   const domains = communities.filter(({ domain }) => !excluded.includes(domain)).map(({ domain }) => domain);
-  const scope = prepareSearch(input, domains, search.isPending);
-  const submitted = search.variables;
+  const query = input.trim();
+  const submitted = search.scope;
+  const pending = search.isPending && !search.matches;
+  const ready = query && domains.length > 0 && !pending;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (scope) search.mutate(scope);
+    if (ready) search.submit({ provider: provider.id, query, domains });
   }
 
-  function searchAll(query: string) {
+  function searchAll({ query, provider }: SearchScope) {
     setInput(query);
     setExcluded([]);
-    search.mutate({ query, domains: communities.map(({ domain }) => domain) });
+    search.submit({ provider, query, domains: communities.map(({ domain }) => domain) });
   }
 
   function toggleSite(domain: string) {
     setExcluded((sites) => (sites.includes(domain) ? sites.filter((site) => site !== domain) : [...sites, domain]));
   }
 
-  function edit() {
-    field.current?.focus();
-  }
-
   return (
     <>
       <form className="project-panel project-search" aria-label="Discover search" onSubmit={submit}>
-        {!submitted ? (
-          <header>
-            <p className="project-label">Discover</p>
-            <h2>Find your next model</h2>
-            <p>Search public model sites from one place. Results open on the original site.</p>
-          </header>
-        ) : null}
         <div className="project-search-row">
           <input
             ref={field}
@@ -58,29 +54,47 @@ export function Search({
             value={input}
             onChange={(event) => setInput(event.target.value)}
           />
-          <Button type="submit" disabled={!scope}>
+          <label className="project-search-provider">
+            <span>Search with</span>
+            <select
+              aria-label="Search with"
+              ref={picker}
+              value={provider.id}
+              onChange={(event) => setSelected(event.target.value)}
+            >
+              {providers.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button type="submit" disabled={!ready}>
             Search
           </Button>
         </div>
+        <p>
+          {provider.id === "searxng"
+            ? "Built in · No key · Your query is sent to upstream search engines."
+            : `Uses your ${provider.name} key.`}
+        </p>
         <SiteChips communities={communities} domains={domains} onToggle={toggleSite} />
       </form>
       {submitted ? (
         <SearchResults
           search={search}
           submitted={submitted}
+          provider={providers.find(({ id }) => id === submitted.provider)?.name ?? submitted.provider}
+          staged={provider.id === submitted.provider ? undefined : provider.name}
           communities={communities}
           canImport={canImport}
-          edit={edit}
+          edit={() => field.current?.focus()}
+          switchProvider={providers.length > 1 ? () => picker.current?.focus() : undefined}
           searchAll={searchAll}
         />
       ) : null}
     </>
   );
-}
-
-function prepareSearch(input: string, domains: string[], pending: boolean) {
-  const query = input.trim();
-  return query && domains.length > 0 && !pending ? { query, domains } : undefined;
 }
 
 function SiteChips({

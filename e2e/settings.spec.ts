@@ -100,7 +100,7 @@ for (const [width, scheme, accent, axis] of [
     await expect(library).toHaveAttribute("aria-current", "page");
 
     const storageHeading = page.getByRole("heading", { name: "Storage locations" });
-    const discoverHeading = page.getByRole("heading", { name: "Discover search" });
+    const discoverHeading = page.getByRole("heading", { name: "Search providers" });
     await expect(storageHeading).toBeVisible();
     await expect(discoverHeading).toBeVisible();
     const storage = await storageHeading.boundingBox();

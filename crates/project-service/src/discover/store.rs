@@ -1,4 +1,4 @@
-//! The one row of Discover settings owned by each profile.
+//! A profile's community list and independently managed hosted search keys.
 
 use sqlx::PgPool;
 use sqlx::types::Json;
@@ -6,21 +6,45 @@ use uuid::Uuid;
 
 use super::communities::Entry;
 
-#[derive(Default, sqlx::FromRow)]
-pub struct Saved {
-    pub provider: Option<String>,
-    pub credential: Option<Vec<u8>>,
-    pub communities: Json<Vec<Entry>>,
+#[derive(sqlx::FromRow)]
+pub struct Connection {
+    pub provider: String,
+    pub credential: Vec<u8>,
+    pub checked_at: Option<i64>,
 }
 
-pub async fn read(pool: &PgPool, profile: Uuid) -> Result<Saved, sqlx::Error> {
-    sqlx::query_as(
-        "select provider, credential, communities from discover_settings where profile_id = $1",
+pub async fn communities(pool: &PgPool, profile: Uuid) -> Result<Vec<Entry>, sqlx::Error> {
+    let result = sqlx::query_scalar::<_, Json<Vec<Entry>>>(
+        "select communities from discover_settings where profile_id = $1",
     )
     .bind(profile)
     .fetch_optional(pool)
+    .await?;
+    Ok(result.unwrap_or_default().0)
+}
+
+pub async fn connections(pool: &PgPool, profile: Uuid) -> Result<Vec<Connection>, sqlx::Error> {
+    sqlx::query_as(
+        "select provider, credential, floor(extract(epoch from checked_at))::bigint as checked_at
+         from discover_credentials where profile_id = $1",
+    )
+    .bind(profile)
+    .fetch_all(pool)
     .await
-    .map(Option::unwrap_or_default)
+}
+
+pub async fn credential(
+    pool: &PgPool,
+    profile: Uuid,
+    provider: &str,
+) -> Result<Option<Vec<u8>>, sqlx::Error> {
+    sqlx::query_scalar(
+        "select credential from discover_credentials where profile_id = $1 and provider = $2",
+    )
+    .bind(profile)
+    .bind(provider)
+    .fetch_optional(pool)
+    .await
 }
 
 pub async fn save_provider(
@@ -30,9 +54,9 @@ pub async fn save_provider(
     credential: Vec<u8>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "insert into discover_settings (profile_id, provider, credential) values ($1, $2, $3)
-         on conflict (profile_id) do update
-         set provider = excluded.provider, credential = excluded.credential",
+        "insert into discover_credentials (profile_id, provider, credential, checked_at)
+         values ($1, $2, $3, now()) on conflict (profile_id, provider)
+         do update set credential = excluded.credential, checked_at = excluded.checked_at",
     )
     .bind(profile)
     .bind(provider)
@@ -42,13 +66,35 @@ pub async fn save_provider(
     Ok(())
 }
 
-pub async fn remove_provider(pool: &PgPool, profile: Uuid) -> Result<(), sqlx::Error> {
+/// A late test must not mark a replacement key as checked.
+pub async fn checked(
+    pool: &PgPool,
+    profile: Uuid,
+    provider: &str,
+    sealed: &[u8],
+) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "update discover_settings set provider = null, credential = null where profile_id = $1",
+        "update discover_credentials set checked_at = now()
+         where profile_id = $1 and provider = $2 and credential = $3",
     )
     .bind(profile)
+    .bind(provider)
+    .bind(sealed)
     .execute(pool)
     .await?;
+    Ok(())
+}
+
+pub async fn remove_provider(
+    pool: &PgPool,
+    profile: Uuid,
+    provider: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("delete from discover_credentials where profile_id = $1 and provider = $2")
+        .bind(profile)
+        .bind(provider)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 

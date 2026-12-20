@@ -65,6 +65,8 @@ services:
       DATABASE_URL: postgres://prism3d@postgres/prism3d
       PROJECT_DISCOVER_KEY: ${PROJECT_DISCOVER_KEY:-}
       PROJECT_DISCOVER_COMMUNITIES: ${PROJECT_DISCOVER_COMMUNITIES:-}
+      PROJECT_SEARXNG_ENABLED: "true"
+      PROJECT_SERPER_ENABLED: ${PROJECT_SERPER_ENABLED:-false}
       PROJECT_BUILTIN_S3_CREDENTIALS_DIR: /run/project-storage/credentials
       PROJECT_STORAGE_SETTINGS_KEY_FILE: /run/project-settings/credentials/key
       PROJECT_STORAGE_ROOTS: ${PROJECT_STORAGE_ROOTS:-}
@@ -75,7 +77,7 @@ services:
       PROJECT_S3_REGION: ${PROJECT_S3_REGION:-}
       PROJECT_S3_ACCESS_KEY_ID: ${PROJECT_S3_ACCESS_KEY_ID:-}
       PROJECT_S3_SECRET_ACCESS_KEY: ${PROJECT_S3_SECRET_ACCESS_KEY:-}
-    networks: [default, project_storage]
+    networks: [default, project_storage, project_search]
     volumes:
       - project_storage_keys:/run/project-storage:ro
       - project_storage_settings_keys:/run/project-settings:ro
@@ -88,6 +90,33 @@ services:
         required: false
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: on-failure
+
+  # Only Projects shares this network. Search needs internet access but never gates startup.
+  # To omit the service and disable the provider, add -f compose.no-searxng.yaml.
+  searxng:
+    image: searxng/searxng:2026.12.19-d32e8c0b9@sha256:fef6fc765bbf465797b1aa22373b0f034ed2b92943f39ded6d91ab6a7704b84d
+    user: "977:977"
+    networks: [project_search]
+    environment:
+      SEARXNG_PORT: "8080"
+      GRANIAN_HOST: 0.0.0.0
+      GRANIAN_LOG_ACCESS_ENABLED: "false"
+    # Upstream errors can include request URLs. Don't print them on `up` or retain them.
+    attach: false
+    logging:
+      driver: none
+    volumes:
+      - ./docker/searxng.template.yml:/usr/local/searxng/settings.template.yml:ro
+    # The image renders the template with a fresh secret on each start.
+    tmpfs:
+      - /etc/searxng:uid=977,gid=977,mode=0700
+      - /var/cache/searxng:uid=977,gid=977,mode=0700
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 2s
       timeout: 5s
       retries: 30
@@ -182,6 +211,7 @@ volumes:
   project_storage_settings_keys:
 
 networks:
+  project_search:
   project_storage:
     internal: true
 

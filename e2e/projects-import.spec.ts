@@ -168,10 +168,7 @@ async function findWallHook(page: Page, title: string, site = printables) {
   await page.route("**/api/projects/discover/settings", (route) =>
     route.fulfill({
       json: {
-        provider: "brave",
-        providers: [{ id: "brave", name: "Brave Search" }],
-        has_api_key: true,
-        key_needs_replacement: false,
+        providers: [{ id: "brave", name: "Brave Search", has_api_key: true, key_needs_replacement: false }],
         credentials_available: true,
         communities: [{ domain: site.domain, name: site.name, custom: false }],
       },
@@ -180,6 +177,8 @@ async function findWallHook(page: Page, title: string, site = printables) {
   await page.route("**/api/projects/discover/search", (route) =>
     route.fulfill({
       json: {
+        partial: false,
+        next_page: null,
         results: [
           {
             title,

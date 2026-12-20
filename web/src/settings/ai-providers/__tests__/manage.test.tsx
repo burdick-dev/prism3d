@@ -159,3 +159,18 @@ test("a native provider already connected is shown but cannot be chosen again; a
     expect(open.textContent).not.toContain("Already connected");
   }
 });
+
+test("Choose a provider reads the list again, so a provider removed elsewhere can be chosen again", async () => {
+  const api = providersApi([anthropic]);
+  const user = userEvent.setup();
+  render(<AiProviders />);
+  await screen.findByRole("button", { name: /^Anthropic/ });
+  api.route(`GET ${path}`, { body: { providers: [], keeps_keys: true } });
+  await user.click(screen.getByRole("button", { name: "Add a provider" }));
+
+  const kinds = within(await screen.findByRole("list", { name: "Provider kinds" }));
+  const anthropicRow = kinds.getByRole("button", { name: /^Anthropic/ }) as HTMLButtonElement;
+  expect(anthropicRow.disabled).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("button", { name: /^Anthropic/ })).toBeNull();
+});

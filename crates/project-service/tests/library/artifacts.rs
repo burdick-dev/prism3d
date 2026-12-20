@@ -1,5 +1,7 @@
 #[path = "artifacts/attachment.rs"]
 mod attachment;
+#[path = "artifacts/protection.rs"]
+mod protection;
 #[path = "artifacts/recovery.rs"]
 mod recovery;
 
@@ -283,6 +285,10 @@ async fn a_suffix_comment_or_plate_name_is_not_a_sliced_toolpath() {
         (FILE_NAME, fixture()),
         (FILE_NAME, TOOLPATH.to_vec()),
         (FILE_NAME, package(&[(plate, b"; comments only")])),
+        (
+            FILE_NAME,
+            package(&[(plate, TOOLPATH), ("metadata/PLATE_1.GCODE", TOOLPATH)]),
+        ),
         (
             FILE_NAME,
             package(&[(plate, TOOLPATH), ("Metadata/plate_2.gcode", b"binary")]),

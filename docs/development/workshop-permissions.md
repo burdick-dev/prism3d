@@ -6,16 +6,17 @@ Today, `admitted` lets guests through the workshop session gate when **Require s
 
 ## Capability matrix
 
-Use one preset per active workshop profile. Operator includes Member; Administrator includes Operator. **Guest** means no valid session, not a stored role. Check the capability **and** the resource constraint. A missing grant denies the action. Deny unclassified operations by default.
+Use one preset per active workshop profile. Operator includes Member; Administrator includes Operator. **Guest** is the signed-out view when **Require sign-in** is off, not a stored role. All signed-in presets can also view Printers and Filament. Check the capability **and** the resource constraint. A missing grant denies the action. Deny unclassified operations by default.
 
 | Minimum | Capability | Operations and limits |
 | --- | --- | --- |
-| Guest | Public status | Only in open mode: reduced fleet status and published filament catalog. No filenames, images, locations, addresses, inventory counts, people or queue details. |
+| Guest | View Printers | Browse the fleet, printer details, progress, readings, history and workshop cameras. No printer commands, plate clearance, equipment changes or saved preferences. |
+| Guest | View Filament | Browse the catalog and actual workshop inventory, including counts, spools, remaining weights, locations, drying records and stock history. No inventory changes or imports. |
 | Member | Personal settings | Own appearance, fleet and camera preferences, passkeys, device enrollment, linked identities, AI model choices and personal connections. No access to another profile's settings. |
-| Member | Monitor | Fleet readings, history, camera feeds and snapshots, finish photos, plate images, bound climate and power readings, and shared production status. No control side effects. |
+| Member | View production | View shared Production Queue status in Workspace. No access to other people's private designs, notes or files. |
 | Member | Prepare | My Designs, Discover, Library, CAD, slicing, snapshots, pins and project policies. Projects still enforces ownership, membership, location and Inbox access. |
 | Member | Submit | Submit an exact authorized input. Edit quantities or cancel one's own pending work before it is claimed. Manage one's own upload-only credentials. Cannot change priority, assignment or other people's work. |
-| Member | Use inventory | Browse and maintain shared stock, tags, locations, drying records, weights, labels, purchases and imports. No equipment configuration or physical actuation. |
+| Member | Maintain inventory | Update shared stock, tags, locations, drying records, weights, labels, purchases and imports. No equipment configuration or physical actuation. |
 | Operator | Schedule | Prioritize, assign, reassign, hold, release or cancel shared pending work; review outcomes and request replacements. Check printer scope on both sides of a move. Scheduling never starts a job. |
 | Operator | Operate | For authorized printers only: clear a plate, confirm dispatch, pause, resume, stop, light, heaters, fans, air duct, jog, home and switch bound outlet power. Existing device checks, interlocks and confirmations still apply. |
 | Administrator | Manage people | List workshop profiles and grants, invite, revoke invitations, assign presets and printers, suspend or remove profiles, revoke sessions and change sign-in policy. Not a right to sign in as someone else. |
@@ -28,9 +29,16 @@ Example: a Member with project write access submits four copies of one plate. An
 
 ## Open workshops
 
-Keep health probes, static assets, sign-in choices, setup, login, logout and code redemption reachable in either mode. A public ceremony can prove identity; it cannot choose a role. With **Require sign-in** on, even the public status view requires a valid session. With it off, offer **Sign in** from the public view and return to the requested page, never replay a mutation.
+| Require sign-in | Signed out | Signed in |
+| --- | --- | --- |
+| Off | Printers and Filament, read-only. Offer **Sign in**. | Normal navigation and actions for the person's grants. |
+| On | Require sign-in before showing either page or its data. | The same grants as with the switch off. |
 
-Return only printer display names, availability, state and progress in the public fleet response. Apply the same limits to event streams, not just the visible page. Do not load cameras, switch lights or connect to a personal service for a guest. Validate a session independently of the switch for every protected action, including administration. Turning the switch off neither logs anyone in nor removes the need for permission.
+Use the normal Printers and Filament pages. Guests can search, sort, filter, switch layouts, expand details and follow a spool or location link. These interactions stay local. Omit controls that change data or equipment, including automatic actions such as turning on a light when a camera opens. Viewing a spool must never move it.
+
+On desktop and mobile, hide Library, Workspace and Settings from guest navigation. A bookmark to `/library`, `/workspace`, a legacy `/projects` page or `/settings` must offer sign-in, not show protected data. After sign-in return to the requested page if authorized; never replay a mutation. Keep health probes, static assets, sign-in choices, setup, login, logout and code redemption reachable in either mode.
+
+Make the visibility of workshop cameras and stock clear before an Administrator opens the workshop. Read-only access does not include connection details, credentials, personal cloud services, private file links or queue records. Apply the same boundary to APIs, images and event streams. Stop guest streams and clear protected data when sign-in becomes required.
 
 Preserve [sign-in address requirements](../guides/https-address.md). Before upgrading a workshop accessed only by LAN IP, verify a usable sign-in path at its intended public address. If none exists, explain how to establish one; never restore anonymous controls as a fallback.
 
@@ -40,15 +48,17 @@ Preserve [sign-in address requirements](../guides/https-address.md). Before upgr
 | --- | --- |
 | `/api/sign-in`, `/login/*`, `/logout`, `/api/session/*` | `prism3d` validates the session, profile, exact login method and current grants. A successful admission check alone conveys no capability. |
 | `/api/people*`, `/api/sign-in-policy`, `/api/identity-providers` | Self-service only for one's own credentials. Restrict the roster, invitation list, policy changes and provider configuration details to Administrators. Expose only necessary provider choices for login. Providers remain deployment configuration. |
-| `/api/printers*`, `/api/printer-models` | Separate monitoring, personal preferences, equipment changes and operation. Enforce operation on `/controls` and `/plate-cleared`, including automatic camera lighting. A viewer can watch without a light command. Connection tests and Bambu setup checks require equipment management. |
-| `/api/settings/home-assistant*`, `/api/home-assistant/*` | Administration for setup, tests, discovery, bindings and arbitrary entity lookup. Members may read only bound telemetry. `/power/{printer_id}/switch` requires operation on that printer. |
+| `/api/printers*`, `/api/printer-models` | In open mode allow guest monitoring, including workshop camera feeds, snapshots, finish photos and plate images. Keep personal preferences profile-only. Require operation for `/controls` and `/plate-cleared`, including automatic camera lighting. Connection tests and Bambu setup checks require equipment management. |
+| `/api/settings/home-assistant*`, `/api/home-assistant/*` | Administration for setup, tests, discovery, bindings and arbitrary entity lookup. Viewers, including guests in open mode, may read only telemetry bound to visible printers or filament locations. `/power/{printer_id}/switch` requires operation on that printer. |
 | `/api/projects/*` | A profile is always required. Keep file decisions in Projects. Give writers a safe destination picker, not access to storage configuration or probes. Require administration for `/storage/settings` configuration and workshop/location policy changes, not for per-project edits. |
 | `/api/ai/*`, Discover and manufacturer connections | Only the owner can list, test, use or change personal connections, including retries and fallbacks. Members may use shared credential-free local AI; only Administrators configure it. Never disclose stored credentials. See [ADR 0027](../adr/0027-one-ai-provider.md). |
-| `/api/filament/*` | Separate stock operations from management of climate bindings, trusted proxies, Tailscale and Spoolman allowlists. Client registration, listing and revocation additionally require workshop-wide sign-in. |
+| `/api/filament/*` | Allow guest inventory and catalog reads in open mode, not writes, imports or configuration. Require a current Member or higher for stock changes, and administration for climate bindings, trusted proxies, Tailscale and Spoolman allowlists. Client registration, listing and revocation additionally require workshop-wide sign-in. |
 | `/api/filament/v1/*`, `/spoolman/*` | Preserve [scoped workshop clients](../adr/0021-public-filament-api.md) and [address-based compatibility](../adr/0014-spoolman-compatible-api.md). Neither is a human session. The public filament API remains unavailable in open mode; Spoolman never grants production or printer rights. |
 | Production Queue, dispatch and service calls | Check submission, scheduling and operation separately. A service identity can perform only its named operation on the bound job and exact input. Never accept an arbitrary object key, printer command or user-supplied acting profile. |
 
 In the bundle, strip caller-supplied identity and permission headers **before** proxy authorization. Only trusted services receive the verified identity and decision needed for that request. Keep cookies at `prism3d`. [Today's proxy checks](../adr/0015-filament-service-process.md#distinguish-workshop-admission-from-a-signed-in-profile) do not carry sufficient authority for privileged writes. The receiving service must verify authorization for the actual operation, not trust a browser role, path prefix or client-side route guard. Do not publish internal listeners.
+
+In particular, `/api/session/check` currently admits ordinary Filament requests without forwarding a profile in open mode. Filament must distinguish a guest read from a signed-in stock change even when the switch is off. Do not use the HTTP verb alone to make that distinction: a readings request can use `POST`, and a settings `GET` can disclose private data.
 
 Mirror current capabilities in navigation, Settings and controls. Refresh them on sign-in, sign-out and account or grant changes. Clear private views and cached data when the profile changes. An open tab, a bookmarked settings URL and a forged request must all get the same decision.
 
@@ -93,6 +103,7 @@ Serialize changes to grants, profiles and login methods under one consistent loc
 Use disposable Postgres, simulated providers and printer fixtures. Test the real proxy as well as direct requests to the owning services.
 
 - Exercise each matrix row with a guest, Member, Operator inside and outside their printer scope, and Administrator. Repeat with sign-in on and off. Verify response data, streams and absence of denied side effects, not just hidden buttons.
+- On desktop and phone, open a camera and a spool link as a guest. Verify live monitoring and inventory details without light commands or stock changes. Check that Library and Workspace are absent, direct links require sign-in and direct control and inventory writes fail. Sign in without changing the switch, then sign out and verify read-only access returns.
 - Race setup, two last-admin changes, revocation during credential enrollment, and a role change during dispatch. Check stale sessions, forged headers, conflicting profile IDs, revoked tokens and replayed codes.
 - Upgrade empty, single-profile and multi-profile installations, including missing provider access, a changed nomination and interrupted startup. Verify recovery, rollback and restart without changing grants or exposing private data.
 - Check both directions of the file boundary: a writer cannot operate a printer, and an Operator cannot download a private submission. Exercise bundled and standalone deployments and verify that integration credentials cannot become a human session.

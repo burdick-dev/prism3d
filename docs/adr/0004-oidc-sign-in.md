@@ -159,7 +159,7 @@ Passkeys and linked providers still prove identity. `prism3d` owns the current w
 
 ~~A new workshop starts open, and while it is open its screens say so: anyone who can reach it can operate it.~~
 
-Open means **public status, not public control**. The switch determines whether the public view needs sign-in. In either mode a person can sign in for protected actions. A guest has no profile or implicit grants, even on the LAN. Only an Administrator can change the switch. Keep the address and sign-in safety checks above.
+With **Require sign-in** off, a signed-out visitor can view **Printers** and **Filament** without changing workshop data or operating equipment. Use the same pages as signed-in people, not a separate status dashboard. Hide **Library** and **Workspace** and require sign-in for direct access. With the switch on, both read-only pages also require sign-in. In either mode a person can sign in and use their own grants. Only an Administrator can change the switch. Keep the address and sign-in safety checks above.
 
 > A signed-in person can create an invite code.
 >

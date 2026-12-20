@@ -1,8 +1,8 @@
-# Connect AI providers once for Prism3D, and let each person choose the models
+# Keep AI accounts personal and share credential-free local models
 
 - Status: proposed
 - Deciders: coffeehorn
-- Date: 2026-12-19
+- Date: 2026-12-20
 
 ## Context and Problem Statement
 
@@ -12,7 +12,8 @@ Reading an invoice photo ([ADR 0026](0026-spools-from-invoices.md)) needs a lang
 
 - No feature requires AI. Without a provider, each one still works, or says what a provider would add.
 - No provider is built in or preferred. A local model is as much a choice as a hosted one.
-- A provider is connected once, not once for each app or each person.
+- A person connects an account once across apps. Nobody else should spend that person's credits or use their subscription.
+- A household can run a local model for everyone without each person configuring the same server.
 - A saved key, or a subscription sign-in, is never sent back to the browser.
 - Prism3D serves one person or one household, not a community workshop. Sharing rules fit that, and are revisited if makers' communities take it up.
 - Which model a feature uses is a person's preference.
@@ -20,6 +21,7 @@ Reading an invoice photo ([ADR 0026](0026-spools-from-invoices.md)) needs a lang
 
 ## Considered Options
 
+- Personal connections, shared credential-free local providers and personal model choices
 - Connections for the whole server, and each person's choice of model
 - One AI provider for Prism3D: a server default, and a person's own in its place
 - A provider setting in each app
@@ -27,22 +29,41 @@ Reading an invoice photo ([ADR 0026](0026-spools-from-invoices.md)) needs a lang
 
 ## Decision Outcome
 
-Chosen option: "Connections for the whole server, and each person's choice of model", because a provider is connected once for everyone, a household can connect a hosted provider and a local model side by side, and each person still picks the model that suits them.
+Chosen option: **personal connections, shared credential-free local providers and personal model choices**. A hobbyist's household shares the workshop and its saved work, not personal entitlements. The previous server-wide decision for hosted accounts and keys is superseded. No admin roles, per-person permission lists or sharing switches are needed.
 
-**Connections.** Settings → **General** lists the workshop's connected providers, as many as are needed. Any signed-in profile connects, changes or removes one; there is no admin role yet. Every profile uses them. Each kind of provider at one address is connected once, and its kind is fixed when it is connected. Changing a connection replaces what was saved with it: a new address drops its key. A connection is saved only once the provider answers with it. For a key, Prism3D asks the provider for its list of models, the request Open WebUI's Verify Connection makes, and keeps nothing from the answer. For a subscription, the sign-in must complete. With none, AI features are off.
+The same boundary applies outside AI: local printers and bundled SearXNG are workshop resources. Manufacturer accounts, community accounts and hosted search keys are personal. A cloud-only printer requires that person's own verified access. Saving work to a shared resource does not share the connection that produced it.
 
-**Models.** A connection holds no model. Each person chooses, for each feature, a model from those the connected providers list. For reading an invoice, Settings → **Filament** holds a preferred model and an optional backup, which may come from different providers. These are the person's own settings, not the workshop's, and no other profile's requests use them. Prism3D does not sort the listed models by what they can do. When a model cannot do what a feature asks, such as reading a photo, the feature says so and the person chooses another. The backup is used automatically whenever the preferred model fails, and the result says which model read it and why. A backup needs a preferred model and must be a different model; clearing the preferred model makes the backup the preferred one. A choice is kept by the provider's kind and address, not by its connection: while that provider is not connected the choice stays, marked unavailable, and it returns when the same provider is connected again.
+**Connections.** Settings → **General** → **AI providers** distinguishes **Your profile** from **Workshop**:
+
+| Scope | Connections | Who can see, use and manage them |
+| --- | --- | --- |
+| Your profile | Hosted providers, API keys, subscriptions and any credentialed endpoint, including a local one | Only the signed-in profile that connected it |
+| Workshop | A deliberately configured, confirmed local service that requires no credentials, such as a household Ollama server | Any signed-in profile |
+
+A missing key alone does not make a service shared. A hosted endpoint without a key is still personal. Recheck locality when connecting; never send a workshop request to a public address. Adding a credential or changing an address must not silently change the audience of a connection. Create a separate connection when the scope changes.
+
+Each provider kind at an address is unique **within its scope and owner**, not across the installation. Two people can independently connect the same provider without learning about each other. A connection's kind is fixed. A new address drops its key. Verify a new or replacement connection before saving it: check the model list without retaining the response, or complete the permitted provider sign-in. A failed replacement leaves the working connection intact.
+
+**Models.** A connection holds no model. Each person chooses from their own providers and shared local services. Settings → **Filament** holds a preferred invoice model and an optional, different backup. Clearing the preferred model promotes the backup. Keep choices by profile, feature, provider scope, kind and address. A disconnected choice stays unavailable until the same provider returns in that scope for that person. Never substitute another profile's connection or silently switch between a personal and a workshop endpoint at the same address.
+
+Prism3D does not rank the listed models by capability. If the preferred model fails, use only that person's configured, still-authorized backup and report which model ran and why. With no usable model, explain what is missing, link to setup and offer the non-AI path. For example, vendor parsers and manual entry still work. A reviewed purchase saved to the shared inventory is visible under the inventory's usual rules. Seeing that purchase does not authorize anyone to run another extraction with the original person's key.
 
 **Providers.** Anthropic, OpenAI, Google Gemini and xAI are reached through their own APIs. **OpenAI-compatible** takes an address and an optional key, and covers Ollama, LM Studio, vLLM and OpenRouter. Each provider states how it can be connected:
 - an API key;
 - an address, for a model on the network;
-- a subscription sign-in, where the provider's current terms permit an app such as Prism3D to use a person's plan. This is checked for each provider when its sign-in is built, and again when its terms change. A subscription is connected for the workshop like any other provider: every profile's requests may spend that person's plan.
+- a personal subscription sign-in, where the provider's current terms permit an app such as Prism3D to use that person's plan. Check each provider when building its sign-in and again when its terms change. Only the initiating profile may complete the sign-in.
 
 **ChatGPT.** ChatGPT is the one subscription connected for now. It is a kind of its own beside the OpenAI API key, and both can be connected. It uses OpenAI's open-source Sign in with ChatGPT route, which is for apps a person runs on their own machines; Prism3D is self-hosted, so it qualifies. Signing in opens ChatGPT in a new tab. After the person approves Prism3D, ChatGPT sends the browser to `http://127.0.0.1:1455/auth/callback`, the only address the route allows. That page doesn't load, because Prism3D runs on a server, so the person pastes its address back into Prism3D. The server keeps each started sign-in (its state, PKCE verifier and nonce) for ten minutes and uses it once. It redeems the code, checks the ID token against OpenAI's keys and the nonce, checks that the plan grants `chatgpt.tokens.use.direct`, and asks the plan for its models before saving anything. The sign-in is sealed like a key. Prism3D refreshes the access token before it expires, one request at a time, and asks the person to sign in again once ChatGPT no longer accepts it. Signing in again replaces the saved sign-in only once the new one completes. The server keeps the host id it names to OpenAI and the client id OpenAI issues at its first sign-in. Removing ChatGPT deletes the saved sign-in and then revokes it at OpenAI; a revocation that fails is logged and does not keep the connection.
 
+The installation's host and client IDs do not identify an owner. Completion, replacement, refresh and revocation apply only to the initiating profile's ChatGPT connection. A previous workshop-wide sign-in follows the upgrade rule below.
+
 **Where it lives.** Bundled, `prism3d` stores the connections, as it stores profiles and sign-in. It runs the model request: a service that wants AI sends `prism3d` the request and the profile it is for, and gets the answer back. No other service reads a key or a sign-in. Standalone, the filament service runs the same code from the same library, as it does for sign-in ([ADR 0022](0022-filament-product.md)), and its settings screen shows the same AI providers section.
 
-**Keeping keys safe.** Keys and subscription tokens are encrypted with a deployment key kept outside the database, as the project service does for storage credentials ([ADR 0011](0011-settings.md)), and bound to the connection they were saved for. The browser can send a new key but never receives a saved one or a token.
+**Enforcement.** Use the trusted session profile, never an owner supplied in the request body. Check access on the server for lists, status, model discovery, tests, edits, removal and every execution, including retries and backups. Do not reveal another person's connection names, models, usage, errors or existence through direct IDs, duplicate checks, caches or events. An open workshop does not give a guest access to providers. Removing a profile removes its credentials, pending sign-ins and preferences, not shared local services, other profiles' connections or saved workshop work.
+
+**Keeping keys safe.** Keys and subscription tokens are encrypted with a deployment key kept outside the database, as the project service does for storage credentials ([ADR 0011](0011-settings.md)), and bound to the owning profile and connection. The browser can send a new key but never receives a saved one or a token.
+
+**Upgrade from shared connections.** Existing server-wide credentials have no reliable personal owner. Do not assign them to the first profile, copy them to everyone or keep them as a fallback. Disable their use at upgrade and require each person to reconnect with their own credentials. Explain the change before upgrade and provide an explicit cleanup path for old secrets. Keep only confirmed credential-free local services eligible for workshop use. Preserve personal choices where their scope can be established safely; otherwise mark them unavailable until the person chooses again. Do not erase saved purchases or projects.
 
 **Addresses on the network.** An OpenAI-compatible address may be on the local network, such as `http://ollama:11434` beside the Compose stack or `http://ollama.local:11434`. It is allowed only after the person confirms that host when they save it. A confirmed private address may use plain HTTP, because a local model usually has no certificate. Any other address uses HTTPS, and Anthropic, OpenAI, Gemini and xAI always do. No request follows a redirect from HTTPS to HTTP. The server then connects to that host and no other, checks the address after DNS resolution (plain HTTP goes only to private addresses, so a confirmed name that resolves to a public one is not contacted), refuses a redirect to a different host, and caps the response size and the time, as for a self-hosted connector in [ADR 0024](0024-model-connectors.md).
 
@@ -50,11 +71,11 @@ Chosen option: "Connections for the whole server, and each person's choice of mo
 
 ### Consequences
 
-- Good, because AI is set up once for every app and every person, and stays off until someone sets it up.
+- Good, because each person sets up a provider once across apps and can use household infrastructure without sharing a paid account.
 - Good, because a local model, a hosted key and a person's subscription are all first-class, and can be connected side by side.
 - Good, because each person chooses their own model without touching anyone else's.
 - Good, because keys stay in one service, encrypted, and never reach the browser.
-- Bad, because every profile spends the connected providers' keys and plans, a subscription included; nobody keeps a connection of their own.
+- Bad, because people must reconnect previously shared hosted providers and choose their own credentials.
 - Bad, because a model that cannot do what a feature asks is found out only when the feature tries it.
 - Bad, because this is a setting more than one service acts on, kept by one of them, an exception to [ADR 0011](0011-settings.md).
 - Bad, because every AI request in a bundled install passes through `prism3d`.
@@ -62,13 +83,19 @@ Chosen option: "Connections for the whole server, and each person's choice of mo
 
 ### Confirmation
 
-- Tests show a key or token never appears in an API response, and that a key saved for one connection does not open for another.
-- Tests show one person's choice of model is never used for another person's request.
+- Tests with two profiles and a guest show that only the owner can list, test, change, remove or spend a personal connection. A forged ID, switched session or failed preferred model cannot reach another person's provider. A sealed key cannot be moved to another profile or connection.
+- Tests show both profiles can choose a confirmed credential-free local service independently. A keyless public URL and a credentialed local service are not workshop providers. Removing one profile preserves the other person's choices and shared work.
+- Upgrade tests start with shared hosted keys, a credentialed local endpoint, a confirmed keyless local endpoint and existing model preferences. No legacy credential is used implicitly or disclosed. A person without an eligible provider can complete manual entry.
 - Tests show the network-address rules hold: an unconfirmed host, plain HTTP to a public address, plain HTTP to a confirmed name that resolves to a public address, a redirect from HTTPS to HTTP, a redirect to another host, an oversize response, and a timeout are refused.
 - Provider tests run against recorded responses, not a live provider ([ADR 0005](0005-testing-trophy.md)).
 - Review rejects a service other than `prism3d`, or the standalone filament service, reading a provider key or token, a feature that fails without a provider instead of saying what one would add, and a subscription sign-in for a provider whose terms do not permit it.
 
 ## Pros and Cons of the Options
+
+### Personal connections, shared credential-free local providers and personal model choices
+
+- Good, because billing and provider access follow the person while a local model is set up once for the home.
+- Bad, because model lookup, execution and migration must distinguish two scopes.
 
 ### Connections for the whole server, and each person's choice of model
 
@@ -95,7 +122,8 @@ Chosen option: "Connections for the whole server, and each person's choice of mo
 ## More Information
 
 - [ADR 0026](0026-spools-from-invoices.md) is the first feature to use a provider.
-- [ADR 0011](0011-settings.md) names the AI provider as its one shared setting.
+- [ADR 0011](0011-settings.md) assigns AI requests to one service across apps. Central storage does not make credentials shared.
+- [ADR 0024](0024-model-connectors.md) applies the same personal credential boundary to model sites. [#55](https://github.com/burdick-dev/prism3d/issues/55) and [#426](https://github.com/burdick-dev/prism3d/issues/426) cover cloud printers and community accounts.
 - Providers' terms on subscription use by other apps changed several times in 2026. Check each one's own terms before building its sign-in.
 - [Sign in with ChatGPT for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source) describes the ChatGPT route.
 

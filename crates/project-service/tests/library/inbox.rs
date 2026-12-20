@@ -5,6 +5,9 @@ use tokio::task::spawn_blocking;
 
 use super::*;
 
+#[path = "inbox/reviewed.rs"]
+mod reviewed;
+
 struct Inbox {
     api: Api,
     profile: Uuid,

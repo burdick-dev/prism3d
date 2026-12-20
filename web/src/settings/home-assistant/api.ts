@@ -65,29 +65,43 @@ async function request<T>(
   url: string,
   fallback: string,
   decode: (response: Response) => T | Promise<T>,
-  { method = "GET", body, signal, redact, signIn = true }: RequestOptions,
+  options: RequestOptions,
   expectedStatus?: number,
 ): Promise<Result<T>> {
   try {
-    const response = await fetch(url, {
-      method,
-      credentials: "same-origin",
-      headers: body
-        ? { Accept: "application/json", "Content-Type": "application/json" }
-        : { Accept: "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
-      signal,
-    });
-    if (response.status === 401 && signIn) {
-      signInToSettings();
-      return { ok: false, error: "Sign in again to continue." };
-    }
-    if (!response.ok) return refusal(response, fallback, redact);
-    if (expectedStatus && response.status !== expectedStatus) return { ok: false, error: fallback };
-    return { ok: true, data: await decode(response) };
+    return await answered(await send(url, options), fallback, decode, options, expectedStatus);
   } catch {
     return { ok: false, error: fallback };
   }
+}
+
+function send(url: string, { method = "GET", body, signal }: RequestOptions) {
+  const json: Record<string, string> = body === undefined ? {} : { "Content-Type": "application/json" };
+  return fetch(url, {
+    method,
+    credentials: "same-origin",
+    headers: { Accept: "application/json", ...json },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  });
+}
+
+async function answered<T>(
+  response: Response,
+  fallback: string,
+  decode: (response: Response) => T | Promise<T>,
+  { redact, signIn = true }: RequestOptions,
+  expectedStatus?: number,
+): Promise<Result<T>> {
+  if (signIn && response.status === 401) return signedOut();
+  if (!response.ok) return refusal(response, fallback, redact);
+  if (expectedStatus !== undefined && response.status !== expectedStatus) return { ok: false, error: fallback };
+  return { ok: true, data: await decode(response) };
+}
+
+function signedOut(): Result<never> {
+  signInToSettings();
+  return { ok: false, error: "Sign in again to continue." };
 }
 
 async function refusal(response: Response, fallback: string, token?: string): Promise<Result<never>> {

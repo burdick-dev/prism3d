@@ -121,28 +121,8 @@ function ProviderList({
 }) {
   return (
     <div className="ai-panel">
-      {stale ? (
-        <>
-          <Banner>{stale}</Banner>
-          <Button type="button" variant="secondary" disabled={busy} onClick={onRetry}>
-            Read again
-          </Button>
-        </>
-      ) : null}
-      {providers.length === 0 ? (
-        <p>No AI provider is connected. Invoice import can read with one once it is.</p>
-      ) : (
-        <ul className="ai-list" aria-label="Connected providers">
-          {providers.map((provider) => (
-            <li key={provider.id}>
-              <button type="button" className="ai-row" onClick={() => onOpen(provider)}>
-                <span>{providerName(provider)}</span>
-                <span className="quiet">{provider.has_key ? "Key saved" : "No key"}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {stale ? <StaleList why={stale} busy={busy} onRetry={onRetry} /> : null}
+      <Connections providers={providers} onOpen={onOpen} />
       {keeps_keys ? null : (
         <p className="ai-warning">
           This server has no settings key, so it cannot keep a provider key. Its log says how to set one.
@@ -154,6 +134,33 @@ function ProviderList({
         </Button>
       </div>
     </div>
+  );
+}
+
+function StaleList({ why, busy, onRetry }: { why: string; busy: boolean; onRetry: () => void }) {
+  return (
+    <>
+      <Banner>{why}</Banner>
+      <Button type="button" variant="secondary" disabled={busy} onClick={onRetry}>
+        Read again
+      </Button>
+    </>
+  );
+}
+
+function Connections({ providers, onOpen }: { providers: Provider[]; onOpen: (provider: Provider) => void }) {
+  if (providers.length === 0) return <p>No AI provider is connected. Invoice import can read with one once it is.</p>;
+  return (
+    <ul className="ai-list" aria-label="Connected providers">
+      {providers.map((provider) => (
+        <li key={provider.id}>
+          <button type="button" className="ai-row" onClick={() => onOpen(provider)}>
+            <span>{providerName(provider)}</span>
+            <span className="quiet">{provider.has_key ? "Key saved" : "No key"}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -81,16 +81,39 @@ async fn add_with_code(
     profile: Uuid,
     passkey: &Passkey,
     label: &str,
-) -> Result<Option<Uuid>, sqlx::Error> {
+) -> Result<Option<(Uuid, i64)>, sqlx::Error> {
     let mut change = state.pool.begin().await?;
-    let held: Option<Uuid> = sqlx::query_scalar("select id from profiles where id = $1 for share")
-        .bind(profile)
-        .fetch_optional(&mut *change)
-        .await?;
-    if held.is_none() || !device_codes::use_up(&mut change, code, profile).await? {
+    let version: Option<i64> = sqlx::query_scalar(
+        "select access_version from profiles where id = $1 and not suspended for update",
+    )
+    .bind(profile)
+    .fetch_optional(&mut *change)
+    .await?;
+    let Some(mut version) = version else {
         return Ok(None);
+    };
+    let Some(kind) = device_codes::use_up(&mut change, code, profile).await? else {
+        return Ok(None);
+    };
+    if kind == device_codes::Kind::Recovery {
+        // Revoke the old sessions, lost keys and outstanding codes atomically
+        // with enrollment. A failed registration rolls everything back.
+        version = sqlx::query_scalar(
+            "update profiles set access_version=access_version+1 where id=$1 returning access_version",
+        )
+        .bind(profile)
+        .fetch_one(&mut *change)
+        .await?;
+        sqlx::query("delete from join_codes where for_profile=$1 or created_by=$1")
+            .bind(profile)
+            .execute(&mut *change)
+            .await?;
+        sqlx::query("delete from passkeys where profile_id=$1")
+            .bind(profile)
+            .execute(&mut *change)
+            .await?;
     }
     let id = passkey_store::add(&mut change, profile, passkey, label).await?;
     change.commit().await?;
-    Ok(Some(id))
+    Ok(Some((id, version)))
 }

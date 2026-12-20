@@ -8,7 +8,7 @@ From the repository root, `bun install` once, then `bun run check` lints and che
 
 ## Workshop permissions
 
-The [proposed capability matrix, migration and recovery contract](workshop-permissions.md) for [#365](https://github.com/burdick-dev/prism3d/issues/365) distinguishes workshop admission from permission to submit work, operate a printer or administer the installation. It is not yet enforced. The service descriptions below describe current behavior.
+The [workshop permission contract](workshop-permissions.md) for [#365](https://github.com/burdick-dev/prism3d/issues/365) distinguishes admission from permission to act. The server enforces profile administration and personal recovery. Read the [upgrade procedure](workshop-permissions.md#bootstrap-and-upgrade) before migrating. Printer and Filament controls still use the existing admission gates.
 
 ## About build metadata
 

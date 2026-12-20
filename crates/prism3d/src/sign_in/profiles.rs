@@ -84,15 +84,11 @@ pub async fn setup_code(pool: &PgPool) -> Result<Option<String>, sqlx::Error> {
 
 /// The id of a code that is still good, without using it up.
 pub async fn good_code(pool: &PgPool, code: &str) -> Result<Option<Uuid>, sqlx::Error> {
-    // A code that is still good: an invite before it ends, or the setup code while no profile
-    // exists.
-    sqlx::query_scalar(
-        "select id from join_codes where code_hash = $1 and ((kind = 'invite' and expires_at > now()) \
-         or (kind = 'setup' and not exists (select 1 from profiles)))",
-    )
-    .bind(code_hash(code))
-    .fetch_optional(pool)
-    .await
+    // Enrollment rechecks this decision when consuming the code.
+    sqlx::query_scalar("select id from workshop_joinable_codes where code_hash=$1")
+        .bind(code_hash(code))
+        .fetch_optional(pool)
+        .await
 }
 
 /// True while no profile exists, so the next person in needs the setup code.
@@ -102,11 +98,22 @@ pub async fn nobody(pool: &PgPool) -> Result<bool, sqlx::Error> {
         .await
 }
 
-pub async fn profile_exists(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("select exists (select 1 from profiles where id = $1)")
-        .bind(id)
-        .fetch_one(pool)
-        .await
+pub async fn linked_session(
+    pool: &PgPool,
+    profile: Uuid,
+    issuer: &str,
+    subject: &str,
+) -> Result<(Uuid, i64), sqlx::Error> {
+    sqlx::query_as(
+        "select s.link_id,p.access_version from profiles p
+         join profile_sign_ins s on s.profile_id=p.id
+         where p.id=$1 and not p.suspended and s.issuer=$2 and s.subject=$3",
+    )
+    .bind(profile)
+    .bind(issuer)
+    .bind(subject)
+    .fetch_one(pool)
+    .await
 }
 
 /// A provider identity that has just signed in, with the code and name it brought, if any.
@@ -148,6 +155,8 @@ pub async fn admit(pool: &PgPool, arrival: &Arrival<'_>) -> Result<Admission, sq
     .fetch_optional(&mut *change)
     .await?;
     if let Some(profile) = linked {
+        super::permissions::confirm(&mut change, profile).await?;
+        change.commit().await?;
         return Ok(Admission::Linked(profile));
     }
     let Some(code) = arrival.code else {
@@ -179,21 +188,32 @@ pub async fn join(
     id: Uuid,
     name: &str,
 ) -> Result<bool, sqlx::Error> {
-    let used: Option<Uuid> = sqlx::query_scalar(
-        "delete from join_codes where id = $1 and ((kind = 'invite' and expires_at > now()) \
-         or (kind = 'setup' and not exists (select 1 from profiles))) returning id",
+    // Take the roster lock before any code lock, just like nomination.
+    sqlx::query("lock table profiles in row exclusive mode")
+        .execute(&mut *change)
+        .await?;
+    let kind: Option<String> = sqlx::query_scalar(
+        "delete from join_codes where id=$1 and id in
+         (select id from workshop_joinable_codes where id=$1) returning kind",
     )
     .bind(code)
     .fetch_optional(&mut *change)
     .await?;
-    if used.is_none() {
+    let Some(kind) = kind else {
         return Ok(false);
-    }
-    sqlx::query("insert into profiles (id, name) values ($1, $2)")
+    };
+    let admin = matches!(kind.as_str(), "setup" | "admin_recovery");
+    sqlx::query("insert into profiles (id, name, workshop_role) values ($1, $2, $3)")
         .bind(id)
         .bind(name)
+        .bind(if admin { "admin" } else { "member" })
         .execute(&mut *change)
         .await?;
+    if admin {
+        sqlx::query("delete from workshop_admin_bootstrap")
+            .execute(change)
+            .await?;
+    }
     Ok(true)
 }
 

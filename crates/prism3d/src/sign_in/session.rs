@@ -18,7 +18,7 @@ use super::cookie::Session;
 use super::cookie::Way;
 use super::cookie::open_session;
 use super::passkey_store::passkey_of;
-use super::profiles::profile_exists;
+use super::permissions;
 use super::provider::configured;
 use crate::app::AppState;
 
@@ -28,6 +28,7 @@ const SESSION_MAX_AGE: u64 = 14 * 24 * 60 * 60;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .merge(permissions::routes())
         .route("/api/session/check", get(check))
         .route("/api/session/profile", get(profile))
         .route("/api/session/public-api", get(public_api))
@@ -121,26 +122,27 @@ pub async fn current_session(state: &AppState, headers: &HeaderMap) -> Option<Se
     let value = named_cookie(headers, SESSION_COOKIE)?;
     let session = open_session(&state.session_key, &value)?;
     let way_in = match session.way {
-        Way::Provider(id) => configured(&state.providers, id).is_some(),
+        Way::Linked { provider, link } => {
+            let issuer = configured(&state.providers, provider)?.issuer();
+            sqlx::query_scalar(
+                "select exists(select from profile_sign_ins
+                 where profile_id=$1 and link_id=$2 and issuer=$3)",
+            )
+            .bind(session.profile_id)
+            .bind(link)
+            .bind(issuer)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap_or(false)
+        }
         Way::Passkey(id) => passkey_of(&state.pool, id, session.profile_id)
             .await
             .unwrap_or(false),
     };
-    let exists = profile_exists(&state.pool, session.profile_id)
+    let version = permissions::version(&state.pool, session.profile_id)
         .await
-        .unwrap_or(false);
-    (way_in && exists).then_some(session)
-}
-
-/// The caller's session while sign-in is required. Once it is off, a session left from before
-/// stands for no one, since anyone who reaches the workshop is let in alongside it.
-pub async fn signed_in_session(state: &AppState, headers: &HeaderMap) -> Option<Session> {
-    let required = super::policy::required(&state.pool).await.unwrap_or(false);
-    if required {
-        current_session(state, headers).await
-    } else {
-        None
-    }
+        .ok()??;
+    (way_in && session.version == version).then_some(session)
 }
 
 pub fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {

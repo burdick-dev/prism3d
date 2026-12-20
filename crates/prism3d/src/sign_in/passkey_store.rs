@@ -33,27 +33,32 @@ pub async fn credential_ids(
     Ok(ids.into_iter().collect())
 }
 
-/// Holds the way a session signed in until `change` ends, and says whether it is still there: the
-/// passkey still on the profile. Taken after profiles and the sign-in policy, like every writer's
-/// locks. A provider cannot go while the service runs, and the session was checked against the
-/// deployment's providers when it arrived, so a provider's session keeps its way in.
+/// Hold the exact credential after locking its profile. A configured
+/// provider cannot go while the service runs, but the link can.
 pub async fn hold_way(
     change: &mut PgConnection,
     way: Way,
     profile: Uuid,
 ) -> Result<bool, sqlx::Error> {
-    let held: Option<Uuid> = match way {
-        Way::Passkey(id) => {
-            sqlx::query_scalar(
-                "select id from passkeys where id = $1 and profile_id = $2 for share",
+    let held: Option<Uuid> =
+        match way {
+            Way::Passkey(id) => {
+                sqlx::query_scalar(
+                    "select id from passkeys where id = $1 and profile_id = $2 for share",
+                )
+                .bind(id)
+                .bind(profile)
+                .fetch_optional(change)
+                .await?
+            }
+            Way::Linked { link, .. } => sqlx::query_scalar(
+                "select link_id from profile_sign_ins where link_id=$1 and profile_id=$2 for share",
             )
-            .bind(id)
+            .bind(link)
             .bind(profile)
             .fetch_optional(change)
-            .await?
-        }
-        Way::Provider(id) => Some(id),
-    };
+            .await?,
+        };
     Ok(held.is_some())
 }
 
@@ -85,16 +90,22 @@ pub async fn by_credential(
 pub async fn used(
     pool: &PgPool,
     id: Uuid,
+    profile: Uuid,
     result: &AuthenticationResult,
-) -> Result<(), sqlx::Error> {
+) -> Result<Option<i64>, sqlx::Error> {
     let mut change = pool.begin().await?;
-    let saved: Option<Json<Passkey>> =
-        sqlx::query_scalar("select credential from passkeys where id = $1 for update")
-            .bind(id)
-            .fetch_optional(&mut *change)
-            .await?;
-    let Some(Json(mut passkey)) = saved else {
-        return Ok(());
+    super::permissions::confirm(&mut change, profile).await?;
+    let saved: Option<(Json<Passkey>, i64)> = sqlx::query_as(
+        "select k.credential, p.access_version from profiles p
+         join passkeys k on k.profile_id=p.id
+         where k.id=$1 and p.id=$2 and not p.suspended for share of p for update of k",
+    )
+    .bind(id)
+    .bind(profile)
+    .fetch_optional(&mut *change)
+    .await?;
+    let Some((Json(mut passkey), version)) = saved else {
+        return Ok(None);
     };
     passkey.update_credential(result);
     sqlx::query("update passkeys set credential = $2, last_used_at = now() where id = $1")
@@ -102,7 +113,8 @@ pub async fn used(
         .bind(Json(&passkey))
         .execute(&mut *change)
         .await?;
-    change.commit().await
+    change.commit().await?;
+    Ok(Some(version))
 }
 
 /// Adds `passkey` to `profile` with its label, and returns its id.

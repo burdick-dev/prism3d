@@ -34,7 +34,7 @@ export function LinkRfidTag({
   return (
     <SpoolDialog
       title="Link an RFID tag"
-      detail="Tags the printers read now that none of your spools has. Pick the slot this spool is in."
+      detail="Choose the slot this spool is in. Linking the tag also places the spool there."
       className="rfid-dialog"
       onClose={close}
     >
@@ -52,6 +52,7 @@ export function LinkRfidTag({
                 <span>
                   <strong>{name}</strong>
                   <small>{[slot.filament, slot.brand].filter(Boolean).join(" · ")}</small>
+                  {slot.placed ? <small>Placing a different spool moves {slot.placed} to Holding.</small> : null}
                 </span>
                 <button
                   type="button"

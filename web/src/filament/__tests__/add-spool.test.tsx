@@ -65,6 +65,7 @@ describe("adding a spool", () => {
     expect(screen.getByRole("button", { name: "Spool", pressed: true })).toBeTruthy();
     expect(screen.getByText("Empty spool 145 g, from the catalog. Change it if yours differs.")).toBeTruthy();
     expect((screen.getByRole("textbox", { name: "Starting weight" }) as HTMLInputElement).value).toBe("1000 g");
+    expect(screen.getByRole("textbox", { name: "Place" })).toHaveProperty("value", "Holding");
     expect((screen.getByLabelText("Purchased on") as HTMLInputElement).value).toBe(today());
     expect(screen.queryByText(/its own code|links it to the slot/)).toBeNull();
   });

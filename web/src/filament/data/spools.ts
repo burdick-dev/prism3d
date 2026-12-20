@@ -7,6 +7,9 @@ import type { SpoolPrint } from "./prints";
 
 export type PlaceKind = "shelf" | "cabinet" | "dryer" | "ams" | "external" | "used";
 
+/** The display name for an in-stock spool with no physical place, never a place code. */
+export const HOLDING = "Holding";
+
 /**
  * Where a spool is. `path` reads the place and its spot: "Cube shelf, column 3, row 1", "Bookshelf,
  * row 2" when the place has one column, or "H2D A, position 3". `column` and `row` are null with no

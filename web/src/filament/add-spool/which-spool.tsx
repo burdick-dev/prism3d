@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Banner } from "../../ui";
 import { FROM_PRINTERS, navigate } from "../data/location";
 import { candidates, getUntaggedSpools, linkRfidTag, type RfidTag, type UntaggedSpool } from "../data/rfid-tags";
+import { HOLDING } from "../data/spools";
 import { useLoad } from "../data/use-catalog";
 import { ListedCode } from "../listed-code";
 import { SpoolDialog } from "../spool-page/dialog";
@@ -15,6 +16,7 @@ type Asked = {
   tag: RfidTag;
   /** "h3c A · Position 3". */
   where: string;
+  placed?: string;
 };
 
 /**
@@ -41,6 +43,7 @@ export function WhichSpool({
   colorId,
   tag,
   where,
+  placed,
   spools,
   onNew,
 }: Asked & { spools: UntaggedSpool[]; onNew: () => void }) {
@@ -59,10 +62,11 @@ export function WhichSpool({
   return (
     <SpoolDialog
       title="Which of your spools is this?"
-      detail={`${where} reads an RFID tag none of your spools has. Pick the spool it is, and the tag is linked to it.`}
+      detail={`${where} reads an unlinked RFID tag. Picking a spool links the tag and places it here.`}
       className="rfid-dialog"
       onClose={cancel}
     >
+      {placed ? <p>Picking a different spool moves {placed} to Holding.</p> : null}
       <ul className="rfid-choices">
         {candidates(spools, colorId, all).map((spool) => {
           return (
@@ -73,7 +77,7 @@ export function WhichSpool({
                   <ListedCode code={spool.code} />
                 </strong>
                 <small>
-                  {spool.place ?? "Not placed"} · about {Math.round(spool.remaining_grams)} g left
+                  {spool.place ?? HOLDING} · about {Math.round(spool.remaining_grams)} g left
                 </small>
               </span>
               <button

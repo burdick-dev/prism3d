@@ -51,6 +51,7 @@ describe("adding a custom spool", () => {
       "Polymaker",
     );
     expect(field("Product").value).toBe("PolyTerra PLA");
+    expect(field("Place").value).toBe("Holding");
     expect(field("Diameter").value).toBe("1.75 mm");
     expect(
       screen.getByText("Empty spool 145 g, from Polymaker PolyTerra PLA. Change it if yours differs."),

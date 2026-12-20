@@ -13,7 +13,11 @@ const plain: Preview = {
 };
 
 describe("what Import sends", () => {
-  test("choices left as they are send the preview's presets: new places created, nothing else", () => {
+  test("unmapped locations go to Holding instead of creating shelves or using a suggested printer destination", () => {
+    expect(importBody("filament_profiles", "", preview, draftOf(preview))).toMatchObject({
+      places: { Cabinet: { not_placed: true }, Garage: { not_placed: true }, Attic: { not_placed: true } },
+      on_printer: { not_placed: true },
+    });
     const draft = draftOf(plain);
     expect(draft.currency).toBe("GBP");
     expect(importBody("spoolman", "[]", plain, draft)).toEqual({
@@ -23,7 +27,7 @@ describe("what Import sends", () => {
       filaments: {},
       differences: {},
       refills: [],
-      places: { Loft: { create: true } },
+      places: { Loft: { not_placed: true } },
     });
   });
 
@@ -35,11 +39,11 @@ describe("what Import sends", () => {
     };
     const draft = draftOf({ ...plain, places });
     const sent = (chosen: typeof draft) => JSON.stringify(importBody("spoolman", "[]", plain, chosen).places);
-    expect(sent(draft)).toBe('{"__proto__":{"create":true}}');
-    const unticked = { ...draft, places: put(draft.places, "__proto__", { not_placed: true }) };
-    expect(sent(unticked)).toBe('{"__proto__":{"not_placed":true}}');
+    expect(sent(draft)).toBe('{"__proto__":{"not_placed":true}}');
+    const chosen = { ...draft, places: put(draft.places, "__proto__", { create: true }) };
+    expect(sent(chosen)).toBe('{"__proto__":{"create":true}}');
     const proto = "__proto__";
-    expect(unticked.places[proto]).toEqual({ not_placed: true });
+    expect(chosen.places[proto]).toEqual({ create: true });
   });
 
   test("a refill weight left unnamed is left to the import, and spaces are trimmed", () => {

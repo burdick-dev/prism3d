@@ -4,8 +4,10 @@
 import { read } from "./catalog";
 import { shortDay } from "./drying";
 import { counted, grams } from "./format";
+import type { RfidTag } from "./rfid-tags";
 import { send } from "./spool-changes";
-import { colorKey, type FilamentName, type Group, groupKey, type Shelf, type Spool, type SpoolColor } from "./spools";
+import type { FilamentName, Group, Shelf, Spool, SpoolColor } from "./spools";
+import { colorKey, groupKey, HOLDING } from "./spools";
 import { CROWDED, kindParts } from "./spots";
 
 /** A spool as a place card shows it. */
@@ -22,6 +24,7 @@ export type Chip = {
   row: number | null;
   /** Its position in an AMS, or null outside one or with no position yet. */
   position: number | null;
+  has_rfid?: boolean;
   /** Where Return puts it, as a person reads it ("Cube shelf, column 3, row 1"), when it has a home. */
   home: string | null;
   /** For a spool in no place, where its last move took it out of ("H2D A, position 3") and when. */
@@ -34,13 +37,8 @@ export type StoredKind = "shelf" | "cabinet" | "dryer";
 /** The printer an AMS or external holder is on, or for an AMS not attached, the one it was last on. */
 export type PlacePrinter = { id: string; name: string; model: string | null; offline: boolean };
 
-/** A spot whose printer reports something other than the spool without a tag placed there. */
-export type Reported = {
-  /** The AMS position, or null on an external holder. */
-  position: number | null;
-  /** What the printer reports: "Orange PETG". */
-  filament: string;
-};
+/** A mismatch or an unclaimed tag, verified again by the service when linked. */
+export type Reported = { position: number | null; filament: string; rfid_tag?: RfidTag };
 
 /** What a printer's report cannot settle about a spot, as a code the app words. */
 export type PositionNote = {
@@ -122,10 +120,11 @@ export const orderPlaces = (codes: string[]) => send<null>("PUT", "/api/filament
 
 /** A spot a move asks for; `column` is left out in a place with one column. An AMS has positions instead. */
 export type SpotChoice = { column?: number; row?: number; position?: number };
+export type Expected = { place: string; occupants: string[] };
 
 /** Moves the spool to the place with code `place`; null takes it out of every place, and no spot leaves it at none. */
-export const moveSpool = (code: string, place: string | null, spot: SpotChoice | null = null) =>
-  send<Spool>("PUT", `/api/filament/spools/${code}/place`, { place, ...spot });
+export const moveSpool = (code: string, place: string | null, spot: SpotChoice | null = null, expected?: Expected) =>
+  send<Spool>("PUT", `/api/filament/spools/${code}/place`, { place, ...spot, expected });
 
 export const returnSpool = (code: string) => send<Spool>("POST", `/api/filament/spools/${code}/return`);
 
@@ -158,7 +157,7 @@ export function relativeDay(iso: string, now = new Date()): string {
   return `on ${shortDay(iso)}`;
 }
 
-/** A Not placed chip's line: "Bambu Lab PLA Matte · 610 g · taken out of H2D A, position 3 today". */
+/** A Holding chip's line: "Bambu Lab PLA Matte · 610 g · taken out of H2D A, position 3 today". */
 export function notPlacedDetail(chip: Chip, now = new Date()): string {
   const detail = chipText(chip).detail;
   if (!chip.taken_out) return detail;
@@ -203,8 +202,8 @@ export function whereLines(spool: Spool): { line: string; explain: string | null
   if (!place) {
     const home = spool.home?.path ?? null;
     return {
-      line: "Not placed yet",
-      explain: home ? `Back to ${home} when it comes out.` : "Move it to a shelf, a cabinet, a dryer or a printer.",
+      line: HOLDING,
+      explain: home ? `Its home is ${home}.` : "Move it to a shelf, a cabinet, a dryer or a printer.",
       home,
     };
   }

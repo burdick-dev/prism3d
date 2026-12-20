@@ -141,6 +141,24 @@ async fn spools_that_arrived_are_added_to_the_place_with_the_order_details() {
 }
 
 #[tokio::test]
+async fn arrived_spools_default_to_holding_even_with_a_shelf_available() {
+    let service = service().await;
+    shelf(&service).await;
+    let (status, answer) = service
+        .post(IMPORT, purchase(json!({ "to": { "place": null } })))
+        .await;
+    assert_eq!(status, 201, "{answer}");
+    let places = service.get("/api/filament/places").await;
+    let holding = places["not_placed"].as_array().expect("Holding");
+    for code in codes(&answer) {
+        assert!(holding.iter().any(|chip| chip["code"] == code), "{places}");
+    }
+    let counts = spools_held(&service).await;
+    assert_eq!(counts["spools"], 4);
+    assert_eq!(counts["on_order"], 0);
+}
+
+#[tokio::test]
 async fn spools_not_arrived_are_added_on_order() {
     let service = service().await;
 
@@ -216,6 +234,10 @@ async fn a_purchase_that_breaks_a_rule_is_refused_in_words() {
             "Spools on order have no place until they are received.",
         ),
         (purchase(json!({})), "Choose a place to put them in."),
+        (
+            purchase(json!({ "to": { "place": null, "row": 1 } })),
+            "Only a shelf or a cabinet has columns and rows.",
+        ),
         (
             purchase(json!({ "to": { "place": shelf, "position": 1 } })),
             "Only one spool can take an AMS position.",

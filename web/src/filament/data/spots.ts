@@ -3,6 +3,7 @@
 // renders.
 
 import { counted } from "./format";
+import { slotName } from "./rfid-tags";
 
 /** How many columns stand side by side, and how many rows each has. */
 export type Grid = { columns: number; rows: number };
@@ -13,13 +14,14 @@ type Sized = { columns: number | null; rows: number | null };
 /** Anything that may sit at a spot: its column and row, or none when no one has said yet. */
 type Spotted = { column: number | null; row: number | null };
 
-export function gridOf(place: Sized): Grid | null {
-  return place.columns !== null && place.rows !== null ? { columns: place.columns, rows: place.rows } : null;
+/** A 1 × 1 shelf or cabinet is plain storage, including shelves created by file import. */
+export function gridOf({ columns, rows }: Sized): Grid | null {
+  if (columns === null || rows === null || (columns === 1 && rows === 1)) return null;
+  return { columns, rows };
 }
 
-/** "3 columns × 2 rows", or "3 rows" with one column; nothing for a place with one spot. */
-export function sizeText(grid: Grid | null): string | null {
-  if (!grid || (grid.columns === 1 && grid.rows === 1)) return null;
+/** "3 columns × 2 rows", or "3 rows" with one column. */
+function sizeText(grid: Grid): string {
   const rows = counted(grid.rows, "row", "rows");
   return grid.columns > 1 ? `${counted(grid.columns, "column", "columns")} × ${rows}` : rows;
 }
@@ -32,8 +34,8 @@ export function kindParts(place: Sized & { kind: string; dehumidifier: boolean }
   const kinds: Record<string, string> = { shelf: "Shelf", cabinet: "Cabinet", dryer: "Dryer" };
   const kind = kinds[place.kind];
   if (!kind) return [];
-  const size = sizeText(gridOf(place));
-  return [kind, ...(size ? [size] : []), ...(place.dehumidifier ? ["has a dehumidifier"] : [])];
+  const grid = gridOf(place);
+  return [kind, ...(grid ? [sizeText(grid)] : []), ...(place.dehumidifier ? ["has a dehumidifier"] : [])];
 }
 
 /** "Col 3 · Row 1", or "Row 2" in a place with one column. */
@@ -43,6 +45,13 @@ export const spotLabel = (grid: Grid, column: number, row: number) =>
 /** "Column 3, row 1", or "Row 2" in a place with one column, as a sentence says it. */
 export const spotWords = (grid: Grid, column: number, row: number) =>
   grid.columns > 1 ? `Column ${column}, row ${row}` : `Row ${row}`;
+
+/** A destination or current location, including only the spot a person needs to find it. */
+export function placeText(target: Sized & { name: string }, spot: Spotted & { position: number | null }): string {
+  const grid = gridOf(target);
+  if (grid && spot.row !== null) return `${target.name} · ${spotWords(grid, spot.column ?? 1, spot.row)}`;
+  return slotName(target.name, spot.position);
+}
 
 export type Cell<T> = { column: number; row: number; spools: T[] };
 

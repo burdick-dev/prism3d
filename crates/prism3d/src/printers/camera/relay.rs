@@ -30,6 +30,7 @@ use tokio_rustls::client::TlsStream;
 use super::WAIT;
 use super::failure::Failure;
 use super::failure::Problem;
+use crate::printers::bambu::tls::is_certificate_error;
 
 /// A relay to one camera. Dropping it closes both connections.
 pub(super) struct Relay {
@@ -102,6 +103,9 @@ pub(super) async fn connect(
     let camera = match tokio::time::timeout(WAIT, TlsConnector::from(tls).connect(name, tcp)).await
     {
         Ok(Ok(camera)) => camera,
+        Ok(Err(error)) if is_certificate_error(&error) => {
+            return Err(Problem::new(Failure::Certificate, format!("TLS: {error}")));
+        }
         Ok(Err(error)) => return Err(Problem::new(Failure::Unreachable, format!("TLS: {error}"))),
         Err(_) => {
             return Err(Problem::new(

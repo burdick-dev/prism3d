@@ -11,6 +11,7 @@ use super::moonraker;
 use super::pictures::Image;
 use super::prusalink;
 use super::status::PrinterStatus;
+use crate::BambuTrust;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -120,6 +121,7 @@ pub struct Target<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProbeError {
     Unreachable,
+    BambuCertificate,
     /// Authorization is on, and this caller was refused without an API key.
     NeedsToken,
     /// Authorization is on, and the API key that was sent was refused.
@@ -132,6 +134,12 @@ pub enum ProbeError {
     DeveloperModeUnverified,
     /// The printer accepted the connection but sent no status; usually a wrong serial number.
     Silent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StatusError {
+    Unreachable,
+    BambuCertificate,
 }
 
 /// A control a person can send from the card.
@@ -223,6 +231,8 @@ pub enum ControlError {
     Unsupported,
     /// The printer did not answer.
     Unreachable,
+    /// The connection did not authenticate the Bambu printer.
+    BambuCertificate,
     /// A job is printing or paused, so a control meant for an idle printer was not sent.
     Busy,
     /// A move the printer's latest report no longer allows, for this reason.
@@ -263,23 +273,24 @@ impl Protocol {
         self,
         http: &reqwest::Client,
         target: Target<'_>,
+        trust: &BambuTrust,
     ) -> Result<Option<DeveloperMode>, ProbeError> {
         match self {
             Protocol::Moonraker => moonraker::probe(http, target.address, target.secret)
                 .await
                 .map(|()| None),
             Protocol::PrusaLink => prusalink::probe(http, target).await.map(|()| None),
-            Protocol::Bambu => bambu::probe(target).await.map(Some),
+            Protocol::Bambu => bambu::probe(target, trust).await.map(Some),
         }
     }
 
     /// The connection a printer's session keeps. HTTP protocols open nothing between polls;
     /// Bambu keeps its MQTT connection.
-    pub fn live(self) -> Live {
+    pub fn live(self, trust: BambuTrust) -> Live {
         match self {
             Protocol::Moonraker => Live::Moonraker(moonraker::Live::default()),
             Protocol::PrusaLink => Live::PrusaLink(prusalink::Live::default()),
-            Protocol::Bambu => Live::Bambu(bambu::Live::default()),
+            Protocol::Bambu => Live::Bambu(bambu::Live::new(trust)),
         }
     }
 }
@@ -292,14 +303,20 @@ pub enum Live {
 }
 
 impl Live {
-    pub async fn status(
+    pub(super) async fn status(
         &mut self,
         http: &reqwest::Client,
         target: Target<'_>,
-    ) -> Result<PrinterStatus, ()> {
+    ) -> Result<PrinterStatus, StatusError> {
         match self {
-            Live::Moonraker(live) => live.status(http, target.address, target.secret).await,
-            Live::PrusaLink(live) => live.status(http, target).await,
+            Live::Moonraker(live) => live
+                .status(http, target.address, target.secret)
+                .await
+                .map_err(|()| StatusError::Unreachable),
+            Live::PrusaLink(live) => live
+                .status(http, target)
+                .await
+                .map_err(|()| StatusError::Unreachable),
             Live::Bambu(live) => live.status(target).await,
         }
     }
@@ -367,7 +384,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_generic_control_path_cannot_send_a_bambu_command() {
-        let mut live = Protocol::Bambu.live();
+        let mut live = Protocol::Bambu.live(BambuTrust::default());
         let target = Target {
             address: "127.0.0.1",
             username: None,

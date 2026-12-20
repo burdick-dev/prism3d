@@ -1,10 +1,6 @@
 //! The MQTT connection to one Bambu printer: TLS on port 8883, the user `bblp`, and the printer's
 //! LAN access code. A task keeps reading reports: nothing counts until the full report that
 //! answers `pushall` arrives, and each update after it is merged into it.
-//!
-//! Bambu printers present a certificate from Bambu's own authority, which no trust store holds,
-//! so the certificate is not checked, as other local Bambu tools do. The access code still has
-//! to match, and the connection is still encrypted.
 
 mod reader;
 
@@ -23,6 +19,7 @@ use rumqttc::MqttOptions;
 use rumqttc::Packet;
 use rumqttc::QoS;
 use rumqttc::TlsConfiguration;
+use rumqttc::TlsError;
 use rumqttc::Transport;
 use serde_json::Value;
 use tokio::sync::Notify;
@@ -39,6 +36,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub enum LinkError {
     /// The printer answered and refused the access code.
     Refused,
+    Certificate,
     Unreachable,
 }
 
@@ -63,6 +61,7 @@ impl Link {
         address: &str,
         serial: &str,
         access_code: &str,
+        tls: Arc<rustls::ClientConfig>,
         record: Option<RecordBambuMode>,
         conclusive_seen: bool,
     ) -> Result<Self, LinkError> {
@@ -74,9 +73,7 @@ impl Link {
             .set_credentials("bblp", access_code)
             .set_keep_alive(Duration::from_secs(30))
             .set_max_packet_size(4 * 1024 * 1024, 64 * 1024)
-            .set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(
-                tls::config(),
-            )));
+            .set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(tls)));
         let (client, mut events) = AsyncClient::new(options, 16);
         tokio::time::timeout(CONNECT_TIMEOUT, connected(&mut events))
             .await
@@ -223,12 +220,15 @@ async fn connected(events: &mut EventLoop) -> Result<(), LinkError> {
     }
 }
 
-/// A printer answers a wrong access code with a refusal; anything else means it was not reached.
+/// Separate a broker refusing credentials from TLS rejecting its certificate before MQTT begins.
 fn failure(error: &ConnectionError) -> LinkError {
     match error {
         ConnectionError::ConnectionRefused(
             ConnectReturnCode::BadUserNamePassword | ConnectReturnCode::NotAuthorized,
         ) => LinkError::Refused,
+        ConnectionError::Tls(TlsError::Io(error)) if tls::is_certificate_error(error) => {
+            LinkError::Certificate
+        }
         _ => LinkError::Unreachable,
     }
 }

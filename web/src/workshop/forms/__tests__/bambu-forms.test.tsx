@@ -141,6 +141,16 @@ describe("adding a Bambu Lab printer", () => {
 });
 
 describe("recovering from Bambu connection check failures", () => {
+  test("a rejected certificate keeps the Add draft out of the monitoring and save steps", async () => {
+    const api = setupAdd();
+    api.route(addCheck, { status: 422, body: { error: "bambu_certificate" } });
+    const user = await fillAdd();
+    await user.click(screen.getByRole("button", { name: "Check connection" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/could not verify the Bambu printer's certificate/);
+    expect(screen.getByLabelText<HTMLInputElement>("Address").value).toBe(newPrinter.address);
+    expect(screen.queryByRole("button", { name: /monitoring only|I checked Developer Mode|Save printer/ })).toBeNull();
+  });
+
   test("checks again with the same draft and keeps it editable if a retry fails", async () => {
     const api = setupAdd();
     api.route(addCheck, { body: { developer_mode: "off" } });
@@ -447,6 +457,14 @@ describe("rechecking the Bambu edit draft", () => {
 });
 
 describe("recovering from a refused Bambu edit check or save", () => {
+  test("a rejected certificate gives specific advice without opening a controls confirmation", async () => {
+    const { api, user } = await openEdit("unverified", "manual");
+    api.route(editCheck, { status: 422, body: { error: "bambu_certificate" } });
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/check the printer's address and serial number/i);
+    expect(screen.queryByRole("button", { name: "I checked Developer Mode" })).toBeNull();
+  });
+
   test("a staged withdrawal can still be saved after the printer fails a recheck", async () => {
     const { api, user } = await openEdit("unverified", "manual");
     await user.click(screen.getByRole("button", { name: "Return to monitoring only" }));

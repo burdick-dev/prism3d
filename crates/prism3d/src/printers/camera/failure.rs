@@ -15,6 +15,8 @@ pub enum Failure {
     Page,
     /// A Bambu printer refused its camera's connection, as it does while LAN Mode Liveview is off.
     Liveview,
+    /// The camera did not prove the saved printer's identity.
+    Certificate,
 }
 
 impl Failure {
@@ -24,6 +26,7 @@ impl Failure {
             Failure::Unsupported => "unsupported",
             Failure::Page => "page",
             Failure::Liveview => "liveview",
+            Failure::Certificate => "certificate",
         }
     }
 }

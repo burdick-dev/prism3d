@@ -4680,6 +4680,7 @@ dependencies = [
  "urlencoding",
  "uuid",
  "webauthn-rs",
+ "x509-parser 0.18.1",
 ]
 
 [[package]]
@@ -6630,6 +6631,7 @@ name = "test-support"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "rcgen",
  "rusqlite",
  "sha2 0.10.9",
  "sqlx",

@@ -5,11 +5,22 @@
  */
 
 /** `page`: the address is a web page with no stream Prism3D could find beside it. */
-export type FeedState = "connecting" | "live" | "unreachable" | "unsupported" | "unplayable" | "page" | "liveview";
+export type FeedState =
+  | "connecting"
+  | "live"
+  | "unreachable"
+  | "unsupported"
+  | "unplayable"
+  | "page"
+  | "liveview"
+  | "certificate";
+
+export const cameraCertificateMessage =
+  "The camera certificate could not be verified. Check the printer's address and serial in Edit printer.";
 
 /** The feed's state for a failure Prism3D gives by its code. */
 export function failedAs(code: string | undefined): FeedState {
-  if (code === "unsupported" || code === "page" || code === "liveview") return code;
+  if (code === "unsupported" || code === "page" || code === "liveview" || code === "certificate") return code;
   return "unreachable";
 }
 

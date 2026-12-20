@@ -219,6 +219,9 @@ pub(super) async fn send(
         Err(SendError::Control(ControlError::BambuAutomatic)) => {
             Err(ApiError::Conflict("bambu_automatic"))
         }
+        Err(SendError::Control(ControlError::BambuCertificate)) => {
+            Err(ApiError::Unavailable("bambu_certificate"))
+        }
         Err(SendError::Control(ControlError::Unreachable)) => {
             Err(ApiError::Unavailable("unreachable"))
         }

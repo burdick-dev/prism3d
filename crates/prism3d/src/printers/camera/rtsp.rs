@@ -2,6 +2,7 @@
 //! frame is sent when the next one arrives, since the next one's timestamp gives its duration.
 
 use std::future::Future;
+use std::sync::Arc;
 
 use bytes::Bytes;
 use futures::StreamExt;
@@ -14,6 +15,7 @@ use retina::client::SetupOptions;
 use retina::codec::CodecItem;
 use retina::codec::FrameFormat;
 use retina::codec::ParametersRef;
+use rustls::ClientConfig;
 use url::Url;
 
 use super::WAIT;
@@ -36,9 +38,14 @@ const KEPT_FRAMES: usize = 300;
 /// The codec and the init segment, which a new viewer always gets first.
 const PRELUDE: usize = 2;
 
+pub(super) struct BambuLogin<'a> {
+    pub tls: Arc<ClientConfig>,
+    pub access_code: &'a str,
+}
+
 /// Reads the camera at `url` into `feed` until it fails, and says why.
-pub(super) async fn read(url: &Url, feed: &Feed) -> Failure {
-    match stream(url, feed).await {
+pub(super) async fn read(url: &Url, feed: &Feed, bambu: Option<BambuLogin<'_>>) -> Failure {
+    match stream(url, feed, bambu).await {
         Ok(()) => Failure::Unreachable,
         Err(problem) => problem.logged(url),
     }
@@ -103,27 +110,35 @@ struct Playing {
     _relay: Option<Relay>,
 }
 
-/// Where retina connects for the camera at `url`: the camera itself, or for a Bambu printer's
-/// camera, a relay that holds the TLS connection to it.
-async fn dialled(url: &Url) -> Result<(Url, Option<Relay>), Problem> {
-    if url.scheme() != bambu::SCHEME {
-        return Ok((url.clone(), None));
-    }
+/// Where retina connects to a Bambu camera, after its TLS identity has been verified.
+async fn dialled(url: &Url, tls: Arc<ClientConfig>) -> Result<(Url, Relay), Problem> {
     let host = url.host_str().unwrap_or_default();
     let port = url.port().unwrap_or(bambu::PORT);
-    let tls = crate::printers::bambu::tls::config();
     let relay = relay::open(host, port, tls, Failure::Liveview).await?;
-    let mut local = Url::parse(&format!("rtsp://{}{}", relay.address, url.path()))
+    let local = Url::parse(&format!("rtsp://{}{}", relay.address, url.path()))
         .map_err(|error| Problem::new(Failure::Unreachable, format!("relay: {error}")))?;
-    let _ = local.set_username(url.username());
-    let _ = local.set_password(url.password());
-    Ok((local, Some(relay)))
+    Ok((local, relay))
 }
 
-async fn play(url: &Url) -> Result<Playing, Problem> {
-    let (dialled, relay) = dialled(url).await?;
-    let (bare, user) = credentials(&dialled);
-    let creds = user.map(|(username, password)| Credentials { username, password });
+async fn play(url: &Url, bambu: Option<BambuLogin<'_>>) -> Result<Playing, Problem> {
+    let (bare, relay, creds) = match bambu {
+        Some(BambuLogin { tls, access_code }) => {
+            let (local, relay) = dialled(url, tls).await?;
+            let login = Credentials {
+                username: "bblp".to_string(),
+                password: access_code.to_string(),
+            };
+            (local, Some(relay), Some(login))
+        }
+        None => {
+            let (bare, user) = credentials(url);
+            (
+                bare,
+                None,
+                user.map(|(username, password)| Credentials { username, password }),
+            )
+        }
+    };
     let options = SessionOptions::default()
         .creds(creds)
         .user_agent("Prism3D".to_string());
@@ -159,13 +174,13 @@ async fn play(url: &Url) -> Result<Playing, Problem> {
     })
 }
 
-async fn stream(url: &Url, feed: &Feed) -> Result<(), Problem> {
+async fn stream(url: &Url, feed: &Feed, bambu: Option<BambuLogin<'_>>) -> Result<(), Problem> {
     let Playing {
         mut frames,
         index,
         timescale,
         _relay,
-    } = play(url).await?;
+    } = play(url, bambu).await?;
     let mut announced = false;
     let mut pending: Option<Pending> = None;
     let mut sequence = 0u32;

@@ -45,6 +45,7 @@ urlencoding = "2"
 uuid = { version = "1.29.3", features = ["v4", "v5", "serde"] }
 # Passkeys (ADR 0004). State crosses requests in a sealed cookie, and sign-in needs no username.
 webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation", "conditional-ui"] }
+x509-parser = "0.18"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

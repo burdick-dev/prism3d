@@ -23,8 +23,8 @@ use uuid::Uuid;
 use super::Kind;
 use super::failure::Failure;
 use super::feed::Viewer;
-use super::kind;
 use super::pieces::Piece;
+use super::source::Source;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
@@ -41,7 +41,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// The printer's camera: the one saved for it, or a Bambu printer's own.
-async fn camera(state: &AppState, id: Uuid) -> Result<Url, ApiError> {
+async fn camera(state: &AppState, id: Uuid) -> Result<Source, ApiError> {
     super::of_printer(&state.pool, &state.cameras, id)
         .await
         .map_err(internal("camera lookup"))?
@@ -81,8 +81,8 @@ async fn stream(
     upgrade: WebSocketUpgrade,
 ) -> ApiResult<Response> {
     same_origin(&headers)?;
-    let url = camera(&state, id).await?;
-    let viewer = (kind(&url) == Kind::Rtsp).then(|| state.cameras.watch(&url));
+    let source = camera(&state, id).await?;
+    let viewer = (source.kind() == Kind::Rtsp).then(|| state.cameras.watch(&source));
     Ok(upgrade.on_upgrade(move |socket| relay(socket, viewer)))
 }
 
@@ -145,18 +145,23 @@ fn part(jpeg: &Bytes) -> Bytes {
 /// Why the printer's camera last failed, for an image that cannot say: `{"error": code}`, or 204
 /// when it has not failed since it was last opened.
 async fn failure(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
-    let url = camera(&state, id).await?;
-    Ok(match state.cameras.failure(&url) {
-        Some(failure) => axum::Json(serde_json::json!({ "error": failure.code() })).into_response(),
+    let source = camera(&state, id).await?;
+    let response = match state.cameras.failure(&source) {
+        Some(failure) => failure_body(failure).into_response(),
         None => StatusCode::NO_CONTENT.into_response(),
-    })
+    };
+    Ok(([(header::CACHE_CONTROL, "no-store")], response).into_response())
+}
+
+fn failure_body(failure: Failure) -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({ "error": failure.code() }))
 }
 
 /// The camera's newest picture as a JPEG, for a finish photo or a notification. 502 says why when
 /// the camera cannot give one.
 async fn snapshot(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
-    let url = camera(&state, id).await?;
-    Ok(match state.cameras.snapshot(&url).await {
+    let source = camera(&state, id).await?;
+    Ok(match state.cameras.snapshot(&source).await {
         Ok(jpeg) => (
             [
                 (header::CONTENT_TYPE, "image/jpeg"),
@@ -168,7 +173,8 @@ async fn snapshot(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiRes
             .into_response(),
         Err(failure) => (
             StatusCode::BAD_GATEWAY,
-            axum::Json(serde_json::json!({ "error": failure.code() })),
+            [(header::CACHE_CONTROL, "no-store")],
+            failure_body(failure),
         )
             .into_response(),
     })
@@ -177,11 +183,11 @@ async fn snapshot(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiRes
 /// The camera as MJPEG, for an `<img>`. It answers once the first frame is in, and with 502 if
 /// none comes, so the image fails rather than waits.
 async fn mjpeg(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
-    let url = camera(&state, id).await?;
-    if kind(&url) != Kind::Mjpeg {
+    let source = camera(&state, id).await?;
+    if source.kind() != Kind::Mjpeg {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
-    let mut viewer = state.cameras.watch(&url);
+    let mut viewer = state.cameras.watch(&source);
     let first = next_frame(&mut viewer)
         .await
         .ok_or(ApiError::Status(StatusCode::BAD_GATEWAY))?;

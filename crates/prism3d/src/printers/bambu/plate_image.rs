@@ -11,6 +11,7 @@ use super::link::split_port;
 use super::report;
 use super::slicer;
 use super::slicer::Planned;
+use crate::BambuTrust;
 use crate::printers::pictures::Image;
 use crate::printers::protocol::Target;
 
@@ -26,7 +27,13 @@ pub struct Read {
 }
 
 /// The plate image and planned grams for `job`, while the printer's `report` still names that job.
-pub async fn plate_image(report: &Value, target: Target<'_>, port: u16, job: &str) -> Read {
+pub async fn plate_image(
+    report: &Value,
+    target: Target<'_>,
+    trust: &BambuTrust,
+    port: u16,
+    job: &str,
+) -> Read {
     let Some(print) = report.get("print") else {
         return Read::default();
     };
@@ -35,18 +42,22 @@ pub async fn plate_image(report: &Value, target: Target<'_>, port: u16, job: &st
         return Read::default();
     }
     let job = (job, status.job_id.as_deref());
-    read_3mf(print, target, port, job).await.unwrap_or_default()
+    read_3mf(print, target, trust, port, job)
+        .await
+        .unwrap_or_default()
 }
 
 /// Reads the 3MF of the job named `job.0`, whose printer's id is `job.1`.
 async fn read_3mf(
     print: &Value,
     target: Target<'_>,
+    trust: &BambuTrust,
     port: u16,
     job: (&str, Option<&str>),
 ) -> Option<Read> {
     let (host, _) = split_port(target.address);
-    let mut files = Files::open(host, port, target.secret?).await?;
+    let config = trust.files_config(target.serial?);
+    let mut files = Files::open(host, port, target.secret?, config).await?;
     let (path, size) = locate(&mut files, print).await?;
     let directory = directory(&mut files, &path, size).await?;
     let plate = plate(print);

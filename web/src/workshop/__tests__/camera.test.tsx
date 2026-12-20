@@ -223,6 +223,13 @@ describe("why an MJPEG camera failed", () => {
 describe("a Bambu printer's camera", () => {
   const bambu: Camera = { kind: "rtsp", shown: "rtsps://192.168.19.80:322/streaming/live/1" };
 
+  test("an RTSPS certificate failure asks the operator to verify the printer's identity", async () => {
+    workshop({ camera: bambu });
+    const { feed } = await openCamera();
+    FakeSocket.opened[0].say(JSON.stringify({ error: "certificate" }));
+    expect((await feed.findByRole("alert")).textContent).toContain("Check the printer's address and serial");
+  });
+
   test("turned away by the printer, asks for LAN Mode Liveview, and Try again asks again", async () => {
     workshop({ camera: bambu });
     const { user, feed } = await openCamera();

@@ -1,5 +1,7 @@
 //! The bundled Library API, backed by disposable Postgres and RustFS.
 
+#[path = "library/artifacts.rs"]
+mod artifacts;
 #[path = "library/credit.rs"]
 mod credit;
 #[path = "library/design_links.rs"]

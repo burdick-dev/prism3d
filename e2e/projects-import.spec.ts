@@ -71,14 +71,18 @@ function isImportReceipt(response: Response) {
 }
 
 // The server really saves the project. Only delivery of its first response fails.
-async function loseFirstSaveResponse(page: Page, beforeAbort?: () => Promise<void>) {
+async function loseFirstSaveResponse(
+  page: Page,
+  beforeAbort?: () => Promise<void>,
+  endpoint = "**/api/projects/library",
+) {
   let status: number | undefined;
   let uploads = 0;
   let receipts = 0;
   page.on("response", (response) => {
     if (isImportReceipt(response)) receipts++;
   });
-  await page.route("**/api/projects/library", async (route) => {
+  await page.route(endpoint, async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     if (++uploads > 1) return route.continue();
     status = (await route.fetch()).status();
@@ -207,6 +211,25 @@ async function findWallHook(page: Page, title: string, site = printables) {
   return { search, trigger, dialog, requests };
 }
 
+test("saving a private Discover link transfers only text and never opens the listing", async ({ page }) => {
+  const title = "Bookmark wall hook";
+  const { requests } = await findWallHook(page, title, {
+    ...printables,
+    thumbnail: `https://www.printables.com/untrusted.png`,
+  });
+  const imports: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().includes("/api/projects/library")) imports.push(req.url());
+  });
+  await page.getByRole("link", { name: "Save a link only" }).click();
+  await expect(page.getByLabel("Address", { exact: true })).toHaveValue(listing);
+  await expect(page.getByLabel("Title", { exact: true })).toHaveValue(title);
+  await page.getByRole("button", { name: "Save link", exact: true }).click();
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  expect(requests).toEqual([]);
+  expect(imports).toEqual([]);
+});
+
 test("MakerWorld keeps the profile link and only visits the site on a user action", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 700 });
   const model = "https://makerworld.com/en/models/4321-clip";
@@ -222,10 +245,12 @@ test("MakerWorld keeps the profile link and only visits the site on a user actio
   await expect(dialog.getByText("Fixture profile · Profile 8765")).toBeVisible();
   await expect(dialog.getByRole("link", { name: "Open MakerWorld" })).toHaveAttribute("href", url);
   await expect(dialog.getByText(/permission to store/)).toHaveCount(0);
-  const zone = dialog.getByRole("group", { name: "3MF file" });
+  const zone = dialog.getByRole("group", { name: "Design files" });
   await zone.drop({ data: { "text/uri-list": url } });
   await expect(dialog.getByRole("alert")).toContainText("not a link");
   await zone.drop({ files: clipFile("community.3mf") });
+  await expect(dialog.getByText(url, { exact: false })).toBeVisible();
+  await dialog.getByRole("button", { name: "Save to Library" }).click();
   await expect(page.getByRole("link", { name: "View on MakerWorld" })).toHaveAttribute("href", url);
   await page.reload();
   await page.getByLabel("Attribution for community.3mf, revision 1", { exact: true }).click();
@@ -266,18 +291,32 @@ test("dropping a Discover 3MF keeps its listing and retries a lost response with
   expect(await dialog.evaluate((element) => element.matches(":modal"))).toBe(true);
   await expect(dialog.getByRole("link", { name: "Open Printables" })).toHaveAttribute("href", listing);
 
-  const zone = dialog.getByRole("group", { name: "3MF file" });
-  await expect(dialog.getByRole("button", { name: "Choose file" })).toBeEnabled();
+  const zone = dialog.getByRole("group", { name: "Design files" });
+  await expect(dialog.getByRole("button", { name: "Choose files" })).toBeEnabled();
   await zone.drop({ data: { "text/uri-list": listing } });
   await expect(dialog.getByRole("alert")).toContainText("not a link");
-  const firstSaveStatus = await loseFirstSaveResponse(page, async () => {
-    await expect(dialog.getByRole("status")).toContainText("Saving");
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeVisible();
+  const firstSaveStatus = await loseFirstSaveResponse(
+    page,
+    async () => {
+      await expect(dialog.getByRole("status")).toContainText("Saving");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeVisible();
+    },
+    "**/api/projects/library/grouped",
+  );
+  let firstLookup = true;
+  await page.route("**/api/projects/library/receipts/*", async (route) => {
+    if (!firstLookup) return route.continue();
+    firstLookup = false;
+    await route.abort();
   });
   await zone.drop({ files: untitled });
-  const retry = dialog.getByRole("button", { name: "Retry import" });
+  const save = dialog.getByRole("button", { name: "Save to Library" });
+  await expect(save).toBeEnabled();
+  expect(firstSaveStatus().uploads).toBe(0);
+  await save.click();
+  const retry = dialog.getByRole("button", { name: "Check receipt" });
   await expect(retry).toBeVisible();
   expect(firstSaveStatus().status).toBe(201);
   await page.keyboard.press("Escape");
@@ -312,12 +351,15 @@ test("Escape returns to the Discover result for a keyboard file import", async (
 
   await page.keyboard.press("Enter");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Choose file" })).toBeEnabled();
-  await dialog.getByLabel("Choose file", { exact: true }).dispatchEvent("cancel", { bubbles: true });
+  await expect(dialog.getByRole("button", { name: "Choose files" })).toBeEnabled();
+  await dialog.getByLabel("Choose files", { exact: true }).dispatchEvent("cancel", { bubbles: true });
   await expect(dialog).toBeVisible();
   const choosing = page.waitForEvent("filechooser");
-  await dialog.getByRole("button", { name: "Choose file" }).press("Enter");
+  await dialog.getByRole("button", { name: "Choose files" }).press("Enter");
   await (await choosing).setFiles(untitled);
+  const save = dialog.getByRole("button", { name: "Save to Library" });
+  await expect(save).toBeEnabled();
+  await save.press("Enter");
   await expectImportedWallHook(page, title);
 });
 
@@ -329,9 +371,11 @@ test("Discover imports a server Inbox file with its listing and no local file ch
   await trigger.click();
   await (await opened).close();
   await dialog.getByRole("button", { name: "Choose from Inbox" }).click();
-  const choose = dialog.getByRole("button", { name: "Import hook.3mf", exact: true });
+  const choose = dialog.getByRole("button", { name: "Select hook.3mf", exact: true });
   await expect(choose).toBeEnabled();
   await choose.click();
+  await expect(dialog.getByText(/already on the server/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Save to Library" }).click();
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", listing);
   await expectProjectDownloads(page, hook, unzipSync(untitled.buffer));

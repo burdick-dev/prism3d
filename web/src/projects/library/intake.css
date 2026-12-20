@@ -74,6 +74,7 @@ form .intake-panel .drop-zone {
 }
 
 .intake-link {
+  text-align: left;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.25rem 0.5rem;

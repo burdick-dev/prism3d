@@ -39,6 +39,46 @@ fn additions(item: &Value) -> Value {
 }
 
 #[tokio::test]
+async fn discovery_is_presentation_for_the_reviewed_listing_not_file_credit() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let writer = Uuid::new_v4();
+    let location = local::location(&api, writer).await;
+    let mut plan = bundled(location, &["clip.3mf"]);
+    plan["destination"]["title"] = Value::Null;
+    plan["discovery"] = json!({
+        "title":"  Workshop clip ", "snippet":"Fits a rail.",
+        "thumbnail_url":"https://models.example/untrusted.png"
+    });
+    let request = |p: &Value| bundle(p, zip(&[("clip.3mf", &fixture())]));
+    response_json(send(&api, writer, request(&plan)).await, 422).await;
+    plan["entries"][0]["attribution"] = json!({"source_url":SOURCE});
+    let saved = response_json(send(&api, writer, request(&plan)).await, 201).await;
+    let path = format!("/{}", uuid(&saved["project_id"]));
+    let project = response_json(api.get(&path, Some(writer)).await, 200).await;
+    assert_eq!(project["title"], "Workshop clip");
+    assert_eq!(project["discovery"]["snippet"], "Fits a rail.");
+    assert!(project["discovery"]["thumbnail_url"].is_null());
+    let history = response_json(api.get(&format!("{path}/files"), Some(writer)).await, 200).await;
+    let credit = &history["files"][0]["revisions"][0]["attribution"];
+    assert_eq!(credit["user"], json!({"source_url":SOURCE}));
+    assert_eq!(credit["method"], "zip");
+    assert_eq!(
+        response_json(send(&api, writer, request(&plan)).await, 200).await,
+        saved
+    );
+    plan["discovery"]["title"] = json!("Other");
+    response_json(send(&api, writer, request(&plan)).await, 409).await;
+    for invalid in ["a\0b".to_owned(), "x".repeat(4097)] {
+        plan["discovery"]["title"] = json!(invalid);
+        response_json(send(&api, writer, request(&plan)).await, 422).await;
+    }
+    let mut existing = additions(&project);
+    existing["discovery"] = json!({"title":"Not a replacement"});
+    response_json(send(&api, writer, loose(&existing)).await, 422).await;
+}
+
+#[tokio::test]
 async fn a_single_file_receipt_prevents_grouped_additions_with_the_same_id() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
@@ -383,8 +423,10 @@ async fn grouped_receipts_are_private_and_cannot_be_reused_for_another_selection
     let missing_scope = request(&api, writer, loose(&plan)).send().await.unwrap();
     response_json(missing_scope, 412).await;
     let mut invalid = plan.clone();
-    invalid["entries"][0]["id"] = plan["entries"][1]["id"].clone();
-    response_json(send(&api, writer, loose(&invalid)).await, 422).await;
+    // Both targets must be valid so this actually reaches the duplicate-ID check.
+    invalid["entries"][2]["id"] = plan["entries"][1]["id"].clone();
+    let duplicate = response_json(send(&api, writer, loose(&invalid)).await, 422).await;
+    assert_eq!(duplicate["error"], "Give each entry a distinct ID.");
     invalid = plan.clone();
     invalid["storage_basis"] = json!("download");
     response_json(send(&api, writer, loose(&invalid)).await, 422).await;

@@ -239,23 +239,31 @@ fn non_empty(text: &str) -> Option<String> {
 }
 
 fn discovery(fields: &mut HashMap<String, String>) -> Option<Discovery> {
-    let title = fields
-        .remove("search_title")
-        .and_then(|text| non_empty(&text));
-    let snippet = fields
-        .remove("search_snippet")
-        .and_then(|text| non_empty(&text));
-    let thumbnail_url = fields
-        .remove("search_thumbnail_url")
-        .and_then(|url| crate::discover::brave_preview_url(&url));
-    if title.is_none() && snippet.is_none() && thumbnail_url.is_none() {
-        return None;
+    Discovery {
+        title: fields.remove("search_title"),
+        snippet: fields.remove("search_snippet"),
+        thumbnail_url: fields.remove("search_thumbnail_url"),
     }
-    Some(Discovery {
-        title,
-        snippet,
-        thumbnail_url,
-    })
+    .normalized()
+}
+
+impl Discovery {
+    pub(super) fn normalized(self) -> Option<Self> {
+        let title = self.title.as_deref().and_then(non_empty);
+        let snippet = self.snippet.as_deref().and_then(non_empty);
+        let thumbnail_url = self
+            .thumbnail_url
+            .as_deref()
+            .and_then(crate::discover::brave_preview_url);
+        if title.is_none() && snippet.is_none() && thumbnail_url.is_none() {
+            return None;
+        }
+        Some(Self {
+            title,
+            snippet,
+            thumbnail_url,
+        })
+    }
 }
 
 fn file_name(field: &Field<'_>, mode: Mode) -> Result<String, ApiError> {

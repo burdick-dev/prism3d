@@ -14,33 +14,24 @@ type Props = {
 export function ProviderDetails({ view: { provider, checked, notice }, editor }: Props) {
   const [removing, setRemoving] = useState(false);
   const { show, pending, edited } = editor;
-  const signsIn = provider.kind === "chatgpt";
+  const kept = keeping(provider);
 
   return (
     <div className="ai-panel">
       <h3>{providerName(provider)}</h3>
       <p className="quiet">Server connection · every profile can use it</p>
-      <Kept provider={provider} checked={checked} />
-      {signsIn ? <UsageLinks /> : null}
+      <Kept kept={kept} checked={checked} />
+      {kept.links ? <UsageLinks /> : null}
       <p>
-        This connects the provider only. Each person chooses their own models in Settings → Filament.
-        {signsIn ? " Sign in again replaces the saved sign-in only once the new one completes." : ""} Removing a
-        provider removes it for every profile.
+        This connects the provider only. Each person chooses their own models in Settings → Filament.{kept.replaces}{" "}
+        Removing a provider removes it for every profile.
       </p>
       <div className="actions">
         <Button type="button" onClick={() => show({ at: "list" })}>
           Done
         </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() =>
-            show(
-              signsIn ? { at: "chatgpt", replacing: provider } : { at: "form", kind: provider.kind, editing: provider },
-            )
-          }
-        >
-          {signsIn ? "Sign in again" : "Edit connection"}
+        <Button type="button" variant="secondary" onClick={() => show(kept.changing)}>
+          {kept.change}
         </Button>
         <Button
           type="button"
@@ -75,17 +66,40 @@ function UsageLinks() {
   );
 }
 
+/** How a connection is kept and changed: ChatGPT by its sign-in, any other provider by its key. */
+function keeping(provider: Provider) {
+  if (provider.kind === "chatgpt") {
+    return {
+      what: "Sign-in",
+      saved: "Signed in · not shown again",
+      checked: "Saved after a successful sign-in",
+      change: "Sign in again",
+      changing: { at: "chatgpt", replacing: provider } as View,
+      replaces: " Sign in again replaces the saved sign-in only once the new one completes.",
+      links: true,
+    };
+  }
+  return {
+    what: "Key",
+    saved: provider.has_key ? "Key saved · not shown again" : "No key",
+    checked: "Saved after a successful check",
+    change: "Edit connection",
+    changing: { at: "form", kind: provider.kind, editing: provider } as View,
+    replaces: "",
+    links: false,
+  };
+}
+
 /** What is saved for the connection, and whether it was just checked. */
-function Kept({ provider, checked }: { provider: Provider; checked: boolean }) {
-  const signsIn = provider.kind === "chatgpt";
+function Kept({ kept, checked }: { kept: ReturnType<typeof keeping>; checked: boolean }) {
   return (
     <dl className="ai-details">
-      <dt>{signsIn ? "Sign-in" : "Key"}</dt>
-      <dd>{signsIn ? "Signed in · not shown again" : provider.has_key ? "Key saved · not shown again" : "No key"}</dd>
+      <dt>{kept.what}</dt>
+      <dd>{kept.saved}</dd>
       {checked ? (
         <>
           <dt>Check</dt>
-          <dd role="status">{signsIn ? "Saved after a successful sign-in" : "Saved after a successful check"}</dd>
+          <dd role="status">{kept.checked}</dd>
         </>
       ) : null}
     </dl>

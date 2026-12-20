@@ -91,7 +91,13 @@ function SlotForm({
   const tag = tagOfParams(params);
   const which = useWhichSpool(tag ? color.id : null);
   const form = fromSlot(color, tag, slot.place, slotPercent(params));
-  const from = { form, printer: slot.place?.name ?? null, slot: slotWhere(slot, params), search: slotOnly(params) };
+  const from = {
+    form,
+    printer: slot.place?.name ?? null,
+    slot: slotWhere(slot, params),
+    search: slotOnly(params),
+    placed: slot.placed?.code,
+  };
   const where = slot.place ? slotName(slot.place.name, slot.place.position) : slotPath(params);
   return (
     <>
@@ -104,7 +110,14 @@ function SlotForm({
         notice={tag && which.unread ? <Banner>{UNREAD_UNTAGGED}</Banner> : null}
       />
       {tag && which.asking && which.spools ? (
-        <WhichSpool colorId={color.id} tag={tag} where={where} spools={which.spools} onNew={which.answer} />
+        <WhichSpool
+          colorId={color.id}
+          tag={tag}
+          where={where}
+          placed={from.placed}
+          spools={which.spools}
+          onNew={which.answer}
+        />
       ) : null}
     </>
   );

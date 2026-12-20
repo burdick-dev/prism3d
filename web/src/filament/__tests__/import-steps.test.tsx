@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Preview } from "../data/import";
-import { DRYER, FILE, IMPORT, openImport, PETG_CABINET, PREVIEW, preview, RACK } from "./import-fixtures";
+import { DRYER, FILE, IMPORT, openImport, PETG_CABINET, PREVIEW, preview } from "./import-fixtures";
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -43,17 +43,22 @@ async function chooseFilaments(user: User) {
 async function choosePlaces(user: User) {
   await user.click(button("Next: places"));
   expect(
-    screen.getByText("4 locations in the file. 1 matches one of your places, 1 need you to pick, and 2 are new."),
+    screen.getByText("4 locations in the file. 1 matches one of your places, 1 is close, and 2 are new."),
   ).toBeTruthy();
   const places = region("Places");
   expect(within(places).getByText("4 places · 1 to check")).toBeTruthy();
   expect(within(places).getByText("Same as your Rack A")).toBeTruthy();
   expect(within(places).getByText("2 spools · close to 2 of yours")).toBeTruthy();
   expect(within(places).getByText(/^1 spool · Printer: H3C · Prism3D never puts/)).toBeTruthy();
-  expect(select("Place for spools on a printer").value).toBe(RACK);
+  expect(within(places).getByText("Go to Holding")).toBeTruthy();
+  for (const location of ["spools on a printer", "Cabinet", "Garage", "Attic"]) {
+    const options = within(select(`Place for ${location}`));
+    expect(options.getByRole("option", { name: "Holding", selected: true })).toBeTruthy();
+  }
   await user.selectOptions(select("Place for Cabinet"), "PETG cabinet");
-  expect(select("Place for Attic").value).toBe("new");
-  await user.selectOptions(select("Place for Attic"), "Not placed");
+  await user.selectOptions(select("Place for Attic"), "A new place, Attic");
+  await user.selectOptions(select("Place for Attic"), "Holding");
+  await user.selectOptions(select("Place for Garage"), "A new place, Garage");
   await user.click(button("Rename Garage"));
   await user.type(screen.getByRole("textbox", { name: "New name for Garage" }), "Garage shelf");
   await user.selectOptions(await screen.findByRole("combobox", { name: "Place for spools on a printer" }), "Dryer");
@@ -170,7 +175,6 @@ describe("importing spools: a refusal", () => {
     await user.selectOptions(select("Choice for Acme PLA Matte · Moss"), "Don’t import");
     await user.click(button("Next: places"));
     await user.selectOptions(select("Place for Cabinet"), "A new place, Cabinet");
-    await user.selectOptions(select("Place for spools on a printer"), "Not placed");
     await user.click(button("Next: check"));
     await user.click(button("Import 11 spools"));
 
@@ -183,7 +187,7 @@ describe("importing spools: a refusal", () => {
       filaments: { moss: { skip: true } },
       differences: {},
       refills: [{ empty_grams: 165, reusable_spool_id: "type-sunlu" }],
-      places: { Garage: { create: true }, Attic: { create: true }, Cabinet: { create: true } },
+      places: { Garage: { not_placed: true }, Attic: { not_placed: true }, Cabinet: { create: true } },
       on_printer: { not_placed: true },
     });
   });
@@ -228,7 +232,7 @@ describe("importing spools: nothing to ask", () => {
     expect(screen.queryByRole("region")).toBeNull();
     await user.click(button("Next: places"));
     expect(
-      screen.getByText("1 location in the file. 1 matches one of your places, 0 need you to pick, and 0 are new."),
+      screen.getByText("1 location in the file. 1 matches one of your places, 0 are close, and 0 are new."),
     ).toBeTruthy();
     expect(screen.queryByText("No location")).toBeNull();
     expect(screen.queryByText("On a printer in the file")).toBeNull();
@@ -377,6 +381,7 @@ describe("importing spools: a new place", () => {
     const api = openImport();
     await toFilaments(user);
     await user.click(button("Next: places"));
+    await user.selectOptions(select("Place for Garage"), "A new place, Garage");
     await user.click(button("Rename Garage"));
     const name = screen.getByRole("textbox", { name: "New name for Garage" });
     await user.type(name, "Shed");
@@ -405,13 +410,11 @@ describe("importing spools: a new place", () => {
     await toFilaments(user);
     await user.click(button("Next: places"));
     expect(
-      screen.getByText(
-        "A place that matches one of yours is used as it is. For each new place, create it or pick one of yours.",
-      ),
+      screen.getByText("Exact matches keep their place. Other spools go to Holding unless you choose a place."),
     ).toBeTruthy();
     expect([...select("Place for Garage").options].map((option) => option.text)).toEqual([
       "A new place, Garage",
-      "Not placed",
+      "Holding",
       "Rack A",
       "PLA cabinet",
       "PETG cabinet",
@@ -424,6 +427,6 @@ describe("importing spools: a new place", () => {
     await user.click(button(/^Import \d+ spools$/));
 
     await screen.findByRole("heading", { level: 1, name: "Filament" });
-    expect(sentImport(api)).toMatchObject({ places: { Garage: { place: DRYER }, Attic: { create: true } } });
+    expect(sentImport(api)).toMatchObject({ places: { Garage: { place: DRYER }, Attic: { not_placed: true } } });
   });
 });

@@ -1,4 +1,8 @@
 /* A filament's data sheet (Figma 175:3637). */
+.datasheet {
+  container-type: inline-size;
+}
+
 .datasheet-head {
   display: flex;
   flex-wrap: wrap;
@@ -11,15 +15,30 @@
 }
 
 .datasheet-head p {
+  flex-basis: 100%;
+  order: 1;
   color: var(--accent);
   font: var(--type-secondary);
+  overflow-wrap: anywhere;
 }
 
 .datasheet-groups {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 32px;
+  gap: 16px 32px;
+  overflow-wrap: anywhere;
+}
+
+/* Keep both directions together; only pair Thermal and Other when the card has room. */
+.datasheet .mechanical {
+  grid-column: 1 / -1;
+}
+
+@container (min-width: 560px) {
+  .datasheet-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .datasheet table {
@@ -36,7 +55,6 @@
 
 .datasheet td {
   font: var(--type-body-strong);
-  white-space: nowrap;
 }
 
 .datasheet tbody tr {
@@ -51,20 +69,6 @@
 
 .datasheet thead th + th,
 .datasheet td {
-  width: 110px;
   padding-left: 8px;
   text-align: right;
-}
-
-/* Mechanical results have an X-Y and a Z column. */
-.datasheet .mechanical thead th + th,
-.datasheet .mechanical td {
-  width: 76px;
-}
-
-@media (max-width: 1199px) {
-  .datasheet-groups {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
 }

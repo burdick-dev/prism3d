@@ -3,7 +3,7 @@ import { materialName } from "../../material";
 import { Chip } from "../catalog/filters";
 import type { Color, Filament } from "../data/catalog";
 import { weight } from "../data/format";
-import type { BoughtAs } from "../data/spools";
+import { type BoughtAs, HOLDING } from "../data/spools";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 import { emptySpool, type Form, type Sized, sizesOf, withBoughtAs, withSize } from "./form";
@@ -118,7 +118,7 @@ export function ThisSpoolCard({ form, setForm, place }: Editing & { place?: stri
           <Field label="Remaining now" inputMode="decimal" {...bind("remaining")} />
         )}
         <Field label="Starting weight" inputMode="decimal" {...bind("starting")} />
-        {place === undefined ? null : <Field label="Place" wide value={place} readOnly />}
+        <Field label="Place" wide value={place ?? form.pickedSlot ?? HOLDING} readOnly />
         <Field label="Purchased from" {...bind("seller")} />
         <Field label="Purchase order number" {...bind("orderNumber")} />
         <Field label="Price" inputMode="decimal" {...bind("price")} />

@@ -9,6 +9,7 @@ import { useNarrow } from "../data/use-narrow";
 import { unreadSpools } from "../data/use-spools";
 import { RecordDrying } from "../drying/record-drying";
 import { Sections } from "../frame";
+import { Assignments } from "./assign-spool";
 import { EditOrder } from "./edit-order";
 import { NotPlacedCard } from "./not-placed";
 import { StorageCard } from "./place-card";
@@ -59,16 +60,18 @@ export function Places() {
       <Sections current="Places" />
       {error ? <Banner>{error}</Banner> : null}
       {places ? (
-        <Columns
-          answer={places}
-          layout={placesLayout}
-          climate={climate}
-          narrow={narrow}
-          ordering={ordering}
-          onOrdered={() => setOrdering(false)}
-          reload={reload}
-          open={setOpen}
-        />
+        <Assignments places={places}>
+          <Columns
+            answer={places}
+            layout={placesLayout}
+            climate={climate}
+            narrow={narrow}
+            ordering={ordering}
+            onOrdered={() => setOrdering(false)}
+            reload={reload}
+            open={setOpen}
+          />
+        </Assignments>
       ) : null}
       {!places && !error ? (
         <p className="quiet" aria-live="polite">
@@ -80,7 +83,7 @@ export function Places() {
   );
 }
 
-/** Storage with Not placed beside the printers; on a phone, one column with Reusable spools last. */
+/** Storage with Holding beside the printers; on a phone, one column with Reusable spools last. */
 function Columns({
   answer,
   layout: { storage, printers, detached },
@@ -122,7 +125,7 @@ function Columns({
           onRename={(place) => open({ kind: "edit", place })}
         />
       ) : null}
-      {/* On a phone the printers come between Not placed and Reusable spools (Figma 237:2559). */}
+      {/* On a phone the printers come between Holding and Reusable spools (Figma 237:2559). */}
       {narrow ? <ReusableCard /> : null}
     </div>
   );

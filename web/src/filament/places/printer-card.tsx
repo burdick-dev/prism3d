@@ -1,3 +1,4 @@
+import { useContext } from "react";
 import type { Climate } from "../data/place-climate";
 import type { PlaceCard } from "../data/places";
 import {
@@ -13,6 +14,7 @@ import {
   reportedLine,
 } from "../data/printer-places";
 import { Link } from "../link";
+import { Assign } from "./assign-spool";
 import { PlaceClimate } from "./climate";
 import { Head, placeHref } from "./place-card";
 import { Chips } from "./place-grid";
@@ -20,19 +22,9 @@ import { Chips } from "./place-grid";
 /** What the printers column says under its cards (Figma 230:2625). */
 const PRINTERS_NOTE =
   "Each AMS is a place of its own and keeps its spools when it is unplugged. A printer records only the moves it " +
-  "sees: a spool it reads by its RFID tag is placed here by itself, and a spool taken out goes to Not placed.";
+  "sees: a spool it reads by its RFID tag is placed here by itself, and a spool taken out goes to Holding.";
 
 type PlaceClimates = ReadonlyMap<string, Climate>;
-
-/** What the printer says about a spot beyond its spool: what it reports there, and its note. */
-function SpotNotes({ reported, note }: { reported?: string | null; note?: string | null }) {
-  return (
-    <>
-      {reported ? <p className="place-reported">{reportedLine(reported)}</p> : null}
-      {note ? <p className="place-note">{note}</p> : null}
-    </>
-  );
-}
 
 /**
  * One spot under a printer: an AMS position, or an external holder, which opens its place page.
@@ -44,23 +36,38 @@ function Cell({
   href,
   climate,
   spools,
-  reported,
-  note,
+  place,
+  position = null,
 }: {
   label: string;
   name: string;
   href?: string;
   climate?: Climate;
   spools: PlaceCard["spools"];
-  reported?: string | null;
-  note?: string | null;
+  place?: PlaceCard;
+  position?: number | null;
 }) {
+  const assign = useContext(Assign);
+  const reported = place && reportedAt(place, position);
+  const note = place && noteAt(place, position);
+  const choose = () => place && assign({ place, position });
   return (
     <section className="place-spot" aria-label={name}>
       <h4 className="place-spot-label">{href ? <Link href={href}>{label}</Link> : label}</h4>
       <PlaceClimate climate={climate} />
-      {spools.length ? <Chips spools={spools} /> : <p className="place-empty">Empty</p>}
-      <SpotNotes reported={reported} note={note} />
+      {spools.length ? (
+        <Chips spools={spools} />
+      ) : (
+        <button type="button" className="place-empty" aria-label={`Assign a spool to ${name}`} onClick={choose}>
+          Empty
+        </button>
+      )}
+      {reported ? (
+        <button type="button" className="place-reported" onClick={choose}>
+          {reportedLine(reported)}
+        </button>
+      ) : null}
+      {note ? <p className="place-note">{note}</p> : null}
     </section>
   );
 }
@@ -76,8 +83,8 @@ function Positions({ place, cells }: { place: PlaceCard; cells: Position[] }) {
             label={`Position ${cell.position}`}
             name={`${place.name}, position ${cell.position}`}
             spools={cell.spools}
-            reported={reportedAt(place, cell.position)}
-            note={noteAt(place, cell.position)}
+            place={place}
+            position={cell.position}
           />
         ))}
       </div>
@@ -112,8 +119,7 @@ function Holders({ holders, boxed, climate }: { holders: PlaceCard[]; boxed: boo
           href={placeHref(holder.code)}
           climate={climate.get(holder.code)}
           spools={holder.spools}
-          reported={reportedAt(holder, null)}
-          note={noteAt(holder, null)}
+          place={holder}
         />
       ))}
     </div>

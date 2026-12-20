@@ -3,13 +3,13 @@ import { Banner } from "../../ui";
 import { labelTab, showLabel } from "../add-spool/new-label";
 import { navigate, useArrivalFocus } from "../data/location";
 import { getOnOrder, type OnOrderSpool, receiveSpools, receiving } from "../data/on-order";
-import { getPlaces, type PlaceCard, type Places } from "../data/places";
+import { getPlaces, type Places } from "../data/places";
 import { keys, refresh, useRead } from "../data/query";
 import { MY_SPOOLS } from "../data/remembered-search";
 import { Link } from "../link";
 import { ChoosePlace } from "./choose-place";
 import { Confirm, Received } from "./receipt";
-import { placeText, type Spot, spotChoiceOf, useSpot } from "./spot-choice";
+import { type Chosen, useSpot } from "./spot-choice";
 import "../invoice/invoice.css";
 
 export { RECEIVE } from "../data/on-order";
@@ -29,26 +29,25 @@ function waitingOf(all: OnOrderSpool[], received: OnOrderSpool[]): number {
   return all.filter((spool) => orders.has(orderOf(spool)) && !codes.has(spool.code)).length;
 }
 
-type Receiving = { all: OnOrderSpool[]; spools: OnOrderSpool[]; target: PlaceCard; spot: Spot; labels: boolean };
+type Receiving = { all: OnOrderSpool[]; spools: OnOrderSpool[]; destination: Chosen; labels: boolean };
 
 /** Sends Receive and keeps whether it is on its way and what went wrong. */
 function useReceiving(onDone: (done: Done) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const receive = async ({ all, spools, target, spot, labels }: Receiving) => {
+  const receive = async ({ all, spools, destination, labels }: Receiving) => {
     const tab = labelTab(labels);
     setBusy(true);
     const saved = await receiveSpools(
       spools.map((spool) => spool.code),
-      target.code,
-      spotChoiceOf(target, spot),
+      destination.to,
     );
     setBusy(false);
     showLabel(tab, saved.ok ? spools[0].code : undefined);
     if (!saved.ok) return setError(saved.error);
     setError(null);
     void refresh(keys.onOrder);
-    onDone({ spools, place: placeText(target, spot), waiting: waitingOf(all, spools), labels });
+    onDone({ spools, place: destination.label, waiting: waitingOf(all, spools), labels });
   };
   return { busy, error, receive };
 }
@@ -59,7 +58,7 @@ function useReceivePage(search: string) {
   const codes = receiving(search);
   const onOrder = useRead<OnOrderSpool[]>(keys.onOrder, getOnOrder);
   const places = useRead<Places>(keys.places, getPlaces);
-  const choice = useSpot();
+  const choice = useSpot(places.value?.places);
   const [confirming, setConfirming] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const heading = useArrivalFocus<HTMLHeadingElement>();
@@ -113,7 +112,6 @@ function PlaceStep({ page }: { page: Page }) {
     <ChoosePlace
       title={`${page.codes.join(", ")} · Choose a place`}
       single={page.codes.length === 1}
-      places={page.places.value?.places ?? null}
       unread={page.places.error !== null}
       choice={page.choice}
       back={BACK}
@@ -130,15 +128,15 @@ function PlaceStep({ page }: { page: Page }) {
 
 function ConfirmStep({ page, all, spools }: { page: Page; all: OnOrderSpool[]; spools: OnOrderSpool[] }) {
   const { choice, sending } = page;
-  const target = page.places.value?.places.find((place) => place.code === choice.spot.place);
-  if (!target) return <PlaceGone onChange={() => page.setConfirming(false)} />;
+  const { destination } = choice;
+  if (!destination) return <PlaceGone onChange={() => page.setConfirming(false)} />;
   return (
     <Confirm
       spools={spools}
-      place={placeText(target, choice.spot)}
+      place={destination.label}
       busy={sending.busy}
       error={sending.error}
-      onReceive={(labels) => void sending.receive({ all, spools, target, spot: choice.spot, labels })}
+      onReceive={(labels) => void sending.receive({ all, spools, destination, labels })}
       onChange={() => page.setConfirming(false)}
       back={() => navigate(BACK)}
     />

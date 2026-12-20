@@ -447,7 +447,7 @@ async fn importing_the_same_file_again_skips_what_it_added() {
     assert_eq!(
         spools[0]["place"],
         Value::Null,
-        "no place holds spools to preset"
+        "printer spools default to Holding"
     );
     assert_eq!(
         (&spools[0]["remaining"], &spools[0]["price"]),
@@ -576,6 +576,32 @@ const CHOSEN: &str = r##"[
 ]"##;
 
 #[tokio::test]
+async fn unmapped_locations_default_to_holding_not_the_busiest_shelf() {
+    let service = service().await;
+    let (rack, _) = workshop(&service).await;
+    service
+        .add(json!({
+            "color_id": JADE_WHITE, "starting_weight_grams": 250, "bought_as": "spool",
+            "place": rack
+        }))
+        .await;
+    let file = file_of(&[
+        moss("a", json!({ "location": "Shelf: Rack A" })),
+        moss("b", json!({ "location": "Shelf: Rack" })),
+        moss("c", json!({ "location": "Shelf: Garage" })),
+        moss("d", json!({ "location": "Shelf: AMS 1" })),
+        moss("e", json!({})),
+    ]);
+    let (status, answer) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 201, "{answer}");
+    assert_eq!(answer["places_created"], 0);
+    let spools = spools(&service).await;
+    assert_eq!(spools[1]["place"], "Rack A");
+    let held: Vec<&Value> = spools[2..].iter().map(|spool| &spool["place"]).collect();
+    assert_eq!(held, [&Value::Null; 4]);
+}
+
+#[tokio::test]
 async fn a_person_can_keep_a_match_custom_and_leave_spools_not_placed() {
     let service = service().await;
     let (rack, _) = workshop(&service).await;
@@ -593,10 +619,7 @@ async fn a_person_can_keep_a_match_custom_and_leave_spools_not_placed() {
         .await;
     assert_eq!(status, 201, "{reusable}");
     let shown = preview(&service, CHOSEN).await;
-    assert_eq!(
-        shown["places"]["printer_destination"]["code"],
-        rack.as_str()
-    );
+    assert_eq!(shown["places"]["printer_destination"], Value::Null);
     let red = key(&shown, "m1");
 
     let new_without_weight = json!({ "refills": [{ "empty_grams": null, "name": "Loose" }] });

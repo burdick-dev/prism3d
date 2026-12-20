@@ -48,6 +48,7 @@ use crate::my_spools;
 use crate::one_spool;
 use crate::place_edit;
 use crate::places;
+use crate::printer_places;
 use crate::receiving;
 use crate::removal;
 use crate::rfid_tags;
@@ -151,16 +152,31 @@ pub async fn add_spools(
     form: NewSpools,
     spot: Option<&Destination>,
 ) -> Result<Vec<Added>, Failure> {
-    let ready = prepared(state, form).await?;
-    let spools = &ready.spools;
+    let mut ready = prepared(state, form).await?;
+    if ready.spools.rfid_tag.is_some() {
+        printer_places::sync(&state.pool).await?;
+    }
     let mut transaction = state.pool.begin().await?;
+    if let Some(tag) = &ready.spools.rfid_tag {
+        let slot = rfid_tags::reported(&mut transaction, tag).await?;
+        let requested = ready.spools.place.as_deref().map(places::normal);
+        if (requested.is_some() && requested != slot.place)
+            || (ready.spools.position.is_some() && ready.spools.position != slot.position)
+        {
+            return Err(Failure::Conflict(
+                "The RFID tag is in a different slot. Choose its current slot.".to_string(),
+            ));
+        }
+        ready.spools.place = slot.place;
+        ready.spools.position = slot.position;
+    }
     let added = insert_all(&mut transaction, &ready).await?;
+    let spools = &ready.spools;
     if let [spool] = added.as_slice() {
         if let Some(tag) = &spools.nfc_tag {
             link_tag(&mut transaction, spool.id, "nfc", tag).await?;
         }
         if let Some(tag) = &spools.rfid_tag {
-            rfid_tags::reported(&mut transaction, tag).await?;
             link_tag(&mut transaction, spool.id, tag.kind.as_str(), &tag.value).await?;
         }
         if let Some(to) = spot {
@@ -234,7 +250,7 @@ pub(crate) async fn insert_all(
     ready: &Prepared,
 ) -> Result<Vec<Added>, Failure> {
     let spools = &ready.spools;
-    check_place(transaction, spools).await?;
+    let place = check_place(transaction, spools).await?;
     let mut added = Vec::new();
     for _ in 0..spools.count {
         added.push(
@@ -248,6 +264,9 @@ pub(crate) async fn insert_all(
             .await?,
         );
     }
+    if let (Some((id, kind)), [spool]) = (place, added.as_slice()) {
+        crate::displace::displace(transaction, id, &kind, spools.position, spool.id).await?;
+    }
     Ok(added)
 }
 
@@ -255,24 +274,29 @@ pub(crate) async fn insert_all(
 async fn check_place(
     transaction: &mut Transaction<'_, Postgres>,
     spools: &Checked,
-) -> Result<(), Failure> {
+) -> Result<Option<(Uuid, String)>, Failure> {
     let Some(place) = &spools.place else {
         return match spools.position {
             Some(_) => Err(Failure::Refused(
                 "Choose the AMS for its position.".to_string(),
             )),
-            None => Ok(()),
+            None => Ok(None),
         };
     };
-    let positions: Option<Option<i32>> =
-        sqlx::query_scalar("select position_count from places where code = $1")
+    let found: Option<(Uuid, String, Option<i32>)> =
+        sqlx::query_as("select id, kind, position_count from places where code = $1 for share")
             .bind(crate::places::normal(place))
             .fetch_optional(&mut **transaction)
             .await?;
-    let positions =
-        positions.ok_or_else(|| Failure::Refused("No place has that code.".to_string()))?;
+    let (id, kind, positions) =
+        found.ok_or_else(|| Failure::Refused("No place has that code.".to_string()))?;
     check_position(positions, spools.position).map_err(Failure::Refused)?;
-    Ok(())
+    if spools.count > 1 && (kind == "external" || spools.position.is_some()) {
+        return Err(Failure::Refused(
+            "A printer position takes one spool. Choose another place for several.".to_string(),
+        ));
+    }
+    Ok(Some((id, kind)))
 }
 
 /// Inserts one spool, linked to catalog color `link` or to none, with its own values `edits`. Only

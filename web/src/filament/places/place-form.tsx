@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { addPlace, deletePlace, editPlace, type PlaceCard, type PlaceForm, type StoredKind } from "../data/places";
+import { gridOf } from "../data/spots";
 import { SpoolDialog } from "../spool-page/dialog";
 
 /** What Edit place needs of the place it edits. */
@@ -28,24 +29,74 @@ function whole(text: string): number | null {
   return Number.isSafeInteger(number) ? number : null;
 }
 
+type GridDraft = { enabled: boolean; columns: string; rows: string };
+
+function initialGrid(place: Editable | null): GridDraft {
+  const grid = place && gridOf(place);
+  return { enabled: grid !== null, columns: String(grid?.columns ?? 2), rows: String(grid?.rows ?? 2) };
+}
+
 /** The form as it is sent, or why it cannot be. An AMS only changes its name. */
 function formOf(
-  fields: { name: string; kind: StoredKind; columns: string; rows: string; dehumidifier: boolean },
+  fields: { name: string; kind: StoredKind; grid: GridDraft; dehumidifier: boolean },
   adding: boolean,
   ams: boolean,
 ): PlaceForm | string {
   const form: PlaceForm = { name: fields.name, kind: adding ? fields.kind : undefined };
   if (ams) return { name: fields.name };
   if (fields.kind === "dryer") return form;
-  const columns = whole(fields.columns);
-  const rows = whole(fields.rows);
+  const { grid } = fields;
+  const columns = grid.enabled ? whole(grid.columns) : 1;
+  const rows = grid.enabled ? whole(grid.rows) : 1;
   if (columns === null || rows === null) return "Enter the columns and rows as whole numbers.";
+  if (grid.enabled && !gridOf({ columns, rows })) return "Choose at least two spots or turn off columns and rows.";
   return { ...form, columns, rows, dehumidifier: fields.kind === "cabinet" ? fields.dehumidifier : undefined };
 }
 
+function GridFields({ grid, change }: { grid: GridDraft; change: (grid: GridDraft) => void }) {
+  return (
+    <>
+      <label className="place-check">
+        <input
+          type="checkbox"
+          checked={grid.enabled}
+          onChange={(event) => change({ ...grid, enabled: event.target.checked })}
+        />
+        Divide into columns and rows
+      </label>
+      {grid.enabled ? (
+        <>
+          <div className="spool-form-row">
+            <label>
+              <span>Columns</span>
+              <input
+                inputMode="numeric"
+                value={grid.columns}
+                onChange={(event) => change({ ...grid, columns: event.target.value })}
+              />
+            </label>
+            <label>
+              <span>Rows</span>
+              <input
+                inputMode="numeric"
+                value={grid.rows}
+                onChange={(event) => change({ ...grid, rows: event.target.value })}
+              />
+            </label>
+          </div>
+          <p className="spool-note">
+            Columns stand side by side, like bookcases, and each has rows. You can’t remove a spot where a spool sits or
+            has its home.
+          </p>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 /**
- * Add a place, or edit one (Figma 237:3918): a shelf or cabinet is columns side by side, each
- * with rows; a cabinet can have a dehumidifier; a dryer has neither. A place's kind is
+ * Add a place, or edit one (Figma 237:3918): a shelf or cabinet can have a grid;
+ * a cabinet can have a dehumidifier; a dryer has neither. A place's kind is
  * chosen when it is added. An AMS is only renamed: its kind and positions come from its printer.
  */
 export function PlaceDialog({
@@ -63,12 +114,19 @@ export function PlaceDialog({
 }) {
   const [name, setName] = useState(place?.name ?? "");
   const [kind, setKind] = useState<StoredKind>(storedKind(place?.kind));
-  const [columns, setColumns] = useState(String(place?.columns ?? 1));
-  const [rows, setRows] = useState(String(place?.rows ?? 1));
+  const [grid, setGrid] = useState(() => initialGrid(place));
   const [dehumidifier, setDehumidifier] = useState(place?.dehumidifier ?? false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const ams = place?.kind === "ams";
+  const changeKind = (next: StoredKind) => {
+    setKind(next);
+    setError(null);
+  };
+  const changeGrid = (next: GridDraft) => {
+    setGrid(next);
+    setError(null);
+  };
   const finish = (saved: { ok: true } | { ok: false; error: string }, done = onSaved) => {
     setBusy(false);
     if (!saved.ok) return setError(saved.error);
@@ -77,7 +135,7 @@ export function PlaceDialog({
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const form = formOf({ name, kind, columns, rows, dehumidifier }, place === null, ams);
+    const form = formOf({ name, kind, grid, dehumidifier }, place === null, ams);
     if (typeof form === "string") return setError(form);
     setBusy(true);
     finish(place ? await editPlace(place.code, form) : await addPlace(form));
@@ -99,7 +157,7 @@ export function PlaceDialog({
           <div className="spool-reason" role="group" aria-label="Kind">
             <span>Kind</span>
             {KINDS.map(([value, label]) => (
-              <Chip key={value} on={kind === value} onClick={() => setKind(value)}>
+              <Chip key={value} on={kind === value} onClick={() => changeKind(value)}>
                 {label}
               </Chip>
             ))}
@@ -109,30 +167,13 @@ export function PlaceDialog({
           <span>Name</span>
           <input value={name} onChange={(event) => setName(event.target.value)} />
         </label>
-        {kind === "dryer" || ams ? null : (
-          <div className="spool-form-row">
-            <label>
-              <span>Columns</span>
-              <input inputMode="numeric" value={columns} onChange={(event) => setColumns(event.target.value)} />
-            </label>
-            <label>
-              <span>Rows</span>
-              <input inputMode="numeric" value={rows} onChange={(event) => setRows(event.target.value)} />
-            </label>
-          </div>
-        )}
+        {kind === "dryer" || ams ? null : <GridFields grid={grid} change={changeGrid} />}
         {kind === "cabinet" ? (
           <label className="place-check">
             <input type="checkbox" checked={dehumidifier} onChange={(event) => setDehumidifier(event.target.checked)} />
             It has a dehumidifier
           </label>
         ) : null}
-        {ams ? null : (
-          <p className="spool-note">
-            Columns stand side by side, like bookcases, and each has rows. Making a place smaller is refused while
-            spools sit in the columns or rows it would remove. A dryer has no columns or rows.
-          </p>
-        )}
         {error ? <Banner>{error}</Banner> : null}
         <div className="spool-actions">
           {place ? (

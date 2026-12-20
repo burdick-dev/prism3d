@@ -84,7 +84,7 @@ describe("Move", () => {
       "H2D Workshop External leftExternal holder",
       "H2D Workshop External rightExternal holder",
       "H2D Workshop BAMS · not attached · 1 position",
-      "Not placed",
+      "Holding",
     ]);
     await user.click(within(dialog).getByRole("radio", { name: /Sunlu dryer/ }));
     expect(within(dialog).queryByRole("region", { name: /Spot in/ })).toBeNull();
@@ -160,12 +160,27 @@ describe("Move", () => {
   });
 });
 
-describe("a spool in no place", () => {
-  test("a spool in no place says so and can only be moved", async () => {
+describe("Holding", () => {
+  test("moving to Holding clears the slot but keeps the spool's home", async () => {
+    const { api, user, dialog } = await openMove(homed, {
+      [`PUT ${PATH}/place`]: { body: { ...homed, place: null } },
+    });
+    await user.click(within(dialog).getByRole("radio", { name: "Holding" }));
+    expect(within(dialog).queryByRole("region", { name: /Position in/ })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Move" }));
+    expect(await within(where()).findByText("Holding")).toBeTruthy();
+    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place: null });
+    expect(within(where()).getByRole("button", { name: "Return to its home" })).toBeTruthy();
+    await user.click(within(where()).getByRole("button", { name: "Move" }));
+    const move = within(screen.getByRole("dialog"));
+    expect(move.getByRole("radio", { name: "Holding", checked: true })).toBeTruthy();
+    expect(move.getByText(/in Holding · its home is Shelf A, column 3, row 1/)).toBeTruthy();
+  });
+
+  test("a spool in Holding without a home can only be moved", async () => {
     await openSpool({ ...spool12, place: null, home: null });
 
-    expect(within(where()).getByText("Not placed yet")).toBeTruthy();
-    expect(screen.getByText("Not placed")).toBeTruthy();
+    expect(within(where()).getByText("Holding")).toBeTruthy();
     expect(
       within(where())
         .getAllByRole("button")
@@ -191,7 +206,7 @@ describe("a spool in no place", () => {
   test("a spool taken out of every place can still go back to its storage", async () => {
     await openSpool({ ...spool12, place: null });
 
-    expect(within(where()).getByText("Back to Shelf A when it comes out.")).toBeTruthy();
+    expect(within(where()).getByText("Its home is Shelf A.")).toBeTruthy();
     expect(within(where()).getByRole("button", { name: "Return to its home" })).toBeTruthy();
   });
 });

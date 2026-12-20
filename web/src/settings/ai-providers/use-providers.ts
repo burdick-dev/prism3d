@@ -21,6 +21,7 @@ export type View =
 export type Draft = { address: string; key: string };
 
 const nothingSaved = "Nothing was saved.";
+const unread = "The check was stopped, and the providers could not be read again. It may have been saved.";
 
 /** The host of `address` as it names it, with its port when it has one; null for no address. */
 export function hostOf(address: string) {
@@ -28,11 +29,29 @@ export function hostOf(address: string) {
   return url ? url.host : null;
 }
 
+/** The form as the server takes it; a confirmed host goes with the address it was confirmed for. */
+function form(kind: Kind, draft: Draft, editing: Provider | undefined, confirming: boolean): ProviderForm {
+  const key = draft.key.trim() || undefined;
+  const revision = editing?.updated_at;
+  if (kind !== "openai_compatible") return { key, revision };
+  const address = draft.address.trim();
+  const kept = editing?.address === address ? editing.confirmed_host : null;
+  const confirmed = confirming ? hostOf(address) : kept;
+  return { address, confirmed_host: confirmed ?? undefined, key, revision };
+}
+
+/** The provider being edited as the list now has it; null once it is gone. */
+function refreshed(providers: Provider[], editing?: Provider) {
+  return editing ? (providers.find(({ id }) => id === editing.id) ?? null) : undefined;
+}
+
 export function useProviders(initial: Providers) {
   const [saved, setSaved] = useState(initial);
   const [view, setView] = useState<View>({ at: "list" });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // True while the list may be out of date: a stopped check could not be followed by a read.
+  const [stale, setStale] = useState(false);
   const checking = useRef<AbortController | null>(null);
 
   function show(next: View) {
@@ -40,24 +59,32 @@ export function useProviders(initial: Providers) {
     setView(next);
   }
 
-  async function reread() {
-    const current = await readProviders();
-    if (current.ok) setSaved(current.data);
-  }
-
   function keep(provider: Provider) {
-    const others = saved.providers.filter(({ id }) => id !== provider.id);
-    setSaved({ ...saved, providers: [...others, provider] });
+    setSaved((now) => ({ ...now, providers: [...now.providers.filter(({ id }) => id !== provider.id), provider] }));
   }
 
-  /** The form as the server takes it; a confirmed host goes with the address it was confirmed for. */
-  function form(kind: Kind, draft: Draft, editing: Provider | undefined, confirming: boolean): ProviderForm {
-    const key = draft.key.trim() || undefined;
-    if (kind !== "openai_compatible") return { key };
-    const address = draft.address.trim();
-    const kept = editing?.address === address ? editing.confirmed_host : null;
-    const confirmed = confirming ? hostOf(address) : kept;
-    return { address, confirmed_host: confirmed ?? undefined, key };
+  /** Reads the list again and returns to the form with the draft, against the provider as it is now. */
+  async function reconcile(kind: Kind, draft: Draft, editing: Provider | undefined, why: string | null) {
+    const current = await readProviders();
+    setStale(!current.ok);
+    if (!current.ok) return setError(unread);
+    setSaved(current.data);
+    const now = refreshed(current.data.providers, editing);
+    if (now === null) return show({ at: "list" });
+    setView({ at: "form", kind, editing: now, draft });
+    setError(why);
+  }
+
+  async function settle(kind: Kind, draft: Draft, editing: Provider | undefined, aborted: boolean, result: Saving) {
+    if (aborted) return reconcile(kind, draft, editing, null);
+    if (result.ok) {
+      keep(result.data);
+      return show({ at: "provider", provider: result.data, checked: true });
+    }
+    if (result.code === "confirm_host") return show({ at: "confirm", kind, editing, draft });
+    if (result.code === "provider_changed") return reconcile(kind, draft, editing, result.error);
+    setView({ at: "form", kind, editing, draft });
+    setError(result.status ? `${result.error} ${nothingSaved}` : result.error);
   }
 
   async function connect(kind: Kind, draft: Draft, editing?: Provider, confirming = false) {
@@ -70,15 +97,9 @@ export function useProviders(initial: Providers) {
       ? await changeProvider(editing.id, body, controller.signal)
       : await addProvider(kind, body, controller.signal);
     checking.current = null;
+    // Nothing else can be saved until the outcome, a read after a stopped check included, is shown.
+    await settle(kind, draft, editing, controller.signal.aborted, result);
     setPending(false);
-    if (controller.signal.aborted) return reread();
-    if (result.ok) {
-      keep(result.data);
-      return show({ at: "provider", provider: result.data, checked: true });
-    }
-    if (result.code === "confirm_host") return show({ at: "confirm", kind, editing, draft });
-    setView({ at: "form", kind, editing, draft });
-    setError(result.status ? `${result.error} ${nothingSaved}` : result.error);
   }
 
   /** Stops waiting for the check. A provider the server saved meanwhile shows up when the list is read again. */
@@ -86,19 +107,33 @@ export function useProviders(initial: Providers) {
     checking.current?.abort();
   }
 
+  /** Reads the list again after a stopped check could not. */
+  async function retry() {
+    setPending(true);
+    const current = await readProviders();
+    setPending(false);
+    setStale(!current.ok);
+    if (!current.ok) return setError(current.error);
+    setSaved(current.data);
+    setError(null);
+  }
+
   async function remove(provider: Provider) {
     setPending(true);
+    setError(null);
     const result = await removeProvider(provider.id);
     setPending(false);
     if (!result.ok && result.status !== 404) return setError(result.error);
-    setSaved({ ...saved, providers: saved.providers.filter(({ id }) => id !== provider.id) });
+    setSaved((now) => ({ ...now, providers: now.providers.filter(({ id }) => id !== provider.id) }));
     show({ at: "list" });
   }
 
-  /** Clears a refusal once the person changes what was refused. */
+  /** Clears a refusal once the person changes what was refused, or starts again. */
   function edited() {
     setError(null);
   }
 
-  return { saved, view, pending, error, show, connect, stop, remove, edited };
+  return { saved, view, pending, error, stale, show, connect, stop, retry, remove, edited };
 }
+
+type Saving = Awaited<ReturnType<typeof addProvider>>;

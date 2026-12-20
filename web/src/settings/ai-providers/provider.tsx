@@ -12,7 +12,7 @@ type Props = {
 /** One saved connection: what is kept, and the ways to change or remove it. */
 export function ProviderDetails({ view: { provider, checked }, editor }: Props) {
   const [removing, setRemoving] = useState(false);
-  const { show, remove, pending, error } = editor;
+  const { show, remove, pending, error, edited } = editor;
   const label = kindLabel[provider.kind];
 
   return (
@@ -44,7 +44,14 @@ export function ProviderDetails({ view: { provider, checked }, editor }: Props) 
         >
           Edit connection
         </Button>
-        <Button type="button" variant="secondary" onClick={() => setRemoving(true)}>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => {
+            edited();
+            setRemoving(true);
+          }}
+        >
           Remove provider
         </Button>
       </div>

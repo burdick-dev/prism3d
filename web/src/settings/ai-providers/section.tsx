@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { Banner, Button } from "../../ui";
 import { SettingsHeading } from "../heading";
 import { useResource } from "../home-assistant/use-resource";
+import { signInToSettings } from "../paths";
 import { type Kind, kindLabel, type Provider, type Providers, providerName, readProviders } from "./api";
 import { ConfirmHost, ConnectForm, Connecting } from "./connect-form";
 import { ProviderDetails } from "./provider";
@@ -22,6 +23,8 @@ export function AiProviders() {
         </p>
       ) : result.ok ? (
         <ProviderSettings initial={result.data} />
+      ) : result.status === 401 ? (
+        <SignedOut />
       ) : (
         <div className="ai-panel">
           <Banner>{result.error}</Banner>
@@ -31,6 +34,20 @@ export function AiProviders() {
         </div>
       )}
     </section>
+  );
+}
+
+/** In a workshop open without sign-in, only a profile sets up providers; the rest of Settings stays usable. */
+function SignedOut() {
+  return (
+    <div className="ai-panel">
+      <p>Sign in with your profile to connect AI providers for the workshop.</p>
+      <div className="actions">
+        <Button type="button" variant="secondary" onClick={signInToSettings}>
+          Sign in
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -74,6 +91,9 @@ function ProviderSettings({ initial }: { initial: Providers }) {
       return (
         <ProviderList
           providers={editor.saved}
+          stale={editor.stale ? (error ?? staleList) : null}
+          busy={pending}
+          onRetry={() => void editor.retry()}
           onOpen={(provider) => show({ at: "provider", provider, checked: false })}
           onAdd={() => show({ at: "choose" })}
         />
@@ -81,17 +101,34 @@ function ProviderSettings({ initial }: { initial: Providers }) {
   }
 }
 
+const staleList = "This list may be out of date: a stopped check could not be followed by reading it again.";
+
 function ProviderList({
   providers: { providers, keeps_keys },
+  stale,
+  busy,
+  onRetry,
   onOpen,
   onAdd,
 }: {
   providers: Providers;
+  /** Why the list may be out of date, if it may. */
+  stale: string | null;
+  busy: boolean;
+  onRetry: () => void;
   onOpen: (provider: Provider) => void;
   onAdd: () => void;
 }) {
   return (
     <div className="ai-panel">
+      {stale ? (
+        <>
+          <Banner>{stale}</Banner>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onRetry}>
+            Read again
+          </Button>
+        </>
+      ) : null}
       {providers.length === 0 ? (
         <p>No AI provider is connected. Invoice import can read with one once it is.</p>
       ) : (

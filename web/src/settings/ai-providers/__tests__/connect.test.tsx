@@ -117,7 +117,7 @@ test("an allowed host shows the check in progress, which can be stopped", async 
   expect((await screen.findByRole("status")).textContent).toContain("Nothing is saved yet");
   expect(screen.queryByRole("button", { name: "Confirm host & connect" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(await screen.findByRole("button", { name: "Confirm host & connect" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
 });
 
 test("cancelling a host confirmation returns to the form with the address kept", async () => {

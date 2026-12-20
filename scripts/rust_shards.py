@@ -15,13 +15,13 @@ SHARDS = ("prism3d", "projects", "filament", "interfaces")
 
 
 def shard_for(package, kind, name):
-    """Keep all workspace unit tests together; balance integration tests by #403 timings."""
+    """Keep workspace unit tests together and balance integration targets by CI runtime."""
     if kind in ("lib", "bin"):
         return "interfaces"
     if kind != "test":
         raise ValueError(f"unhandled test target: {kind} {name}")
     if package == "prism3d":
-        return "prism3d"
+        return "filament" if name in ("ai_chatgpt", "ai_providers") else "prism3d"
     if package == "filament-service":
         return "interfaces" if name in ("public_api", "spoolman", "printers") else "filament"
     return "projects"

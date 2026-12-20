@@ -44,6 +44,16 @@ class RustShards(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "camera"):
             plan([*self.packages, package("other", "camera")])
 
+    def test_only_the_two_measured_prism3d_targets_move_to_filament(self):
+        groups = plan([
+            package("prism3d", "ai_chatgpt", "ai_providers", "ai_new", "camera"),
+            package("filament-service", "inventory"),
+        ])
+        self.assertEqual(
+            selectors(groups["filament"]), ["--test", "ai_chatgpt", "--test", "ai_providers", "--test", "inventory"]
+        )
+        self.assertEqual(selectors(groups["prism3d"]), ["--test", "ai_new", "--test", "camera"])
+
     def test_new_filament_targets_stay_with_inventory_and_unit_tests_run_only_on_interfaces(self):
         groups = plan(self.packages)
         self.assertEqual(selectors(groups["filament"]), ["--test", "inventory", "--test", "new_target"])

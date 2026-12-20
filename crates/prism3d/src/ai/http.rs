@@ -22,6 +22,7 @@ use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
 use super::provider;
+use super::provider::Edit;
 use super::provider::Form;
 use super::provider::Kind;
 use super::provider::Refusal;
@@ -38,7 +39,6 @@ use crate::sign_in::current_profile;
 const UNAUTHORIZED: ApiError = ApiError::Status(StatusCode::UNAUTHORIZED);
 const NOT_FOUND: ApiError = ApiError::Status(StatusCode::NOT_FOUND);
 
-const KIND_CHANGED: &str = "A provider keeps its kind. Add a new provider instead.";
 const DUPLICATE: &str = "This provider is already connected at this address.";
 
 const NO_SETTINGS_KEY: &str = "This server cannot keep a provider key: it has no settings key, or \
@@ -126,9 +126,15 @@ async fn add(
     form: Result<Json<Form>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let checked = Checked::of(&form)?;
+    let sent = Sent {
+        kind: form.kind,
+        address: form.address.as_deref(),
+        confirmed_host: form.confirmed_host.as_deref(),
+        key: form.key.as_deref(),
+    };
+    let checked = Checked::of(&sent)?;
     let id = Uuid::new_v4();
-    let sealed = sealed(&state, id, &form)?;
+    let sealed = sealed(&state, id, &sent)?;
     let outcome = store::add(&state.pool, id, &checked.writing(&state, sealed.as_deref()))
         .await
         .map_err(error::internal("add an AI provider"))?;
@@ -139,11 +145,21 @@ async fn change(
     State(state): State<AppState>,
     SignedIn: SignedIn,
     Path(id): Path<Uuid>,
-    form: Result<Json<Form>, JsonRejection>,
+    form: Result<Json<Edit>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let checked = Checked::of(&form)?;
-    let sealed = sealed(&state, id, &form)?;
+    let kind = store::kind(&state.pool, id)
+        .await
+        .map_err(error::internal("read an AI provider"))?
+        .ok_or(NOT_FOUND)?;
+    let sent = Sent {
+        kind,
+        address: form.address.as_deref(),
+        confirmed_host: form.confirmed_host.as_deref(),
+        key: form.key.as_deref(),
+    };
+    let checked = Checked::of(&sent)?;
+    let sealed = sealed(&state, id, &sent)?;
     let outcome = store::change(&state.pool, id, &checked.writing(&state, sealed.as_deref()))
         .await
         .map_err(error::internal("change an AI provider"))?;
@@ -176,6 +192,14 @@ fn refused(refusal: Refusal) -> ApiError {
     }
 }
 
+/// What a form sent, with the provider's kind.
+struct Sent<'a> {
+    kind: Kind,
+    address: Option<&'a str>,
+    confirmed_host: Option<&'a str>,
+    key: Option<&'a str>,
+}
+
 /// A form whose kind and address met the rules.
 struct Checked {
     kind: Kind,
@@ -183,15 +207,11 @@ struct Checked {
 }
 
 impl Checked {
-    fn of(form: &Form) -> ApiResult<Self> {
-        let address = provider::address_for(
-            form.kind,
-            form.address.as_deref(),
-            form.confirmed_host.as_deref(),
-        )
-        .map_err(refused)?;
+    fn of(sent: &Sent<'_>) -> ApiResult<Self> {
+        let address =
+            provider::address_for(sent.kind, sent.address, sent.confirmed_host).map_err(refused)?;
         Ok(Self {
-            kind: form.kind,
+            kind: sent.kind,
             address,
         })
     }
@@ -210,11 +230,10 @@ impl Checked {
     }
 }
 
-/// The form's new key, sealed for the provider `id`; none when it sent none. A change that names
-/// another kind is refused before the key is kept, so the key is sealed for the form's kind.
-fn sealed(state: &AppState, id: Uuid, form: &Form) -> ApiResult<Option<Vec<u8>>> {
-    sent_key(form.key.as_deref())
-        .map(|new| seal(state, id, form.kind, new))
+/// The form's new key, sealed for the provider `id` of its kind; none when it sent none.
+fn sealed(state: &AppState, id: Uuid, sent: &Sent<'_>) -> ApiResult<Option<Vec<u8>>> {
+    sent_key(sent.key)
+        .map(|new| seal(state, id, sent.kind, new))
         .transpose()
 }
 
@@ -222,7 +241,6 @@ fn saved(outcome: Outcome) -> ApiResult<Summary> {
     match outcome {
         Outcome::Saved(saved) => Ok(Summary::from(saved)),
         Outcome::Missing => Err(NOT_FOUND),
-        Outcome::KindChanged => Err(ApiError::Refused(KIND_CHANGED)),
         Outcome::Duplicate => Err(ApiError::Conflict(DUPLICATE)),
         Outcome::KeyNeeded => Err(refused(Refusal::KeyNeeded)),
         Outcome::KeyMismatch => Err(ApiError::Conflict(NO_SETTINGS_KEY)),

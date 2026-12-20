@@ -62,7 +62,13 @@ impl Workshop {
         self.send(cookie, Method::POST, "", Some(form)).await
     }
 
-    async fn change(&self, cookie: &str, id: &Value, form: Value) -> (StatusCode, Value) {
+    /// Edits a provider with `form`, less its kind, which an edit does not send.
+    async fn change(&self, cookie: &str, id: &Value, mut form: Value) -> (StatusCode, Value) {
+        form.as_object_mut().expect("a form").remove("kind");
+        self.edit(cookie, id, form).await
+    }
+
+    async fn edit(&self, cookie: &str, id: &Value, form: Value) -> (StatusCode, Value) {
         let path = format!("/{}", id.as_str().expect("an id"));
         self.send(cookie, Method::PUT, &path, Some(form)).await
     }
@@ -272,13 +278,16 @@ async fn a_key_is_kept_while_the_address_stays() {
     let (status, blank) = workshop.change(&ada, id, anthropic(Some("  "))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(blank["has_key"], true);
-    let (status, refused) = workshop
-        .change(&ada, id, json!({ "kind": "gemini", "key": KEY }))
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // The kind is fixed when a provider is connected, so an edit does not send it.
+    let kind = json!({ "kind": "anthropic", "key": KEY });
     assert_eq!(
-        refused["error"],
-        "A provider keeps its kind. Add a new provider instead."
+        workshop.edit(&ada, id, kind).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let address = compatible("https://x.io/v1", None, None);
+    assert_eq!(
+        workshop.change(&ada, id, address).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     let (status, refused) = workshop.add(&ada, json!({ "kind": "openai" })).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -299,10 +308,6 @@ async fn a_form_the_rules_refuse_saves_nothing() {
     );
     assert!(workshop.listed(&ada).await.is_empty());
     let some = json!(Uuid::new_v4().to_string());
-    let (status, _) = workshop
-        .change(&ada, &some, anthropic(Some("bad key")))
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let (status, _) = workshop.change(&ada, &some, anthropic(Some(KEY))).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
@@ -381,16 +386,16 @@ async fn replacing_a_lost_settings_key_forgets_the_keys_it_sealed() {
     workshop.add(&ada, anthropic(Some(KEY))).await;
     let local = compatible("http://ollama:11434", Some("ollama:11434"), Some(KEY));
     workshop.add(&ada, local).await;
+    let keyless = compatible("http://studio:1234", Some("studio:1234"), None);
+    let (_, keyless) = workshop.add(&ada, keyless).await;
 
     let checked = |replace| prism3d::checked_settings_key(&db.pool, other_settings_key(), replace);
     assert!(checked(false).await.expect("checked").is_none());
     assert_eq!(workshop.sealed_keys().await.len(), 2);
     assert!(checked(true).await.expect("checked").is_some());
     assert!(workshop.sealed_keys().await.is_empty());
-    let listed = workshop.listed(&ada).await;
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0]["kind"], "openai_compatible");
-    assert_eq!(listed[0]["has_key"], false);
+    // A provider whose key is lost is removed; one that never had a key stays.
+    assert_eq!(workshop.listed(&ada).await, vec![keyless]);
 
     let replaced = Workshop::new(&db.pool, other_settings_key()).await;
     assert_eq!(

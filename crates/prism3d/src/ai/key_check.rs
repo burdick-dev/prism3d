@@ -37,7 +37,7 @@ pub async fn checked(
             tracing::error!(
                 "PRISM3D_SETTINGS_KEY_FILE holds a key other than the one saved AI provider keys \
                  were sealed with. Restore that file, or set PRISM3D_SETTINGS_KEY_REPLACE=true to \
-                 forget those keys. Until then no new key is saved."
+                 remove the providers with those keys. Until then no new key is saved."
             );
             Ok(None)
         }
@@ -67,8 +67,7 @@ async fn standing(pool: &PgPool, key: &SettingsKey) -> Result<Standing, sqlx::Er
     })
 }
 
-/// Makes `key` the one the database names, forgetting any saved key it does not open. A native
-/// provider cannot stay without a key, so it is removed; an OpenAI-compatible one keeps its address.
+/// Makes `key` the one the database names, removing every provider whose key it does not open.
 async fn adopt(pool: &PgPool, key: &SettingsKey) -> Result<(), sqlx::Error> {
     let sealed = key
         .seal_check()
@@ -77,15 +76,11 @@ async fn adopt(pool: &PgPool, key: &SettingsKey) -> Result<(), sqlx::Error> {
     let lost = unopened(&mut change, key).await?;
     if !lost.is_empty() {
         tracing::warn!(
-            "forgetting {} AI provider keys sealed with another settings key",
+            "removing {} AI providers whose keys were sealed with another settings key",
             lost.len()
         );
     }
-    sqlx::query("delete from ai_providers where id = any($1) and kind <> 'openai_compatible'")
-        .bind(&lost)
-        .execute(&mut *change)
-        .await?;
-    sqlx::query("update ai_providers set sealed_key = null where id = any($1)")
+    sqlx::query("delete from ai_providers where id = any($1)")
         .bind(&lost)
         .execute(&mut *change)
         .await?;

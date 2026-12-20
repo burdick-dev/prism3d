@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bytes::BytesMut;
@@ -8,6 +9,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 use tokio_rustls::{TlsAcceptor, server::TlsStream};
+use tracing::instrument::WithSubscriber;
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 
 use super::{Live, ftps, probe};
 use crate::BambuTrust;
@@ -97,7 +100,10 @@ async fn packet(tls: &mut TlsStream<TcpStream>, buffer: &mut BytesMut) -> Packet
 }
 
 /// A new key and certificate for the same serial on every accept; no shared server session cache.
-async fn mqtt_peer(listener: &TcpListener) -> TlsStream<TcpStream> {
+async fn mqtt_connect(
+    listener: &TcpListener,
+    result: ConnectReturnCode,
+) -> (TlsStream<TcpStream>, BytesMut) {
     let (tcp, _) = listener.accept().await.unwrap();
     let mut tls = acceptor(SERIAL).accept(tcp).await.unwrap();
     let mut buffer = BytesMut::new();
@@ -106,10 +112,13 @@ async fn mqtt_peer(listener: &TcpListener) -> TlsStream<TcpStream> {
     };
     assert_eq!(connect.login, Some(rumqttc::Login::new("bblp", CODE)));
     let mut reply = BytesMut::new();
-    ConnAck::new(ConnectReturnCode::Success, false)
-        .write(&mut reply)
-        .unwrap();
+    ConnAck::new(result, false).write(&mut reply).unwrap();
     tls.write_all(&reply).await.unwrap();
+    (tls, buffer)
+}
+
+async fn mqtt_peer(listener: &TcpListener) -> TlsStream<TcpStream> {
+    let (mut tls, mut buffer) = mqtt_connect(listener, ConnectReturnCode::Success).await;
     assert!(matches!(
         packet(&mut tls, &mut buffer).await,
         Packet::Subscribe(_)
@@ -118,7 +127,7 @@ async fn mqtt_peer(listener: &TcpListener) -> TlsStream<TcpStream> {
         packet(&mut tls, &mut buffer).await,
         Packet::Publish(_)
     ));
-    reply.clear();
+    let mut reply = BytesMut::new();
     Publish::new(
         format!("device/{SERIAL}/report"),
         QoS::AtMostOnce,
@@ -128,6 +137,29 @@ async fn mqtt_peer(listener: &TcpListener) -> TlsStream<TcpStream> {
     .unwrap();
     tls.write_all(&reply).await.unwrap();
     tls
+}
+
+#[tokio::test]
+async fn mqtt_login_refusal_is_a_bad_token_for_probe_but_unreachable_for_control() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let target = target(&address);
+    let trust = trust();
+    let refused = ConnectReturnCode::BadUserNamePassword;
+    timeout(WAIT, async {
+        let (checked, _peer) =
+            tokio::join!(probe(target, &trust), mqtt_connect(&listener, refused));
+        assert_eq!(checked, Err(ProbeError::BadToken));
+
+        let mut live = Live::new(trust);
+        let (control, _peer) = tokio::join!(
+            live.refresh_before_control(target),
+            mqtt_connect(&listener, refused)
+        );
+        assert_eq!(control, Err(ControlError::Unreachable));
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -159,19 +191,57 @@ async fn mqtt_reconnect_refuses_the_wrong_certificate_then_accepts_normal_renewa
     .unwrap();
 }
 
-#[tokio::test]
-async fn ftps_does_not_send_user_or_pass_when_the_control_handshake_is_rejected() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+struct FtpsWarning(Arc<AtomicBool>);
+
+impl<S: tracing::Subscriber> Layer<S> for FtpsWarning {
+    fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+        let metadata = event.metadata();
+        if *metadata.level() == tracing::Level::WARN && metadata.target().ends_with("bambu::ftps") {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+async fn open_files_and_capture_warning(
+    listener: &TcpListener,
+    peer: impl Future<Output = ()>,
+) -> (Option<ftps::Files>, bool) {
     let port = listener.local_addr().unwrap().port();
+    let warned = Arc::new(AtomicBool::new(false));
+    let subscriber = tracing_subscriber::registry().with(FtpsWarning(warned.clone()));
     let (files, ()) = timeout(WAIT, async {
         tokio::join!(
             ftps::Files::open("127.0.0.1", port, CODE, trust().files_config(SERIAL)),
-            rejected(&listener, acceptor(OTHER))
+            peer
         )
     })
+    .with_subscriber(subscriber)
     .await
     .unwrap();
+    (files, warned.load(Ordering::Relaxed))
+}
+
+#[tokio::test]
+async fn ftps_does_not_send_user_or_pass_when_the_control_handshake_is_rejected() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (files, warned) =
+        open_files_and_capture_warning(&listener, rejected(&listener, acceptor(OTHER))).await;
     assert!(files.is_none());
+    assert!(warned);
+}
+
+#[tokio::test]
+async fn ftps_disconnect_during_tls_does_not_warn_about_the_certificate() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (files, warned) = open_files_and_capture_warning(&listener, async {
+        let (mut tcp, _) = listener.accept().await.unwrap();
+        // Let the client start TLS, then close before presenting any certificate.
+        assert_ne!(tcp.read(&mut [0; 512]).await.unwrap(), 0);
+        tcp.shutdown().await.unwrap();
+    })
+    .await;
+    assert!(files.is_none());
+    assert!(!warned);
 }
 
 async fn files_peer(control: &TcpListener, data: &TcpListener) {

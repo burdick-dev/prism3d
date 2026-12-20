@@ -436,6 +436,7 @@ async fn the_card_sees_the_camera_kind_and_address_but_never_its_password() {
         204
     );
     assert_eq!(listed(&app).await["camera"], Value::Null);
+    assert_eq!(snapshot(&app, id).await.status(), 404);
 }
 
 #[tokio::test]
@@ -1010,6 +1011,18 @@ async fn a_camera_that_cannot_give_a_snapshot_says_why() {
     assert_eq!(
         response.json::<Value>().await.unwrap(),
         json!({"error": "unreachable"})
+    );
+}
+
+#[tokio::test]
+async fn a_manually_entered_rtsps_camera_reports_an_unsupported_snapshot() {
+    let db = common::database().await;
+    let (app, id) = workshop(&db, "rtsps://127.0.0.1:9/stream").await;
+    let response = snapshot(&app, id).await;
+    assert_eq!(response.status(), 502);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"error": "unsupported"})
     );
 }
 

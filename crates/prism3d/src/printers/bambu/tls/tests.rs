@@ -53,7 +53,7 @@ fn a_renewal_for_the_same_serial_works_but_a_different_serial_or_issuer_does_not
         check(&checking, other_printer.cert.der(), &[]),
         Err(Error::InvalidCertificate(CertificateError::NotValidForName))
     ));
-    let other_ca = test_support::TestCa::new();
+    let other_ca = test_support::TestCa::default();
     let untrusted = other_ca.issue(SERIAL);
     assert!(matches!(
         check(
@@ -105,6 +105,65 @@ fn a_path_completed_with_cached_certificates_also_remembers_its_new_intermediate
     assert!(check(&printer, first.der(), &[parent.der().clone()]).is_ok());
     assert!(check(&printer, second.der(), &[child.der().clone()]).is_ok());
     assert!(check(&printer, second.der(), &[]).is_ok());
+}
+
+#[test]
+fn a_poisoned_intermediate_cache_does_not_prevent_verifying_a_complete_chain() {
+    let root = test_support::bambu_ca();
+    let issuer = root.intermediate();
+    let chain = [issuer.certificate_der().into()];
+    let leaf = issuer.issue(SERIAL);
+    let trust = BambuTrust::from_roots([root.certificate_der().into()]).unwrap();
+    let printer = verifier(trust.clone(), SERIAL);
+    assert!(check(&printer, leaf.cert.der(), &chain).is_ok());
+
+    let poisoning = std::thread::spawn(move || {
+        let _guard = trust.0.cached.lock().unwrap();
+        panic!("simulate a failure while updating the optional cache");
+    });
+    assert!(poisoning.join().is_err());
+    assert!(check(&printer, leaf.cert.der(), &chain).is_ok());
+    assert!(matches!(
+        check(&printer, leaf.cert.der(), &[]),
+        Err(Error::InvalidCertificate(CertificateError::UnknownIssuer))
+    ));
+}
+
+#[test]
+fn the_intermediate_cache_deduplicates_and_evicts_the_oldest_entry() {
+    let trust = BambuTrust::default();
+    let cached = &trust.0.cached;
+    // The cache operates on opaque chain inputs; Rustls validates the chain on use.
+    let entries: Vec<_> = (0..=MAX_INTERMEDIATES)
+        .map(|n| CertificateDer::from(n.to_be_bytes().to_vec()))
+        .collect();
+    trust.0.remember(&entries[..MAX_INTERMEDIATES]);
+    trust.0.remember(&[
+        entries[0].clone(),
+        CertificateDer::from(vec![0; MAX_CACHED_CERTIFICATE + 1]),
+    ]);
+    assert!(
+        cached
+            .lock()
+            .unwrap()
+            .iter()
+            .eq(&entries[..MAX_INTERMEDIATES])
+    );
+
+    trust.0.remember(&entries[MAX_INTERMEDIATES..]);
+    assert!(cached.lock().unwrap().iter().eq(&entries[1..]));
+}
+
+#[test]
+fn a_certificate_that_cannot_be_parsed_cannot_identify_a_printer() {
+    let root = test_support::bambu_ca();
+    let trust = BambuTrust::from_roots([root.certificate_der().into()]).unwrap();
+    let printer = verifier(trust, SERIAL);
+    let incomplete = CertificateDer::from(&[0x30_u8][..]);
+    assert!(matches!(
+        check(&printer, &incomplete, &[]),
+        Err(Error::InvalidCertificate(CertificateError::BadEncoding))
+    ));
 }
 
 fn ca_params(name: &str) -> CertificateParams {

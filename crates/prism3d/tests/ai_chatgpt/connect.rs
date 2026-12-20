@@ -30,9 +30,7 @@ async fn a_finished_sign_in_connects_chatgpt_for_every_profile() {
     );
     assert_eq!(pair(&first, "agent_name_hint").as_deref(), Some("Prism3D"));
 
-    let pasted = workshop.approved(&ada, "first").await;
-    let (status, connected) = workshop.finish(&ada, &pasted).await;
-    assert_eq!(status, StatusCode::CREATED, "{connected}");
+    let connected = workshop.connected(&ada, "first").await;
     assert_eq!(connected["kind"], "chatgpt");
     assert_eq!(connected["address"], json!(null));
     assert_eq!(connected["has_key"], true);
@@ -66,23 +64,50 @@ async fn signing_in_again_replaces_the_saved_sign_in_once_it_finishes() {
     let db = common::database().await;
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let ada = workshop.person().await;
-    let pasted = workshop.approved(&ada, "first").await;
-    let (_, connected) = workshop.finish(&ada, &pasted).await;
+    let connected = workshop.connected(&ada, "first").await;
     let before = workshop.sealed().await;
 
-    let failed = workshop.approved(&ada, "limit").await;
-    assert_eq!(
-        workshop.finish(&ada, &failed).await.0,
-        StatusCode::BAD_GATEWAY
-    );
+    let (status, _) = workshop.replaced(&ada, "limit", &connected).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(workshop.sealed().await, before);
 
-    let again = workshop.approved(&ada, "again").await;
-    let (status, replaced) = workshop.finish(&ada, &again).await;
+    let (status, replaced) = workshop.replaced(&ada, "again", &connected).await;
     assert_eq!(status, StatusCode::OK, "{replaced}");
     assert_eq!(replaced["id"], connected["id"]);
+    assert_ne!(replaced["updated_at"], connected["updated_at"]);
     assert_ne!(workshop.sealed().await, before);
-    assert_eq!(workshop.listed(&ada).await.len(), 1);
+    assert_eq!(workshop.listed(&ada).await, vec![replaced]);
+}
+
+#[tokio::test]
+async fn a_sign_in_saves_only_over_the_connection_it_started_from() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let ada = workshop.person().await;
+    let connected = workshop.connected(&ada, "first").await;
+
+    let another = workshop.approved(&ada, "another").await;
+    let (status, refused) = workshop.finish(&ada, &another).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["code"], "provider_changed");
+
+    let stale = workshop
+        .approved_replacing(&ada, "stale", Some(&connected))
+        .await;
+    let (_, replaced) = workshop.replaced(&ada, "again", &connected).await;
+    let (status, refused) = workshop.finish(&ada, &stale).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["code"], "provider_changed");
+    assert_eq!(workshop.listed(&ada).await, vec![replaced.clone()]);
+
+    let late = workshop
+        .approved_replacing(&ada, "late", Some(&replaced))
+        .await;
+    let path = format!("/providers/{}", replaced["id"].as_str().expect("an id"));
+    let (status, _) = workshop.send(&ada, Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(workshop.finish(&ada, &late).await.0, StatusCode::CONFLICT);
+    assert!(workshop.listed(&ada).await.is_empty());
 }
 
 #[tokio::test]
@@ -112,10 +137,6 @@ async fn a_sign_in_finishes_once_and_only_from_its_own_address() {
         workshop.finish(&ada, &unknown).await.1["code"],
         "sign_in_expired"
     );
-    let other_client = pasted.replace(CLIENT_ID, "oaiapp_other");
-    let (status, _) = workshop.finish(&ada, &other_client).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY);
-
     let unapproved = workshop
         .approved(&ada, "first")
         .await
@@ -141,6 +162,13 @@ async fn a_sign_in_finishes_once_and_only_from_its_own_address() {
         used["error"],
         "This sign-in expired or was already used. Open sign-in again."
     );
+    let other_client = workshop
+        .approved(&ada, "third")
+        .await
+        .replace(CLIENT_ID, "oaiapp_other");
+    let (status, refused) = workshop.finish(&ada, &other_client).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(refused["code"], "sign_in_refused");
 }
 
 #[tokio::test]
@@ -178,8 +206,7 @@ async fn chatgpt_is_never_connected_or_changed_with_a_key() {
         "Connect ChatGPT by signing in with ChatGPT."
     );
 
-    let pasted = workshop.approved(&ada, "first").await;
-    let (_, connected) = workshop.finish(&ada, &pasted).await;
+    let connected = workshop.connected(&ada, "first").await;
     let path = format!("/providers/{}", connected["id"].as_str().expect("an id"));
     let edit = json!({ "key": "sk-test", "revision": connected["updated_at"] });
     assert_eq!(
@@ -198,7 +225,7 @@ async fn only_a_signed_in_profile_with_a_settings_key_signs_in() {
     let db = common::database().await;
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let (status, _) = workshop
-        .send("", Method::POST, "/chatgpt/sign-in", None)
+        .send("", Method::POST, "/chatgpt/sign-in", Some(json!({})))
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let body = Some(json!({ "address": "x" }));
@@ -210,9 +237,14 @@ async fn only_a_signed_in_profile_with_a_settings_key_signs_in() {
     let keyless = Workshop::new(&db.pool, None).await;
     let ada = keyless.person().await;
     let (status, _) = keyless
-        .send(&ada, Method::POST, "/chatgpt/sign-in", None)
+        .send(&ada, Method::POST, "/chatgpt/sign-in", Some(json!({})))
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
+    let wrong = Some(json!({ "replacing": { "id": "x" } }));
+    let (status, _) = keyless
+        .send(&ada, Method::POST, "/chatgpt/sign-in", wrong)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     let junk = Some(json!({ "address": 1 }));
     let (status, _) = keyless
         .send(&ada, Method::POST, "/chatgpt/sign-in/finish", junk)
@@ -234,4 +266,41 @@ async fn a_settings_key_other_than_the_saved_one_saves_no_sign_in() {
     let pasted = workshop.approved(&ada, "first").await;
     assert_eq!(workshop.finish(&ada, &pasted).await.0, StatusCode::CONFLICT);
     assert!(workshop.listed(&ada).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_address_missing_its_client_id_can_be_pasted_again_whole() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let ada = workshop.person().await;
+    let pasted = workshop.approved(&ada, "first").await;
+    let cut = pasted.replace(&format!("&client_id={CLIENT_ID}"), "");
+    assert_eq!(
+        workshop.finish(&ada, &cut).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(workshop.finish(&ada, &pasted).await.0, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn of_two_first_sign_ins_only_the_client_id_kept_connects() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let ada = workshop.person().await;
+    let one = workshop.approved(&ada, "one").await;
+    let other = workshop
+        .approved(&ada, "other")
+        .await
+        .replace(CLIENT_ID, "oaiapp_other");
+    let (status, connected) = workshop.finish(&ada, &one).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let path = format!("/providers/{}", connected["id"].as_str().expect("an id"));
+    workshop.send(&ada, Method::DELETE, &path, None).await;
+
+    let (status, refused) = workshop.finish(&ada, &other).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["code"], "provider_changed");
+    assert!(workshop.listed(&ada).await.is_empty());
+    let later = workshop.start(&ada).await;
+    assert_eq!(pair(&later, "client_id").as_deref(), Some(CLIENT_ID));
 }

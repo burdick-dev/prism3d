@@ -45,6 +45,13 @@ pub struct Tokens {
     pub expires_in: i64,
     #[serde(default)]
     pub scope: Option<String>,
+    /// When they arrived, in seconds since 1970: their lifetime counts from here.
+    #[serde(skip, default = "now")]
+    pub received: i64,
+}
+
+fn now() -> i64 {
+    sqlx::types::chrono::Utc::now().timestamp()
 }
 
 /// What a finished sign-in redeems.

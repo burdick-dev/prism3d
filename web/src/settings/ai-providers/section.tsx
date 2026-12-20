@@ -97,8 +97,9 @@ function ProviderSettings({ initial }: { initial: Providers }) {
       return (
         <ChatgptSignIn
           replacing={view.replacing}
+          error={error}
           onSignedIn={(provider) => editor.signedIn(provider, view.replacing)}
-          onStopped={editor.refresh}
+          onSettled={(why) => editor.settledSignIn(view.replacing, why)}
           onBack={() =>
             view.replacing ? show({ at: "provider", provider: view.replacing, checked: false }) : show({ at: "choose" })
           }

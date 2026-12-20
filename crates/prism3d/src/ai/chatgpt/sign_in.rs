@@ -2,6 +2,9 @@
 //! ChatGPT, which sends it to an address on the person's own computer. Prism3D runs on a server, so
 //! that page doesn't load; the person pastes its address back, and the server finishes from it.
 
+use serde::Deserialize;
+use sqlx::types::chrono::DateTime;
+use sqlx::types::chrono::Utc;
 use url::Url;
 use uuid::Uuid;
 
@@ -33,21 +36,32 @@ pub struct Host {
     pub client_id: Option<String>,
 }
 
+/// The ChatGPT connection a sign-in again replaces, as the person saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Replacing {
+    pub id: Uuid,
+    pub revision: DateTime<Utc>,
+}
+
 /// A sign-in started and not yet finished.
 pub struct Pending {
     pub state: String,
     pub verifier: String,
     pub nonce: String,
     pub client_id: Option<String>,
+    /// The connection it replaces; none when it connects ChatGPT where none is.
+    pub replaces: Option<Replacing>,
 }
 
 impl Pending {
-    pub fn new(host: &Host) -> Self {
+    pub fn new(host: &Host, replaces: Option<Replacing>) -> Self {
         Self {
             state: random_token(),
             verifier: random_token(),
             nonce: random_token(),
             client_id: host.client_id.clone(),
+            replaces,
         }
     }
 }

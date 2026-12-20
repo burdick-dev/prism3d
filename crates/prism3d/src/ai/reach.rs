@@ -280,22 +280,38 @@ pub fn same_origin(from: &Url, next: &Url) -> bool {
         && from.port_or_known_default() == next.port_or_known_default()
 }
 
-/// The answer, its body read no further than `most_bytes`. A successful answer must be JSON.
-async fn read(mut response: reqwest::Response, most_bytes: usize) -> Result<Answer, Failure> {
+/// The answer, its body read no further than `most_bytes`. A successful answer with a body must be
+/// JSON; an empty body, as a revocation answers, reads as `null`.
+pub(super) async fn read(
+    mut response: reqwest::Response,
+    most_bytes: usize,
+) -> Result<Answer, Failure> {
     let status = response.status();
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Unreachable)? {
         body.extend_from_slice(&chunk);
         if body.len() > most_bytes {
-            return Err(Failure::Answer);
+            return unread(status);
         }
     }
     let body = match serde_json::from_slice(&body) {
         Ok(body) => body,
-        Err(_) if status.is_success() => return Err(Failure::Answer),
+        Err(_) if status.is_success() && !body.is_empty() => return Err(Failure::Answer),
         Err(_) => Value::Null,
     };
     Ok(Answer { status, body })
+}
+
+/// A body too large to read: a failed answer keeps its status, without its body; a successful one
+/// is no answer at all.
+fn unread(status: StatusCode) -> Result<Answer, Failure> {
+    match status.is_success() {
+        true => Err(Failure::Answer),
+        false => Ok(Answer {
+            status,
+            body: Value::Null,
+        }),
+    }
 }
 
 /// A refused key, or any other failure the provider answers with.

@@ -12,9 +12,7 @@ async fn an_expiring_sign_in_is_refreshed_before_it_lists_models() {
     let db = common::database().await;
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let ada = workshop.person().await;
-    let pasted = workshop.approved(&ada, "short").await;
-    let (status, connected) = workshop.finish(&ada, &pasted).await;
-    assert_eq!(status, StatusCode::CREATED);
+    let connected = workshop.connected(&ada, "short").await;
     let before = workshop.sealed().await;
 
     let (one, two) = tokio::join!(
@@ -38,8 +36,7 @@ async fn a_sign_in_chatgpt_no_longer_accepts_asks_to_sign_in_again() {
     let db = common::database().await;
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let ada = workshop.person().await;
-    let pasted = workshop.approved(&ada, "short-revoked").await;
-    let (_, connected) = workshop.finish(&ada, &pasted).await;
+    let connected = workshop.connected(&ada, "short-revoked").await;
     let (status, refused) = workshop.models(&ada, &connected["id"]).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(refused["code"], "sign_in_again");
@@ -55,8 +52,7 @@ async fn a_refresh_that_fails_otherwise_keeps_the_sign_in() {
     let db = common::database().await;
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let ada = workshop.person().await;
-    let pasted = workshop.approved(&ada, "short-broken").await;
-    let (_, connected) = workshop.finish(&ada, &pasted).await;
+    let connected = workshop.connected(&ada, "short-broken").await;
     let before = workshop.sealed().await;
     let (status, refused) = workshop.models(&ada, &connected["id"]).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);

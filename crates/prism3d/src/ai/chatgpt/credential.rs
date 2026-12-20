@@ -40,7 +40,7 @@ impl Credential {
             client_id: client_id.to_string(),
             access_token: tokens.access_token,
             refresh_token,
-            expires_at: Utc::now().timestamp() + tokens.expires_in,
+            expires_at: tokens.received + tokens.expires_in,
         })
     }
 
@@ -119,16 +119,22 @@ async fn renewed(state: &AppState, held: &Credential) -> ApiResult<Credential> {
     Credential::of(&held.client_id, tokens, Some(refresh_token)).ok_or(unreached(Failure::Answer))
 }
 
-/// Revokes a removed ChatGPT provider's sign-in at OpenAI. It is already deleted here, so a revocation
-/// that fails is only logged.
+/// Revokes a removed ChatGPT provider's sign-in at OpenAI. It is already deleted here, so the log
+/// says whether it was revoked, failed, or could not be tried, for the account holder to act on.
 pub async fn revoke(state: &AppState, removed: &Saved) {
     let sealed = removed.sealed_key.as_deref().unwrap_or_default();
     let Ok(credential) = Credential::opened(state, removed.id, sealed) else {
+        tracing::warn!("a removed ChatGPT sign-in was not revoked: this server cannot open it");
         return;
     };
     let (client_id, token) = (&credential.client_id, &credential.refresh_token);
-    if let Err(failure) = tokens::revoke(&state.ai_reach, client_id, token).await {
-        tracing::warn!(code = failure.code(), "revoking a ChatGPT sign-in failed");
+    logged(tokens::revoke(&state.ai_reach, client_id, token).await);
+}
+
+fn logged(revoked: Result<(), Failure>) {
+    match revoked {
+        Ok(()) => tracing::info!("a removed ChatGPT sign-in was revoked at OpenAI"),
+        Err(failure) => tracing::warn!(code = failure.code(), "revoking a ChatGPT sign-in failed"),
     }
 }
 

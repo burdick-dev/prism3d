@@ -1,10 +1,11 @@
+import type { SearchResult } from "./api";
 import type { Claims, ProjectHistory } from "./file-api";
 import { newId } from "./id";
 import { extension } from "./import-file";
 import type { SelectedDesign } from "./import-selection";
 import { type IntakeTarget, previewIntake, suggestGroups } from "./intake";
 import { creditPlan } from "./intake-credit";
-import type { InboxSource, Project } from "./library-api";
+import { discoveryDetails, type InboxSource, type Project } from "./library-api";
 
 export type Credit = Partial<Record<keyof Claims, string>>;
 export type Entry = {
@@ -21,6 +22,7 @@ export type Review = {
   initial: string;
   title: string;
   project?: Project;
+  listing?: SearchResult;
 };
 
 export function entry(source: Entry["source"]): Entry {
@@ -90,6 +92,14 @@ function preview(review: Review, targets: Map<string, IntakeTarget>, history?: P
   return previewIntake(review.entries.map(selection), dest, targets, current);
 }
 
+// A listing can supply fallback presentation, never creator or licence claims.
+function presentation({ listing, entries, initial, project }: Review) {
+  if (!listing || project) return;
+  const first = entries.find((item) => item.id === initial);
+  if (first?.credit.source_url?.trim() !== listing.url) return;
+  return discoveryDetails(listing);
+}
+
 export function reviewPlan(review: Review, location: string | undefined, history?: ProjectHistory) {
   const { entries, project } = review;
   const targets = placements(review);
@@ -97,8 +107,10 @@ export function reviewPlan(review: Review, location: string | undefined, history
   const location_id = project?.location_id ?? location;
   const group = result?.plan && location_id ? { ...result.plan, location_id } : null;
   const credits = new Map(entries.map((item) => [item.id, claim(item)]));
+  const { plan, blocked } = creditPlan(group, credits);
   return {
-    ...creditPlan(group, credits),
+    plan: plan && { ...plan, discovery: presentation(review) },
+    blocked,
     targets,
     files: deviceFiles(entries),
     invalidPlacement: result?.plan === null,

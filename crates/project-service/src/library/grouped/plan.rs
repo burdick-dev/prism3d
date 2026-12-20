@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{ApiError, StagedFile};
 pub(super) use crate::library::bundle::MAX_FILES;
-use crate::library::credit::Claims;
+use crate::library::{credit::Claims, presentation::Discovery};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -16,6 +16,9 @@ pub(super) struct Plan {
     storage_basis: Option<Basis>,
     pub destination: Destination,
     pub entries: Vec<Entry>,
+    // Absent on existing v1 receipts. Search context is never file credit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discovery: Option<Discovery>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -131,7 +134,39 @@ impl Plan {
             entry.validate(&plan.destination)?;
         }
         plan.destination.validate_initial(&ids)?;
+        if let Some(details) = plan.discovery.take() {
+            plan.check_listing(&details)?;
+            plan.discovery = details.normalized();
+        }
         Ok(plan)
+    }
+
+    fn check_listing(&self, details: &Discovery) -> Result<(), ApiError> {
+        let missing =
+            || ApiError::invalid("Discover details require an initial file with a listing.");
+        let Destination::New {
+            initial_entry_id, ..
+        } = self.destination
+        else {
+            return Err(missing());
+        };
+        self.entries
+            .iter()
+            .find(|entry| entry.id == initial_entry_id)
+            .and_then(|entry| entry.attribution.as_ref())
+            .and_then(|claims| claims.source_url.as_ref())
+            .ok_or_else(missing)?;
+        for field in [&details.title, &details.snippet, &details.thumbnail_url]
+            .into_iter()
+            .flatten()
+        {
+            if field.len() > crate::MAX_IMPORT_TEXT_BYTES || field.contains('\0') {
+                return Err(ApiError::invalid(
+                    "Check the Discover details for this listing.",
+                ));
+            }
+        }
+        Ok(())
     }
 }
 

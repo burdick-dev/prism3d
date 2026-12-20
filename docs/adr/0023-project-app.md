@@ -263,6 +263,6 @@ Keep the existing same-file parent and same-project input rules. Starting a new 
 
 Project access authorizes operations on Library data, not operation of a printer. Library is a personal design tool, not a publishing service. Preserve license text and links as optional metadata. Do not collect proof of rights, interpret the license or restrict file operations based on it. Keep existing private declarations out of copies and exports. Check membership, source and storage access independently of credit.
 
-When [reviewed intake replaces immediate uploads](../development/library-intake.md#transition-from-immediate-3mf-uploads), confirm the selection and storage destination. Preserve existing projects, attribution and committed receipts.
+In [reviewed intake](../development/library-intake.md#transition-from-immediate-3mf-uploads), confirm the selection and storage destination before transferring files. Preserve existing projects, attribution and committed receipts.
 
 Use the existing `project-service` storage, revision and membership boundaries in both deployments. Do not create a second file store, a project for a bookmark, or production work on import. See the [intake contract and verification cases](../development/library-intake.md) and [source handoff](0024-model-connectors.md#listing-links-are-not-download-requests).

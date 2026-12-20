@@ -100,7 +100,7 @@ function creditSummary(details: Credit) {
   const credit = Object.values(details)
     .map((value) => value.trim())
     .filter(Boolean);
-  return credit.length ? `Entered by you: ${credit.join(" · ")}` : "Credit unknown";
+  return credit.length ? `Credit to save: ${credit.join(" · ")}` : "Credit unknown";
 }
 
 export function ReviewRow(props: RowProps) {

@@ -1,6 +1,7 @@
-import type { Attribution } from "../data/file-api";
+import type { Attribution, FileRevision } from "../data/file-api";
 import type { Project } from "../data/library-api";
 import { projectSource } from "../data/project-presentation";
+import { projectAddress } from "../location";
 import "./revision-credit.css";
 
 export function InitialCredit({ project }: { project: Project }) {
@@ -33,13 +34,28 @@ function Claim({ value }: { value?: string | null }) {
   );
 }
 
-export function RevisionCredit({ attribution, label }: { attribution?: Attribution; label: string }) {
-  if (!attribution) return <p className="library-file-meta">Attribution unknown</p>;
+export function RevisionOrigin({ revision, label }: { revision: FileRevision; label: string }) {
+  const source = revision.source_revision;
+  return (
+    <>
+      {source && (
+        <a
+          className="library-text-link"
+          href={`${projectAddress(source.project_id)}#revision-${encodeURIComponent(source.revision_id)}`}
+        >
+          View source revision
+        </a>
+      )}
+      <RevisionCredit attribution={revision.attribution} label={label} />
+    </>
+  );
+}
+
+function CreditRecord({ attribution }: { attribution: Attribution }) {
   const { method, acquired_at, user, embedded } = attribution;
   const source = projectSource(user.source_url ?? null);
   return (
-    <details className="revision-credit" aria-label={`Credit for ${label}`}>
-      <summary aria-label={`Attribution for ${label}`}>Attribution</summary>
+    <>
       <p>
         Acquired: <bdi>{method}</bdi> · <time dateTime={acquired_at}>{acquired_at}</time>
       </p>
@@ -70,6 +86,25 @@ export function RevisionCredit({ attribution, label }: { attribution?: Attributi
           to check for updates, credit the creator or post a make.
         </p>
       )}
+    </>
+  );
+}
+
+export function RevisionCredit({ attribution, label }: { attribution?: Attribution; label: string }) {
+  if (!attribution) return <p className="library-file-meta">Attribution unknown</p>;
+  const sources = attribution.source_credits;
+  return (
+    <details className="revision-credit" aria-label={`Credit for ${label}`}>
+      <summary aria-label={`Attribution for ${label}`}>Attribution</summary>
+      <CreditRecord attribution={attribution} />
+      {sources?.length ? (
+        <details>
+          <summary>Source credits ({sources.length})</summary>
+          {sources.map((credit) => (
+            <CreditRecord key={JSON.stringify(credit)} attribution={credit} />
+          ))}
+        </details>
+      ) : null}
     </details>
   );
 }

@@ -38,7 +38,7 @@ When [Inboxes are configured](../guides/projects-library.md#set-up-an-optional-i
 
 ### Start a project with a local design
 
-`POST /api/projects/library/local` starts one writer-private project from a local file, including a completed download. The person chooses the file and destination. Saving doesn't submit work for printing. **Add to Library** uses the grouped route even for one file. Discover and its **Import 3MF** form still use the single-3MF listing route.
+`POST /api/projects/library/local` starts one writer-private project from a local file, including a completed download. The person chooses the file and destination. Saving doesn't submit work for printing. **Add to Library** and Discover results use the grouped route even for one file. The manual **Import 3MF** form retains its single-3MF listing contract.
 
 Read `X-Prism3D-Import-Scope` from `GET /api/projects/library` before selection. Send it unchanged with `X-Prism3D-Upload: 1` and these multipart fields:
 
@@ -90,6 +90,8 @@ Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by ea
 - **Recovery:** `GET /api/projects/library/receipts/{import_id}` returns the grouped result for the importing profile with current access. `recoverGroup` checks the project, entry order, IDs and ZIP member paths without submitting anything. A miss is not permission to transfer. An identical retry returns 200, even after the Inbox file disappears. Keep entry order, IDs, decisions, Inbox versions, filenames and bytes (including the ZIP) unchanged. Reusing a committed ID for a different selection or route returns 409. A new project or intentional second import needs a fresh ID.
 
 ### Per-revision credit
+
+When a new project's initial file has a listing, the plan can include optional `discovery` with `title`, `snippet` and `thumbnail_url` from that search result. These are presentation fallbacks, not author or license claims. The browser omits them when the initial listing is cleared or changed. The service limits each field to 4,096 UTF-8 bytes, keeps only trusted Brave previews and includes the normalized fallback in retry identity. Old plans without this field keep the same fingerprint. An existing project keeps its presentation.
 
 Use `creditPlan` to validate and attach optional `attribution` by entry ID without sending files. Omit unknown fields. Example entry:
 

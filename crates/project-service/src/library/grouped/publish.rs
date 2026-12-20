@@ -97,7 +97,7 @@ impl Request {
             creator: claims.and_then(|c| c.creator.clone()),
             license: claims.and_then(|c| c.license.clone()),
             file_name: staged.original.file_name.clone(),
-            discovery: None,
+            discovery: self.plan.discovery.clone(),
         };
         let first = store::FirstFile {
             upload,

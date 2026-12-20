@@ -1,10 +1,12 @@
-//! A profile's community list, hosted search keys, and SearXNG engine choices.
+//! A profile's Discover preferences and provider connections.
 
 use sqlx::PgPool;
 use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::communities::Entry;
+
+pub const KEY_REFUSED: &str = "The provider rejected the saved API key.";
 
 #[derive(sqlx::FromRow)]
 pub struct Connection {
@@ -13,6 +15,12 @@ pub struct Connection {
     pub credential: Option<Vec<u8>>,
     pub checked_at: Option<i64>,
     pub connection_error: Option<String>,
+}
+
+impl Connection {
+    pub fn key_refused(&self) -> bool {
+        self.connection_error.as_deref() == Some(KEY_REFUSED)
+    }
 }
 
 /// Only a read for an actual request allocates an attempt number.
@@ -59,14 +67,40 @@ pub async fn save_searxng_selection(
     Ok(())
 }
 
-pub async fn communities(pool: &PgPool, profile: Uuid) -> Result<Vec<Entry>, sqlx::Error> {
-    let result = sqlx::query_scalar::<_, Json<Vec<Entry>>>(
-        "select communities from discover_settings where profile_id = $1",
+#[derive(Default, sqlx::FromRow)]
+pub struct Preferences {
+    pub communities: Json<Vec<Entry>>,
+    pub default_provider: Option<String>,
+}
+
+pub async fn preferences(pool: &PgPool, profile: Uuid) -> Result<Preferences, sqlx::Error> {
+    sqlx::query_as(
+        "select communities, default_provider from discover_settings where profile_id = $1",
     )
     .bind(profile)
     .fetch_optional(pool)
+    .await
+    .map(Option::unwrap_or_default)
+}
+
+pub async fn communities(pool: &PgPool, profile: Uuid) -> Result<Vec<Entry>, sqlx::Error> {
+    Ok(preferences(pool, profile).await?.communities.0)
+}
+
+pub async fn set_default_provider(
+    pool: &PgPool,
+    profile: Uuid,
+    provider: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "insert into discover_settings (profile_id, default_provider) values ($1, $2)
+         on conflict (profile_id) do update set default_provider = excluded.default_provider",
+    )
+    .bind(profile)
+    .bind(provider)
+    .execute(pool)
     .await?;
-    Ok(result.unwrap_or_default().0)
+    Ok(())
 }
 
 pub async fn connections(pool: &PgPool, profile: Uuid) -> Result<Vec<Connection>, sqlx::Error> {
@@ -80,17 +114,27 @@ pub async fn connections(pool: &PgPool, profile: Uuid) -> Result<Vec<Connection>
     .await
 }
 
+pub enum KeyUse {
+    Search,
+    Test,
+}
+
 pub async fn read_for_check(
     pool: &PgPool,
     profile: Uuid,
     provider: &str,
+    purpose: KeyUse,
 ) -> Result<Option<Observation>, sqlx::Error> {
+    // A person explicitly testing a saved key can recheck a previous refusal.
     sqlx::query_as(
         "select credential, provider_revision, nextval('discover_check_attempt') as attempt
-         from discover_credentials where profile_id = $1 and provider = $2 and credential is not null",
+         from discover_credentials where profile_id = $1 and provider = $2
+         and credential is not null and ($3 or connection_error is distinct from $4)",
     )
     .bind(profile)
     .bind(provider)
+    .bind(matches!(purpose, KeyUse::Test))
+    .bind(KEY_REFUSED)
     .fetch_optional(pool)
     .await
 }

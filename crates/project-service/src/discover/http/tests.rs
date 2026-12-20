@@ -1,5 +1,6 @@
 //! Real routes, a disposable database, and only local provider responses.
 
+mod default_provider;
 mod health;
 mod ownership;
 mod searxng_selection;
@@ -191,7 +192,11 @@ impl ApiClient {
     }
 
     async fn edit(&self, body: Value) -> StatusCode {
-        self.request(Method::PUT, "settings", PROFILE)
+        self.edit_for(PROFILE, body).await
+    }
+
+    async fn edit_for(&self, profile: &str, body: Value) -> StatusCode {
+        self.request(Method::PUT, "settings", profile)
             .json(&body)
             .send()
             .await
@@ -209,6 +214,14 @@ impl ApiClient {
             "action":"remove_provider", "provider":choice["id"],
             "connection_revision":choice["connection_revision"]
         }))
+        .await
+    }
+
+    async fn choose_default(&self, profile: &str, provider: Option<&str>) -> StatusCode {
+        self.edit_for(
+            profile,
+            json!({"action":"set_default_provider","default_provider":provider}),
+        )
         .await
     }
 

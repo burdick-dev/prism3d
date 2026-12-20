@@ -9,15 +9,18 @@ use serde::Serialize;
 use super::Api;
 use super::Discover;
 use super::Profile;
+use super::Vault;
 use super::communities;
 use super::database_failed;
 use super::provider::Provider;
 use super::store;
+use super::valid_key;
 use communities::Entry;
 
 #[derive(Serialize)]
 pub(super) struct Settings {
     credentials_available: bool,
+    default_provider: Option<String>,
     communities: Vec<communities::Community>,
     providers: Vec<Choice>,
 }
@@ -30,12 +33,12 @@ struct Choice {
     terms_url: Option<&'static str>,
     has_api_key: bool,
     key_needs_replacement: bool,
+    key_refused: bool,
     connection_revision: String,
     checked_at: Option<i64>,
     connection_error: Option<String>,
 }
 
-/// This order also determines the default from the usable connections.
 pub(super) fn enabled(searxng: bool, serper: bool) -> Arc<[Provider]> {
     searxng
         .then_some(Provider::Searxng)
@@ -73,7 +76,7 @@ fn choice(
     let credential = saved.and_then(|row| row.credential.as_deref());
     let key_needs_replacement = credential
         .zip(state.vault.as_deref())
-        .is_some_and(|(bytes, vault)| vault.open(profile.0, provider.id(), bytes).is_none());
+        .is_some_and(|(bytes, vault)| !usable_key(vault, profile, provider, bytes));
     let health = saved.filter(|_| state.vault.is_some() && !key_needs_replacement);
     Choice {
         id: provider,
@@ -82,6 +85,7 @@ fn choice(
         terms_url,
         has_api_key: credential.is_some(),
         key_needs_replacement,
+        key_refused: saved.is_some_and(store::Connection::key_refused),
         connection_revision: saved.map_or(0, |row| row.provider_revision).to_string(),
         checked_at: health.and_then(|row| row.checked_at),
         connection_error: health.and_then(|row| row.connection_error.clone()),
@@ -89,14 +93,15 @@ fn choice(
 }
 
 pub(super) async fn read(State(state): State<Discover>, profile: Profile) -> Api<Json<Settings>> {
-    let (custom, connections) = tokio::try_join!(
-        store::communities(&state.pool, profile.0),
+    let (preferences, connections) = tokio::try_join!(
+        store::preferences(&state.pool, profile.0),
         store::connections(&state.pool, profile.0),
     )
     .map_err(database_failed)?;
     Ok(Json(Settings {
         credentials_available: state.vault.is_some(),
-        communities: communities::list(&state.builtin, custom),
+        default_provider: preferences.default_provider,
+        communities: communities::list(&state.builtin, preferences.communities.0),
         providers: state
             .providers
             .iter()
@@ -108,6 +113,10 @@ pub(super) async fn read(State(state): State<Discover>, profile: Profile) -> Api
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Edit {
+    SetDefaultProvider {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        default_provider: Option<Provider>,
+    },
     SaveProvider {
         provider: Provider,
         api_key: String,
@@ -130,6 +139,9 @@ pub(super) async fn update(
     Json(edit): Json<Edit>,
 ) -> Api<StatusCode> {
     match edit {
+        Edit::SetDefaultProvider { default_provider } => {
+            set_default_provider(&state, profile, default_provider).await?
+        }
         Edit::SaveProvider { provider, api_key } => {
             save_provider(&state, profile, provider, &api_key).await?
         }
@@ -141,6 +153,56 @@ pub(super) async fn update(
         Edit::RemoveCommunity { domain } => remove_community(&state, profile, &domain).await?,
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn set_default_provider(
+    state: &Discover,
+    profile: Profile,
+    provider: Option<Provider>,
+) -> Api<()> {
+    if let Some(provider) = provider {
+        state.require_enabled(provider)?;
+        if !configured_for_default(state, profile, provider).await? {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+    }
+    store::set_default_provider(&state.pool, profile.0, provider.map(Provider::id))
+        .await
+        .map_err(database_failed)
+}
+
+// Use stored configuration only: preference edits never probe a provider.
+async fn configured_for_default(
+    state: &Discover,
+    profile: Profile,
+    provider: Provider,
+) -> Api<bool> {
+    if provider == Provider::Searxng {
+        let saved = store::searxng_selection(&state.pool, profile.0)
+            .await
+            .map_err(database_failed)?;
+        return Ok(saved.is_some_and(|saved| !saved.engines.is_empty()));
+    }
+    let Some(vault) = state.vault.as_deref() else {
+        return Ok(false);
+    };
+    let connections = store::connections(&state.pool, profile.0)
+        .await
+        .map_err(database_failed)?;
+    Ok(connections.iter().any(|row| {
+        row.provider == provider.id()
+            && !row.key_refused()
+            && row
+                .credential
+                .as_deref()
+                .is_some_and(|bytes| usable_key(vault, profile, provider, bytes))
+    }))
+}
+
+fn usable_key(vault: &Vault, profile: Profile, provider: Provider, credential: &[u8]) -> bool {
+    vault
+        .open(profile.0, provider.id(), credential)
+        .is_some_and(|key| valid_key(&key))
 }
 
 async fn save_provider(

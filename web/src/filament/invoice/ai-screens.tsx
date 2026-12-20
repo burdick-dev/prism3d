@@ -3,6 +3,7 @@ import { settingsPath } from "../../settings/paths";
 import type { AiFailure } from "../data/ai-reading";
 import type { FileKind } from "../data/invoice";
 import { Columns } from "./intake";
+import { ReadingMark } from "./reading-mark";
 
 /** What the card calls each kind of file. */
 export const fileLabels: Record<FileKind, string> = {
@@ -39,8 +40,20 @@ export function AiCard({ title, sub, notice, actions, busy }: Card) {
   // Not aria-busy: the status inside must be announced when the backup starts reading.
   return (
     <section className="invoice-card" aria-labelledby="invoice-ai">
-      <h2 id="invoice-ai">{title}</h2>
-      <p>{sub}</p>
+      {busy ? (
+        <div className="reading-head">
+          <ReadingMark labelledBy="invoice-ai" />
+          <div>
+            <h2 id="invoice-ai">{title}</h2>
+            <p>{sub}</p>
+          </div>
+        </div>
+      ) : (
+        <>
+          <h2 id="invoice-ai">{title}</h2>
+          <p>{sub}</p>
+        </>
+      )}
       <p className="invoice-warning" role={busy ? "status" : "alert"}>
         {notice}
       </p>
@@ -51,11 +64,14 @@ export function AiCard({ title, sub, notice, actions, busy }: Card) {
 
 type ReadingProps = { name: string; file: FileKind; backup: AiFailure | null; onStop: () => void };
 
-/** Reading with AI (Figma 1034:36823, 1034:36851): the preferred model, or the backup after it failed. */
+/**
+ * Reading with AI (Figma 1034:36823, 1034:36851): the preferred model, or the backup after it failed.
+ * The printing mark runs on, unbroken, when the backup takes over.
+ */
 export function AiReading({ name, file, backup, onStop }: ReadingProps) {
   const notice = backup
-    ? `Your preferred model ${gaveWay[backup.code] ?? "failed"}, so your backup model is reading this file. No spools are saved while it reads.`
-    : "Reading your invoice with AI. No spools are saved while it reads.";
+    ? `Your preferred model ${gaveWay[backup.code] ?? "failed"}, so your backup model is reading this file. This can take a minute or two. No spools are saved while it reads.`
+    : "Reading your invoice with AI. This can take a minute or two. No spools are saved while it reads.";
   const stop = (
     <button type="button" className="pill secondary" onClick={onStop}>
       Stop reading

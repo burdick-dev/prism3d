@@ -116,6 +116,58 @@ async fn a_refused_observation_ends_the_link_without_exposing_the_report() -> Fi
     Ok(())
 }
 
+fn poison_report_lock(link: &Link) {
+    let reports = Arc::clone(&link.report);
+    let task = std::thread::spawn(move || {
+        let _held = reports.lock().expect("fixture lock starts healthy");
+        panic!("fixture writer stopped while holding the report");
+    });
+    assert!(task.join().is_err());
+}
+
+async fn send_idle(peer: &mut TcpStream) -> FixtureResult {
+    send_report(
+        peer,
+        TOPIC,
+        false,
+        json!({"print": {"gcode_state": "IDLE", "fun": 0}}),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn the_reader_ends_if_the_report_lock_failed_before_receiving_a_packet() -> FixtureResult {
+    let (mut link, mut peer) = connected_link(None).await?;
+    poison_report_lock(&link);
+    send_idle(&mut peer).await?;
+    timeout(WAIT, &mut link.reader).await??;
+    assert!(!link.is_alive());
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_reader_ends_if_the_report_lock_fails_during_storage() -> FixtureResult {
+    let writing = Arc::new(Notify::new());
+    let committed = Arc::new(Notify::new());
+    let state = (Arc::clone(&writing), Arc::clone(&committed));
+    let record: RecordBambuMode = Arc::new(move |_| {
+        let (writing, committed) = state.clone();
+        Box::pin(async move {
+            writing.notify_one();
+            committed.notified().await;
+            true
+        })
+    });
+    let (mut link, mut peer) = connected_link(Some(record)).await?;
+    send_idle(&mut peer).await?;
+    timeout(WAIT, writing.notified()).await?;
+    poison_report_lock(&link);
+    committed.notify_one();
+    timeout(WAIT, &mut link.reader).await??;
+    assert!(!link.is_alive());
+    Ok(())
+}
+
 #[tokio::test]
 async fn losing_the_reader_wakes_a_wait_for_a_new_full_report() -> FixtureResult {
     let (link, peer) = verified_link().await?;

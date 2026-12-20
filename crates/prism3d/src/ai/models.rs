@@ -99,7 +99,7 @@ fn native_list(endpoints: &Endpoints, kind: Kind) -> String {
 }
 
 /// Each provider's way of sending a key, each marked sensitive so it is never logged.
-fn headers(kind: Kind, key: Option<&str>) -> Result<HeaderMap, Failure> {
+pub(super) fn headers(kind: Kind, key: Option<&str>) -> Result<HeaderMap, Failure> {
     let mut headers = HeaderMap::new();
     for (name, value) in key.map(|key| key_headers(kind, key)).unwrap_or_default() {
         let mut value = HeaderValue::from_str(&value).map_err(|_| Failure::Key)?;

@@ -10,6 +10,7 @@ pub(crate) mod key_check;
 mod models;
 mod provider;
 mod reach;
+mod reading;
 mod store;
 mod vault;
 
@@ -24,5 +25,6 @@ pub(crate) fn routes() -> axum::Router<crate::app::AppState> {
     http::routes()
         .merge(chatgpt::routes())
         .merge(choices::routes())
+        .merge(reading::routes())
         .layer(axum::middleware::map_response(http::no_store))
 }

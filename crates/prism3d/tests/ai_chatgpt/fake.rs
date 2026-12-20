@@ -2,6 +2,7 @@
 //! shapes, so no test signs in to ChatGPT (ADR 0027). Each sign-in's code names how it goes: a code
 //! with `short` expires at once, `revoked` can't be refreshed, `plan-free` lacks the plan scope,
 //! `limit` and `unshared` are refused by the models list, and `wrong-nonce` is for another sign-in.
+//! A plan's model reads a file in a stream; the model `spent` has used up the plan's usage.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -85,7 +86,8 @@ pub async fn accounts() -> Accounts {
         .route("/.well-known/jwks.json", get(jwks))
         .route("/.well-known/openid-configuration", get(discovery))
         .route("/api/accounts/oauth/revoke", post(revoke))
-        .route("/v1/models", get(models));
+        .route("/v1/models", get(models))
+        .route("/v1/responses", post(responses));
     let (listener, base) = bind().await;
     accounts.base = base;
     let state = accounts.clone();
@@ -311,4 +313,36 @@ async fn models(headers: HeaderMap) -> Response {
         { "slug": "internal", "display_name": "Internal", "visibility": "hide" },
     ] }))
     .into_response()
+}
+
+/// A model reading a file through the plan: only streamed, never stored, as the route requires.
+async fn responses(headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let bearer = headers
+        .get("authorization")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    if !bearer.starts_with("Bearer access-") {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    assert_eq!(
+        (&body["stream"], &body["store"]),
+        (&json!(true), &json!(false))
+    );
+    let ending = match body["model"].as_str() {
+        Some("spent") => json!({ "type": "response.failed", "response": { "status": "failed",
+            "error": { "code": "subscription_sharing_usage_limit_exceeded" } } }),
+        _ => {
+            let found = json!({ "purchase": true, "seller": "Polymaker", "order_number": null,
+                "order_date": null, "invoice_date": null, "currency": "USD", "lines": [
+                { "name": "PolyTerra PLA", "detail": null, "sku": null, "quantity": 1,
+                  "total": 19.99, "gift": false, "filament": null }] });
+            json!({ "type": "response.completed", "response": { "status": "completed",
+                "output": [{ "type": "message", "content": [
+                    { "type": "output_text", "text": found.to_string() }] }] } })
+        }
+    };
+    let events = format!(
+        "event: response.created\ndata: {{\"type\":\"response.created\"}}\n\ndata: {ending}\n\n"
+    );
+    ([("content-type", "text/event-stream")], events).into_response()
 }

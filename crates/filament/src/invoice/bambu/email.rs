@@ -27,7 +27,8 @@ pub fn from_email(email: &Email) -> Option<Invoice> {
             .position(|line| line.starts_with("Subtotal"))?;
     let lines = items(&email.lines[start..end])?;
     Some(Invoice {
-        vendor: Vendor::BambuLab,
+        vendor: Some(Vendor::BambuLab),
+        seller: Vendor::BambuLab.name().to_string(),
         order_number: order_number(&email.subject),
         order_date: email.sent_on,
         invoice_date: None,

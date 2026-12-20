@@ -5,6 +5,7 @@
 //!
 //! [ADR 0026]: ../../../../docs/adr/0026-spools-from-invoices.md
 
+pub mod ai;
 mod bambu;
 mod bundle;
 mod document;
@@ -71,7 +72,10 @@ impl Vendor {
 /// A purchase as its invoice or order email gives it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Invoice {
-    pub vendor: Vendor,
+    /// The vendor whose parser read it; none when a model read it.
+    pub vendor: Option<Vendor>,
+    /// Who sold it, as a spool's Purchased from keeps it.
+    pub seller: String,
     pub order_number: Option<String>,
     /// When the order was placed, when the file says.
     pub order_date: Option<NaiveDate>,

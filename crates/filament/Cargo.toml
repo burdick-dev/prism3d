@@ -25,6 +25,8 @@ sha2 = "0.10"
 # Invoices (ADR 0026): the text of a seller's PDF, and the parts of a saved email.
 pdf = { version = "0.10", default-features = false }
 mail-parser = "1"
+# Photos read by a model (ADR 0027), scaled down before they are sent.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 
 [dev-dependencies]
 rqrr = "0.11"

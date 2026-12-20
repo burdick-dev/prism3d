@@ -1,17 +1,18 @@
 use_default_settings:
   engines:
-    keep_only: [brave, google]
+    keep_only: [duckduckgo, mwmbl]
 
-# Both web engines are disabled by default in the pinned image.
+# Loaded for explicit per-profile selection, never queried by category default.
 engines:
-  - name: brave
-    disabled: false
-  - name: google
-    disabled: false
+  - name: duckduckgo
+    disabled: true
+  - name: mwmbl
+    disabled: true
 
 general:
   debug: false
-  enable_metrics: false
+  # Keep engine error statistics on the private socket; don't enable the OpenMetrics exporter.
+  enable_metrics: true
 
 search:
   formats: [json]

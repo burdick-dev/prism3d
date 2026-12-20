@@ -1,5 +1,5 @@
 import {
-  type ButtonHTMLAttributes,
+  type ComponentPropsWithRef,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -10,7 +10,7 @@ export function Button({
   variant = "primary",
   className,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" }) {
+}: ComponentPropsWithRef<"button"> & { variant?: "primary" | "secondary" }) {
   const tone = variant === "secondary" ? "secondary" : undefined;
   return <button className={[tone, className].filter(Boolean).join(" ") || undefined} {...props} />;
 }

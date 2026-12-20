@@ -162,3 +162,9 @@ exact revisions and artifacts. Existing artifacts start unpinned. No job,
 print record or hold is inferred from an upload. Upgrade Projects instances
 together so all retention previews include holds. The migration does not
 delete, copy or relocate bytes. Keep released rows for retry detection.
+
+Migration 25 stores each profile's selected SearXNG engine names and a revision
+in `discover_searxng`. No presets are backfilled, so a profile must choose an
+engine before it can use built-in search. The revision keeps pagination bound
+to the same selection. The table stores no queries, results, or credentials;
+hosted providers and custom communities are unchanged.

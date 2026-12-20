@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { testDiscoverConnection } from "../../projects/data/api";
+import { testDiscoverConnection, testSearxngConnection } from "../../projects/data/api";
 import { useOneAtATime } from "../../workshop/data/use-one-at-a-time";
 import type { useEditor } from "./use-editor";
 
@@ -11,18 +11,19 @@ async function check(id: string) {
   }
 }
 
-export function useBuiltInCheck() {
+export function useBuiltInCheck(selected?: string[]) {
   const { busy, run } = useOneAtATime();
-  const [passed, setPassed] = useState<boolean>();
-  const [limited, setLimited] = useState(false);
+  const selection = JSON.stringify(selected);
+  type Result = Awaited<ReturnType<typeof testSearxngConnection>> | "failed";
+  const [checked, setChecked] = useState<{ selection: string | undefined; result: Result }>();
   function test() {
     run(async () => {
-      const result = await check("searxng");
-      setLimited(result === "rate-limited");
-      if (result !== "rate-limited") setPassed(result === "verified");
+      const result = await testSearxngConnection().catch(() => "failed" as const);
+      setChecked({ selection, result });
     });
   }
-  return { busy, passed, limited, test };
+  const result = checked?.selection === selection ? checked?.result : undefined;
+  return { busy, result, test, clear: () => setChecked(undefined) };
 }
 
 /** The test result is transient feedback. Only Settings knows the latest saved health. */

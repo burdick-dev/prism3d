@@ -29,6 +29,7 @@ fn response(provider: Provider, payload: Value, domains: &[&str]) -> Result<Valu
         &serde_json::to_vec(&payload).unwrap(),
         &domains,
         1,
+        None,
     )?;
     Ok(serde_json::to_value(page).unwrap())
 }
@@ -112,6 +113,18 @@ fn searxng_distinguishes_empty_outage_and_partial_results() {
     assert_eq!(page["results"][0]["title"], "Clip");
     assert_eq!(page["results"][0]["engine_count"], 2);
     assert_eq!(page["next_page"], 2);
+}
+
+#[test]
+fn searxng_treats_a_partial_page_without_usable_matches_as_unavailable() {
+    let partial = json!({
+        "results": [{"title":"Wrong site","url":"https://example.com/clip"}],
+        "unresponsive_engines": [["google","access denied"]]
+    });
+    assert!(matches!(
+        response(Provider::Searxng, partial, &["printables.com"]),
+        Err(Failure::Unavailable)
+    ));
 }
 
 #[test]

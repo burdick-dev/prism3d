@@ -2,6 +2,7 @@ import type { DiscoverSettings } from "../data/api";
 
 export const settingsPath = "/api/projects/discover/settings";
 export const searchPath = "/api/projects/discover/search";
+export const enginesPath = "/api/projects/discover/searxng";
 export const testPath = "/api/projects/discover/test";
 export const storagePath = "/api/projects/storage/settings";
 export const workshop = {

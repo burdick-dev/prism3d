@@ -404,6 +404,7 @@ async fn a_second_server_with_another_settings_key_seals_nothing() {
     let second = Workshop::new(&db.pool, other_settings_key()).await;
     let ada = first.person("Ada").await;
     let (_, shared) = first.add(&ada, anthropic(Some(KEY))).await;
+    let kept = first.sealed_keys().await;
     let (_, read) = second.send(&ada, Method::GET, "", None).await;
     assert_eq!(read["keeps_keys"], false);
     let (status, refused) = second.add(&ada, anthropic(Some(KEY))).await;
@@ -413,7 +414,7 @@ async fn a_second_server_with_another_settings_key_seals_nothing() {
         .change(&ada, &shared["id"], anthropic(Some(KEY)))
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(first.sealed_keys().await.len(), 1);
+    assert_eq!(first.sealed_keys().await, kept);
     // A save that seals nothing needs no settings key.
     let local = compatible("http://ollama:11434", Some("ollama:11434"), None);
     assert_eq!(second.add(&ada, local).await.0, StatusCode::CREATED);

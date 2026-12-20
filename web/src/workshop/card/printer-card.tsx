@@ -2,16 +2,18 @@ import "./card.css";
 import { type ReactNode, useId } from "react";
 import { noDetails } from "../data/details";
 import { doorRaised, printerMessages, ranOutSlot } from "../data/errors";
-import { idle, type Printer, type Reach, reach } from "../data/printers";
+import { availableControls, idle, type Printer, type Reach, reach } from "../data/printers";
 import type { Outcome } from "../data/requests";
 import type { PrinterPowerReading } from "../data/use-power-readings";
 import { CameraButton } from "./camera";
 import { CardCameraButton, CardCameraFeed } from "./card-camera";
+import { ControlAccess } from "./control-access";
 import { type CardControlActions, CardControls } from "./controls";
 import { DetailsDisclosure, type PrinterDisclosure } from "./details-disclosure";
 import { CardFacts } from "./facts";
 import { CardFans } from "./fans";
 import { CardFilament } from "./filament";
+import { FilamentMonitoring } from "./filament-details";
 import { CardJob } from "./job";
 import { Machine } from "./machine";
 import { CardMenu } from "./menu";
@@ -79,6 +81,7 @@ export function PrinterCard({
           warningsOnly={!showDetails}
         />
       ) : null}
+      <ControlAccess printer={printer} onEdit={actions?.onEdit} />
       <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} printTotal={printTotal} />
       <div id={readingsId} hidden={!showDetails}>
         {showDetails ? <CardReadings printer={printer} state={state} actions={actions} /> : null}
@@ -129,36 +132,40 @@ function CameraHeaderButton({ printer, state, cameraSlot }: Part & { cameraSlot?
 
 /** The temperatures, toolheads, fans and filament, one under another. */
 function CardReadings({ printer, state, actions }: Part) {
+  if (state === "offline") return <LastTemperatures printer={printer} />;
   const details = printer.details ?? noDetails;
-  const online = state !== "offline";
+  const monitoring = availableControls(printer).monitoring;
+  const onSetAirDuct = monitoring ? undefined : actions?.onSetAirDuct;
   return (
     <>
-      {online ? (
-        <Temperatures
-          printer={printer}
-          actions={{ onSetTemperature: actions?.onSetTemperature, onSetAirDuct: actions?.onSetAirDuct }}
-        />
-      ) : (
-        <LastTemperatures printer={printer} />
-      )}
-      {online ? <CardNozzles details={details} /> : null}
-      {online ? (
-        <CardFans
-          printerId={printer.id}
-          details={details}
-          idle={idle(printer)}
-          onSetFan={actions?.onSetFan}
-          onSetAirDuct={actions?.onSetAirDuct}
-        />
-      ) : null}
-      {online && printer.slots ? (
-        <CardFilament
-          printerId={printer.id}
-          slots={printer.slots}
-          units={details.units}
-          ranOut={ranOutSlot(printer)}
-          messages={printer.errors}
-        />
+      <Temperatures
+        printer={printer}
+        actions={{
+          onSetTemperature: monitoring ? undefined : actions?.onSetTemperature,
+          onSetAirDuct,
+          onEdit: actions?.onEdit,
+        }}
+      />
+      <CardNozzles details={details} />
+      <CardFans
+        printerId={printer.id}
+        details={details}
+        idle={idle(printer)}
+        onSetFan={monitoring ? undefined : actions?.onSetFan}
+        onSetAirDuct={onSetAirDuct}
+        monitoring={monitoring}
+        onEdit={actions?.onEdit}
+      />
+      {printer.slots ? (
+        <FilamentMonitoring.Provider value={monitoring ? { onEdit: actions?.onEdit } : null}>
+          <CardFilament
+            printerId={printer.id}
+            slots={printer.slots}
+            units={details.units}
+            ranOut={ranOutSlot(printer)}
+            messages={printer.errors}
+          />
+        </FilamentMonitoring.Provider>
       ) : null}
     </>
   );

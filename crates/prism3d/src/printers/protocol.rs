@@ -1,8 +1,10 @@
 //! The protocols Prism3D can speak to a printer. A new protocol is a new variant and module.
 
+use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::bambu;
 use super::moonraker;
@@ -18,6 +20,90 @@ pub enum Protocol {
     PrusaLink,
     Bambu,
 }
+
+/// An observation, not a permission. Only a usable Bambu report can establish On or Off.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeveloperMode {
+    On,
+    Off,
+    #[default]
+    Unverified,
+}
+
+impl DeveloperMode {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+            Self::Unverified => "unverified",
+        }
+    }
+
+    pub(super) fn parse(stored: &str) -> Self {
+        match stored {
+            "on" => Self::On,
+            "off" => Self::Off,
+            _ => Self::Unverified,
+        }
+    }
+
+    pub(super) fn is_conclusive(self) -> bool {
+        self != Self::Unverified
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BambuControls {
+    Verified,
+    MonitoringOnly,
+    Manual,
+}
+
+impl BambuControls {
+    pub(super) fn effective(mode: DeveloperMode, manual: bool) -> Self {
+        match mode {
+            DeveloperMode::On => Self::Verified,
+            DeveloperMode::Unverified if manual => Self::Manual,
+            DeveloperMode::Off | DeveloperMode::Unverified => Self::MonitoringOnly,
+        }
+    }
+
+    pub(super) fn for_setup(
+        observed: DeveloperMode,
+        choice: Option<Self>,
+    ) -> Result<Self, ProbeError> {
+        match (observed, choice) {
+            (DeveloperMode::On, _) => Ok(Self::Verified),
+            (DeveloperMode::Off, Some(Self::MonitoringOnly)) => Ok(Self::MonitoringOnly),
+            (DeveloperMode::Off, _) => Err(ProbeError::DeveloperModeOff),
+            (DeveloperMode::Unverified, Some(choice @ (Self::MonitoringOnly | Self::Manual))) => {
+                Ok(choice)
+            }
+            (DeveloperMode::Unverified, _) => Err(ProbeError::DeveloperModeUnverified),
+        }
+    }
+
+    pub(super) fn allow(self, automatic: bool) -> Result<(), ControlError> {
+        match self {
+            Self::MonitoringOnly => Err(ControlError::BambuMonitoringOnly),
+            Self::Manual if automatic => Err(ControlError::BambuAutomatic),
+            Self::Verified | Self::Manual => Ok(()),
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct BambuObservation {
+    pub mode: DeveloperMode,
+    /// Either On or Off cancels manual consent even if a later report is inconclusive.
+    pub conclusive_seen: bool,
+}
+
+/// A live report is accepted only after its mode and any revocation have been saved.
+pub(super) type RecordBambuMode =
+    Arc<dyn Fn(BambuObservation) -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
 
 /// Where a printer is and how to sign in to it. The secret is the printer's API key. PrusaLink
 /// also uses it as the Digest password when the firmware asks for Digest; `username` overrides
@@ -42,6 +128,8 @@ pub enum ProbeError {
     NeedsSerial,
     /// The printer answered but is not in Developer Mode, so it cannot be controlled.
     DeveloperModeOff,
+    /// The printer answered, but a report did not establish whether Developer Mode is on or off.
+    DeveloperModeUnverified,
     /// The printer accepted the connection but sent no status; usually a wrong serial number.
     Silent,
 }
@@ -139,6 +227,8 @@ pub enum ControlError {
     Busy,
     /// A move the printer's latest report no longer allows, for this reason.
     Motion(super::motion::Refusal),
+    BambuMonitoringOnly,
+    BambuAutomatic,
 }
 
 impl Protocol {
@@ -169,11 +259,17 @@ impl Protocol {
     }
 
     /// Checks that the printer answers and accepts these credentials before anything is saved.
-    pub async fn probe(self, http: &reqwest::Client, target: Target<'_>) -> Result<(), ProbeError> {
+    pub async fn probe(
+        self,
+        http: &reqwest::Client,
+        target: Target<'_>,
+    ) -> Result<Option<DeveloperMode>, ProbeError> {
         match self {
-            Protocol::Moonraker => moonraker::probe(http, target.address, target.secret).await,
-            Protocol::PrusaLink => prusalink::probe(http, target).await,
-            Protocol::Bambu => bambu::probe(target).await,
+            Protocol::Moonraker => moonraker::probe(http, target.address, target.secret)
+                .await
+                .map(|()| None),
+            Protocol::PrusaLink => prusalink::probe(http, target).await.map(|()| None),
+            Protocol::Bambu => bambu::probe(target).await.map(Some),
         }
     }
 
@@ -205,6 +301,12 @@ impl Live {
             Live::Moonraker(live) => live.status(http, target.address, target.secret).await,
             Live::PrusaLink(live) => live.status(http, target).await,
             Live::Bambu(live) => live.status(target).await,
+        }
+    }
+
+    pub(super) fn record_bambu_mode_with(&mut self, record: RecordBambuMode) {
+        if let Live::Bambu(live) = self {
+            live.record_mode_with(record);
         }
     }
 
@@ -253,7 +355,29 @@ impl Live {
                 moonraker::control(http, target.address, target.secret, control).await
             }
             Live::PrusaLink(_) => prusalink::control(http, target, control).await,
-            Live::Bambu(live) => live.control(target, control).await,
+            // Bambu controls use the permission-checked path in the session.
+            Live::Bambu(_) => Err(ControlError::BambuMonitoringOnly),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_generic_control_path_cannot_send_a_bambu_command() {
+        let mut live = Protocol::Bambu.live();
+        let target = Target {
+            address: "127.0.0.1",
+            username: None,
+            secret: None,
+            serial: None,
+        };
+        assert_eq!(
+            live.control(&reqwest::Client::new(), target, Control::LightOn)
+                .await,
+            Err(ControlError::BambuMonitoringOnly)
+        );
     }
 }

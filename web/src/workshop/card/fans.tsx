@@ -5,6 +5,7 @@ import { fanSeries } from "../data/history";
 import { fanChoices } from "../data/presets";
 import type { Outcome } from "../data/requests";
 import { AirDuctSwitch, type SetAirDuct } from "./air-duct-switch";
+import { MonitoringDetail } from "./control-access";
 import { PanelHistory, PanelMore } from "./history";
 import { Panel, PanelValue } from "./panel";
 import { CardSection } from "./section";
@@ -24,17 +25,21 @@ export function CardFans({
   idle,
   onSetFan,
   onSetAirDuct,
+  monitoring = false,
+  onEdit,
 }: {
   printerId: string;
   details: Details;
   idle: boolean;
   onSetFan?: SetFan;
   onSetAirDuct?: SetAirDuct;
+  monitoring?: boolean;
+  onEdit?: () => void;
 }) {
   /** The fan whose panel is open, by label; its speed is looked up afresh on each poll. */
   const [opened, setOpened] = useState<string | null>(null);
   const close = useCallback(() => setOpened(null), []);
-  const duct = details.air_duct && onSetAirDuct ? details.air_duct : null;
+  const duct = onSetAirDuct || monitoring ? details.air_duct : null;
   if (details.fans.length === 0 && !duct) return null;
   return (
     <CardSection title="Fans">
@@ -53,13 +58,15 @@ export function CardFans({
                 fan={fan}
                 idle={idle}
                 onSetFan={onSetFan}
+                monitoring={monitoring}
+                onEdit={onEdit}
                 onClose={close}
               />
             ) : null}
           </div>
         ))}
       </div>
-      {duct && onSetAirDuct ? <AirDuctSwitch duct={duct} idle={idle} onSet={onSetAirDuct} /> : null}
+      {duct ? <AirDuctSwitch duct={duct} idle={idle} onSet={onSetAirDuct} /> : null}
     </CardSection>
   );
 }
@@ -69,12 +76,16 @@ function FanPanel({
   fan,
   idle,
   onSetFan,
+  monitoring,
+  onEdit,
   onClose,
 }: {
   printerId: string;
   fan: Fan;
   idle: boolean;
   onSetFan?: SetFan;
+  monitoring: boolean;
+  onEdit?: () => void;
   onClose: () => void;
 }) {
   const id = fan.id;
@@ -85,6 +96,12 @@ function FanPanel({
         <>
           <PanelValue value={fan.percent} unit="%" reading={{ target: null, caption: fanCaption(fan, idle) }} />
           <PanelHistory printerId={printerId} series={fanSeries(fan.label)} name={title} unit="%" />
+          {monitoring ? (
+            <MonitoringDetail
+              detail="Fan speed can’t be set from Prism3D while this printer is monitoring only."
+              onEdit={onEdit}
+            />
+          ) : null}
           {id && onSetFan ? (
             <PanelMore title="Details">
               <SetTarget

@@ -38,6 +38,8 @@ Chosen option: "Connections for the whole server, and each person's choice of mo
 - an address, for a model on the network;
 - a subscription sign-in, where the provider's current terms permit an app such as Prism3D to use a person's plan. This is checked for each provider when its sign-in is built, and again when its terms change. A subscription is connected for the workshop like any other provider: every profile's requests may spend that person's plan.
 
+**ChatGPT.** ChatGPT is the one subscription connected for now. It is a kind of its own beside the OpenAI API key, and both can be connected. It uses OpenAI's open-source Sign in with ChatGPT route, which is for apps a person runs on their own machines; Prism3D is self-hosted, so it qualifies. Signing in opens ChatGPT in a new tab. After the person approves Prism3D, ChatGPT sends the browser to `http://127.0.0.1:1455/auth/callback`, the only address the route allows. That page doesn't load, because Prism3D runs on a server, so the person pastes its address back into Prism3D. The server keeps each started sign-in (its state, PKCE verifier and nonce) for ten minutes and uses it once. It redeems the code, checks the ID token against OpenAI's keys and the nonce, checks that the plan grants `chatgpt.tokens.use.direct`, and asks the plan for its models before saving anything. The sign-in is sealed like a key. Prism3D refreshes the access token before it expires, one request at a time, and asks the person to sign in again once ChatGPT no longer accepts it. Signing in again replaces the saved sign-in only once the new one completes. The server keeps the host id it names to OpenAI and the client id OpenAI issues at its first sign-in. Removing ChatGPT deletes the saved sign-in and then revokes it at OpenAI; a revocation that fails is logged and does not keep the connection.
+
 **Where it lives.** Bundled, `prism3d` stores the connections, as it stores profiles and sign-in. It runs the model request: a service that wants AI sends `prism3d` the request and the profile it is for, and gets the answer back. No other service reads a key or a sign-in. Standalone, the filament service runs the same code from the same library, as it does for sign-in ([ADR 0022](0022-filament-product.md)), and its settings screen shows the same AI providers section.
 
 **Keeping keys safe.** Keys and subscription tokens are encrypted with a deployment key kept outside the database, as the project service does for storage credentials ([ADR 0011](0011-settings.md)), and bound to the connection they were saved for. The browser can send a new key but never receives a saved one or a token.
@@ -95,6 +97,7 @@ Chosen option: "Connections for the whole server, and each person's choice of mo
 - [ADR 0026](0026-spools-from-invoices.md) is the first feature to use a provider.
 - [ADR 0011](0011-settings.md) names the AI provider as its one shared setting.
 - Providers' terms on subscription use by other apps changed several times in 2026. Check each one's own terms before building its sign-in.
+- [Sign in with ChatGPT for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source) describes the ChatGPT route.
 
 ## Amendments
 

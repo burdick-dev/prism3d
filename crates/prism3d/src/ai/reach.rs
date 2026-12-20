@@ -31,6 +31,8 @@ pub struct Endpoints {
     pub openai: String,
     pub gemini: String,
     pub xai: String,
+    /// OpenAI's accounts service, where Sign in with ChatGPT signs in and refreshes.
+    pub chatgpt_auth: String,
 }
 
 impl Default for Reach {
@@ -42,6 +44,7 @@ impl Default for Reach {
                 gemini: "https://generativelanguage.googleapis.com/v1beta".to_string(),
                 // xAI's API reference (docs.grok.com) names this host for inference and models.
                 xai: "https://api.grok.com/v1".to_string(),
+                chatgpt_auth: "https://auth.openai.com".to_string(),
             },
             timeout: Duration::from_secs(30),
             // OpenRouter's list of several hundred models, with descriptions, is a few MiB.
@@ -61,6 +64,12 @@ pub enum Failure {
     Key,
     Status,
     Answer,
+    /// The ChatGPT plan does not let other apps use it.
+    PlanNotShared,
+    /// The ChatGPT plan's usage for Prism3D is used up for now.
+    UsageLimit,
+    /// The saved ChatGPT sign-in is no longer accepted.
+    SignInAgain,
 }
 
 impl Failure {
@@ -74,6 +83,9 @@ impl Failure {
             Self::Key => "key_refused",
             Self::Status => "provider_error",
             Self::Answer => "answer",
+            Self::PlanNotShared => "plan_not_shared",
+            Self::UsageLimit => "usage_limit",
+            Self::SignInAgain => "sign_in_again",
         }
     }
 
@@ -98,6 +110,9 @@ impl Failure {
             Self::Key => "The provider refused this key. Check the key and enter it again.",
             Self::Status => "The provider answered with an error.",
             Self::Answer => "The provider's answer was not a list of models.",
+            Self::PlanNotShared => "Your ChatGPT plan can't be used by other apps.",
+            Self::UsageLimit => "Your ChatGPT plan's usage limit for Prism3D is reached.",
+            Self::SignInAgain => "ChatGPT no longer accepts this sign-in. Sign in again.",
         }
     }
 }
@@ -110,6 +125,21 @@ pub struct Destination<'a> {
     pub any_address: bool,
 }
 
+/// What a request sends: a GET, or a form, which is never sent on to a redirect.
+#[derive(Clone, Copy)]
+pub enum Sending<'a> {
+    Get,
+    Form(&'a [(&'a str, &'a str)]),
+}
+
+/// A provider's answer, failed or not: its status and its body as JSON, `null` when a failure's
+/// body is not JSON.
+#[derive(Debug)]
+pub struct Answer {
+    pub status: StatusCode,
+    pub body: Value,
+}
+
 impl Reach {
     /// A GET of `to`, answered as JSON.
     pub async fn get_json(
@@ -117,27 +147,55 @@ impl Reach {
         to: &Destination<'_>,
         headers: HeaderMap,
     ) -> Result<Value, Failure> {
-        tokio::time::timeout(self.timeout, self.fetch(to, headers))
+        let answer = self.ask(to, headers, Sending::Get).await?;
+        answered(answer.status)?;
+        Ok(answer.body)
+    }
+
+    /// `sending` to `to`, with the answer as it came, a failed one included.
+    pub async fn ask(
+        &self,
+        to: &Destination<'_>,
+        headers: HeaderMap,
+        sending: Sending<'_>,
+    ) -> Result<Answer, Failure> {
+        tokio::time::timeout(self.timeout, self.fetch(to, headers, sending))
             .await
             .map_err(|_| Failure::Timeout)?
     }
 
-    async fn fetch(&self, to: &Destination<'_>, headers: HeaderMap) -> Result<Value, Failure> {
+    async fn fetch(
+        &self,
+        to: &Destination<'_>,
+        headers: HeaderMap,
+        sending: Sending<'_>,
+    ) -> Result<Answer, Failure> {
         let mut url = Url::parse(to.url).map_err(|_| Failure::Unreachable)?;
         let client = pinned_client(&url, to.any_address).await?;
         for _ in 0..=MOST_REDIRECTS {
-            let response = client
-                .get(url.clone())
-                .headers(headers.clone())
+            let response = request(&client, &url, headers.clone(), sending)
                 .send()
                 .await
                 .map_err(|_| Failure::Unreachable)?;
-            match redirect(&url, &response)? {
-                Some(next) => url = next,
-                None => return read(response, self.most_bytes).await,
+            match (redirect(&url, &response)?, sending) {
+                (Some(next), Sending::Get) => url = next,
+                (Some(_), Sending::Form(_)) => return Err(Failure::Redirect),
+                (None, _) => return read(response, self.most_bytes).await,
             }
         }
         Err(Failure::Redirect)
+    }
+}
+
+fn request(
+    client: &reqwest::Client,
+    url: &Url,
+    headers: HeaderMap,
+    sending: Sending<'_>,
+) -> reqwest::RequestBuilder {
+    match sending {
+        Sending::Get => client.get(url.clone()).headers(headers),
+        Sending::Form(form) => client.post(url.clone()).headers(headers).form(form),
     }
 }
 
@@ -222,21 +280,42 @@ pub fn same_origin(from: &Url, next: &Url) -> bool {
         && from.port_or_known_default() == next.port_or_known_default()
 }
 
-/// The answer as JSON, read no further than `most_bytes`.
-async fn read(mut response: reqwest::Response, most_bytes: usize) -> Result<Value, Failure> {
-    answered(response.status())?;
+/// The answer, its body read no further than `most_bytes`. A successful answer with a body must be
+/// JSON; an empty body, as a revocation answers, reads as `null`.
+pub(super) async fn read(
+    mut response: reqwest::Response,
+    most_bytes: usize,
+) -> Result<Answer, Failure> {
+    let status = response.status();
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Unreachable)? {
         body.extend_from_slice(&chunk);
         if body.len() > most_bytes {
-            return Err(Failure::Answer);
+            return unread(status);
         }
     }
-    serde_json::from_slice(&body).map_err(|_| Failure::Answer)
+    let body = match serde_json::from_slice(&body) {
+        Ok(body) => body,
+        Err(_) if status.is_success() && !body.is_empty() => return Err(Failure::Answer),
+        Err(_) => Value::Null,
+    };
+    Ok(Answer { status, body })
+}
+
+/// A body too large to read: a failed answer keeps its status, without its body; a successful one
+/// is no answer at all.
+fn unread(status: StatusCode) -> Result<Answer, Failure> {
+    match status.is_success() {
+        true => Err(Failure::Answer),
+        false => Ok(Answer {
+            status,
+            body: Value::Null,
+        }),
+    }
 }
 
 /// A refused key, or any other failure the provider answers with.
-fn answered(status: StatusCode) -> Result<(), Failure> {
+pub fn answered(status: StatusCode) -> Result<(), Failure> {
     match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Failure::Key),
         status if !status.is_success() => Err(Failure::Status),

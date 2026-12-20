@@ -1,3 +1,4 @@
+use serde_json::Value;
 use serde_json::json;
 
 use super::Kind;
@@ -6,6 +7,8 @@ use super::anthropic;
 use super::gemini;
 use super::headers;
 use super::openai;
+use super::plan_refusal;
+use crate::ai::reach::Failure;
 
 fn model(id: &str, name: &str) -> Model {
     Model {
@@ -92,4 +95,32 @@ fn each_provider_is_sent_its_key_its_own_way_and_marked_sensitive() {
             .expect("headers")
             .is_empty()
     );
+}
+
+#[test]
+fn a_chatgpt_plan_says_why_it_refused() {
+    use reqwest::StatusCode;
+
+    use crate::ai::reach::Answer;
+    let answer = |status, body| Answer { status, body };
+    let limit = json!({ "error": { "code": "subscription_sharing_usage_limit_exceeded" } });
+    let unshared = json!({ "code": "subscription_sharing_user_not_eligible" });
+    let cases = [
+        (
+            answer(StatusCode::TOO_MANY_REQUESTS, limit),
+            Some(Failure::UsageLimit),
+        ),
+        (
+            answer(StatusCode::FORBIDDEN, unshared),
+            Some(Failure::PlanNotShared),
+        ),
+        (
+            answer(StatusCode::UNAUTHORIZED, Value::Null),
+            Some(Failure::SignInAgain),
+        ),
+        (answer(StatusCode::INTERNAL_SERVER_ERROR, Value::Null), None),
+    ];
+    for (answer, expected) in cases {
+        assert_eq!(plan_refusal(&answer), expected, "{answer:?}");
+    }
 }

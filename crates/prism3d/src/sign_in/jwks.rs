@@ -4,7 +4,7 @@ use jsonwebtoken::Algorithm;
 use jsonwebtoken::DecodingKey;
 use serde::Deserialize;
 
-pub(super) fn decoding_key(alg: &Algorithm, jwk: &Jwk) -> Option<DecodingKey> {
+pub(crate) fn decoding_key(alg: &Algorithm, jwk: &Jwk) -> Option<DecodingKey> {
     match alg {
         Algorithm::RS256 => {
             let (n, e) = (jwk.n.as_deref()?, jwk.e.as_deref()?);
@@ -18,7 +18,7 @@ pub(super) fn decoding_key(alg: &Algorithm, jwk: &Jwk) -> Option<DecodingKey> {
     }
 }
 
-pub(super) fn select_key<'a>(jwks: &'a Jwks, kid: Option<&str>) -> Option<&'a Jwk> {
+pub(crate) fn select_key<'a>(jwks: &'a Jwks, kid: Option<&str>) -> Option<&'a Jwk> {
     if let Some(kid) = kid
         && let Some(key) = jwks.keys.iter().find(|key| key.kid.as_deref() == Some(kid))
     {
@@ -32,12 +32,12 @@ pub(super) fn select_key<'a>(jwks: &'a Jwks, kid: Option<&str>) -> Option<&'a Jw
 }
 
 #[derive(Deserialize)]
-pub(super) struct Jwks {
+pub(crate) struct Jwks {
     keys: Vec<Jwk>,
 }
 
 #[derive(Deserialize)]
-pub(super) struct Jwk {
+pub(crate) struct Jwk {
     kid: Option<String>,
     n: Option<String>,
     e: Option<String>,

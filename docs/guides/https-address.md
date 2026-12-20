@@ -34,11 +34,11 @@ Prism3D can also run Tailscale in a container of its own, with its own tailnet n
 
 ## Then turn sign-in on
 
-A workshop that has no profile yet needs no moving: restart it with the new address and [make the first profile](first-sign-in.md) there. Otherwise, a passkey works only at the name it was made at, and once Prism3D has its new address, a passkey made at the old one signs in nowhere. A session already open at the old address carries on, so move people over with those.
+A workshop that has no profile yet needs no moving: restart it with the new address and [make the first profile](first-sign-in.md) there. Otherwise, a passkey works only at the name it was made at. Prepare the transfer **before** changing the address. Do not combine an address change with the [permissions upgrade](../development/workshop-permissions.md#bootstrap-and-upgrade), which withdraws outstanding codes.
 
-1. Before the restart, have each person sign in at the old address on a device they keep. Their session there outlasts the restart.
+1. Have each person sign in at the old address and make an **Add a device** code in **Settings → General → People** within five minutes. The codes last ten minutes. Keep a working provider or a way to restore the old address in case time runs out.
 2. Restart Prism3D with the new `PRISM3D_PUBLIC_URL`.
-3. In that session at the old address, each person makes an **Add a device** code in **Settings → General → People**, and enters it under **Adding a device?** at the new address. Someone with no session left needs a recovery code, made by anyone signed in, entered the same way.
+3. Each person enters their code under **Adding a device?** at the new address. A previously saved [personal recovery code](../development/workshop-permissions.md#recovery) works there too, but replaces all previous passkeys. Nobody else can make a recovery code for you.
 4. At the new address, in Settings, turn on Require sign-in.
 
 Keep the old address answering until everyone has a passkey at the new one.

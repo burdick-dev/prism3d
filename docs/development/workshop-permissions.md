@@ -1,8 +1,10 @@
 # Workshop permissions
 
-**Proposal for [#365](https://github.com/burdick-dev/prism3d/issues/365), not current enforcement.** [ADR 0004](../adr/0004-oidc-sign-in.md#separate-admission-identity-and-workshop-permissions) covers identity and [ADR 0023](../adr/0023-project-app.md#workshop-permissions-and-project-access) covers files. Agree on this contract before migrating profiles or restricting an existing workshop.
+**Implementation boundary for [#365](https://github.com/burdick-dev/prism3d/issues/365).** [ADR 0004](../adr/0004-oidc-sign-in.md#separate-admission-identity-and-workshop-permissions) covers identity and [ADR 0023](../adr/0023-project-app.md#workshop-permissions-and-project-access) covers files. The matrix below is the target across services, not a claim that every route enforces it yet.
 
-Today, `admitted` lets guests through the workshop session gate when **Require sign-in** is off. That includes printer controls. Conversely, `signed_in_session` treats even a valid session as absent in that mode for People changes. Neither answers “may this person do this?” Projects already requires a valid profile in either mode. Do not use the proposed policy as evidence that an open installation is safe to expose.
+The foundation enforces Admin checks for invitations, profile removal and the sign-in switch. An authenticated person manages only their own credentials in either mode. `GET /api/session/permissions` returns the current role, signed-in profile ID and grant version, and a Member's `printer_ids` (`null` for all, `[]` for none). Guests get just `{"role":"guest"}` in open mode and `401` otherwise. The response is private and must not be cached or accepted back as authorization. The server-side `permissions::change` operation checks the actor and expected target version under lock. It is not a public role-edit route.
+
+**Do not expose an open workshop as read-only yet.** `admitted` still lets signed-out requests reach printer controls. The proxy, Filament, printer routes and navigation need a coordinated update. Existing People screens may still offer actions that the server now refuses and do not yet surface personal backup codes. Ship the new screens with the access changes. Projects still requires a profile and enforces its own membership.
 
 ## Capability matrix
 
@@ -80,27 +82,29 @@ Standalone Projects uses its host's trusted identity and administrative boundary
 
 ## Bootstrap and upgrade
 
-These are requirements for the migration, **not commands available today**. Preserve local profile IDs, project memberships, history, personal connections and the sign-in switch. Never infer a grant from a name, email, provider claim, project membership, IP address or browser cookie.
+Migration `0045` keeps local profile IDs, project memberships, history, personal connections and the sign-in switch. It ends pre-upgrade sessions and withdraws pending invites, device and recovery codes. Never infer a grant from a name, email, provider claim, project membership, IP address or browser cookie.
 
-| Existing profiles | Proposed first assignment |
+| Existing profiles | First assignment |
 | --- | --- |
 | None | Consume the existing single-use setup code and create the first Admin with their sign-in method in one transaction. Competing setup attempts cannot create a second Admin. |
 | One | Make the sole profile Admin after verifying a usable login. No manual role assignment. If it cannot sign in, use recovery first. |
 | Several | Require the deployment maintainer to nominate an existing profile by stable ID and that person to confirm with a fresh sign-in. Show the proposed roles and printer access first. Everyone else starts as Member. Never promote everyone, the oldest account or the next visitor. |
 
-1. Before cutover, inventory profiles and usable sign-in methods at the intended address. Review the nominated Admin's credentials, particularly keys added through legacy recovery. Resolve unrecognized credentials first. Back up Postgres and keep deployment keys separately. Do not start enforcement with an ambiguous selection or no usable Admin.
-2. Drain writes and stop old writers. Upgrade services and proxy together. Under one serialized bootstrap decision, recheck the profile set and nomination, persist the assignments once and invalidate legacy sessions, outstanding invite/device/recovery codes and in-flight enrollment ceremonies. Reject a changed roster and repeat review. Restart must not elect again or overwrite later grants.
-3. Before reopening access, verify fresh Admin sign-in, a second recovery path, denial of Member access to administration and the intended guest view. If verification fails, keep writes paused. Prefer a forward fix or restore the coordinated pre-upgrade backup and matching services. Do not mix permissive old writers with enforcing ones.
+1. Inventory usable sign-in methods at the intended address. Review legacy credentials, particularly keys added through cross-profile recovery. Resolve unrecognized credentials first. Back up Postgres and keep deployment keys separately.
+2. Drain writes and stop old writers. Rotate the session key if persistent to discard in-flight provider and passkey ceremonies. Upgrade in a private maintenance window. Let the server apply its migrations before issuing commands. Do not run old writers against the new schema.
+3. In a private deployment shell run `prism3d permissions list` (Compose: `docker compose exec prism3d prism3d permissions list`). Review the IDs, names, roles and nomination. With multiple profiles run `prism3d permissions nominate PROFILE_UUID`. This records a choice, not a grant. Until confirmation, existing profiles are Members and no one can change workshop membership or sign-in policy.
+4. Have the nominee sign in again using an existing passkey or linked provider. A session, enrollment code or sign-in by another person cannot confirm the choice. Check `permissions list` again. If the roster changed, review and nominate again. Restarting does not repeat the election.
+5. Before reopening access verify fresh Admin sign-in, a second recovery path and denial of Member access to administration. If verification fails keep writes paused. Prefer a forward fix or restore the coordinated pre-upgrade backup and matching services.
 
 ## Recovery
 
 Invites create Members only. Recheck the issuer's authority at redemption, including after passkey options or a provider redirect. Revoke outstanding invitations on issuer demotion, suspension or removal. Project invitations are separate and confer no workshop role.
 
-**Add a device** remains self-only. Require fresh proof of identity to add or unlink a login method or create a personal recovery code. Keep codes single-use, purpose-bound and stored only as hashes. Keep the ten-minute device and seven-day invite limits. Show a personal recovery code once for offline storage; replacing it invalidates the previous code. Replace the existing ability to create another person's recovery code: a code that signs in as the target also gives access to that person's private Library and accounts.
+**Add a device** is self-only. Within five minutes of signing in, a person can remove a spare passkey, request a ten-minute device code or `POST /api/people/{own_profile_id}/recovery-code`. The last returns a personal backup code once, with `expires_at: null`. Keep it offline. Replacing it invalidates the previous code. Invites last seven days. All codes are single-use, purpose-bound and stored only as hashes.
 
-If all devices are lost, use a previously saved personal recovery code to enroll a replacement passkey, revoke old sessions and outstanding codes, and review lost credentials before resuming privileged work. Recovery never restores a former role or lifts a suspension. An Admin can suspend a profile, not take it over.
+Enter a saved personal code in **Device or recovery code** to enroll a replacement passkey. This replaces all old passkeys, invalidates sessions and withdraws outstanding codes in one transaction. Linked provider identities are not transferred. Recovery never restores a former role or lifts a suspension. An Admin can suspend a profile, not take it over.
 
-If no Admin can sign in, require an explicit deployment-local recovery action to bootstrap a **new** Admin with a short-lived, single-use code. Never reopen ordinary setup, transfer private data or grant access to an existing profile. This restores workshop administration, not an unrecoverable personal identity. If the workshop address cannot enroll passkeys, fix the address or restore a configured provider first.
+If no Admin can sign in, run `prism3d permissions recover-admin` privately on the deployment. The command writes a single-use code to standard output. Do not capture or share it. A new command replaces the old code. Within ten minutes use **Have an invite code?** to join with a new passkey or an unlinked provider identity. This creates a **new** Admin. It never reopens setup or transfers private data. Existing profiles and grants remain; review them after recovery. If the address cannot enroll passkeys, fix the address or restore a provider first.
 
 Serialize changes to grants, profiles and login methods under one consistent lock order. Recheck the actor and the resulting set of usable Admins before commit. A disabled account, an unconfigured provider or a pending invite cannot count. Reject removal, suspension, demotion or credential changes that leave none. A deployment change that disables the last provider requires the recovery path, not anonymous access.
 

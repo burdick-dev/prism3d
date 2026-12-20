@@ -1,0 +1,351 @@
+//! Exercise the policy against verified sessions, not role headers or a UI.
+mod common;
+mod passkey_support;
+
+use axum::http::{HeaderMap, header};
+use passkey_support::{Authenticator, Browser, ada_in, call, grace_joins, setup_code};
+use prism3d::permissions::{self, Access, Action, Error, Grant, Job};
+use reqwest::{Method, StatusCode};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tokio::process::Command;
+use uuid::Uuid;
+
+fn headers(cookie: &str) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(header::COOKIE, cookie.parse().unwrap());
+    headers.insert("X-Prism3D-Role", "admin".parse().unwrap());
+    headers.insert(
+        "X-Prism3D-Profile",
+        Uuid::new_v4().to_string().parse().unwrap(),
+    );
+    headers
+}
+
+async fn preview(app: &common::App, cookie: &str, status: StatusCode) -> Value {
+    let response = common::client()
+        .get(format!("{}/api/session/permissions", app.url))
+        .headers(headers(cookie))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), status);
+    if status == StatusCode::OK {
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
+        return response.json().await.unwrap();
+    }
+    Value::Null
+}
+
+fn id(value: &Value) -> Uuid {
+    serde_json::from_value(value["profile"].clone()).unwrap()
+}
+
+async fn login(app: &common::App, key: &mut Authenticator) -> String {
+    let mut browser = Browser::new(app);
+    assert_eq!(browser.sign_in(key).await, StatusCode::NO_CONTENT);
+    browser.session().unwrap()
+}
+
+#[tokio::test]
+async fn setup_and_invitation_choose_roles_and_guests_have_no_authority() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let fake = headers("prism3d_session=bad");
+    let guest = permissions::current(&app.state, &fake)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(guest, Access::Guest);
+    assert!(guest.allows(Action::ViewWorkshop));
+    assert!(!guest.allows(Action::Administer));
+    assert!(!guest.allows(Action::MaintainInventory));
+    assert!(!guest.allows(Action::Submit));
+    assert_eq!(
+        preview(&app, "", StatusCode::OK).await,
+        json!({"role":"guest"})
+    );
+    let mut browser = Browser::new(&app);
+    let mut key = Authenticator::new(&browser.origin);
+    let code = setup_code(&db).await;
+    assert_eq!(
+        browser.join(&mut key, &code, "Ada").await,
+        StatusCode::NO_CONTENT
+    );
+    let ada = browser.session().unwrap();
+    let setup = preview(&app, &ada, StatusCode::OK).await;
+    assert_eq!(setup["role"], "admin");
+    passkey_support::require_sign_in(&app, &ada).await;
+    preview(&app, "", StatusCode::UNAUTHORIZED).await;
+    let (grace, _, profile) = grace_joins(&app, &ada).await;
+    let member = preview(&app, &grace, StatusCode::OK).await;
+    assert_eq!(
+        member,
+        json!({"role":"member","profile":profile,"version":0,"printer_ids":null})
+    );
+    let actor = permissions::current(&app.state, &headers(&grace))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(actor.allows(Action::Submit));
+    assert!(actor.allows(Action::MaintainInventory));
+    assert!(actor.allows(Action::ManageRequest {
+        submitter: id(&member)
+    }));
+    assert!(!actor.allows(Action::ManageRequest {
+        submitter: id(&setup)
+    }));
+    let printer = Uuid::new_v4();
+    assert!(actor.allows(Action::Operate {
+        printer,
+        job: Job::SubmittedBy(id(&member))
+    }));
+    assert!(!actor.allows(Action::Operate {
+        printer,
+        job: Job::SubmittedBy(id(&setup))
+    }));
+    assert!(!actor.allows(Action::Operate {
+        printer,
+        job: Job::Observed
+    }));
+    let admin = permissions::current(&app.state, &headers(&ada))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(admin.allows(Action::Operate {
+        printer,
+        job: Job::Observed
+    }));
+    assert!(admin.allows(Action::Personal(id(&setup))));
+    assert!(!admin.allows(Action::Personal(id(&member))));
+}
+
+#[tokio::test]
+async fn scoped_access_revokes_sessions_and_rechecks_the_actor_and_target_version() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let (grace, mut key, profile) = grace_joins(&app, &ada).await;
+    let target = Uuid::parse_str(&profile).unwrap();
+    let actor = headers(&ada);
+    let printer = Uuid::new_v4();
+    assert!(matches!(
+        permissions::change(&app.state, &headers(&grace), target, 0, Grant::Admin).await,
+        Err(Error::Denied)
+    ));
+    let grant = Grant::Member(Some(vec![printer]));
+    permissions::change(&app.state, &actor, target, 0, grant)
+        .await
+        .unwrap();
+    preview(&app, &grace, StatusCode::UNAUTHORIZED).await;
+    assert!(matches!(
+        permissions::change(&app.state, &actor, target, 0, Grant::Admin).await,
+        Err(Error::Conflict)
+    ));
+    let fresh = login(&app, &mut key).await;
+    let access = permissions::current(&app.state, &headers(&fresh))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(access.allows(Action::Operate {
+        printer,
+        job: Job::Idle
+    }));
+    assert!(!access.allows(Action::Operate {
+        printer: Uuid::new_v4(),
+        job: Job::Idle
+    }));
+    permissions::change(&app.state, &actor, target, 1, Grant::Suspended)
+        .await
+        .unwrap();
+    preview(&app, &fresh, StatusCode::UNAUTHORIZED).await;
+    let mut suspended = Browser::new(&app);
+    assert_eq!(suspended.sign_in(&mut key).await, StatusCode::FORBIDDEN);
+    permissions::change(&app.state, &actor, target, 2, Grant::Member(Some(vec![])))
+        .await
+        .unwrap();
+    preview(&app, &fresh, StatusCode::UNAUTHORIZED).await;
+    let session = login(&app, &mut key).await;
+    let restored = preview(&app, &session, StatusCode::OK).await;
+    assert_eq!(restored["printer_ids"], json!([]));
+    assert_eq!(restored["version"], 3);
+}
+
+#[tokio::test]
+async fn two_simultaneous_self_demotions_preserve_one_usable_admin() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let a = id(&preview(&app, &ada, StatusCode::OK).await);
+    let (_, mut key, profile) = grace_joins(&app, &ada).await;
+    let b = Uuid::parse_str(&profile).unwrap();
+    let remove = format!("/api/people/{a}");
+    assert_eq!(
+        call(&app, &ada, Method::DELETE, &remove, None).await.0,
+        StatusCode::CONFLICT
+    );
+    let first = headers(&ada);
+    assert!(matches!(
+        permissions::change(&app.state, &first, a, 0, Grant::Suspended).await,
+        Err(Error::LastAdmin)
+    ));
+    permissions::change(&app.state, &first, b, 0, Grant::Admin)
+        .await
+        .unwrap();
+    let grace = login(&app, &mut key).await;
+    let second = headers(&grace);
+    let (one, two) = tokio::join!(
+        permissions::change(&app.state, &first, a, 0, Grant::Member(None)),
+        permissions::change(&app.state, &second, b, 1, Grant::Member(None))
+    );
+    assert!(matches!(
+        (one, two),
+        (Ok(()), Err(Error::LastAdmin)) | (Err(Error::LastAdmin), Ok(()))
+    ));
+    assert_eq!(admins(&db.pool).await.len(), 1);
+}
+
+#[tokio::test]
+async fn demotion_during_enrollment_withdraws_invites_and_device_codes() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let (_, mut key, profile) = grace_joins(&app, &ada).await;
+    let target = profile.parse().unwrap();
+    let actor = headers(&ada);
+    permissions::change(&app.state, &actor, target, 0, Grant::Admin)
+        .await
+        .unwrap();
+    let grace = login(&app, &mut key).await;
+    let mut invite = Browser::new(&app);
+    let mut device = Browser::new(&app);
+    let mut joining = Authenticator::new(&invite.origin);
+    let mut adding = Authenticator::new(&device.origin);
+    let (_, invitation) = call(&app, &grace, Method::POST, "/api/people/invites", None).await;
+    let (_, code) = call(&app, &grace, Method::POST, "/api/people/device-code", None).await;
+    let (_, join_options) = invite
+        .post(
+            "/login/passkey/join/options",
+            &json!({"code":invitation["code"],"name":"Another"}),
+        )
+        .await;
+    let (_, add_options) = device
+        .post("/login/passkey/add/options", &json!({"code":code["code"]}))
+        .await;
+
+    permissions::change(&app.state, &actor, target, 1, Grant::Member(None))
+        .await
+        .unwrap();
+    let registration = json!({"credential":joining.create(&join_options)});
+    let addition = json!({"credential":adding.create(&add_options)});
+    assert_eq!(
+        invite.post("/login/passkey/join", &registration).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        device.post("/login/passkey/add", &addition).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(permissions::roster(&db.pool).await.unwrap().len(), 2);
+    let after = login(&app, &mut key).await;
+    assert_eq!(
+        preview(&app, &after, StatusCode::OK).await["role"],
+        "member"
+    );
+}
+
+async fn admins(pool: &PgPool) -> Vec<Uuid> {
+    sqlx::query_scalar("select id from profiles where workshop_role='admin' and not suspended")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+async fn command(db: &test_support::Postgres, args: &[&str]) -> std::process::Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_prism3d"));
+    cmd.env_clear()
+        .env("DATABASE_URL", &db.url)
+        .arg("permissions")
+        .args(args);
+    if let Some(path) = std::env::var_os("LLVM_PROFILE_FILE") {
+        cmd.env("LLVM_PROFILE_FILE", path);
+    }
+    cmd.output().await.unwrap()
+}
+
+async fn legacy() -> test_support::Postgres {
+    let db = test_support::postgres().await;
+    sqlx::migrate!().run_to(42, &db.pool).await.unwrap();
+    db
+}
+
+#[tokio::test]
+async fn upgrade_never_elects_the_first_visitor_or_a_different_roster() {
+    let db = legacy().await;
+    let first = common::add_profile(&db.pool, "Ada").await;
+    let second = common::add_profile(&db.pool, "Grace").await;
+    prism3d::migrate(&db.pool).await.unwrap();
+    assert!(admins(&db.pool).await.is_empty());
+    assert!(!command(&db, &["nominate", "bad"]).await.status.success());
+    assert!(
+        !command(&db, &["nominate", &Uuid::new_v4().to_string()])
+            .await
+            .status
+            .success()
+    );
+    assert!(
+        command(&db, &["nominate", &second.to_string()])
+            .await
+            .status
+            .success()
+    );
+    let list = command(&db, &["list"]).await;
+    let roster: Vec<Value> = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(roster.len(), 2);
+    assert!(
+        roster
+            .iter()
+            .any(|p| p["id"] == json!(first) && p["nominated"] == false)
+    );
+    assert!(
+        roster
+            .iter()
+            .any(|p| p["id"] == json!(second) && p["nominated"] == true)
+    );
+    prism3d::migrate(&db.pool).await.unwrap();
+    assert!(admins(&db.pool).await.is_empty());
+    assert!(!command(&db, &["unknown"]).await.status.success());
+}
+
+#[tokio::test]
+async fn deployment_recovery_only_creates_a_new_admin_once() {
+    let db = test_support::postgres().await;
+    prism3d::migrate(&db.pool).await.unwrap();
+    assert!(!command(&db, &["recover-admin"]).await.status.success());
+    let existing = common::add_profile(&db.pool, "Old").await;
+    let old = command(&db, &["recover-admin"]).await;
+    let new = command(&db, &["recover-admin"]).await;
+    assert!(old.status.success() && new.status.success());
+    let app = common::serve(&db.pool).await;
+    let mut browser = Browser::new(&app);
+    let mut key = Authenticator::new(&browser.origin);
+    let expired = std::str::from_utf8(&old.stdout).unwrap().trim();
+    assert_eq!(
+        browser.join(&mut key, expired, "Wrong").await,
+        StatusCode::CONFLICT
+    );
+    let code = std::str::from_utf8(&new.stdout).unwrap().trim();
+    assert_eq!(browser.add(&mut key, code).await, StatusCode::CONFLICT);
+    assert_eq!(
+        browser.join(&mut key, code, "New").await,
+        StatusCode::NO_CONTENT
+    );
+    let admin = preview(&app, &browser.session().unwrap(), StatusCode::OK).await;
+    assert_eq!(admin["role"], "admin");
+    assert_ne!(id(&admin), existing);
+    assert_eq!(admins(&db.pool).await, [id(&admin)]);
+    assert_eq!(
+        browser.join(&mut key, code, "Again").await,
+        StatusCode::CONFLICT
+    );
+}

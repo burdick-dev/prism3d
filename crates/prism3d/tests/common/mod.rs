@@ -198,13 +198,32 @@ pub async fn add_profile(pool: &PgPool, name: &str) -> uuid::Uuid {
 
 /// A session cookie for a new profile signed in with `provider`, as the callback would set it.
 pub async fn session_cookie(pool: &PgPool, provider: uuid::Uuid) -> String {
-    profile_cookie(provider, add_profile(pool, "Ada").await)
+    profile_cookie(pool, provider, add_profile(pool, "Ada").await).await
 }
 
-pub fn profile_cookie(provider: uuid::Uuid, profile: uuid::Uuid) -> String {
+pub async fn profile_cookie(pool: &PgPool, provider: uuid::Uuid, profile: uuid::Uuid) -> String {
+    linked_cookie(pool, provider, profile, test_provider().issuer()).await
+}
+
+pub async fn linked_cookie(
+    pool: &PgPool,
+    provider: uuid::Uuid,
+    profile: uuid::Uuid,
+    issuer: &str,
+) -> String {
+    let link: uuid::Uuid = sqlx::query_scalar(
+        "insert into profile_sign_ins (profile_id, issuer, subject, provider_name)
+         values ($1,$2,$1::uuid::text,'Test')
+         on conflict (issuer, subject) do update set provider_name='Test' returning link_id",
+    )
+    .bind(profile)
+    .bind(issuer)
+    .fetch_one(pool)
+    .await
+    .unwrap();
     format!(
         "prism3d_session={}",
-        prism3d::session_cookie(SESSION_KEY, provider, profile)
+        prism3d::session_cookie(SESSION_KEY, provider, link, profile, 0)
     )
 }
 

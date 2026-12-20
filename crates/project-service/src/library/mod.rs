@@ -1,3 +1,4 @@
+mod artifacts;
 mod bundle;
 mod credit;
 mod download;
@@ -99,6 +100,7 @@ impl Library {
 // lease and timeout. Text fields, plans and archive expansion stay bounded.
 fn uploads() -> Router<Library> {
     Router::new()
+        .route("/api/projects/artifacts", post(artifacts::upload))
         .route("/api/projects/library", post(intake::listing))
         .route("/api/projects/library/local", post(intake::local))
         .route("/api/projects/library/{id}/files", post(files::save))
@@ -109,6 +111,11 @@ fn uploads() -> Router<Library> {
 pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
     let limits = Limits::default();
     uploads()
+        .route("/api/projects/artifacts/{id}", get(artifacts::detail))
+        .route(
+            "/api/projects/artifacts/{id}/original",
+            get(artifacts::original),
+        )
         .route("/api/projects/library", get(list))
         .merge(grouped::routes())
         .route(

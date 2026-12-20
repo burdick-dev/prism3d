@@ -81,3 +81,11 @@ Review rejects a second process that opens a printer connection, a notify or pow
 ~~The slicer, CAD, object storage, and the print workflow are profiles that a deployment can omit.~~
 
 The slicer, CAD, and print workflow are profiles that a deployment can omit. The default Compose workshop includes a private RustFS bucket for Projects. The bucket has no published port and is not a startup requirement for Workbench or Discover.
+
+### Keep storage separate from dispatch
+
+> The print workflow consumes a committed sliced-file event and asks the printer service to upload and start.
+
+~~The print workflow consumes a committed sliced-file event and asks the printer service to upload and start.~~
+
+Projects owns the bytes and access checks for both revisions and standalone artifacts. Prism3D owns production and dispatch state. A confirmed print request, not a slice or upload, supplies the durable instruction and the service-resolved storage reference [described in ADR 0009](0009-sliced-file-event.md#dispatch-requires-confirmation). Only the printer service talks to the printer. Projects works without it.

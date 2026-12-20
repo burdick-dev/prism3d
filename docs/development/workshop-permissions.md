@@ -1,0 +1,120 @@
+# Workshop permissions
+
+**Implementation boundary for [#365](https://github.com/burdick-dev/prism3d/issues/365).** [ADR 0004](../adr/0004-oidc-sign-in.md#separate-admission-identity-and-workshop-permissions) covers identity and [ADR 0023](../adr/0023-project-app.md#workshop-permissions-and-project-access) covers files. The matrix below is the target across services, not a claim that every route enforces it yet.
+
+The foundation enforces Admin checks for invitations, profile removal and the sign-in switch. An authenticated person manages only their own credentials in either mode. `GET /api/session/permissions` returns the current role, signed-in profile ID and grant version, and a Member's `printer_ids` (`null` for all, `[]` for none). Guests get just `{"role":"guest"}` in open mode and `401` otherwise. The response is private and must not be cached or accepted back as authorization. The server-side `permissions::change` operation checks the actor and expected target version under lock. It is not a public role-edit route.
+
+**Do not expose an open workshop as read-only yet.** `admitted` still lets signed-out requests reach printer controls. The proxy, Filament, printer routes and navigation need a coordinated update. Existing People screens may still offer actions that the server now refuses and do not yet surface personal backup codes. Ship the new screens with the access changes. Projects still requires a profile and enforces its own membership.
+
+## Capability matrix
+
+**Guest** is the signed-out view when **Require sign-in** is off. An active profile is a **Member** or an **Admin**. Both can do everything a guest can do, and Admin includes Member. Members can print from start to finish without a second person's approval. Check the action and the resource on each request. Deny unclassified operations by default.
+
+| Minimum | Capability | Operations and limits |
+| --- | --- | --- |
+| Guest | View Printers | Browse the fleet, printer details, progress, readings, history and workshop cameras. No printer commands, plate clearance, equipment changes or saved preferences. |
+| Guest | View Filament | Browse the catalog and actual workshop inventory, including counts, spools, remaining weights, locations, drying records and stock history. No inventory changes or imports. |
+| Member | Personal settings | Own appearance, fleet and camera preferences, passkeys, device enrollment, linked identities, AI model choices and personal connections. No access to another profile's settings. |
+| Member | View production | View shared Production Queue status in Workspace. No access to other people's private designs, notes or files. |
+| Member | Prepare | My Designs, Discover, Library, CAD, slicing, snapshots, pins and project policies. Projects still enforces ownership, membership, location and Inbox access. |
+| Member | Queue own work | Submit an exact authorized input, choose or change a compatible printer, edit quantities, hold, release or cancel one's own pending work before it is claimed. Manage one's own upload-only credentials. |
+| Member | Print | Confirm bed clearance and start one's own eligible plate. Use printer controls including pause, resume, stop, light, heaters, fans, air duct, jog, home and bound outlet power on authorized printers. Respect other people's active jobs and existing device safety checks. |
+| Member | Maintain inventory | Update shared stock, tags, locations, drying records, weights, labels, purchases and imports. No equipment configuration or physical actuation. |
+| Admin | Manage shared work | Override queue order or priority, reassign, hold, release or cancel other people's pending work, and operate on their behalf. The same eligibility and safety checks apply. |
+| Admin | Manage people | List workshop profiles and grants, invite, revoke invitations, assign roles and printer access, suspend or remove profiles, revoke sessions and change sign-in policy. Not a right to sign in as someone else. |
+| Admin | Manage equipment | Enroll, probe, edit or delete printers, change camera sources, device credentials, manual control consent and printer-slot configuration. |
+| Admin | Manage services | Workshop storage, location and workshop revision defaults, shared AI endpoints, Home Assistant connections and bindings, network trust, API clients, shared slicer defaults, notifications and automation. |
+
+## Printing without an approval step
+
+Members can use the workshop's local printers by default. An Admin can restrict a Member to specific printers without creating another role. An explicit empty set grants none. A personal cloud printer still requires the caller's own verified provider access.
+
+For example, a Member selects a plate from a project they can write to, chooses a compatible idle printer and presses **Print**. If the plate is eligible, that same Member checks the bed and confirms the start. No Admin needs to be online. If the printer is busy, the request waits its turn, not for approval. When it becomes eligible the Member can start it themselves.
+
+**Queueing is not starting.** An upload, assignment, release or a printer becoming idle never starts a machine. [Assisted dispatch](https://github.com/burdick-dev/prism3d/issues/31) requires confirmation for the exact plate and printer, not a second person's sign-off. The submitter and confirmer may be the same profile.
+
+Members cannot move ahead of other people's work by changing printers, modify someone else's request or interrupt someone else's print. Check printer access on both sides of a reassignment. Do not infer ownership of an externally started job from a filename. Admin overrides are for managing shared work, never a required stage of normal printing.
+
+## Open workshops
+
+| Require sign-in | Signed out | Signed in |
+| --- | --- | --- |
+| Off | Printers and Filament, read-only. Offer **Sign in**. | Normal navigation and actions for the person's grants. |
+| On | Require sign-in before showing either page or its data. | The same grants as with the switch off. |
+
+Use the normal Printers and Filament pages. Guests can search, sort, filter, switch layouts, expand details and follow a spool or location link. These interactions stay local. Omit controls that change data or equipment, including automatic actions such as turning on a light when a camera opens. Viewing a spool must never move it.
+
+On desktop and mobile, hide Library, Workspace and Settings from guest navigation. A bookmark to `/library`, `/workspace`, a legacy `/projects` page or `/settings` must offer sign-in, not show protected data. After sign-in return to the requested page if authorized; never replay a mutation. Keep health probes, static assets, sign-in choices, setup, login, logout and code redemption reachable in either mode.
+
+Make the visibility of workshop cameras and stock clear before an Admin opens the workshop. Read-only access does not include connection details, credentials, personal cloud services, private file links or queue records. Apply the same boundary to APIs, images and event streams. Stop guest streams and clear protected data when sign-in becomes required.
+
+Preserve [sign-in address requirements](../guides/https-address.md). Before upgrading a workshop accessed only by LAN IP, verify a usable sign-in path at its intended public address. If none exists, explain how to establish one; never restore anonymous controls as a fallback.
+
+## Where to enforce
+
+| Surface | Required decision |
+| --- | --- |
+| `/api/sign-in`, `/login/*`, `/logout`, `/api/session/*` | `prism3d` validates the session, profile, exact login method and current grants. A successful admission check alone conveys no capability. |
+| `/api/people*`, `/api/sign-in-policy`, `/api/identity-providers` | Self-service only for one's own credentials. Restrict the roster, invitation list, policy changes and provider configuration details to Admins. Expose only necessary provider choices for login. Providers remain deployment configuration. |
+| `/api/printers*`, `/api/printer-models` | In open mode allow guest monitoring, including workshop camera feeds, snapshots, finish photos and plate images. Keep personal preferences profile-only. Require operation for `/controls` and `/plate-cleared`, including automatic camera lighting. Connection tests and Bambu setup checks require equipment management. |
+| `/api/settings/home-assistant*`, `/api/home-assistant/*` | Administration for setup, tests, discovery, bindings and arbitrary entity lookup. Viewers, including guests in open mode, may read only telemetry bound to visible printers or filament locations. `/power/{printer_id}/switch` requires operation on that printer. |
+| `/api/projects/*` | A profile is always required. Keep file decisions in Projects. Give writers a safe destination picker, not access to storage configuration or probes. Require administration for `/storage/settings` configuration and workshop/location policy changes, not for per-project edits. |
+| `/api/ai/*`, Discover and manufacturer connections | Only the owner can list, test, use or change personal connections, including retries and fallbacks. Members may use shared credential-free local AI; only Admins configure it. Never disclose stored credentials. See [ADR 0027](../adr/0027-one-ai-provider.md). |
+| `/api/filament/*` | Allow guest inventory and catalog reads in open mode, not writes, imports or configuration. Require a current Member or higher for stock changes, and administration for climate bindings, trusted proxies, Tailscale and Spoolman allowlists. Client registration, listing and revocation additionally require workshop-wide sign-in. |
+| `/api/filament/v1/*`, `/spoolman/*` | Preserve [scoped workshop clients](../adr/0021-public-filament-api.md) and [address-based compatibility](../adr/0014-spoolman-compatible-api.md). Neither is a human session. The public filament API remains unavailable in open mode; Spoolman never grants production or printer rights. |
+| Production Queue, dispatch and service calls | Check submission, ownership, printer access and shared overrides separately. A Member can confirm their own job. A service identity can perform only its named operation on the bound job and exact input. Never accept an arbitrary object key, printer command or user-supplied acting profile. |
+
+In the bundle, strip caller-supplied identity and permission headers **before** proxy authorization. Only trusted services receive the verified identity and decision needed for that request. Keep cookies at `prism3d`. [Today's proxy checks](../adr/0015-filament-service-process.md#distinguish-workshop-admission-from-a-signed-in-profile) do not carry sufficient authority for privileged writes. The receiving service must verify authorization for the actual operation, not trust a browser role, path prefix or client-side route guard. Do not publish internal listeners.
+
+In particular, `/api/session/check` currently admits ordinary Filament requests without forwarding a profile in open mode. Filament must distinguish a guest read from a signed-in stock change even when the switch is off. Do not use the HTTP verb alone to make that distinction: a readings request can use `POST`, and a settings `GET` can disclose private data.
+
+Mirror current capabilities in navigation, Settings and controls. Refresh them on sign-in, sign-out and account or grant changes. Clear private views and cached data when the profile changes. An open tab, a bookmarked settings URL and a forged request must all get the same decision.
+
+Standalone Projects uses its host's trusted identity and administrative boundary, not a printer-service dependency. Without trusted administrative authorization, refuse configuration writes. Standalone Filament uses its own profiles and grants. Do not turn an absent workshop service into implicit Admin access.
+
+## Revocation and dispatch
+
+- Derive the actor from a valid session. Recheck the stored profile and login method, including the specific provider link, not just the presence of its issuer. Invalidate old sessions on privilege changes, suspension or recovery. Reauthorize long-lived streams and stop sending protected data when access ends.
+- Check current authority at each write and again before an external effect. Serialize local checks with revocation. For delayed work, verify the submitter's continuing rights to the exact input, the assignment and the confirming person's current rights to that job and printer just before dispatch. A stale confirmation cannot start work. A lost reply is not permission to retry.
+- Losing access holds pending work for review. Do not stop an already running machine, erase history or release an uncertain job's [storage reference](README.md#production-reference-protection) as a side effect. Reconciliation remains possible without granting file access.
+- A desktop upload credential belongs to one profile, expires, is individually revocable and can only submit prepared files through the dedicated intake. Check its current scope and the profile's submission capability on every use. Reject immediate-start requests. No interactive session, browsing, downloads, scheduling or operation. Suspension, removal or loss of submission rights revokes the credentials; restoring access does not resurrect them. Existing workshop-owned Filament clients are a separate credential class.
+- Reject unauthenticated protected API calls with `401`, insufficient authority with `403`, hidden resources with `404`, and stale edits or last-admin conflicts with `409`. Keep protocol-specific API errors. Fail closed on authorization outages. Log actor, action, target and outcome without secrets or file contents.
+
+## Bootstrap and upgrade
+
+Migration `0045` keeps local profile IDs, project memberships, history, personal connections and the sign-in switch. It ends pre-upgrade sessions and withdraws pending invites, device and recovery codes. Never infer a grant from a name, email, provider claim, project membership, IP address or browser cookie.
+
+| Existing profiles | First assignment |
+| --- | --- |
+| None | Consume the existing single-use setup code and create the first Admin with their sign-in method in one transaction. Competing setup attempts cannot create a second Admin. |
+| One | Make the sole profile Admin after verifying a usable login. No manual role assignment. If it cannot sign in, use recovery first. |
+| Several | Require the deployment maintainer to nominate an existing profile by stable ID and that person to confirm with a fresh sign-in. Show the proposed roles and printer access first. Everyone else starts as Member. Never promote everyone, the oldest account or the next visitor. |
+
+1. Inventory usable sign-in methods at the intended address. Review legacy credentials, particularly keys added through cross-profile recovery. Resolve unrecognized credentials first. Back up Postgres and keep deployment keys separately.
+2. Drain writes and stop old writers. Rotate the session key if persistent to discard in-flight provider and passkey ceremonies. Upgrade in a private maintenance window. Let the server apply its migrations before issuing commands. Do not run old writers against the new schema.
+3. In a private deployment shell run `prism3d permissions list` (Compose: `docker compose exec prism3d prism3d permissions list`). Review the IDs, names, roles and nomination. With multiple profiles run `prism3d permissions nominate PROFILE_UUID`. This records a choice, not a grant. Until confirmation, existing profiles are Members and no one can change workshop membership or sign-in policy.
+4. Have the nominee sign in again using an existing passkey or linked provider. A session, enrollment code or sign-in by another person cannot confirm the choice. Check `permissions list` again. If the roster changed, review and nominate again. Restarting does not repeat the election.
+5. Before reopening access verify fresh Admin sign-in, a second recovery path and denial of Member access to administration. If verification fails keep writes paused. Prefer a forward fix or restore the coordinated pre-upgrade backup and matching services.
+
+## Recovery
+
+Invites create Members only. Recheck the issuer's authority at redemption, including after passkey options or a provider redirect. Revoke outstanding invitations on issuer demotion, suspension or removal. Project invitations are separate and confer no workshop role.
+
+**Add a device** is self-only. Within five minutes of signing in, a person can remove a spare passkey, request a ten-minute device code or `POST /api/people/{own_profile_id}/recovery-code`. The last returns a personal backup code once, with `expires_at: null`. Keep it offline. Replacing it invalidates the previous code. Invites last seven days. All codes are single-use, purpose-bound and stored only as hashes.
+
+Enter a saved personal code in **Device or recovery code** to enroll a replacement passkey. This replaces all old passkeys, invalidates sessions and withdraws outstanding codes in one transaction. Linked provider identities are not transferred. Recovery never restores a former role or lifts a suspension. An Admin can suspend a profile, not take it over.
+
+If no Admin can sign in, run `prism3d permissions recover-admin` privately on the deployment. The command writes a single-use code to standard output. Do not capture or share it. A new command replaces the old code. Within ten minutes use **Have an invite code?** to join with a new passkey or an unlinked provider identity. This creates a **new** Admin. It never reopens setup or transfers private data. Existing profiles and grants remain; review them after recovery. If the address cannot enroll passkeys, fix the address or restore a provider first.
+
+Serialize changes to grants, profiles and login methods under one consistent lock order. Recheck the actor and the resulting set of usable Admins before commit. A disabled account, an unconfigured provider or a pending invite cannot count. Reject removal, suspension, demotion or credential changes that leave none. A deployment change that disables the last provider requires the recovery path, not anonymous access.
+
+## Verification before enforcement
+
+Use disposable Postgres, simulated providers and printer fixtures. Test the real proxy as well as direct requests to the owning services.
+
+- Exercise each matrix row with a Guest, Member and Admin. Repeat with sign-in on and off. Verify response data, streams and absence of denied side effects, not just hidden buttons.
+- With no Admin online, a Member can submit, select an eligible printer, confirm clearance and start their own plate. Verify a busy printer waits for availability and confirmation, not approval. Deny a restricted printer, a queue jump and control of another Member's job. Verify an Admin override cannot bypass preflight.
+- On desktop and phone, open a camera and a spool link as a guest. Verify live monitoring and inventory details without light commands or stock changes. Check that Library and Workspace are absent, direct links require sign-in and direct control and inventory writes fail. Sign in without changing the switch, then sign out and verify read-only access returns.
+- Race setup, two last-admin changes, revocation during credential enrollment, and a role change during dispatch. Check stale sessions, forged headers, conflicting profile IDs, revoked tokens and replayed codes.
+- Upgrade empty, single-profile and multi-profile installations, including missing provider access, a changed nomination and interrupted startup. Verify recovery, rollback and restart without changing grants or exposing private data.
+- Check both directions of the file boundary: project write access cannot bypass printer restrictions, and an Admin cannot download a private submission by virtue of their role. Exercise bundled and standalone deployments and verify that integration credentials cannot become a human session.

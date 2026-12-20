@@ -48,8 +48,20 @@ async fn both_upgraded_and_new_profiles_default_to_cards() {
     let new = add_profile(&db.pool, "Grace").await;
     let url = serve(&db.pool, provider).await;
 
-    assert_view(&url, &session(provider_id, existing), existing, "cards").await;
-    assert_view(&url, &session(provider_id, new), new, "cards").await;
+    assert_view(
+        &url,
+        &session(&db.pool, provider_id, existing).await,
+        existing,
+        "cards",
+    )
+    .await;
+    assert_view(
+        &url,
+        &session(&db.pool, provider_id, new).await,
+        new,
+        "cards",
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -63,7 +75,10 @@ async fn a_saved_default_survives_a_new_session_and_leaves_other_profiles_unchan
 
     let response = common::client()
         .put(&url)
-        .header(header::COOKIE, session(provider_id, own_profile))
+        .header(
+            header::COOKIE,
+            session(&db.pool, provider_id, own_profile).await,
+        )
         .header("x-prism3d-profile", other_profile.to_string())
         .json(&json!({ "default_view": "cameras", "profile_scope": own_profile }))
         .send()
@@ -72,11 +87,11 @@ async fn a_saved_default_survives_a_new_session_and_leaves_other_profiles_unchan
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
 
     let second_app = serve(&db.pool, provider).await;
-    let own_cookie = session(provider_id, own_profile);
+    let own_cookie = session(&db.pool, provider_id, own_profile).await;
     assert_view(&second_app, &own_cookie, own_profile, "cameras").await;
     assert_view(
         &second_app,
-        &session(provider_id, other_profile),
+        &session(&db.pool, provider_id, other_profile).await,
         other_profile,
         "cards",
     )
@@ -103,8 +118,8 @@ async fn a_write_from_before_a_profile_switch_changes_neither_profile() {
     let provider = common::test_provider();
     let ada = add_profile(&db.pool, "Ada").await;
     let grace = add_profile(&db.pool, "Grace").await;
-    let ada_cookie = session(provider.id, ada);
-    let grace_cookie = session(provider.id, grace);
+    let ada_cookie = session(&db.pool, provider.id, ada).await;
+    let grace_cookie = session(&db.pool, provider.id, grace).await;
     let url = serve(&db.pool, provider).await;
 
     let mut preference = read_preference(&url, &ada_cookie).await;
@@ -154,7 +169,7 @@ async fn invalid_preferences_are_rejected_without_changing_the_saved_default() {
     let db = common::database().await;
     let provider = common::test_provider();
     let profile = add_profile(&db.pool, "Ada").await;
-    let cookie = session(provider.id, profile);
+    let cookie = session(&db.pool, provider.id, profile).await;
     let url = serve(&db.pool, provider).await;
 
     for invalid in [
@@ -185,7 +200,7 @@ async fn a_session_for_a_removed_profile_cannot_read_or_save_a_default() {
     let provider_id = provider.id;
     let removed = add_profile(&db.pool, "Ada").await;
     let remaining = add_profile(&db.pool, "Grace").await;
-    let removed_cookie = session(provider_id, removed);
+    let removed_cookie = session(&db.pool, provider_id, removed).await;
     let url = serve(&db.pool, provider).await;
     sqlx::query("delete from profiles where id = $1")
         .bind(removed)
@@ -215,5 +230,11 @@ async fn a_session_for_a_removed_profile_cannot_read_or_save_a_default() {
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    assert_view(&url, &session(provider_id, remaining), remaining, "cards").await;
+    assert_view(
+        &url,
+        &session(&db.pool, provider_id, remaining).await,
+        remaining,
+        "cards",
+    )
+    .await;
 }

@@ -78,7 +78,7 @@ async fn upgrading_from_0033_keeps_saved_views_and_adds_camera_defaults() {
     let provider_id = provider.id;
     let base = serve(&db.pool, provider).await;
     for (profile, view) in [(cards, "cards"), (compact, "compact"), (new, "cards")] {
-        let cookie = profile_cookie(provider_id, profile);
+        let cookie = profile_cookie(&db.pool, provider_id, profile).await;
         assert_eq!(
             read_profile_preference(&format!("{base}{DISPLAY}"), &cookie).await,
             json!({ "default_view": view, "profile_scope": profile })
@@ -96,8 +96,8 @@ async fn camera_settings_persist_for_one_profile_without_changing_its_default_vi
     let provider = common::test_provider();
     let ada = add_profile(&db.pool, "Ada").await;
     let grace = add_profile(&db.pool, "Grace").await;
-    let ada_cookie = profile_cookie(provider.id, ada);
-    let grace_cookie = profile_cookie(provider.id, grace);
+    let ada_cookie = profile_cookie(&db.pool, provider.id, ada).await;
+    let grace_cookie = profile_cookie(&db.pool, provider.id, grace).await;
     let base = serve(&db.pool, provider.clone()).await;
     let view = json!({ "default_view": "compact", "profile_scope": ada });
     assert_eq!(
@@ -145,8 +145,8 @@ async fn a_stale_camera_save_leaves_both_profiles_unchanged() {
     let provider = common::test_provider();
     let ada = add_profile(&db.pool, "Ada").await;
     let grace = add_profile(&db.pool, "Grace").await;
-    let ada_cookie = profile_cookie(provider.id, ada);
-    let grace_cookie = profile_cookie(provider.id, grace);
+    let ada_cookie = profile_cookie(&db.pool, provider.id, ada).await;
+    let grace_cookie = profile_cookie(&db.pool, provider.id, grace).await;
     let url = format!("{}{CAMERAS}", serve(&db.pool, provider).await);
 
     let mut stale = read_profile_preference(&url, &ada_cookie).await;
@@ -170,7 +170,7 @@ async fn camera_preferences_require_a_current_session_even_in_an_open_workshop()
     let db = common::database().await;
     let provider = common::test_provider();
     let removed = add_profile(&db.pool, "Ada").await;
-    let old_cookie = profile_cookie(provider.id, removed);
+    let old_cookie = profile_cookie(&db.pool, provider.id, removed).await;
     let url = format!("{}{CAMERAS}", serve(&db.pool, provider).await);
     sqlx::query("delete from profiles where id = $1")
         .bind(removed)
@@ -205,7 +205,7 @@ async fn a_camera_save_that_updates_no_profile_is_not_acknowledged() {
     let db = common::database().await;
     let provider = common::test_provider();
     let profile = add_profile(&db.pool, "Ada").await;
-    let cookie = profile_cookie(provider.id, profile);
+    let cookie = profile_cookie(&db.pool, provider.id, profile).await;
     let url = format!("{}{CAMERAS}", serve(&db.pool, provider).await);
     let mut preference = read_profile_preference(&url, &cookie).await;
     preference["live_feeds"] = json!("paused");
@@ -240,7 +240,7 @@ async fn invalid_camera_settings_are_rejected_without_a_partial_save() {
     let db = common::database().await;
     let provider = common::test_provider();
     let profile = add_profile(&db.pool, "Ada").await;
-    let cookie = profile_cookie(provider.id, profile);
+    let cookie = profile_cookie(&db.pool, provider.id, profile).await;
     let url = format!("{}{CAMERAS}", serve(&db.pool, provider).await);
     let initial = defaults(profile);
     for (key, value) in [

@@ -1,5 +1,5 @@
 //! Codes that add a passkey to a profile that already exists (ADR 0004): "Add a device" codes a
-//! person makes for their own profile, and recovery codes someone makes for another's. Only a hash
+//! person makes for their own profile, and personal recovery codes. Only a hash
 //! of each is kept, and a code is gone once used.
 
 use sqlx::PgConnection;
@@ -16,7 +16,7 @@ use super::profiles::new_code;
 pub enum Kind {
     /// Another device of the person who made it. Ends after ten minutes.
     Device,
-    /// Someone who lost every passkey. Ends after a day.
+    /// A personal backup, valid until rotated, revoked or consumed.
     Recovery,
 }
 
@@ -27,38 +27,39 @@ impl Kind {
             Kind::Recovery => "recovery",
         }
     }
-
-    fn minutes(self) -> i32 {
-        match self {
-            Kind::Device => 10,
-            Kind::Recovery => 24 * 60,
-        }
-    }
 }
 
 /// A code just made. Shown once.
+#[derive(serde::Serialize)]
 pub struct Made {
     pub code: String,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Option<DateTime<Utc>>,
 }
 
-/// Makes a code of `kind` for `profile`, made by `maker`. Removing either profile withdraws it.
+/// The caller holds the profile for update, so replacement is atomic.
 pub async fn make(
     change: &mut PgConnection,
     kind: Kind,
     profile: Uuid,
-    maker: Uuid,
 ) -> Result<Made, sqlx::Error> {
-    let code = new_code();
+    let code = match kind {
+        Kind::Device => new_code(),
+        Kind::Recovery => {
+            sqlx::query("delete from join_codes where kind='recovery' and for_profile=$1")
+                .bind(profile)
+                .execute(&mut *change)
+                .await?;
+            format!("{}-{}", new_code(), new_code())
+        }
+    };
     let expires_at = sqlx::query_scalar(
         "insert into join_codes (id, code_hash, kind, expires_at, created_by, for_profile) \
-         values ($1, $2, $3, now() + make_interval(mins => $4), $5, $6) returning expires_at",
+         values ($1, $2, $3, case when $3='device' then clock_timestamp() + interval '10 minutes' end,
+                 $4, $4) returning expires_at",
     )
     .bind(Uuid::new_v4())
     .bind(code_hash(&code))
     .bind(kind.name())
-    .bind(kind.minutes())
-    .bind(maker)
     .bind(profile)
     .fetch_one(change)
     .await?;
@@ -76,7 +77,8 @@ pub struct Good {
 pub async fn good(pool: &PgPool, code: &str) -> Result<Option<Good>, sqlx::Error> {
     let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(
         "select c.id, p.id, p.name from join_codes c join profiles p on p.id = c.for_profile \
-         where c.code_hash = $1 and c.kind in ('device', 'recovery') and c.expires_at > now()",
+         where c.code_hash=$1 and c.kind in ('device','recovery') and not p.suspended
+         and (c.kind='recovery' or c.expires_at > clock_timestamp())",
     )
     .bind(code_hash(code))
     .fetch_optional(pool)
@@ -84,20 +86,26 @@ pub async fn good(pool: &PgPool, code: &str) -> Result<Option<Good>, sqlx::Error
     Ok(row.map(|(id, profile, name)| Good { id, profile, name }))
 }
 
-/// Uses up code `id` for `profile`. False when it was used, ended or withdrawn first, or its
-/// profile was removed.
+/// Return the consumed purpose; an expired or already used code grants nothing.
 pub async fn use_up(
     change: &mut PgConnection,
     id: Uuid,
     profile: Uuid,
-) -> Result<bool, sqlx::Error> {
-    let used: Option<Uuid> = sqlx::query_scalar(
+) -> Result<Option<Kind>, sqlx::Error> {
+    let recovery: Option<bool> = sqlx::query_scalar(
         "delete from join_codes where id = $1 and for_profile = $2 \
-         and kind in ('device', 'recovery') and expires_at > now() returning id",
+         and (kind='recovery' or (kind='device' and expires_at > clock_timestamp()))
+         returning kind='recovery'",
     )
     .bind(id)
     .bind(profile)
     .fetch_optional(change)
     .await?;
-    Ok(used.is_some())
+    Ok(recovery.map(|recover| {
+        if recover {
+            Kind::Recovery
+        } else {
+            Kind::Device
+        }
+    }))
 }

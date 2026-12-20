@@ -62,6 +62,8 @@ struct Workshop {
     url: String,
     origin: String,
     provider: Uuid,
+    pool: PgPool,
+    cookies: tokio::sync::Mutex<HashMap<Uuid, String>>,
     prusa: fake::Prusa,
 }
 
@@ -86,17 +88,27 @@ impl Workshop {
             url: format!("{}{API}", app.url),
             origin: app.state.public_url,
             provider: id,
+            pool: pool.clone(),
+            cookies: Default::default(),
             prusa: fake.unwrap_or_default(),
         }
     }
 
-    fn cookie(&self, profile: Uuid) -> String {
-        common::profile_cookie(self.provider, profile)
+    // Keep the browser's original session even if its profile is removed
+    // while the provider has a callback in flight.
+    async fn cookie(&self, profile: Uuid) -> String {
+        let mut cookies = self.cookies.lock().await;
+        if let Some(cookie) = cookies.get(&profile) {
+            return cookie.clone();
+        }
+        let cookie = common::profile_cookie(&self.pool, self.provider, profile).await;
+        cookies.insert(profile, cookie.clone());
+        cookie
     }
 
     async fn status(&self, profile: Uuid) -> Accounts {
         let before = self.prusa.calls();
-        let body = common::read_profile_preference(&self.url, &self.cookie(profile)).await;
+        let body = common::read_profile_preference(&self.url, &self.cookie(profile).await).await;
         assert_eq!(self.prusa.calls(), before, "GET contacted Prusa");
         assert!(!body.to_string().contains(fake::PRIVATE));
         serde_json::from_value(body).expect("only the public account fields")
@@ -111,7 +123,7 @@ impl Workshop {
     async fn post(&self, profile: Uuid, action: &str, body: Value) -> reqwest::Response {
         common::client()
             .post(format!("{}/{action}", self.url))
-            .header(header::COOKIE, self.cookie(profile))
+            .header(header::COOKIE, self.cookie(profile).await)
             .header(header::ORIGIN, &self.origin)
             .json(&body)
             .send()
@@ -165,7 +177,7 @@ impl Workshop {
     ) -> reqwest::Response {
         common::client()
             .get(format!("{}/callback", self.url))
-            .header(header::COOKIE, self.cookie(profile))
+            .header(header::COOKIE, self.cookie(profile).await)
             .query(&[("state", state), ("iss", ISSUER), answer])
             .send()
             .await
@@ -261,6 +273,7 @@ async fn an_open_workshop_still_requires_a_session_and_same_origin_json() {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
     }
     let origin = &workshop.origin;
+    let cookie = workshop.cookie(ada).await;
     for action in [
         "connect",
         "test",
@@ -281,11 +294,7 @@ async fn an_open_workshop_still_requires_a_session_and_same_origin_json() {
             guest.send().await.unwrap().status(),
             StatusCode::UNAUTHORIZED
         );
-        let signed_in = || {
-            client
-                .post(&url)
-                .header(header::COOKIE, workshop.cookie(ada))
-        };
+        let signed_in = || client.post(&url).header(header::COOKIE, &cookie);
         for request in [
             signed_in(),
             signed_in().header(header::ORIGIN, "https://elsewhere.example"),
@@ -460,7 +469,7 @@ async fn request_fields_cannot_select_another_profile() {
     let state = workshop.begin(ada, saved.replacement("Lab")).await;
     let before = workshop.prusa.calls();
     let url = format!("{}?profile_id={ada}", workshop.url);
-    let body = common::read_profile_preference(&url, &workshop.cookie(grace)).await;
+    let body = common::read_profile_preference(&url, &workshop.cookie(grace).await).await;
     assert_eq!(body, json!({"enabled": true, "connections": []}));
     for (action, mut form) in [
         ("connect", new_connection("Home", "general")),

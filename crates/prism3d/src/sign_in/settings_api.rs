@@ -13,7 +13,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::cookie::Session;
-use super::passkey_store::hold_way;
+use super::permissions::{self, Action};
 use super::policy;
 use super::relying_party::relying_party;
 use super::rules;
@@ -96,50 +96,28 @@ async fn change_sign_in_policy(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Sign-in can be required only where browsers offer passkeys, and only by someone signed in.
+/// Only a current Admin can change the switch in either direction.
 async fn check_policy_change(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     caller: Option<&Session>,
     require: bool,
     passkeys: bool,
 ) -> ApiResult<()> {
-    let signed_in = hold_caller(tx, caller).await?;
-    refuse(rules::require_sign_in(require, passkeys, signed_in))
+    let admin = match caller {
+        Some(session) => permissions::hold(tx, session, Action::Administer)
+            .await
+            .map_err(internal("sign-in caller"))?,
+        None => false,
+    };
+    refuse(rules::require_sign_in(require, passkeys, admin))
 }
 
 fn refuse(refusal: Option<Refusal>) -> ApiResult<()> {
     match refusal {
         None => Ok(()),
-        Some(Refusal::NotSignedIn) => Err(ApiError::Status(StatusCode::FORBIDDEN)),
+        Some(Refusal::NotAdmin) => Err(ApiError::Status(StatusCode::FORBIDDEN)),
         Some(Refusal::NoPasskeys) => Err(ApiError::Conflict(
             "Passkeys need the workshop at an https address with a domain name, or at localhost.",
         )),
     }
-}
-
-/// Holds the caller's profile, then the sign-in policy, then the caller's way in, until the
-/// transaction ends, and says whether the caller is a profile that still has its way in. While
-/// sign-in is required, a caller removed, or whose passkey went, after their request was let in is
-/// refused, so a change already under way cannot outlast their access. Every writer takes profiles,
-/// then the policy, then passkeys, so none waits on another.
-async fn hold_caller(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    caller: Option<&Session>,
-) -> ApiResult<bool> {
-    let held: Option<Uuid> = sqlx::query_scalar("select id from profiles where id = $1 for share")
-        .bind(caller.map(|session| session.profile_id))
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(internal("sign-in caller"))?;
-    let required = policy::lock(tx)
-        .await
-        .map_err(internal("sign-in policy lock"))?;
-    let signed_in = match (held, caller) {
-        (Some(_), Some(session)) => hold_way(tx, session.way, session.profile_id)
-            .await
-            .map_err(internal("sign-in caller way in"))?,
-        _ => false,
-    };
-    refuse(rules::caller(required, signed_in))?;
-    Ok(signed_in)
 }

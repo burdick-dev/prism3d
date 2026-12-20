@@ -77,8 +77,7 @@ impl Workshop {
             .execute(&self.pool)
             .await
             .expect("insert test profile");
-        let cookie = prism3d::session_cookie(common::SESSION_KEY, self.provider, profile);
-        format!("prism3d_session={cookie}")
+        common::profile_cookie(&self.pool, self.provider, profile).await
     }
 
     /// The providers `cookie`'s profile sees.

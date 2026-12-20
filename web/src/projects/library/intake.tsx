@@ -1,0 +1,121 @@
+import { useRef, useState } from "react";
+import { DropZone } from "../../drop-zone";
+import { Banner, Button } from "../../ui";
+import { entry, member, type Review } from "../data/import-review";
+import { designAccept, inspectSelection } from "../data/import-selection";
+import type { InboxSource, Library } from "../data/library-api";
+import { DISCOVER, LIBRARY, navigateProjects, WORKSPACE } from "../location";
+import { ProjectLink } from "../project-link";
+import { InboxPicker } from "./inbox-picker";
+import { LibraryHeading } from "./parts";
+import { ReviewFiles } from "./review-files";
+import "./intake.css";
+
+function check(files: ArrayLike<File>, folder: boolean) {
+  if (folder) return "Choose the files inside the folder or add a ZIP.";
+  if (!files.length) return "Drop files from your device, not a link.";
+  return null;
+}
+
+async function append(review: Review | undefined, files: File[]): Promise<Review> {
+  const selected = await inspectSelection(files);
+  const previous = review?.entries ?? [];
+  if (selected.length + previous.length > 32) throw new Error("Choose up to 32 files for one project.");
+  if (previous.some(member) && selected.some((item) => item.member)) {
+    throw new Error("Save one ZIP at a time. Remove the first ZIP to replace it.");
+  }
+  const entries = [...previous, ...selected.map(entry)];
+  return { ...review, title: review?.title ?? "", initial: review?.initial ?? entries[0].id, entries };
+}
+
+function useSelection(review: Review | undefined, update: (next: Review) => void) {
+  const busy = useRef(false);
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function select(files: File[]) {
+    if (busy.current) return;
+    busy.current = true;
+    setReading(true);
+    setError("");
+    try {
+      update(await append(review, files));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not read the selected files.");
+    } finally {
+      busy.current = false;
+      setReading(false);
+    }
+  }
+
+  const picker = (
+    <>
+      <DropZone
+        multiple
+        label="Design files"
+        accept={designAccept}
+        prompt={review ? "Drop more files here" : "Drop files here"}
+        detail="One file, several files or a ZIP"
+        release={["Release to review", "Nothing will be uploaded yet."]}
+        buttonLabel={review ? "Add more files" : "Choose files"}
+        disabled={reading}
+        check={check}
+        onSelect={select}
+      />
+      {reading && <p role="status">Checking files on this device…</p>}
+      {error && <Banner>{error}</Banner>}
+    </>
+  );
+  return { picker, reading };
+}
+
+export function Intake({ library, focus }: { library: Library; focus: boolean }) {
+  // A profile change during asynchronous ZIP inspection must not reassign the selection.
+  const [scope] = useState(library.importScope);
+  const [review, update] = useState<Review>();
+  const { picker, reading } = useSelection(review, update);
+  function inbox(source: InboxSource) {
+    const item = entry(source);
+    update({ entries: [item], initial: item.id, title: "" });
+  }
+  if (review) {
+    return (
+      <ReviewFiles library={library} scope={scope} review={review} update={update} reading={reading}>
+        {picker}
+      </ReviewFiles>
+    );
+  }
+  return (
+    <>
+      <LibraryHeading title="Add to Library" focus={focus} />
+      <div className="intake-grid">
+        <section className="card intake-panel">
+          <p className="project-label">From this device</p>
+          <h3 className="library-subtitle">Drop files to add them</h3>
+          <p>Nothing is sent until you choose Save to Library on the next screen.</p>
+          {library.importScope ? picker : <Banner>Reload Library to check your profile before choosing files.</Banner>}
+          <p>Native CAD, STEP, IGES, STL, OBJ, PLY and 3MF</p>
+          <ProjectLink className="intake-link" href={`${WORKSPACE}?new=link`}>
+            Save a link only
+            <small>Keep the address in My Designs without copying the file.</small>
+          </ProjectLink>
+          <div>
+            <Button type="button" onClick={() => navigateProjects(LIBRARY, true)}>
+              Back to Library
+            </Button>
+          </div>
+        </section>
+        <aside className="card intake-panel">
+          <p className="project-label">Details</p>
+          <h3 className="library-subtitle">Other places to get files</h3>
+          <p>Already downloaded a design? Drop it here and add the original listing and credit during review.</p>
+          <ProjectLink className="intake-link" href={DISCOVER}>
+            Community downloads
+            <small>Find a design and download it on the original site.</small>
+          </ProjectLink>
+          {library.importScope && <InboxPicker action="Select" onSelect={inbox} disabled={reading} />}
+        </aside>
+      </div>
+    </>
+  );
+}

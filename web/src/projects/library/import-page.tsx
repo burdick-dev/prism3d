@@ -9,14 +9,18 @@ import { webUrl } from "../data/web-url";
 import { type ImportContext, LIBRARY, navigateProjects, projectAddress } from "../location";
 import { SaveTo } from "./destination";
 import { InboxPicker } from "./inbox-picker";
+import { Intake } from "./intake";
 import { LibraryHeading, LibraryReadFeedback, NoStorageLocation } from "./parts";
 
 export function ImportPage({ focus, context }: { focus: boolean; context?: ImportContext }) {
   const library = useLibrary();
   const canImport = library.data?.storage_configured;
+  // Discover's listing handoff keeps its own metadata and retry contract.
+  const listing = new URLSearchParams(window.location.search).get("source") === "listing";
+  if (library.data?.storage_configured && !listing) return <Intake library={library.data} focus={focus} />;
   return (
     <>
-      <LibraryHeading title="Import 3MF" focus={focus} />
+      <LibraryHeading title={listing ? "Import 3MF" : "Add to Library"} focus={focus} />
       {canImport ? (
         <ImportForm context={context} />
       ) : (

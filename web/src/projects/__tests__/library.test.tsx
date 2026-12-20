@@ -8,6 +8,7 @@ import { archive, offline, oneLocation, searchPath, settings, settingsPath, stor
 const libraryApi = "/api/projects/library";
 const libraryPath = "/projects/library";
 const importPath = "/projects/library/import";
+const listingPath = `${importPath}?source=listing`;
 const projectPath = "/projects/library/proj-1";
 const project = {
   id: "proj-1",
@@ -55,21 +56,21 @@ test("empty Library offers a local import, with Library active on both routes", 
   const api = fakeApi({ ...oneLocation, [`GET ${libraryApi}`]: { body: empty } });
   const user = openPage(libraryPath);
   expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
-  const entry = screen.getByRole("link", { name: "Import 3MF" });
+  const entry = screen.getByRole("link", { name: "Add to Library" });
   expect(entry.getAttribute("href")).toBe(importPath);
   expect(api.sent("GET", storagePath)).toHaveLength(0);
   await user.click(entry);
   expect(window.location.pathname).toBe(importPath);
-  const heading = await screen.findByRole("heading", { name: "Import 3MF" });
+  const heading = await screen.findByRole("heading", { name: "Add to Library" });
   expect(document.activeElement).toBe(heading);
   expect(projectNav().getByRole("link", { name: "Projects", current: "page" })).toBeTruthy();
   expect(projectNav().getByRole("link", { name: "Discover" }).getAttribute("href")).toBe("/projects/");
   expect(api.sent("GET", settingsPath)).toHaveLength(0);
-  expect(await screen.findByText(workshop.name)).toBeTruthy();
+  expect(api.sent("GET", storagePath)).toHaveLength(0);
   expect(screen.queryByRole("combobox", { name: "Save to" })).toBeNull();
-  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  await user.click(await screen.findByRole("button", { name: "Back to Library" }));
   expect(window.location.pathname).toBe(libraryPath);
-  expect(document.activeElement).toBe(screen.getByRole("link", { name: "Import 3MF" }));
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: "Add to Library" }));
   expect(api.sent("POST", libraryApi)).toHaveLength(0);
 });
 
@@ -106,7 +107,7 @@ test("Library keeps saved metadata visible without object storage and explains h
     "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md",
   );
   expect(await screen.findByRole("link", { name: "Desk bracket" })).toBeTruthy();
-  expect(screen.queryByRole("link", { name: "Import 3MF" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Add to Library" })).toBeNull();
   expect(screen.queryByRole("img")).toBeNull();
 });
 
@@ -114,7 +115,7 @@ test("a direct import address explains unavailable storage instead of accepting 
   fakeApi({ [`GET ${libraryApi}`]: { body: { ...empty, storage_configured: false } } });
   const user = openPage(importPath);
   expect((await screen.findByRole("alert")).textContent).toMatch(/storage location/i);
-  expect(screen.queryByLabelText("3MF file")).toBeNull();
+  expect(screen.queryByLabelText("Choose files")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(window.location.pathname).toBe(libraryPath);
   expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
@@ -141,7 +142,7 @@ test("a failed Library refresh keeps the last saved projects visible", async () 
   await user.click(await screen.findByRole("link", { name: "Back to Library" }));
   expect((await screen.findByRole("alert")).textContent).toMatch(/could not refresh the library/i);
   expect(screen.getByRole("link", { name: project.title })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Import 3MF" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Add to Library" })).toBeTruthy();
 });
 
 test("Library searches title, creator, license and source across saved projects", async () => {
@@ -608,7 +609,7 @@ test("a temporary detail error can be retried without going back to Library", as
 
 test("an import requires a 3MF and a web URL without requiring or replacing an edited name", async () => {
   fakeApi({ ...oneLocation, [`GET ${libraryApi}`]: { body: empty } });
-  const user = openPage(importPath, { applyAccept: false });
+  const user = openPage(listingPath, { applyAccept: false });
   const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
   const title = screen.getByRole<HTMLInputElement>("textbox", { name: "Project name" });
   const url = screen.getByRole<HTMLInputElement>("textbox", { name: "Original listing URL" });
@@ -637,7 +638,7 @@ test("an import requires a 3MF and a web URL without requiring or replacing an e
 
 test("manual handoff rejects unfinished files and ambiguous listing addresses before upload", async () => {
   const api = fakeApi({ ...oneLocation, [`GET ${libraryApi}`]: { body: empty } });
-  const user = openPage(importPath, { applyAccept: false });
+  const user = openPage(listingPath, { applyAccept: false });
   const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
   const address = screen.getByLabelText("Original listing URL");
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
@@ -671,7 +672,7 @@ test("a rejected local package must be replaced before a manual save", async () 
     [`GET ${libraryApi}`]: { body: empty },
     [`POST ${libraryApi}`]: { status: 413, body: { error: "The upload exceeds the 3MF size or part limit." } },
   });
-  const user = openPage(importPath);
+  const user = openPage(listingPath);
   await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
   await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
@@ -692,7 +693,7 @@ test("only a confirmed receipt miss for the original profile resends the same mu
     [`GET ${libraryApi}`]: { body: empty, headers },
     [`POST ${libraryApi}`]: { status: 503, body: { error: "Object storage did not respond." } },
   });
-  const user = openPage(importPath);
+  const user = openPage(listingPath);
   const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
   const destination = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Save to" });
   expect(destination.value).toBe(workshop.id);
@@ -756,7 +757,7 @@ test("an interrupted import stays pinned across ambiguous lookups and a rejected
     [`GET ${libraryApi}`]: { body: empty, headers },
     [`POST ${libraryApi}`]: { status: 502 },
   });
-  const user = openPage(importPath);
+  const user = openPage(listingPath);
   await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
   await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
   await user.click(await screen.findByRole("button", { name: "Save project" }));
@@ -801,7 +802,7 @@ test("a pending manual save stays on import and a 201 opens the saved project", 
     [`POST ${libraryApi}`]: ({ headers }) =>
       headers.get("X-Prism3D-Upload") === "1" ? pending.promise : { status: 403, body: { error: "Upload refused." } },
   });
-  const user = openPage(importPath);
+  const user = openPage(listingPath);
   await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
   await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
   await user.click(screen.getByRole("button", { name: "Save project" }));
@@ -898,7 +899,7 @@ test.each([
   ["an unconfirmed save", { status: 202, body: project }],
 ] as const)("a save reply with %s leaves the user on the import form", async (_, reply) => {
   fakeApi({ ...oneLocation, [`GET ${libraryApi}`]: { body: empty }, [`POST ${libraryApi}`]: reply });
-  const user = openPage(importPath);
+  const user = openPage(listingPath);
   const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
   await user.upload(file, new File(["mesh"], project.file_name));
   await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
@@ -913,7 +914,7 @@ test("a storage read failure and an unavailable default block saving until a loc
     [`GET ${libraryApi}`]: { body: empty },
     [`GET ${storagePath}`]: { status: 503 },
   });
-  const user = openPage(importPath);
+  const user = openPage(listingPath);
   await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
   await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
@@ -933,7 +934,7 @@ test("repeated manual submission before the pending state paints starts just one
     [`GET ${libraryApi}`]: { body: empty },
     [`POST ${libraryApi}`]: () => Promise.reject(new TypeError("offline")),
   });
-  const user = openPage(importPath);
+  const user = openPage(listingPath);
   await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
   await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
   const form = screen.getByRole("form", { name: "Import 3MF" });
@@ -951,7 +952,7 @@ test("a stale destination still requires consent after a failed refresh, keeping
     [`GET ${libraryApi}`]: { body: empty },
     [`POST ${libraryApi}`]: { status: 409, body: { error: "Location removed." } },
   });
-  const user = openPage(importPath);
+  const user = openPage(listingPath);
   await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
   await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
   await user.type(screen.getByRole("textbox", { name: "Project name" }), "Keep this title");

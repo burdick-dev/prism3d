@@ -25,6 +25,7 @@ use crate::Config;
 use crate::Profile;
 use crate::vault::Vault;
 
+mod searxng;
 mod settings;
 
 type Api<T> = Result<T, StatusCode>;
@@ -55,6 +56,10 @@ fn router(state: Discover) -> Router {
             "/api/projects/discover/settings",
             get(settings::read).put(settings::update),
         )
+        .route(
+            "/api/projects/discover/searxng",
+            get(searxng::read).put(searxng::update),
+        )
         .route("/api/projects/discover/test", post(test_connection))
         .route("/api/projects/discover/search", post(search))
         .layer(DefaultBodyLimit::max(16 * 1024))
@@ -73,21 +78,21 @@ async fn test_connection(
     State(state): State<Discover>,
     profile: Profile,
     Json(body): Json<TestConnection>,
-) -> Api<StatusCode> {
+) -> Result<Response, SearchError> {
     let provider = body.provider;
     if let Some(key) = body.api_key {
         state.validate_draft(provider, &key).await?;
+    } else if provider == Provider::Searxng {
+        return searxng::test(&state, profile).await;
     } else {
         let saved = state.saved_key(profile, provider).await?;
-        let result = state
-            .check(provider, saved.as_ref().map(|key| key.plain.as_str()))
-            .await;
+        let result = state.check(provider, &saved.plain).await;
         if !state.record_check(profile, provider, saved, &result).await {
-            return Err(StatusCode::CONFLICT);
+            return Err(StatusCode::CONFLICT.into());
         }
         result.map_err(provider_failed)?;
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 struct SavedKey {
@@ -103,11 +108,8 @@ impl Discover {
         Ok(())
     }
 
-    async fn saved_key(&self, profile: Profile, provider: Provider) -> Api<Option<SavedKey>> {
+    async fn saved_key(&self, profile: Profile, provider: Provider) -> Api<SavedKey> {
         self.require_enabled(provider)?;
-        if provider == Provider::Searxng {
-            return Ok(None);
-        }
         let vault = self
             .vault
             .as_deref()
@@ -119,7 +121,7 @@ impl Discover {
         let plain = vault
             .open(profile.0, provider.id(), &observation.credential)
             .ok_or(StatusCode::CONFLICT)?;
-        Ok(Some(SavedKey { plain, observation }))
+        Ok(SavedKey { plain, observation })
     }
 
     async fn validate_draft(&self, provider: Provider, key: &str) -> Api<&Vault> {
@@ -131,19 +133,17 @@ impl Discover {
             .vault
             .as_deref()
             .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-        self.check(provider, Some(key))
-            .await
-            .map_err(provider_failed)?;
+        self.check(provider, key).await.map_err(provider_failed)?;
         Ok(vault)
     }
 
     async fn check(
         &self,
         provider: Provider,
-        key: Option<&str>,
+        key: &str,
     ) -> Result<provider::SearchResults, Failure> {
         self.web
-            .search(provider, key, "example", &["example.com".into()], 1)
+            .search_hosted(provider, Some(key), "example", &["example.com".into()], 1)
             .await
     }
 
@@ -153,10 +153,9 @@ impl Discover {
         &self,
         profile: Profile,
         provider: Provider,
-        saved: Option<SavedKey>,
+        saved: SavedKey,
         result: &Result<provider::SearchResults, Failure>,
     ) -> bool {
-        let Some(saved) = saved else { return true };
         let reason = match result {
             Ok(page) if !page.contacted => return true,
             Ok(_) => None,
@@ -189,13 +188,24 @@ struct Search {
     query: String,
     domains: Vec<String>,
     page: Option<u8>,
+    searxng_revision: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Page {
+    #[serde(flatten)]
+    results: provider::SearchResults,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    searxng_revision: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    searxng_engines: Option<Vec<String>>,
 }
 
 async fn search(
     State(state): State<Discover>,
     profile: Profile,
     Json(body): Json<Search>,
-) -> Result<Json<provider::SearchResults>, SearchError> {
+) -> Result<Json<Page>, SearchError> {
     let query = body.query.trim();
     if query.is_empty() || query.chars().count() > 200 || query.chars().any(char::is_control) {
         return Err(StatusCode::UNPROCESSABLE_ENTITY.into());
@@ -206,21 +216,32 @@ async fn search(
     if !communities::valid_scope(&body.domains, &state.builtin, &custom) {
         return Err(StatusCode::UNPROCESSABLE_ENTITY.into());
     }
+    let page = body.page.unwrap_or(1);
+    if body.provider == Provider::Searxng {
+        return searxng::search(
+            &state,
+            profile,
+            query,
+            &body.domains,
+            page,
+            body.searxng_revision.as_deref(),
+        )
+        .await
+        .map(Json);
+    }
     let key = state.saved_key(profile, body.provider).await?;
     let results = state
         .web
-        .search(
-            body.provider,
-            key.as_ref().map(|key| key.plain.as_str()),
-            query,
-            &body.domains,
-            body.page.unwrap_or(1),
-        )
+        .search_hosted(body.provider, Some(&key.plain), query, &body.domains, page)
         .await;
     state
         .record_check(profile, body.provider, key, &results)
         .await;
-    Ok(Json(results?))
+    Ok(Json(Page {
+        results: results?,
+        searxng_revision: None,
+        searxng_engines: None,
+    }))
 }
 
 fn database_failed(error: sqlx::Error) -> StatusCode {
@@ -231,6 +252,9 @@ fn database_failed(error: sqlx::Error) -> StatusCode {
 enum SearchError {
     Status(StatusCode),
     ScopeTooLong,
+    EnginesRequired,
+    EnginesChanged,
+    EnginesMissing,
 }
 
 impl From<StatusCode> for SearchError {
@@ -254,16 +278,14 @@ impl IntoResponse for SearchError {
         struct Explanation {
             code: &'static str,
         }
-        match self {
-            Self::Status(status) => status.into_response(),
-            Self::ScopeTooLong => (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(Explanation {
-                    code: "scope_too_long",
-                }),
-            )
-                .into_response(),
-        }
+        let (status, code) = match self {
+            Self::Status(status) => return status.into_response(),
+            Self::ScopeTooLong => (StatusCode::UNPROCESSABLE_ENTITY, "scope_too_long"),
+            Self::EnginesRequired => (StatusCode::CONFLICT, "searxng_engines_required"),
+            Self::EnginesChanged => (StatusCode::CONFLICT, "searxng_engines_changed"),
+            Self::EnginesMissing => (StatusCode::CONFLICT, "searxng_engines_missing"),
+        };
+        (status, Json(Explanation { code })).into_response()
     }
 }
 

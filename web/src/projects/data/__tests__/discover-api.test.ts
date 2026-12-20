@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fakeApi } from "../../../__tests__/fake-api";
-import { searchDiscover } from "../api";
+import { getSearxngEngines, putSearxngEngines, searchDiscover } from "../api";
 import { availableProviders } from "../provider";
 
 test("the first usable connection is built-in even if the vault is missing or a key needs replacing", () => {
@@ -56,4 +56,49 @@ test("the gallery receives only distinct trusted previews with the next page of 
     partial: true,
     next_page: 3,
   });
+});
+
+const searchPath = "/api/projects/discover/search";
+const enginesPath = "/api/projects/discover/searxng";
+const scope = { provider: "searxng", query: "bin", domains: ["makerworld.com"], page: 2 };
+const page = { results: [], partial: false, next_page: null };
+
+test("a SearXNG search forwards its first page revision; hosted search never sends or adopts it", async () => {
+  const api = fakeApi({ [`POST ${searchPath}`]: { body: { ...page, searxng_revision: "opaque" } } });
+  expect(await searchDiscover(scope, "opaque")).toEqual({ kind: "results", ...page, searxng_revision: "opaque" });
+  expect(api.sent("POST", searchPath)[0].body).toEqual({ ...scope, searxng_revision: "opaque" });
+  const hosted = { ...scope, provider: "brave" };
+  expect(await searchDiscover(hosted, "opaque")).toEqual({ kind: "results", ...page });
+  expect(api.sent("POST", searchPath)[1].body).toEqual(hosted);
+});
+
+test.each(["searxng_engines_required", "searxng_engines_changed"])(
+  "SearXNG exposes the typed %s conflict",
+  async (code) => {
+    fakeApi({ [`POST ${searchPath}`]: { status: 409, body: { code } } });
+    expect(await searchDiscover(scope)).toEqual({ kind: code });
+    await expect(searchDiscover({ ...scope, provider: "brave" })).rejects.toThrow(/409/);
+  },
+);
+
+test("an untyped SearXNG conflict stays a generic search failure", async () => {
+  fakeApi({ [`POST ${searchPath}`]: { status: 409 } });
+  await expect(searchDiscover(scope)).rejects.toThrow(/409/);
+});
+
+test("SearXNG settings distinguish an absent installation from an unsafe catalog with saved engines", async () => {
+  const api = fakeApi({ [`GET ${enginesPath}`]: { status: 404 } });
+  const { signal } = new AbortController();
+  expect(await getSearxngEngines(signal)).toBeNull();
+  const snapshot = { available: null, selected: ["example"] };
+  api.route(`GET ${enginesPath}`, { body: snapshot });
+  expect(await getSearxngEngines(signal)).toEqual(snapshot);
+});
+
+test("SearXNG can clear the profile with an empty list and rejects a failed write", async () => {
+  const api = fakeApi({ [`PUT ${enginesPath}`]: { status: 204 } });
+  await putSearxngEngines([]);
+  expect(api.sent("PUT", enginesPath)[0].body).toEqual({ engines: [] });
+  api.route(`PUT ${enginesPath}`, { status: 422 });
+  await expect(putSearxngEngines(["example"])).rejects.toThrow(/422/);
 });

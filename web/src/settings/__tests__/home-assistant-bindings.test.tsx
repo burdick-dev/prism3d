@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Settings } from "../settings";
 import {
   climatePath,
+  connectionPath,
   devicesPath,
   homeAssistantApi,
   powerPath,
@@ -207,9 +208,18 @@ test.each([
   const user = userEvent.setup();
   render(<Settings />);
   if (connectionFailed) {
-    api.route(`POST ${testPath}`, { status: 502 });
+    api.route(`POST ${testPath}`, () => {
+      api.route(`GET ${connectionPath}`, {
+        body: {
+          url,
+          token_saved: true,
+          status: { state: "not_connected", reason: "Home Assistant could not be reached." },
+        },
+      });
+      return { status: 502 };
+    });
     await user.click(await screen.findByRole("button", { name: "Test connection" }));
-    await screen.findByText("Test failed");
+    await screen.findByText("Not connected");
     expect(screen.queryByRole("button", { name: "Add sensor" })).toBeNull();
   }
 

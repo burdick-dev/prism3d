@@ -70,12 +70,17 @@ function DiscoverSettingsPanel({ unavailable, ...props }: DiscoverPanelProps & {
 
 function DiscoverSettingsContent({ settings, editor }: DiscoverPanelProps) {
   if (settings.isPending) return <p>Loading Discover settings…</p>;
-  if (settings.isError) {
+  if (!settings.data || (settings.isError && editor.feedback?.kind === "reload-error")) {
     return <SettingsUnavailable editor={editor} retrying={settings.isFetching} />;
   }
+  const { operation, feedback } = editor;
+  const providerError = feedback?.kind === "error" && feedback.action.endsWith("_provider");
   return (
     <>
-      <EditorStatus busy={editor.busy} feedback={editor.feedback} />
+      <EditorStatus
+        busy={operation === "add_community" || operation === "remove_community"}
+        feedback={providerError || feedback?.action === "test_provider" ? undefined : feedback}
+      />
       <SearchProvider settings={settings.data} editor={editor} />
       <Communities settings={settings.data} editor={editor} />
     </>

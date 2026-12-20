@@ -102,6 +102,9 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
         filaments: options.filaments,
         cameras: options.cameras,
         changes,
+        home_assistant: prism3d::HomeAssistantMonitor::start(pool)
+            .await
+            .expect("start Home Assistant monitor"),
     };
     let router = prism3d::router(state.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });

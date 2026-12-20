@@ -1,0 +1,38 @@
+.discover-provider,
+.discover-provider-form {
+  display: grid;
+  gap: 0.875rem;
+  min-width: 0;
+}
+
+.discover-provider-form {
+  max-width: none;
+}
+
+.discover-provider > header > p {
+  margin-bottom: 0;
+  color: var(--muted);
+}
+
+.discover-provider-form :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  border-color: var(--field);
+  background: var(--sunken);
+}
+
+.discover-provider-secret,
+.discover-provider-disclosure {
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.65rem;
+}
+
+.discover-provider-secret {
+  border: 1px solid var(--line);
+}
+
+.discover-provider-disclosure {
+  margin: 0;
+  background: var(--sunken);
+}

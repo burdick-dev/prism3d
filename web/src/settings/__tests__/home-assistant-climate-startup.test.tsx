@@ -14,10 +14,9 @@ test("saving the first connection recovers an empty climate list after a brief s
 
   const user = userEvent.setup();
   render(<Settings />);
-  await user.click(await screen.findByRole("button", { name: "Connect Home Assistant" }));
-  await user.type(screen.getByLabelText("Home Assistant URL"), url);
+  await user.type(await screen.findByLabelText("Home Assistant URL"), url);
   await user.type(screen.getByLabelText("Access token"), token);
-  await user.click(screen.getByRole("button", { name: "Save connection" }));
+  await user.click(screen.getByRole("button", { name: "Test and save" }));
 
   expect(await screen.findByText("No climate sensors linked.")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();

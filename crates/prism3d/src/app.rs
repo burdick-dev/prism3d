@@ -35,6 +35,7 @@ pub struct AppState {
     pub cameras: printers::Cameras,
     /// The workshop's change streams open on this process (ADR 0020).
     pub changes: printers::Changes,
+    pub home_assistant: home_assistant::HomeAssistantMonitor,
 }
 
 pub fn web_root() -> std::path::PathBuf {

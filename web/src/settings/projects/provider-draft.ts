@@ -1,19 +1,27 @@
-import type { DiscoverSettings } from "../../projects/data/api";
+import type { DiscoverSettings, SettingsAction } from "../../projects/data/api";
 import { activeProvider } from "../../projects/data/provider";
 
-export function providerDraft(settings: DiscoverSettings, selected: string | undefined, key: string) {
-  const choice = settings.providers.find(({ id }) => id === (selected ?? settings.provider));
-  if (!choice || !settings.credentials_available) return { choice, reuse: false };
+export type ProviderSubmission =
+  | Extract<SettingsAction, { action: "save_provider" }>
+  | { action: "test_saved"; provider: string };
 
-  const reuse = choice === activeProvider(settings);
-  const apiKey = key.trim();
-  if (apiKey) {
-    return {
-      choice,
-      reuse,
-      test: { provider: choice.id, key: apiKey },
-      save: { action: "save_provider" as const, provider: choice.id, api_key: apiKey },
-    };
+export function providerDraft(
+  settings: DiscoverSettings,
+  selected: string | undefined,
+  key: string,
+  replacing: boolean,
+) {
+  const provider = selected ?? settings.provider ?? settings.providers[0]?.id;
+  const choice = settings.providers.find(({ id }) => id === provider);
+  const sameProvider = settings.has_api_key && Boolean(choice && choice.id === settings.provider);
+  const showKey = !sameProvider || replacing;
+  const fields = { choice, sameProvider, showKey, submit: undefined as ProviderSubmission | undefined };
+  if (!choice || !settings.credentials_available) return fields;
+  if (!showKey) {
+    const submit = activeProvider(settings) ? { action: "test_saved" as const, provider: choice.id } : undefined;
+    return { ...fields, submit };
   }
-  return { choice, reuse, test: reuse ? { provider: choice.id } : undefined };
+  const apiKey = key.trim();
+  const submit = apiKey ? { action: "save_provider" as const, provider: choice.id, api_key: apiKey } : undefined;
+  return { ...fields, submit };
 }

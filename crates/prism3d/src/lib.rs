@@ -10,6 +10,7 @@ mod sign_in;
 pub use app::AppState;
 pub use app::router;
 pub use app::web_root;
+pub use home_assistant::HomeAssistantMonitor;
 pub use printers::Cameras;
 pub use printers::Catalog;
 pub use printers::Changes;

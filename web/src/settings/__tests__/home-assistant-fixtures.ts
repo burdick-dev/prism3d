@@ -19,7 +19,9 @@ export function homeAssistantApi(saved: string | null = null) {
     "GET /api/people": { body: { you: null, people: [], invites: [] } },
     "GET /api/printers": { body: [] },
     "GET /api/filament/places": { body: { places: [], not_placed: [] } },
-    [`GET ${connectionPath}`]: { body: { url: saved, token_saved: saved !== null } },
+    [`GET ${connectionPath}`]: {
+      body: { url: saved, token_saved: saved !== null, status: saved ? { state: "connected" } : null },
+    },
     [`GET ${powerPath}`]: { body: { bindings: [] } },
     [`GET ${climatePath}`]: { body: { bindings: [] } },
   });

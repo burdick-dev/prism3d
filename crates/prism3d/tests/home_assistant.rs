@@ -2,6 +2,8 @@
 mod common;
 #[path = "home_assistant/power_control.rs"]
 mod power_control;
+#[path = "home_assistant/saved_connection.rs"]
+mod saved_connection;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -69,10 +71,11 @@ async fn validates_and_saves_a_connection_without_returning_the_token() {
     );
     let saved = http.put(&settings).json(&input).send().await.unwrap();
     assert_eq!(saved.status(), StatusCode::OK);
-    assert_eq!(
-        saved.json::<Value>().await.unwrap(),
-        json!({"url": ha, "token_saved": true})
-    );
+    let saved = saved.json::<Value>().await.unwrap();
+    assert_eq!(saved["url"], ha);
+    assert_eq!(saved["token_saved"], true);
+    assert_eq!(saved["status"]["state"], "connected");
+    assert!(saved.get("token").is_none());
     let restarted = common::serve(&db.pool).await;
     let saved_test = format!("{}{SETTINGS}/test", restarted.url);
     assert_eq!(
@@ -169,6 +172,20 @@ async fn tokenless_test_conflicts_if_the_saved_token_rotates_during_authenticati
 }
 
 #[tokio::test]
+async fn tokenless_test_conflicts_if_an_identical_save_replaces_the_revision() {
+    let ha = start_home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        &[(&ha.url, TOKEN)],
+        (reqwest::Method::POST, None),
+        true,
+        AuthReply::Reject,
+        StatusCode::CONFLICT,
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn tokenless_test_conflicts_if_the_saved_address_changes_during_authentication() {
     let ha = start_home_assistant().await;
     let other = home_assistant().await;
@@ -231,7 +248,7 @@ async fn tokenless_test_returns_the_auth_error_when_the_saved_connection_is_unch
     let ha = start_home_assistant().await;
     assert_authentication_race(
         &ha,
-        &[(&ha.url, TOKEN)],
+        &[],
         (reqwest::Method::POST, None),
         true,
         AuthReply::Reject,
@@ -245,7 +262,7 @@ async fn tokenless_save_returns_the_auth_error_when_the_saved_connection_is_unch
     let ha = start_home_assistant().await;
     assert_authentication_race(
         &ha,
-        &[(&ha.url, TOKEN)],
+        &[],
         (reqwest::Method::PUT, None),
         true,
         AuthReply::Reject,
@@ -416,6 +433,12 @@ async fn assert_authentication_race(
         token == expected_token,
         "the acknowledged token should remain saved"
     );
+    if !replacements.is_empty() {
+        assert_eq!(
+            read_json(&http, &settings).await["status"]["state"],
+            "connected"
+        );
+    }
 }
 
 async fn assert_authentication_result(response: Response, expected: StatusCode) {
@@ -582,6 +605,12 @@ async fn discovery_and_connection_settings_require_a_session_when_sign_in_is_ena
             .unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
+    let response = common::client()
+        .delete(format!("{}{SETTINGS}", app.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -1075,10 +1104,9 @@ async fn refuses_to_change_the_home_assistant_address_while_power_is_bound() {
         "0"
     );
     assert_eq!(other.state_reads.load(Ordering::Relaxed), 0);
-    assert_eq!(
-        read_json(&workshop.http, &settings).await,
-        json!({"url": workshop.ha.url, "token_saved": true})
-    );
+    let saved = read_json(&workshop.http, &settings).await;
+    assert_eq!(saved["url"], workshop.ha.url);
+    assert_eq!(saved["token_saved"], true);
     assert_eq!(
         workshop
             .http
@@ -1343,6 +1371,12 @@ async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
     }
     while let Some(command) = receive(&mut socket).await {
         let kind = command["type"].as_str().unwrap_or_default();
+        if kind == "ping" {
+            if !send(&mut socket, json!({"id": command["id"], "type": "pong"})).await {
+                return;
+            }
+            continue;
+        }
         fake.commands.lock().unwrap().push(kind.to_owned());
         let sent = if kind == "call_service" {
             answer_service_call(&mut socket, &fake, &command).await

@@ -1,0 +1,148 @@
+import { useCallback } from "react";
+import { Banner, Button } from "../../ui";
+import { SettingsHeading } from "../heading";
+import { useResource } from "../home-assistant/use-resource";
+import { type Kind, kindLabel, type Provider, type Providers, providerName, readProviders } from "./api";
+import { ConfirmHost, ConnectForm } from "./connect-form";
+import { ProviderDetails } from "./provider";
+import { useProviders } from "./use-providers";
+import "./ai-providers.css";
+
+export function AiProviders() {
+  const read = useCallback((signal: AbortSignal) => readProviders(signal), []);
+  const { result, retry } = useResource(read);
+  return (
+    <section className="settings-card ai-settings" aria-label="AI providers">
+      <SettingsHeading title="AI providers" scope="Workshop">
+        Set up for the whole server · every profile uses these connections.
+      </SettingsHeading>
+      {result === null ? (
+        <p className="quiet" role="status">
+          Loading AI providers…
+        </p>
+      ) : result.ok ? (
+        <ProviderSettings initial={result.data} />
+      ) : (
+        <div className="ai-panel">
+          <Banner>{result.error}</Banner>
+          <Button type="button" variant="secondary" onClick={retry}>
+            Retry
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ProviderSettings({ initial }: { initial: Providers }) {
+  const editor = useProviders(initial);
+  const { view, show, connect, pending, error } = editor;
+  const list = () => show({ at: "list" });
+  switch (view.at) {
+    case "choose":
+      return <ChooseKind onChoose={(kind) => show({ at: "form", kind })} onCancel={list} />;
+    case "form":
+      return (
+        <ConnectForm
+          key={`${view.kind}:${view.editing?.id ?? "new"}`}
+          kind={view.kind}
+          editing={view.editing}
+          initial={view.draft}
+          pending={pending}
+          error={error}
+          onConnect={(draft) => void connect(view.kind, draft, view.editing)}
+          onStop={editor.stop}
+          onBack={() =>
+            view.editing ? show({ at: "provider", provider: view.editing, checked: false }) : show({ at: "choose" })
+          }
+        />
+      );
+    case "confirm":
+      return (
+        <ConfirmHost
+          address={view.draft.address.trim()}
+          onConfirm={() => void connect(view.kind, view.draft, view.editing, true)}
+          onCancel={() => show({ at: "form", kind: view.kind, editing: view.editing, draft: view.draft })}
+        />
+      );
+    case "provider":
+      return <ProviderDetails view={view} editor={editor} />;
+    default:
+      return (
+        <ProviderList
+          providers={editor.saved}
+          onOpen={(provider) => show({ at: "provider", provider, checked: false })}
+          onAdd={() => show({ at: "choose" })}
+        />
+      );
+  }
+}
+
+function ProviderList({
+  providers: { providers, keeps_keys },
+  onOpen,
+  onAdd,
+}: {
+  providers: Providers;
+  onOpen: (provider: Provider) => void;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="ai-panel">
+      {providers.length === 0 ? (
+        <p>No AI provider is connected. Invoice import can read with one once it is.</p>
+      ) : (
+        <ul className="ai-list" aria-label="Connected providers">
+          {providers.map((provider) => (
+            <li key={provider.id}>
+              <button type="button" className="ai-row" onClick={() => onOpen(provider)}>
+                <span>{providerName(provider)}</span>
+                <span className="quiet">{provider.has_key ? "Key saved" : "No key"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {keeps_keys ? null : (
+        <p className="ai-warning">
+          This server has no settings key, so it cannot keep a provider key. Its log says how to set one.
+        </p>
+      )}
+      <div className="actions">
+        <Button type="button" onClick={onAdd}>
+          Add a provider
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const kinds: { kind: Kind; detail: string }[] = [
+  { kind: "anthropic", detail: "Native API · HTTPS · API key" },
+  { kind: "openai", detail: "Native API · HTTPS · API key" },
+  { kind: "gemini", detail: "Native API · HTTPS · API key" },
+  { kind: "openai_compatible", detail: "Ollama, LM Studio, vLLM or OpenRouter · Address and optional key" },
+];
+
+function ChooseKind({ onChoose, onCancel }: { onChoose: (kind: Kind) => void; onCancel: () => void }) {
+  return (
+    <div className="ai-panel">
+      <h3>Choose a provider</h3>
+      <ul className="ai-list" aria-label="Provider kinds">
+        {kinds.map(({ kind, detail }) => (
+          <li key={kind}>
+            <button type="button" className="ai-row" onClick={() => onChoose(kind)}>
+              <span>{kindLabel[kind]}</span>
+              <span className="quiet">{detail}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="actions">
+        <Button type="button" variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}

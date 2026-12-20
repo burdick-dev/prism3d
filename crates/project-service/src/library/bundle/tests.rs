@@ -213,48 +213,20 @@ fn requires_one_to_32_files_and_counts_directories_toward_128_entries() {
 }
 
 #[test]
-fn compressed_member_and_total_byte_limits_are_inclusive() {
+fn the_expansion_budget_applies_to_all_members_together() {
     let content = [0; 4096];
     let bytes = archive(&[("one.stl", &content), ("two.stl", &content)]);
     assert!(bytes.len() < 4096);
     let limits = Limits {
-        archive_bytes: 4096,
         expanded_bytes: 8192,
         ..Limits::default()
     };
     assert_eq!(open(&bytes, limits).unwrap().len(), 2);
-    for smaller in [
-        Limits {
-            archive_bytes: 4095,
-            ..limits
-        },
-        Limits {
-            expanded_bytes: 8191,
-            ..limits
-        },
-    ] {
-        assert_eq!(
-            open(&bytes, smaller).unwrap_err(),
-            StatusCode::PAYLOAD_TOO_LARGE
-        );
-    }
-    let tiny = archive(&[("one.stl", b"mesh")]);
-    let compressed = tiny.len() as u64;
-    assert!(
-        open(
-            &tiny,
-            Limits {
-                archive_bytes: compressed,
-                ..limits
-            }
-        )
-        .is_ok()
-    );
     assert_eq!(
         open(
-            &tiny,
+            &bytes,
             Limits {
-                archive_bytes: compressed - 1,
+                expanded_bytes: 8191,
                 ..limits
             }
         )

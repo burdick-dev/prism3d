@@ -34,8 +34,8 @@ with models as materialized (
     from revisions v join project_file_revisions r on r.id=v.revision_id
     left join revisions parent on parent.revision_id=r.parent_revision_id
 ), copy_credit as (
-    insert into project_revision_credits (revision_id, attribution, review_id)
-    select v.new_id, c.attribution, c.review_id
+    insert into project_revision_credits (revision_id, attribution)
+    select v.new_id, c.attribution
     from revisions v join project_revision_credits c using (revision_id)
 ), copy_derivations as (
     insert into project_derivations

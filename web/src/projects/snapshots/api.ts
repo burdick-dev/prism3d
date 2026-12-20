@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Derivation, ProjectFile, ProjectModel, RevisionRights } from "../data/file-api";
+import type { Attribution, Derivation, ProjectFile, ProjectModel } from "../data/file-api";
 import { isNonEmptyString, LibraryReadError, projectApi, read } from "../data/library-api";
 import { directoryPost } from "../data/working-directory";
 
@@ -14,18 +14,16 @@ export type Summary = {
   file_count: number;
 };
 
-export type Entry = Pick<ProjectFile, "id" | "kind" | "model_id" | "file_name"> &
-  RevisionRights & {
-    revision_id: string;
-    revision_number: number;
-    size: number | null;
-    sha256: string | null;
-    origin: string;
-    parent_revision_id: string | null;
-    derivation: Derivation | null;
-  };
-
-type ActionState = "allowed" | "restricted" | "unknown" | "unreviewed";
+export type Entry = Pick<ProjectFile, "id" | "kind" | "model_id" | "file_name"> & {
+  attribution?: Attribution;
+  revision_id: string;
+  revision_number: number;
+  size: number | null;
+  sha256: string | null;
+  origin: string;
+  parent_revision_id: string | null;
+  derivation: Derivation | null;
+};
 
 export type Detail = Summary & {
   project_id: string;
@@ -36,8 +34,6 @@ export type Detail = Summary & {
   models: ProjectModel[];
   files: Entry[];
   dependencies: Entry[];
-  zip_export?: ActionState;
-  restore?: ActionState;
 };
 
 export const collection = (projectId: string) => `${projectApi(projectId)}/snapshots`;

@@ -207,7 +207,6 @@ async fn fetch_enforces_the_aggregate_spool_bound_not_just_each_blob_size() {
     let limits = Limits {
         expanded_bytes: 100,
         entries: 4,
-        ..Limits::default()
     };
     assert!(backend.fetch(staged.manifest(), limits).await.is_err());
 }

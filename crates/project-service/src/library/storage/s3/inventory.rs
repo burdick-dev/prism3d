@@ -21,27 +21,20 @@ impl Bucket {
         expected: &[u8],
     ) -> Result<Vec<Observed>, ApiError> {
         let listing = self.project_listing(directory, expected).await?;
-        let mut remaining = inventory::HASH_BUDGET;
         let mut files = Vec::new();
         for (path, object) in &listing {
             if inventory::eligible(directory, path.strip_suffix('/').unwrap_or(path)) {
-                files.push(self.observe(path, object, &mut remaining).await?);
+                files.push(self.observe(path, object).await?);
             }
         }
         self.check_unchanged(directory, expected, listing).await?;
         Ok(files)
     }
 
-    async fn observe(
-        &self,
-        path: &str,
-        object: &Object,
-        remaining: &mut u64,
-    ) -> Result<Observed, ApiError> {
+    async fn observe(&self, path: &str, object: &Object) -> Result<Observed, ApiError> {
         let size = size(object)?;
         let mut file = Observed::pending(path.to_owned(), size);
         if inventory::hashable(size) {
-            *remaining = remaining.checked_sub(size).ok_or_else(changed)?;
             file.quiet_seconds = quiet_seconds(object)?;
             file.sha256 = Some(self.copy(object, &mut tokio::io::sink()).await?);
         }

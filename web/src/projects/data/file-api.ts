@@ -13,24 +13,16 @@ export type Claims = {
   source_url?: string | null;
 };
 
-type Use = "managed_storage" | "editable_copy" | "zip_export" | "remix" | "restore";
-export type Permissions = {
-  basis: "permission" | "own_design";
-  uses: Partial<Record<Use, "allowed" | "restricted">>;
-  in_scope?: boolean;
-};
-export type RevisionRights = {
-  attribution?: {
-    method: string;
-    acquired_at: string;
-    user: Claims;
-    embedded: Claims & { profile_title?: string | null };
-  };
-  permissions?: Permissions | null;
+export type Attribution = {
+  method: string;
+  acquired_at: string;
+  user: Claims;
+  embedded: Claims & { profile_title?: string | null };
 };
 
-export type FileRevision = RevisionRights & {
+export type FileRevision = {
   id: string;
+  attribution?: Attribution;
   parent_revision_id: string | null;
   derivation: Derivation | null;
   file_name: string;
@@ -42,9 +34,12 @@ export type FileRevision = RevisionRights & {
   pinned?: boolean;
   automatic?: boolean;
 } & (
-    | { origin: "manual_import" | "local_upload" | "own_design" | "attributed_import" | "parent"; saved_by: string }
-    | { origin: "external"; saved_by: null }
-  );
+  | {
+      origin: "manual_import" | "local_upload" | "own_design" | "attributed_import" | "parent" | "revision";
+      saved_by: string;
+    }
+  | { origin: "external"; saved_by: null }
+);
 
 export type ProjectFile = {
   id: string;
@@ -115,7 +110,7 @@ export async function saveFile(save: FileSave) {
   const fallback = "Could not save the file. Try again.";
   const response = await upload(`${projectApi(save.id)}/files`, fileForm(save), fallback);
   const reply = await response.json().catch(() => null);
-  if ([403, 422].includes(response.status)) throw new FileRejected(errorMessage(reply?.error, fallback));
+  if ([413, 422].includes(response.status)) throw new FileRejected(errorMessage(reply?.error, fallback));
   if (![200, 201].includes(response.status)) throw new Error(errorMessage(reply?.error, fallback));
   if (![reply?.file_id, reply?.revision_id].every(isNonEmptyString)) throw new Error(fallback);
 }

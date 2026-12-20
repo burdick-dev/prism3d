@@ -106,7 +106,7 @@ test("the dialog keeps the selected listing link and can be dismissed without up
   expect(screen.getByRole("dialog", { name: "Import from MakerWorld" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open MakerWorld" }).getAttribute("href")).toBe(listing.url);
   expect(screen.getByText(/print profile on MakerWorld/i)).toBeTruthy();
-  expect(screen.getByText(/permission to store/i)).toBeTruthy();
+  expect(screen.queryAllByText(/permission/i).length).toBe(0);
   expect(screen.getByText(/uploads.*listing/i)).toBeTruthy();
   expect(screen.getByText(listing.title)).toBeTruthy();
   expect(screen.getByAltText("").getAttribute("src")).toBe(listing.thumbnail_url);
@@ -232,14 +232,15 @@ test("invalid drops stay in the same dialog and do not fetch links or submit fil
   expect(api.sent("POST", library)).toHaveLength(0);
 });
 
-test("rejects folders even with a 3MF name, and accepts files up to exactly 64 MiB", () => {
+test("rejects folders and partial downloads but accepts large 3MF originals", () => {
   const name = "model.3mf";
   const size = 64 * 1024 * 1024;
   expect(fileProblem([{ name, size }], true)).toMatch(/folder/i);
   expect(fileProblem([{ name: " .3MF", size }], false)).toMatch(/choose a \.3mf/i);
   expect(fileProblem([{ name: "model.3mf.DOWNLOAD", size }], false)).toMatch(/finish/i);
   expect(fileProblem([{ name, size }], false)).toBeNull();
-  expect(fileProblem([{ name, size: size + 1 }], false)).toMatch(/64 MiB/);
+  expect(fileProblem([{ name, size: size + 1 }], false)).toBeNull();
+  expect(fileProblem([{ name, size: 2 ** 32 }], false)).toBeNull();
 });
 
 test("a rejected package can be replaced without leaving a stale error", async () => {

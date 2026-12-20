@@ -161,7 +161,6 @@ function Listing({ result, name }: { result: SearchResult; name: string }) {
           Open {name} <span aria-hidden="true">↗</span>
         </a>
       </div>
-      <p>Check that you have permission to store this file. If unsure, cancel and save just the link in My Designs.</p>
     </>
   );
 }

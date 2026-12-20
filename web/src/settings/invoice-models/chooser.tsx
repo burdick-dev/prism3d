@@ -1,9 +1,9 @@
 import { Button } from "../../ui";
 import { kindLabel, type Provider, providerName } from "../ai-providers/api";
-import type { Choice, Choices, Model, Pick } from "./api";
+import type { Choices, Model, Pick } from "./api";
 import type { Role } from "./card";
-import { GeneralLink } from "./general";
 import type { Listing } from "./listings";
+import { Failed, ModelRow } from "./rows";
 
 /** Choosing the preferred or backup model from every list the person's providers give. */
 export function Chooser({
@@ -181,73 +181,5 @@ function Group({
         </ul>
       )}
     </section>
-  );
-}
-
-function Failed({
-  provider,
-  name,
-  refused,
-  onRetry,
-}: {
-  provider: Provider;
-  name: string;
-  refused: boolean;
-  onRetry: (id: string) => void;
-}) {
-  if (refused)
-    return (
-      <GeneralLink className="ai-row">
-        <span>Manage provider ›</span>
-        <span className="ai-gone">{name} refused the saved key, so its models are not listed.</span>
-      </GeneralLink>
-    );
-  return (
-    <button type="button" className="ai-row" onClick={() => onRetry(provider.id)}>
-      <span>Try again ›</span>
-      <span className="ai-gone">Could not reach {name}, so its models are not listed.</span>
-    </button>
-  );
-}
-
-function on(choice: Choice | null, provider: string, model: Model) {
-  return choice?.provider === provider && choice.model === model.id;
-}
-
-/** A model to choose; the other role's model is greyed out, and the current one marked. */
-function ModelRow({
-  role,
-  choices,
-  provider,
-  model,
-  busy,
-  onPick,
-}: {
-  role: Role;
-  choices: Choices;
-  provider: string;
-  model: Model;
-  busy: boolean;
-  onPick: (pick: Pick) => void;
-}) {
-  const other = role === "preferred" ? choices.backup : choices.preferred;
-  const taken = on(other, provider, model);
-  const current = on(choices[role], provider, model);
-  return (
-    <button
-      type="button"
-      className="ai-row"
-      disabled={busy || taken}
-      onClick={() => onPick({ provider, model: model.id })}
-    >
-      <span>
-        {model.name}
-        {taken ? "" : " ›"}
-      </span>
-      <span className="quiet">
-        {taken ? `Already your ${role === "preferred" ? "backup" : "preferred"} model` : model.id}
-        {current ? " · Current" : ""}
-      </span>
-    </button>
   );
 }

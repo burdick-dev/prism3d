@@ -52,7 +52,10 @@ test("a backup no longer listed says there is nothing to fall back on", async ()
 test("a preferred model no longer listed, with no backup, asks for another", async () => {
   invoiceApi([anthropic], { preferred: on(anthropic, "claude-gone"), backup: null });
   render(<InvoiceModels />);
-  await screen.findByText("Your preferred model can’t be used right now. Choose another preferred model.");
+  await screen.findByText(
+    "Your preferred model can’t be used right now, so invoices that need AI can’t be read. Choose another preferred model.",
+  );
+  expect(screen.getByRole("button", { name: "Add a backup model" })).toBeTruthy();
 });
 
 test("a hidden card reads no provider's list", async () => {
@@ -104,6 +107,6 @@ test("when neither model is listed any more, the card does not offer the backup"
   invoiceApi([anthropic, ollama], { preferred: on(anthropic, "claude-gone"), backup: on(ollama, "gone") });
   render(<InvoiceModels />);
   await screen.findByText(
-    "Neither model can be used right now, so invoices that need AI can't be read. Choose another preferred model.",
+    "Neither model can be used right now, so invoices that need AI can’t be read. Choose another preferred model, or another backup.",
   );
 });

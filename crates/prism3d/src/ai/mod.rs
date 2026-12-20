@@ -3,6 +3,7 @@
 //! settings key and never sent back to the browser.
 
 mod check;
+mod choices;
 mod http;
 mod key_check;
 mod models;
@@ -11,8 +12,15 @@ mod reach;
 mod store;
 mod vault;
 
-pub(crate) use http::routes;
 pub use key_check::checked as checked_settings_key;
 pub use reach::Endpoints;
 pub use reach::Reach;
 pub use vault::SettingsKey;
+
+/// Settings' AI routes: the workshop's provider connections and each person's model choices. No
+/// reply is cached.
+pub(crate) fn routes() -> axum::Router<crate::app::AppState> {
+    http::routes()
+        .merge(choices::routes())
+        .layer(axum::middleware::map_response(http::no_store))
+}

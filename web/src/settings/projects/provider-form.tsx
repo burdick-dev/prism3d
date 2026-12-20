@@ -65,18 +65,44 @@ export function ProviderForm({
       )}
       {enteringKeyFor && <ProviderDisclosure choice={enteringKeyFor} />}
       <ProviderFormNotice feedback={editor.feedback} />
+      <ProviderFormActions
+        cancel={editing ? cancel : undefined}
+        busy={busy}
+        checking={isProviderFormAction(operation)}
+        canSubmit={Boolean(submission)}
+        linksFor={enteringKeyFor}
+      />
+    </form>
+  );
+}
+
+function ProviderFormActions({
+  cancel,
+  busy,
+  checking,
+  canSubmit,
+  linksFor,
+}: {
+  cancel?: () => void;
+  busy: boolean;
+  checking: boolean;
+  canSubmit: boolean;
+  linksFor?: SearchProviderInfo;
+}) {
+  return (
+    <>
       <div className="discover-settings-actions">
-        {editing ? (
+        {cancel ? (
           <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>
             Cancel
           </Button>
         ) : null}
-        <Button type="submit" disabled={!submission}>
-          {isProviderFormAction(operation) ? "Checking…" : "Test and save"}
+        <Button type="submit" disabled={!canSubmit}>
+          {checking ? "Checking…" : "Test and save"}
         </Button>
       </div>
-      {enteringKeyFor && <ProviderLinks choice={enteringKeyFor} />}
-    </form>
+      {linksFor && <ProviderLinks choice={linksFor} />}
+    </>
   );
 }
 

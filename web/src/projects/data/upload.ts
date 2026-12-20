@@ -8,14 +8,14 @@ export function newSaveId() {
 export const saveTimeoutMs = 330_000;
 export const importScopeHeader = "X-Prism3D-Import-Scope";
 
-export function upload(path: string, body: FormData, fallback: string, scope?: string) {
+export function upload(path: string, body: FormData, fallback: string, scope?: string, timeout = saveTimeoutMs) {
   const headers = new Headers({ "X-Prism3D-Upload": "1" });
   if (scope) headers.set(importScopeHeader, scope);
   return fetch(path, {
     method: "POST",
     headers,
     body,
-    signal: AbortSignal.timeout(saveTimeoutMs),
+    signal: AbortSignal.timeout(timeout),
   }).catch(() => {
     throw new Error(fallback);
   });

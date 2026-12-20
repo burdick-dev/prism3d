@@ -32,7 +32,7 @@ Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=
 
 ## Library intake beyond one 3MF
 
-For [#33](https://github.com/burdick-dev/prism3d/issues/33), iterate on the [Library intake screens](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=783-12228) through the Prism3D Figma thread. The single-3MF flow below describes today's behavior. When [reviewed intake ships](../development/library-intake.md#transition-from-immediate-3mf-uploads), dropping or choosing a file starts review, not upload. Keep the listing and selection available while the person checks placement or chooses to save only the link.
+For [#33](https://github.com/burdick-dev/prism3d/issues/33), iterate on the [Library intake screens](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=783-12228) through the Prism3D Figma thread. In **Projects → Add to Library**, dropping or choosing a file starts review, not upload. The single-3MF flow below still applies to Discover during the [transition](../development/library-intake.md#transition-from-immediate-3mf-uploads).
 
 - A locally authored design can start without a community account, a source URL or a printer. A saved URL is a private reference, not a download. Keep **Open on site** separate from choosing a completed file.
 - Before a transfer, show what leaves the device, where it will be stored and who can access it. Distinguish a device-only action from a server folder. Show file sizes as information, not a cutoff. Distinguish unpacking limits from incomplete downloads, malformed archives and storage errors.
@@ -58,7 +58,7 @@ The [desktop dialog](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id
 - Explain immediate upload and the private link-only alternative before selection. In revision and snapshot credit, offer a return to that save's supplied listing, never to a guessed address or an embedded URL. Opening a listing must be deliberate and separate from posting a make.
 - Don't navigate on a drop. Reject links, folders, multiple files, empty files and unsupported formats in place. A link is not permission to fetch a URL. Announce the problem and keep **Choose file** available.
 - Keep the listing, file and destination after an interrupted transfer. **Retry import** checks the original receipt before resending the same attempt. A lost response alone must not cause a second transfer. Resolve an uncertain save before submitting a different file or destination. Never silently fall back to another location.
-- Keep keyboard focus inside the dialog. Cancelling before upload or dismissing an error restores the search, scroll position and focus on the invoking result. Announce saving and errors. **Library → Import 3MF** remains the manual path for an unrelated file or custom attribution.
+- Keep keyboard focus inside the dialog. Cancelling before upload or dismissing an error restores the search, scroll position and focus on the invoking result. Announce saving and errors. **Discover → Import 3MF** remains the manual listing path.
 - Check a file drop and the chooser against the same import path, including a lost response and retry. With a real Firefox download on macOS, check what the Downloads panel actually supplies; a synthetic browser drop alone doesn't prove that handoff. Also check Finder, keyboard-only selection and a phone file picker.
 
 ## Downloads on the saved project
@@ -128,6 +128,6 @@ In [Storage locations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-
 
 An [Inbox](../guides/projects-library.md#set-up-an-optional-inbox) is an **input** for ordinary files, not a storage location. The operator grants access to a named folder to specific profiles or to the whole workshop. Without an accessible Inbox, the local workflows don't change.
 
-**Choose from Inbox** opens a list of completed 3MF candidates. The user can refresh the list and choose a file. Discover already has the listing and imports on the file's **Import** action. Library keeps the selected file on its form until **Save project**. Both paths use the same **Save to** choice, metadata, package validation and retry rules as local uploads. A changed file requires a fresh selection.
+**Choose from Inbox** opens a list of completed 3MF candidates. The user can refresh the list and choose a file. Discover already has the listing and imports on the file's **Import** action. **Add to Library** reviews the selected version before **Save to Library**. A changed file requires a fresh selection.
 
 The server reads only on request and never deletes, moves or edits Inbox files. It doesn't watch browser downloads or require an extension. See [storage rules](../adr/0023-project-app.md#multiple-storage-locations) and [source boundaries](../adr/0024-model-connectors.md#user-initiated-file-handoff).

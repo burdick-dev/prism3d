@@ -36,7 +36,7 @@ When [Inboxes are configured](../guides/projects-library.md#set-up-an-optional-i
 
 ### Start a project with a local design
 
-`POST /api/projects/library/local` starts one writer-private project from a local file, including a completed download. The person chooses the file and destination. Saving doesn't submit work for printing. Discover, Inbox and **Import 3MF** still use the single-3MF listing route.
+`POST /api/projects/library/local` starts one writer-private project from a local file, including a completed download. The person chooses the file and destination. Saving doesn't submit work for printing. **Add to Library** uses the grouped route even for one file. Discover and its **Import 3MF** form still use the single-3MF listing route.
 
 Read `X-Prism3D-Import-Scope` from `GET /api/projects/library` before selection. Send it unchanged with `X-Prism3D-Upload: 1` and these multipart fields:
 
@@ -57,7 +57,7 @@ After a lost response, `GET /api/projects/library/receipts/{import_id}` returns 
 
 `POST /api/projects/library/grouped` accepts the same upload and profile headers as `/local`. Choose one private project and one location. Each entry can have its own [credit](#per-revision-credit). A writer cannot use this route for a shared project. It does not download from a community or interpret license text.
 
-Review names, grouping and destination **on the device**. `previewIntake` in `web/src/projects/data/intake.ts` groups names by stem for comparison only. It accepts listed Inbox selections and already enumerated ZIP paths, not ZIP bytes. For an existing project supply its ID, location revision and loaded history. The check rejects stale generations, unknown models or sources, incompatible extensions and multiple updates to one logical file, even across branches. It neither authorizes nor starts a transfer. The browser chooser is not enabled yet.
+Review names, grouping and destination **on the device**. The [browser chooser](../guides/projects-library.md#add-files-to-library) uses `previewIntake` in `web/src/projects/data/intake.ts` with loose files, listed Inbox selections and locally enumerated ZIP paths. Matching stems can suggest placement within a new project, never a revision update. For an existing project supply its ID, location revision and loaded history. The check rejects stale generations, unknown models or sources, incompatible extensions and multiple updates to one logical file, even across branches. It neither authorizes nor starts a transfer.
 
 Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by each loose entry's UUID, and optionally one `.zip` part named `bundle`. Give every file a different UUID, even identical files. A ZIP entry uses `member` instead of a loose part. Match every regular member by its exact UTF-8 path. The example takes a loose STEP file and one profile from a ZIP:
 

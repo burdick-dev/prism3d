@@ -6,16 +6,17 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 mod connection;
+mod observation;
 mod poll;
 
-pub use connection::Connection;
-pub use connection::connection;
-pub use connection::connections;
+pub(super) use connection::manual_for;
+pub use connection::{Connection, connection, connections};
+pub(super) use observation::{record_mode, reset_modes};
 
 pub(super) use poll::record;
 
 use super::errors::Raised;
-use super::protocol::Target;
+use super::protocol::{BambuControls, DeveloperMode, Target};
 use super::status::Details;
 use super::status::Slot;
 use super::status::Toolhead;
@@ -41,6 +42,9 @@ pub struct Printer {
     pub light_on: Option<bool>,
     pub has_token: bool,
     pub serial: Option<String>,
+    pub(super) connection_revision: Uuid,
+    pub(super) developer_mode: Option<String>,
+    pub(super) bambu_manual: bool,
     pub details: Option<Json<Details>>,
     /// The errors the printer last reported.
     pub errors: Option<Json<Vec<Raised>>>,
@@ -72,7 +76,9 @@ macro_rules! printer_columns {
         "select id, name, location, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
                 print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token,
-                serial, details, errors, camera_url,
+                serial, connection_revision,
+                CASE WHEN protocol = 'bambu' THEN developer_mode END as developer_mode,
+                bambu_manual, details, errors, camera_url,
                 extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared,
                 extract(epoch from offline_since)::float8 as offline_since,
                 CASE WHEN back_at > now() - interval '1 minute'
@@ -109,17 +115,19 @@ pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::E
     .await
 }
 
-pub async fn insert(
+pub(super) async fn insert(
     pool: &PgPool,
     name: &str,
     location: Option<&str>,
     target: Target<'_>,
     model: &super::Model,
-) -> Result<Uuid, sqlx::Error> {
+    access: Option<(DeveloperMode, BambuControls)>,
+) -> Result<(Uuid, Uuid), sqlx::Error> {
     let id = Uuid::new_v4();
-    sqlx::query(
-        "insert into printers (id, name, protocol, address, access_token, status, model, access_user, serial, location)
-         values ($1, $2, $6, $3, $4, 'connected', $5, $7, $8, $9)",
+    sqlx::query_as(
+        "insert into printers (id, name, protocol, address, access_token, status, model, access_user, serial, location, developer_mode, bambu_manual)
+         values ($1, $2, $6, $3, $4, 'connected', $5, $7, $8, $9, coalesce($10, 'unverified'), $11)
+         returning id, connection_revision",
     )
     .bind(id)
     .bind(name.trim())
@@ -130,13 +138,14 @@ pub async fn insert(
     .bind(target.username)
     .bind(target.serial)
     .bind(location)
-    .execute(pool)
-    .await?;
-    Ok(id)
+    .bind(access.map(|(mode, _)| mode.as_str()))
+    .bind(access.is_some_and(|(_, controls)| controls == BambuControls::Manual))
+    .fetch_one(pool)
+    .await
 }
 
 /// What an edit saves.
-pub struct Changes<'a> {
+pub(super) struct Changes<'a> {
     pub name: &'a str,
     /// `None` keeps the saved location; `Some(None)` clears it.
     pub location: Option<Option<&'a str>>,
@@ -146,12 +155,27 @@ pub struct Changes<'a> {
     pub reconnect: bool,
     /// `None` keeps the saved camera; else the address to save, or `Some(None)` to forget it.
     pub camera: Option<Option<&'a str>>,
+    /// The revision whose credentials were used and, if restarting, the new session's revision.
+    pub revision: Uuid,
+    pub restart_as: Option<Uuid>,
+    /// A probe of the saved binding may not replace an observation that arrived during it.
+    pub observed_bambu_version: Option<i64>,
+    pub developer_mode: Option<DeveloperMode>,
+    /// `None` keeps consent only at the same revision. `Some(false)` withdraws it.
+    pub bambu_manual: Option<bool>,
 }
 
 /// Saves a changed printer in one statement, so a save happens whole or not at all. A printer
 /// that may be another machine has the fans and air duct read from the old one forgotten until
 /// it reports.
-pub async fn update(db: impl PgExecutor<'_>, id: Uuid, changes: Changes<'_>) -> sqlx::Result<bool> {
+/// A Manual grant for the same binding must agree with the live mode, not just the probe.
+/// A replacement without a permission decision cannot inherit consent: the outgoing reader may
+/// be waiting to record a conclusive observation that would revoke it.
+pub(super) async fn update(
+    db: impl PgExecutor<'_>,
+    id: Uuid,
+    changes: Changes<'_>,
+) -> sqlx::Result<bool> {
     let Changes {
         name,
         location,
@@ -159,6 +183,11 @@ pub async fn update(db: impl PgExecutor<'_>, id: Uuid, changes: Changes<'_>) -> 
         target,
         reconnect,
         camera,
+        revision,
+        restart_as,
+        observed_bambu_version,
+        developer_mode,
+        bambu_manual,
     } = changes;
     let done = sqlx::query(
         "update printers
@@ -167,8 +196,13 @@ pub async fn update(db: impl PgExecutor<'_>, id: Uuid, changes: Changes<'_>) -> 
              errors = CASE WHEN $8 THEN NULL ELSE errors END,
              door_opened_at = CASE WHEN $8 THEN NULL ELSE door_opened_at END,
              camera_url = CASE WHEN $9 THEN $10 ELSE camera_url END,
-             location = CASE WHEN $11 THEN $12 ELSE location END
-         where id = $1 and address is not null",
+             location = CASE WHEN $11 THEN $12 ELSE location END,
+             connection_revision = coalesce($14, connection_revision),
+             developer_mode = coalesce($15, developer_mode),
+             bambu_manual = coalesce($16, bambu_manual and $14 is null)
+         where id = $1 and connection_revision = $13 and address is not null
+           and ($17::bigint is null or bambu_observation_version = $17)
+           and ($8 or not coalesce($16, false) or developer_mode = 'unverified')",
     )
     .bind(id)
     .bind(name.trim())
@@ -182,6 +216,11 @@ pub async fn update(db: impl PgExecutor<'_>, id: Uuid, changes: Changes<'_>) -> 
     .bind(camera.flatten())
     .bind(location.is_some())
     .bind(location.flatten())
+    .bind(revision)
+    .bind(restart_as)
+    .bind(developer_mode.map(DeveloperMode::as_str))
+    .bind(bambu_manual)
+    .bind(observed_bambu_version)
     .execute(db)
     .await?;
     Ok(done.rows_affected() > 0)

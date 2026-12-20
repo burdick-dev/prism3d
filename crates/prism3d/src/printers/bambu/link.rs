@@ -6,6 +6,8 @@
 //! so the certificate is not checked, as other local Bambu tools do. The access code still has
 //! to match, and the connection is still encrypted.
 
+mod reader;
+
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -26,8 +28,9 @@ use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
-use super::report;
 use super::tls;
+use crate::printers::protocol::{BambuObservation, ControlError, RecordBambuMode};
+use reader::Reports;
 
 const PORT: u16 = 8883;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -42,7 +45,7 @@ pub enum LinkError {
 pub struct Link {
     client: AsyncClient,
     serial: String,
-    report: Arc<Mutex<Value>>,
+    report: Arc<Mutex<Reports>>,
     heard: Arc<Notify>,
     alive: Arc<AtomicBool>,
     reader: JoinHandle<()>,
@@ -56,7 +59,13 @@ impl Drop for Link {
 
 impl Link {
     /// Connects, subscribes to the printer's reports, and asks for a full one.
-    pub async fn open(address: &str, serial: &str, access_code: &str) -> Result<Self, LinkError> {
+    pub async fn open(
+        address: &str,
+        serial: &str,
+        access_code: &str,
+        record: Option<RecordBambuMode>,
+        conclusive_seen: bool,
+    ) -> Result<Self, LinkError> {
         let (host, Some(port)) = split_port(address) else {
             return Err(LinkError::Unreachable);
         };
@@ -72,23 +81,35 @@ impl Link {
         tokio::time::timeout(CONNECT_TIMEOUT, connected(&mut events))
             .await
             .map_err(|_| LinkError::Unreachable)??;
-        let link = Self::reading(client, serial, events);
+        let link = Self::reading(client, serial, events, record, conclusive_seen);
         let topic = format!("device/{serial}/report");
         link.client
             .subscribe(topic, QoS::AtMostOnce)
             .await
             .map_err(|_| LinkError::Unreachable)?;
-        link.send(serde_json::json!({"pushing": {"sequence_id": "0", "command": "pushall", "version": 1, "push_target": 1}}))
-            .await
-            .map_err(|()| LinkError::Unreachable)?;
+        link.pushall().await.map_err(|()| LinkError::Unreachable)?;
         Ok(link)
     }
 
-    fn reading(client: AsyncClient, serial: &str, events: EventLoop) -> Self {
-        let report = Arc::new(Mutex::new(Value::Null));
+    fn reading(
+        client: AsyncClient,
+        serial: &str,
+        events: EventLoop,
+        record: Option<RecordBambuMode>,
+        conclusive_seen: bool,
+    ) -> Self {
+        let report = Arc::new(Mutex::new(Reports::new(conclusive_seen)));
         let heard = Arc::new(Notify::new());
         let alive = Arc::new(AtomicBool::new(true));
-        let reader = tokio::spawn(read(events, report.clone(), heard.clone(), alive.clone()));
+        let topic = format!("device/{serial}/report");
+        let reader = tokio::spawn(reader::read(
+            events,
+            topic,
+            report.clone(),
+            heard.clone(),
+            alive.clone(),
+            record,
+        ));
         Self {
             client,
             serial: serial.to_string(),
@@ -105,25 +126,89 @@ impl Link {
 
     /// The merged report, waiting up to `wait` for the full one to arrive.
     pub async fn report(&self, wait: Duration) -> Option<Value> {
-        let notified = self.heard.notified();
-        if let Some(report) = self.current() {
-            return Some(report);
+        self.wait_for_full_after(0, wait)
+            .await
+            .then(|| self.reports().data.clone())
+    }
+
+    pub fn observation(&self) -> BambuObservation {
+        self.reports().observation
+    }
+
+    fn reports(&self) -> std::sync::MutexGuard<'_, Reports> {
+        self.report.lock().expect("bambu report")
+    }
+
+    /// Reuse a recent report on this connection; otherwise wait for a new full one.
+    pub async fn refresh_if_stale(&self, age: Duration, wait: Duration) -> Result<(), ()> {
+        let (full, at) = {
+            let reports = self.reports();
+            (reports.full, reports.full_at)
+        };
+        if at.is_some_and(|at| at.elapsed() < age) {
+            return self.is_alive().then_some(()).ok_or(());
         }
-        let _ = tokio::time::timeout(wait, notified).await;
-        self.current()
+        // A link that just opened already sent its first request.
+        if full != 0 {
+            self.pushall().await?;
+        }
+        self.wait_for_full_after(full, wait)
+            .await
+            .then_some(())
+            .ok_or(())
     }
 
-    fn current(&self) -> Option<Value> {
-        let report = self.report.lock().expect("bambu report");
-        (!report.is_null()).then(|| report.clone())
+    async fn wait_for_full_after(&self, full: u64, wait: Duration) -> bool {
+        tokio::time::timeout(wait, self.next_full(full))
+            .await
+            .unwrap_or(false)
     }
 
-    pub async fn send(&self, request: Value) -> Result<(), ()> {
+    async fn next_full(&self, full: u64) -> bool {
+        loop {
+            let heard = self.heard.notified();
+            if !self.is_alive() {
+                return false;
+            }
+            if self.reports().full > full {
+                return true;
+            }
+            heard.await;
+        }
+    }
+
+    /// The only non-control request: ask the printer to report status.
+    async fn pushall(&self) -> Result<(), ()> {
         let topic = format!("device/{}/request", self.serial);
+        let request = serde_json::json!({"pushing": {"sequence_id": "0", "command": "pushall", "version": 1, "push_target": 1}});
         self.client
             .publish(topic, QoS::AtMostOnce, false, request.to_string())
             .await
             .map_err(|_| ())
+    }
+
+    /// Decide and queue a control against the same report, without yielding to the reader.
+    pub fn publish_control(
+        &self,
+        max_age: Duration,
+        prepare: impl FnOnce(&Value, BambuObservation) -> Result<Value, ControlError>,
+    ) -> Result<(), ControlError> {
+        let reports = self.reports();
+        if !self.is_alive()
+            || reports.saving_mode
+            || reports.full_at.is_none_or(|at| at.elapsed() >= max_age)
+        {
+            return Err(ControlError::Unreachable);
+        }
+        let request = prepare(&reports.data, reports.observation)?;
+        self.client
+            .try_publish(
+                format!("device/{}/request", self.serial),
+                QoS::AtMostOnce,
+                false,
+                request.to_string(),
+            )
+            .map_err(|_| ControlError::Unreachable)
     }
 }
 
@@ -148,42 +233,6 @@ fn failure(error: &ConnectionError) -> LinkError {
     }
 }
 
-async fn read(
-    mut events: EventLoop,
-    report: Arc<Mutex<Value>>,
-    heard: Arc<Notify>,
-    alive: Arc<AtomicBool>,
-) {
-    loop {
-        match events.poll().await {
-            Ok(Event::Incoming(Packet::Publish(publish))) if publish.retain => continue,
-            Ok(Event::Incoming(Packet::Publish(publish))) => {
-                let Ok(update) = serde_json::from_slice::<Value>(&publish.payload) else {
-                    continue;
-                };
-                if keep(&mut report.lock().expect("bambu report"), update) {
-                    heard.notify_waiters();
-                }
-            }
-            Ok(_) => {}
-            Err(_) => {
-                alive.store(false, Ordering::Relaxed);
-                return;
-            }
-        }
-    }
-}
-
-/// Merges an update into the report once the full report has arrived. Updates before it are
-/// dropped, since the full report carries everything they do. Returns whether anything was kept.
-fn keep(report: &mut Value, update: Value) -> bool {
-    if report.is_null() && !report::is_full(&update) {
-        return false;
-    }
-    report::merge(report, update);
-    true
-}
-
 /// A printer is saved by its host; a port is accepted for printers behind a forwarded port.
 /// A port that is not a number is refused when the address is saved, so it never reaches here.
 pub(super) fn split_port(address: &str) -> (&str, Option<u16>) {
@@ -194,8 +243,13 @@ pub(super) fn split_port(address: &str) -> (&str, Option<u16>) {
 }
 
 #[cfg(test)]
+#[path = "link_lifecycle_tests.rs"]
+mod lifecycle_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::time::Instant;
 
     #[test]
     fn a_refused_access_code_is_told_apart_from_an_unreachable_printer() {
@@ -215,16 +269,34 @@ mod tests {
         assert_eq!(split_port("x1c.local:"), ("x1c.local", None));
     }
 
-    #[test]
-    fn updates_before_the_full_report_are_dropped_and_later_ones_merged() {
-        let mut report = Value::Null;
-        let partial = serde_json::json!({"print": {"gcode_state": "PAUSE"}});
-        assert!(!keep(&mut report, partial.clone()));
-        assert!(report.is_null());
-        let full = serde_json::json!({"print": {"fun": "41C18FFF", "gcode_state": "RUNNING"}});
-        assert!(keep(&mut report, full));
-        assert!(keep(&mut report, partial));
-        assert_eq!(report["print"]["gcode_state"], "PAUSE");
-        assert_eq!(report["print"]["fun"], "41C18FFF");
+    #[tokio::test]
+    async fn stale_status_cannot_queue_a_control_if_the_refresh_gets_no_new_report() {
+        let (client, _events) = AsyncClient::new(MqttOptions::new("test", "127.0.0.1", PORT), 2);
+        let max_age = Duration::from_secs(60);
+        let link = Link {
+            client,
+            serial: "fixture".into(),
+            report: Arc::new(Mutex::new(Reports {
+                data: serde_json::json!({"print": {"gcode_state": "RUNNING", "fun": "41C18FFF"}}),
+                full: 1,
+                full_at: Some(Instant::now() - max_age),
+                ..Reports::default()
+            })),
+            heard: Arc::new(Notify::new()),
+            alive: Arc::new(AtomicBool::new(true)),
+            reader: tokio::spawn(std::future::pending()),
+        };
+
+        // The client can queue the read-only request, but no newer report arrives.
+        assert_eq!(
+            link.refresh_if_stale(max_age, Duration::ZERO).await,
+            Err(())
+        );
+        assert_eq!(
+            link.publish_control(max_age, |_, _| panic!(
+                "a stale report cannot prepare a control"
+            )),
+            Err(ControlError::Unreachable)
+        );
     }
 }

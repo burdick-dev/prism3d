@@ -57,7 +57,9 @@ The `e2e` job gets the image names and targets from `docker compose ... build --
 
 These boundaries apply to the sandbox images, not test selection. If a service gains a local dependency, include that crate in the service's Dockerfile `COPY` inputs.
 
-To compare CI timings, record the image build, sandbox startup, browser installation and Playwright steps separately. Compare the same revision with cold and warm caches separately, including cache transfer time and failed attempts.
+CI installs Chromium and the test dependencies while Compose starts the sandbox. Playwright runs only after both succeed. Cleanup always runs and gives the disposable containers two seconds to stop before forcing them down. Local `e2e/run.sh` and production shutdown settings are unchanged.
+
+To compare CI timings, record the image build, combined sandbox and browser setup, Playwright and teardown steps separately. Compare the same revision with cold and warm caches separately, including cache transfer time and failed attempts.
 
 ## Rust coverage shards
 

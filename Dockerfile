@@ -71,7 +71,7 @@ ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LI
 # The filament catalog burdick-dev/prism3d-filament-catalog publishes (ADR 0018): catalog.sqlite.gz
 # checked against its digests, its manifest, and its license and credits. The reference is read
 # from docker/filament-catalog.Dockerfile, so moving the pin there is what takes a new catalog.
-FROM ghcr.io/oras-project/oras:v1.4.0@sha256:5fabb4e523de1781443c227fca62782a51aeacd044413c07f54dc64935d7f013 AS catalog
+FROM ghcr.io/oras-project/oras:v1.5.0@sha256:c5ae490bc6a3a095a6400107134433414bce6bf7f95610eaff1b82d8c935d4d4 AS catalog
 ARG FILAMENT_CATALOG_REFERENCE
 USER root
 RUN apk add --no-cache jq
@@ -134,7 +134,8 @@ COPY --from=rust /src/target/release/prism3d /usr/local/bin/prism3d
 COPY --from=web /src/web/dist /app/web/dist
 COPY --from=filaments /out/ /usr/share/prism3d/
 RUN chmod +x /entrypoint.sh \
-    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin prism3d
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin prism3d \
+    && install -d -o prism3d -g prism3d -m 700 /var/lib/prism3d/settings
 USER prism3d
 ENV PRISM3D_WEB_ROOT=/app/web/dist
 ENV PRISM3D_BIND=0.0.0.0:8080

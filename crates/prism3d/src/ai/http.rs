@@ -1,0 +1,267 @@
+//! Settings → AI providers' routes: listing the server's connected providers, connecting one, and
+//! changing or removing one. Only a signed-in profile reaches them, and none answers a key.
+
+use axum::Json;
+use axum::Router;
+use axum::extract::FromRequestParts;
+use axum::extract::Path;
+use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
+use axum::http::HeaderValue;
+use axum::http::StatusCode;
+use axum::http::header;
+use axum::http::request::Parts;
+use axum::middleware;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use axum::routing::get;
+use axum::routing::put;
+use serde::Serialize;
+use sqlx::types::chrono::DateTime;
+use sqlx::types::chrono::Utc;
+use uuid::Uuid;
+
+use super::key_check;
+use super::provider;
+use super::provider::Edit;
+use super::provider::Form;
+use super::provider::Kind;
+use super::provider::Refusal;
+use super::store;
+use super::store::Outcome;
+use super::store::Saved;
+use super::store::Writing;
+use crate::app::AppState;
+use crate::error;
+use crate::error::ApiError;
+use crate::error::ApiResult;
+use crate::sign_in::current_profile;
+
+const UNAUTHORIZED: ApiError = ApiError::Status(StatusCode::UNAUTHORIZED);
+const NOT_FOUND: ApiError = ApiError::Status(StatusCode::NOT_FOUND);
+
+const DUPLICATE: &str = "This provider is already connected at this address.";
+
+const NO_SETTINGS_KEY: &str = "This server cannot keep a provider key: it has no settings key, or \
+                               not the one saved keys were sealed with. Its log says which.";
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/ai/providers", get(read).post(add))
+        .route("/api/ai/providers/{id}", put(change).delete(remove))
+        .layer(middleware::map_response(no_store))
+}
+
+/// No reply about providers is cached, a refusal included.
+async fn no_store(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// A key the form sent; a blank one, like one left out, keeps the saved key.
+pub(super) fn sent_key(key: Option<&str>) -> Option<&str> {
+    key.filter(|key| !key.trim().is_empty())
+}
+
+/// A caller with a profile, checked before a body is read. In a workshop open without sign-in, a
+/// caller with no profile may not see or change the providers.
+struct SignedIn;
+
+impl FromRequestParts<AppState> for SignedIn {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
+        current_profile(state, &parts.headers)
+            .await
+            .map(|_| Self)
+            .ok_or(UNAUTHORIZED)
+    }
+}
+
+/// A provider as Settings shows it: never its key, only whether it has one.
+#[derive(Serialize)]
+struct Summary {
+    id: Uuid,
+    kind: Kind,
+    address: Option<String>,
+    confirmed_host: Option<String>,
+    has_key: bool,
+    updated_at: DateTime<Utc>,
+}
+
+impl From<Saved> for Summary {
+    fn from(saved: Saved) -> Self {
+        Self {
+            id: saved.id,
+            kind: saved.kind,
+            address: saved.address,
+            confirmed_host: saved.confirmed_host,
+            has_key: saved.sealed_key.is_some(),
+            updated_at: saved.updated_at,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Providers {
+    providers: Vec<Summary>,
+    /// Whether this server can keep a key now: it has the settings key saved keys were sealed with.
+    keeps_keys: bool,
+}
+
+async fn read(State(state): State<AppState>, SignedIn: SignedIn) -> ApiResult {
+    let saved = store::list(&state.pool)
+        .await
+        .map_err(error::internal("read AI providers"))?;
+    let keeps_keys = match state.settings_key.as_deref() {
+        Some(key) => key_check::keeps_keys(&state.pool, key)
+            .await
+            .map_err(error::internal("check the settings key"))?,
+        None => false,
+    };
+    let providers = Providers {
+        providers: saved.into_iter().map(Summary::from).collect(),
+        keeps_keys,
+    };
+    Ok(Json(providers).into_response())
+}
+
+async fn add(
+    State(state): State<AppState>,
+    SignedIn: SignedIn,
+    form: Result<Json<Form>, JsonRejection>,
+) -> ApiResult {
+    let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let sent = Sent {
+        kind: form.kind,
+        address: form.address.as_deref(),
+        confirmed_host: form.confirmed_host.as_deref(),
+        key: form.key.as_deref(),
+    };
+    let checked = Checked::of(&sent)?;
+    let id = Uuid::new_v4();
+    let sealed = sealed(&state, id, &sent)?;
+    let outcome = store::add(&state.pool, id, &checked.writing(&state, sealed.as_deref()))
+        .await
+        .map_err(error::internal("add an AI provider"))?;
+    Ok((StatusCode::CREATED, Json(saved(outcome)?)).into_response())
+}
+
+async fn change(
+    State(state): State<AppState>,
+    SignedIn: SignedIn,
+    Path(id): Path<Uuid>,
+    form: Result<Json<Edit>, JsonRejection>,
+) -> ApiResult {
+    let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let kind = store::kind(&state.pool, id)
+        .await
+        .map_err(error::internal("read an AI provider"))?
+        .ok_or(NOT_FOUND)?;
+    let sent = Sent {
+        kind,
+        address: form.address.as_deref(),
+        confirmed_host: form.confirmed_host.as_deref(),
+        key: form.key.as_deref(),
+    };
+    let checked = Checked::of(&sent)?;
+    let sealed = sealed(&state, id, &sent)?;
+    let outcome = store::change(&state.pool, id, &checked.writing(&state, sealed.as_deref()))
+        .await
+        .map_err(error::internal("change an AI provider"))?;
+    Ok(Json(saved(outcome)?).into_response())
+}
+
+async fn remove(
+    State(state): State<AppState>,
+    SignedIn: SignedIn,
+    Path(id): Path<Uuid>,
+) -> ApiResult {
+    let removed = store::remove(&state.pool, id)
+        .await
+        .map_err(error::internal("remove an AI provider"))?;
+    if !removed {
+        return Err(NOT_FOUND);
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// A host on the network the person has not confirmed is a conflict the page answers by asking;
+/// any other refusal is shown as it is.
+fn refused(refusal: Refusal) -> ApiError {
+    match refusal {
+        Refusal::ConfirmHost => ApiError::CodedConflict {
+            code: "confirm_host",
+            reason: refusal.message(),
+        },
+        other => ApiError::Refused(other.message()),
+    }
+}
+
+/// What a form sent, with the provider's kind.
+struct Sent<'a> {
+    kind: Kind,
+    address: Option<&'a str>,
+    confirmed_host: Option<&'a str>,
+    key: Option<&'a str>,
+}
+
+/// A form whose kind and address met the rules.
+struct Checked {
+    kind: Kind,
+    address: Option<provider::Address>,
+}
+
+impl Checked {
+    fn of(sent: &Sent<'_>) -> ApiResult<Self> {
+        let address =
+            provider::address_for(sent.kind, sent.address, sent.confirmed_host).map_err(refused)?;
+        Ok(Self {
+            kind: sent.kind,
+            address,
+        })
+    }
+
+    fn writing<'a>(&'a self, state: &'a AppState, sealed: Option<&'a [u8]>) -> Writing<'a> {
+        Writing {
+            kind: self.kind,
+            address: self.address.as_ref().map(|address| address.url.as_str()),
+            confirmed_host: self
+                .address
+                .as_ref()
+                .and_then(|address| address.confirmed.as_deref()),
+            sealed_key: sealed,
+            sealed_by: sealed.and(state.settings_key.as_deref()),
+        }
+    }
+}
+
+/// The form's new key, sealed for the provider `id` of its kind; none when it sent none.
+fn sealed(state: &AppState, id: Uuid, sent: &Sent<'_>) -> ApiResult<Option<Vec<u8>>> {
+    sent_key(sent.key)
+        .map(|new| seal(state, id, sent.kind, new))
+        .transpose()
+}
+
+fn saved(outcome: Outcome) -> ApiResult<Summary> {
+    match outcome {
+        Outcome::Saved(saved) => Ok(Summary::from(saved)),
+        Outcome::Missing => Err(NOT_FOUND),
+        Outcome::Duplicate => Err(ApiError::Conflict(DUPLICATE)),
+        Outcome::KeyNeeded => Err(refused(Refusal::KeyNeeded)),
+        Outcome::KeyMismatch => Err(ApiError::Conflict(NO_SETTINGS_KEY)),
+    }
+}
+
+fn seal(state: &AppState, id: Uuid, kind: Kind, new: &str) -> ApiResult<Vec<u8>> {
+    let key = provider::key(new).map_err(refused)?;
+    let vault = state
+        .settings_key
+        .as_ref()
+        .ok_or(ApiError::Conflict(NO_SETTINGS_KEY))?;
+    vault.seal(id, kind, &key).ok_or_else(|| {
+        tracing::error!("sealing an AI provider key failed");
+        ApiError::Internal
+    })
+}

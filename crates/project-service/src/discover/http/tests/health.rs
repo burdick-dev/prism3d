@@ -51,11 +51,11 @@ async fn save_verifies_before_creating_or_replacing_a_connection() {
 #[tokio::test]
 async fn previously_saved_credentials_stay_unchecked_until_the_first_test() {
     let db = test_support::postgres().await;
-    let api = ApiClient::new(discover_fixture(&db.pool).await);
+    let vault = fixture_vault();
+    let providers = provider_fixture().await;
+    let api = ApiClient::new(discover_with_vault(&db.pool, &providers, vault.clone()).await);
     let profile = PROFILE.parse().unwrap();
-    let mut vault_key = [0u8; 32];
-    getrandom::fill(&mut vault_key).unwrap();
-    let credential = Vault(vault_key).seal(profile, "brave", SEARCH_KEY).unwrap();
+    let credential = vault.seal(profile, "brave", SEARCH_KEY).unwrap();
     sqlx::query(
         "insert into discover_settings (profile_id, provider, credential) values ($1, 'brave', $2)",
     )
@@ -100,7 +100,7 @@ async fn discover_with_brave_status(pool: &PgPool, status: Arc<AtomicU16>) -> Ap
             .with_state(status),
     )
     .await;
-    ApiClient::new(discover_with(pool, &providers, 7).await)
+    ApiClient::new(discover_with(pool, &providers).await)
 }
 
 #[tokio::test]
@@ -230,7 +230,7 @@ async fn an_older_search_cannot_replace_a_newer_check_or_connection() {
             .with_state(gate.clone()),
     )
     .await;
-    let api = Arc::new(ApiClient::new(discover_with(&db.pool, &providers, 7).await));
+    let api = Arc::new(ApiClient::new(discover_with(&db.pool, &providers).await));
     assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
     for replace in [false, true] {
         let client = api.clone();
@@ -270,7 +270,7 @@ async fn removing_a_provider_cancels_a_pending_verified_save() {
             .with_state(gate.clone()),
     )
     .await;
-    let api = Arc::new(ApiClient::new(discover_with(&db.pool, &providers, 7).await));
+    let api = Arc::new(ApiClient::new(discover_with(&db.pool, &providers).await));
     let client = api.clone();
     let save = tokio::spawn(async move { client.save("brave", SEARCH_KEY).await });
     gate.wait_for_request().await;

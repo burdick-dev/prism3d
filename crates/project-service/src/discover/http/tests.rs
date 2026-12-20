@@ -126,15 +126,25 @@ async fn provider_fixture() -> String {
 
 async fn discover_fixture(pool: &PgPool) -> String {
     let providers = provider_fixture().await;
-    discover_with(pool, &providers, 7).await
+    discover_with(pool, &providers).await
 }
 
-async fn discover_with(pool: &PgPool, providers: &str, vault_byte: u8) -> String {
+fn fixture_vault() -> Arc<Vault> {
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).expect("generate Discover fixture vault key");
+    Arc::new(Vault(key))
+}
+
+async fn discover_with(pool: &PgPool, providers: &str) -> String {
+    discover_with_vault(pool, providers, fixture_vault()).await
+}
+
+async fn discover_with_vault(pool: &PgPool, providers: &str, vault: Arc<Vault>) -> String {
     crate::migrate(pool).await.unwrap();
     let url = fixture(router(Discover {
         pool: pool.clone(),
         builtin: Arc::new(communities::defaults()),
-        vault: Some(Arc::new(Vault([vault_byte; 32]))),
+        vault: Some(vault),
         web: provider::WebSearch::fixture(providers),
     }))
     .await;

@@ -106,14 +106,14 @@ async fn independent_settings_edits_do_not_overwrite_each_other() {
 async fn rotating_the_deployment_secret_reports_that_the_saved_key_needs_replacement() {
     let database = test_support::postgres().await;
     let providers = provider_fixture().await;
-    let original = ApiClient::new(discover_with(&database.pool, &providers, 7).await);
+    let original = ApiClient::new(discover_with(&database.pool, &providers).await);
     assert_eq!(
         original.save("brave", SEARCH_KEY).await,
         StatusCode::NO_CONTENT
     );
     assert_eq!(original.read().await["key_needs_replacement"], false);
 
-    let rotated = ApiClient::new(discover_with(&database.pool, &providers, 8).await);
+    let rotated = ApiClient::new(discover_with(&database.pool, &providers).await);
     let settings = rotated.read().await;
     assert_eq!(settings["provider"], "brave");
     assert_eq!(settings["has_api_key"], true);

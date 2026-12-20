@@ -17,16 +17,19 @@ const title = "Model for reading invoices";
 export function InvoiceModels() {
   const read = useCallback((signal: AbortSignal) => readSetup(signal), []);
   const { result, retry } = useResource(read);
-  if (result?.ok === false && result.status === 401) return <SignedOut />;
+  const signedOut = result?.ok === false && result.status === 401;
+  // One card throughout, so the settings columns keep measuring it as its content changes.
   return (
     <section className="settings-card ai-settings" aria-label="Invoice reading">
-      <SettingsHeading title={title} scope="Your profile" />
+      <SettingsHeading title={title} scope={signedOut ? undefined : "Your profile"} />
       {result === null ? (
         <p className="quiet" role="status">
           Loading your model choice…
         </p>
       ) : result.ok ? (
         <Choosing setup={result.data} />
+      ) : signedOut ? (
+        <SignedOut />
       ) : (
         <div className="ai-panel">
           <Banner>{result.error}</Banner>
@@ -42,20 +45,15 @@ export function InvoiceModels() {
 /** In a workshop open without sign-in, a model is chosen only by a profile. */
 function SignedOut() {
   return (
-    <section className="settings-card ai-settings" aria-label="Invoice reading">
-      <SettingsHeading title={title} />
-      <div className="ai-panel">
-        <h3>Sign in to choose a model</h3>
-        <p>
-          Sign in with your profile to choose the model that reads your invoices. The choice belongs to your profile.
-        </p>
-        <div className="actions">
-          <Button type="button" onClick={signInToSettings}>
-            Sign in
-          </Button>
-        </div>
+    <div className="ai-panel">
+      <h3>Sign in to choose a model</h3>
+      <p>Sign in with your profile to choose the model that reads your invoices. The choice belongs to your profile.</p>
+      <div className="actions">
+        <Button type="button" onClick={signInToSettings}>
+          Sign in
+        </Button>
       </div>
-    </section>
+    </div>
   );
 }
 

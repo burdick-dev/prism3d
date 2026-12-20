@@ -125,6 +125,9 @@ async fn selected_provider_uses_only_its_own_key_and_community_scope() {
     );
     assert_eq!(page["partial"], false);
     assert!(page["next_page"].is_null());
+    assert!(page.get("searxng_revision").is_none());
+    assert!(page.get("searxng_engines").is_none());
+    assert!(page.get("failed_engines").is_none());
     assert_eq!(
         api.remove(&saved["providers"][2]).await,
         StatusCode::NO_CONTENT

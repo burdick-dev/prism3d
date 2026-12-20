@@ -7,32 +7,62 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
+#[cfg(unix)]
+use super::super::searxng::fixture_config;
+use super::super::searxng::fixture_selection;
+use super::super::{SearchResults, WebSearch};
 use super::{Failure, PROVIDERS, Provider, fixture};
 
 type Fields = HashMap<String, String>;
 const KEY: Option<&str> = Some("fixture-only-key");
 
+async fn search(
+    web: &WebSearch,
+    provider: Provider,
+    query: &str,
+    domains: &[String],
+    page: u8,
+) -> Result<SearchResults, Failure> {
+    if provider == Provider::Searxng {
+        let names = ["duckduckgo".into(), "mwmbl".into()];
+        web.search_searxng(fixture_selection(&names), query, domains, page)
+            .await
+    } else {
+        web.search_hosted(provider, KEY, query, domains, page).await
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
-async fn bundled_search_reaches_the_private_socket_without_a_tcp_listener() {
+async fn bundled_catalog_and_search_reach_the_private_socket_without_a_tcp_listener() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("search.sock");
     let socket = tokio::net::UnixListener::bind(&path).unwrap();
-    let app = Router::new().route(
-        "/search",
-        post(
-            |uri: Uri, headers: HeaderMap, form: Form<Fields>| async move {
+    let app = Router::new()
+        .route(
+            "/config",
+            get(|headers: HeaderMap| async move {
                 assert_eq!(headers["host"], "localhost");
-                searxng(uri, headers, form).await
-            },
-        ),
-    );
+                assert!(!headers.contains_key("authorization"));
+                Json(fixture_config())
+            }),
+        )
+        .route(
+            "/search",
+            post(
+                |uri: Uri, headers: HeaderMap, form: Form<Fields>| async move {
+                    assert_eq!(headers["host"], "localhost");
+                    searxng(uri, headers, form).await
+                },
+            ),
+        );
     tokio::spawn(async move { axum::serve(socket, app).await });
-    let web = super::WebSearch::with_socket(&path).unwrap();
+    let web = WebSearch::with_socket(&path).unwrap();
+    let catalog = web.searxng_catalog().await.unwrap();
+    let names = ["duckduckgo".into(), "mwmbl".into()];
     let result = web
-        .search(
-            Provider::Searxng,
-            None,
+        .search_searxng(
+            catalog.select(&names).unwrap(),
             "clip 1:12",
             &["printables.com".into(), "models.example".into()],
             1,
@@ -43,21 +73,28 @@ async fn bundled_search_reaches_the_private_socket_without_a_tcp_listener() {
     assert_eq!(result.next_page, Some(2));
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn an_unreachable_socket_has_no_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let web = WebSearch::with_socket(&dir.path().join("missing.sock")).unwrap();
+    assert!(web.searxng_catalog().await.is_none());
+}
+
 #[tokio::test]
 async fn searxng_uses_only_form_parameters_not_engine_bangs_credentials_or_a_total() {
     let web = fixture(Router::new().route("/searxng", post(searxng))).await;
     let domains = ["printables.com".into(), "models.example".into()];
     for (page, next) in [(1, Some(2)), (2, Some(3)), (10, None)] {
-        let result = web
-            .search(
-                Provider::Searxng,
-                if page == 1 { None } else { KEY },
-                "clip (1:12) !images !!g :fr <500 !! | OR site:other.example",
-                &domains,
-                page,
-            )
-            .await
-            .unwrap();
+        let result = search(
+            &web,
+            Provider::Searxng,
+            "clip (1:12) !images !!g :fr <500 !! | OR site:other.example",
+            &domains,
+            page,
+        )
+        .await
+        .unwrap();
         assert_eq!(result.next_page, next);
         assert!(!result.partial);
         let results = serde_json::to_value(result).unwrap();
@@ -72,7 +109,8 @@ async fn searxng(uri: Uri, headers: HeaderMap, Form(form): Form<Fields>) -> Json
     }
     assert_eq!(form.len(), 5);
     assert_eq!(form["format"], "json");
-    assert_eq!(form["categories"], "general");
+    assert_eq!(form["engines"], "duckduckgo,mwmbl");
+    assert!(!form.contains_key("categories"));
     assert_eq!(form["safesearch"], "2");
     assert_eq!(
         form["q"],
@@ -87,16 +125,15 @@ async fn searxng(uri: Uri, headers: HeaderMap, Form(form): Form<Fields>) -> Json
 async fn removing_operators_cannot_turn_a_query_into_a_site_wide_search() {
     let web = fixture(Router::new()).await;
     for provider in [Provider::Searxng, Provider::Brave, Provider::Serper] {
-        let result = web
-            .search(
-                provider,
-                KEY,
-                "!!g OR (SITE:example.org) !images",
-                &["models.example".into()],
-                1,
-            )
-            .await
-            .unwrap();
+        let result = search(
+            &web,
+            provider,
+            "!!g OR (SITE:example.org) !images",
+            &["models.example".into()],
+            1,
+        )
+        .await
+        .unwrap();
         assert!(result.results.is_empty());
         assert_eq!(result.next_page, None);
     }
@@ -108,7 +145,7 @@ async fn brave_uses_offsets_and_the_providers_more_flag_even_when_pages_overlap(
     let domains = ["printables.com".into()];
     for (page, next) in [(1, Some(2)), (2, None), (10, None)] {
         let result = web
-            .search(Provider::Brave, KEY, "cable clip", &domains, page)
+            .search_hosted(Provider::Brave, KEY, "cable clip", &domains, page)
             .await
             .unwrap();
         assert_eq!(result.next_page, next);
@@ -164,7 +201,7 @@ async fn tavily_requests_basic_scoped_search_without_answers_raw_content_or_pagi
     );
     let result = fixture(router)
         .await
-        .search(
+        .search_hosted(
             Provider::Tavily,
             KEY,
             "cable clip",
@@ -194,7 +231,7 @@ async fn serper_requests_organic_results_only_once_without_guessing_a_next_page(
     }
     let result = fixture(Router::new().route("/serper", post(serper)))
         .await
-        .search(Provider::Serper, KEY, "clip", &["printables.com".into()], 1)
+        .search_hosted(Provider::Serper, KEY, "clip", &["printables.com".into()], 1)
         .await
         .unwrap();
     assert_eq!(result.next_page, None);
@@ -215,7 +252,7 @@ async fn invalid_pages_fail_before_network_access() {
         };
         for page in [0, last + 1, 255] {
             assert!(matches!(
-                web.search(provider, KEY, "clip", &domains, page).await,
+                search(&web, provider, "clip", &domains, page).await,
                 Err(Failure::InvalidPage)
             ));
         }
@@ -229,11 +266,16 @@ async fn missing_or_invalid_keys_fail_before_network_access() {
     for provider in [Provider::Brave, Provider::Serper, Provider::Tavily] {
         for key in [None, Some(""), Some("bad\nheader")] {
             assert!(matches!(
-                web.search(provider, key, "clip", &domains, 1).await,
+                web.search_hosted(provider, key, "clip", &domains, 1).await,
                 Err(Failure::KeyRejected)
             ));
         }
     }
+    assert!(matches!(
+        web.search_hosted(Provider::Searxng, KEY, "clip", &domains, 1)
+            .await,
+        Err(Failure::KeyRejected)
+    ));
 }
 
 #[tokio::test]
@@ -242,7 +284,8 @@ async fn overlong_scopes_fail_before_network_access() {
     let domains = ["printables.com".into()];
     for query in ["clip ".repeat(75), "x".repeat(600)] {
         assert!(matches!(
-            web.search(Provider::Brave, KEY, &query, &domains, 1).await,
+            web.search_hosted(Provider::Brave, KEY, &query, &domains, 1)
+                .await,
             Err(Failure::ScopeTooLong)
         ));
     }
@@ -263,9 +306,7 @@ async fn provider_errors_keep_credentials_private_and_distinguish_limits_from_ou
             (StatusCode::from_u16(status).unwrap(), "fixture-only-key")
         }))
         .await;
-        let result = web
-            .search(provider, KEY, "clip", &["printables.com".into()], 1)
-            .await;
+        let result = search(&web, provider, "clip", &["printables.com".into()], 1).await;
         assert_eq!(result.err(), Some(expected));
     }
 }
@@ -288,8 +329,7 @@ async fn never_follow_redirects_or_accept_oversized_or_malformed_bodies() {
     let web = fixture(router).await;
     for provider in [Provider::Brave, Provider::Searxng, Provider::Tavily] {
         assert!(matches!(
-            web.search(provider, KEY, "clip", &["printables.com".into()], 1)
-                .await,
+            search(&web, provider, "clip", &["printables.com".into()], 1).await,
             Err(Failure::UnexpectedReply)
         ));
     }

@@ -13,13 +13,13 @@ const WAIT: Duration = Duration::from_secs(2);
 const TOPIC: &str = "device/fixture/report";
 type FixtureResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-async fn connected_link() -> FixtureResult<(Link, TcpStream)> {
+async fn connected_link(record: Option<RecordBambuMode>) -> FixtureResult<(Link, TcpStream)> {
     // Exercise the report reader through MQTT on loopback; this fixture needs no printer or TLS.
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let options = MqttOptions::new("fixture-reader", address.ip().to_string(), address.port());
     let (client, events) = AsyncClient::new(options, 2);
-    let link = Link::reading(client, "fixture", events, None, false);
+    let link = Link::reading(client, "fixture", events, record, false);
     let (mut peer, _) = timeout(WAIT, listener.accept()).await??;
     let mut connect = [0; 128];
     assert_ne!(timeout(WAIT, peer.read(&mut connect)).await??, 0);
@@ -35,7 +35,16 @@ async fn send_report(
     retained: bool,
     data: Value,
 ) -> FixtureResult {
-    let mut packet = Publish::new(topic, QoS::AtMostOnce, data.to_string());
+    send_publish(peer, topic, retained, data.to_string()).await
+}
+
+async fn send_publish(
+    peer: &mut TcpStream,
+    topic: &str,
+    retained: bool,
+    payload: String,
+) -> FixtureResult {
+    let mut packet = Publish::new(topic, QoS::AtMostOnce, payload);
     packet.retain = retained;
     let mut wire = BytesMut::new();
     packet.write(&mut wire)?;
@@ -44,7 +53,7 @@ async fn send_report(
 }
 
 async fn verified_link() -> FixtureResult<(Link, TcpStream)> {
-    let (link, mut peer) = connected_link().await?;
+    let (link, mut peer) = connected_link(None).await?;
     send_report(
         &mut peer,
         TOPIC,
@@ -68,11 +77,12 @@ async fn wait_for_pause(link: &Link) {
 }
 
 #[tokio::test]
-async fn retained_or_unrelated_reports_cannot_change_the_live_mode() -> FixtureResult {
+async fn invalid_retained_or_unrelated_reports_cannot_change_the_live_mode() -> FixtureResult {
     let (link, mut peer) = verified_link().await?;
     let off = json!({"print": {"fun": "61C18FFF"}});
     send_report(&mut peer, TOPIC, true, off.clone()).await?;
     send_report(&mut peer, "device/other/report", false, off).await?;
+    send_publish(&mut peer, TOPIC, false, "not a status object".into()).await?;
     send_report(
         &mut peer,
         TOPIC,
@@ -82,6 +92,27 @@ async fn retained_or_unrelated_reports_cannot_change_the_live_mode() -> FixtureR
     .await?;
     timeout(WAIT, wait_for_pause(&link)).await?;
     assert_eq!(link.observation().mode, DeveloperMode::On);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_refused_observation_ends_the_link_without_exposing_the_report() -> FixtureResult {
+    let reject: RecordBambuMode = Arc::new(|_| Box::pin(async { false }));
+    let (link, mut peer) = connected_link(Some(reject)).await?;
+    send_report(
+        &mut peer,
+        TOPIC,
+        false,
+        json!({"print": {"gcode_state": "RUNNING", "fun": "61C18FFF"}}),
+    )
+    .await?;
+    assert!(!timeout(WAIT, link.next_full(0)).await?);
+    assert!(!link.is_alive());
+    assert!(link.reports().data.is_null());
+    assert_eq!(
+        link.publish_control(WAIT, |_, _| panic!("cannot publish after a refused report")),
+        Err(ControlError::Unreachable)
+    );
     Ok(())
 }
 

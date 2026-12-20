@@ -209,7 +209,7 @@ async fn start_saved(
 }
 
 async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
-    common::listed_when(app, 60, ready).await
+    common::listed_when(app, std::time::Duration::from_secs(3), ready).await
 }
 
 /// What the fake printer has received, once it has `count` requests; MQTT delivers them a moment

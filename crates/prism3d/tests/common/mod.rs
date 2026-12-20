@@ -2,11 +2,14 @@
 //! Each test file uses only part of this, so unused items are expected.
 #![allow(dead_code)]
 
+pub mod sse;
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use prism3d::AppState;
 use prism3d::Sessions;
+use serde_json::Value;
 use sqlx::PgPool;
 
 pub const SESSION_KEY: &[u8; 32] = b"0123456789abcdef0123456789abcdef";
@@ -105,25 +108,28 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
     App { url, state }
 }
 
-/// Polls the first printer as the workshop screen sees it, until `ready` holds.
-pub async fn listed_when(
-    app: &App,
-    attempts: usize,
-    ready: impl Fn(&serde_json::Value) -> bool,
-) -> serde_json::Value {
-    for _ in 0..attempts {
-        let printers: serde_json::Value = reqwest::get(format!("{}/api/printers", app.url))
+/// Waits for the single test printer as the workshop sees it, from the list or a live update.
+pub async fn listed_when(app: &App, wait: Duration, ready: impl Fn(&Value) -> bool) -> Value {
+    tokio::time::timeout(wait, async {
+        // Subscribe first so an update between the snapshot and the wait is buffered.
+        let mut stream = sse::Stream::open(app).await;
+        let printers: Vec<Value> = reqwest::get(format!("{}/api/printers", app.url))
             .await
-            .unwrap()
+            .expect("list printers")
+            .error_for_status()
+            .expect("printer list response")
             .json()
             .await
-            .unwrap();
-        if ready(&printers[0]) {
-            return printers[0].clone();
+            .expect("printer list JSON");
+        if let Some(printer) = printers.into_iter().next()
+            && ready(&printer)
+        {
+            return printer;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    panic!("the printer never reached the expected state");
+        stream.find("printer", ready).await
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the printer never reached the expected state within {wait:?}"))
 }
 
 /// The providers a providers file lists, with every secret it names read as `secret`.

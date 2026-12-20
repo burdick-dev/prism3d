@@ -91,8 +91,10 @@ async fn adopt(change: &mut PgConnection, key: &SettingsKey) -> Result<(), sqlx:
 /// The saved providers whose key `key` does not open.
 async fn unopened(change: &mut PgConnection, key: &SettingsKey) -> Result<Vec<Uuid>, sqlx::Error> {
     let saved: Vec<(Uuid, Kind, Vec<u8>)> = sqlx::query_as(
-        "select id, kind, sealed_key from ai_providers where sealed_key is not null for update",
+        "select id, kind, sealed_key from ai_providers \
+         where sealed_key is not null and kind = any($1) for update",
     )
+    .bind(Kind::KNOWN)
     .fetch_all(&mut *change)
     .await?;
     Ok(saved

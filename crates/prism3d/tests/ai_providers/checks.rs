@@ -58,6 +58,8 @@ async fn each_provider_lists_its_models_in_its_own_shape() {
     let openai = json!({ "kind": "openai", "key": KEY });
     let both = ["gpt-5", "qwen3-vl"];
     assert_eq!(ids(&connected(&workshop, &ada, openai).await), both);
+    let xai = json!({ "kind": "xai", "key": KEY });
+    assert_eq!(ids(&connected(&workshop, &ada, xai).await), both);
     let local = workshop.local("v1", None);
     assert_eq!(ids(&connected(&workshop, &ada, local).await), both);
     let gone = json!(uuid::Uuid::new_v4().to_string());

@@ -36,10 +36,11 @@ pub async fn read(
 ) -> Result<(Option<Chosen>, Option<Chosen>), sqlx::Error> {
     let rows: Vec<(String, Chosen)> = sqlx::query_as::<_, (String, Kind, Option<String>, String)>(
         "select role, kind, address, model from ai_model_choices \
-         where profile_id = $1 and feature = $2",
+         where profile_id = $1 and feature = $2 and kind = any($3)",
     )
     .bind(profile)
     .bind(feature.name())
+    .bind(Kind::KNOWN)
     .fetch_all(pool)
     .await?
     .into_iter()

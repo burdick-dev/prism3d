@@ -85,7 +85,9 @@ async fn test_connection(
     } else if provider == Provider::Searxng {
         return searxng::test(&state, profile).await;
     } else {
-        let saved = state.saved_key(profile, provider).await?;
+        let saved = state
+            .saved_key(profile, provider, store::KeyUse::Test)
+            .await?;
         let result = state.check(provider, &saved.plain).await;
         if !state.record_check(profile, provider, saved, &result).await {
             return Err(StatusCode::CONFLICT.into());
@@ -108,13 +110,18 @@ impl Discover {
         Ok(())
     }
 
-    async fn saved_key(&self, profile: Profile, provider: Provider) -> Api<SavedKey> {
+    async fn saved_key(
+        &self,
+        profile: Profile,
+        provider: Provider,
+        purpose: store::KeyUse,
+    ) -> Api<SavedKey> {
         self.require_enabled(provider)?;
         let vault = self
             .vault
             .as_deref()
             .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-        let observation = store::read_for_check(&self.pool, profile.0, provider.id())
+        let observation = store::read_for_check(&self.pool, profile.0, provider.id(), purpose)
             .await
             .map_err(database_failed)?
             .ok_or(StatusCode::CONFLICT)?;
@@ -160,7 +167,7 @@ impl Discover {
             Ok(page) if !page.contacted => return true,
             Ok(_) => None,
             Err(Failure::ScopeTooLong | Failure::InvalidPage | Failure::Limit) => return true,
-            Err(Failure::KeyRejected) => Some("The provider rejected the saved API key."),
+            Err(Failure::KeyRejected) => Some(store::KEY_REFUSED),
             Err(Failure::Unavailable) => Some("The search provider could not be reached."),
             Err(Failure::UnexpectedReply) => {
                 Some("The search provider did not return a usable response.")
@@ -229,7 +236,13 @@ async fn search(
         .await
         .map(Json);
     }
-    let key = state.saved_key(profile, body.provider).await?;
+    let key = state
+        .saved_key(profile, body.provider, store::KeyUse::Search)
+        .await
+        .map_err(|status| match status {
+            StatusCode::CONFLICT => SearchError::ProviderSetupRequired(status),
+            other => SearchError::Status(other),
+        })?;
     let results = state
         .web
         .search_hosted(body.provider, Some(&key.plain), query, &body.domains, page)
@@ -252,6 +265,7 @@ fn database_failed(error: sqlx::Error) -> StatusCode {
 enum SearchError {
     Status(StatusCode),
     ScopeTooLong,
+    ProviderSetupRequired(StatusCode),
     EnginesRequired,
     EnginesChanged,
     EnginesMissing,
@@ -267,6 +281,9 @@ impl From<provider::Failure> for SearchError {
     fn from(failure: provider::Failure) -> Self {
         match failure {
             provider::Failure::ScopeTooLong => Self::ScopeTooLong,
+            provider::Failure::KeyRejected => {
+                Self::ProviderSetupRequired(StatusCode::UNPROCESSABLE_ENTITY)
+            }
             other => Self::Status(provider_failed(other)),
         }
     }
@@ -281,6 +298,7 @@ impl IntoResponse for SearchError {
         let (status, code) = match self {
             Self::Status(status) => return status.into_response(),
             Self::ScopeTooLong => (StatusCode::UNPROCESSABLE_ENTITY, "scope_too_long"),
+            Self::ProviderSetupRequired(status) => (status, "search_provider_setup_required"),
             Self::EnginesRequired => (StatusCode::CONFLICT, "searxng_engines_required"),
             Self::EnginesChanged => (StatusCode::CONFLICT, "searxng_engines_changed"),
             Self::EnginesMissing => (StatusCode::CONFLICT, "searxng_engines_missing"),

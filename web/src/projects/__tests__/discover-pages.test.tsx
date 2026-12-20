@@ -1,10 +1,20 @@
 import { expect, test } from "bun:test";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi, type Sent } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
 import type { SearchScope } from "../data/api";
-import { brave, emptyPage, enginesPath, searchPath, settings, settingsPath, tavily } from "./fixtures";
+import {
+  brave,
+  configuredEngines,
+  emptyPage,
+  enginesPath,
+  searchPath,
+  settings,
+  settingsPath,
+  tavily,
+} from "./fixtures";
+import { chooseProvider, providerPicker } from "./provider-picker";
 
 const models = Array.from({ length: 12 }, (_, index) => ({
   title: `Cable clip ${index + 1}`,
@@ -31,6 +41,7 @@ function clipSearch(
 
 async function open(credentials_available = true) {
   const api = fakeApi({
+    ...configuredEngines,
     [`GET ${settingsPath}`]: { body: { ...settings, credentials_available } },
     [post]: { body: firstPage },
   });
@@ -38,18 +49,18 @@ async function open(credentials_available = true) {
   const user = userEvent.setup();
   render(<ProjectsApp />);
   const input = await screen.findByRole<HTMLInputElement>("searchbox");
-  const provider = screen.getByRole<HTMLSelectElement>("combobox", { name: "Search with" });
-  return { user, api, input, provider };
+  return { user, api, input };
 }
 
 test("bundled search needs no vault and does not offer unavailable hosted connections", async () => {
-  const { user, input, provider } = await open(false);
-  expect(
-    within(provider)
-      .getAllByRole("option")
-      .map((option) => option.textContent),
-  ).toEqual(["SearXNG"]);
-  expect(screen.getByText(/upstream search engines/i)).toBeTruthy();
+  const { user, input } = await open(false);
+  await user.click(providerPicker());
+  expect(screen.getAllByRole("radio").map((radio) => radio.parentElement?.textContent)).toEqual([
+    "SearXNG · Built in · No key",
+  ]);
+  await user.keyboard("{Escape}");
+  expect(document.activeElement).toBe(providerPicker());
+  expect(screen.getByText(/your query is sent to Engine one/i)).toBeTruthy();
   await user.type(input, "clip{Enter}");
   expect(await screen.findByText(/12 results loaded/)).toBeTruthy();
   expect(screen.getByRole("article", { name: "Cable clip 12" })).toBeTruthy();
@@ -72,21 +83,21 @@ test("without built-in search the first usable key is selected, not the first ho
   const user = userEvent.setup();
   render(<ProjectsApp />);
   const input = await screen.findByRole<HTMLInputElement>("searchbox");
-  expect(screen.getByRole("combobox")).toHaveProperty("value", "tavily");
-  expect(screen.queryByRole("option", { name: "Brave Search" })).toBeNull();
+  expect(providerPicker().textContent).toContain("Tavily");
+  await user.click(providerPicker());
+  expect(screen.queryByRole("radio", { name: /Brave Search/ })).toBeNull();
   await user.type(input, "clip{Enter}");
   expect(await screen.findByText("Tavily: “clip”")).toBeTruthy();
 });
 
 test("staging a provider keeps results and selected sites until the next explicit search", async () => {
-  const { user, api, input, provider } = await open();
+  const { user, api, input } = await open();
   await user.click(screen.getByRole("button", { name: "Model Club" }));
   await user.type(input, "clip{Enter}");
   await screen.findByRole("article", { name: "Cable clip 12" });
-  expect(screen.queryByRole("option", { name: "Tavily" })).toBeNull();
   const hinge = { ...models[0], title: "Hinge clip" };
   api.route(post, clipSearch("brave", ["printables.com"], 1, { body: { ...emptyPage, results: [hinge] } }));
-  await user.selectOptions(provider, "brave");
+  await chooseProvider(user, "Brave Search");
   expect(screen.getByRole("heading", { name: "Results from SearXNG for “clip”" })).toBeTruthy();
   expect(screen.getByText(/Press Search to ask Brave Search/)).toBeTruthy();
   expect(input.value).toBe("clip");
@@ -100,7 +111,7 @@ test("staging a provider keeps results and selected sites until the next explici
 });
 
 test("further pages use the submitted scope, keep matches on failure and stop on a repeated page", async () => {
-  const { user, api, input, provider } = await open();
+  const { user, api, input } = await open();
   const domains = ["printables.com", "models.example"];
   const searxng_revision = "first-page-engines";
   api.route(post, clipSearch("searxng", domains, 1, { body: { ...firstPage, searxng_revision } }));
@@ -113,8 +124,8 @@ test("further pages use the submitted scope, keep matches on failure and stop on
   expect((await screen.findByRole("alert")).textContent).toMatch(/could not load more/i);
   expect(screen.getAllByRole("article")).toHaveLength(12);
   await user.click(screen.getByRole("button", { name: "Switch provider" }));
-  expect(document.activeElement === provider).toBe(true);
-  await user.selectOptions(provider, "brave");
+  expect(document.activeElement).toBe(screen.getByRole("radio", { name: /SearXNG/ }));
+  await chooseProvider(user, "Brave Search");
   const next = { ...models[0], title: "Snap clip", url: "https://printables.com/model/25" };
   const page = { results: [models[11], next, next], next_page: 3, partial: false, searxng_revision };
   api.route(post, clipSearch("searxng", domains, 2, { body: page }, searxng_revision));
@@ -132,9 +143,9 @@ test("further pages use the submitted scope, keep matches on failure and stop on
 test.each(["searxng", "brave"])(
   "%s can offer another page after filtering every hit, but not a non-advancing page",
   async (id) => {
-    const { user, api, input, provider } = await open();
+    const { user, api, input } = await open();
     const domains = ["printables.com", "models.example"];
-    await user.selectOptions(provider, id);
+    await chooseProvider(user, id === "searxng" ? "SearXNG" : "Brave Search");
     api.route(post, clipSearch(id, domains, 1, { body: { ...emptyPage, next_page: 2 } }));
     await user.type(input, "clip{Enter}");
     expect(await screen.findByText(/0 results loaded/)).toBeTruthy();
@@ -165,7 +176,7 @@ test.each([
   ["searxng_engines_required", "Choose search engines to start", "Choose search engines"],
   ["searxng_engines_missing", "Review your search engines", "Review search engines"],
 ])("typed %s directs the person to SearXNG settings", async (code, title, link) => {
-  const { user, api, input, provider } = await open();
+  const { user, api, input } = await open();
   api.route(post, { status: 409, body: { code } });
   await user.type(input, "clip{Enter}");
   expect(await screen.findByRole("heading", { name: title })).toBeTruthy();
@@ -173,14 +184,14 @@ test.each([
     "/settings?category=projects#searxng-engines",
   );
   await user.click(screen.getByRole("button", { name: "Switch provider" }));
-  expect(document.activeElement).toBe(provider);
-  expect(provider.value).toBe("searxng");
+  expect(document.activeElement).toBe(screen.getByRole("radio", { name: /SearXNG/ }));
+  expect(providerPicker().textContent).toContain("SearXNG");
   expect(input.value).toBe("clip");
 });
 
 test("the saved engine selection is visible in Discover and setup never sends a search", async () => {
   const api = fakeApi({
-    [`GET ${settingsPath}`]: { body: settings },
+    [`GET ${settingsPath}`]: { body: { ...settings, providers: [settings.providers[0]] } },
     [`GET ${enginesPath}`]: { body: { available: ["Engine one"], selected: [] } },
   });
   window.history.replaceState(null, "", "/projects/");
@@ -200,7 +211,7 @@ test.each([
 ])(
   "a revision conflict keeps the results and restarts the submitted search, not the current draft",
   async (conflict) => {
-    const { user, api, input, provider } = await open();
+    const { user, api, input } = await open();
     const domains = ["printables.com", "models.example"];
     const searxng_revision = "first";
     const page = { ...firstPage, searxng_revision, searxng_engines: ["Engine one", "Engine two"] };
@@ -208,7 +219,7 @@ test.each([
     await user.type(input, "clip{Enter}");
     await screen.findByRole("article", { name: "Cable clip 12" });
     await user.type(input, " modified");
-    await user.selectOptions(provider, "brave");
+    await chooseProvider(user, "Brave Search");
     await user.click(screen.getByRole("button", { name: "Model Club" }));
     api.route(post, clipSearch("searxng", domains, 2, conflict, searxng_revision));
     await user.click(screen.getByRole("button", { name: "Load more" }));
@@ -225,7 +236,7 @@ test.each([
     expect(await screen.findByRole("article", { name: "Fresh result" })).toBeTruthy();
     expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(input.value).toBe("clip modified");
-    expect(provider.value).toBe("brave");
+    expect(providerPicker().textContent).toContain("Brave Search");
   },
 );
 

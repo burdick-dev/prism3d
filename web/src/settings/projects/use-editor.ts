@@ -6,6 +6,7 @@ type Feedback = { kind: "success" | "error" | "provider-error" | "reload-error";
 const savedMessages: Record<SettingsAction["action"], string> = {
   save_provider: "Search provider connected.",
   remove_provider: "Key removed.",
+  set_default_provider: "Default search provider saved.",
   add_community: "Community added.",
   remove_community: "Community removed.",
 };
@@ -18,9 +19,11 @@ export function useEditor(refresh: Refresh) {
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
+  const [action, setAction] = useState<SettingsAction["action"]>();
 
   function clear() {
     setFeedback(undefined);
+    setAction(undefined);
   }
 
   async function save(update: SettingsAction) {
@@ -28,6 +31,7 @@ export function useEditor(refresh: Refresh) {
     running.current = true;
     setBusy(true);
     clear();
+    setAction(update.action);
     try {
       const result = await saveSettings(update, refresh);
       setFeedback(result);
@@ -49,7 +53,7 @@ export function useEditor(refresh: Refresh) {
     if (conflict) setFeedback(connectionChanged(isError));
   }
 
-  return { busy, feedback, clear, reload, save, refreshCheck };
+  return { action, busy, feedback, clear, reload, save, refreshCheck };
 }
 
 function finished(update: SettingsAction, result: Feedback) {
@@ -88,6 +92,8 @@ function rejectedFeedback(
 
 function saveRejection(action: SettingsAction["action"], outcome: "invalid" | "conflict") {
   if (action === "save_provider") return "Could not verify this API key. Check the key and try again.";
+  if (action === "set_default_provider")
+    return "Could not save this default. Choose a provider you can use or No default.";
   if (action !== "add_community") return saveFailed;
   if (outcome === "conflict") return "That domain is already a Discover community, or your list is full.";
   return "Could not add the community. Check the name and domain.";

@@ -58,8 +58,7 @@ impl Workshop {
 
     async fn person(&self) -> String {
         let profile = common::add_profile(&self.pool, "Ada").await;
-        let cookie = prism3d::session_cookie(common::session_key(), self.provider, profile);
-        format!("prism3d_session={cookie}")
+        common::profile_cookie(&self.pool, self.provider, profile).await
     }
 
     async fn send(

@@ -143,4 +143,40 @@ Tests show that a passkey is made only with a valid setup, invite, "Add a device
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+### Separate admission, identity and workshop permissions
+
+Proposed for [#365](https://github.com/burdick-dev/prism3d/issues/365). This amendment describes the target policy, not the permissions of an existing installation. See the [capability matrix and upgrade procedure](../development/workshop-permissions.md).
+
+> Every profile may operate the workshop, invite people, issue recovery codes and remove any profile. There is no role split yet. Roles, such as one that can watch prints but not start them, come in a later decision.
+
+~~Every profile may operate the workshop, invite people, issue recovery codes and remove any profile. There is no role split yet. Roles, such as one that can watch prints but not start them, come in a later decision.~~
+
+Passkeys and linked providers still prove identity. `prism3d` owns the current workshop grants for that local profile. There are two signed-in roles. A **Member** can prepare, queue and start their own work on an available, authorized printer without anyone else's approval. An **Admin** can also manage the shared queue, people, equipment, integrations and automation. **Guest** is the signed-out view, not an account. Check the action and resource on the server, not a role cached in the browser or session. Neither role grants another person's credentials, [project membership or downloads](0023-project-app.md#workshop-permissions-and-project-access).
+
+> A new workshop starts open, and while it is open its screens say so: anyone who can reach it can operate it.
+
+~~A new workshop starts open, and while it is open its screens say so: anyone who can reach it can operate it.~~
+
+With **Require sign-in** off, a signed-out visitor can view **Printers** and **Filament** without changing workshop data or operating equipment. Use the same pages as signed-in people, not a separate status dashboard. Hide **Library** and **Workspace** and require sign-in for direct access. With the switch on, both read-only pages also require sign-in. In either mode a person can sign in and use their own grants. Only an Admin can change the switch. Keep the address and sign-in safety checks above.
+
+> A signed-in person can create an invite code.
+>
+> A signed-in person can create a recovery code for someone else's profile, for when that person has lost every passkey.
+>
+> People settings lists each profile's passkeys, so anyone in the workshop can remove a lost one.
+
+~~A signed-in person can create an invite code.~~
+
+~~A signed-in person can create a recovery code for someone else's profile, for when that person has lost every passkey.~~
+
+~~People settings lists each profile's passkeys, so anyone in the workshop can remove a lost one.~~
+
+Only an Admin can invite a new workshop Member or change another profile's workshop access. Promotion is a separate decision. Manage passkeys and linked identities on one's own profile only. A workshop grant must not let anyone mint a sign-in for another person. Replace cross-profile recovery codes with [personal recovery and a deployment-only way to restore administration](../development/workshop-permissions.md#recovery).
+
+> A profile cannot be removed while no other profile could sign in, so a workshop is never left with no one who can.
+
+~~A profile cannot be removed while no other profile could sign in, so a workshop is never left with no one who can.~~
+
+The first setup creates an Admin atomically. Preserve at least one Admin with a usable way in across removals, demotions, suspensions and credential changes. Serialize these decisions, including concurrent changes by two Admins. Never elect an Admin by sign-in order on an existing workshop.

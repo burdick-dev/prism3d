@@ -42,7 +42,7 @@ impl Workshop {
         let before = self.prusa.calls();
         let response = common::client()
             .get(self.fleet_url())
-            .header(header::COOKIE, self.cookie(profile))
+            .header(header::COOKIE, self.cookie(profile).await)
             .send()
             .await
             .unwrap();
@@ -64,7 +64,7 @@ impl Workshop {
 
     async fn update(&self, profile: Uuid, action: &str, printer: &Value) -> StatusCode {
         common::client().post(format!("{}/{action}", self.fleet_url()))
-            .header(header::COOKIE, self.cookie(profile))
+            .header(header::COOKIE, self.cookie(profile).await)
             .header(header::ORIGIN, &self.origin)
             .json(&json!({"id":printer["id"],"account_id":printer["account_id"],"revision":printer["revision"]}))
             .send().await.unwrap().status()

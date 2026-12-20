@@ -38,6 +38,9 @@ pub fn reporting_broker(
 }
 
 fn setup(serial: &str, code: &str) -> (String, Broker) {
+    // rumqttd uses ServerConfig::builder(), but tests link both AWS-LC and ring.
+    // Parallel fixtures may have already installed the process-wide default.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()

@@ -7,6 +7,12 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false
 
+# Both MQTT releases require rustls-webpki 0.102, and the broker also pulls in rustls 0.22.
+# Remove these pins when both releases include https://github.com/bytebeamio/rumqtt/pull/1037.
+[patch.crates-io]
+rumqttc = { git = "https://github.com/bytebeamio/rumqtt.git", rev = "0b0ed643208cf77190e9d5cf08f3e3eece6e3ec3" }
+rumqttd = { git = "https://github.com/bytebeamio/rumqtt.git", rev = "0b0ed643208cf77190e9d5cf08f3e3eece6e3ec3" }
+
 # Size and complexity limits. The thresholds are in clippy.toml.
 [workspace.lints.clippy]
 too_many_lines = "warn"

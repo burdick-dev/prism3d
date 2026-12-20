@@ -30,6 +30,9 @@ pub struct Writing<'a> {
     pub sealed_key: Option<&'a [u8]>,
     /// The settings key a new key was sealed with.
     pub sealed_by: Option<&'a SettingsKey>,
+    /// Without a new key, whether the change was checked with the saved key, at the address it
+    /// keeps. Another change that moves the provider meanwhile then refuses it.
+    pub keeps_key: bool,
 }
 
 /// How a save ended. Nothing is written unless it is `Saved`.
@@ -44,6 +47,8 @@ pub enum Outcome {
     KeyNeeded,
     /// The new key was sealed with a settings key other than the one the database names.
     KeyMismatch,
+    /// Another change moved the provider after this one was checked with its saved key.
+    Changed,
 }
 
 macro_rules! columns {
@@ -73,14 +78,6 @@ pub async fn one(pool: &PgPool, id: Uuid) -> Result<Option<Saved>, sqlx::Error> 
     .bind(id)
     .fetch_optional(pool)
     .await
-}
-
-/// The kind a provider was added as, which never changes.
-pub async fn kind(pool: &PgPool, id: Uuid) -> Result<Option<Kind>, sqlx::Error> {
-    sqlx::query_scalar("select kind from ai_providers where id = $1")
-        .bind(id)
-        .fetch_optional(pool)
-        .await
 }
 
 /// Connects a new provider as `id`, the id its key was sealed for.
@@ -129,12 +126,18 @@ pub async fn change(
     .await?;
     let sealed = match current {
         None => return Ok(Outcome::Missing),
+        Some(current) if moved(&current, writing) => return Ok(Outcome::Changed),
         Some(current) => kept_key(current, writing),
     };
     // A native provider takes no address, so an edit keeps its key; the table refuses one without.
     let outcome = update(&mut change, id, writing, sealed).await?;
     change.commit().await?;
     Ok(outcome)
+}
+
+/// Whether the provider is no longer where the change was checked with its saved key.
+fn moved(current: &Saved, writing: &Writing<'_>) -> bool {
+    writing.keeps_key && current.address.as_deref() != writing.address
 }
 
 /// The key to keep: the new one, else the one the provider has while its address stays.

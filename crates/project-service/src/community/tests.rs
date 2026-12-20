@@ -22,6 +22,7 @@ struct Provider {
     exchanges: AtomicUsize,
     invalid: std::sync::atomic::AtomicBool,
     limited: std::sync::atomic::AtomicBool,
+    unavailable: std::sync::atomic::AtomicBool,
     entered: tokio::sync::Notify,
     release: tokio::sync::Notify,
 }
@@ -55,6 +56,12 @@ async fn inspect_token(
     Form(fields): Form<HashMap<String, String>>,
 ) -> (StatusCode, Json<Value>) {
     assert_eq!(fields["token"], TOKEN);
+    if provider.unavailable.load(Ordering::SeqCst) {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error":TOKEN})),
+        );
+    }
     if provider.limited.load(Ordering::SeqCst) {
         return (StatusCode::TOO_MANY_REQUESTS, Json(json!({"error":TOKEN})));
     }
@@ -280,6 +287,12 @@ async fn only_a_verified_replacement_can_change_the_saved_grant() {
     app.finish(ADA, &state, "code=refused", "failed").await;
     app.finish(ADA, &state, "code=ok", "stale").await;
     assert_eq!(app.status(ADA).await, saved);
+    app.provider.unavailable.store(true, Ordering::SeqCst);
+    let outage = app.action("test", revision).await;
+    assert_eq!(outage.status(), StatusCode::BAD_GATEWAY);
+    assert!(outage.bytes().await.unwrap().is_empty());
+    assert_eq!(app.status(ADA).await, saved);
+    app.provider.unavailable.store(false, Ordering::SeqCst);
     app.provider.limited.store(true, Ordering::SeqCst);
     let limited = app.begin(revision).await;
     app.finish(ADA, &limited, "code=limited", "limited").await;

@@ -6,7 +6,10 @@ import { type SwitchLight, useCameraViews } from "../camera-views";
 
 test("floating a fleet feed replaces a watched float without adopting the fleet feed or operating its light", async () => {
   const sent: string[] = [];
-  const switchLight: SwitchLight = async (printer, command) => sent.push(`${printer.id}: ${command}`);
+  const switchLight: SwitchLight = async (printer, command) => {
+    sent.push(`${printer.id}: ${command}`);
+    return true;
+  };
   const { result } = renderHook(() => useCameraViews(switchLight));
   await act(() => result.current.toggle(printer({ id: "card", light_on: false })));
   act(() => result.current.float("card"));
@@ -23,7 +26,7 @@ test("floating a fleet feed replaces a watched float without adopting the fleet 
 test("a desktop float returns to its still-watched card when the viewport becomes narrow", () => {
   const { happyDOM, innerWidth } = window as unknown as GlobalWindow;
   try {
-    const { result } = renderHook(() => useCameraViews(async () => {}));
+    const { result } = renderHook(() => useCameraViews(async () => true));
     act(() => result.current.toggle(printer({ id: "card" })));
     act(() => result.current.float("card"));
     expect(result.current.floating).toBe("card");

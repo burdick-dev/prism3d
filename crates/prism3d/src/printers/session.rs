@@ -2,6 +2,7 @@
 //! Controls are sent to that task, so only it ever talks to the printer.
 
 mod commands;
+mod observation;
 mod pictures;
 
 use std::collections::HashMap;
@@ -36,6 +37,7 @@ use commands::Command;
 #[derive(Clone)]
 pub struct Sessions {
     tasks: Tasks,
+    configuration: Arc<tokio::sync::Mutex<()>>,
     every: Duration,
     history: History,
     plate_images: Pictures,
@@ -58,6 +60,7 @@ impl Sessions {
         let nudges = broadcast::channel(64).0;
         Self {
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            configuration: Arc::default(),
             every,
             history: History::default(),
             plate_images: Pictures::announcing(nudges.clone()),
@@ -67,6 +70,12 @@ impl Sessions {
             bambu_files: None,
             nudges,
         }
+    }
+
+    /// Serialize binding changes and session replacement with Bambu observations and publishing.
+    /// No caller holds this while waiting for a status report over the network.
+    pub(super) fn configuration(&self) -> &tokio::sync::Mutex<()> {
+        &self.configuration
     }
 
     /// The printers whose plate image or finish photo changes, as they change.
@@ -155,6 +164,7 @@ impl Sessions {
         }
         let (commands, inbox) = mpsc::channel(8);
         let mut live = printer.protocol.live();
+        live.record_bambu_mode_with(self.mode_recorder(&pool, &printer));
         if let Some(port) = self.bambu_files {
             live.reach_bambu_files_on(port);
         }
@@ -166,6 +176,7 @@ impl Sessions {
             printer,
             every: self.every,
             tasks: self.tasks.clone(),
+            configuration: self.configuration.clone(),
             history: self.history.clone(),
             plate_images: self.plate_images.clone(),
             fetched: Fetched::default(),
@@ -203,6 +214,7 @@ struct Session {
     live: Live,
     every: Duration,
     tasks: Tasks,
+    configuration: Arc<tokio::sync::Mutex<()>>,
     history: History,
     plate_images: Pictures,
     fetched: Fetched,
@@ -299,23 +311,23 @@ impl Session {
     async fn keep(&self, update: &PrinterStatus) {
         let sample = {
             let tasks = self.tasks.lock().expect("printer sessions");
-            self.is_current(&tasks)
+            Self::is_current(&tasks, self.id)
                 .then(|| self.history.note(self.id, update, unix_now()))
         };
         history::keep(&self.pool, &self.printer, sample.flatten()).await;
     }
 
     /// Whether this task is still the one registered for its printer.
-    fn is_current(&self, tasks: &HashMap<Uuid, Handle>) -> bool {
+    fn is_current(tasks: &HashMap<Uuid, Handle>, id: Uuid) -> bool {
         tasks
-            .get(&self.id)
+            .get(&id)
             .is_some_and(|handle| handle.task.id() == tokio::task::id())
     }
 
     /// Removes this session's entry, unless a newer session for the printer already replaced it.
     fn forget(&self) {
         let mut tasks = self.tasks.lock().expect("printer sessions");
-        if self.is_current(&tasks) {
+        if Self::is_current(&tasks, self.id) {
             tasks.remove(&self.id);
             self.history.forget(self.id);
             self.plate_images.forget(self.id);
@@ -330,6 +342,7 @@ pub async fn resume(
     http: &reqwest::Client,
     sessions: &Sessions,
 ) -> Result<(), sqlx::Error> {
+    store::reset_modes(pool).await?;
     for printer in store::connections(pool).await? {
         sessions.watch(http.clone(), pool.clone(), printer);
     }

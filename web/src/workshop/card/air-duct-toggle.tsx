@@ -1,12 +1,13 @@
 import "./air-duct-toggle.css";
 import { useEffect, useRef, useState } from "react";
 import type { AirDuct } from "../data/details";
-import { notices, type Outcome } from "../data/requests";
+import { notices } from "../data/requests";
+import type { SetAirDuct } from "./air-duct-switch";
 
 /** The two modes the toggle flips between: Exhaust (mode 0) cools, Recirculate (mode 1) heats. */
 const modes = [
-  { mode: 0, name: "Exhaust", tone: "cool", detail: "Cooling: venting chamber air out" },
-  { mode: 1, name: "Recirculate", tone: "heat", detail: "Heating: keeping warm air in" },
+  { mode: 0, name: "Exhaust", tone: "cool", detail: "Cooling: venting chamber air out", Icon: ExhaustIcon },
+  { mode: 1, name: "Recirculate", tone: "heat", detail: "Heating: keeping warm air in", Icon: RecirculateIcon },
 ] as const;
 
 /**
@@ -15,15 +16,7 @@ const modes = [
  * flips it while the printer is idle; while the printer confirms, the knob shows a spinner ring.
  * While it prints, a tap says why it cannot. A refusal shows under it.
  */
-export function AirDuctToggle({
-  duct,
-  idle,
-  onSet,
-}: {
-  duct: AirDuct;
-  idle: boolean;
-  onSet: (mode: number) => Promise<Outcome>;
-}) {
+export function AirDuctToggle({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; onSet?: SetAirDuct }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -34,15 +27,19 @@ export function AirDuctToggle({
     };
   }, []);
   // A mode the printer reports that is neither is shown by its number, not as Exhaust.
-  const known = modes.find((each) => each.mode === duct.mode);
-  const now = known ?? { mode: duct.mode, name: `Mode ${duct.mode}`, tone: "unknown", detail: null };
-  const next = modes.find((each) => each.mode !== duct.mode && duct.modes.includes(each.mode));
+  const { name, tone, detail, Icon } = modes.find((each) => each.mode === duct.mode) ?? {
+    name: `Mode ${duct.mode}`,
+    tone: "unknown",
+    detail: null,
+    Icon: null,
+  };
+  const change = availableChange(duct, onSet);
   async function flip() {
-    if (!next || busy) return;
+    if (!change || busy) return;
     if (!idle) return setNotice(notices.airDuctIdleOnly);
     setNotice(null);
     setBusy(true);
-    const outcome = await onSet(next.mode);
+    const outcome = await change.send();
     if (!mounted.current) return;
     setBusy(false);
     setNotice(outcome.ok ? null : outcome.notice);
@@ -52,25 +49,31 @@ export function AirDuctToggle({
       <div className="duct-row">
         <button
           type="button"
-          className={`duct-switch ${now.tone}`}
-          aria-label={`Air duct: ${now.name}`}
-          title={next ? `Switch to ${next.name}` : undefined}
+          className={`duct-switch ${tone}`}
+          aria-label={`Air duct: ${name}`}
+          title={change?.hint}
           aria-busy={busy}
-          disabled={!next}
+          disabled={!change}
           onClick={() => void flip()}
         >
-          <span className={busy ? "knob busy" : "knob"}>
-            {now.mode === 0 ? <ExhaustIcon /> : now.mode === 1 ? <RecirculateIcon /> : null}
-          </span>
+          <span className={busy ? "knob busy" : "knob"}>{Icon ? <Icon /> : null}</span>
         </button>
         <p>
-          <strong>Air duct · {now.name}</strong>
-          {now.detail ? <small>{now.detail}</small> : null}
+          <strong>Air duct · {name}</strong>
+          {detail ? <small>{detail}</small> : null}
         </p>
       </div>
       {notice ? <p role="alert">{notice}</p> : null}
     </div>
   );
+}
+
+/** No control without both permission to write and an alternative the printer supports. */
+function availableChange(duct: AirDuct, onSet?: SetAirDuct) {
+  if (!onSet) return;
+  const next = modes.find((each) => each.mode !== duct.mode && duct.modes.includes(each.mode));
+  if (!next) return;
+  return { hint: `Switch to ${next.name}`, send: () => onSet(next.mode) };
 }
 
 function ExhaustIcon() {

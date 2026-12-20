@@ -43,7 +43,6 @@ pub use models::Model;
 pub(crate) use profile_preferences::routes as profile_preference_routes;
 pub use protocol::Control;
 pub use protocol::ControlError;
-pub use protocol::ProbeError;
 pub use protocol::Protocol;
 pub use session::SendError;
 pub use session::Sessions;

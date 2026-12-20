@@ -56,9 +56,12 @@ pub(in crate::printers) async fn record(
              light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
              details = CASE WHEN $6 THEN $15 ELSE details END,
              errors = CASE WHEN $19 THEN $20 ELSE errors END,
-             door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END
+             door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END,
+             developer_mode = CASE WHEN NOT $19 THEN 'unverified' ELSE developer_mode END,
+             bambu_observation_version = bambu_observation_version +
+                 CASE WHEN NOT $19 AND developer_mode <> 'unverified' THEN 1 ELSE 0 END
          where id = $1 and address = $16 and access_token is not distinct from $17
-           and serial is not distinct from $18",
+           and serial is not distinct from $18 and connection_revision = $22",
     )
     .bind(printer.id)
     .bind(&update.state)
@@ -81,7 +84,68 @@ pub(in crate::printers) async fn record(
     .bind(answered)
     .bind(Json(&update.errors))
     .bind(update.errors.iter().any(|error| error.message == DOOR_OPEN))
+    .bind(printer.revision)
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::printers::protocol::BambuObservation;
+    use crate::printers::protocol::DeveloperMode;
+    use crate::printers::store;
+    use serde_json::json;
+    use uuid::Uuid;
+
+    #[tokio::test]
+    async fn telemetry_does_not_restore_consent_or_keep_a_mode_from_an_unavailable_connection() {
+        let postgres = test_support::postgres().await;
+        let pool = &postgres.pool;
+        crate::migrate(pool).await.expect("migrate");
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "insert into printers (id, name, protocol, address, bambu_manual)
+             values ($1, 'Printer', 'bambu', 'printer.test', true)",
+        )
+        .bind(id)
+        .execute(pool)
+        .await
+        .expect("printer");
+        let printer = store::connection(pool, id).await.unwrap().unwrap();
+        let status = crate::printers::bambu::parse_report(&json!({
+            "print": {"gcode_state": "RUNNING", "bed_temper": 61.0}
+        }));
+
+        assert!(
+            store::record_mode(
+                pool,
+                &printer,
+                BambuObservation {
+                    mode: DeveloperMode::Off,
+                    ..BambuObservation::default()
+                },
+            )
+            .await
+            .expect("record Off without depending on the observation history")
+        );
+        assert!(record(pool, &printer, &status).await.unwrap());
+        assert!(
+            record(pool, &printer, &PrinterStatus::unavailable())
+                .await
+                .unwrap()
+        );
+        let stored: (String, bool, String, f64) = sqlx::query_as(
+            "select developer_mode, bambu_manual, job_state, bed_temp from printers where id = $1",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .expect("stored poll");
+        assert_eq!(
+            stored,
+            ("unverified".into(), false, "printing".into(), 61.0)
+        );
+    }
 }

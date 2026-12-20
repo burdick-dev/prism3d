@@ -127,6 +127,10 @@
   background: var(--sunken);
 }
 
+.camera-print-overlay .camera-light:disabled {
+  opacity: 0.58;
+}
+
 .camera-print-progress {
   position: absolute;
   inset: auto 0 0;

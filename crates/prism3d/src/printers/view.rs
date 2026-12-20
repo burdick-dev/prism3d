@@ -10,6 +10,7 @@ use super::Sessions;
 use super::camera;
 use super::errors;
 use super::models;
+use super::protocol::{BambuControls, DeveloperMode};
 use super::status::Details;
 use super::status::Slot;
 use super::status::Toolhead;
@@ -38,6 +39,13 @@ pub(super) struct PrinterView {
     has_token: bool,
     /// A Bambu printer's serial number. It is printed on the printer, so it is not a secret.
     serial: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    developer_mode: Option<DeveloperMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bambu_controls: Option<BambuControls>,
+    /// The binding a Bambu setup draft saw, not a credential.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    connection_revision: Option<Uuid>,
     details: Details,
     /// The errors the printer reports, in Prism3D's words with their levels, most serious first.
     errors: Vec<errors::Shown>,
@@ -91,6 +99,7 @@ impl PrinterView {
     /// The printer as the card shows it, with its slots described from the filament catalog.
     pub(super) fn new(printer: store::Printer, filaments: &Catalog) -> Self {
         let model = models::resolve(printer.model.as_deref());
+        let developer_mode = printer.developer_mode.as_deref().map(DeveloperMode::parse);
         let offline = printer.status.as_deref() == Some("unavailable");
         let printing = !offline && printer.job_state.as_deref() == Some("printing");
         let mut toolheads = printer.toolheads.map(|json| json.0).unwrap_or_default();
@@ -140,6 +149,10 @@ impl PrinterView {
             light_on: printer.light_on,
             has_token: printer.has_token,
             serial: printer.serial,
+            developer_mode,
+            bambu_controls: developer_mode
+                .map(|mode| BambuControls::effective(mode, printer.bambu_manual)),
+            connection_revision: developer_mode.map(|_| printer.connection_revision),
             details,
             errors,
             settable,

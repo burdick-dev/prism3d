@@ -1,5 +1,5 @@
 import type { Printer } from "./printers";
-import { keys, refresh, streamIs, workshopClient } from "./query";
+import { keys, refresh, streamIs, successfulPrinterList, workshopClient } from "./query";
 
 /** The workshop's change stream (ADR 0020). */
 export const STREAM = "/api/printers/events";
@@ -51,9 +51,9 @@ export async function readCurrent(read: () => Promise<Printer[]>): Promise<Print
  */
 function change(apply: Change) {
   if (reading.size > 0) heard.push({ after: started, apply });
-  const state = workshopClient.getQueryState<Printer[]>(keys.printers);
-  if (state?.data && state.status === "success") {
-    workshopClient.setQueryData<Printer[]>(keys.printers, apply(state.data));
+  const list = successfulPrinterList();
+  if (list) {
+    workshopClient.setQueryData<Printer[]>(keys.printers, apply(list));
   } else if (reading.size === 0) {
     void workshopClient.invalidateQueries({ queryKey: keys.printers }, { cancelRefetch: false });
   }

@@ -1,6 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { printer } from "../../__tests__/fixtures";
-import { fleetCounts, formatLeft, idle, jobTitle, progressPercent, reach, secondsLeft, slotLabel } from "../printers";
+import { printer, x1cModel } from "../../__tests__/fixtures";
+import { noDetails } from "../details";
+import {
+  availableControls,
+  fleetCounts,
+  formatLeft,
+  idle,
+  jobTitle,
+  type Printer,
+  progressPercent,
+  reach,
+  secondsLeft,
+  slotLabel,
+} from "../printers";
 import { enclosureReadings, toolheadReadings } from "../readings";
 
 describe("printer reach", () => {
@@ -44,6 +56,51 @@ describe("printer reach", () => {
     expect(progressPercent(offline)).toBeNull();
     expect(jobTitle(printer())).toBe("No active job");
     expect(progressPercent(printer({ job_state: "printing", job_progress: 0.64 }))).toBe(64);
+  });
+});
+
+describe("available printer controls", () => {
+  test.each([
+    ["printing", true, false],
+    ["paused", false, true],
+  ] as const)("keeps the last %s job actions visible when offline, but not the light", (job_state, pause, resume) => {
+    const controls = availableControls(printer({ status: "unavailable", job_state, light_on: false }));
+    expect(controls).toMatchObject({ pause, resume, stop: true, online: false, light: false });
+  });
+
+  test("only a live, idle printer can offer reported motion", () => {
+    const motion = { homed: "xyz", can_extrude: false, steps: [1, 10] };
+    const reported = printer({ job_state: "complete", light_on: false, details: { ...noDetails, motion } });
+    expect(availableControls(reported)).toMatchObject({ motion, online: true, light: true, stop: false });
+    expect(availableControls({ ...reported, status: "unavailable" }).motion).toBeUndefined();
+    expect(availableControls({ ...reported, job_state: null }).motion).toBeUndefined();
+    expect(availableControls({ ...reported, job_state: "printing" }).motion).toBeUndefined();
+    expect(availableControls(printer()).motion).toBeUndefined();
+    expect(availableControls(printer()).light).toBe(false);
+  });
+
+  const accessCases: [string, Partial<Printer>, { monitoring: boolean; automatic: boolean }][] = [
+    ["Moonraker", {}, { monitoring: false, automatic: true }],
+    ["Bambu without consent", { model: x1cModel }, { monitoring: true, automatic: false }],
+    [
+      "Bambu with manual confirmation",
+      { model: x1cModel, developer_mode: "unverified", bambu_controls: "manual" },
+      { monitoring: false, automatic: false },
+    ],
+    [
+      "verified Bambu",
+      { model: x1cModel, developer_mode: "on", bambu_controls: "verified" },
+      { monitoring: false, automatic: true },
+    ],
+    [
+      "Bambu reporting Off",
+      { model: x1cModel, developer_mode: "off", bambu_controls: "verified" },
+      { monitoring: true, automatic: false },
+    ],
+  ];
+
+  test.each(accessCases)("%s keeps command access separate from the reported light", (_, state, access) => {
+    expect(availableControls(printer({ light_on: false, ...state }))).toMatchObject({ light: true, ...access });
   });
 });
 

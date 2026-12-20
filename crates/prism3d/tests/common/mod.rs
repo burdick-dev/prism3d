@@ -2,11 +2,14 @@
 //! Each test file uses only part of this, so unused items are expected.
 #![allow(dead_code)]
 
+pub mod sse;
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use prism3d::AppState;
 use prism3d::Sessions;
+use serde_json::Value;
 use sqlx::PgPool;
 
 pub const SESSION_KEY: &[u8; 32] = b"0123456789abcdef0123456789abcdef";
@@ -76,6 +79,13 @@ pub async fn serve(pool: &PgPool) -> App {
     serve_with(pool, Options::default()).await
 }
 
+/// Starts the default app on a fresh disposable database, without saving any printers.
+pub async fn serve_with_database() -> (Database, App) {
+    let db = database().await;
+    let app = serve(&db.pool).await;
+    (db, app)
+}
+
 pub async fn serve_with(pool: &PgPool, options: Options) -> App {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -112,6 +122,30 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
     let router = prism3d::router(state.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
     App { url, state }
+}
+
+/// Waits for the single test printer as the workshop sees it, from the list or a live update.
+pub async fn listed_when(app: &App, wait: Duration, ready: impl Fn(&Value) -> bool) -> Value {
+    tokio::time::timeout(wait, async {
+        // Subscribe first so an update between the snapshot and the wait is buffered.
+        let mut stream = sse::Stream::open(app).await;
+        let printers: Vec<Value> = reqwest::get(format!("{}/api/printers", app.url))
+            .await
+            .expect("list printers")
+            .error_for_status()
+            .expect("printer list response")
+            .json()
+            .await
+            .expect("printer list JSON");
+        if let Some(printer) = printers.into_iter().next()
+            && ready(&printer)
+        {
+            return printer;
+        }
+        stream.find("printer", ready).await
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the printer never reached the expected state within {wait:?}"))
 }
 
 /// The providers a providers file lists, with every secret it names read as `secret`.

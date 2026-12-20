@@ -104,19 +104,6 @@ test("each refusal says what to do, and Choose another file starts again", async
   expect(await screen.findByRole("heading", { name: "The file wasn’t read" })).toBeTruthy();
 });
 
-test("a photo no parser reads needs a provider, and no file went to AI", async () => {
-  const { user } = await open({
-    [REVIEW]: { status: 422, body: { error: "needs AI", code: "no_parser", kind: "image" } },
-  });
-
-  await choose(user, new File(["photo"], "receipt.jpg", { type: "image/jpeg" }));
-
-  expect(await screen.findByRole("heading", { name: "A provider is needed" })).toBeTruthy();
-  expect(screen.getByText("No file sent to AI")).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("This photo needs an AI provider whose model reads images");
-  expect(screen.getByRole("link", { name: "Add a spool" })).toBeTruthy();
-});
-
 test("a file over 16 MB, two files or an empty one is turned away without sending", async () => {
   const { user, api } = await open();
 

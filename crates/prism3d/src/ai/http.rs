@@ -22,9 +22,7 @@ use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
 use super::check;
-use super::check::Target;
 use super::key_check;
-use super::provider;
 use super::provider::Edit;
 use super::provider::Form;
 use super::provider::Kind;
@@ -39,6 +37,13 @@ use crate::error;
 use crate::error::ApiError;
 use crate::error::ApiResult;
 use crate::sign_in::current_profile;
+use sent::Checked;
+use sent::Sent;
+use sent::edit_key;
+use sent::new_key;
+use sent::sealed;
+
+mod sent;
 
 const UNAUTHORIZED: ApiError = ApiError::Status(StatusCode::UNAUTHORIZED);
 const NOT_FOUND: ApiError = ApiError::Status(StatusCode::NOT_FOUND);
@@ -287,104 +292,6 @@ pub(super) fn refused(refusal: Refusal) -> ApiError {
     }
 }
 
-/// What a form sent, with the provider's kind.
-struct Sent<'a> {
-    kind: Kind,
-    address: Option<&'a str>,
-    confirmed_host: Option<&'a str>,
-    key: Option<&'a str>,
-}
-
-/// A form whose kind and address met the rules.
-struct Checked {
-    kind: Kind,
-    address: Option<provider::Address>,
-}
-
-impl Checked {
-    fn of(sent: &Sent<'_>) -> ApiResult<Self> {
-        let address =
-            provider::address_for(sent.kind, sent.address, sent.confirmed_host).map_err(refused)?;
-        Ok(Self {
-            kind: sent.kind,
-            address,
-        })
-    }
-
-    /// Whom the connection belongs to: the workshop, for a confirmed local service with no key,
-    /// else `profile`.
-    fn owner(&self, profile: Uuid, keyed: bool) -> Option<Uuid> {
-        (!self.shared(keyed)).then_some(profile)
-    }
-
-    /// Whether the connection would be the workshop's: a confirmed local service with no key.
-    fn shared(&self, keyed: bool) -> bool {
-        let confirmed = self
-            .address
-            .as_ref()
-            .and_then(|address| address.confirmed.as_deref());
-        store::for_workshop(self.kind, confirmed, keyed)
-    }
-
-    fn url(&self) -> Option<&str> {
-        self.address.as_ref().map(|address| address.url.as_str())
-    }
-
-    fn target(&self) -> Target<'_> {
-        Target {
-            kind: self.kind,
-            address: self
-                .address
-                .as_ref()
-                .map(|address| (address.url.as_str(), address.confirmed.is_some())),
-        }
-    }
-
-    fn writing<'a>(&'a self, state: &'a AppState, sealed: Option<&'a [u8]>) -> Writing<'a> {
-        Writing {
-            owner: None,
-            kind: self.kind,
-            address: self.url(),
-            confirmed_host: self
-                .address
-                .as_ref()
-                .and_then(|address| address.confirmed.as_deref()),
-            sealed_key: sealed,
-            sealed_by: sealed.and(state.settings_key.as_deref()),
-            keeps_key: false,
-        }
-    }
-}
-
-/// The key an edit is checked with: the saved one when it keeps it, else the one it sent.
-fn edit_key(
-    state: &AppState,
-    current: &Saved,
-    sent: &Sent<'_>,
-    keeps_key: bool,
-) -> ApiResult<Option<String>> {
-    if keeps_key {
-        check::saved_key(state, current)
-    } else {
-        new_key(sent)
-    }
-}
-
-/// The form's new key, as the provider is sent it; none when it sent none.
-fn new_key(sent: &Sent<'_>) -> ApiResult<Option<String>> {
-    sent_key(sent.key)
-        .map(provider::key)
-        .transpose()
-        .map_err(refused)
-}
-
-/// The form's new key, sealed for the connection `bound`; none when it sent none.
-fn sealed(state: &AppState, bound: Bound, sent: &Sent<'_>) -> ApiResult<Option<Vec<u8>>> {
-    sent_key(sent.key)
-        .map(|new| seal(state, bound, new))
-        .transpose()
-}
-
 pub(super) fn saved(outcome: Outcome) -> ApiResult<Summary> {
     match outcome {
         Outcome::Saved(saved) => Ok(Summary::from(saved)),
@@ -394,16 +301,4 @@ pub(super) fn saved(outcome: Outcome) -> ApiResult<Summary> {
         Outcome::KeyMismatch => Err(ApiError::Conflict(NO_SETTINGS_KEY)),
         Outcome::Changed => Err(CHANGED),
     }
-}
-
-fn seal(state: &AppState, bound: Bound, new: &str) -> ApiResult<Vec<u8>> {
-    let key = provider::key(new).map_err(refused)?;
-    let vault = state
-        .settings_key
-        .as_ref()
-        .ok_or(ApiError::Conflict(NO_SETTINGS_KEY))?;
-    vault.seal(bound, &key).ok_or_else(|| {
-        tracing::error!("sealing an AI provider key failed");
-        ApiError::Internal
-    })
 }

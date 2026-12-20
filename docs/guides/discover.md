@@ -82,11 +82,19 @@ Tavily Basic returns at most 20 candidates in one request. Brave supports up to 
 
 ## Community accounts
 
-Community accounts are optional and private to your Prism3D profile. They do not change public search, model previews, **Open on site** or the file handoff. A search key isn't a community login. Never enter a community password, verification code, cookie or access token in Prism3D.
+Open **Settings → General → Connected accounts** or follow the shortcut from **Settings → Library**. Connections are optional and private to your Prism3D profile. They do not change public search, model previews, **Open on site** or the file handoff. A search key isn't a community login. Never enter a community password, verification code, cookie or access token in Prism3D.
+
+**Prusa account (experimental).** When [Prusa account linking is enabled](../development/README.md#prusa-account-experimental), choose a connection name, then continue to Prusa to sign in. No cloud API key is needed. Return in the same browser and Prism3D profile within ten minutes. You can connect more than one account under different names.
+
+After sign-in Prism3D looks for printers on that connection. Choose **Review printers** or **Not now**. You can also choose **Check for new printers** later, or start from **Add printer → Prusa Connect**. A failed lookup does not undo sign-in or affect Printables.
+
+Select the printers you want and test them. Retry failures or continue with only the printers that passed. Check the names, locations and count before you confirm. Nothing is added automatically. Each printer is added for your profile, not everyone in the workshop.
+
+On **Printers**, your Prusa Connect section shows the last checked state. Choose **Refresh** to check again. It does not continuously monitor jobs or offer cloud controls. Removing a printer from this section does not delete it at Prusa. Removing a connection removes its printers from your profile without changing anyone else's connections or the shared PrusaLink setup.
 
 **Snapmaker Space** is a built-in **Search in** filter for `space.snapmaker.com`. If your operator has replaced the default sites, you can add that domain under **Discover communities**. Use **Open on site** to sign in with your [existing Snapmaker account](https://wiki.snapmaker.com/en/snapmaker_space/FAQ_for_Snapmaker_Space), choose a print profile and download the 3MF. Return to Discover to import the file. Prism3D doesn't link the account or sync your saved models.
 
-**MyMiniFactory** supports connecting and checking an account when the operator has registered the workshop. In **Settings → Library → Community accounts**, choose **Connect**, then sign in and review consent on MyMiniFactory. Return in the same browser, signed into the same Prism3D profile, within ten minutes. The provider handles any MFA. Only the latest attempt can finish. A failed replacement leaves the existing connection intact.
+**MyMiniFactory** supports connecting and checking an account when the operator has registered the workshop. In **Connected accounts**, choose **Connect**, then sign in and review consent on MyMiniFactory. Return in the same browser, signed into the same Prism3D profile, within ten minutes. The provider handles any MFA. Only the latest attempt can finish. A failed replacement leaves the existing connection intact.
 
 This first integration verifies the grant only. MyMiniFactory describes its `basic` permission broadly: it can include private data and acting on your behalf. Prism3D does not use it to read your library, change anything on the site, fetch pictures, or download files. Decline if you don't want to grant that permission. **Test connection** checks whether access is still active. A request limit or outage is not a revocation. When access expires, use **Reconnect**. Prism3D doesn't retain refresh tokens.
 

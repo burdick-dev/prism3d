@@ -4651,7 +4651,6 @@ dependencies = [
  "getrandom 0.4.4",
  "jpeg-encoder",
  "jsonwebtoken",
- "md-5 0.10.6",
  "miniz_oxide 0.9.1",
  "openh264",
  "p256",

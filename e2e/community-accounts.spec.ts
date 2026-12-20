@@ -32,6 +32,7 @@ test("on a phone MyMiniFactory sign-in stays in this tab and disconnect requires
     return route.fulfill({ status: 204 });
   });
   await page.goto(settings);
+  await page.getByRole("link", { name: "Manage connected accounts" }).click();
   const row = page.getByRole("group", { name: "MyMiniFactory" });
   const connect = row.getByRole("button", { name: "Connect", exact: true });
   await connect.click();
@@ -41,7 +42,7 @@ test("on a phone MyMiniFactory sign-in stays in this tab and disconnect requires
   await expect(page).toHaveURL(authorize);
   account = saved;
   await page.getByRole("link", { name: "Return to Prism3D" }).click();
-  await expect(page).toHaveURL(`${origin}${returned}`);
+  await expect(page).toHaveURL(`${origin}/settings?category=general#connected-accounts`);
   await expect(row.getByText("Connected", { exact: true })).toBeInViewport();
   const disconnect = row.getByRole("button", { name: "Disconnect" });
   await disconnect.click();
@@ -52,5 +53,6 @@ test("on a phone MyMiniFactory sign-in stays in this tab and disconnect requires
   await dialog.getByRole("button", { name: "Disconnect" }).click();
   await expect(connect).toBeVisible();
   await expect(row.getByText(/revoke.*MyMiniFactory/i)).toBeVisible();
+  await page.getByRole("navigation", { name: "Settings categories" }).getByRole("link", { name: "Library" }).click();
   await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
 });

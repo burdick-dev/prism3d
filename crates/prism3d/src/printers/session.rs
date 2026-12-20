@@ -305,11 +305,11 @@ impl Session {
     }
 
     async fn poll(&mut self) -> Result<PrinterStatus, StatusError> {
-        let door_sensor = self.printer.door_sensor;
+        let model = self.printer.model;
         self.live
-            .status(&self.http, self.printer.target())
+            .status(&self.http, self.printer.target(), model)
             .await
-            .map(|status| errors::with_door(status, door_sensor))
+            .map(|status| errors::with_door(status, model.door_sensor))
     }
 
     /// Logs when the connection recovers or the reason it cannot be used changes.

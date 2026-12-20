@@ -132,3 +132,37 @@ describe("a printer card with an error", () => {
     expect(counts.attention).toBe(1);
   });
 });
+
+test("a paused U1 shows what to check and links the raw code to the matching toolhead guide", () => {
+  const fault = {
+    message: "hardware.toolhead_pickup_failed",
+    category: "hardware",
+    place: "job",
+    level: "act",
+    title: "Toolhead couldn’t attach",
+    detail: "Check that the toolhead is seated squarely in its dock and that nothing is blocking it before retrying.",
+    code: "0002-0523-0001-0021",
+    link: "https://wiki.snapmaker.com/en/snapmaker_u1/troubleshooting/u1_toolhead_2_picking_failure",
+  } satisfies PrinterError;
+  render(<PrinterCard printer={printer({ ...job, job_state: "paused", errors: [fault] })} />);
+  const panel = within(screen.getByRole("region", { name: fault.title }));
+  expect(panel.getByText(/seated squarely in its dock/)).toBeTruthy();
+  expect(panel.getByRole("link", { name: /0002-0523-0001-0021/ }).getAttribute("href")).toBe(fault.link);
+});
+
+test("an undocumented U1 fault shows the general pause guidance and raw code, without a link", () => {
+  const fault = {
+    message: "printer.needs_person",
+    category: "printer",
+    place: "job",
+    level: "act",
+    title: "Printer needs a person",
+    detail: "The printer has paused and is waiting for someone at the printer.",
+    code: "0002-0523-0000-0035",
+  } satisfies PrinterError;
+  render(<PrinterCard printer={printer({ ...job, job_state: "paused", errors: [fault] })} />);
+  const panel = within(screen.getByRole("region", { name: fault.title }));
+  expect(panel.getByText(fault.detail)).toBeTruthy();
+  expect(panel.getByText(fault.code)).toBeTruthy();
+  expect(panel.queryByRole("link")).toBeNull();
+});

@@ -41,6 +41,8 @@ async function resultOf(answer: AiAnswer, note: string | null, signal: AbortSign
 /** The backup's reading, after the preferred model failed with `preferred`. */
 async function backupResult(preferred: AiFailure, file: Blob, signal: AbortSignal): Promise<AiResult> {
   const answer = await readWithAi(file, "backup", signal);
+  // A backup removed while the preferred model read leaves only the preferred model's failure.
+  if (answer.kind === "no_model") return { kind: "failed", outcome: { kind: "one", failure: preferred } };
   if (answer.kind !== "failed") return resultOf(answer, backupNote(preferred), signal);
   return { kind: "failed", outcome: { kind: "both", preferred, backup: answer.failure } };
 }

@@ -47,7 +47,8 @@ pub enum Outcome {
     KeyNeeded,
     /// The new key was sealed with a settings key other than the one the database names.
     KeyMismatch,
-    /// Another change moved the provider after this one was checked with its saved key.
+    /// Another change saved the provider after the form was read, or moved it after this one was
+    /// checked with its saved key.
     Changed,
 }
 
@@ -110,6 +111,7 @@ pub async fn add(pool: &PgPool, id: Uuid, writing: &Writing<'_>) -> Result<Outco
 pub async fn change(
     pool: &PgPool,
     id: Uuid,
+    revision: DateTime<Utc>,
     writing: &Writing<'_>,
 ) -> Result<Outcome, sqlx::Error> {
     let mut change = pool.begin().await?;
@@ -126,7 +128,9 @@ pub async fn change(
     .await?;
     let sealed = match current {
         None => return Ok(Outcome::Missing),
-        Some(current) if moved(&current, writing) => return Ok(Outcome::Changed),
+        Some(current) if current.updated_at != revision || moved(&current, writing) => {
+            return Ok(Outcome::Changed);
+        }
         Some(current) => kept_key(current, writing),
     };
     // A native provider takes no address, so an edit keeps its key; the table refuses one without.

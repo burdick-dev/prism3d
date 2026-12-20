@@ -42,7 +42,7 @@ Chosen option: "Connections for the whole server, and each person's choice of mo
 
 **Keeping keys safe.** Keys and subscription tokens are encrypted with a deployment key kept outside the database, as the project service does for storage credentials ([ADR 0011](0011-settings.md)), and bound to the connection they were saved for. The browser can send a new key but never receives a saved one or a token.
 
-**Addresses on the network.** An OpenAI-compatible address may be on the local network, such as `http://ollama:11434` beside the Compose stack or `http://ollama.local:11434`. It is allowed only after the person confirms that host when they save it. A confirmed private address may use plain HTTP, because a local model usually has no certificate. Any other address uses HTTPS, and Anthropic, OpenAI and Gemini always do. No request follows a redirect from HTTPS to HTTP. The server then connects to that host and no other, checks the address after DNS resolution, refuses a redirect to a different host, and caps the response size and the time, as for a self-hosted connector in [ADR 0024](0024-model-connectors.md).
+**Addresses on the network.** An OpenAI-compatible address may be on the local network, such as `http://ollama:11434` beside the Compose stack or `http://ollama.local:11434`. It is allowed only after the person confirms that host when they save it. A confirmed private address may use plain HTTP, because a local model usually has no certificate. Any other address uses HTTPS, and Anthropic, OpenAI and Gemini always do. No request follows a redirect from HTTPS to HTTP. The server then connects to that host and no other, checks the address after DNS resolution (plain HTTP goes only to private addresses, so a confirmed name that resolves to a public one is not contacted), refuses a redirect to a different host, and caps the response size and the time, as for a self-hosted connector in [ADR 0024](0024-model-connectors.md).
 
 **What is sent.** A feature sends the provider only what it needs, and only when it needs the model: the invoice import sends a file only when no parser reads it. Before the first request of a kind to a provider, including after the person's choice of model changes, the feature says which provider will receive it.
 
@@ -62,7 +62,7 @@ Chosen option: "Connections for the whole server, and each person's choice of mo
 
 - Tests show a key or token never appears in an API response, and that a key saved for one connection does not open for another.
 - Tests show one person's choice of model is never used for another person's request.
-- Tests show the network-address rules hold: an unconfirmed host, plain HTTP to a public address, a redirect from HTTPS to HTTP, a redirect to another host, an oversize response, and a timeout are refused.
+- Tests show the network-address rules hold: an unconfirmed host, plain HTTP to a public address, plain HTTP to a confirmed name that resolves to a public address, a redirect from HTTPS to HTTP, a redirect to another host, an oversize response, and a timeout are refused.
 - Provider tests run against recorded responses, not a live provider ([ADR 0005](0005-testing-trophy.md)).
 - Review rejects a service other than `prism3d`, or the standalone filament service, reading a provider key or token, a feature that fails without a provider instead of saying what one would add, and a subscription sign-in for a provider whose terms do not permit it.
 

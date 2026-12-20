@@ -51,31 +51,33 @@ export type Handlers = {
   onRemovePasskey: (person: Person, id: string) => void;
 };
 
+function roleName(person: Person) {
+  if (person.suspended) return "Suspended";
+  return person.workshop_role === "admin" ? "Admin" : "Member";
+}
+
 function PersonRow({
   person,
   you,
-  signedIn,
+  admin,
   busy,
   handlers,
 }: {
   person: Person;
   you: boolean;
-  signedIn: boolean;
+  admin: boolean;
   busy: boolean;
   handlers: Handlers;
 }) {
-  const admin = useAccess().role === "admin" && signedIn;
   const title = (
     <>
       {person.name}
       {you ? <span className="you"> · You</span> : null}
-      <span className="role-badge">
-        {person.suspended ? "Suspended" : person.workshop_role === "admin" ? "Admin" : "Member"}
-      </span>
+      <span className="role-badge">{roleName(person)}</span>
     </>
   );
   const changes: Change[] = [];
-  if (you && signedIn) {
+  if (you) {
     changes.push({ label: "Add a device", onClick: () => handlers.onCode("you") });
     changes.push({ label: "Recovery code", onClick: () => handlers.onCode(person.id) });
   }
@@ -92,7 +94,7 @@ function PersonRow({
         <Passkeys
           person={person}
           own={you}
-          signedIn={signedIn}
+          signedIn={you}
           busy={busy}
           onRename={handlers.onRename}
           onRemove={(id) => handlers.onRemovePasskey(person, id)}
@@ -142,7 +144,7 @@ export function Rows({
             key={person.id}
             person={person}
             you={person.id === list.you}
-            signedIn={signedIn}
+            admin={admin}
             busy={busy}
             handlers={handlers}
           />

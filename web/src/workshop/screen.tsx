@@ -176,7 +176,7 @@ function FleetScreen() {
             onAdd={() => show({ kind: "add" })}
             actionsFor={(printer) => ({
               busy,
-              onEdit: () => show({ kind: "edit", id: printer.id }),
+              onEdit: access.role === "admin" ? () => show({ kind: "edit", id: printer.id }) : undefined,
               onRemove: () => confirm("remove", printer),
               onStop: () => confirm("stop", printer),
               onControl: (which) => control(printer, which),

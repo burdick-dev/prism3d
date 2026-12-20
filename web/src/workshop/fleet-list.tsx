@@ -184,7 +184,7 @@ function Cards({
             : {
                 printer,
                 printTotal: showPrintTotals ? totalLabel(printer) : undefined,
-                actions: canOperate(access,printer) ? actionsFor(printer) : undefined,
+                actions: canOperate(access, printer) ? actionsFor(printer) : undefined,
                 powerReading: readings?.get(printer.id),
                 refreshPower,
               };

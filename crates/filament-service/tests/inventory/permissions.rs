@@ -1,9 +1,9 @@
-use crate::support::{service, workshop_client};
+use crate::support::{BASIC_RED, service, workshop_client};
 use reqwest::{Client, Method};
 use serde_json::json;
 
 #[tokio::test]
-async fn visitors_browse_but_only_members_change_inventory_and_only_admins_manage_settings() {
+async fn visitors_browse_but_only_members_change_inventory() {
     let service = service().await;
     let guest = Client::new();
     let member = workshop_client("member");
@@ -49,6 +49,13 @@ async fn visitors_browse_but_only_members_change_inventory_and_only_admins_manag
             .status(),
         201
     );
+}
+
+#[tokio::test]
+async fn only_admins_manage_workshop_settings() {
+    let service = service().await;
+    let guest = Client::new();
+    let member = workshop_client("member");
     for (method, path) in [
         (Method::GET, "trusted-proxies"),
         (Method::GET, "tailscale"),
@@ -68,5 +75,51 @@ async fn visitors_browse_but_only_members_change_inventory_and_only_admins_manag
                 403
             );
         }
+    }
+}
+
+#[tokio::test]
+async fn monitoring_stock_excludes_private_purchase_and_edit_data() {
+    let service = service().await;
+    let guest = Client::new();
+    let form = json!({"color_id":BASIC_RED,"starting_weight_grams":1000,"bought_as":"spool",
+        "empty_spool_weight_grams":145, "seller":"Private merchant", "order_number":"Private order",
+        "notes":"Private notes", "price":23.47,"currency":"USD"});
+    let code = service.add(form.clone()).await;
+    let mut ordered = form.clone();
+    ordered["on_order"] = json!(true);
+    service.add(ordered).await;
+    let spent = service.add(form).await;
+    sqlx::query("update spools set archived_at=now(), remaining_weight_grams=0 where code=$1")
+        .bind(spent)
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    for suffix in ["", "/on-order", "/used-up", &format!("/{code}")] {
+        let path = format!("/api/filament/spools{suffix}");
+        assert!(
+            service
+                .get(&path)
+                .await
+                .to_string()
+                .contains("Private order")
+        );
+        let answer = guest
+            .get(service.url(&path))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        let stock = answer.text().await.unwrap();
+        assert!(stock.contains("1000"));
+        assert!(
+            !stock.contains("Private") && !stock.contains("23.47"),
+            "{path}"
+        );
+    }
+    for suffix in ["details", "deleting", "link", "choices"] {
+        let url = service.url(&format!("/api/filament/spools/{code}/{suffix}"));
+        assert_eq!(guest.get(url).send().await.unwrap().status(), 403);
     }
 }

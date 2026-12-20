@@ -77,24 +77,44 @@ pub(super) async fn revoked(state: AppState, headers: HeaderMap, access: Access)
     }
 }
 
-/// No existing job records identify a submitter. Until the production queue
-/// supplies that link, active and unknown jobs cannot be claimed by a Member.
 pub(crate) async fn operation(
     state: &AppState,
     headers: &HeaderMap,
     printer: Uuid,
 ) -> ApiResult<sqlx::PgTransaction<'static>> {
+    let mut tx = state
+        .pool
+        .begin()
+        .await
+        .map_err(internal("begin printer operation"))?;
+    hold_operation(state, headers, printer, &mut tx).await?;
+    Ok(tx)
+}
+
+/// Until the queue supplies a verified submitter, a Member may operate
+/// only a printer known to be idle or reporting a finished job.
+pub(crate) async fn hold_operation(
+    state: &AppState,
+    headers: &HeaderMap,
+    printer: Uuid,
+    db: &mut sqlx::PgConnection,
+) -> ApiResult<()> {
     let job_state: Option<String> =
         sqlx::query_scalar("select job_state from printers where id=$1")
             .bind(printer)
-            .fetch_optional(&state.pool)
+            .fetch_optional(&mut *db)
             .await
             .map_err(internal("printer access"))?
             .flatten();
-    let job = if super::temperatures::idle(job_state.as_deref()) {
-        Job::Idle
-    } else {
-        Job::Observed
+    let job = match job_state.as_deref() {
+        Some("standby" | "complete" | "cancelled" | "error") => Job::Idle,
+        _ => Job::Observed,
     };
-    permissions::begin(state, headers, Action::Operate { printer, job }).await
+    if !permissions::recheck(state, headers, db, Action::Operate { printer, job })
+        .await
+        .map_err(internal("verify printer access"))?
+    {
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
+    }
+    Ok(())
 }

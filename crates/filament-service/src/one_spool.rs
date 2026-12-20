@@ -3,26 +3,17 @@
 
 use std::collections::HashMap;
 
-use axum::Json;
-use axum::extract::Path;
-use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
-use axum::response::Response;
 use chrono::DateTime;
 use chrono::NaiveDate;
 use chrono::Utc;
 use filament::details::Details;
 use filament::details::MeasurementDetails;
-use filament::spool_code::SpoolCode;
 use serde::Serialize;
 use sqlx::PgConnection;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::AppState;
 use crate::Failure;
-use crate::ams_drying;
 use crate::details::Stored;
 use crate::details::stored;
 use crate::drying;
@@ -31,10 +22,11 @@ use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
 use crate::my_spools::Place;
 use crate::my_spools::running_low;
-use crate::print_usage;
-use crate::printer_moves;
 use crate::recent_prints;
 use crate::recent_prints::Print;
+
+mod http;
+pub use http::one;
 
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
@@ -171,19 +163,6 @@ pub struct Spool {
     prints: Vec<Print>,
     /// Oldest first.
     history: Vec<Event>,
-}
-
-pub async fn one(
-    State(state): State<AppState>,
-    Path(code): Path<SpoolCode>,
-) -> Result<Response, Failure> {
-    printer_moves::apply(&state.pool).await?;
-    print_usage::apply(&state.pool).await?;
-    ams_drying::apply(&state.pool).await?;
-    Ok(match load(&state.pool, &code).await? {
-        Some(spool) => Json(spool).into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    })
 }
 
 /// The spool with `code`, or `None` when no spool has it.

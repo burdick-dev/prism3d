@@ -1,7 +1,8 @@
 //! A printer's sampled readings, kept in Postgres as the panels' graphs fetch them (ADR 0013).
 
-#[path = "common/equipment.rs"]
-mod common;
+#[path = "common/mod.rs"]
+mod anonymous;
+use anonymous::equipment as common;
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;

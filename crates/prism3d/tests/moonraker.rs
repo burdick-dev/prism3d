@@ -17,8 +17,9 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-#[path = "common/equipment.rs"]
-mod common;
+#[path = "common/mod.rs"]
+mod anonymous;
+use anonymous::equipment as common;
 #[path = "moonraker/fleet.rs"]
 mod fleet;
 #[path = "moonraker/print_faults.rs"]
@@ -177,7 +178,7 @@ async fn signed_in_app(db: &Database) -> (App, String) {
         ..common::Options::default()
     };
     (
-        common::anonymous::serve_with(&db.pool, options).await,
+        anonymous::serve_with(&db.pool, options).await,
         common::admin_cookie(&db.pool, provider.id).await,
     )
 }

@@ -12,8 +12,9 @@ use common::App;
 use serde_json::Value;
 use serde_json::json;
 
-#[path = "common/equipment.rs"]
-mod common;
+#[path = "common/mod.rs"]
+mod anonymous;
+use anonymous::equipment as common;
 
 /// The fake's print state and bed temperature. `None` means it does not answer.
 type Printer = Arc<Mutex<Option<(&'static str, f64)>>>;

@@ -170,7 +170,7 @@ async fn add(
     };
     let checked = Checked::of(&sent)?;
     let owner = checked.owner(profile, sent_key(sent.key).is_some());
-    let _permission = guard_shared(&state, &headers, owner).await?;
+    let permission = provider_write(&state, &headers, owner).await?;
     let bound = Bound {
         id: Uuid::new_v4(),
         owner,
@@ -183,7 +183,7 @@ async fn add(
         owner,
         ..checked.writing(&state, sealed.as_deref())
     };
-    let outcome = store::add(&state.pool, bound.id, &writing)
+    let outcome = store::add(permission, bound.id, &writing)
         .await
         .map_err(error::internal("add an AI provider"))?;
     Ok((StatusCode::CREATED, Json(saved(outcome)?)).into_response())
@@ -198,7 +198,7 @@ async fn change(
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
     let current = editable(&state, profile, id, form.revision).await?;
-    let _permission = guard_shared(&state, &headers, current.owner).await?;
+    let permission = provider_write(&state, &headers, current.owner).await?;
     let sent = Sent {
         kind: current.kind,
         address: form.address.as_deref(),
@@ -215,7 +215,7 @@ async fn change(
         keeps_key,
         ..checked.writing(&state, sealed.as_deref())
     };
-    let outcome = store::change(&state.pool, profile, id, form.revision, &writing)
+    let outcome = store::change(permission, profile, id, form.revision, &writing)
         .await
         .map_err(error::internal("change an AI provider"))?;
     Ok(Json(saved(outcome)?).into_response())
@@ -279,8 +279,8 @@ async fn remove(
         .await
         .map_err(error::internal("read AI provider ownership"))?
         .ok_or(NOT_FOUND)?;
-    let _permission = guard_shared(&state, &headers, current.owner).await?;
-    let removed = store::remove(&state.pool, profile, id)
+    let permission = provider_write(&state, &headers, current.owner).await?;
+    let removed = store::remove(permission, profile, id)
         .await
         .map_err(error::internal("remove an AI provider"))?
         .ok_or(NOT_FOUND)?;
@@ -292,17 +292,14 @@ async fn remove(
 
 /// A shared service can be used by Members but only configured by Admins.
 /// The owner is immutable; personal connections remain filtered by the store.
-async fn guard_shared(
+async fn provider_write(
     state: &AppState,
     headers: &axum::http::HeaderMap,
     owner: Option<Uuid>,
-) -> ApiResult<Option<sqlx::PgTransaction<'static>>> {
-    if owner.is_some() {
-        return Ok(None);
-    }
-    crate::permissions::begin(state, headers, crate::permissions::Action::Administer)
-        .await
-        .map(Some)
+) -> ApiResult<sqlx::PgTransaction<'static>> {
+    use crate::permissions::Action;
+    let action = owner.map_or(Action::Administer, Action::Personal);
+    crate::permissions::begin(state, headers, action).await
 }
 
 /// A host on the network the person has not confirmed is a conflict the page answers by asking;

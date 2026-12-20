@@ -37,6 +37,17 @@ export type CardActions = CardControlActions & {
 
 export type CameraSlot = { feed: ReactNode; open: boolean; onToggle: () => void };
 
+function ViewOnly({ printer }: { printer: Printer }) {
+  const access = useAccess();
+  if (access.role !== "member") return null;
+  const restricted = access.printer_ids !== null && !access.printer_ids.includes(printer.id);
+  return (
+    <p className="quiet">
+      {restricted ? "View only · Printer access restricted" : "View only · No verified print owner"}
+    </p>
+  );
+}
+
 /** Without `actions` the card only shows the printer; with them it offers its menu and controls. */
 export function PrinterCard({
   printer,
@@ -59,8 +70,6 @@ export function PrinterCard({
   refreshPower?: () => void;
 }) {
   const state = reach(printer);
-  const access = useAccess();
-  if (access.role !== "admin" && actions) actions = { ...actions, onEdit: undefined };
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
   const showDetails = disclosure?.expanded ?? true;
@@ -87,13 +96,7 @@ export function PrinterCard({
         />
       ) : null}
       <ControlAccess printer={printer} onEdit={actions?.onEdit} />
-      {!actions && access.role === "member" && (
-        <p className="quiet">
-          {access.printer_ids !== null && !access.printer_ids.includes(printer.id)
-            ? "View only · Printer access restricted"
-            : "View only · No verified print owner"}
-        </p>
-      )}
+      {!actions && <ViewOnly printer={printer} />}
       <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} printTotal={printTotal} />
     </PrinterCardFrame>
   );
@@ -139,7 +142,9 @@ export function PrinterCardFrame({
         </div>
         <div className="card-tools">
           {cameraButton}
-          {actions?.onEdit ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
+          {actions?.onEdit ? (
+            <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} />
+          ) : null}
           {disclosure ? <DetailsDisclosure name={printer.name} panel={readingsId} {...disclosure} /> : null}
           {headerAction}
         </div>

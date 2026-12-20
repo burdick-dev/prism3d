@@ -31,7 +31,9 @@ export function FleetFloatingViewer({
   return (
     <FloatingCamera
       printer={printer}
-      light={"snapshot" in printer || !canOperate(access, printer) ? null : feedLight(printer, actionsFor(printer).onControl)}
+      light={
+        "snapshot" in printer || !canOperate(access, printer) ? null : feedLight(printer, actionsFor(printer).onControl)
+      }
       onDock={() => {
         if (camerasButton) closed.current = printer.id;
         dock();

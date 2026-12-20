@@ -18,15 +18,31 @@ export function signInHere() {
   return loginPath(pathname + search + hash);
 }
 
+function validProfile({ profile, version }: Profile) {
+  return typeof profile === "string" && profile.length > 0 && Number.isSafeInteger(version);
+}
+
 function valid(value: Access | null): value is Access {
   if (value?.role === "guest") return true;
   if (value?.role !== "member" && value?.role !== "admin") return false;
-  if (!value.profile || typeof value.profile !== "string" || !Number.isSafeInteger(value.version)) return false;
+  if (!validProfile(value)) return false;
   return (
     value.role === "admin" ||
     value.printer_ids === null ||
     (Array.isArray(value.printer_ids) && value.printer_ids.every((id) => typeof id === "string"))
   );
+}
+
+async function readAccess(signal: AbortSignal, requireProfile: boolean) {
+  const response = await fetch("/api/session/permissions", {
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+  const data = response.ok ? await response.json() : null;
+  if (response.status === 401 || (requireProfile && data?.role === "guest")) return null;
+  if (!valid(data)) throw new Error("Unknown workshop access");
+  return data;
 }
 
 /** A new identity needs a new page, not the old profile's query caches or open editors. */
@@ -41,32 +57,28 @@ export function WorkshopAccess({
   useEffect(() => {
     let active: AbortController | undefined;
     let identity: string | undefined;
+    function apply(data: Access | null) {
+      if (!data) {
+        setAccess(null);
+        window.location.assign(signInHere());
+        return;
+      }
+      const next = JSON.stringify(data);
+      if (identity !== undefined && identity !== next) {
+        setAccess(null);
+        window.location.reload();
+        return;
+      }
+      identity = next;
+      setAccess(data);
+    }
     async function refresh() {
       active?.abort();
       const request = new AbortController();
       active = request;
       try {
-        const response = await fetch("/api/session/permissions", {
-          credentials: "same-origin",
-          cache: "no-store",
-          signal: request.signal,
-        });
-        const data = response.ok ? await response.json() : null;
-        if (request.signal.aborted) return;
-        if (response.status === 401 || (requireProfile && data?.role === "guest")) {
-          setAccess(null);
-          window.location.assign(signInHere());
-          return;
-        }
-        if (!valid(data)) throw new Error("Unknown workshop access");
-        const next = JSON.stringify(data);
-        if (identity !== undefined && identity !== next) {
-          setAccess(null);
-          window.location.reload();
-          return;
-        }
-        identity = next;
-        setAccess(data);
+        const data = await readAccess(request.signal, requireProfile);
+        if (!request.signal.aborted) apply(data);
       } catch {
         if (!request.signal.aborted) setAccess("failed");
       }

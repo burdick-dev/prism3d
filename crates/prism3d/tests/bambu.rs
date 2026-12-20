@@ -2,8 +2,9 @@
 //! the report and request topics, Developer Mode, status, and controls. An in-process broker
 //! with a serial-bound certificate issued by the test CA stands in for the printer's own.
 
-#[path = "common/equipment.rs"]
-mod common;
+#[path = "common/mod.rs"]
+mod anonymous;
+use anonymous::equipment as common;
 #[path = "bambu/developer_mode.rs"]
 mod developer_mode;
 #[path = "bambu/mqtt.rs"]

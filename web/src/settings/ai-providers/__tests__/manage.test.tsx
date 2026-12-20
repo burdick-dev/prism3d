@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, waitFor, within } from "../../../__tests__/as-admin";
+import { render as member } from "../../../__tests__/as-member";
 import { AiProviders } from "../section";
 import { anthropic, key, ollama, path, providersApi, router } from "./fixtures";
 
@@ -18,6 +19,22 @@ test("a saved provider shows whether a key is kept, never the key, and no check 
   expect(screen.queryByText("Saved after a successful check")).toBeNull();
   expect(screen.getByText("Your profile · only you can use it")).toBeTruthy();
   expect(screen.getByText(/connects the provider for you only.*Removing it affects only you\./)).toBeTruthy();
+});
+
+test("Members see a shared service but cannot edit it or connect a new keyless service", async () => {
+  providersApi([ollama]);
+  const user = userEvent.setup();
+  member(<AiProviders />);
+  await user.click(await screen.findByRole("button", { name: /^OpenAI-compatible/ }));
+  expect(screen.queryByRole("button", { name: "Remove provider" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit connection" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  await user.click(screen.getByRole("button", { name: "Add a provider" }));
+  await user.click(screen.getByRole("button", { name: /^OpenAI-compatible/ }));
+  const connect = screen.getByRole("button", { name: "Connect" });
+  expect(connect.hasAttribute("disabled")).toBe(true);
+  await user.type(screen.getByLabelText("API key"), key);
+  expect(connect.hasAttribute("disabled")).toBe(false);
 });
 
 test("the workshop's shared local service is marked, and removing it says everyone stops using it", async () => {

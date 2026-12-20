@@ -51,6 +51,24 @@ async fn login(app: &common::App, key: &mut Authenticator) -> String {
 }
 
 #[tokio::test]
+async fn only_admins_read_the_workshop_sign_in_configuration() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let (grace, _, _) = grace_joins(&app, &ada).await;
+    for path in ["sign-in-policy", "identity-providers"] {
+        for (cookie, status) in [(&grace, 403), (&ada, 200)] {
+            let reply = common::client()
+                .get(format!("{}/api/{path}", app.url))
+                .headers(headers(cookie))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(reply.status(), status);
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_proxy_gets_the_verified_role_in_either_mode_not_a_browser_header() {
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;

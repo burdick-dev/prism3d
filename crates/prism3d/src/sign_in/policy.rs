@@ -1,8 +1,6 @@
-use sqlx::PgPool;
-
-pub async fn required(pool: &PgPool) -> Result<bool, sqlx::Error> {
+pub async fn required(db: impl sqlx::PgExecutor<'_>) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("select required from sign_in_policy")
-        .fetch_one(pool)
+        .fetch_one(db)
         .await
 }
 

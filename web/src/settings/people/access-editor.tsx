@@ -74,7 +74,7 @@ function Edit({ person, own, onChanged, close }: Props & { close: () => void }) 
   );
 }
 
-function PrinterScope({ ids, change }: { ids: string[] | null; change: (ids: string[] | null) => void }) {
+function useLocalPrinters() {
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -91,6 +91,11 @@ function PrinterScope({ ids, change }: { ids: string[] | null; change: (ids: str
       });
     return () => controller.abort();
   }, []);
+  return { printers, failed };
+}
+
+function PrinterScope({ ids, change }: { ids: string[] | null; change: (ids: string[] | null) => void }) {
+  const { printers, failed } = useLocalPrinters();
   return (
     <>
       <label>

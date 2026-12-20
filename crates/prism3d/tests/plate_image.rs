@@ -15,8 +15,9 @@ use common::App;
 use serde_json::Value;
 use serde_json::json;
 
-#[path = "common/equipment.rs"]
-mod common;
+#[path = "common/mod.rs"]
+mod anonymous;
+use anonymous::equipment as common;
 
 const LARGE: &[u8] = b"\x89PNG\r\n\x1a\nlarge";
 const SMALL: &[u8] = b"\x89PNG\r\n\x1a\nsmall";

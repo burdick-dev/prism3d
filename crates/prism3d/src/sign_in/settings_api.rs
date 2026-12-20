@@ -69,8 +69,8 @@ async fn sign_in_policy(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> ApiResult<Json<SignInPolicy>> {
-    let _guard = permissions::begin(&state, &headers, Action::Administer).await?;
-    let required = policy::required(&state.pool)
+    let mut tx = permissions::begin(&state, &headers, Action::Administer).await?;
+    let required = policy::required(&mut *tx)
         .await
         .map_err(internal("sign-in policy read"))?;
     Ok(Json(SignInPolicy { required }))

@@ -21,7 +21,7 @@ async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
         .await
         .expect("seed saved Home Assistant connection");
 
-    let setup = common::anonymous::serve(&db.pool).await;
+    let setup = anonymous::serve(&db.pool).await;
     let mut browser = passkey_support::Browser::new(&setup);
     let mut key = passkey_support::Authenticator::new(&browser.origin);
     let code = prism3d::setup_code(&db.pool).await.unwrap().unwrap();

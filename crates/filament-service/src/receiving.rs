@@ -80,14 +80,19 @@ impl From<Row> for OnOrder {
 }
 
 /// The spools on order, the oldest order first and its spools in the order they were added.
-pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
+pub async fn list(
+    State(state): State<AppState>,
+    axum::Extension(access): axum::Extension<crate::access::Inventory>,
+) -> Result<Response, Failure> {
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "select s.id, s.code, ",
         stored!(),
-        " as details, starting_weight_grams::float8 as starting_grams, price::float8 as price, \
-         currency, bought_on, seller, order_number from spools s where on_order \
-         order by bought_on nulls last, number",
+        " as details, starting_weight_grams::float8 as starting_grams, case when $1 then price::float8 end as price, \
+         case when $1 then currency end as currency, case when $1 then bought_on end as bought_on, \
+         case when $1 then seller end as seller, case when $1 then order_number end as order_number \
+         from spools s where on_order order by s.bought_on nulls last, number",
     ))
+    .bind(access.can_edit)
     .fetch_all(&state.pool)
     .await?;
     let spools: Vec<OnOrder> = rows.into_iter().map(OnOrder::from).collect();

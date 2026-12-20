@@ -2,10 +2,11 @@
 //! sign-in and sends a real H.264 clip as interleaved RTP; `fixtures/camera.h264` is ten frames of
 //! ffmpeg's test pattern, 64 by 48, baseline profile, a key frame every five, with SPS and PPS.
 
+#[path = "common/mod.rs"]
+mod anonymous;
 #[path = "camera/bambu_identity.rs"]
 mod bambu_identity;
-#[path = "common/equipment.rs"]
-mod common;
+use anonymous::equipment as common;
 #[path = "camera/h264.rs"]
 mod h264;
 
@@ -592,7 +593,7 @@ async fn a_web_page_with_no_stream_beside_it_is_named_as_a_page() {
 async fn the_camera_needs_a_session_once_sign_in_is_required() {
     let db = common::database().await;
     let (_admin, id) = workshop(&db, "http://u1.local/webcam/?action=stream").await;
-    let app = common::anonymous::serve(&db.pool).await;
+    let app = anonymous::serve(&db.pool).await;
     sqlx::query("update sign_in_policy set required = true")
         .execute(&db.pool)
         .await

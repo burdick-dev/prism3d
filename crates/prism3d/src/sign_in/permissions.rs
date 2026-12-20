@@ -197,19 +197,20 @@ pub async fn current(state: &AppState, headers: &HeaderMap) -> Result<Option<Acc
     access(&mut db, session.profile_id, session.version).await
 }
 
-/// Recheck an authenticated request's admin rights on the write transaction.
+/// Recheck an already authenticated request on the write transaction.
 /// Don't take another pool connection while this one is held.
-pub(crate) async fn hold_admin(
+pub(crate) async fn recheck(
     state: &AppState,
     headers: &HeaderMap,
     db: &mut PgConnection,
+    action: Action,
 ) -> Result<bool, sqlx::Error> {
     let Some(caller) = session::named_cookie(headers, session::SESSION_COOKIE)
         .and_then(|value| super::cookie::open_session(&state.session_key, &value))
     else {
         return Ok(false);
     };
-    hold(db, &caller, Action::Administer).await
+    hold(db, &caller, action).await
 }
 
 /// Profile first, then the exact credential. Both locks outlive the

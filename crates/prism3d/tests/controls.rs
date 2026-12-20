@@ -1,7 +1,8 @@
 //! Pause, resume, stop, and the light, sent through the printer's session to a fake Moonraker.
 
-#[path = "common/equipment.rs"]
-mod common;
+#[path = "common/mod.rs"]
+mod anonymous;
+use anonymous::equipment as common;
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -29,6 +30,7 @@ struct Printer {
     refuses: Arc<AtomicBool>,
     broken: Arc<AtomicBool>,
     idle: Arc<AtomicBool>,
+    preparing: Arc<AtomicBool>,
     /// Homed once `G28` arrives.
     homed: Arc<AtomicBool>,
     /// The extruder is hot enough to extrude.
@@ -94,7 +96,9 @@ async fn query(State(printer): State<Printer>) -> axum::Json<Value> {
     } else {
         0.0
     };
-    let job = if printer.idle.load(Ordering::Relaxed) {
+    let job = if printer.preparing.load(Ordering::Relaxed) {
+        "preparing"
+    } else if printer.idle.load(Ordering::Relaxed) {
         "standby"
     } else {
         "printing"
@@ -163,6 +167,26 @@ async fn control(app: &App, id: Uuid, control: &str) -> reqwest::Response {
 
 async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
     common::listed_when(app, std::time::Duration::from_secs(2), ready).await
+}
+
+#[tokio::test]
+async fn unfamiliar_job_states_do_not_grant_member_control() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.has_light.store(true, Ordering::Relaxed);
+    printer.preparing.store(true, Ordering::Relaxed);
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |p| p["job_state"] == "preparing").await;
+    let cookie = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let reply = common::client()
+        .post(format!("{}/api/printers/{id}/controls", app.url))
+        .header("cookie", cookie)
+        .json(&json!({"control":"light_on"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reply.status(), 403);
+    assert!(printer.sent().is_empty());
 }
 
 #[tokio::test]
@@ -321,7 +345,7 @@ async fn an_unsigned_caller_cannot_send_a_control_once_sign_in_is_required() {
     let db = database().await;
     let printer = Printer::default();
     let (_admin, id) = workshop(&db, &printer).await;
-    let app = common::anonymous::serve(&db.pool).await;
+    let app = anonymous::serve(&db.pool).await;
     sqlx::query("update sign_in_policy set required = true")
         .execute(&db.pool)
         .await

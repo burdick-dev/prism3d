@@ -1,10 +1,6 @@
 //! Equipment integration fixtures act as a signed-in Admin. Tests of
 //! anonymous access use `anonymous::serve` without a default cookie.
-#![allow(dead_code)]
-
-#[path = "mod.rs"]
-pub mod anonymous;
-pub use anonymous::*;
+pub use super::*;
 
 pub async fn serve(pool: &sqlx::PgPool) -> App {
     serve_with(pool, Options::default()).await

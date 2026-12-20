@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, within } from "../../__tests__/as-admin";
+import { render as member } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsSettings } from "../../settings/projects/section";
 import { ProjectsApp } from "../app";
@@ -43,6 +44,20 @@ function openSettings(projects = [project]) {
 }
 
 const readOnly = { ...project, id: "read-only", title: "Read-only model", can_move: false };
+
+test("Members configure writable projects without fetching workshop settings or policies", async () => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: settings },
+    "GET /api/projects/library": { body: { storage_configured: true, projects: [project, readOnly] } },
+  });
+  member(<ProjectsSettings />);
+  await userEvent.setup().click(await screen.findByRole("button", button));
+  const form = within(await screen.findByRole("form", button));
+  expect(await form.findByRole("option", { name: /Desk bracket/ })).toBeTruthy();
+  expect(form.queryByRole("option", { name: /Read-only model/ })).toBeNull();
+  expect(form.queryByRole("combobox", { name: "Policy scope" })).toBeNull();
+  for (const path of [storagePath, workshopPath]) expect(api.sent("GET", path)).toHaveLength(0);
+});
 
 test("Settings lets a writer choose a project and identifies its inherited source before saving", async () => {
   // A move can make the Library's location name stale before the policy snapshot is read.

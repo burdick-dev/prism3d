@@ -1,3 +1,4 @@
+import { useAccess } from "../../access";
 import { Banner } from "../../ui";
 import { shortDay } from "../data/drying";
 import { day, money, weight } from "../data/format";
@@ -53,6 +54,7 @@ type Row = [label: string, value: string | null];
 
 /** What was paid, when, where and for how much filament; the lot, and when it was last dried. */
 export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void }) {
+  if (useAccess().role === "guest") return null;
   const purchase: Row[] = [
     ["Price", price(spool)],
     ["Purchased on", spool.bought_on ? day(spool.bought_on) : null],
@@ -71,11 +73,9 @@ export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void })
     <section className="spool-panel" aria-labelledby="details-title">
       <header>
         <h2 id="details-title">Purchase details</h2>
-        <StockChange>
-          <button type="button" className="text-link" onClick={onEdit}>
-            Edit
-          </button>
-        </StockChange>
+        <button type="button" className="text-link" onClick={onEdit}>
+          Edit
+        </button>
       </header>
       <Rows rows={purchase} />
       {use.some(([, value]) => value !== null) ? <Rows rows={use} /> : null}

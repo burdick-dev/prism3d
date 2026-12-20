@@ -157,6 +157,28 @@ async fn power_off_does_not_wait_for_a_hot_printing_printers_next_poll() {
 }
 
 #[tokio::test]
+async fn revocation_during_outlet_verification_prevents_dispatch() {
+    let workshop = PowerWorkshop::start().await;
+    let revision = bind(&workshop).await;
+    let (requested, resume) = workshop.ha.snapshot_pause.arm();
+    let command = switch(&workshop, json!({"state": "off", "revision": revision}));
+    let revoke = async {
+        tokio::time::timeout(Duration::from_secs(3), requested)
+            .await
+            .unwrap()
+            .unwrap();
+        sqlx::query("update profiles set access_version=access_version+1")
+            .execute(&workshop.db.pool)
+            .await
+            .unwrap();
+        resume.send(()).unwrap();
+    };
+    let (response, ()) = tokio::join!(command, revoke);
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_no_service(&workshop);
+}
+
+#[tokio::test]
 async fn a_relink_invalidates_switch_confirmation_even_mid_preflight() {
     let workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
@@ -275,7 +297,7 @@ async fn power_switch_does_not_accept_extra_targets_or_toggle() {
 async fn power_switch_requires_a_session_when_sign_in_is_enabled() {
     let mut workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
-    workshop.app = common::anonymous::serve(&workshop.db.pool).await;
+    workshop.app = anonymous::serve(&workshop.db.pool).await;
     sqlx::query("update sign_in_policy set required = true")
         .execute(&workshop.db.pool)
         .await

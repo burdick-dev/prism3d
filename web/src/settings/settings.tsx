@@ -99,8 +99,12 @@ export function Settings() {
         </CategoryPane>
         <CategoryPane active={active} category="filament">
           <SettingsColumns layoutKey={`${omitted.clients}:${omitted.spoolman}`}>
-            {admin && <ApiClients />}
-            {admin && <SpoolmanAccess />}
+            {admin && (
+              <>
+                <ApiClients />
+                <SpoolmanAccess />
+              </>
+            )}
             <InvoiceModels />
           </SettingsColumns>
         </CategoryPane>

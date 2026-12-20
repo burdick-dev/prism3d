@@ -71,12 +71,11 @@ pub(super) async fn switch(
         if !target.verify_owner().await.map_err(|_| VERIFY_FAILED)? {
             return Err(SWITCH_UNAVAILABLE);
         }
-        Ok(())
+        crate::printers::hold_operation(&app, &headers, printer_id, &mut tx).await
     })
     .await
     .map_err(|_| SETUP_TIMEOUT)??;
 
-    let _guard = crate::printers::operation(&app, &headers, printer_id).await?;
     let sent = tokio::select! {
         biased;
         () = sleep_until(dispatch_by) => return Err(COMMAND_UNCONFIRMED),

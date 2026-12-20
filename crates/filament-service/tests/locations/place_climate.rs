@@ -77,6 +77,25 @@ async fn detach(service: &Service, id: &str, binding: &Value) -> (u16, Value) {
 }
 
 #[tokio::test]
+async fn monitoring_links_readings_without_exposing_device_configuration() {
+    let service = connected_service().await;
+    let shelf = place(&service, "shelf").await;
+    assert_eq!(put(&service, &shelf, device()).await.0, 200);
+    let response = reqwest::get(service.url(CLIMATE))
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let binding = &response["bindings"][0];
+    assert_eq!(binding["source_id"], json!(SOURCE_ID));
+    assert_eq!(binding["entities"], device()["entities"]);
+    for field in ["source", "device_id", "device_name"] {
+        assert_eq!(binding[field], "");
+    }
+}
+
+#[tokio::test]
 async fn updates_to_the_same_device_replace_both_entity_slots() {
     let service = connected_service().await;
     let shelf = place(&service, "shelf").await;

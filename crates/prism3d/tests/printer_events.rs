@@ -2,8 +2,9 @@
 //! removed one as removed, a new sample by its printer, and a listener that lost its connection
 //! tells every stream to read everything again.
 
-#[path = "common/equipment.rs"]
-mod common;
+#[path = "common/mod.rs"]
+mod anonymous;
+use anonymous::equipment as common;
 
 use std::time::Duration;
 
@@ -57,10 +58,32 @@ fn names(id: &str) -> impl Fn(&Value) -> bool + '_ {
 }
 
 #[tokio::test]
+async fn requiring_sign_in_closes_a_quiet_guest_stream() {
+    let (db, guest) = anonymous::serve_with_database().await;
+    let mut stream = reqwest::get(format!("{}/api/printers/events", guest.url))
+        .await
+        .unwrap();
+    assert_eq!(stream.status(), 200);
+    assert!(stream.chunk().await.unwrap().is_some());
+    sqlx::query("update sign_in_policy set required=true")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(11)).await;
+    tokio::time::resume();
+    let next = tokio::time::timeout(Duration::from_secs(3), stream.chunk())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(next.is_none());
+}
+
+#[tokio::test]
 async fn guest_snapshots_and_events_both_hide_connection_details() {
     let db = database().await;
     let admin = common::serve(&db.pool).await;
-    let guest = common::anonymous::serve(&db.pool).await;
+    let guest = anonymous::serve(&db.pool).await;
     let mut events = Stream::open(&guest).await;
     let address = common::serve_fake(moonraker()).await;
     let id = add(&admin, &address).await;

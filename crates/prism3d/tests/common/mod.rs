@@ -2,6 +2,7 @@
 //! Each test file uses only part of this, so unused items are expected.
 #![allow(dead_code)]
 
+pub mod equipment;
 pub mod sse;
 
 use std::sync::Arc;

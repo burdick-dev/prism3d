@@ -33,13 +33,17 @@ pub(super) async fn cleared(
     headers: axum::http::HeaderMap,
     Json(body): Json<Cleared>,
 ) -> ApiResult<StatusCode> {
-    let _guard = super::operation(&state, &headers, id).await?;
-    if store::clear_plate(&state.pool, id, body.ended_at)
+    let mut tx = super::operation(&state, &headers, id).await?;
+    if store::clear_plate(&mut tx, id, body.ended_at)
         .await
         .map_err(internal("plate cleared"))?
     {
+        tx.commit()
+            .await
+            .map_err(internal("commit plate clearance"))?;
         return Ok(StatusCode::NO_CONTENT);
     }
+    drop(tx);
     let saved = store::printer(&state.pool, id)
         .await
         .map_err(internal("printer lookup"))?;

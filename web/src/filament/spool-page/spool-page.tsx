@@ -1,4 +1,5 @@
 import { type ReactNode, type RefObject, useState } from "react";
+import { useAccess } from "../../access";
 import { Banner } from "../../ui";
 import { useSuggestion } from "../data/linking";
 import { FROM_PRINTERS, useArrivalFocus } from "../data/location";
@@ -152,7 +153,8 @@ function InHand({
   setOpen: (open: Open) => void;
   replace: (spool: SpoolType) => void;
 }) {
-  if (spool.on_order) return <Details spool={spool} onEdit={() => setOpen("edit")} />;
+  const details = <Details spool={spool} onEdit={() => setOpen("edit")} />;
+  if (spool.on_order) return details;
   return (
     <>
       <WhereItIs
@@ -162,14 +164,16 @@ function InHand({
         onMove={() => setOpen("move")}
         onReturn={moves.goHome}
       />
-      <Details spool={spool} onEdit={() => setOpen("edit")} />
-      <Tags
-        spool={spool}
-        narrow={narrow}
-        onAdd={() => setOpen("tag")}
-        onLink={() => setOpen("rfid")}
-        onChanged={replace}
-      />
+      {details}
+      <StockChange>
+        <Tags
+          spool={spool}
+          narrow={narrow}
+          onAdd={() => setOpen("tag")}
+          onLink={() => setOpen("rfid")}
+          onChanged={replace}
+        />
+      </StockChange>
       <DryingCard
         spool={spool}
         narrow={narrow}
@@ -186,7 +190,8 @@ export function SpoolPage({ code, search = "" }: { code: string; search?: string
   const { spool, missing, error, replace } = useSpool(code);
   const [open, setOpen] = useState<Open>(null);
   const [linking, setLinking] = useState(false);
-  const suggestion = useSuggestion(spool);
+  const guest = useAccess().role === "guest";
+  const suggestion = useSuggestion(guest ? null : spool);
   const moves = useMoves(code, replace);
   const drying = useDryingReread(code, replace);
   const heading = useArrivalFocus<HTMLHeadingElement>(spool !== null || missing);

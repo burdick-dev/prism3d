@@ -1,10 +1,8 @@
 //! Each person's preferred and backup model for reading invoices (ADR 0027). A choice is picked
-//! from the list of a provider the person may use, their own or the workshop's, and kept by the
-//! provider's kind, address and whether it is the workshop's, so it stays, marked unavailable,
-//! while that provider is not connected. It is never served by another profile's connection, nor
-//! by the workshop's in place of the person's own at the same address, or the other way round.
+//! from the list of a connection the person may use, their own or the workshop's, and belongs to
+//! that connection: removing it, or moving it to another address, removes the choices on it.
 
-mod store;
+pub(super) mod store;
 
 use axum::Json;
 use axum::Router;
@@ -28,6 +26,7 @@ use crate::error::ApiResult;
 use crate::sign_in::current_profile;
 use store::Chosen;
 use store::Feature;
+use store::Held;
 
 /// The longest model name kept, as the table allows.
 const MOST_MODEL: usize = 200;
@@ -64,8 +63,7 @@ fn sent<'de, D: serde::Deserializer<'de>>(sent: D) -> Result<Option<Option<Pick>
     Option::<Pick>::deserialize(sent).map(Some)
 }
 
-/// A choice as Settings shows it: `provider` is the connection it is on now, or null while no
-/// connected provider has its kind and address.
+/// A choice as Settings shows it, with the connection `provider` it is on.
 #[derive(Debug, Serialize)]
 struct Shown {
     kind: Kind,
@@ -73,7 +71,19 @@ struct Shown {
     /// Whether the choice is on the workshop's provider rather than the person's own.
     shared: bool,
     model: String,
-    provider: Option<Uuid>,
+    provider: Uuid,
+}
+
+impl From<Held> for Shown {
+    fn from(held: Held) -> Self {
+        Self {
+            kind: held.kind,
+            address: held.address,
+            shared: held.shared,
+            model: held.model,
+            provider: held.provider,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -108,7 +118,7 @@ async fn choose(
         .map_err(error::internal("read model choices"))?;
     let preferred = changed(&connected, picks.preferred, kept_preferred)?;
     let backup = changed(&connected, picks.backup, kept_backup)?;
-    let (preferred, backup) = promoted(preferred, backup);
+    let (preferred, backup) = store::promoted(preferred, backup);
     if preferred.is_some() && preferred == backup {
         return Err(ApiError::Refused(SAME));
     }
@@ -122,19 +132,11 @@ async fn choose(
 fn changed(
     connected: &[Saved],
     sent: Option<Option<Pick>>,
-    kept: Option<Chosen>,
+    kept: Option<Held>,
 ) -> ApiResult<Option<Chosen>> {
     match sent {
-        None => Ok(kept),
+        None => Ok(kept.as_ref().map(Held::chosen)),
         Some(pick) => pick.map(|pick| chosen(connected, pick)).transpose(),
-    }
-}
-
-/// A backup without a preferred model becomes the preferred one.
-fn promoted(preferred: Option<Chosen>, backup: Option<Chosen>) -> (Option<Chosen>, Option<Chosen>) {
-    match preferred {
-        Some(preferred) => (Some(preferred), backup),
-        None => (backup, None),
     }
 }
 
@@ -145,9 +147,7 @@ fn chosen(connected: &[Saved], pick: Pick) -> ApiResult<Chosen> {
         .find(|saved| saved.id == pick.provider)
         .ok_or(ApiError::Refused(NOT_CONNECTED))?;
     Ok(Chosen {
-        kind: provider.kind,
-        address: provider.address.clone(),
-        shared: provider.owner.is_none(),
+        provider: provider.id,
         model: model_name(&pick.model)?,
     })
 }
@@ -165,32 +165,9 @@ async fn shown(state: &AppState, profile: Uuid) -> ApiResult {
     let (preferred, backup) = store::read(&state.pool, profile, Feature::Invoice)
         .await
         .map_err(error::internal("read model choices"))?;
-    let connected = providers::list(&state.pool, profile)
-        .await
-        .map_err(error::internal("read AI providers"))?;
-    let show = |chosen: Chosen| Shown {
-        provider: connection(&connected, &chosen),
-        kind: chosen.kind,
-        address: chosen.address,
-        shared: chosen.shared,
-        model: chosen.model,
-    };
     let choices = Choices {
-        preferred: preferred.map(show),
-        backup: backup.map(show),
+        preferred: preferred.map(Shown::from),
+        backup: backup.map(Shown::from),
     };
     Ok(Json(choices).into_response())
-}
-
-/// The connection a choice is on now: the provider of its kind at its address, the workshop's or
-/// the person's own as it was chosen, if connected.
-fn connection(connected: &[Saved], chosen: &Chosen) -> Option<Uuid> {
-    connected
-        .iter()
-        .find(|saved| {
-            saved.kind == chosen.kind
-                && saved.address == chosen.address
-                && saved.owner.is_none() == chosen.shared
-        })
-        .map(|saved| saved.id)
 }

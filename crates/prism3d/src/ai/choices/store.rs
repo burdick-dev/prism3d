@@ -1,6 +1,7 @@
 //! Keeping each profile's model choices: a preferred model and an optional backup per feature,
-//! replaced together.
+//! each on a connection, replaced together. A connection's removal takes its choices with it.
 
+use sqlx::PgConnection;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -20,50 +21,62 @@ impl Feature {
     }
 }
 
-/// A model chosen on the provider of `kind` at `address`: the workshop's when `shared`, else the
-/// person's own.
+/// A model chosen on the connection `provider`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chosen {
+    pub provider: Uuid,
+    pub model: String,
+}
+
+/// A choice with the connection it is on: whose it is, its kind and address.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Held {
+    pub role: String,
+    pub provider: Uuid,
     pub kind: Kind,
     pub address: Option<String>,
+    /// Whether the connection is the workshop's rather than the person's own.
     pub shared: bool,
     pub model: String,
 }
 
-/// The preferred and backup models `profile` chose for `feature`.
+impl Held {
+    pub fn chosen(&self) -> Chosen {
+        Chosen {
+            provider: self.provider,
+            model: self.model.clone(),
+        }
+    }
+}
+
+/// The preferred and backup models `profile` chose for `feature`. A backup whose preferred model
+/// went with its connection is the preferred one now.
 pub async fn read(
     pool: &PgPool,
     profile: Uuid,
     feature: Feature,
-) -> Result<(Option<Chosen>, Option<Chosen>), sqlx::Error> {
-    let rows: Vec<(String, Chosen)> = sqlx::query_as::<_, Row>(
-        "select role, kind, address, shared, model from ai_model_choices \
-         where profile_id = $1 and feature = $2 and kind = any($3)",
+) -> Result<(Option<Held>, Option<Held>), sqlx::Error> {
+    let held: Vec<Held> = sqlx::query_as(
+        "select c.role, c.provider_id as provider, p.kind, p.address, \
+         p.owner_id is null as shared, c.model \
+         from ai_model_choices c join ai_providers p on p.id = c.provider_id \
+         where c.profile_id = $1 and c.feature = $2 and p.kind = any($3)",
     )
     .bind(profile)
     .bind(feature.name())
     .bind(Kind::KNOWN)
     .fetch_all(pool)
-    .await?
-    .into_iter()
-    .map(|(role, kind, address, shared, model)| {
-        (
-            role,
-            Chosen {
-                kind,
-                address,
-                shared,
-                model,
-            },
-        )
-    })
-    .collect();
-    let take = |wanted: &str| {
-        rows.iter()
-            .find(|(role, _)| role == wanted)
-            .map(|(_, chosen)| chosen.clone())
-    };
-    Ok((take("preferred"), take("backup")))
+    .await?;
+    let take = |wanted: &str| held.iter().find(|held| held.role == wanted).cloned();
+    Ok(promoted(take("preferred"), take("backup")))
+}
+
+/// A backup without a preferred model becomes the preferred one.
+pub fn promoted<T>(preferred: Option<T>, backup: Option<T>) -> (Option<T>, Option<T>) {
+    match preferred {
+        Some(preferred) => (Some(preferred), backup),
+        None => (backup, None),
+    }
 }
 
 /// Replaces `profile`'s choices for `feature` with `preferred` and `backup`, in one transaction.
@@ -81,45 +94,46 @@ pub async fn save(
         .execute(&mut *change)
         .await?;
     let chosen = [("preferred", preferred), ("backup", backup)];
-    let columns = columns(chosen);
+    let (roles, providers, models) = columns(chosen);
     sqlx::query(
-        "insert into ai_model_choices (profile_id, feature, role, kind, address, shared, model) \
-         select $1, $2, role, kind, address, shared, model \
-         from unnest($3::text[], $4::text[], $5::text[], $6::bool[], $7::text[]) \
-         as chosen (role, kind, address, shared, model)",
+        "insert into ai_model_choices (profile_id, feature, role, provider_id, model) \
+         select $1, $2, role, provider_id, model \
+         from unnest($3::text[], $4::uuid[], $5::text[]) as chosen (role, provider_id, model)",
     )
     .bind(profile)
     .bind(feature.name())
-    .bind(columns.roles)
-    .bind(columns.kinds)
-    .bind(columns.addresses)
-    .bind(columns.shared)
-    .bind(columns.models)
+    .bind(roles)
+    .bind(providers)
+    .bind(models)
     .execute(&mut *change)
     .await?;
     change.commit().await
 }
 
-type Row = (String, Kind, Option<String>, bool, String);
-
-/// The choices made, as one column each for `unnest`.
-#[derive(Default)]
-struct Columns {
-    roles: Vec<&'static str>,
-    kinds: Vec<Kind>,
-    addresses: Vec<Option<String>>,
-    shared: Vec<bool>,
-    models: Vec<String>,
+/// Removes every choice on the connection `provider`, for everyone who made one.
+pub async fn forget(change: &mut PgConnection, provider: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("delete from ai_model_choices where provider_id = $1")
+        .bind(provider)
+        .execute(change)
+        .await
+        .map(drop)
 }
 
-fn columns(chosen: [(&'static str, Option<Chosen>); 2]) -> Columns {
-    let mut columns = Columns::default();
-    for (role, chosen) in chosen.into_iter().filter_map(|(role, c)| Some((role, c?))) {
-        columns.roles.push(role);
-        columns.kinds.push(chosen.kind);
-        columns.addresses.push(chosen.address);
-        columns.shared.push(chosen.shared);
-        columns.models.push(chosen.model);
-    }
-    columns
+/// The choices made, as one column each for `unnest`.
+fn columns(
+    chosen: [(&'static str, Option<Chosen>); 2],
+) -> (Vec<&'static str>, Vec<Uuid>, Vec<String>) {
+    chosen
+        .into_iter()
+        .filter_map(|(role, chosen)| Some((role, chosen?)))
+        .map(|(role, chosen)| (role, chosen.provider, chosen.model))
+        .fold(
+            Default::default(),
+            |(mut roles, mut providers, mut models), (role, provider, model)| {
+                roles.push(role);
+                providers.push(provider);
+                models.push(model);
+                (roles, providers, models)
+            },
+        )
 }

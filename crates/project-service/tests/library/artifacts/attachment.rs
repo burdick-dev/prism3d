@@ -40,6 +40,11 @@ async fn a_confirmed_plate_starts_one_sliced_history_with_private_provenance() {
     let (created, retry) = if a.status() == 201 { (a, b) } else { (b, a) };
     let saved = response_json(created, 201).await;
     assert_eq!(response_json(retry, 200).await, saved);
+    let status = get(api, writer, uuid(&source["id"]), "/pin").await;
+    assert_eq!(
+        response_json(status, 200).await,
+        json!({"pinned":false,"protected":true})
+    );
     let path = format!("/receipts/{}", uuid(&plan["import_id"]));
     assert_eq!(
         response_json(api.get(&path, Some(writer)).await, 200).await,

@@ -30,6 +30,10 @@ pub(in crate::library) fn routes() -> Router<Library> {
             "/api/projects/library/{id}/revisions/{revision}/pin",
             put(pin),
         )
+        .route(
+            "/api/projects/artifacts/{id}/pin",
+            get(artifact_status).put(pin_artifact),
+        )
         .layer(DefaultBodyLimit::max(4096))
 }
 
@@ -177,6 +181,58 @@ impl Layers {
 #[serde(deny_unknown_fields)]
 struct Pin {
     pinned: bool,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Protection {
+    pinned: bool,
+    protected: bool,
+}
+
+type ArtifactPath = Result<Path<Uuid>, PathRejection>;
+
+async fn artifact_status(
+    State(state): State<Library>,
+    profile: Profile,
+    path: ArtifactPath,
+) -> Result<Json<Protection>, ApiError> {
+    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    // Neither a hold nor a provenance link grants access to its other end.
+    sqlx::query_as(
+        "select a.pinned, a.pinned or exists (
+            select from project_production_references where artifact_id=a.id and state <> 'released'
+         ) or exists (
+            select from project_file_revisions where source_artifact_id=a.id
+         ) as protected
+         from project_artifacts a where a.id=$1 and a.profile_id=$2",
+    )
+    .bind(id)
+    .bind(profile.0)
+    .fetch_optional(&state.pool)
+    .await?
+    .map(Json)
+    .ok_or_else(ApiError::not_found)
+}
+
+async fn pin_artifact(
+    State(state): State<Library>,
+    profile: Profile,
+    path: ArtifactPath,
+    body: Result<Json<Pin>, JsonRejection>,
+) -> Result<Json<Pin>, ApiError> {
+    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    let Json(pin) = body.map_err(|_| ApiError::invalid("Choose whether to pin this artifact."))?;
+    let result =
+        sqlx::query("update project_artifacts set pinned=$3 where id=$1 and profile_id=$2")
+            .bind(id)
+            .bind(profile.0)
+            .bind(pin.pinned)
+            .execute(&state.pool)
+            .await?;
+    if result.rows_affected() != 1 {
+        return Err(ApiError::not_found());
+    }
+    Ok(Json(pin))
 }
 
 async fn pin(

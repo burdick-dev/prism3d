@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { Activity, createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { loginPath } from "./sign-in/flow";
 
 type Profile = { profile: string; version: number };
@@ -53,11 +53,13 @@ export function WorkshopAccess({
   children: ReactNode;
   requireProfile?: boolean;
 }) {
-  const [access, setAccess] = useState<Access | "failed" | null>(null);
+  const [access, setAccess] = useState<Access | null>(null);
+  const [retry, setRetry] = useState<(() => void) | null>(null);
   useEffect(() => {
     let active: AbortController | undefined;
     let identity: string | undefined;
     function apply(data: Access | null) {
+      setRetry(null);
       if (!data) {
         setAccess(null);
         window.location.assign(signInHere());
@@ -80,7 +82,7 @@ export function WorkshopAccess({
         const data = await readAccess(request.signal, requireProfile);
         if (!request.signal.aborted) apply(data);
       } catch {
-        if (!request.signal.aborted) setAccess("failed");
+        if (!request.signal.aborted) setRetry(() => refresh);
       }
     }
     void refresh();
@@ -94,12 +96,22 @@ export function WorkshopAccess({
       window.removeEventListener("pageshow", refresh);
     };
   }, [requireProfile]);
-  if (access === "failed")
-    return (
-      <main role="alert">
-        Could not verify workshop access. <a href={window.location.href}>Retry</a>
-      </main>
-    );
-  if (!access) return <main role="status">Checking workshop access…</main>;
-  return <AccessContext value={access}>{children}</AccessContext>;
+  if (!access && !retry) return <main role="status">Checking workshop access…</main>;
+  return (
+    <>
+      {retry && (
+        <main role="alert">
+          Could not verify workshop access.{" "}
+          <button type="button" onClick={retry}>
+            Retry
+          </button>
+        </main>
+      )}
+      {access && (
+        <Activity mode={retry ? "hidden" : "visible"}>
+          <AccessContext value={access}>{children}</AccessContext>
+        </Activity>
+      )}
+    </>
+  );
 }

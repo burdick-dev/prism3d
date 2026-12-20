@@ -444,7 +444,10 @@ test("a printer added in another tab shows in the workshop without reading the l
   page,
   context,
 }) => {
-  await signIn(page);
+  // Sign-in opens its own fleet and stream. Don't count its in-flight reads.
+  const login = await context.newPage();
+  await signIn(login);
+  await login.close();
   let reads = 0;
   page.on("request", (request) => {
     if (request.method() === "GET" && new URL(request.url()).pathname === "/api/printers") reads += 1;

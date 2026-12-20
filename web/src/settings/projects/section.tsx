@@ -40,7 +40,9 @@ export function ProjectsSettings({ onOpenAccounts }: { onOpenAccounts?: MouseEve
           <ProjectPolicySettings storage={storage} />
         ) : (
           <div className="settings-card">
-            <SettingsHeading title="Project configuration" scope="Your profile" />
+            <SettingsHeading title="Project configuration">
+              Changes apply to the selected project, not just your profile.
+            </SettingsHeading>
             <RevisionPolicies locations={[]} />
           </div>
         )}

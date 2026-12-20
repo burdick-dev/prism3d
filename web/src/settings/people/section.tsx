@@ -82,7 +82,10 @@ function handlersFor(screen: Screen, write: Write, setRemoving: (removal: Remova
     onRemove: (person) => setRemoving(profileRemoval(person)),
     onWithdraw: (id) => void write(() => remove(`/api/people/invites/${id}`, screen)),
     onCode: (purpose: ShownCode["for"]) => void write(() => makeCode(purpose, screen)),
-    onChanged: () => load(screen),
+    onChanged: (notice) => {
+      screen.setNotice(notice ?? "");
+      return load(screen);
+    },
     onRename: async (id, label) => Boolean(await write(() => rename(id, label, screen))),
     onRemovePasskey: (person, id) => setRemoving(passkeyRemoval(person, id)),
   };

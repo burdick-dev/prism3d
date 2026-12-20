@@ -51,6 +51,7 @@ test("Members configure writable projects without fetching workshop settings or 
     "GET /api/projects/library": { body: { storage_configured: true, projects: [project, readOnly] } },
   });
   member(<ProjectsSettings />);
+  expect(screen.getByText("Changes apply to the selected project, not just your profile.")).toBeTruthy();
   await userEvent.setup().click(await screen.findByRole("button", button));
   const form = within(await screen.findByRole("form", button));
   expect(await form.findByRole("option", { name: /Desk bracket/ })).toBeTruthy();

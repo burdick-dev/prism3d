@@ -58,6 +58,29 @@ test("a failed printer list does not broaden access; cancellation does not write
   expect(api.sent("PUT", "/api/people/grace/access")).toHaveLength(0);
 });
 
+test("a conflict refreshes the roster and the next edit uses the new grant version", async () => {
+  const api = workshop(list);
+  api.route("GET /api/printers", { body: [] });
+  changes(
+    api,
+    save,
+    { status: 409, body: { error: "Access changed." } },
+    {
+      ...list,
+      people: [ada, { ...grace, access_version: 4, printer_ids: [] }],
+    },
+  );
+  await edit();
+  fireEvent.click(screen.getByText("Save access"));
+  fireEvent.click(await screen.findByText("Change access for Grace"));
+  expect(screen.getByText("Access changed.")).toBeTruthy();
+  expect(screen.getByText(/No printers selected/)).toBeTruthy();
+  api.route(save, { status: 204 });
+  fireEvent.click(screen.getByText("Save access"));
+  await screen.findByText("Change access for Grace");
+  expect(api.sent("PUT", "/api/people/grace/access")[1].body).toEqual({ role: "member", version: 4, printer_ids: [] });
+});
+
 test("last Admin and unconfirmed changes are not presented as saved", async () => {
   const api = workshop(list);
   api.route("PUT /api/people/ada/access", { status: 409, body: { error: "Keep at least one Admin who can sign in." } });

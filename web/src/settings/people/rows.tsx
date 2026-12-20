@@ -46,7 +46,7 @@ export type Handlers = {
   onRemove: (person: Person) => void;
   onWithdraw: (id: string) => void;
   onCode: (purpose: ShownCode["for"]) => void;
-  onChanged: () => Promise<void>;
+  onChanged: (notice?: string) => Promise<void>;
   onRename: (id: string, label: string) => Promise<boolean>;
   onRemovePasskey: (person: Person, id: string) => void;
 };

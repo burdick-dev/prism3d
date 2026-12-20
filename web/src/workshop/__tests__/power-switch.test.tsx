@@ -1,6 +1,7 @@
 import { expect, jest, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
+import { render as member } from "../../__tests__/as-member";
 import { WorkshopScreen } from "../screen";
 import { printer, x1cModel } from "./fixtures";
 import { workshop } from "./workshop-api";
@@ -25,6 +26,16 @@ function plug(state: string, bindingRevision: string | null = revision) {
 }
 
 const switchName = "Plug power for U1";
+
+test("Members see live power and idle controls but cannot switch a bound outlet", async () => {
+  const api = workshop([printer({ light_on: true })]);
+  api.route(readingsPath, plug("on"));
+  member(<WorkshopScreen />);
+  await screen.findByText("9 W");
+  expect(screen.getByText("Power: on")).toBeTruthy();
+  expect(screen.queryByRole("switch", { name: switchName })).toBeNull();
+  expect(screen.getByRole("switch", { name: "Light on U1" })).toBeTruthy();
+});
 
 test("wattage and the plug switch share the light control's row", async () => {
   const api = workshop([printer({ light_on: true })]);

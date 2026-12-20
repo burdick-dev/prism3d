@@ -54,7 +54,6 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
   };
   if (pending) return <Connecting label={kindLabel[kind]} editing={editing !== undefined} onStop={onStop} />;
   const words = wording(kind, editing);
-  const needsKey = personal && kind === "openai_compatible" && !editing?.has_key && !draft.key.trim();
 
   return (
     <form
@@ -62,7 +61,6 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (needsKey) return;
         onConnect(draft);
       }}
     >
@@ -72,9 +70,7 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
       <ConnectionFields kind={kind} editing={editing} draft={draft} change={change} />
       {error ? <Banner>{error}</Banner> : null}
       <div className="actions">
-        <Button type="submit" disabled={needsKey}>
-          {words.submit}
-        </Button>
+        <Button type="submit">{words.submit}</Button>
         <Button type="button" variant="secondary" onClick={onBack}>
           {words.back}
         </Button>
@@ -93,11 +89,15 @@ function ConnectionFields({ kind, editing, draft, change }: Fields) {
     <>
       {compatible ? <AddressFields address={draft.address} change={change} /> : null}
       <Field
-        label={compatible && !personal ? "API key (optional)" : "API key"}
+        label={compatible ? "API key (optional)" : "API key"}
         type="password"
         value={draft.key}
         autoComplete="new-password"
-        hint={personal ? "Only Admins can add shared local services without a key." : keyHint(compatible, editing)}
+        hint={
+          personal
+            ? "Public servers can be keyless. Only Admins can add a shared local service without a key."
+            : keyHint(compatible, editing)
+        }
         onChange={(event) => change({ key: event.target.value })}
       />
     </>
@@ -177,6 +177,19 @@ export function ConfirmHost({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  // Only the service can classify a host as private. Do not guess from
+  // the address before it has asked for local-network confirmation.
+  const admin = useAccess().role === "admin";
+  if (shared && !admin) {
+    return (
+      <div className="ai-panel">
+        <Banner>Only Admins can connect a local service without a key. Enter a key to keep it personal.</Banner>
+        <Button type="button" onClick={onCancel}>
+          Back to connection
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="ai-panel">
       <h3>Allow this address?</h3>

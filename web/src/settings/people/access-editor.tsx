@@ -5,7 +5,7 @@ import type { Person } from "./people";
 
 type Printer = { id: string; name: string };
 type Role = "admin" | "member" | "suspended";
-type Props = { person: Person; own: boolean; onChanged: () => Promise<void> };
+type Props = { person: Person; own: boolean; onChanged: (notice?: string) => Promise<void> };
 
 export function AccessEditor(props: Props) {
   const [open, setOpen] = useState(false);
@@ -39,8 +39,13 @@ function Edit({ person, own, onChanged, close }: Props & { close: () => void }) 
       close();
       return;
     }
-    const conflict = response?.status === 409 ? await response.json().catch(() => null) : null;
-    setError(conflict?.error ?? "Could not confirm access. Reload to check what was saved.");
+    if (response?.status === 409) {
+      const conflict = await response.json().catch(() => null);
+      // A new version remounts the editor. Keep the explanation on the roster.
+      await onChanged(conflict?.error ?? "Access changed. Review the latest settings.");
+    } else {
+      setError("Could not confirm access. Reload to check what was saved.");
+    }
     setBusy(false);
   }
   return (

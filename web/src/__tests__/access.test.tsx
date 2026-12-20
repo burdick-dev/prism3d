@@ -45,23 +45,33 @@ test("a guest may not mount a page that needs a profile", async () => {
   expect(screen.queryByText("Private")).toBeNull();
 });
 
+test("a transient verification failure hides the editor and preserves its unsaved input for the same profile", async () => {
+  const api = fakeApi({ [endpoint]: { body: member } });
+  render(
+    <WorkshopAccess>
+      <input aria-label="Draft" />
+    </WorkshopAccess>,
+  );
+  const field = await screen.findByRole("textbox");
+  fireEvent.change(field, { target: { value: "unfinished" } });
+  api.route(endpoint, { status: 503 });
+  fireEvent(window, new Event("focus"));
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(field.isConnected).toBe(true);
+  api.route(endpoint, { body: member });
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("textbox")).toBe(field);
+  expect(screen.getByDisplayValue("unfinished")).toBe(field);
+});
+
 test("a changed grant version discards open editors instead of reusing them", async () => {
   const api = fakeApi({ [endpoint]: { body: member } });
-  const reload = window.location.reload;
-  let reloads = 0;
-  window.location.reload = () => {
-    reloads++;
-  };
-  try {
-    render(<WorkshopAccess>Open editor</WorkshopAccess>);
-    await screen.findByText("Open editor");
-    api.route(endpoint, { body: { ...member, version: 2, printer_ids: [] } });
-    fireEvent(window, new Event("pageshow"));
-    await waitFor(() => expect(reloads).toBe(1));
-    expect(screen.queryByText("Open editor")).toBeNull();
-  } finally {
-    window.location.reload = reload;
-  }
+  render(<WorkshopAccess>Open editor</WorkshopAccess>);
+  await screen.findByText("Open editor");
+  api.route(endpoint, { body: { ...member, version: 2, printer_ids: [] } });
+  fireEvent(window, new Event("pageshow"));
+  await waitFor(() => expect(screen.queryByText("Open editor")).toBeNull());
 });
 
 for (const body of [null, { role: "admin" }, { ...member, printer_ids: [1] }, { ...member, role: "unknown" }]) {

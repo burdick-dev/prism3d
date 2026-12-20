@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::provider::Kind;
+use super::vault::Bound;
 use super::vault::SettingsKey;
 
 /// The settings key to seal with, if any. One that is not the key saved keys were sealed with is
@@ -90,8 +91,8 @@ async fn adopt(change: &mut PgConnection, key: &SettingsKey) -> Result<(), sqlx:
 
 /// The saved providers whose key `key` does not open.
 async fn unopened(change: &mut PgConnection, key: &SettingsKey) -> Result<Vec<Uuid>, sqlx::Error> {
-    let saved: Vec<(Uuid, Kind, Vec<u8>)> = sqlx::query_as(
-        "select id, kind, sealed_key from ai_providers \
+    let saved: Vec<(Uuid, Option<Uuid>, Kind, Vec<u8>)> = sqlx::query_as(
+        "select id, owner_id, kind, sealed_key from ai_providers \
          where sealed_key is not null and kind = any($1) for update",
     )
     .bind(Kind::KNOWN)
@@ -99,7 +100,9 @@ async fn unopened(change: &mut PgConnection, key: &SettingsKey) -> Result<Vec<Uu
     .await?;
     Ok(saved
         .into_iter()
-        .filter(|(id, kind, sealed)| key.open(*id, *kind, sealed).is_none())
+        .filter(|&(id, owner, kind, ref sealed)| {
+            key.open(Bound { id, owner, kind }, sealed).is_none()
+        })
         .map(|(id, ..)| id)
         .collect())
 }

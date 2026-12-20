@@ -26,7 +26,9 @@ export function ChooseKind({
 }) {
   return (
     <div className="ai-panel">
+      <p className="ai-eyebrow">Add a provider / Your profile</p>
       <h3>Choose a provider</h3>
+      <p className="quiet">Your profile · only you can use it</p>
       <ul className="ai-list" aria-label="Provider kinds">
         {kinds.map(({ kind, detail }) => (
           <li key={kind}>

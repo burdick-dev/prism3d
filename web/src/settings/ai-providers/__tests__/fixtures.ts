@@ -10,6 +10,7 @@ export const anthropic: Provider = {
   address: null,
   confirmed_host: null,
   has_key: true,
+  shared: false,
   updated_at: "2026-12-19T10:00:00Z",
 };
 
@@ -19,6 +20,7 @@ export const ollama: Provider = {
   address: "http://ollama:11434/v1",
   confirmed_host: "ollama:11434",
   has_key: false,
+  shared: true,
   updated_at: "2026-12-19T10:00:00Z",
 };
 

@@ -22,7 +22,7 @@ test("a visitor with no profile is asked to sign in here, without leaving Settin
   const api = providersApi();
   api.route(`GET ${path}`, { status: 401 });
   render(<AiProviders />);
-  expect(await screen.findByText(/Sign in with your profile to connect AI providers/)).toBeTruthy();
+  expect(await screen.findByText(/Sign in with your profile to connect your AI providers/)).toBeTruthy();
   expect(api.navigations()).toEqual([]);
   await userEvent.setup().click(screen.getByRole("button", { name: "Sign in" }));
   expect(api.navigations()).toEqual(["/login?next=%2Fsettings"]);

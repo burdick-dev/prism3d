@@ -16,7 +16,24 @@ test("a saved provider shows whether a key is kept, never the key, and no check 
   await open(/^Anthropic/);
   expect(screen.getByText("Key saved · not shown again")).toBeTruthy();
   expect(screen.queryByText("Saved after a successful check")).toBeNull();
-  expect(screen.getByText(/Each person chooses their own models in Settings → Filament/)).toBeTruthy();
+  expect(screen.getByText("Your profile · only you can use it")).toBeTruthy();
+  expect(screen.getByText(/connects the provider for you only.*Removing it affects only you\./)).toBeTruthy();
+});
+
+test("the workshop's shared local service is marked, and removing it says everyone stops using it", async () => {
+  providersApi([anthropic, ollama]);
+  const user = userEvent.setup();
+  render(<AiProviders />);
+  const row = await screen.findByRole("button", { name: /^OpenAI-compatible/ });
+  expect(row.textContent).toContain("Shared local service · No key · Everyone can use it");
+  expect(screen.getByRole("button", { name: /^Anthropic/ }).textContent).toContain("Key saved");
+  await user.click(row);
+  expect(screen.getByText("Shared local service · everyone in the workshop can use it")).toBeTruthy();
+  expect(screen.getByText(/shared with the workshop.*Removing it removes it for everyone\./)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Remove provider" }));
+  expect(screen.getByRole("alertdialog").textContent).toContain(
+    "Everyone stops using this shared local service. Model choices that use it are kept",
+  );
 });
 
 test("an edit with no key keeps the saved key, names the revision it read, and never sends the kind", async () => {
@@ -78,7 +95,9 @@ test("removing a provider asks first, then removes it from the list", async () =
   const user = await open(/^Anthropic/);
   await user.click(screen.getByRole("button", { name: "Remove provider" }));
   const dialog = screen.getByRole("alertdialog", { name: "Remove Anthropic?" });
-  expect(dialog.textContent).toContain("Every profile stops using this connection");
+  expect(dialog.textContent).toContain(
+    "You stop using this connection, and its saved key is deleted. Your model choices that use it are kept and marked unavailable until it is connected again. Nobody else is affected.",
+  );
   await user.click(within(dialog).getByRole("button", { name: "Remove provider" }));
 
   await screen.findByRole("button", { name: "Add a provider" });

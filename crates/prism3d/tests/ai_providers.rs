@@ -282,33 +282,76 @@ async fn a_saved_key_is_sealed_and_never_sent_back() {
 }
 
 #[tokio::test]
-async fn several_providers_serve_every_profile() {
+async fn a_hosted_provider_is_its_owners_and_a_local_service_is_the_workshops() {
     let db = common::database().await;
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let grace = workshop.person("Grace").await;
     assert!(workshop.listed(&ada).await.is_empty());
     let (_, hosted) = workshop.add(&ada, anthropic(Some(KEY))).await;
+    assert_eq!(hosted["shared"], false);
     let (_, ollama) = workshop.add(&grace, workshop.local("v1/", None)).await;
     assert_eq!(ollama["address"], format!("http://{}/v1", workshop.fake));
     assert_eq!(ollama["confirmed_host"], workshop.fake);
-    let listed = vec![hosted.clone(), ollama.clone()];
-    assert_eq!(workshop.listed(&ada).await, listed);
-    assert_eq!(workshop.listed(&grace).await, listed);
+    assert_eq!(ollama["shared"], true);
+    assert_eq!(
+        workshop.listed(&ada).await,
+        vec![hosted.clone(), ollama.clone()]
+    );
+    assert_eq!(workshop.listed(&grace).await, vec![ollama.clone()]);
 
+    assert_eq!(
+        workshop.offered(&grace, &hosted["id"]).await.0,
+        StatusCode::NOT_FOUND
+    );
     let (status, _) = workshop
         .change(&grace, &hosted["id"], anthropic(None))
         .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(
         workshop.remove(&grace, &hosted["id"]).await,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(
-        workshop.remove(&ada, &hosted["id"]).await,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(workshop.listed(&ada).await, vec![ollama]);
+    let (status, own) = workshop.add(&grace, anthropic(Some(KEY))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(workshop.listed(&grace).await, vec![ollama.clone(), own]);
+
+    assert_eq!(
+        workshop.remove(&ada, &ollama["id"]).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(workshop.listed(&ada).await, vec![hosted]);
+}
+
+#[tokio::test]
+async fn who_can_use_a_connection_is_fixed_when_it_is_connected() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let ada = workshop.person("Ada").await;
+    let grace = workshop.person("Grace").await;
+    let scope = "This would change who can use the connection. Connect a new one instead: a local \
+                 service with no key is shared with the workshop, and any other connection is yours \
+                 alone.";
+    let (_, shared) = workshop.add(&ada, workshop.local("v1", None)).await;
+    let (status, refused) = workshop
+        .change(&grace, &shared["id"], workshop.local("v1", Some(KEY)))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused["error"], scope);
+    let (status, moved) = workshop
+        .change(&grace, &shared["id"], workshop.local("moved/v1", None))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(moved["shared"], true);
+
+    let (_, keyed) = workshop.add(&ada, workshop.local("v1", Some(KEY))).await;
+    assert_eq!(keyed["shared"], false);
+    let (status, refused) = workshop
+        .change(&ada, &keyed["id"], workshop.local("other/v1", None))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused["error"], scope);
+    assert_eq!(workshop.listed(&grace).await, vec![moved]);
 }
 
 #[tokio::test]
@@ -371,10 +414,9 @@ async fn a_key_is_kept_while_the_address_stays() {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(same["has_key"], true);
-    let moved = workshop.local("moved/v1", None);
+    let moved = workshop.local("moved/v1", Some(KEY));
     let (_, elsewhere) = workshop.change(&ada, id, moved).await;
-    assert_eq!(elsewhere["has_key"], false);
-    assert!(workshop.sealed_keys().await.is_empty());
+    assert_eq!(elsewhere["has_key"], true);
 
     let (_, hosted) = workshop.add(&ada, anthropic(Some(KEY))).await;
     let id = &hosted["id"];
@@ -558,13 +600,16 @@ async fn a_server_starting_with_another_settings_key_waits_for_a_save_and_keeps_
         .execute(&mut *saving)
         .await
         .expect("hold the check value");
+    let owner = common::add_profile(&db.pool, "Ada").await;
     let starting = checked(other_settings_key());
     let saved = async {
         waits_for_a_lock(&db.pool).await;
         sqlx::query(
-            "insert into ai_providers (id, kind, sealed_key) values ($1, 'anthropic', '\\x01')",
+            "insert into ai_providers (id, kind, sealed_key, owner_id) \
+             values ($1, 'anthropic', '\\x01', $2)",
         )
         .bind(Uuid::new_v4())
+        .bind(owner)
         .execute(&mut *saving)
         .await
         .expect("save a key meanwhile");

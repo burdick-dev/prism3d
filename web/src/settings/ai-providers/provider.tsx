@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
-import { kindLabel, learnMore, manageUsage, type Provider, providerName } from "./api";
+import { audience, kindLabel, learnMore, manageUsage, type Provider, providerName } from "./api";
 import { PlanNotice } from "./plan-notice";
 import type { useProviders, View } from "./use-providers";
 
@@ -18,14 +18,11 @@ export function ProviderDetails({ view, editor }: Props) {
   return (
     <div className="ai-panel">
       <h3>{providerName(view.provider)}</h3>
-      <p className="quiet">Server connection · every profile can use it</p>
+      <p className="quiet">{audience(view.provider.shared)}</p>
       <Refusal error={removing ? null : editor.error} />
       <Kept kept={kept} checked={view.checked} />
       {kept.links ? <UsageLinks /> : null}
-      <p>
-        This connects the provider only. Each person chooses their own models in Settings → Filament.{kept.replaces}{" "}
-        Removing a provider removes it for every profile.
-      </p>
+      <p>{kept.about}</p>
       <Actions kept={kept} editor={editor} onRemove={() => setRemoving(true)} />
       <Dialogs view={view} editor={editor} removing={removing} onCancelRemove={() => setRemoving(false)} />
     </div>
@@ -96,6 +93,23 @@ function UsageLinks() {
   );
 }
 
+const shared =
+  "This local service is shared with the workshop. Each person chooses their own models in Settings → Filament. Removing it removes it for everyone.";
+
+/** What connecting a provider of the person's own does, with `replaces` saying how its sign-in is replaced. */
+function about(replaces: string) {
+  return `This connects the provider for you only. You choose your models in Settings → Filament.${replaces} Removing it affects only you.`;
+}
+
+/** What removing a connection does: to the person alone, or to everyone for the workshop's local service. */
+function removing(provider: Provider) {
+  const choices = "kept and marked unavailable until it is connected again.";
+  if (provider.shared)
+    return `Everyone stops using this shared local service. Model choices that use it are ${choices}`;
+  const what = provider.kind === "chatgpt" ? "sign-in" : "key";
+  return `You stop using this connection, and its saved ${what} is deleted. Your model choices that use it are ${choices} Nobody else is affected.`;
+}
+
 /** How a connection is kept and changed: ChatGPT by its sign-in, any other provider by its key. */
 function keeping(provider: Provider) {
   if (provider.kind === "chatgpt") {
@@ -105,7 +119,7 @@ function keeping(provider: Provider) {
       checked: "Saved after a successful sign-in",
       change: "Sign in again",
       changing: { at: "chatgpt", replacing: provider } as View,
-      replaces: " Sign in again replaces the saved sign-in only once the new one completes.",
+      about: about(" Sign in again replaces the saved sign-in only once the new one completes."),
       links: true,
     };
   }
@@ -115,7 +129,7 @@ function keeping(provider: Provider) {
     checked: "Saved after a successful check",
     change: "Edit connection",
     changing: { at: "form", kind: provider.kind, editing: provider } as View,
-    replaces: "",
+    about: provider.shared ? shared : about(""),
     links: false,
   };
 }
@@ -136,7 +150,7 @@ function Kept({ kept, checked }: { kept: ReturnType<typeof keeping>; checked: bo
   );
 }
 
-/** Asks before removing a connection every profile uses. */
+/** Asks before removing a connection: the person's own, or the workshop's shared local service. */
 function RemoveDialog({
   provider,
   editor: { remove, pending, error },
@@ -156,8 +170,7 @@ function RemoveDialog({
       onCancel={onCancel}
       onConfirm={() => void remove(provider)}
     >
-      Every profile stops using this connection, and its saved {provider.kind === "chatgpt" ? "sign-in" : "key"} is
-      deleted. Model choices that use it are kept and marked unavailable until it is connected again.
+      {removing(provider)}
     </ConfirmDialog>
   );
 }

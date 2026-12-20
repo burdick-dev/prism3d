@@ -14,10 +14,11 @@ use crate::settings_key;
 const NEWER: &str = "
     alter table ai_providers drop constraint ai_providers_kind_check;
     alter table ai_model_choices drop constraint ai_model_choices_kind_check;
-    insert into ai_providers (id, kind, sealed_key)
-        values ('00000000-0000-0000-0000-00000000beef', 'later', '\\x00');
-    insert into ai_model_choices (profile_id, feature, role, kind, model)
-        select profile_id, feature, 'backup', 'later', 'later-1' from ai_model_choices;
+    insert into ai_providers (id, kind, sealed_key, owner_id)
+        select '00000000-0000-0000-0000-00000000beef', 'later', '\\x00', profile_id
+        from ai_model_choices;
+    insert into ai_model_choices (profile_id, feature, role, kind, shared, model)
+        select profile_id, feature, 'backup', 'later', false, 'later-1' from ai_model_choices;
 ";
 
 #[tokio::test]

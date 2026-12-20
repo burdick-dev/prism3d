@@ -1,6 +1,8 @@
 //! Each person's preferred and backup model for reading invoices (ADR 0027). A choice is picked
-//! from a connected provider's list and kept by the provider's kind and address, so it stays,
-//! marked unavailable, while that provider is not connected.
+//! from the list of a provider the person may use, their own or the workshop's, and kept by the
+//! provider's kind, address and whether it is the workshop's, so it stays, marked unavailable,
+//! while that provider is not connected. It is never served by another profile's connection, nor
+//! by the workshop's in place of the person's own at the same address, or the other way round.
 
 mod store;
 
@@ -60,6 +62,8 @@ struct Picks {
 struct Shown {
     kind: Kind,
     address: Option<String>,
+    /// Whether the choice is on the workshop's provider rather than the person's own.
+    shared: bool,
     model: String,
     provider: Option<Uuid>,
 }
@@ -88,7 +92,7 @@ async fn choose(
 ) -> ApiResult {
     let profile = signed_in(&state, &headers).await?;
     let Json(picks) = picks.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let connected = providers::list(&state.pool)
+    let connected = providers::list(&state.pool, profile)
         .await
         .map_err(error::internal("read AI providers"))?;
     let (preferred, backup) = promoted(picks);
@@ -120,6 +124,7 @@ fn chosen(connected: &[Saved], pick: Pick) -> ApiResult<Chosen> {
     Ok(Chosen {
         kind: provider.kind,
         address: provider.address.clone(),
+        shared: provider.owner.is_none(),
         model: model_name(&pick.model)?,
     })
 }
@@ -137,13 +142,14 @@ async fn shown(state: &AppState, profile: Uuid) -> ApiResult {
     let (preferred, backup) = store::read(&state.pool, profile, Feature::Invoice)
         .await
         .map_err(error::internal("read model choices"))?;
-    let connected = providers::list(&state.pool)
+    let connected = providers::list(&state.pool, profile)
         .await
         .map_err(error::internal("read AI providers"))?;
     let show = |chosen: Chosen| Shown {
         provider: connection(&connected, &chosen),
         kind: chosen.kind,
         address: chosen.address,
+        shared: chosen.shared,
         model: chosen.model,
     };
     let choices = Choices {
@@ -153,10 +159,15 @@ async fn shown(state: &AppState, profile: Uuid) -> ApiResult {
     Ok(Json(choices).into_response())
 }
 
-/// The connection a choice is on now: the provider of its kind at its address, if connected.
+/// The connection a choice is on now: the provider of its kind at its address, the workshop's or
+/// the person's own as it was chosen, if connected.
 fn connection(connected: &[Saved], chosen: &Chosen) -> Option<Uuid> {
     connected
         .iter()
-        .find(|saved| saved.kind == chosen.kind && saved.address == chosen.address)
+        .find(|saved| {
+            saved.kind == chosen.kind
+                && saved.address == chosen.address
+                && saved.owner.is_none() == chosen.shared
+        })
         .map(|saved| saved.id)
 }

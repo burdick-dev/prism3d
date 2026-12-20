@@ -30,15 +30,15 @@ pub async fn host(pool: &PgPool) -> Result<Host, sqlx::Error> {
     Ok(Host { host_id, client_id })
 }
 
-/// Starts a sign-in; those left unfinished past their time are forgotten.
-pub async fn begin(pool: &PgPool, pending: &Pending) -> Result<(), sqlx::Error> {
+/// Starts a sign-in for `profile`; those left unfinished past their time are forgotten.
+pub async fn begin(pool: &PgPool, profile: Uuid, pending: &Pending) -> Result<(), sqlx::Error> {
     sqlx::query("delete from ai_chatgpt_sign_ins where expires_at <= now()")
         .execute(pool)
         .await?;
     sqlx::query(
         "insert into ai_chatgpt_sign_ins \
-         (state, verifier, nonce, client_id, replaces, revision, expires_at) \
-         values ($1, $2, $3, $4, $5, $6, now() + make_interval(mins => $7))",
+         (state, verifier, nonce, client_id, replaces, revision, expires_at, profile_id) \
+         values ($1, $2, $3, $4, $5, $6, now() + make_interval(mins => $7), $8)",
     )
     .bind(&pending.state)
     .bind(&pending.verifier)
@@ -47,6 +47,7 @@ pub async fn begin(pool: &PgPool, pending: &Pending) -> Result<(), sqlx::Error> 
     .bind(pending.replaces.map(|replacing| replacing.id))
     .bind(pending.replaces.map(|replacing| replacing.revision))
     .bind(MINUTES_TO_FINISH)
+    .bind(profile)
     .execute(pool)
     .await
     .map(|_| ())
@@ -75,31 +76,42 @@ impl From<Started> for Pending {
     }
 }
 
-/// The sign-in `state` names, while it may still be finished; it stays until it is taken.
-pub async fn find(pool: &PgPool, state: &str) -> Result<Option<Pending>, sqlx::Error> {
+/// The sign-in `state` names, while `profile`, which started it, may still finish it; it stays until
+/// it is taken.
+pub async fn find(
+    pool: &PgPool,
+    profile: Uuid,
+    state: &str,
+) -> Result<Option<Pending>, sqlx::Error> {
     let found: Option<Started> = sqlx::query_as(
         "select state, verifier, nonce, client_id, replaces, revision from ai_chatgpt_sign_ins \
-         where state = $1 and expires_at > now()",
+         where state = $1 and profile_id = $2 and expires_at > now()",
     )
     .bind(state)
+    .bind(profile)
     .fetch_optional(pool)
     .await?;
     Ok(found.map(Pending::from))
 }
 
-/// Takes the sign-in `state` names, so it is finished once; false once it expired or was taken.
-pub async fn take(pool: &PgPool, state: &str) -> Result<bool, sqlx::Error> {
-    let taken =
-        sqlx::query("delete from ai_chatgpt_sign_ins where state = $1 and expires_at > now()")
-            .bind(state)
-            .execute(pool)
-            .await?;
+/// Takes the sign-in `state` names for `profile`, so it is finished once; false once it expired or
+/// was taken.
+pub async fn take(pool: &PgPool, profile: Uuid, state: &str) -> Result<bool, sqlx::Error> {
+    let taken = sqlx::query(
+        "delete from ai_chatgpt_sign_ins where state = $1 and profile_id = $2 and expires_at > now()",
+    )
+    .bind(state)
+    .bind(profile)
+    .execute(pool)
+    .await?;
     Ok(taken.rows_affected() == 1)
 }
 
 /// What finishing a sign-in saves.
 pub struct Saving<'a> {
     pub id: Uuid,
+    /// The profile that signed in, whose connection it is.
+    pub owner: Uuid,
     /// The revision of the connection `id` it replaces; none to connect ChatGPT where none is.
     pub replaces: Option<DateTime<Utc>>,
     pub client_id: &'a str,
@@ -125,15 +137,15 @@ pub async fn save(pool: &PgPool, saving: &Saving<'_>) -> Result<Outcome, sqlx::E
     }
 }
 
-/// Connects ChatGPT, unless it already is.
-const CONNECT: &str = "insert into ai_providers (id, kind, sealed_key) values ($1, 'chatgpt', $2) \
-     on conflict do nothing \
-     returning id, kind, address, confirmed_host, sealed_key, updated_at";
+/// Connects ChatGPT for the profile `$3`, unless it already is.
+const CONNECT: &str = "insert into ai_providers (id, kind, sealed_key, owner_id) \
+     values ($1, 'chatgpt', $2, $3) on conflict do nothing \
+     returning id, owner_id, kind, address, confirmed_host, sealed_key, updated_at";
 
-/// Replaces the sign-in of the connection `$1`, if it is still at revision `$3`.
+/// Replaces the sign-in of the profile `$3`'s connection `$1`, if it is still at revision `$4`.
 const REPLACE: &str = "update ai_providers set sealed_key = $2, updated_at = now() \
-     where id = $1 and kind = 'chatgpt' and updated_at = $3 \
-     returning id, kind, address, confirmed_host, sealed_key, updated_at";
+     where id = $1 and kind = 'chatgpt' and owner_id = $3 and updated_at = $4 \
+     returning id, owner_id, kind, address, confirmed_host, sealed_key, updated_at";
 
 async fn written(
     change: &mut PgConnection,
@@ -143,7 +155,10 @@ async fn written(
         None => sqlx::query_as(CONNECT),
         Some(_) => sqlx::query_as(REPLACE),
     };
-    let query = query.bind(saving.id).bind(saving.writing.sealed_key);
+    let query = query
+        .bind(saving.id)
+        .bind(saving.writing.sealed_key)
+        .bind(saving.owner);
     match saving.replaces {
         Some(revision) => query.bind(revision).fetch_optional(change).await,
         None => query.fetch_optional(change).await,

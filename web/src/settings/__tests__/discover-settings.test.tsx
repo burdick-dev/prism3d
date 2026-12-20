@@ -21,10 +21,12 @@ async function openSettings() {
 const checked = 1_735_732_800;
 const savedBrave = { ...brave, connection_revision: "first", checked_at: checked };
 const savedTavily = { ...tavily, connection_revision: "second", has_api_key: true, checked_at: checked };
+const failedTavily = { ...savedTavily, connection_error: "Tavily refused the saved key.", checked_at: checked + 60 };
 const both = {
   ...settings,
   providers: [searxng, savedBrave, savedTavily],
 };
+const tavilyFailure = { ...both, providers: [searxng, savedBrave, failedTavily] };
 
 test("Library lists independent connections, not a key form or provider selector", async () => {
   const api = fakeApi({ [`GET ${settingsPath}`]: { body: both } });
@@ -87,21 +89,23 @@ test("a migrated connection is saved but not verified until its first successful
 });
 
 test("a refresh drops only the failure of a replaced key, even when both checks have the same second", async () => {
+  const failedBrave = { ...savedBrave, connection_error: "Brave refused the saved key." };
   const api = fakeApi({
-    [`GET ${settingsPath}`]: { body: both },
-    [`POST ${testPath}`]: { status: 502 },
+    [`GET ${settingsPath}`]: {
+      body: { ...both, providers: [searxng, failedBrave, { ...failedTavily, checked_at: checked }] },
+    },
     [`PUT ${settingsPath}`]: { status: 204 },
   });
   const { user, projects, row, open } = await openSettings();
   for (const name of ["Brave Search", "Tavily"]) {
     const dialog = await open(name);
-    await user.click(dialog.getByRole("button", { name: "Test connection" }));
-    expect(await dialog.findByText("Not connected")).toBeTruthy();
+    expect(dialog.getByText("Not connected")).toBeTruthy();
+    expect(dialog.getByRole("alert").textContent).toMatch(/refused the saved key/);
     await user.click(dialog.getByRole("button", { name: "Close" }));
   }
   const replacement = { ...savedTavily, connection_revision: "third" };
   api.route(`GET ${settingsPath}`, {
-    body: { ...both, providers: [searxng, savedBrave, replacement], communities: [] },
+    body: { ...both, providers: [searxng, failedBrave, replacement], communities: [] },
   });
   await user.click(projects.getByRole("button", { name: "Remove Model Club" }));
   await projects.findByText("Community removed.");
@@ -152,6 +156,7 @@ test("a replacement during a retry inherits neither the earlier failure nor the 
   const { user, projects, row, open } = await openSettings();
   const dialog = await open("Tavily");
   const button = dialog.getByRole("button", { name: "Test connection" });
+  api.route(`GET ${settingsPath}`, { body: tavilyFailure });
   await user.click(button);
   expect(await dialog.findByText("Not connected")).toBeTruthy();
   api.route(`POST ${testPath}`, { status: 409 });
@@ -178,6 +183,7 @@ test("testing a saved key never asks for it; only the tested connection changes 
   const dialog = await open("Tavily");
   expect(dialog.queryByLabelText("API key")).toBeNull();
   const testConnection = dialog.getByRole("button", { name: "Test connection" });
+  api.route(`GET ${settingsPath}`, { body: tavilyFailure });
   await user.click(testConnection);
   try {
     expect(dialog.getByText(/Checking/)).toBeTruthy();
@@ -187,18 +193,60 @@ test("testing a saved key never asks for it; only the tested connection changes 
     finish();
   }
   expect(await dialog.findByText("Not connected")).toBeTruthy();
+  expect(dialog.getByRole("alert").textContent).toContain("Tavily refused the saved key.");
   expect(dialog.getByRole("alert").textContent).not.toContain("private message");
-  expect(dialog.getByRole("time").getAttribute("datetime")).not.toBe("2025-01-01T12:00:00.000Z");
+  expect(dialog.getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:01:00.000Z");
   expect(api.sent("POST", testPath)[0].body).toEqual({ provider: "tavily" });
   await user.click(dialog.getByRole("button", { name: "Close" }));
   expect(row("Tavily").getByText("Not connected")).toBeTruthy();
   expect(row("Brave Search").getByText("Connected")).toBeTruthy();
   api.route(`POST ${testPath}`, { status: 204 });
+  api.route(`GET ${settingsPath}`, {
+    body: { ...both, providers: [savedBrave, { ...savedTavily, checked_at: checked + 60 }] },
+  });
   const retry = await open("Tavily");
   await user.click(retry.getByRole("button", { name: "Test connection" }));
   expect(await retry.findByText("Connected")).toBeTruthy();
   expect(retry.queryByRole("alert")).toBeNull();
   expect(api.sent("PUT", settingsPath)).toEqual([]);
+});
+
+test.each([
+  [429, /request limit.*try again later/i],
+  [200, /could not test the connection/i],
+  [500, /could not test the connection/i],
+] as const)("an inconclusive test (%i) does not overwrite the saved health or timestamp", async (status, message) => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: both },
+    [`POST ${testPath}`]: { status, body: { error: "private message" } },
+  });
+  const { user, open } = await openSettings();
+  const dialog = await open("Tavily");
+  const button = dialog.getByRole("button", { name: "Test connection" });
+  await user.click(button);
+  expect((await dialog.findByRole("alert")).textContent).toMatch(message);
+  expect(dialog.getByText("Connected")).toBeTruthy();
+  expect(dialog.getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:00:00.000Z");
+  expect(dialog.queryByLabelText("API key")).toBeNull();
+  api.route(`POST ${testPath}`, { status: 204 });
+  await user.click(button);
+  expect(await dialog.findByText("Connection test passed.")).toBeTruthy();
+  expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("a passed test cannot overwrite a more recent saved search failure", async () => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: both },
+    [`POST ${testPath}`]: { status: 204 },
+  });
+  const { user, open } = await openSettings();
+  const dialog = await open("Tavily");
+  api.route(`GET ${settingsPath}`, { body: tavilyFailure });
+  await user.click(dialog.getByRole("button", { name: "Test connection" }));
+  expect(await dialog.findByText("Connection test passed.")).toBeTruthy();
+  expect(dialog.getByText("Not connected")).toBeTruthy();
+  expect(dialog.getByRole("alert").textContent).toContain("Tavily refused the saved key.");
+  expect(dialog.getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:01:00.000Z");
 });
 
 test("an unreadable key can be replaced but not reused", async () => {
@@ -302,7 +350,7 @@ test("retrying a failed reload replaces the stale post-save error with the saved
   expect(projects.queryByRole("button", { name: "Remove Model Club" })).toBeNull();
 });
 
-test.each([422, 200, 502])(
+test.each([422, 200, 502, 429])(
   "failed replacement (%i) keeps the saved connection and the private draft",
   async (status) => {
     fakeApi({
@@ -316,7 +364,9 @@ test.each([422, 200, 502])(
     await user.click(dialog.getByRole("button", { name: "Replace key" }));
     await user.type(dialog.getByLabelText("API key"), "example-key");
     await user.click(dialog.getByRole("button", { name: "Test and save" }));
-    expect((await dialog.findByRole("alert")).textContent).not.toContain("example-key");
+    const message = (await dialog.findByRole("alert")).textContent;
+    expect(message).not.toContain("example-key");
+    if (status === 429) expect(message).toMatch(/request limit.*try again later/i);
     expect(dialog.getByLabelText("API key")).toHaveProperty("value", "example-key");
     await user.click(dialog.getByRole("button", { name: "Keep saved key" }));
     expect(dialog.queryByLabelText("API key")).toBeNull();
@@ -417,6 +467,18 @@ test("an installed SearXNG that fails its test can be retried without contacting
   ]);
 });
 
+test("a SearXNG request limit does not imply the installation is down", async () => {
+  fakeApi({
+    [`GET ${settingsPath}`]: { body: both },
+    [`POST ${testPath}`]: { status: 429 },
+  });
+  const { user, row } = await openSettings();
+  const builtIn = row("SearXNG");
+  await user.click(builtIn.getByRole("button", { name: "Test connection" }));
+  expect((await builtIn.findByRole("alert")).textContent).toMatch(/request limit/i);
+  expect(builtIn.queryByText(/not responding/i)).toBeNull();
+});
+
 test("an optional provider uses its own help, terms and empty draft", async () => {
   const serper = {
     ...tavily,
@@ -472,7 +534,79 @@ test("only a confirmed removal disconnects Tavily and leaves other providers and
     finish();
   }
   expect(await row("Tavily").findByRole("button", { name: "Add" })).toBeTruthy();
-  expect(api.sent("PUT", settingsPath)[0].body).toEqual({ action: "remove_provider", provider: "tavily" });
+  expect(api.sent("PUT", settingsPath)[0].body).toEqual({
+    action: "remove_provider",
+    provider: "tavily",
+    connection_revision: "second",
+  });
   expect(row("Brave Search").getByRole("button", { name: "Manage" })).toBeTruthy();
   expect(projects.getByText("Model Club")).toBeTruthy();
+});
+
+async function confirmRemoval({ user, open }: Awaited<ReturnType<typeof openSettings>>) {
+  const dialog = await open("Tavily");
+  await user.click(dialog.getByRole("button", { name: "Remove key" }));
+  await user.click(dialog.getByRole("button", { name: "Remove" }));
+}
+
+test("removing a replaced key requires fresh confirmation of the new revision", async () => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: both },
+    [`PUT ${settingsPath}`]: { status: 409 },
+  });
+  const view = await openSettings();
+  const { projects, row } = view;
+  api.route(`GET ${settingsPath}`, {
+    body: { ...both, providers: [savedBrave, { ...failedTavily, connection_revision: "third" }] },
+  });
+  await confirmRemoval(view);
+  expect((await projects.findByRole("alert")).textContent).toMatch(/connection changed/i);
+  expect(projects.queryByRole("dialog")).toBeNull();
+  expect(row("Tavily").getByText("Not connected")).toBeTruthy();
+  expect(api.sent("PUT", settingsPath).map(({ body }) => body)).toEqual([
+    { action: "remove_provider", provider: "tavily", connection_revision: "second" },
+  ]);
+
+  api.route(`GET ${settingsPath}`, { body: settings });
+  api.route(`PUT ${settingsPath}`, { status: 204 });
+  await confirmRemoval(view);
+  expect(await row("Tavily").findByText("Not added")).toBeTruthy();
+  expect(api.sent("PUT", settingsPath)[1].body).toEqual({
+    action: "remove_provider",
+    provider: "tavily",
+    connection_revision: "third",
+  });
+});
+
+test("a removal conflict with a failed refresh asks for a reload without claiming removal", async () => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: both },
+    [`PUT ${settingsPath}`]: { status: 409 },
+  });
+  const view = await openSettings();
+  api.route(`GET ${settingsPath}`, { status: 500 });
+  await confirmRemoval(view);
+  const { projects } = view;
+  expect((await projects.findByRole("alert")).textContent).toMatch(/connection changed.*reload/i);
+  expect(projects.queryByText(/key removed/i)).toBeNull();
+  expect(projects.getByRole("button", { name: "Retry Discover settings" })).toBeTruthy();
+});
+
+test("a stale save warns and discards the draft before showing the current key", async () => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: settings },
+    [`PUT ${settingsPath}`]: { status: 409 },
+  });
+  const { user, open, projects, row } = await openSettings();
+  const dialog = await open("Tavily", "Add");
+  await user.type(dialog.getByLabelText("API key"), "stale-draft");
+  api.route(`GET ${settingsPath}`, { body: both });
+  await user.click(dialog.getByRole("button", { name: "Test and save" }));
+  expect((await projects.findByRole("alert")).textContent).toMatch(/connection changed/i);
+  expect(projects.queryByRole("dialog")).toBeNull();
+  expect(row("Tavily").getByText("Connected")).toBeTruthy();
+  const current = await open("Tavily");
+  await user.click(current.getByRole("button", { name: "Edit connection" }));
+  await user.click(current.getByRole("button", { name: "Replace key" }));
+  expect(current.getByLabelText("API key")).toHaveProperty("value", "");
 });

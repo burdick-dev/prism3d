@@ -3,12 +3,13 @@
 
 use std::time::Duration;
 
-use futures::{SinkExt, StreamExt};
+use futures::{FutureExt, SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::error::ProtocolError;
+use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 use url::Url;
 
@@ -16,13 +17,32 @@ use super::devices::{Device, DeviceReadings, Entities, Registry, State};
 use super::store::Connection;
 
 const DEADLINE: Duration = Duration::from_secs(10);
+const PONG_DEADLINE: Duration = Duration::from_secs(5);
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(super) enum Error {
     Rejected,
+    RefusedUpgrade,
     Unreachable,
+    HeartbeatTimedOut,
     UnexpectedReply,
+}
+
+impl Error {
+    pub(super) fn reason(self) -> &'static str {
+        match self {
+            Self::Rejected => "Home Assistant rejected the access token.",
+            Self::RefusedUpgrade => "Home Assistant refused the WebSocket connection.",
+            Self::Unreachable => "Home Assistant could not be reached.",
+            Self::HeartbeatTimedOut => "Home Assistant did not answer the heartbeat.",
+            Self::UnexpectedReply => "Home Assistant could not provide the requested data.",
+        }
+    }
+
+    pub(super) fn can_retry(self) -> bool {
+        matches!(self, Self::Unreachable | Self::HeartbeatTimedOut)
+    }
 }
 
 pub(super) fn workshop_url(input: &str) -> Option<String> {
@@ -39,11 +59,47 @@ pub(super) fn workshop_url(input: &str) -> Option<String> {
     Some(url.as_str().trim_end_matches('/').to_owned())
 }
 
+/// Verify the same WebSocket path as discovery and controls, then close it.
 pub(super) async fn check(connection: &Connection) -> Result<(), Error> {
-    timeout(DEADLINE, authenticate(connection))
+    let mut socket = timeout(DEADLINE, authenticate(connection))
         .await
-        .map_err(|_| Error::Unreachable)?
-        .map(drop)
+        .map_err(|_| Error::Unreachable)??;
+    let result = timeout(PONG_DEADLINE, exchange_ping(&mut socket, 1))
+        .await
+        .map_err(|_| Error::HeartbeatTimedOut)?;
+    // Send a close frame if ready, but do not wait for the peer after the check.
+    let _ = socket.close(None).now_or_never();
+    result
+}
+
+async fn exchange_ping(socket: &mut Socket, id: u64) -> Result<(), Error> {
+    send(socket, json!({"type": "ping", "id": id})).await?;
+    loop {
+        let reply: HeartbeatReply = receive(socket).await?;
+        reply.verify_not_rejected()?;
+        if reply.id == Some(id) {
+            return (reply.kind == "pong")
+                .then_some(())
+                .ok_or(Error::UnexpectedReply);
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct HeartbeatReply {
+    #[serde(rename = "type")]
+    kind: String,
+    id: Option<u64>,
+}
+
+impl HeartbeatReply {
+    fn verify_not_rejected(&self) -> Result<(), Error> {
+        if self.kind == "auth_invalid" {
+            Err(Error::Rejected)
+        } else {
+            Ok(())
+        }
+    }
 }
 
 pub(super) async fn discover(connection: &Connection) -> Result<Vec<Device>, Error> {
@@ -180,9 +236,7 @@ async fn authenticate(connection: &Connection) -> Result<Socket, Error> {
         Url::parse(&format!("{}/api/websocket", connection.url)).map_err(|_| Error::Unreachable)?;
     let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
     url.set_scheme(scheme).map_err(|_| Error::Unreachable)?;
-    let (mut socket, _) = connect_async(url.as_str())
-        .await
-        .map_err(|_| Error::Unreachable)?;
+    let (mut socket, _) = connect_async(url.as_str()).await.map_err(upgrade_error)?;
     let ready: Auth = receive(&mut socket).await?;
     if ready.kind != "auth_required" {
         return Err(Error::UnexpectedReply);
@@ -197,6 +251,23 @@ async fn authenticate(connection: &Connection) -> Result<Socket, Error> {
         "auth_ok" => Ok(socket),
         "auth_invalid" => Err(Error::Rejected),
         _ => Err(Error::UnexpectedReply),
+    }
+}
+
+fn upgrade_error(error: WebSocketError) -> Error {
+    match error {
+        // An EOF before the upgrade reply is not a refusal from the provider.
+        WebSocketError::Protocol(ProtocolError::HandshakeIncomplete) => Error::Unreachable,
+        WebSocketError::Http(response)
+            if response.status().is_server_error()
+                || matches!(response.status().as_u16(), 408 | 429) =>
+        {
+            Error::Unreachable
+        }
+        WebSocketError::Http(_) | WebSocketError::HttpFormat(_) | WebSocketError::Protocol(_) => {
+            Error::RefusedUpgrade
+        }
+        _ => Error::Unreachable,
     }
 }
 
@@ -250,7 +321,14 @@ async fn receive<T: for<'de> Deserialize<'de>>(socket: &mut Socket) -> Result<T,
             Message::Text(text) => {
                 return serde_json::from_str(&text).map_err(|_| Error::UnexpectedReply);
             }
-            Message::Ping(_) | Message::Pong(_) => continue,
+            // Reading queues the protocol-level pong; flush it even if no JSON command is pending.
+            Message::Ping(_) => socket.flush().await.map_err(|_| Error::Unreachable)?,
+            Message::Pong(_) => continue,
+            Message::Close(_) => {
+                // Try to flush the queued close acknowledgment without delaying disconnect.
+                let _ = socket.flush().now_or_never();
+                return Err(Error::Unreachable);
+            }
             _ => return Err(Error::UnexpectedReply),
         }
     }

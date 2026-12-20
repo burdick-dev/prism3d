@@ -9,8 +9,18 @@ use super::communities::Entry;
 #[derive(sqlx::FromRow)]
 pub struct Connection {
     pub provider: String,
-    pub credential: Vec<u8>,
+    pub provider_revision: i64,
+    pub credential: Option<Vec<u8>>,
     pub checked_at: Option<i64>,
+    pub connection_error: Option<String>,
+}
+
+/// Only a read for an actual request allocates an attempt number.
+#[derive(sqlx::FromRow)]
+pub struct Observation {
+    pub credential: Vec<u8>,
+    provider_revision: i64,
+    attempt: i64,
 }
 
 pub async fn communities(pool: &PgPool, profile: Uuid) -> Result<Vec<Entry>, sqlx::Error> {
@@ -25,7 +35,8 @@ pub async fn communities(pool: &PgPool, profile: Uuid) -> Result<Vec<Entry>, sql
 
 pub async fn connections(pool: &PgPool, profile: Uuid) -> Result<Vec<Connection>, sqlx::Error> {
     sqlx::query_as(
-        "select provider, credential, floor(extract(epoch from checked_at))::bigint as checked_at
+        "select provider, provider_revision, credential, connection_error,
+                floor(extract(epoch from checked_at))::bigint as checked_at
          from discover_credentials where profile_id = $1",
     )
     .bind(profile)
@@ -33,13 +44,14 @@ pub async fn connections(pool: &PgPool, profile: Uuid) -> Result<Vec<Connection>
     .await
 }
 
-pub async fn credential(
+pub async fn read_for_check(
     pool: &PgPool,
     profile: Uuid,
     provider: &str,
-) -> Result<Option<Vec<u8>>, sqlx::Error> {
-    sqlx::query_scalar(
-        "select credential from discover_credentials where profile_id = $1 and provider = $2",
+) -> Result<Option<Observation>, sqlx::Error> {
+    sqlx::query_as(
+        "select credential, provider_revision, nextval('discover_check_attempt') as attempt
+         from discover_credentials where profile_id = $1 and provider = $2 and credential is not null",
     )
     .bind(profile)
     .bind(provider)
@@ -47,55 +59,78 @@ pub async fn credential(
     .await
 }
 
-pub async fn save_provider(
+pub async fn provider_revision(
     pool: &PgPool,
     profile: Uuid,
     provider: &str,
-    credential: Vec<u8>,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into discover_credentials (profile_id, provider, credential, checked_at)
-         values ($1, $2, $3, now()) on conflict (profile_id, provider)
-         do update set credential = excluded.credential, checked_at = excluded.checked_at",
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "select provider_revision from discover_credentials where profile_id = $1 and provider = $2",
     )
     .bind(profile)
     .bind(provider)
-    .bind(credential)
-    .execute(pool)
-    .await?;
-    Ok(())
+    .fetch_optional(pool)
+    .await
+    .map(Option::unwrap_or_default)
 }
 
-/// A late test must not mark a replacement key as checked.
-pub async fn checked(
+/// Keep a revision even on removal so an in-flight verification cannot resurrect the key.
+pub async fn replace_provider(
     pool: &PgPool,
     profile: Uuid,
     provider: &str,
-    sealed: &[u8],
+    revision: i64,
+    credential: Option<Vec<u8>>,
 ) -> Result<bool, sqlx::Error> {
-    let updated = sqlx::query(
-        "update discover_credentials set checked_at = now()
-         where profile_id = $1 and provider = $2 and credential = $3",
-    )
-    .bind(profile)
-    .bind(provider)
-    .bind(sealed)
-    .execute(pool)
-    .await?;
-    Ok(updated.rows_affected() == 1)
-}
-
-pub async fn remove_provider(
-    pool: &PgPool,
-    profile: Uuid,
-    provider: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("delete from discover_credentials where profile_id = $1 and provider = $2")
+    let mut tx = pool.begin().await?;
+    if revision == 0 {
+        sqlx::query(
+            "insert into discover_credentials (profile_id, provider) values ($1, $2)
+             on conflict do nothing",
+        )
         .bind(profile)
         .bind(provider)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
-    Ok(())
+    }
+    let result = sqlx::query(
+        "update discover_credentials set credential = $4, provider_revision = provider_revision + 1,
+             checked_at = case when $4::bytea is not null then clock_timestamp() end,
+             last_check_attempt = null, connection_error = null
+         where profile_id = $1 and provider = $2 and provider_revision = $3",
+    )
+    .bind(profile)
+    .bind(provider)
+    .bind(revision)
+    .bind(credential)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Ignore an older result if a newer check completed or the credential changed.
+pub async fn record_check(
+    pool: &PgPool,
+    profile: Uuid,
+    provider: &str,
+    saved: &Observation,
+    reason: Option<&'static str>,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
+        "update discover_credentials set last_check_attempt = $4,
+             checked_at = clock_timestamp(), connection_error = $5
+         where profile_id = $1 and provider = $2 and provider_revision = $3
+           and (last_check_attempt is null or last_check_attempt < $4)",
+    )
+    .bind(profile)
+    .bind(provider)
+    .bind(saved.provider_revision)
+    .bind(saved.attempt)
+    .bind(reason)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() == 1)
 }
 
 /// Transform the latest list while holding its row lock. Provider edits never write the list.

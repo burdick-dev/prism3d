@@ -290,7 +290,7 @@ async fn never_follow_redirects_or_accept_oversized_or_malformed_bodies() {
         assert!(matches!(
             web.search(provider, KEY, "clip", &["printables.com".into()], 1)
                 .await,
-            Err(Failure::Unavailable)
+            Err(Failure::UnexpectedReply)
         ));
     }
 }

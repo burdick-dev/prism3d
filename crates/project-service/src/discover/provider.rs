@@ -49,6 +49,9 @@ impl Provider {
 
 #[derive(Default, Serialize)]
 pub struct SearchResults {
+    // An operator-only query returns an empty page without verifying a connection.
+    #[serde(skip)]
+    pub contacted: bool,
     pub results: Vec<ResultItem>,
     pub next_page: Option<u8>,
     pub partial: bool,
@@ -61,6 +64,7 @@ pub enum Failure {
     KeyRejected,
     Limit,
     Unavailable,
+    UnexpectedReply,
 }
 
 #[derive(Clone)]
@@ -232,12 +236,13 @@ async fn read_response(provider: Provider, mut response: Response) -> Result<Vec
         401 | 403 if provider != Provider::Searxng => return Err(Failure::KeyRejected),
         429 => return Err(Failure::Limit),
         432 | 433 if provider == Provider::Tavily => return Err(Failure::Limit),
-        _ => return Err(Failure::Unavailable),
+        401 | 403 | 500..=599 => return Err(Failure::Unavailable),
+        _ => return Err(Failure::UnexpectedReply),
     }
     let mut bytes = Vec::new();
     while let Some(part) = response.chunk().await.map_err(|_| Failure::Unavailable)? {
         if bytes.len() + part.len() > MAX_REPLY {
-            return Err(Failure::Unavailable);
+            return Err(Failure::UnexpectedReply);
         }
         bytes.extend_from_slice(&part);
     }

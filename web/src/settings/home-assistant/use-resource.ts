@@ -3,17 +3,18 @@ import type { Result } from "./api";
 
 export type Resource<T> = { result: Result<T> | null; retry: () => void };
 
-export function useResource<T>(read: (signal: AbortSignal) => Promise<Result<T>>) {
+export function useResource<T>(read: (signal: AbortSignal) => Promise<Result<T>>, enabled = true) {
   const [result, setResult] = useState<Result<T> | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     void read(controller.signal).then((next) => {
       if (!controller.signal.aborted) setResult(next);
     });
     return () => controller.abort();
-  }, [read, attempt]);
+  }, [read, attempt, enabled]);
 
   return {
     result,

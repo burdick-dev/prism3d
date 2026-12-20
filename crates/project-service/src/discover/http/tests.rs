@@ -1,5 +1,8 @@
 //! Real routes, a disposable database, and only local provider responses.
 
+mod health;
+mod ownership;
+
 use std::collections::HashMap;
 
 use axum::extract::Query;
@@ -13,6 +16,14 @@ use super::*;
 const PROFILE: &str = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
 const OTHER: &str = "2abb7249-545c-4439-ac38-707b6a932f1c";
 const SEARCH_KEY: &str = "fixture-only-key";
+const MALFORMED_KEY: &str = "fixture key with spaces";
+const TAVILY_KEY: &str = "tavily-fixture";
+
+fn fixture_vault() -> Arc<Vault> {
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).expect("generate Discover fixture vault key");
+    Arc::new(Vault(key))
+}
 
 async fn fixture(router: Router) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -21,25 +32,46 @@ async fn fixture(router: Router) -> String {
     format!("http://{address}")
 }
 
-async fn brave(headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Response {
-    match headers
-        .get("X-Subscription-Token")
-        .and_then(|v| v.to_str().ok())
-    {
-        Some(SEARCH_KEY) => {}
-        Some("quota-exhausted") => return StatusCode::TOO_MANY_REQUESTS.into_response(),
-        Some("provider-unavailable") => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
-        _ => return StatusCode::UNAUTHORIZED.into_response(),
+fn brave_reply(key: &str) -> Response {
+    if key == "unrecognized-reply" {
+        return Json(json!({"error":"upstream error"})).into_response();
     }
+    if key == "oversized-reply" {
+        return Json(json!({
+            "web":{"results":[]}, "padding":" ".repeat(512 * 1024)
+        }))
+        .into_response();
+    }
+    if key == "valid-empty-reply" {
+        return Json(json!({"query":{"more_results_available":false}})).into_response();
+    }
+    StatusCode::UNAUTHORIZED.into_response()
+}
+
+async fn brave(headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Response {
     assert_eq!(query["q"], "example (site:example.com)");
-    Json(json!({"web":{"results":[]}})).into_response()
+    assert_eq!(query["text_decorations"], "false");
+    let key = headers["X-Subscription-Token"].to_str().unwrap();
+    // Accept the malformed draft here so only local validation can reject it.
+    if [SEARCH_KEY, MALFORMED_KEY].contains(&key) {
+        return Json(json!({"web":{"results":[]}})).into_response();
+    }
+    if key == "quota-exhausted" {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    if key == "provider-unavailable" {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    brave_reply(key)
 }
 
 async fn tavily(headers: HeaderMap, Json(query): Json<Value>) -> Json<Value> {
     assert_eq!(headers["authorization"], "Bearer tavily-fixture");
     if query["query"] == "example" {
+        assert_eq!(query["include_domains"], json!(["example.com"]));
         return Json(json!({"results":[]}));
     }
+    assert_eq!(query["query"], "clip");
     assert_eq!(
         query["include_domains"],
         json!(["printables.com", "models.example"])
@@ -77,10 +109,10 @@ struct ApiClient {
 }
 
 impl ApiClient {
-    async fn start(pool: &PgPool, key: Option<u8>) -> Self {
+    async fn start(pool: &PgPool, vault: Option<Arc<Vault>>) -> Self {
         Self::with_providers(
             pool,
-            key,
+            vault,
             Router::new()
                 .route("/brave", get(brave))
                 .route("/tavily", post(tavily))
@@ -89,14 +121,14 @@ impl ApiClient {
         .await
     }
 
-    async fn with_providers(pool: &PgPool, key: Option<u8>, routes: Router) -> Self {
+    async fn with_providers(pool: &PgPool, vault: Option<Arc<Vault>>, routes: Router) -> Self {
         crate::migrate(pool).await.unwrap();
         let providers = fixture(routes).await;
         let url = fixture(router(Discover {
             pool: pool.clone(),
             providers: settings::enabled(true, false),
             builtin: Arc::new(communities::defaults()),
-            vault: key.map(|byte| Arc::new(Vault([byte; 32]))),
+            vault,
             web: provider::WebSearch::fixture(&providers),
         }))
         .await;
@@ -132,7 +164,31 @@ impl ApiClient {
             .await
     }
 
-    async fn providers(&self, profile: &str) -> Value {
+    async fn remove(&self, choice: &Value) -> StatusCode {
+        self.edit(json!({
+            "action":"remove_provider", "provider":choice["id"],
+            "connection_revision":choice["connection_revision"]
+        }))
+        .await
+    }
+
+    async fn test(&self, provider: &str) -> StatusCode {
+        self.post("test", json!({"provider":provider}))
+            .await
+            .status()
+    }
+
+    async fn search(&self, query: &str) -> Reply {
+        self.post(
+            "search",
+            json!({
+                "provider":"brave", "query":query, "domains":["printables.com"]
+            }),
+        )
+        .await
+    }
+
+    async fn settings(&self, profile: &str) -> Value {
         let reply = self
             .http
             .get(format!("{}/settings", self.url))
@@ -140,19 +196,35 @@ impl ApiClient {
             .send()
             .await
             .unwrap();
+        assert_eq!(reply.status(), StatusCode::OK);
         assert_eq!(reply.headers()["Cache-Control"], "private, no-store");
         let text = reply.text().await.unwrap();
-        assert!(!text.contains(SEARCH_KEY) && !text.contains("tavily-fixture"));
-        serde_json::from_str::<Value>(&text).unwrap()["providers"].take()
+        assert!(!text.contains(SEARCH_KEY) && !text.contains(TAVILY_KEY));
+        serde_json::from_str(&text).unwrap()
     }
+
+    async fn brave(&self) -> Value {
+        self.settings(PROFILE).await["providers"][1].take()
+    }
+}
+
+fn assert_unchecked(choice: &Value) {
+    assert_eq!(choice.get("checked_at"), Some(&Value::Null));
+    assert_eq!(choice.get("connection_error"), Some(&Value::Null));
+}
+
+fn assert_connected(choice: &Value) {
+    assert_eq!(choice["has_api_key"], true);
+    assert_eq!(choice["key_needs_replacement"], false);
+    assert!(choice["checked_at"].is_i64());
+    assert_eq!(choice.get("connection_error"), Some(&Value::Null));
 }
 
 #[tokio::test]
 async fn bundled_search_pages_and_tests_without_a_vault_or_hosted_key() {
     let db = test_support::postgres().await;
     let api = ApiClient::start(&db.pool, None).await;
-    let test = api.post("test", json!({"provider":"searxng"})).await;
-    assert_eq!(test.status(), StatusCode::NO_CONTENT);
+    assert_eq!(api.test("searxng").await, StatusCode::NO_CONTENT);
     let body = json!({"provider":"searxng","query":"clip","domains":["printables.com"],"page":2});
     let response = api.post("search", body).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -165,60 +237,21 @@ async fn bundled_search_pages_and_tests_without_a_vault_or_hosted_key() {
         .post("test", json!({"provider":"searxng","api_key":SEARCH_KEY}))
         .await;
     assert_eq!(leaked.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(
-        api.edit(json!({"action":"remove_provider","provider":"searxng"}))
-            .await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-}
-
-#[tokio::test]
-async fn a_saved_check_cannot_certify_a_replacement_connection() {
-    let db = test_support::postgres().await;
-    let editor = Arc::new(ApiClient::start(&db.pool, Some(7)).await);
-    assert_eq!(
-        editor.save("brave", SEARCH_KEY).await,
-        StatusCode::NO_CONTENT
-    );
-    let original = editor.providers(PROFILE).await[1]["connection_revision"].clone();
-    let replace = editor.clone();
-    // Re-save even the same key during the upstream request, before its answer arrives.
-    let routes = Router::new().route(
-        "/brave",
-        get(move || async move {
-            assert_eq!(
-                replace.save("brave", SEARCH_KEY).await,
-                StatusCode::NO_CONTENT
-            );
-            Json(json!({"web":{"results":[]}}))
-        }),
-    );
-    let tester = ApiClient::with_providers(&db.pool, Some(7), routes).await;
-    let test = json!({"provider":"brave"});
-    assert_eq!(
-        tester.post("test", test.clone()).await.status(),
-        StatusCode::CONFLICT
-    );
-    let current = editor.providers(PROFILE).await[1]["connection_revision"].clone();
-    assert!(original.is_string() && current.is_string());
-    assert_ne!(original, current);
-    assert_eq!(
-        editor.post("test", test).await.status(),
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(
-        editor.providers(PROFILE).await[1]["connection_revision"],
-        current
-    );
+    let settings = api.settings(PROFILE).await;
+    let bundled = &settings["providers"][0];
+    assert_eq!(bundled["id"], "searxng");
+    assert_unchecked(bundled);
+    assert_eq!(api.remove(bundled).await, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
 async fn tests_a_draft_key_without_changing_the_saved_provider() {
     let db = test_support::postgres().await;
-    let api = ApiClient::start(&db.pool, Some(7)).await;
+    let api = ApiClient::start(&db.pool, Some(fixture_vault())).await;
     for (key, status) in [
         (SEARCH_KEY, StatusCode::NO_CONTENT),
         ("", StatusCode::UNPROCESSABLE_ENTITY),
+        (MALFORMED_KEY, StatusCode::UNPROCESSABLE_ENTITY),
         ("not-the-key", StatusCode::UNPROCESSABLE_ENTITY),
         ("quota-exhausted", StatusCode::TOO_MANY_REQUESTS),
         ("provider-unavailable", StatusCode::BAD_GATEWAY),
@@ -226,120 +259,12 @@ async fn tests_a_draft_key_without_changing_the_saved_provider() {
         let response = api
             .post("test", json!({"provider":"brave","api_key":key}))
             .await;
-        assert_eq!(response.status(), status);
+        assert_eq!(response.status(), status, "draft case: {key}");
     }
-    assert!(
-        api.providers(PROFILE)
-            .await
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|p| p["has_api_key"] == false)
-    );
-}
-
-#[tokio::test]
-async fn selected_provider_uses_only_its_own_profile_key_and_community_scope() {
-    let db = test_support::postgres().await;
-    let api = ApiClient::start(&db.pool, Some(7)).await;
-    let add =
-        json!({"action":"add_community","community":{"name":"Models","domain":"models.example"}});
-    let (a, b, c) = tokio::join!(
-        api.save("brave", SEARCH_KEY),
-        api.save("tavily", "tavily-fixture"),
-        api.edit(add),
-    );
-    assert_eq!([a, b, c], [StatusCode::NO_CONTENT; 3]);
-    let saved = api.providers(PROFILE).await;
-    for p in &saved.as_array().unwrap()[1..] {
-        assert_eq!(p["has_api_key"], true);
-        assert!(p["checked_at"].is_number());
+    let settings = api.settings(PROFILE).await;
+    for choice in settings["providers"].as_array().unwrap() {
+        assert_eq!(choice["has_api_key"], false);
+        assert_eq!(choice["connection_revision"], "0");
+        assert_unchecked(choice);
     }
-    let bytes: Vec<u8> =
-        sqlx::query_scalar("select credential from discover_credentials where provider='brave'")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert!(
-        !bytes
-            .windows(SEARCH_KEY.len())
-            .any(|chunk| chunk == SEARCH_KEY.as_bytes())
-    );
-    assert!(
-        api.providers(OTHER)
-            .await
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|p| p["has_api_key"] == false)
-    );
-    let foreign = api
-        .http
-        .post(format!("{}/test", api.url))
-        .header("X-Prism3D-Profile", OTHER)
-        .json(&json!({"provider":"brave"}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(foreign.status(), StatusCode::CONFLICT);
-    let query =
-        json!({"provider":"tavily","query":"clip","domains":["printables.com","models.example"]});
-    let response = api.post("search", query.clone()).await;
-    let page: Value = response.json().await.unwrap();
-    assert_eq!(page["results"].as_array().unwrap().len(), 2);
-    assert_eq!(page["results"][0]["snippet"], "A clip");
-    assert_eq!(page["results"][1]["domain"], "models.example");
-    assert!(page["next_page"].is_null());
-    assert_eq!(
-        api.edit(json!({"action":"remove_provider","provider":"tavily"}))
-            .await,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(
-        api.post("search", query).await.status(),
-        StatusCode::CONFLICT
-    );
-    assert_eq!(
-        api.post("test", json!({"provider":"brave"})).await.status(),
-        StatusCode::NO_CONTENT
-    );
-}
-
-#[tokio::test]
-async fn a_failed_replacement_keeps_the_saved_key_and_rotation_needs_a_new_one() {
-    let db = test_support::postgres().await;
-    let api = ApiClient::start(&db.pool, Some(7)).await;
-    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
-    assert_eq!(
-        api.save("brave", "invalid-key").await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    assert_eq!(
-        api.post("test", json!({"provider":"brave"})).await.status(),
-        StatusCode::NO_CONTENT
-    );
-    let query = json!({"provider":"brave","query":"a ".repeat(80),"domains":["printables.com"]});
-    let response = api.post("search", query.clone()).await;
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(
-        response.json::<Value>().await.unwrap(),
-        json!({"code":"scope_too_long"})
-    );
-    let rotated = ApiClient::start(&db.pool, Some(8)).await;
-    assert_eq!(
-        rotated.providers(PROFILE).await[1]["key_needs_replacement"],
-        true
-    );
-    assert_eq!(
-        rotated.post("search", query).await.status(),
-        StatusCode::CONFLICT
-    );
-    assert_eq!(
-        rotated.save("brave", SEARCH_KEY).await,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(
-        rotated.providers(PROFILE).await[1]["key_needs_replacement"],
-        false
-    );
 }

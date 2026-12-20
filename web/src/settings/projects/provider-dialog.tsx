@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "rea
 import type { SearchProviderInfo, SettingsAction } from "../../projects/data/api";
 import { Banner, Button, Field } from "../../ui";
 import { SettingsDialog } from "../settings-dialog";
-import type { useEditor } from "./use-editor";
+import { requestLimit, type useEditor } from "./use-editor";
 import type { useProviderCheck } from "./use-provider-check";
 
 type DialogProps = {
@@ -57,6 +57,7 @@ function ProviderPanel(props: PanelProps) {
 }
 
 function RemoveKey({ provider, editor, cancel, submit }: FormProps) {
+  const { id, connection_revision } = provider;
   return (
     <>
       <p>
@@ -71,7 +72,7 @@ function RemoveKey({ provider, editor, cancel, submit }: FormProps) {
           type="button"
           className="danger"
           disabled={editor.busy}
-          onClick={() => submit({ action: "remove_provider", provider: provider.id })}
+          onClick={() => submit({ action: "remove_provider", provider: id, connection_revision })}
         >
           Remove
         </Button>
@@ -82,7 +83,7 @@ function RemoveKey({ provider, editor, cancel, submit }: FormProps) {
 
 function Summary(props: PanelProps) {
   const { provider, vault, check, children } = props;
-  const reason = failureReason(provider, vault, check.failedAt !== undefined);
+  const reason = failureReason(provider, vault);
   return (
     <>
       <p>
@@ -94,7 +95,7 @@ function Summary(props: PanelProps) {
         <dt>Provider</dt>
         <dd>{provider.name}</dd>
       </dl>
-      {!check.busy && reason && <Banner>{reason}</Banner>}
+      {!check.busy && <CheckNotice check={check} reason={reason} />}
       <ConnectionActions {...props} needsEdit={!!reason} />
     </>
   );
@@ -133,10 +134,21 @@ function ConnectionActions({ provider, check, vault, close, change, needsEdit }:
   );
 }
 
-function failureReason(provider: SearchProviderInfo, vault: boolean, failed: boolean) {
+function failureReason(provider: SearchProviderInfo, vault: boolean) {
   if (!vault) return "Ask the workshop operator to enable hosted search credentials.";
   if (provider.key_needs_replacement) return "Prism3D can’t read your saved key. Replace it to use this provider.";
-  if (failed) return `Could not verify the saved key with ${provider.name}. Try again or edit the connection.`;
+  return provider.connection_error;
+}
+
+function CheckNotice({ check, reason }: { check: DialogProps["check"]; reason: string | null }) {
+  const problem = reason ?? check.problem;
+  return (
+    <>
+      {problem && <Banner>{problem}</Banner>}
+      {check.result === "rate-limited" && <Banner>{requestLimit}</Banner>}
+      {check.result === "verified" && <p role="status">Connection test passed.</p>}
+    </>
+  );
 }
 
 function useKeyDraft({ provider, saved, editor, submit }: FormProps) {

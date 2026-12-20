@@ -196,3 +196,42 @@ async fn upgrade_preserves_brave_ciphertext_and_both_profiles_communities_but_dr
         [(ADA.to_owned(), "brave".to_owned(), vec![42u8; 32])]
     );
 }
+
+#[tokio::test]
+async fn upgrading_a_checked_brave_key_keeps_its_revision_and_health() {
+    let postgres = test_support::postgres().await;
+    let mut migrations = sqlx::migrate!("./migrations");
+    migrations.dangerous_set_table_name("_project_migrations");
+    migrations.run_to(18, &postgres.pool).await.unwrap();
+    sqlx::query(
+        "insert into discover_settings (profile_id, provider, credential, provider_revision,
+             last_check_attempt, checked_at, connection_error)
+         values ($1::text::uuid, 'brave', $2, 8, nextval('discover_check_attempt'),
+                 to_timestamp(1735732800), 'The provider rejected the saved API key.')",
+    )
+    .bind(ADA)
+    .bind(vec![42u8; 32])
+    .execute(&postgres.pool)
+    .await
+    .unwrap();
+    let api = Discover::start(&postgres.url, "").await;
+    let settings = api.read(ADA).await;
+    let brave = &settings["providers"][0];
+    assert_eq!(brave["connection_revision"], "8");
+    assert!(brave["checked_at"].is_null(), "no vault is installed");
+    let row: (i64, i64, String) = sqlx::query_as(
+        "select last_check_attempt, extract(epoch from checked_at)::bigint, connection_error
+         from discover_credentials where provider = 'brave'",
+    )
+    .fetch_one(&postgres.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (
+            1,
+            1735732800,
+            "The provider rejected the saved API key.".into()
+        )
+    );
+}

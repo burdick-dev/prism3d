@@ -11,6 +11,8 @@ test("the first usable connection is built-in even if the vault is missing or a 
     terms_url: null,
     has_api_key: false,
     key_needs_replacement: false,
+    connection_revision: "0",
+    connection_error: null,
     checked_at: null,
   };
   const hosted = { ...builtin, id: "brave", name: "Brave Search", has_api_key: true };

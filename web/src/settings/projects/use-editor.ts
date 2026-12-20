@@ -10,6 +10,7 @@ const savedMessages: Record<SettingsAction["action"], string> = {
   remove_community: "Community removed.",
 };
 const saveFailed = "Could not save Discover settings. Check your entries and try again.";
+export const requestLimit = "The search provider reached its request limit. Try again later.";
 type Refresh = () => Promise<{ isError: boolean }>;
 
 /** Keep one operation in flight, including the reload that follows a write. */
@@ -30,7 +31,7 @@ export function useEditor(refresh: Refresh) {
     try {
       const result = await saveSettings(update, refresh);
       setFeedback(result);
-      return result.kind === "success" || result.kind === "reload-error";
+      return finished(update, result);
     } finally {
       running.current = false;
       setBusy(false);
@@ -42,34 +43,47 @@ export function useEditor(refresh: Refresh) {
     void refresh();
   }
 
-  async function refreshCheck(result: "verified" | "conflict") {
+  async function refreshCheck(conflict: boolean) {
     clear();
-    await refresh();
-    if (result === "conflict") {
-      setFeedback({
-        kind: "error",
-        message: "The saved connection changed during the test. Review the current settings.",
-      });
-    }
+    const { isError } = await refresh();
+    if (conflict) setFeedback(connectionChanged(isError));
   }
 
   return { busy, feedback, clear, reload, save, refreshCheck };
 }
 
+function finished(update: SettingsAction, result: Feedback) {
+  // A conflict belongs outside the dialog: discard any draft or stale confirmation.
+  if ("provider" in update) return result.kind !== "provider-error";
+  return result.kind === "success" || result.kind === "reload-error";
+}
+
+function connectionChanged(reloadFailed: boolean): Feedback {
+  const message = "The saved Discover connection changed.";
+  if (reloadFailed) return { kind: "reload-error", message: `${message} Reload settings and try again.` };
+  return { kind: "error", message: `${message} Review the current settings and try again.` };
+}
+
 async function saveSettings(update: SettingsAction, refresh: Refresh): Promise<Feedback> {
-  const kind = "provider" in update ? "provider-error" : "error";
-  try {
-    const outcome = await putDiscoverSettings(update);
-    if (outcome !== "saved") return { kind, message: saveRejection(update.action, outcome) };
-    return savedFeedback(update.action, (await refresh()).isError);
-  } catch {
-    return { kind, message: saveFailed };
-  }
+  const outcome = await putDiscoverSettings(update).catch(() => "failed" as const);
+  if (outcome === "saved") return savedFeedback(update.action, (await refresh()).isError);
+  if (outcome === "conflict" && "provider" in update) return connectionChanged((await refresh()).isError);
+  return rejectedFeedback(update, outcome);
 }
 
 function savedFeedback(action: SettingsAction["action"], reloadFailed: boolean): Feedback {
   if (reloadFailed) return { kind: "reload-error", message: "Settings were saved, but could not be reloaded." };
   return { kind: "success", message: savedMessages[action] };
+}
+
+function rejectedFeedback(
+  update: SettingsAction,
+  outcome: "invalid" | "conflict" | "failed" | "rate-limited",
+): Feedback {
+  const kind = "provider" in update ? "provider-error" : "error";
+  if (outcome === "failed") return { kind, message: saveFailed };
+  if (outcome === "rate-limited") return { kind, message: requestLimit };
+  return { kind, message: saveRejection(update.action, outcome) };
 }
 
 function saveRejection(action: SettingsAction["action"], outcome: "invalid" | "conflict") {

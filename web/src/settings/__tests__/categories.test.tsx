@@ -39,9 +39,8 @@ test("opens Library from an existing Projects bookmark without exposing other ca
 
 test("switches categories without saving or discarding a General settings draft", async () => {
   const { api, user } = open();
-  await user.click(await screen.findByRole("button", { name: "Connect Home Assistant" }));
   const url = "https://example.invalid";
-  await user.type(screen.getByRole("textbox", { name: "Home Assistant URL" }), url);
+  await user.type(await screen.findByRole("textbox", { name: "Home Assistant URL" }), url);
   await user.click(categories().getByRole("link", { name: "Filament" }));
   expect(window.location.search).toBe("?category=filament");
   expect(await screen.findByRole("heading", { name: "Filament API clients" })).toBeTruthy();

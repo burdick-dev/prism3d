@@ -1,8 +1,8 @@
 //! Loopback TLS broker with a fake printer attached to the request and report topics.
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
-use std::time::Duration;
+use std::net::{SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
 
 use rumqttd::{
     Broker, Config, ConnectionSettings, Notification, RouterConfig, ServerSettings, TlsConfig,
@@ -18,8 +18,8 @@ pub fn broker(
     answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
 ) -> String {
     let (address, broker) = setup(serial, code);
-    serve_broker(serial, broker, answer);
-    address
+    serve_broker(address, serial, broker, answer);
+    address.to_string()
 }
 
 #[allow(dead_code)] // A few test binaries reuse just `broker`.
@@ -31,13 +31,13 @@ pub fn reporting_broker(
     let (address, broker) = setup(serial, code);
     let (mut updates, _) = broker.link("printer-updates").map_err(Box::new)?;
     let topic = format!("device/{serial}/report");
-    serve_broker(serial, broker, answer);
-    Ok((address, move |report| {
+    serve_broker(address, serial, broker, answer);
+    Ok((address.to_string(), move |report| {
         publish(&mut updates, &topic, 0, &report)
     }))
 }
 
-fn setup(serial: &str, code: &str) -> (String, Broker) {
+fn setup(serial: &str, code: &str) -> (SocketAddr, Broker) {
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -50,10 +50,11 @@ fn setup(serial: &str, code: &str) -> (String, Broker) {
     std::fs::write(&cert, certificate.cert.pem()).unwrap();
     std::fs::write(&key, certificate.signing_key.serialize_pem()).unwrap();
     let broker = Broker::new(config(port, code, &cert, &key));
-    (format!("127.0.0.1:{port}"), broker)
+    (SocketAddr::from(([127, 0, 0, 1], port)), broker)
 }
 
 fn serve_broker(
+    address: SocketAddr,
     serial: &str,
     mut broker: Broker,
     answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
@@ -75,6 +76,23 @@ fn serve_broker(
             }
         }
     });
+    wait_until_listening(address);
+}
+
+fn wait_until_listening(address: SocketAddr) {
+    // rumqttd binds on its own thread. A first connection before that fails rather than
+    // waiting for a report, even though the local request subscription is already queued.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match TcpStream::connect_timeout(&address, Duration::from_millis(100)) {
+            Ok(_) => return,
+            Err(error) => assert!(
+                Instant::now() < deadline,
+                "simulated Bambu broker did not listen on {address}: {error}"
+            ),
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn publish(tx: &mut LinkTx, topic: &str, n: usize, report: &Value) -> LinkResult<()> {

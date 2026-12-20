@@ -106,11 +106,14 @@ impl Workshop {
         let registered = post(&app, "", json!({
             "name":"Atlas", "model":"bambu-p2s", "address":address, "serial":SERIAL, "token":CODE,
         })).await.unwrap();
-        assert_eq!(registered.status(), StatusCode::CREATED);
-        let printer = registered.json::<Value>().await.unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_owned();
+        let status = registered.status();
+        let registered = registered.json::<Value>().await.unwrap();
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "register simulated Bambu: {registered}"
+        );
+        let printer = registered["id"].as_str().unwrap().to_owned();
         super::listed_when(&app, |view| view["job_state"] == "paused").await;
         Self {
             db,

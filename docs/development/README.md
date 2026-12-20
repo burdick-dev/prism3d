@@ -50,13 +50,15 @@ Read `X-Prism3D-Import-Scope` from `GET /api/projects/library` before selection.
 
 The session determines ownership. A missing, repeated or mismatched scope returns 412. A successful save returns 201 and a Library project. Local receipts include the project `id`, logical `file_id` and initial `revision_id`, not the latest save. The `kind` field is `source`, `exchange` or `mesh` for opaque files; omitted means `print` for compatibility with existing 3MF projects. A missing `source_url` is JSON null, including in working manifests and snapshots. File histories record the initial origin as `own_design`.
 
-After a lost response, `GET /api/projects/library/receipts/{import_id}` returns the current project with the original revision ID, without another upload or Inbox read. This works for both import routes. Only the importing profile with current membership can read the receipt. A 404 can mean missing access or an unconfirmed save. Retrying the same local selection returns 200 after commit; changing the bytes, filename, attribution, title or destination under the same ID returns 409. Legacy listing retries still replay by ID. Never switch routes on retry.
+After a lost response, `GET /api/projects/library/receipts/{import_id}` returns the current project with the original revision ID, without another upload or Inbox read. This works for both import routes. Only the importing profile with current membership can read the receipt. Retrying the same local selection returns 200 after commit; changing the bytes, filename, attribution, title or destination under the same ID returns 409. Legacy listing retries still replay by ID. Never switch routes on retry.
+
+**Retry import** checks the receipt first. Pin `X-Prism3D-Import-Scope` from the Library read to the original attempt. The legacy listing POST and receipt GET accept this header and reject a mismatch with 412. Only a missing receipt echoes the scope on 404. A plain 404 may mean lost access or an older server. Only an explicit retry of the existing listing workflow can resend the unchanged request after a matching scoped miss. Keep the original attempt locked on any other lookup failure or a rejected replay. A moved project's receipt can legitimately show a different location.
 
 ### Import a reviewed group of local designs
 
 `POST /api/projects/library/grouped` accepts the same upload and profile headers as `/local`. Choose one private project and one location. Use `own_design` only for the person's own designs. Use [per-entry review](#per-revision-credit-and-permissions) for separately licensed files. A writer cannot use this route for a shared project. It does not download from a community or interpret license text.
 
-Review the names, grouping, destination and managed storage use **on the device**. `previewIntake` in `web/src/projects/data/intake.ts` groups supplied names by stem for comparison only. It accepts already enumerated ZIP paths, not ZIP bytes. It returns no plan until each entry has a compatible explicit action. It neither authorizes nor starts a transfer. The browser chooser is not enabled yet.
+Review the names, grouping, destination and managed storage use **on the device**. `previewIntake` in `web/src/projects/data/intake.ts` groups supplied names by stem for comparison only. It accepts listed Inbox selections and already enumerated ZIP paths, not ZIP bytes. For an existing project supply its ID, location revision and loaded history. The check rejects stale generations, unknown models or parents, incompatible extensions, blocked remix permissions and multiple updates to one logical file, even across branches. It neither authorizes nor starts a transfer. The browser chooser is not enabled yet.
 
 Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by each loose entry's UUID, and optionally one `.zip` part named `bundle`. Give every file a different UUID, even identical files. A ZIP entry uses `member` instead of a loose part. Match every regular member by its exact UTF-8 path. The example takes a loose STEP file and one profile from a ZIP:
 
@@ -79,10 +81,11 @@ Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by ea
 
 - **New:** the initial entry belongs to `initial_model` and supplies the Library presentation. Omit `title` for the usual fallback. Other files may join that model or use `{"type":"project"}` to stay unassigned.
 - **Existing:** set `destination` to `{"type":"existing","project_id":"…","location_revision":"…","generation":3}` using current project details and `/files`. Use `project`, `{"type":"model","model_id":"…"}` or `{"type":"revision","parent_revision_id":"…"}`. Only the last updates a file. Choose at most one update per logical file and keep its extension. A changed generation, location or audience requires fresh review.
-- **Limits:** 1–32 designs, the same formats as `/local`, 64 MiB combined upload, 64 MiB per member, 128 ZIP entries including directories, eight path components, 512 MiB total originals plus expanded 3MF parts, and 2,048 retained parts. Unsafe paths, normalized collisions, links, nested bundles, unreviewed members and invalid packages reject the group before storage. ZIP paths never become working paths.
+- **Inbox:** with `storage_basis: "reviewed"`, an entry can specify `"inbox":{"name":"Downloads","file_name":"clip.3mf","version":"…"}` instead of a loose part or `member`. Use the exact folder name and 3MF name and version returned to this profile. Include a per-entry permission even for your own design. A plan with only Inbox entries needs no file parts. The service checks the receipt before opening the Inbox. A new import requires the listed version to still be accessible and unchanged. Credit records `method: "inbox"`, not the folder or version.
+- **Limits:** 1–32 designs, the same formats as `/local`, 64 MiB combined across loose uploads, the ZIP and Inbox originals, 64 MiB per member, 128 ZIP entries including directories, eight path components, 512 MiB total originals plus expanded 3MF parts, and 2,048 retained parts. Unsafe paths, normalized collisions, links, nested bundles, unreviewed members and invalid packages reject the group before storage. ZIP paths never become working paths.
 - **Timeouts:** upload and staging each have 120 seconds. A staging timeout returns 503, not the 413 used for size limits. Storage has 180 seconds per file and at most 720 seconds for the entire selection. Do not apply a single-file client timeout to a group; look up the receipt after an uncertain response.
 - **Result:** 201 with `project_id` and ordered `entries` containing `id`, `file_id`, `revision_id` and, for ZIP files, `member` and `bundle_sha256`. Only member originals are retained, not the enclosing ZIP. The transaction advances the working generation once. A failure publishing the editable directory after commit does not undo the receipt.
-- **Recovery:** `GET /api/projects/library/receipts/{import_id}` returns the grouped result for the importing profile with current access. An identical retry returns 200. Keep entry order, IDs, decisions, filenames and bytes (including the ZIP) unchanged. Reusing a committed ID for a different selection or route returns 409. A new project or intentional second import needs a fresh ID.
+- **Recovery:** `GET /api/projects/library/receipts/{import_id}` returns the grouped result for the importing profile with current access. `recoverGroup` checks the project, entry order, IDs and ZIP member paths without submitting anything. A miss is not permission to transfer. An identical retry returns 200, even after the Inbox file disappears. Keep entry order, IDs, decisions, Inbox versions, filenames and bytes (including the ZIP) unchanged. Reusing a committed ID for a different selection or route returns 409. A new project or intentional second import needs a fresh ID.
 
 ### Per-revision credit and permissions
 
@@ -132,6 +135,34 @@ Automatic capture advertises only due edits whose exact parents and transitive s
 
 If inline credit alone would take an editable `project.json` over 4 MiB, the compact manifest sets `attribution_source` to `revision_id` and omits **all** inline revision credit. Resolve each ID in `/files`. This does not truncate history, remove ZIP attribution or relax the size limit on the underlying working manifest.
 
+### Start from a saved revision
+
+`POST /api/projects/library/from-revision` starts an independent history from one exact save, even on an older branch. Send the upload and import-scope headers from `/local` and JSON (64 KiB maximum), not a file. Both projects must be private to the same writer. Use the project detail's `location_revision` and the `/files` generation for each existing project.
+
+```json
+{
+  "import_id": "dd28c388-dbb0-4ee4-80aa-e344fb5fe733",
+  "location_id": "2fa06ce1-3122-4354-80db-322e81ba0933",
+  "source": {
+    "project_id": "091bc96c-fc05-4380-ab70-37196e13d2ef",
+    "revision_id": "af2e81b1-d4ac-41aa-aeed-4eb142465697",
+    "location_revision": "bb018d3b-c5f5-46d8-9897-04add5604eb4",
+    "generation": 3
+  },
+  "destination": {"type": "new", "title": "Bracket variant"},
+  "permission": {
+    "basis": "permission",
+    "evidence": {"granted_by": "Designer", "reference": "Approval letter, section 2"},
+    "uses": {"managed_storage": "allowed", "editable_copy": "allowed"}
+  }
+}
+```
+
+- **New model:** replace `destination` with `{"type":"new_model","project_id":"…","location_revision":"…","generation":4,"name":"Variant"}`. This can be the source project. Use the destination's current `location_id`. Adding a model leaves the project's original presentation intact.
+- **Permission:** the source, its edit parents and all recorded inputs must explicitly allow `remix`. [Review unreviewed saves](#review-a-saved-revision) first. Supply a separate declaration for the destination; `own_design` requires that basis throughout the source history. A copy cannot broaden ZIP export or restore permissions.
+- **History:** the service verifies the retained original and stores it at the destination. It never substitutes a rebuilt package. The new first revision has `origin: "revision"`, no edit parent and no input links. `/files` includes `source_revision` with `project_id` and `revision_id` only for current source members. Public `attribution.source_credits` survives loss of source access. Snapshot exports omit source IDs and private evidence.
+- **Recovery:** a 201 returns a [grouped receipt](#import-a-reviewed-group-of-local-designs) with one entry (`id` equals `import_id`, plus `model_id`, `file_id` and `revision_id`). Look up the receipt after a lost response. An identical retry returns 200. Changed intent, stale generation, changed binding or a newly shared project returns 409.
+
 ### Files in a saved project
 
 `GET /api/projects/library/{id}/files` lists a member's project files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.
@@ -160,7 +191,7 @@ Writers use these JSON requests:
 
 - `POST /models` and `PUT /models/{model}` accept `{"name":"Bracket"}`. Names are trimmed and limited to 80 characters; a case-insensitive duplicate in this project returns 409.
 - `PUT /files/{file}/model` accepts `{"model_id":"…"}` to assign the whole file or `{"model_id":null}` to unassign it. Omission is an error.
-- `PUT /revisions/{revision}/inputs` accepts a derivation once. An identical retry succeeds. Replacing an existing record or creating a cycle returns 409. Serialize these writes on the same project lock used for saves and moves.
+- `PUT /revisions/{revision}/inputs` accepts a derivation once. An identical retry succeeds. Replacing an existing record or creating a cycle returns 409. A first annotation also returns 409 if this revision or a dependent save has already been [copied into a new history](#start-from-a-saved-revision). That copy's credit and permissions would no longer describe its sources. Save a new revision instead. The project lock serializes annotations with copy publication.
 
 Multipart `POST /files` also accepts `model_id` for a new file and `derivation` as a JSON text field for any save. Model membership on an edit follows its file. A derivation has 1–32 distinct inputs from other files within the project. Tool and settings are optional text (120 and 1,024 characters respectively); omit `derivation` when unknown. Replaying a save compares the original submitted model and input data, not later assignments or annotations.
 
@@ -330,13 +361,15 @@ The Spoolman-compatible API at `/spoolman` admits only the addresses on its allo
 
 ## AI provider
 
-Prism3D keeps one **server default** AI provider, which any signed-in profile sets, and one provider of each profile's own, which that profile's requests use in its place ([ADR 0027](../adr/0027-one-ai-provider.md)). With neither, AI is off. `GET /api/ai/providers` answers both, which one your requests use, and whether the server can keep a key; `PUT` and `DELETE` on `/api/ai/providers/server` and `/api/ai/providers/mine` save or remove one. Every route needs a signed-in profile, and none answers a key: only whether one is saved.
+Prism3D keeps the server's connected AI providers, as many as you connect, and every profile uses them ([ADR 0027](../adr/0027-one-ai-provider.md)). A provider is only the connection: its kind, its address for an OpenAI-compatible server, and its key. Each profile chooses its own model for each feature from those the providers list. With no provider, AI is off. `GET /api/ai/providers` answers `providers`, in the order they were added, each with its `id`, and `keeps_keys`, whether the server can keep a key. `POST /api/ai/providers` connects one and answers 201 with it, or 409 when the same kind at the same address is already connected. `PUT /api/ai/providers/{id}` takes the same form without `kind`, which is fixed when a provider is connected. `DELETE /api/ai/providers/{id}` answers 204, or 404. Every route needs a signed-in profile, and none answers a key: only whether one is saved (`has_key`).
 
-A key is sealed with the deployment's **settings key** before it is stored. `PRISM3D_SETTINGS_KEY_FILE` names a file holding 64 hex digits. A named file that is missing or holds anything else stops the start. Without the variable, keys cannot be saved, but an OpenAI-compatible server that takes none still can. The image's entrypoint makes the file on the first start when it is missing, and `compose.yaml` keeps it on the `prism3d_settings` volume. Losing the file loses every saved key; each person then enters theirs again. The database keeps a value only the settings key opens. At start, a settings key that does not open it while keys are saved is not the one they were sealed with: Prism3D logs that and saves no new key until the right file is restored. With no key saved, a new settings key simply replaces the old one.
+A key is sealed with the deployment's **settings key** before it is stored. `PRISM3D_SETTINGS_KEY_FILE` names a file holding 64 hex digits. A named file that is missing or holds anything else stops the start. Without the variable, keys cannot be saved, but an OpenAI-compatible server that takes none still can. The image's entrypoint makes the file on the first start when it is missing, and `compose.yaml` keeps it on the `prism3d_settings` volume. Losing the file loses every saved key, and each must be entered again. The database keeps a value only the settings key opens. At start, a settings key that does not open it while keys are saved is not the one they were sealed with: Prism3D logs that and saves no new key until the right file is restored. Each save that seals a key checks again, so a second server running with another settings key, such as one started mid-rollout, saves no key either. With no key saved, a new settings key simply replaces the old one.
 
-Saving checks the provider first: Prism3D lists its models with the key sent, or the one saved for the same kind of provider at the same address, and saves only a model in that list. A failure saves nothing and answers `502` with a `code` the screen shows: `unreachable`, `timeout`, `redirect`, `private_address`, `key_refused`, `provider_error` or `answer`. `POST /api/ai/providers/server/models` and `…/mine/models` list the models for a form without its model; only Anthropic says whether each model reads images. A person's address is resolved once and only that address is connected to; a name not on the network may not lead to a private address. A redirect is followed only on the same scheme, host and port, and every answer is capped at 8 MiB and 30 seconds. Tests reach a fake provider, never a live one.
+When the old file is lost for good, start once with `PRISM3D_SETTINGS_KEY_REPLACE=true`. Prism3D then adopts the new settings key and removes every provider whose key it cannot open, OpenAI-compatible ones included; those providers are then connected again. Unset the variable afterwards; it does nothing while the settings key is current, but left set it would also remove providers if the wrong file were mounted later.
 
-An OpenAI-compatible server on your network (a name without a dot, a `.local`, `.lan`, `.internal` or `.home.arpa` name, or a private address) is saved only once its host is confirmed, and only such a host may use plain HTTP. Saving without a key keeps the saved one only for the same kind of provider at the same address.
+An OpenAI-compatible server on your network (a name without a dot, a `.local`, `.lan`, `.internal` or `.home.arpa` name, or a private address) is saved only once its host is confirmed, and only such a host may use plain HTTP. A change without a key keeps the saved one while the address stays.
+
+A provider is checked by listing its models, and nothing is saved by it. `POST /api/ai/providers/models` takes the same form as connecting one and lists with the key it sent, so Settings can show that a provider answers before it is connected. `GET /api/ai/providers/{id}/models` lists a connected provider's models with its saved key, for choosing a model; 409 when this server cannot open that key. Each answers `models`, each with its `id` and `name`, in the provider's own order and not sorted by what they read. A failure answers `502` with a `code` the screen shows: `unreachable`, `timeout`, `redirect`, `private_address`, `key_refused`, `provider_error` or `answer`. An address is resolved once and only that address is connected to; one not on the network may not lead to a private address. A redirect is followed only on the same scheme, host and port, and every answer is capped at 8 MiB and 30 seconds. Tests reach a fake provider, never a live one.
 
 ## Walkthrough
 

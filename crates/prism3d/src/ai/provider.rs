@@ -8,8 +8,7 @@ use serde::Serialize;
 use url::Host;
 use url::Url;
 
-/// The longest model name or key kept.
-const MOST_MODEL: usize = 200;
+/// The longest key kept.
 const MOST_KEY: usize = 1000;
 
 /// A provider Prism3D reaches: one of the native APIs, or any OpenAI-compatible address.
@@ -30,12 +29,24 @@ impl Kind {
     }
 }
 
-/// The settings form as it is sent. A key left out keeps the saved one, where it still applies.
+/// The form that connects a provider. Its kind is chosen here and never changes.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Form {
     pub kind: Kind,
-    pub model: String,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub confirmed_host: Option<String>,
+    #[serde(default)]
+    pub key: Option<String>,
+}
+
+/// The form that edits a provider: its kind stays. A key left out keeps the saved one while the
+/// address stays.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Edit {
     #[serde(default)]
     pub address: Option<String>,
     /// The host the person confirmed for an address on their network, as the address names it:
@@ -43,19 +54,6 @@ pub struct Form {
     #[serde(default)]
     pub confirmed_host: Option<String>,
     /// A new key. The saved one is never sent back, so the form sends one only to replace it.
-    #[serde(default)]
-    pub key: Option<String>,
-}
-
-/// What Settings sends to list a provider's models: the form without its model.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Probe {
-    pub kind: Kind,
-    #[serde(default)]
-    pub address: Option<String>,
-    #[serde(default)]
-    pub confirmed_host: Option<String>,
     #[serde(default)]
     pub key: Option<String>,
 }
@@ -72,7 +70,6 @@ pub struct Address {
 /// Why a form was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    Model,
     Key,
     KeyNeeded,
     AddressNeeded,
@@ -82,14 +79,11 @@ pub enum Refusal {
     PlainHttp,
     /// An address on the person's network that they have not confirmed.
     ConfirmHost,
-    /// A model the provider's own list does not name.
-    NotOffered,
 }
 
 impl Refusal {
     pub fn message(self) -> &'static str {
         match self {
-            Self::Model => "Choose a model.",
             Self::Key => "A key is printable text of at most 1,000 characters.",
             Self::KeyNeeded => "Enter the API key.",
             Self::AddressNeeded => "Enter the address of the OpenAI-compatible server.",
@@ -98,19 +92,8 @@ impl Refusal {
             Self::Parts => "The address takes no user name, password, query or fragment.",
             Self::PlainHttp => "Plain HTTP is only for a host on your network. Use HTTPS.",
             Self::ConfirmHost => "Confirm this host on your network before saving.",
-            Self::NotOffered => "The provider does not offer this model. Choose another.",
         }
     }
-}
-
-/// The model's name, trimmed.
-pub fn model(name: &str) -> Result<String, Refusal> {
-    let name = name.trim();
-    let fits = (1..=MOST_MODEL).contains(&name.chars().count());
-    let plain = !name.chars().any(char::is_control);
-    (fits && plain)
-        .then(|| name.to_string())
-        .ok_or(Refusal::Model)
 }
 
 /// A new key, trimmed: printable ASCII, as every provider's keys are.

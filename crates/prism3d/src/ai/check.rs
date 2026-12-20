@@ -1,68 +1,79 @@
-//! Checking a provider before it is saved, by listing its models with the key the form sent, or
-//! the one saved for the same kind of provider at the same address. A failure changes nothing.
+//! Checking a provider by listing its models: a form's provider with the key it sent, before it is
+//! connected, or a connected provider with its saved key. Nothing is saved either way.
 
+use uuid::Uuid;
+
+use super::http::NO_SETTINGS_KEY;
 use super::http::refused;
 use super::http::sent_key;
 use super::models;
 use super::models::Asking;
 use super::models::Model;
 use super::provider;
-use super::provider::Address;
+use super::provider::Form;
 use super::provider::Kind;
 use super::provider::Refusal;
 use super::reach::Failure;
-use super::store;
 use super::store::Saved;
-use super::store::Scope;
 use crate::app::AppState;
-use crate::error;
 use crate::error::ApiError;
 use crate::error::ApiResult;
 
-/// The provider a form names, for the scope it would be saved in.
-pub struct Target<'a> {
-    pub scope: Scope,
-    pub kind: Kind,
-    pub address: Option<&'a Address>,
-    pub sent_key: Option<&'a str>,
+/// The models the provider a form names offers, listed with the key the form sent.
+pub async fn form(state: &AppState, form: &Form) -> ApiResult<Vec<Model>> {
+    let address = provider::address_for(
+        form.kind,
+        form.address.as_deref(),
+        form.confirmed_host.as_deref(),
+    )
+    .map_err(refused)?;
+    let key = sent_key(form.key.as_deref())
+        .map(provider::key)
+        .transpose()
+        .map_err(refused)?;
+    let address = address
+        .as_ref()
+        .map(|address| (address.url.as_str(), address.confirmed.is_some()));
+    listed(state, form.kind, address, key.as_deref()).await
 }
 
-/// The models the provider offers. A native provider needs a key, sent or saved.
-pub async fn models(state: &AppState, target: &Target<'_>) -> ApiResult<Vec<Model>> {
-    listed(state, target).await.map(|(models, _)| models)
+/// The models a connected provider offers, listed with its saved key.
+pub async fn saved(state: &AppState, saved: &Saved) -> ApiResult<Vec<Model>> {
+    let key = saved_key(state, saved)?;
+    let address = saved
+        .address
+        .as_deref()
+        .map(|address| (address, saved.confirmed_host.is_some()));
+    listed(state, saved.kind, address, key.as_deref()).await
 }
 
-/// Whether the provider answers, and offers `model`; answers the saved key it was checked with,
-/// sealed, if it used one.
-pub async fn offers(
+/// The saved key, opened; a key this server cannot open is a conflict its log explains.
+fn saved_key(state: &AppState, saved: &Saved) -> ApiResult<Option<String>> {
+    let Some(sealed) = saved.sealed_key.as_deref() else {
+        return Ok(None);
+    };
+    opened(state, saved.id, saved.kind, sealed)
+        .map(Some)
+        .ok_or(ApiError::Conflict(NO_SETTINGS_KEY))
+}
+
+fn opened(state: &AppState, id: Uuid, kind: Kind, sealed: &[u8]) -> Option<String> {
+    state.settings_key.as_ref()?.open(id, kind, sealed)
+}
+
+async fn listed(
     state: &AppState,
-    target: &Target<'_>,
-    model: &str,
-) -> ApiResult<Option<Vec<u8>>> {
-    let (offered, checked_key) = listed(state, target).await?;
-    offered
-        .iter()
-        .any(|offered| offered.id == model)
-        .then_some(checked_key)
-        .ok_or(refused(Refusal::NotOffered))
-}
-
-async fn listed(state: &AppState, target: &Target<'_>) -> ApiResult<(Vec<Model>, Option<Vec<u8>>)> {
-    let (key, checked_key) = key_for(state, target).await?;
-    if target.kind.native() && key.is_none() {
+    kind: Kind,
+    address: Option<(&str, bool)>,
+    key: Option<&str>,
+) -> ApiResult<Vec<Model>> {
+    if kind.native() && key.is_none() {
         return Err(refused(Refusal::KeyNeeded));
     }
-    let asking = Asking {
-        kind: target.kind,
-        address: target
-            .address
-            .map(|address| (address.url.as_str(), address.confirmed.is_some())),
-        key: key.as_deref(),
-    };
-    let models = models::list(&state.ai_reach, &asking)
+    let asking = Asking { kind, address, key };
+    models::list(&state.ai_reach, &asking)
         .await
-        .map_err(unreached)?;
-    Ok((models, checked_key))
+        .map_err(unreached)
 }
 
 fn unreached(failure: Failure) -> ApiError {
@@ -70,35 +81,4 @@ fn unreached(failure: Failure) -> ApiError {
         code: failure.code(),
         reason: failure.message(),
     }
-}
-
-/// The key to list with, and, when it is the saved one, that key as sealed.
-async fn key_for(
-    state: &AppState,
-    target: &Target<'_>,
-) -> ApiResult<(Option<String>, Option<Vec<u8>>)> {
-    if let Some(sent) = sent_key(target.sent_key) {
-        return provider::key(sent)
-            .map(|key| (Some(key), None))
-            .map_err(refused);
-    }
-    let saved = store::read(&state.pool, target.scope)
-        .await
-        .map_err(error::internal("read AI provider"))?;
-    let opened = saved.and_then(|saved| {
-        let key = opened(state, target, &saved)?;
-        Some((key, saved.sealed_key?))
-    });
-    Ok(opened.map_or((None, None), |(key, sealed)| (Some(key), Some(sealed))))
-}
-
-/// The saved key, opened, when it was saved for this kind of provider at this address.
-fn opened(state: &AppState, target: &Target<'_>, saved: &Saved) -> Option<String> {
-    let address = target.address.map(|address| address.url.as_str());
-    (saved.kind == target.kind && saved.address.as_deref() == address).then_some(())?;
-    let sealed = saved.sealed_key.as_deref()?;
-    state
-        .settings_key
-        .as_ref()?
-        .open(target.scope, target.kind, sealed)
 }

@@ -1,33 +1,21 @@
-//! The saved AI providers: the server default and each profile's own (ADR 0027).
+//! The server's connected AI providers (ADR 0027), which every profile uses. A provider is only the
+//! connection: each profile chooses, for each feature, a model from those the providers list.
 
+use sqlx::PgConnection;
 use sqlx::PgPool;
 use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
+use super::key_check::still_current;
 use super::provider::Kind;
-
-/// Whose provider: the server default, or one profile's own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
-    Server,
-    Profile(Uuid),
-}
-
-impl Scope {
-    fn profile(self) -> Option<Uuid> {
-        match self {
-            Self::Server => None,
-            Self::Profile(profile) => Some(profile),
-        }
-    }
-}
+use super::vault::SettingsKey;
 
 /// A provider as it is kept.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Saved {
+    pub id: Uuid,
     pub kind: Kind,
-    pub model: String,
     pub address: Option<String>,
     pub confirmed_host: Option<String>,
     pub sealed_key: Option<Vec<u8>>,
@@ -37,131 +25,172 @@ pub struct Saved {
 /// What a save writes.
 pub struct Writing<'a> {
     pub kind: Kind,
-    pub model: &'a str,
     pub address: Option<&'a str>,
     pub confirmed_host: Option<&'a str>,
     pub sealed_key: Option<&'a [u8]>,
-    /// Without a new key: the saved key the provider was checked with, which must still be the
-    /// one kept.
-    pub checked_key: Option<&'a [u8]>,
+    /// The settings key a new key was sealed with.
+    pub sealed_by: Option<&'a SettingsKey>,
 }
 
-/// How a save ended.
-#[derive(Debug, PartialEq, Eq)]
+/// How a save ended. Nothing is written unless it is `Saved`.
+#[derive(Debug)]
 pub enum Outcome {
-    Saved,
+    Saved(Saved),
+    /// No such provider.
+    Missing,
+    /// The same kind at the same address is already connected.
+    Duplicate,
     /// A native provider would be left without a key.
     KeyNeeded,
-    /// The key kept is not the one the provider was checked with: another save changed it.
-    Changed,
+    /// The new key was sealed with a settings key other than the one the database names.
+    KeyMismatch,
 }
 
-pub async fn read(pool: &PgPool, scope: Scope) -> Result<Option<Saved>, sqlx::Error> {
-    sqlx::query_as(
-        "select kind, model, address, confirmed_host, sealed_key, updated_at from ai_providers \
-         where profile_id is not distinct from $1",
-    )
-    .bind(scope.profile())
+macro_rules! columns {
+    () => {
+        "id, kind, address, confirmed_host, sealed_key, updated_at"
+    };
+}
+
+/// The providers, in the order they were added.
+pub async fn list(pool: &PgPool) -> Result<Vec<Saved>, sqlx::Error> {
+    sqlx::query_as(concat!(
+        "select ",
+        columns!(),
+        " from ai_providers order by created_at, id"
+    ))
+    .fetch_all(pool)
+    .await
+}
+
+/// The provider `id`, if it is connected.
+pub async fn one(pool: &PgPool, id: Uuid) -> Result<Option<Saved>, sqlx::Error> {
+    sqlx::query_as(concat!(
+        "select ",
+        columns!(),
+        " from ai_providers where id = $1"
+    ))
+    .bind(id)
     .fetch_optional(pool)
     .await
 }
 
-/// An upsert into one scope; each scope has its own unique index, so its own conflict target. A
-/// save without a new key (`$8`) keeps the key of the row it updates when that row is still for the
-/// same kind and address, even one another save made after this one looked.
-macro_rules! upsert {
-    ($target:literal) => {
-        concat!(
-            "insert into ai_providers (id, profile_id, kind, model, address, confirmed_host, ",
-            "sealed_key) values ($1, $2, $3, $4, $5, $6, $7) on conflict ",
-            $target,
-            " do update set kind = excluded.kind, model = excluded.model, ",
-            "address = excluded.address, confirmed_host = excluded.confirmed_host, ",
-            "sealed_key = case when $8 and ai_providers.kind = excluded.kind ",
-            "and ai_providers.address is not distinct from excluded.address ",
-            "then ai_providers.sealed_key else excluded.sealed_key end, updated_at = now()"
-        )
-    };
+/// The kind a provider was added as, which never changes.
+pub async fn kind(pool: &PgPool, id: Uuid) -> Result<Option<Kind>, sqlx::Error> {
+    sqlx::query_scalar("select kind from ai_providers where id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
 }
 
-/// Saves the provider for `scope`, in place of any it had. Without a new key, the key it has stays
-/// for the same kind of provider at the same address, if it is the key the provider was checked
-/// with. Its row is locked from reading that key to writing, so a key another save puts in
-/// meanwhile is never undone. Nothing is saved unless the outcome is `Saved`.
-pub async fn save(
+/// Connects a new provider as `id`, the id its key was sealed for.
+pub async fn add(pool: &PgPool, id: Uuid, writing: &Writing<'_>) -> Result<Outcome, sqlx::Error> {
+    let mut change = pool.begin().await?;
+    if let Some(refused) = key_needed(writing, writing.sealed_key) {
+        return Ok(refused);
+    }
+    if let Some(refused) = refusal(&mut change, writing).await? {
+        return Ok(refused);
+    }
+    let added: Option<Saved> = sqlx::query_as(concat!(
+        "insert into ai_providers (id, kind, address, confirmed_host, sealed_key) ",
+        "values ($1, $2, $3, $4, $5) on conflict do nothing returning ",
+        columns!()
+    ))
+    .bind(id)
+    .bind(writing.kind)
+    .bind(writing.address)
+    .bind(writing.confirmed_host)
+    .bind(writing.sealed_key)
+    .fetch_optional(&mut *change)
+    .await?;
+    change.commit().await?;
+    Ok(added.map_or(Outcome::Duplicate, Outcome::Saved))
+}
+
+/// Changes a provider. Without a new key, the one it has stays while its address does. The row is
+/// locked first, so a key another change puts in meanwhile is never undone.
+pub async fn change(
     pool: &PgPool,
-    scope: Scope,
+    id: Uuid,
     writing: &Writing<'_>,
 ) -> Result<Outcome, sqlx::Error> {
     let mut change = pool.begin().await?;
-    let sealed = match writing.sealed_key {
-        Some(new) => Some(new.to_vec()),
-        None => current_key(&mut change, scope, writing).await?,
-    };
-    let outcome = outcome(writing, sealed.as_deref());
-    if outcome == Outcome::Saved {
-        upsert(&mut change, scope, writing, sealed).await?;
-        change.commit().await?;
+    if let Some(refused) = refusal(&mut change, writing).await? {
+        return Ok(refused);
     }
+    let current: Option<Saved> = sqlx::query_as(concat!(
+        "select ",
+        columns!(),
+        " from ai_providers where id = $1 for update"
+    ))
+    .bind(id)
+    .fetch_optional(&mut *change)
+    .await?;
+    let sealed = match current {
+        None => return Ok(Outcome::Missing),
+        Some(current) => kept_key(current, writing),
+    };
+    // A native provider takes no address, so an edit keeps its key; the table refuses one without.
+    let outcome = update(&mut change, id, writing, sealed).await?;
+    change.commit().await?;
     Ok(outcome)
 }
 
-fn outcome(writing: &Writing<'_>, sealed: Option<&[u8]>) -> Outcome {
-    if writing.sealed_key.is_none() && sealed != writing.checked_key {
-        Outcome::Changed
-    } else if writing.kind.native() && sealed.is_none() {
-        Outcome::KeyNeeded
-    } else {
-        Outcome::Saved
+/// The key to keep: the new one, else the one the provider has while its address stays.
+fn kept_key(current: Saved, writing: &Writing<'_>) -> Option<Vec<u8>> {
+    match writing.sealed_key {
+        Some(new) => Some(new.to_vec()),
+        None if current.address.as_deref() == writing.address => current.sealed_key,
+        None => None,
     }
 }
 
-async fn upsert(
-    change: &mut sqlx::PgConnection,
-    scope: Scope,
+async fn update(
+    change: &mut PgConnection,
+    id: Uuid,
     writing: &Writing<'_>,
     sealed: Option<Vec<u8>>,
-) -> Result<(), sqlx::Error> {
-    let statement = match scope {
-        Scope::Server => upsert!("((profile_id is null)) where profile_id is null"),
-        Scope::Profile(_) => upsert!("(profile_id) where profile_id is not null"),
-    };
-    sqlx::query(statement)
-        .bind(Uuid::new_v4())
-        .bind(scope.profile())
-        .bind(writing.kind)
-        .bind(writing.model)
-        .bind(writing.address)
-        .bind(writing.confirmed_host)
-        .bind(sealed)
-        .bind(writing.sealed_key.is_none())
-        .execute(change)
-        .await?;
-    Ok(())
+) -> Result<Outcome, sqlx::Error> {
+    let updated = sqlx::query_as(concat!(
+        "update ai_providers set address = $2, confirmed_host = $3, sealed_key = $4, ",
+        "updated_at = now() where id = $1 returning ",
+        columns!()
+    ))
+    .bind(id)
+    .bind(writing.address)
+    .bind(writing.confirmed_host)
+    .bind(sealed)
+    .fetch_one(change)
+    .await;
+    match updated {
+        Ok(saved) => Ok(Outcome::Saved(saved)),
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Ok(Outcome::Duplicate),
+        Err(error) => Err(error),
+    }
 }
 
-/// The scope's row, locked, and its key if it is for the kind and address being saved.
-async fn current_key(
-    change: &mut sqlx::PgConnection,
-    scope: Scope,
+/// Why a save that would keep `sealed` is refused, if it is.
+/// A save that seals a key first holds the settings key's check value, before any provider row,
+/// in the order the start-up check takes them, so the two never wait on each other.
+async fn refusal(
+    change: &mut PgConnection,
     writing: &Writing<'_>,
-) -> Result<Option<Vec<u8>>, sqlx::Error> {
-    let current: Option<(Kind, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
-        "select kind, address, sealed_key from ai_providers \
-         where profile_id is not distinct from $1 for update",
-    )
-    .bind(scope.profile())
-    .fetch_optional(change)
-    .await?;
-    Ok(current
-        .filter(|(kind, address, _)| *kind == writing.kind && address.as_deref() == writing.address)
-        .and_then(|(_, _, sealed)| sealed))
+) -> Result<Option<Outcome>, sqlx::Error> {
+    match writing.sealed_by {
+        Some(key) if !still_current(change, key).await? => Ok(Some(Outcome::KeyMismatch)),
+        _ => Ok(None),
+    }
 }
 
-/// Removes the provider for `scope`; a profile then follows the server default.
-pub async fn remove(pool: &PgPool, scope: Scope) -> Result<bool, sqlx::Error> {
-    let removed = sqlx::query("delete from ai_providers where profile_id is not distinct from $1")
-        .bind(scope.profile())
+/// A native provider is never left without a key.
+fn key_needed(writing: &Writing<'_>, sealed: Option<&[u8]>) -> Option<Outcome> {
+    (writing.kind.native() && sealed.is_none()).then_some(Outcome::KeyNeeded)
+}
+
+pub async fn remove(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
+    let removed = sqlx::query("delete from ai_providers where id = $1")
+        .bind(id)
         .execute(pool)
         .await?;
     Ok(removed.rows_affected() > 0)

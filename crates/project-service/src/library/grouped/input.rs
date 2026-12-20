@@ -8,18 +8,18 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::plan::{Entry, MAX_FILES, Plan};
-use super::{ApiError, Limits, StagedFile, upload};
-use crate::library::{bundle, files};
+use super::{ApiError, Library, Limits, Profile, StagedFile, upload};
+use crate::library::{bundle, files, inbox};
 
 struct Source {
     name: String,
     file: File,
 }
 
-#[derive(Default)]
 pub(super) struct Sources {
     loose: BTreeMap<Uuid, Source>,
     bundle: Option<Source>,
+    remaining: u64,
 }
 
 async fn read_plan(mut field: Field<'_>) -> Result<Plan, ApiError> {
@@ -38,8 +38,11 @@ pub(super) async fn receive(
     limits: Limits,
 ) -> Result<(Plan, Sources), ApiError> {
     let mut plan = None;
-    let mut sources = Sources::default();
-    let mut remaining = limits.archive_bytes;
+    let mut sources = Sources {
+        loose: BTreeMap::new(),
+        bundle: None,
+        remaining: limits.archive_bytes,
+    };
     while let Some(field) = body.next_field().await.map_err(upload::multipart_failed)? {
         if (field.name(), field.file_name()) == (Some("plan"), None) && plan.is_none() {
             plan = Some(read_plan(field).await?);
@@ -47,8 +50,8 @@ pub(super) async fn receive(
         }
         let name = files::file_name(field.file_name().unwrap_or_default())?;
         let key = field.name().unwrap_or_default().to_owned();
-        let file = upload::spool(field, remaining).await?;
-        remaining -= size(&file)?;
+        let file = upload::spool(field, sources.remaining).await?;
+        sources.remaining -= size(&file)?;
         sources.add(&key, Source { name, file })?;
     }
     Ok((
@@ -114,6 +117,43 @@ impl Sources {
             bundle_sha256: bundle.map(|(_, sha)| sha),
             sources: self,
         })
+    }
+
+    // Inbox identity is already in the fingerprinted plan. Only open a
+    // server file after checking the receipt, review and destination.
+    pub async fn resolve_inboxes(
+        &mut self,
+        state: &Library,
+        profile: Profile,
+        entries: &[Entry],
+    ) -> Result<(), ApiError> {
+        for entry in entries {
+            let Some(item) = &entry.inbox else { continue };
+            if self.loose.contains_key(&entry.id) {
+                return Err(mismatch());
+            }
+            let file = inbox::snapshot(
+                state,
+                profile,
+                &item.name,
+                &item.file_name,
+                &item.version,
+                self.remaining,
+            )
+            .await?;
+            self.remaining = self
+                .remaining
+                .checked_sub(size(&file)?)
+                .ok_or_else(ApiError::size_limit)?;
+            self.loose.insert(
+                entry.id,
+                Source {
+                    name: item.file_name.clone(),
+                    file,
+                },
+            );
+        }
+        Ok(())
     }
 
     fn unpack(&mut self, limits: &mut Limits) -> Result<BTreeMap<String, File>, ApiError> {

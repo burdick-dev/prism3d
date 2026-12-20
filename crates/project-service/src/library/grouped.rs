@@ -1,13 +1,14 @@
 //! A single reviewed selection publishes one generation or nothing. The
 //! Library's presentation anchor remains independent of the import receipt.
+mod from_revision;
 mod input;
 mod plan;
 mod publish;
 
-use axum::Json;
 use axum::extract::multipart::MultipartRejection;
-use axum::extract::{Multipart, State};
+use axum::extract::{DefaultBodyLimit, Multipart, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::{Json, Router, routing::post};
 use serde::{Deserialize, Serialize};
 use sqlx::PgTransaction;
 use tokio::time::timeout;
@@ -21,6 +22,15 @@ use super::{
 };
 use plan::{Destination, Plan};
 
+pub(super) fn routes() -> Router<Library> {
+    Router::new()
+        .route("/api/projects/library/grouped", post(import))
+        .route(
+            "/api/projects/library/from-revision",
+            post(from_revision::start).layer(DefaultBodyLimit::max(super::rights::REVIEW_BYTES)),
+        )
+}
+
 #[derive(Serialize)]
 pub(super) struct Receipt {
     pub project_id: Uuid,
@@ -32,6 +42,8 @@ pub(super) struct SavedEntry {
     id: Uuid,
     file_id: Uuid,
     revision_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     member: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -59,7 +71,7 @@ struct Staged {
 
 type Reply = Result<(StatusCode, Json<Receipt>), ApiError>;
 
-pub(super) async fn import(
+async fn import(
     State(state): State<Library>,
     profile: Profile,
     headers: HeaderMap,
@@ -89,14 +101,21 @@ pub(super) async fn import(
         return Ok((StatusCode::OK, Json(receipt)));
     }
     let backend = settings::backend(&mut tx, &state, request.plan.location_id).await?;
-    let (request, staged) = process(with_codec(lease.clone(), move || {
-        let files = input.sources.stage(&request.plan.entries, limits)?;
-        let embedded = request
-            .plan
-            .initial_file(&files)
-            .and_then(|file| file.embedded.clone());
-        Ok((request, Staged { files, embedded }))
-    }))
+    let mut sources = input.sources;
+    let (request, staged) = process(async {
+        sources
+            .resolve_inboxes(&state, profile, &request.plan.entries)
+            .await?;
+        with_codec(lease.clone(), move || {
+            let files = sources.stage(&request.plan.entries, limits)?;
+            let embedded = request
+                .plan
+                .initial_file(&files)
+                .and_then(|file| file.embedded.clone());
+            Ok((request, Staged { files, embedded }))
+        })
+        .await
+    })
     .await?;
     request.check_targets(&mut tx, &staged.files).await?;
     store_group(&staged.files, |file| file.store(&backend, limits, &lease)).await?;
@@ -153,17 +172,7 @@ impl Request {
     }
 
     async fn replay(&self, tx: &mut PgTransaction<'_>) -> Result<Option<Receipt>, ApiError> {
-        let id = self.plan.import_id;
-        let Some(record) = intake::lookup(tx, self.profile, id).await? else {
-            return Ok(None);
-        };
-        if record.intent_sha256.as_deref() != Some(self.intent.as_slice()) {
-            return Err(conflict());
-        }
-        Ok(Some(Receipt {
-            project_id: record.project_id,
-            entries: record.entries.ok_or_else(conflict)?,
-        }))
+        Receipt::replay(tx, self.profile, self.plan.import_id, &self.intent).await
     }
 
     async fn check_destination(&self, tx: &mut PgTransaction<'_>) -> Result<(), ApiError> {
@@ -175,20 +184,9 @@ impl Request {
         else {
             return Ok(());
         };
-        let binding = store::writer_location(&mut **tx, self.profile, project_id, false).await?;
-        // This route only supports the person's own private work. Project
-        // membership is not a declaration of rights to share the selection.
-        let current: bool = sqlx::query_scalar(
-            "select working_generation=$2 and not exists (
-                select from project_members where project_id=$1 and profile_id<>$3
-             ) from projects where id=$1",
-        )
-        .bind(project_id)
-        .bind(generation)
-        .bind(self.profile)
-        .fetch_one(&mut **tx)
-        .await?;
-        if !current || binding != (self.plan.location_id, location_revision) {
+        let location =
+            private_project(tx, self.profile, project_id, location_revision, generation).await?;
+        if location != self.plan.location_id {
             return Err(conflict());
         }
         Ok(())
@@ -215,6 +213,33 @@ impl Request {
         working::commit(state, tx, receipt.project_id, Some(lease), None).await?;
         Ok((StatusCode::CREATED, Json(receipt)))
     }
+}
+
+// Membership is not a declaration of rights to share the selection.
+async fn private_project(
+    tx: &mut PgTransaction<'_>,
+    profile: Uuid,
+    project: Uuid,
+    binding: Uuid,
+    generation: i64,
+) -> Result<Uuid, ApiError> {
+    let (location, current): (Uuid, bool) = sqlx::query_as(
+        "select p.location_id, p.location_revision=$3 and p.working_generation=$4
+                and not exists (select from project_members where project_id=$1 and profile_id<>$2)
+         from projects p join project_members m on m.project_id=p.id
+         where p.id=$1 and m.profile_id=$2 and m.access='write'",
+    )
+    .bind(project)
+    .bind(profile)
+    .bind(binding)
+    .bind(generation)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(ApiError::not_found)?;
+    if !current {
+        return Err(conflict());
+    }
+    Ok(location)
 }
 
 #[cfg(test)]

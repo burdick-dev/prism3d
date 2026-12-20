@@ -22,7 +22,6 @@ pub async fn provider() -> String {
         .route("/v1/models", get(models))
         .route("/v1beta/models", get(gemini))
         .route("/keyed/models", get(keyed))
-        .route("/pause/models", get(pause))
         .route("/loop/models", get(again))
         .route("/slow/models", get(slow))
         .route("/big/models", get(big))
@@ -79,12 +78,6 @@ async fn keyed(headers: HeaderMap) -> Response {
     if key(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    models(headers).await
-}
-
-/// Answers after a pause, long enough for a test to change the saved provider meanwhile.
-async fn pause(headers: HeaderMap) -> Response {
-    tokio::time::sleep(Duration::from_millis(400)).await;
     models(headers).await
 }
 

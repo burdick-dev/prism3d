@@ -48,12 +48,20 @@ struct Pick {
     model: String,
 }
 
+/// A change to the choices: a role left out keeps what was chosen, so a choice that is unavailable
+/// now stays while the other one changes; null clears it.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Picks {
-    preferred: Option<Pick>,
-    #[serde(default)]
-    backup: Option<Pick>,
+    #[serde(default, deserialize_with = "sent")]
+    preferred: Option<Option<Pick>>,
+    #[serde(default, deserialize_with = "sent")]
+    backup: Option<Option<Pick>>,
+}
+
+/// A role that was sent, as a pick or null.
+fn sent<'de, D: serde::Deserializer<'de>>(sent: D) -> Result<Option<Option<Pick>>, D::Error> {
+    Option::<Pick>::deserialize(sent).map(Some)
 }
 
 /// A choice as Settings shows it: `provider` is the connection it is on now, or null while no
@@ -95,9 +103,12 @@ async fn choose(
     let connected = providers::list(&state.pool, profile)
         .await
         .map_err(error::internal("read AI providers"))?;
-    let (preferred, backup) = promoted(picks);
-    let preferred = preferred.map(|pick| chosen(&connected, pick)).transpose()?;
-    let backup = backup.map(|pick| chosen(&connected, pick)).transpose()?;
+    let (kept_preferred, kept_backup) = store::read(&state.pool, profile, Feature::Invoice)
+        .await
+        .map_err(error::internal("read model choices"))?;
+    let preferred = changed(&connected, picks.preferred, kept_preferred)?;
+    let backup = changed(&connected, picks.backup, kept_backup)?;
+    let (preferred, backup) = promoted(preferred, backup);
     if preferred.is_some() && preferred == backup {
         return Err(ApiError::Refused(SAME));
     }
@@ -107,11 +118,23 @@ async fn choose(
     shown(&state, profile).await
 }
 
+/// A role's choice after a change: `kept` when the role was left out, else what was sent.
+fn changed(
+    connected: &[Saved],
+    sent: Option<Option<Pick>>,
+    kept: Option<Chosen>,
+) -> ApiResult<Option<Chosen>> {
+    match sent {
+        None => Ok(kept),
+        Some(pick) => pick.map(|pick| chosen(connected, pick)).transpose(),
+    }
+}
+
 /// A backup without a preferred model becomes the preferred one.
-fn promoted(picks: Picks) -> (Option<Pick>, Option<Pick>) {
-    match picks.preferred {
-        Some(preferred) => (Some(preferred), picks.backup),
-        None => (picks.backup, None),
+fn promoted(preferred: Option<Chosen>, backup: Option<Chosen>) -> (Option<Chosen>, Option<Chosen>) {
+    match preferred {
+        Some(preferred) => (Some(preferred), backup),
+        None => (backup, None),
     }
 }
 

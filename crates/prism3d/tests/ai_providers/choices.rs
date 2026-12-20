@@ -57,7 +57,7 @@ async fn each_person_chooses_their_own_preferred_and_backup_model() {
     assert_eq!(chosen, both);
     assert_eq!(workshop.invoice_models(&ada, None).await.1, both);
     assert_eq!(workshop.invoice_models(&grace, None).await.1, none);
-    let cleared = json!({ "preferred": null });
+    let cleared = json!({ "preferred": null, "backup": null });
     assert_eq!(workshop.invoice_models(&ada, Some(cleared)).await.1, none);
 }
 
@@ -78,8 +78,10 @@ async fn a_backup_is_a_different_model_and_never_stands_alone() {
     });
     let (status, _) = workshop.invoice_models(&ada, Some(same_provider)).await;
     assert_eq!(status, StatusCode::OK);
-    // Clearing the preferred model while a backup is chosen makes the backup the preferred one.
-    let alone = json!({ "preferred": null, "backup": pick(&local, "gpt-5") });
+    // A backup left in place when the preferred model is cleared becomes the preferred one.
+    let backup = json!({ "backup": pick(&local, "gpt-5") });
+    workshop.invoice_models(&ada, Some(backup)).await;
+    let alone = json!({ "preferred": null });
     let (_, promoted) = workshop.invoice_models(&ada, Some(alone)).await;
     assert_eq!(
         promoted,
@@ -104,6 +106,17 @@ async fn a_choice_outlives_its_provider_and_returns_with_it() {
     assert_eq!(chosen["preferred"]["provider"], Value::Null);
     assert_eq!(chosen["preferred"]["model"], "claude-sonnet-5-5");
     assert_eq!(chosen["backup"], shown(&local, "gpt-5"));
+    // The unavailable preferred model stays while the backup changes or goes.
+    let other = json!({ "backup": pick(&local, "qwen3-vl") });
+    let (status, chosen) = workshop.invoice_models(&ada, Some(other)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(chosen["preferred"]["model"], "claude-sonnet-5-5");
+    assert_eq!(chosen["backup"], shown(&local, "qwen3-vl"));
+    let (_, chosen) = workshop
+        .invoice_models(&ada, Some(json!({ "backup": null })))
+        .await;
+    assert_eq!(chosen["preferred"]["model"], "claude-sonnet-5-5");
+    assert_eq!(chosen["backup"], Value::Null);
     let (_, again) = workshop.add(&ada, anthropic(Some(KEY))).await;
     let (_, chosen) = workshop.invoice_models(&ada, None).await;
     assert_eq!(chosen["preferred"], shown(&again, "claude-sonnet-5-5"));

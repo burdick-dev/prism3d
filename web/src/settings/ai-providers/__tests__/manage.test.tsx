@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AiProviders } from "../section";
-import { anthropic, key, ollama, path, providersApi } from "./fixtures";
+import { anthropic, key, ollama, path, providersApi, router } from "./fixtures";
 
 async function open(name: RegExp) {
   const user = userEvent.setup();
@@ -51,17 +51,31 @@ test("an edit with no key keeps the saved key, names the revision it read, and n
 });
 
 test("an edit that keeps the address keeps its confirmed host", async () => {
-  const api = providersApi([ollama]);
-  api.route(`PUT ${path}/${ollama.id}`, { body: ollama });
+  const api = providersApi([router]);
+  api.route(`PUT ${path}/${router.id}`, { body: router });
   const user = await open(/^OpenAI-compatible/);
   await user.click(screen.getByRole("button", { name: "Edit connection" }));
   await user.type(screen.getByLabelText("API key (optional)"), key);
   await user.click(screen.getByRole("button", { name: "Check and save" }));
 
   await screen.findByText("Saved after a successful check");
-  expect(api.sent("PUT", `${path}/${ollama.id}`).map(({ body }) => body)).toEqual([
-    { address: ollama.address, confirmed_host: "ollama:11434", key, revision: ollama.updated_at },
+  expect(api.sent("PUT", `${path}/${router.id}`).map(({ body }) => body)).toEqual([
+    { address: router.address, confirmed_host: "router.local:4000", key, revision: router.updated_at },
   ]);
+});
+
+test("a key added to the shared local service is refused, with the reason, and nothing saved", async () => {
+  const api = providersApi([ollama]);
+  const scope =
+    "This would change who can use the connection. Connect a new one instead: a local service with no key is shared with the workshop, and any other connection is yours alone.";
+  api.route(`PUT ${path}/${ollama.id}`, { status: 422, body: { error: scope } });
+  const user = await open(/^OpenAI-compatible/);
+  await user.click(screen.getByRole("button", { name: "Edit connection" }));
+  expect(screen.getByText("Shared local service · everyone in the workshop can use it")).toBeTruthy();
+  await user.type(screen.getByLabelText("API key (optional)"), key);
+  await user.click(screen.getByRole("button", { name: "Check and save" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(`${scope} Nothing was saved.`);
 });
 
 test("an edit to a new address asks for that host again", async () => {

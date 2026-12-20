@@ -14,11 +14,10 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use serde::Deserialize;
 use serde::Serialize;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::provider::Kind;
-use super::store as providers;
-use super::store::Saved;
 use crate::app::AppState;
 use crate::error;
 use crate::error::ApiError;
@@ -110,44 +109,64 @@ async fn choose(
 ) -> ApiResult {
     let profile = signed_in(&state, &headers).await?;
     let Json(picks) = picks.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let connected = providers::list(&state.pool, profile)
+    let mut change = store::begin(&state.pool, profile, Feature::Invoice)
         .await
-        .map_err(error::internal("read AI providers"))?;
-    let (kept_preferred, kept_backup) = store::read(&state.pool, profile, Feature::Invoice)
+        .map_err(error::internal("start changing model choices"))?;
+    let (preferred, backup) = merged(&mut change, profile, picks).await?;
+    store::save(&mut change, profile, Feature::Invoice, preferred, backup)
         .await
-        .map_err(error::internal("read model choices"))?;
-    let preferred = changed(&connected, picks.preferred, kept_preferred)?;
-    let backup = changed(&connected, picks.backup, kept_backup)?;
-    let (preferred, backup) = store::promoted(preferred, backup);
-    if preferred.is_some() && preferred == backup {
-        return Err(ApiError::Refused(SAME));
-    }
-    store::save(&state.pool, profile, Feature::Invoice, preferred, backup)
+        .map_err(error::internal("save model choices"))?;
+    change
+        .commit()
         .await
         .map_err(error::internal("save model choices"))?;
     shown(&state, profile).await
 }
 
+/// The choices after `picks`: each role sent on a connection the person may use, the rest kept.
+async fn merged(
+    change: &mut PgConnection,
+    profile: Uuid,
+    picks: Picks,
+) -> ApiResult<(Option<Chosen>, Option<Chosen>)> {
+    let (kept_preferred, kept_backup) = store::read(change, profile, Feature::Invoice)
+        .await
+        .map_err(error::internal("read model choices"))?;
+    let sent: Vec<Uuid> = [&picks.preferred, &picks.backup]
+        .into_iter()
+        .filter_map(|pick| pick.as_ref()?.as_ref().map(|pick| pick.provider))
+        .collect();
+    let usable = store::usable(change, profile, &sent)
+        .await
+        .map_err(error::internal("read AI providers"))?;
+    let preferred = changed(&usable, picks.preferred, kept_preferred)?;
+    let backup = changed(&usable, picks.backup, kept_backup)?;
+    let (preferred, backup) = store::promoted(preferred, backup);
+    if preferred.is_some() && preferred == backup {
+        return Err(ApiError::Refused(SAME));
+    }
+    Ok((preferred, backup))
+}
+
 /// A role's choice after a change: `kept` when the role was left out, else what was sent.
 fn changed(
-    connected: &[Saved],
+    usable: &[Uuid],
     sent: Option<Option<Pick>>,
     kept: Option<Held>,
 ) -> ApiResult<Option<Chosen>> {
     match sent {
         None => Ok(kept.as_ref().map(Held::chosen)),
-        Some(pick) => pick.map(|pick| chosen(connected, pick)).transpose(),
+        Some(pick) => pick.map(|pick| chosen(usable, pick)).transpose(),
     }
 }
 
-/// The choice `pick` names, on a connected provider, with a model name the table keeps.
-fn chosen(connected: &[Saved], pick: Pick) -> ApiResult<Chosen> {
-    let provider = connected
-        .iter()
-        .find(|saved| saved.id == pick.provider)
-        .ok_or(ApiError::Refused(NOT_CONNECTED))?;
+/// The choice `pick` names, on a connection the person may use, with a model name the table keeps.
+fn chosen(usable: &[Uuid], pick: Pick) -> ApiResult<Chosen> {
+    if !usable.contains(&pick.provider) {
+        return Err(ApiError::Refused(NOT_CONNECTED));
+    }
     Ok(Chosen {
-        provider: provider.id,
+        provider: pick.provider,
         model: model_name(&pick.model)?,
     })
 }
@@ -162,7 +181,12 @@ fn model_name(sent: &str) -> ApiResult<String> {
 }
 
 async fn shown(state: &AppState, profile: Uuid) -> ApiResult {
-    let (preferred, backup) = store::read(&state.pool, profile, Feature::Invoice)
+    let mut connection = state
+        .pool
+        .acquire()
+        .await
+        .map_err(error::internal("read model choices"))?;
+    let (preferred, backup) = store::read(&mut connection, profile, Feature::Invoice)
         .await
         .map_err(error::internal("read model choices"))?;
     let choices = Choices {

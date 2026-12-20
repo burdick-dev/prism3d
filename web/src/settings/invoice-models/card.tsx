@@ -66,6 +66,8 @@ export function Chosen({
 
 /** What the card says under the rows: what a model is for, or why one can't be used now. */
 function about(hasBackup: boolean, preferredGone: boolean, backupGone: boolean) {
+  if (preferredGone && backupGone)
+    return "Neither model can be used right now, so invoices that need AI can't be read. Choose another preferred model.";
   if (preferredGone && hasBackup)
     return "Your preferred model can’t be used right now, so imports use the backup and say why. Choose another preferred model, or clear it to make the backup your preferred model.";
   if (preferredGone) return "Your preferred model can’t be used right now. Choose another preferred model.";

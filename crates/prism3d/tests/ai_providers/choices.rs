@@ -265,3 +265,27 @@ async fn removing_a_profile_removes_its_connections_and_keeps_everyone_elses() {
     assert_eq!(workshop.listed(&grace).await, vec![local, graces]);
     assert_eq!(workshop.invoice_models(&grace, None).await.1, chosen);
 }
+
+#[tokio::test]
+async fn changes_to_different_roles_at_once_keep_both() {
+    let db = common::database().await;
+    let (workshop, ada, _, claude, local) = connected(&db.pool).await;
+    let first = json!({ "preferred": pick(&claude, "claude-sonnet-5-5") });
+    workshop.invoice_models(&ada, Some(first)).await;
+    for round in 0..8 {
+        let model = format!("qwen-{round}");
+        let preferred = json!({ "preferred": pick(&claude, &format!("claude-{round}")) });
+        let backup = json!({ "backup": pick(&local, &model) });
+        let (one, other) = tokio::join!(
+            workshop.invoice_models(&ada, Some(preferred)),
+            workshop.invoice_models(&ada, Some(backup)),
+        );
+        assert_eq!((one.0, other.0), (StatusCode::OK, StatusCode::OK));
+        let (_, chosen) = workshop.invoice_models(&ada, None).await;
+        assert_eq!(
+            chosen["preferred"],
+            shown(&claude, &format!("claude-{round}"))
+        );
+        assert_eq!(chosen["backup"], shown(&local, &model));
+    }
+}

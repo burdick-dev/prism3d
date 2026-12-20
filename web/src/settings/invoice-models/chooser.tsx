@@ -52,7 +52,7 @@ export function Chooser({
         />
       )}
       <div className="actions">
-        <Button type="button" variant="secondary" onClick={onCancel}>
+        <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
       </div>

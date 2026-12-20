@@ -1,8 +1,15 @@
 //! Keeping each profile's model choices: a preferred model and an optional backup per feature,
 //! each on a connection, replaced together. A connection's removal takes its choices with it.
+//!
+//! A change runs in one transaction that first takes the profile's lock for the feature, so two
+//! changes to different roles never undo each other, and holds a share lock on each connection it
+//! keeps or chooses, so a connection moved or removed meanwhile waits and then takes the choices
+//! on it, rather than having them put back.
 
 use sqlx::PgConnection;
 use sqlx::PgPool;
+use sqlx::Postgres;
+use sqlx::Transaction;
 use uuid::Uuid;
 
 use super::Kind;
@@ -49,10 +56,25 @@ impl Held {
     }
 }
 
-/// The preferred and backup models `profile` chose for `feature`. A backup whose preferred model
-/// went with its connection is the preferred one now.
-pub async fn read(
+/// Starts a change to `profile`'s choices for `feature`, once no other change to them is running.
+pub async fn begin(
     pool: &PgPool,
+    profile: Uuid,
+    feature: Feature,
+) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+    let mut change = pool.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2, 0))")
+        .bind(profile)
+        .bind(feature.name())
+        .execute(&mut *change)
+        .await?;
+    Ok(change)
+}
+
+/// The preferred and backup models `profile` chose for `feature`, each connection held until the
+/// transaction ends. A backup whose preferred model went with its connection is the preferred one.
+pub async fn read(
+    connection: &mut PgConnection,
     profile: Uuid,
     feature: Feature,
 ) -> Result<(Option<Held>, Option<Held>), sqlx::Error> {
@@ -60,15 +82,32 @@ pub async fn read(
         "select c.role, c.provider_id as provider, p.kind, p.address, \
          p.owner_id is null as shared, c.model \
          from ai_model_choices c join ai_providers p on p.id = c.provider_id \
-         where c.profile_id = $1 and c.feature = $2 and p.kind = any($3)",
+         where c.profile_id = $1 and c.feature = $2 and p.kind = any($3) for share of p",
     )
     .bind(profile)
     .bind(feature.name())
     .bind(Kind::KNOWN)
-    .fetch_all(pool)
+    .fetch_all(connection)
     .await?;
     let take = |wanted: &str| held.iter().find(|held| held.role == wanted).cloned();
     Ok(promoted(take("preferred"), take("backup")))
+}
+
+/// Which of `ids` are connections `profile` may use, each held until the transaction ends.
+pub async fn usable(
+    connection: &mut PgConnection,
+    profile: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "select id from ai_providers where id = any($1) and kind = any($2) \
+         and (owner_id = $3 or owner_id is null) for share",
+    )
+    .bind(ids)
+    .bind(Kind::KNOWN)
+    .bind(profile)
+    .fetch_all(connection)
+    .await
 }
 
 /// A backup without a preferred model becomes the preferred one.
@@ -79,15 +118,14 @@ pub fn promoted<T>(preferred: Option<T>, backup: Option<T>) -> (Option<T>, Optio
     }
 }
 
-/// Replaces `profile`'s choices for `feature` with `preferred` and `backup`, in one transaction.
+/// Replaces `profile`'s choices for `feature` with `preferred` and `backup`.
 pub async fn save(
-    pool: &PgPool,
+    change: &mut PgConnection,
     profile: Uuid,
     feature: Feature,
     preferred: Option<Chosen>,
     backup: Option<Chosen>,
 ) -> Result<(), sqlx::Error> {
-    let mut change = pool.begin().await?;
     sqlx::query("delete from ai_model_choices where profile_id = $1 and feature = $2")
         .bind(profile)
         .bind(feature.name())
@@ -105,9 +143,9 @@ pub async fn save(
     .bind(roles)
     .bind(providers)
     .bind(models)
-    .execute(&mut *change)
-    .await?;
-    change.commit().await
+    .execute(change)
+    .await
+    .map(drop)
 }
 
 /// Removes every choice on the connection `provider`, for everyone who made one.

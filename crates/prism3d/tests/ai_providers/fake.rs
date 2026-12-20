@@ -20,6 +20,7 @@ use crate::common;
 pub async fn provider() -> String {
     let router = Router::new()
         .route("/v1/models", get(models))
+        .route("/{name}/v1/models", get(models))
         .route("/v1beta/models", get(gemini))
         .route("/keyed/models", get(keyed))
         .route("/loop/models", get(again))

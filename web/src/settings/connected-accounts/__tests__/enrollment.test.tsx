@@ -4,6 +4,8 @@ import { callback, home, open, path, read, saved, target } from "./fixtures";
 
 const personal = { id: "1", organization_id: null };
 const org = { id: "1", organization_id: "42" };
+const personalPass = { ...personal, status: "passed", proof: "desk-review" };
+const orgPass = { ...org, status: "passed", proof: "lab-review" };
 const desk = { ...personal, name: "Desk", model: "XL", online: true, state: null };
 const lab = { ...desk, ...org, name: "Lab" };
 const added = { ...desk, name: "Garage", id: "2", already_added: true };
@@ -27,10 +29,7 @@ test("only passing printers go to a separate confirmation, with trimmed edits sc
   await user.click(button("Select all available"));
   api.route(`POST ${check}`, {
     body: {
-      results: [
-        { ...personal, status: "offline" },
-        { ...org, status: "passed" },
-      ],
+      results: [{ ...personal, status: "offline" }, orgPass],
     },
   });
   await user.click(button("Test selected"));
@@ -61,7 +60,7 @@ test("only passing printers go to a separate confirmation, with trimmed edits sc
   expect(await screen.findByText(/1 printer added for your profile/)).toBeTruthy();
   expect(api.sent("POST", enroll)[0].body).toEqual({
     ...target,
-    printers: [{ ...org, name: "Studio", location: "Loft" }],
+    printers: [{ ...org, name: "Studio", location: "Loft", proof: orgPass.proof }],
   });
   expect(screen.getByRole("link", { name: "Done" }).getAttribute("href")).toBe("/");
   expect(screen.queryByRole("button", { name: "Add 1 printer" })).toBeNull();
@@ -72,10 +71,7 @@ test("retry targets only failed checks and retains passes, even across a transpo
   await user.click(button("Select all available"));
   api.route(`POST ${check}`, {
     body: {
-      results: [
-        { ...personal, status: "passed" },
-        { ...org, status: "unavailable" },
-      ],
+      results: [personalPass, { ...org, status: "unavailable" }],
     },
   });
   await user.click(button("Test selected"));
@@ -83,7 +79,7 @@ test("retry targets only failed checks and retains passes, even across a transpo
   api.route(`POST ${check}`, { status: 429 });
   await user.click(button("Retry failed check"));
   expect((await screen.findByRole("alert")).textContent).toMatch(/limit/);
-  api.route(`POST ${check}`, { body: { results: [{ ...org, status: "passed" }] } });
+  api.route(`POST ${check}`, { body: { results: [orgPass] } });
   await user.click(button("Retry failed check"));
   await user.click(await screen.findByRole("button", { name: "Continue with 2 printers" }));
   expect(api.sent("POST", check).at(-1)?.body).toEqual({ ...target, printers: [org] });
@@ -94,8 +90,8 @@ test("retry targets only failed checks and retains passes, even across a transpo
   expect(api.sent("POST", enroll)[0].body).toEqual({
     ...target,
     printers: [
-      { ...personal, name: "Desk", location: null },
-      { ...org, name: "Lab", location: null },
+      { ...personal, name: "Desk", location: null, proof: personalPass.proof },
+      { ...org, name: "Lab", location: null, proof: orgPass.proof },
     ],
   });
 });
@@ -118,23 +114,25 @@ test("a duplicate discovered on test is neither retryable nor selectable on Back
   expect(screen.queryByRole("button", { name: /Continue/ })).toBeNull();
 });
 
-test.each([{ results: [] }, { results: [{ ...org, status: "passed" }] }, { results: [{ ...personal, status: "ok" }] }])(
-  "an incomplete, mismatched or unknown result never permits confirmation (%j)",
-  async ({ results }) => {
-    const { api, user } = await review();
-    await user.click(screen.getByRole("checkbox", { name: /Desk/ }));
-    api.route(`POST ${check}`, { body: { results } });
-    await user.click(button("Test selected"));
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Continue/ })).toBeNull();
-    expect(button("Test selected")).toHaveProperty("disabled", false);
-  },
-);
+test.each([
+  { results: [] },
+  { results: [orgPass] },
+  { results: [{ ...personal, status: "passed" }] },
+  { results: [{ ...personal, status: "ok" }] },
+])("an incomplete, mismatched or unknown result never permits confirmation (%j)", async ({ results }) => {
+  const { api, user } = await review();
+  await user.click(screen.getByRole("checkbox", { name: /Desk/ }));
+  api.route(`POST ${check}`, { body: { results } });
+  await user.click(button("Test selected"));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Continue/ })).toBeNull();
+  expect(button("Test selected")).toHaveProperty("disabled", false);
+});
 
 test("a conflict while adding discards passed tests and requires a fresh review", async () => {
   const { api, user } = await review();
   await user.click(screen.getByRole("checkbox", { name: /Desk/ }));
-  api.route(`POST ${check}`, { body: { results: [{ ...personal, status: "passed" }] } });
+  api.route(`POST ${check}`, { body: { results: [personalPass] } });
   await user.click(button("Test selected"));
   await user.click(await screen.findByRole("button", { name: "Continue with 1 printer" }));
   await user.click(button("Back"));
@@ -157,7 +155,7 @@ test("a conflict while adding discards passed tests and requires a fresh review"
 test("a different account revision cannot inherit a test pass", async () => {
   const { api, user } = await review();
   await user.click(screen.getByRole("checkbox", { name: /Desk/ }));
-  api.route(`POST ${check}`, { body: { results: [{ ...personal, status: "passed" }] } });
+  api.route(`POST ${check}`, { body: { results: [personalPass] } });
   api.route(read, { body: { ...saved, connections: [home] } });
   await user.click(button("Test selected"));
   expect((await screen.findByRole("alert")).textContent).toMatch(/changed/);
@@ -168,7 +166,7 @@ test("a different account revision cannot inherit a test pass", async () => {
 test("a failed enrollment never claims success and keeps the edits for correction", async () => {
   const { api, user } = await review();
   await user.click(screen.getByRole("checkbox", { name: /Desk/ }));
-  api.route(`POST ${check}`, { body: { results: [{ ...personal, status: "passed" }] } });
+  api.route(`POST ${check}`, { body: { results: [personalPass] } });
   await user.click(button("Test selected"));
   await user.click(await screen.findByRole("button", { name: "Continue with 1 printer" }));
   await user.type(screen.getByRole("textbox", { name: /Location/ }), "Workshop");

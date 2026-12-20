@@ -71,13 +71,7 @@ impl Live {
             return Err(());
         };
         let lookup = async {
-            const INFO: &str = "/api/v1/info";
-            let response = digest::send(http, Method::GET, target, INFO).await.ok()?;
-            // An open endpoint or a redirect is not evidence about the saved printer.
-            let expected = url::Url::parse(&format!("{}{INFO}", target.address)).ok();
-            let authenticated =
-                target.secret.is_some() && expected.as_ref() == Some(response.url());
-            let info = read_json(response).await.ok()??;
+            let (info, authenticated) = printer_info(http, target).await?;
             if authenticated {
                 self.hardware = crate::printers::reported_hardware(&info);
             }
@@ -88,6 +82,30 @@ impl Live {
             readings.hardware = self.hardware;
         }
         Ok(status)
+    }
+}
+
+/// Only a direct rejection followed by a successful signed read proves that info requires
+/// credentials. Checking the final URL would miss redirects back to the original endpoint.
+async fn printer_info(http: &reqwest::Client, target: Target<'_>) -> Option<(Value, bool)> {
+    const INFO: &str = "/api/v1/info";
+    let direct = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .ok()?;
+    let url = format!("{}{INFO}", target.address);
+    let anonymous = direct.get(&url).send().await.ok()?;
+    match anonymous.status() {
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN if target.secret.is_some() => {
+            Some((get_json(&direct, target, INFO).await.ok()??, true))
+        }
+        status if status.is_redirection() => {
+            // Let the normal client follow redirects for nozzle data only, without the key.
+            let response = http.get(url).send().await.ok()?;
+            Some((read_json(response).await.ok()??, false))
+        }
+        _ => Some((read_json(anonymous).await.ok()??, false)),
     }
 }
 

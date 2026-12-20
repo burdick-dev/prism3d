@@ -3,7 +3,9 @@
 //! a database transaction.
 
 use std::collections::HashSet;
+use std::time::{Duration, SystemTime};
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 use sqlx::types::chrono::{DateTime, Utc};
 use sqlx::{Acquire, PgPool, Postgres, Transaction};
@@ -12,6 +14,32 @@ use uuid::Uuid;
 use super::{Accounts, Action, STALE, current};
 use crate::error::{ApiResult, internal};
 use crate::prusa::discovery::printers::{Key, Printer, PrinterPage};
+
+// A review may span several independent retries. Bind each pass to its
+// own printer, without disclosing a serial or keeping pending drafts.
+impl Accounts<'_> {
+    fn review_context(&self, action: Action, printer: &Printer) -> ApiResult<Vec<u8>> {
+        let binding = serde_json::to_vec(&(action, &printer.key, printer.hardware))
+            .map_err(internal("encode Prusa printer identity"))?;
+        Ok(self.context("printer-review", &binding))
+    }
+
+    pub fn proof(&self, action: Action, printer: &Printer) -> ApiResult<String> {
+        let context = self.review_context(action, printer)?;
+        Ok(URL_SAFE_NO_PAD.encode(self.seal(&context, SystemTime::now())?))
+    }
+
+    pub fn require_proof(&self, action: Action, printer: &Printer, proof: &str) -> ApiResult<()> {
+        let context = self.review_context(action, printer)?;
+        let sealed = URL_SAFE_NO_PAD.decode(proof).map_err(|_| STALE)?;
+        let bytes = self.key.open_bytes(&context, &sealed).ok_or(STALE)?;
+        let issued: SystemTime = serde_json::from_slice(&bytes).map_err(|_| STALE)?;
+        if issued.elapsed().map_err(|_| STALE)? >= Duration::from_secs(900) {
+            return Err(STALE);
+        }
+        Ok(())
+    }
+}
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(in crate::prusa) struct Snapshot {
@@ -42,6 +70,7 @@ pub(in crate::prusa) async fn list(
         "select p.*, a.revision, a.name as connection from prusa_printers p
          join prusa_accounts a on a.profile_id = p.profile_id and a.id = p.account_id
          where p.profile_id = $1 and a.revision = any($2) and a.sealed_grant is not null
+         and p.verified_revision = a.revision
          and not exists (select 1 from printers l where l.protocol = 'prusalink'
             and l.address is not null and l.prusa_hardware = p.hardware)
          order by p.checked_at desc, p.id",
@@ -115,6 +144,7 @@ pub(in crate::prusa) struct Change<'a> {
     tx: Transaction<'a, Postgres>,
     profile: Uuid,
     account: Uuid,
+    revision: Uuid,
 }
 
 impl<'a> Change<'a> {
@@ -144,6 +174,7 @@ impl<'a> Change<'a> {
             tx,
             profile: access.profile,
             account: action.id,
+            revision: action.revision,
         };
         change.reconcile(page).await?;
         Ok(change)
@@ -167,12 +198,13 @@ impl<'a> Change<'a> {
         .await
         .map_err(internal("read Prusa bindings"))?;
         let mut removed = Vec::new();
+        let mut confirmed = Vec::new();
         for (id, org, provider, serial) in saved {
             let item = page.printers.iter_mut().find(|p| {
                 p.key.id == provider && p.key.organization_id.as_deref().unwrap_or_default() == org
             });
             match item {
-                None if !page.truncated => removed.push(id),
+                None if page.complete => removed.push(id),
                 Some(p)
                     if serial
                         .as_deref()
@@ -181,7 +213,10 @@ impl<'a> Change<'a> {
                 {
                     removed.push(id)
                 }
-                Some(p) => p.already_added = true,
+                Some(p) => {
+                    p.already_added = true;
+                    confirmed.push(id);
+                }
                 None => {}
             }
         }
@@ -192,6 +227,18 @@ impl<'a> Change<'a> {
             {
                 printer.already_added = true;
             }
+        }
+        self.apply_inventory(confirmed, removed).await
+    }
+
+    async fn apply_inventory(&mut self, confirmed: Vec<Uuid>, removed: Vec<Uuid>) -> ApiResult<()> {
+        // Reconsent by the same identity preserves names and locations.
+        // Only re-expose bindings present in this grant's own inventory.
+        if !confirmed.is_empty() {
+            sqlx::query("update prusa_printers set verified_revision = $4
+                where profile_id = $1 and account_id = $2 and id = any($3) and verified_revision <> $4")
+                .bind(self.profile).bind(self.account).bind(confirmed).bind(self.revision)
+                .execute(&mut *self.tx).await.map_err(internal("confirm Prusa bindings"))?;
         }
         if !removed.is_empty() {
             sqlx::query("delete from prusa_printers where profile_id = $1 and account_id = $2 and id = any($3)")
@@ -211,6 +258,7 @@ impl<'a> Change<'a> {
                 .map_err(internal("start Prusa enrollment"))?,
             profile: self.profile,
             account: self.account,
+            revision: self.revision,
         })
     }
 
@@ -222,8 +270,8 @@ impl<'a> Change<'a> {
     ) -> ApiResult<()> {
         let inserted = sqlx::query(
             "insert into prusa_printers (profile_id, account_id, id, organization_id, provider_id,
-             hardware, name, location, model, online, state)
-             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict do nothing",
+             hardware, name, location, model, online, state, verified_revision)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict do nothing",
         )
         .bind(self.profile)
         .bind(self.account)
@@ -236,6 +284,7 @@ impl<'a> Change<'a> {
         .bind(&printer.model)
         .bind(printer.online)
         .bind(&printer.state)
+        .bind(self.revision)
         .execute(&mut *self.tx)
         .await
         .map_err(internal("enroll Prusa printer"))?;

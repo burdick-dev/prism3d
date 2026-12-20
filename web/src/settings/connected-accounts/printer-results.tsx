@@ -33,6 +33,13 @@ export function DiscoverySummary({ result, dismiss, review }: Summary) {
 
 type Review = { account: Connection; state: Prusa; result: Discovery; onCancel: () => void };
 
+function passingPrinters(chosen: Printer[], checks: Checks) {
+  return chosen.flatMap((printer) => {
+    const result = checks.get(printer);
+    return result?.status === "passed" ? [{ ...printer, proof: result.proof }] : [];
+  });
+}
+
 export function PrinterReview(props: Review) {
   const { state, account, result, onCancel } = props;
   const [selected, setSelected] = useState(new Set<Printer>());
@@ -47,7 +54,7 @@ export function PrinterReview(props: Review) {
   };
   if (state.checks) {
     const checks = state.checks;
-    const passed = chosen.filter((printer) => checks.get(printer) === "passed");
+    const passed = passingPrinters(chosen, checks);
     if (editing) {
       return <EnrollPrinters {...props} passed={passed} checks={checks} back={() => setEditing(false)} />;
     }
@@ -151,14 +158,14 @@ const outcomes = {
 type Tested = { account: Connection; state: Prusa; checks: Checks; passed: Printer[]; next: () => void };
 
 function TestResults({ account, state, checks, passed, next }: Tested) {
-  const failed = Array.from(checks).filter(([, status]) => status === "offline" || status === "unavailable");
+  const failed = Array.from(checks).filter(([, { status }]) => status === "offline" || status === "unavailable");
   const retry = () => state.start({ action: "test-printers", account, printers: failed.map(([printer]) => printer) });
   return (
     <div className="prusa-flow">
       <Step>
         {passed.length} of {printerCount(checks.size)} passed. Only printers that pass can be added.
       </Step>
-      {Array.from(checks, ([printer, status]) => (
+      {Array.from(checks, ([printer, { status }]) => (
         <div className="prusa-row" key={printerKey(printer)}>
           <span>
             {printer.name}

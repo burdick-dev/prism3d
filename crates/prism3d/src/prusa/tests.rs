@@ -6,22 +6,21 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::post;
 use axum::{Form, Json, Router};
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
 use uuid::Uuid;
 
-use super::{Failure, Grant, ISSUER, MAX_REPLY, RESOURCE, Registration};
+use super::{Connector, Failure, Grant, ISSUER, MAX_REPLY, RESOURCE, Registration};
 
 mod discovery;
+#[path = "../../tests/prusa_accounts/tls.rs"]
+mod tls;
 
 type Fields = HashMap<String, String>;
 const ORIGIN: &str = "https://workshop.example";
 const CALLBACK: &str = "https://workshop.example/api/connected-accounts/prusa/callback";
 
-async fn fixture(router: Router) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let issuer = format!("http://{}/", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    issuer
+async fn fixture(router: Router) -> Connector {
+    let (address, certificate) = tls::serve(router).await;
+    Connector::loopback(address, certificate)
 }
 
 async fn register(Json(mut app): Json<Value>) -> impl IntoResponse {
@@ -38,8 +37,8 @@ async fn register(Json(mut app): Json<Value>) -> impl IntoResponse {
 }
 
 async fn registration(router: Router) -> Registration {
-    let issuer = fixture(router.route("/register", post(register))).await;
-    Registration::register_at(ORIGIN, &issuer).await.unwrap()
+    let connector = fixture(router.route("/register", post(register))).await;
+    Registration::register_at(ORIGIN, &connector).await.unwrap()
 }
 
 fn issued(access: &str) -> Value {
@@ -50,6 +49,35 @@ async fn finish(app: &Registration, profile: Uuid) -> Result<Grant, Failure> {
     let (_, attempt) = app.begin(profile);
     let state = attempt.state.clone();
     attempt.finish(profile, &state, ISSUER, "once+&only").await
+}
+
+#[tokio::test]
+async fn both_transports_reject_plain_http_before_connecting() {
+    let (address, certificate) = tls::serve(Router::new()).await;
+    let local = Connector::loopback(address, certificate);
+    for connector in [Connector::enabled(), local] {
+        let (http, issuer) = connector.transport().unwrap();
+        assert!(issuer.starts_with("https://"));
+        let error = http
+            .get(format!("http://{address}/"))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(error.is_builder());
+    }
+}
+
+#[tokio::test]
+async fn loopback_rejects_a_certificate_from_another_fixture() {
+    let (address, certificate) = tls::serve(Router::new().route("/register", post(register))).await;
+    let (_, unrelated) = tls::serve(Router::new()).await;
+    let wrong = Connector::loopback(address, unrelated);
+    assert!(matches!(
+        Registration::register_at(ORIGIN, &wrong).await,
+        Err(Failure::Unavailable)
+    ));
+    let pinned = Connector::loopback(address, certificate);
+    Registration::register_at(ORIGIN, &pinned).await.unwrap();
 }
 
 #[tokio::test]
@@ -136,13 +164,14 @@ async fn mismatched_or_expired_callbacks_never_exchange_a_code() {
 
 #[tokio::test]
 async fn registration_rejects_other_callbacks_secrets_and_untrusted_origins() {
+    let connector = fixture(Router::new()).await;
     for origin in [
         "http://workshop.example",
         "https://user@host",
         "https://host/path",
     ] {
         assert!(matches!(
-            Registration::register_at(origin, "invalid").await,
+            Registration::register_at(origin, &connector).await,
             Err(Failure::InvalidOrigin)
         ));
     }
@@ -157,9 +186,9 @@ async fn registration_rejects_other_callbacks_secrets_and_untrusted_origins() {
             app[field] = value;
             Json(app)
         };
-        let issuer = fixture(Router::new().route("/register", post(handler))).await;
+        let connector = fixture(Router::new().route("/register", post(handler))).await;
         assert!(matches!(
-            Registration::register_at(ORIGIN, &issuer).await,
+            Registration::register_at(ORIGIN, &connector).await,
             Err(Failure::Registration)
         ));
     }

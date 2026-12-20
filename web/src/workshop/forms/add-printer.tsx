@@ -109,15 +109,15 @@ function TypePicker({
   type?: PrinterType;
   onChange: (value: string) => void;
 }) {
-  if (loading) return null;
-  const local = types.length
-    ? types.map(({ protocol, name, description }) => ({ id: protocol, title: name, detail: description }))
-    : [{ id: "local", title: "Local printer" }];
+  const local =
+    types.length || loading
+      ? types.map(({ protocol, name, description }) => ({ id: protocol, title: name, detail: description }))
+      : [{ id: "local", title: "Local printer" }];
   const cloud = { id: "prusa-connect", title: "Prusa Connect", detail: "Through your own Prusa account" };
   return (
     <>
       <Picker label="Printer type" value={type?.protocol ?? "local"} onChange={onChange} items={[...local, cloud]} />
-      {!types.length && <p className="hint">{notices.noModels}</p>}
+      {!loading && !types.length && <p className="hint">{notices.noModels}</p>}
     </>
   );
 }

@@ -29,9 +29,10 @@ export type Printer = {
 
 export type Discovery = { printers: Printer[]; truncated: boolean };
 export type Change = { action: "test" | "disconnect" | "printers"; account: Connection };
-const checkStatuses = ["passed", "offline", "unavailable", "already_added"] as const;
-export type Checks = Map<Printer, (typeof checkStatuses)[number]>;
-export type Enrollment = Pick<Printer, "id" | "organization_id" | "name"> & { location: string | null };
+type Check = { status: "passed"; proof: string } | { status: "offline" | "unavailable" | "already_added" };
+export type Checks = Map<Printer, Check>;
+export type Passed = Printer & { proof: string };
+export type Enrollment = Pick<Passed, "id" | "organization_id" | "name" | "proof"> & { location: string | null };
 
 export class PrusaError extends Error {
   constructor(
@@ -126,6 +127,12 @@ export function printerKey({ id, organization_id }: Pick<Printer, "id" | "organi
   return JSON.stringify([organization_id, id]);
 }
 
+function checked({ status, proof }: { status: unknown; proof?: unknown }): Check {
+  if (status === "passed" && typeof proof === "string" && proof) return { status, proof };
+  if (status === "offline" || status === "unavailable" || status === "already_added") return { status };
+  throw new PrusaError(200);
+}
+
 export async function testPrinters(account: Connection, selected: Printer[], signal: AbortSignal): Promise<Checks> {
   const printers = selected.map(({ id, organization_id }) => ({ id, organization_id }));
   const response = await post("test-printers", { ...target(account), printers }, signal);
@@ -135,14 +142,10 @@ export async function testPrinters(account: Connection, selected: Printer[], sig
   const checks: Checks = new Map();
   for (const [index, printer] of selected.entries()) {
     const result = results[index];
-    if (
-      result?.id !== printer.id ||
-      result.organization_id !== printer.organization_id ||
-      !checkStatuses.includes(result.status)
-    ) {
+    if (result?.id !== printer.id || result.organization_id !== printer.organization_id) {
       throw new PrusaError(200);
     }
-    checks.set(printer, result.status);
+    checks.set(printer, checked(result));
   }
   return checks;
 }

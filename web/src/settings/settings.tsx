@@ -8,6 +8,7 @@ import { SettingsAvailability, useSettingsAvailability } from "./availability";
 import { CameraSettings } from "./camera-settings";
 import { SettingsColumns } from "./columns";
 import { AccountsShortcut, ConnectedAccounts } from "./connected-accounts/section";
+import { useAccountVisit } from "./connected-accounts/use-account-visit";
 import { SettingsHeading } from "./heading";
 import { HomeAssistant } from "./home-assistant/section";
 import { useSettingsLocation } from "./location";
@@ -30,6 +31,7 @@ function resolveView(requested: SettingsView, missing: Record<Category, boolean>
 
 export function Settings() {
   const { requested, navigation, follow, trackCategoryLink } = useSettingsLocation();
+  const visit = useAccountVisit();
   const { report, missing, omitted } = useSettingsAvailability();
   const { active, selected, unavailable } = resolveView(requested, missing);
   return (
@@ -65,7 +67,9 @@ export function Settings() {
         </p>
       )}
       <SettingsAvailability value={report}>
-        <ConnectedAccounts active={active === "accounts"} />
+        <CategoryPane active={active} category="accounts">
+          <ConnectedAccounts visit={visit} />
+        </CategoryPane>
         <CategoryPane active={active} category="workshop">
           <SettingsColumns>
             <SignInSettings />

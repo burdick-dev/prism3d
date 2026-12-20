@@ -3,7 +3,7 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use serde_json::json;
 
-use super::enrollment::{batch, draft};
+use super::enrollment::draft;
 use super::{Workshop, common, fake, new_connection, sealed};
 
 #[tokio::test]
@@ -13,7 +13,7 @@ async fn pending_sign_in_and_saved_grant_survive_restarting_with_the_same_origin
     let provider = common::test_provider();
     let id = provider.id;
     let prusa = fake::Prusa::default();
-    let addr = prusa.listen().await;
+    let (addr, certificate) = prusa.listen().await;
     let app = common::serve_with(
         &db.pool,
         common::Options {
@@ -25,8 +25,9 @@ async fn pending_sign_in_and_saved_grant_survive_restarting_with_the_same_origin
     let restart = |enabled: bool| {
         let mut state = app.state.clone();
         let prusa = prusa.clone();
+        state.prusa =
+            enabled.then(|| prism3d::prusa::Connector::loopback(addr, certificate.clone()));
         async move {
-            state.prusa = enabled.then(|| prism3d::prusa::Connector::loopback(addr));
             let origin = state.public_url.clone();
             let server = common::serve_fake(prism3d::router(state)).await;
             Workshop {
@@ -50,7 +51,7 @@ async fn pending_sign_in_and_saved_grant_survive_restarting_with_the_same_origin
         .action(ada, "test", &saved, StatusCode::NO_CONTENT)
         .await;
     third.offer();
-    let body = batch(&saved, json!([draft("Studio XL")]));
+    let body = third.tested(ada, &saved, json!([draft("Studio XL")])).await;
     let response = third.post(ada, "enroll", body).await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
     let after_restart = restart(true).await;

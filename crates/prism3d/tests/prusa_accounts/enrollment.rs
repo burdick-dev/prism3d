@@ -7,6 +7,30 @@ use super::{API, Account, Workshop, common, fake};
 const SERIAL: &str = "CZPX0422X003XC01234";
 
 impl Workshop {
+    pub(super) async fn tested(
+        &self,
+        profile: Uuid,
+        account: &Account,
+        mut printers: Value,
+    ) -> Value {
+        let drafts = printers.as_array_mut().unwrap();
+        let keys: Vec<_> = drafts
+            .iter()
+            .map(|p| json!({"id":p["id"],"organization_id":p["organization_id"]}))
+            .collect();
+        let response = self
+            .post(profile, "test-printers", batch(account, json!(keys)))
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let results = response.json::<Value>().await.unwrap();
+        for (index, printer) in drafts.iter_mut().enumerate() {
+            let result = &results["results"][index];
+            assert_eq!(result["status"], "passed");
+            printer["proof"] = json!(result["proof"].as_str().unwrap());
+        }
+        batch(account, printers)
+    }
+
     fn fleet_url(&self) -> String {
         format!(
             "{}/api/printers/prusa-connect",
@@ -74,7 +98,7 @@ pub(super) fn batch(account: &Account, printers: Value) -> Value {
 }
 
 pub(super) fn draft(name: &str) -> Value {
-    json!({"id":"a","organization_id":"42","name":name,"location":" Room "})
+    json!({"id":"a","organization_id":"42","name":name,"location":" Room ","proof":""})
 }
 
 #[tokio::test]
@@ -87,8 +111,17 @@ async fn test_only_listed_printers_confirm_passing_ones_and_reject_replay() {
     let keys = json!([{"id":"a","organization_id":"42"},{"id":"b"},{"id":"c"},{"id":"d"},{"id":"unlisted"}]);
     let reply = w.post(ada, "test-printers", batch(&account, keys)).await;
     assert_eq!(reply.status(), StatusCode::OK);
+    let mut results = reply.json::<Value>().await.unwrap()["results"].take();
+    assert!(
+        results[0]
+            .as_object_mut()
+            .unwrap()
+            .remove("proof")
+            .unwrap()
+            .is_string()
+    );
     assert_eq!(
-        reply.json::<Value>().await.unwrap()["results"],
+        results,
         json!([
             {"id":"a","organization_id":"42","status":"passed"},
             {"id":"b","organization_id":null,"status":"offline"},
@@ -101,7 +134,11 @@ async fn test_only_listed_printers_confirm_passing_ones_and_reject_replay() {
     assert_eq!(details.len(), 4);
     assert_eq!(details[0], json!({"printer_id":"a","organization_id":42}));
     assert!(w.fleet(ada).await.is_empty());
-    let both = batch(&account, json!([draft("A"),{"id":"b","name":"B"}]));
+    w.prusa.detail("b", json!({"id":"b","online":true}));
+    let both = w
+        .tested(ada, &account, json!([draft("A"),{"id":"b","name":"B"}]))
+        .await;
+    w.prusa.detail("b", json!({"id":"b","online":false}));
     assert_eq!(
         w.post(ada, "enroll", both.clone()).await.status(),
         StatusCode::CONFLICT
@@ -128,6 +165,63 @@ async fn test_only_listed_printers_confirm_passing_ones_and_reject_replay() {
 }
 
 #[tokio::test]
+async fn a_remapped_printer_requires_a_fresh_review_even_with_the_same_provider_key() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let home = w.connect(ada, "Home", "home").await;
+    w.offer();
+    let reviewed = w.tested(ada, &home, json!([draft("Desk")])).await;
+    let mut forged = reviewed.clone();
+    forged["printers"][0]["proof"] = json!("!");
+    assert_eq!(
+        w.post(ada, "enroll", forged).await.status(),
+        StatusCode::CONFLICT
+    );
+    w.prusa.detail(
+        "a",
+        json!({"id":"a","organization_id":42,"online":true,"serial":"CZPX0422X003XC01235"}),
+    );
+    assert_eq!(
+        w.post(ada, "enroll", reviewed).await.status(),
+        StatusCode::CONFLICT
+    );
+    assert!(w.fleet(ada).await.is_empty());
+    let fresh = w.tested(ada, &home, json!([draft("New desk")])).await;
+    assert_eq!(
+        w.post(ada, "enroll", fresh).await.status(),
+        StatusCode::NO_CONTENT
+    );
+}
+
+#[tokio::test]
+async fn same_identity_reconsent_keeps_edits_hidden_until_access_is_verified_again() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let home = w.connect(ada, "Home", "home").await;
+    w.offer();
+    let body = w.tested(ada, &home, json!([draft("Desk")])).await;
+    assert_eq!(
+        w.post(ada, "enroll", body).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    w.prusa.change_identity("unexpected");
+    w.action(ada, "test", &home, StatusCode::CONFLICT).await;
+    w.prusa.change_identity("home");
+    let state = w.begin(ada, home.replacement("Home")).await;
+    w.callback(ada, &state, ("code", "home.again"), "connected")
+        .await;
+    let fresh = w.only_account(ada).await;
+    assert!(!fresh.prusa_connect_verified);
+    assert!(w.fleet(ada).await.is_empty());
+    w.action(ada, "printers", &fresh, StatusCode::OK).await;
+    let restored = &w.fleet(ada).await[0];
+    assert_eq!(restored["name"], "Desk");
+    assert_eq!(restored["location"], "Room");
+}
+
+#[tokio::test]
 async fn failed_enrollment_retires_lost_access_without_saving_a_partial_batch() {
     let db = common::database().await;
     let w = Workshop::new(&db.pool).await;
@@ -135,7 +229,7 @@ async fn failed_enrollment_retires_lost_access_without_saving_a_partial_batch() 
     let home = w.connect(ada, "Home", "home").await;
     for duplicate_hardware in [false, true] {
         w.offer();
-        let first = batch(&home, json!([draft("Desk")]));
+        let first = w.tested(ada, &home, json!([draft("Desk")])).await;
         assert_eq!(
             w.post(ada, "enroll", first).await.status(),
             StatusCode::NO_CONTENT
@@ -143,16 +237,25 @@ async fn failed_enrollment_retires_lost_access_without_saving_a_partial_batch() 
         assert_eq!(w.fleet(ada).await.len(), 1);
         // The old printer is gone. The second selection now fails either
         // its online check or the database's hardware uniqueness check.
-        w.prusa.offer_printers(json!({"structuredContent":{"items":[
-            {"id":"b","name":"B"},{"id":"c","name":"C"}
-        ]}}));
         w.prusa
             .detail("b", json!({"id":"b","online":true,"serial":SERIAL}));
+        w.prusa
+            .detail("c", json!({"id":"c","online":true,"serial":SERIAL}));
+        let both = w
+            .tested(
+                ada,
+                &home,
+                json!([{"id":"b","name":"B"},{"id":"c","name":"C"}]),
+            )
+            .await;
+        w.prusa
+            .offer_printers(json!({"structuredContent":{"total":2,"items":[
+                {"id":"b","name":"B"},{"id":"c","name":"C"}
+            ]}}));
         w.prusa.detail(
             "c",
             json!({"id":"c","online":duplicate_hardware,"serial":SERIAL}),
         );
-        let both = batch(&home, json!([{"id":"b","name":"B"},{"id":"c","name":"C"}]));
         assert_eq!(
             w.post(ada, "enroll", both).await.status(),
             StatusCode::CONFLICT
@@ -168,7 +271,7 @@ async fn refresh_without_a_serial_updates_status_but_keeps_the_verified_hardware
     let ada = common::add_profile(&db.pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     w.offer();
-    let first = batch(&home, json!([draft("Desk")]));
+    let first = w.tested(ada, &home, json!([draft("Desk")])).await;
     assert_eq!(
         w.post(ada, "enroll", first).await.status(),
         StatusCode::NO_CONTENT
@@ -201,10 +304,13 @@ async fn refresh_cannot_claim_another_bindings_hardware_or_undo_lost_access() {
     w.offer();
     w.prusa.detail("b", json!({"id":"b","online":true}));
     w.prusa.detail("c", json!({"id":"c","online":true}));
-    let all = batch(
-        &home,
-        json!([draft("Desk"),{"id":"b","name":"B"},{"id":"c","name":"C"}]),
-    );
+    let all = w
+        .tested(
+            ada,
+            &home,
+            json!([draft("Desk"),{"id":"b","name":"B"},{"id":"c","name":"C"}]),
+        )
+        .await;
     assert_eq!(
         w.post(ada, "enroll", all).await.status(),
         StatusCode::NO_CONTENT
@@ -212,9 +318,10 @@ async fn refresh_cannot_claim_another_bindings_hardware_or_undo_lost_access() {
     let fleet = w.fleet(ada).await;
     let b = fleet.iter().find(|p| p["name"] == "B").unwrap();
     // C is gone, while B now reports the serial that already belongs to Desk.
-    w.prusa.offer_printers(json!({"structuredContent":{"items":[
-        {"id":"a","name":"A","organization_id":42},{"id":"b","name":"B"}
-    ]}}));
+    w.prusa
+        .offer_printers(json!({"structuredContent":{"total":2,"items":[
+            {"id":"a","name":"A","organization_id":42},{"id":"b","name":"B"}
+        ]}}));
     w.prusa
         .detail("b", json!({"id":"b","online":false,"serial":SERIAL}));
     assert_eq!(w.update(ada, "refresh", b).await, StatusCode::CONFLICT);
@@ -233,7 +340,7 @@ async fn two_profiles_must_enroll_independently_and_cannot_target_each_others_bi
     let home = w.connect(ada, "Home", "one.ada").await;
     let lab = w.connect(bob, "Lab", "one.bob").await;
     w.offer();
-    let body = batch(&home, json!([draft(" Ada private ")]));
+    let body = w.tested(ada, &home, json!([draft(" Ada private ")])).await;
     assert_eq!(
         w.post(bob, "enroll", body.clone()).await.status(),
         StatusCode::CONFLICT
@@ -270,7 +377,7 @@ async fn two_profiles_must_enroll_independently_and_cannot_target_each_others_bi
         .await
         .unwrap();
     assert!(discovery["printers"][0].get("already_added").is_none());
-    let body = batch(&lab, json!([draft("Bob private")]));
+    let body = w.tested(bob, &lab, json!([draft("Bob private")])).await;
     assert_eq!(
         w.post(bob, "enroll", body).await.status(),
         StatusCode::NO_CONTENT
@@ -293,7 +400,7 @@ async fn refresh_reports_offline_preserves_throttled_or_partial_results_and_reti
     let ada = common::add_profile(&db.pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     w.offer();
-    let body = batch(&home, json!([draft("Desk")]));
+    let body = w.tested(ada, &home, json!([draft("Desk")])).await;
     assert_eq!(
         w.post(ada, "enroll", body).await.status(),
         StatusCode::NO_CONTENT
@@ -328,6 +435,13 @@ async fn refresh_reports_offline_preserves_throttled_or_partial_results_and_reti
         w.update(ada, "refresh", printer).await,
         StatusCode::CONFLICT
     );
+    assert_eq!(w.fleet(ada).await, refreshed, "no proof of completeness");
+    w.prusa
+        .offer_printers(json!({"structuredContent":{"items":[],"total":0}}));
+    assert_eq!(
+        w.update(ada, "refresh", printer).await,
+        StatusCode::CONFLICT
+    );
     assert!(w.fleet(ada).await.is_empty());
 }
 
@@ -340,7 +454,7 @@ async fn multiple_owned_connections_share_one_card_without_sharing_a_grant() {
     let shop = w.connect(ada, "Shop", "shop").await;
     w.offer();
     for account in [&home, &shop] {
-        let body = batch(account, json!([draft(&account.name)]));
+        let body = w.tested(ada, account, json!([draft(&account.name)])).await;
         let result = w.post(ada, "enroll", body).await;
         assert_eq!(result.status(), StatusCode::NO_CONTENT);
         assert_eq!(w.fleet(ada).await.len(), 1);
@@ -385,9 +499,9 @@ async fn invalid_or_forged_selections_are_rejected_before_provider_calls() {
         json!([]),
         json!([draft(""), draft("B")]),
         json!([draft("A"), draft("B")]),
-        json!([{"id":"a","name":"A","location":"x".repeat(81)}]),
+        json!([{"id":"a","name":"A","location":"x".repeat(81),"proof":""}]),
         json!([{"id":"a","name":"A","online":true}]),
-        json!([{"id":"a","name":"A","organization_id":""}]),
+        json!([{"id":"a","name":"A","organization_id":"","proof":""}]),
     ] {
         let res = w.post(ada, "enroll", batch(&account, printers)).await;
         assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
@@ -407,7 +521,9 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
     assert_eq!(stream.status(), StatusCode::OK);
     assert!(stream.chunk().await.unwrap().is_some());
     w.offer();
-    let body = batch(&account, json!([draft("Studio private")]));
+    let body = w
+        .tested(ada, &account, json!([draft("Studio private")]))
+        .await;
     assert_eq!(
         w.post(ada, "enroll", body).await.status(),
         StatusCode::NO_CONTENT
@@ -478,7 +594,7 @@ async fn detail_throttling_stops_the_batch_and_an_outage_does_not_erase_a_bindin
         assert_eq!(w.prusa.calls().details.len(), before + 1);
         assert!(!reply.text().await.unwrap().contains(fake::PRIVATE));
     }
-    let body = batch(&home, json!([draft("Desk")]));
+    let body = w.tested(ada, &home, json!([draft("Desk")])).await;
     assert_eq!(
         w.post(ada, "enroll", body).await.status(),
         StatusCode::NO_CONTENT
@@ -519,7 +635,7 @@ async fn a_verified_local_match_takes_precedence_but_a_name_or_entered_serial_is
     .execute(&db.pool)
     .await
     .unwrap();
-    let body = batch(&account, json!([draft("Desk")]));
+    let body = w.tested(ada, &account, json!([draft("Desk")])).await;
     assert_eq!(
         w.post(ada, "enroll", body.clone()).await.status(),
         StatusCode::NO_CONTENT
@@ -559,7 +675,7 @@ async fn replacement_and_revocation_cannot_inherit_a_snapshot_or_restore_an_infl
     let ada = common::add_profile(&db.pool, "Ada").await;
     let account = w.connect(ada, "Home", "one").await;
     w.offer();
-    let body = batch(&account, json!([draft("Old")]));
+    let body = w.tested(ada, &account, json!([draft("Old")])).await;
     assert_eq!(
         w.post(ada, "enroll", body).await.status(),
         StatusCode::NO_CONTENT
@@ -568,7 +684,7 @@ async fn replacement_and_revocation_cannot_inherit_a_snapshot_or_restore_an_infl
     w.callback(ada, &state, ("code", "two"), "connected").await;
     assert!(w.fleet(ada).await.is_empty());
     let other = w.only_account(ada).await;
-    let body = batch(&other, json!([draft("New")]));
+    let body = w.tested(ada, &other, json!([draft("New")])).await;
     assert_eq!(
         w.post(ada, "enroll", body).await.status(),
         StatusCode::NO_CONTENT
@@ -577,9 +693,10 @@ async fn replacement_and_revocation_cannot_inherit_a_snapshot_or_restore_an_infl
     w.action(ada, "test", &other, StatusCode::CONFLICT).await;
     assert!(w.fleet(ada).await.is_empty());
     let current = w.connect(ada, "Fresh", "another").await;
+    let late = w.tested(ada, &current, json!([draft("Late")])).await;
     let before = w.prusa.calls().details;
     w.prusa.pause_next_listing();
-    let saving = w.post(ada, "enroll", batch(&current, json!([draft("Late")])));
+    let saving = w.post(ada, "enroll", late);
     let remove = async {
         tokio::time::timeout(
             std::time::Duration::from_secs(4),

@@ -8,6 +8,31 @@ const personal = { id: "a", organization_id: null, name: "Blue", model: "MK4", o
 const team = { id: "b", organization_id: "org", name: "Green", model: null, online: null, state: null };
 const result = { printers: [personal, team, { ...team, id: "c", name: "Yellow", online: false }], truncated: true };
 
+test("retry keeps a private sign-in return only until the first successful account read", async () => {
+  const { api, user, show } = open({ status: 503 }, callback);
+  api.route(check, { body: result });
+  show();
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(window.location.search + window.location.hash).toBe("?category=general#connected-accounts");
+  expect(screen.queryByText(garage.id)).toBeNull();
+  expect(api.sent("POST", printers)).toEqual([]);
+  api.route(read, { body: saved });
+  await user.click(retry);
+  const panel = within(await screen.findByRole("dialog", { name: garage.name }));
+  await panel.findByRole("button", { name: "Review printers" });
+  expect(api.sent("POST", printers).map(({ body }) => body)).toEqual([target]);
+
+  api.route(`POST ${path}/test`, { status: 204 });
+  api.route(read, { status: 503 });
+  await user.click(panel.getByRole("button", { name: "Test connection" }));
+  const refresh = await screen.findByRole("button", { name: "Retry" });
+  api.route(read, { body: saved });
+  await user.click(refresh);
+  await screen.findByRole("group", { name: garage.name });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.sent("POST", printers)).toHaveLength(1);
+});
+
 test.each([callback, `?category=projects&prusa=connected&prusa_id=${garage.id}#community-accounts`])(
   "a sign-in return checks only the returned account, allows review and forgets the result (%s)",
   async (location) => {

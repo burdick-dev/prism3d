@@ -94,19 +94,9 @@ impl Registration {
         Ok(format!("{origin}/api/connected-accounts/prusa/callback"))
     }
 
-    fn client() -> Result<Client, Failure> {
-        Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .timeout(Duration::from_secs(8))
-            .build()
-            .map_err(|_| Failure::Unavailable)
-    }
-
-    async fn register_at(origin: &str, issuer: &str) -> Result<Self, Failure> {
+    async fn register_at(origin: &str, connector: &Connector) -> Result<Self, Failure> {
         let redirect_uri = Self::callback(origin)?;
-        let http = Self::client()?;
+        let (http, issuer) = connector.transport()?;
         let request = http.post(format!("{issuer}register")).json(&json!({
             "client_name": "Prism3D",
             "redirect_uris": [&redirect_uri],
@@ -127,7 +117,7 @@ impl Registration {
             http,
             client_id: app.client_id,
             redirect_uri,
-            issuer: issuer.into(),
+            issuer,
         })
     }
 

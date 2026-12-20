@@ -128,11 +128,12 @@ test("an expired account must reconnect before discovery, and cancel keeps the o
   expect(screen.getByRole("button", { name: /Home Prusa/ })).toBeTruthy();
 });
 
-test("a missing local model list does not prevent adding through Prusa Connect", async () => {
+test.each([true, false])("Prusa Connect works with pending or missing local models (loading: %s)", async (loading) => {
   fakeApi({ [read]: { body: saved } });
   const user = userEvent.setup();
-  render(<AddPrinter models={[]} notice={null} onCancel={noop} onSubmit={noop} />);
+  render(<AddPrinter models={loading ? null : []} notice={null} onCancel={noop} onSubmit={noop} />);
   await user.click(screen.getByRole("combobox", { name: "Printer type" }));
+  if (loading) expect(screen.getAllByRole("option")).toHaveLength(1);
   await user.click(screen.getByRole("option", { name: /Prusa Connect/ }));
   expect(await screen.findByRole("button", { name: /Home Prusa/ })).toBeTruthy();
 });

@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { Button, Field } from "../../ui";
 import { locationMaxLength } from "../../workshop/data/requests";
-import { type Checks, type Connection, type Enrollment, type Printer, printerKey } from "./api";
+import { type Checks, type Connection, type Enrollment, type Passed, printerKey } from "./api";
 import { printerCount, Step } from "./printer-step";
 import type { Prusa } from "./use-prusa";
 
-type Props = { state: Prusa; account: Connection; passed: Printer[]; checks: Checks; back: () => void };
+type Props = { state: Prusa; account: Connection; passed: Passed[]; checks: Checks; back: () => void };
 
-function draft({ id, organization_id, name }: Printer): Enrollment {
-  return { id, organization_id, name, location: null };
+function draft({ id, organization_id, name, proof }: Passed): Enrollment {
+  return { id, organization_id, name, proof, location: null };
 }
 
 export function EnrollPrinters({ state, account, passed, checks, back }: Props) {
@@ -80,7 +80,7 @@ type ConfirmationProps = Omit<Props, "passed"> & { printers: Enrollment[] };
 
 function Confirmation({ state, account, printers, checks, back }: ConfirmationProps) {
   const count = printerCount(printers.length);
-  const skipped = Array.from(checks).filter(([, status]) => status !== "passed");
+  const skipped = Array.from(checks).filter(([, { status }]) => status !== "passed");
   const add = () => state.start({ action: "enroll", account, printers });
   return (
     <div className="prusa-flow">
@@ -99,7 +99,7 @@ function Confirmation({ state, account, printers, checks, back }: ConfirmationPr
         </div>
       ))}
       {skipped.length > 0 && <strong>Not added</strong>}
-      {skipped.map(([printer, status]) => (
+      {skipped.map(([printer, { status }]) => (
         <div className="prusa-row" key={printerKey(printer)}>
           <span>
             {printer.name}

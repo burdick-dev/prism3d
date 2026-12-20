@@ -15,6 +15,8 @@ pub(in crate::prusa) const MAX_PRINTERS: usize = 100;
 pub(in crate::prusa) struct PrinterPage {
     pub printers: Vec<Printer>,
     pub truncated: bool,
+    #[serde(skip)]
+    pub complete: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq, Hash)]
@@ -228,6 +230,8 @@ fn page(value: &Value) -> Option<PrinterPage> {
             .iter()
             .any(|field| data.get(field).is_some_and(|v| !v.is_null() && v != false));
     Some(PrinterPage {
+        complete: !truncated
+            && (data["total"].as_u64() == Some(items.len() as u64) || data["has_more"] == false),
         printers,
         truncated,
     })

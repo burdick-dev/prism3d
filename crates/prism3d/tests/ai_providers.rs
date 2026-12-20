@@ -3,6 +3,8 @@
 
 #[path = "ai_providers/checks.rs"]
 mod checks;
+#[path = "ai_providers/choices.rs"]
+mod choices;
 mod common;
 #[path = "ai_providers/fake.rs"]
 mod fake;
@@ -118,8 +120,26 @@ impl Workshop {
         path: &str,
         form: Option<Value>,
     ) -> (StatusCode, Value) {
+        let url = format!("{}{path}", self.url);
+        self.send_to(cookie, method, &url, form).await
+    }
+
+    /// The invoice models `cookie`'s profile chose, after choosing `picks` if there are any.
+    async fn invoice_models(&self, cookie: &str, picks: Option<Value>) -> (StatusCode, Value) {
+        let url = self.url.replace("/providers", "/models/invoice");
+        let method = picks.as_ref().map_or(Method::GET, |_| Method::PUT);
+        self.send_to(cookie, method, &url, picks).await
+    }
+
+    async fn send_to(
+        &self,
+        cookie: &str,
+        method: Method,
+        url: &str,
+        form: Option<Value>,
+    ) -> (StatusCode, Value) {
         let mut request = common::client()
-            .request(method, format!("{}{path}", self.url))
+            .request(method, url)
             .header(header::COOKIE, cookie);
         if let Some(form) = form {
             request = request.json(&form);

@@ -11,7 +11,6 @@ use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::http::header;
 use axum::http::request::Parts;
-use axum::middleware;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
@@ -54,11 +53,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/ai/providers", get(read).post(add))
         .route("/api/ai/providers/{id}", put(change).delete(remove))
         .route("/api/ai/providers/{id}/models", get(saved_models))
-        .layer(middleware::map_response(no_store))
 }
 
-/// No reply about providers is cached, a refusal included.
-async fn no_store(mut response: Response) -> Response {
+/// No reply about providers or models is cached, a refusal included.
+pub(super) async fn no_store(mut response: Response) -> Response {
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response

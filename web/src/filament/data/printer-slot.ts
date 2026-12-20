@@ -5,6 +5,7 @@
 import { read } from "./catalog";
 
 export type PrinterSlot = {
+  placed?: { code: string } | null;
   spool: { code: string; color_name: string | null; remaining_weight_grams: number } | null;
   color: { filament_id: string; color_id: string } | null;
   place: { code: string; name: string; position: number | null } | null;

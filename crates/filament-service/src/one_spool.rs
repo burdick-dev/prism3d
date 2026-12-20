@@ -251,10 +251,10 @@ async fn read_rows(connection: &mut PgConnection, codes: &[&str]) -> Result<Vec<
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
          s.archived_at, s.archive_reason, s.removed_at, s.on_order, p.code as place_code, \
          place_name(p.name, p.label, pr.name) as place_name, p.kind as place_kind, \
-         spot_text(place_name(p.name, p.label, pr.name), p.column_count, s.spot_column, \
-         s.spot_row, s.position) as place_path, \
+         spot_text(place_name(p.name, p.label, pr.name), p.column_count, p.row_count, \
+         s.spot_column, s.spot_row, s.position) as place_path, \
          s.spot_column, s.spot_row, s.position, h.code as home_code, \
-         spot_text(h.name, h.column_count, s.home_column, s.home_row) as home_path, \
+         spot_text(h.name, h.column_count, h.row_count, s.home_column, s.home_row, null) as home_path, \
          s.home_column, s.home_row, r.id as reusable_id, r.name as reusable_name, \
          r.empty_weight_grams::float8 as reusable_grams \
          from spools s left join places p on p.id = s.place_id \

@@ -3,6 +3,7 @@
 // while the printer reads it in that slot. Nothing here renders.
 
 import { read } from "./catalog";
+import type { Expected } from "./places";
 import { send } from "./spool-changes";
 import type { Spool } from "./spools";
 
@@ -29,6 +30,7 @@ export type UnlinkedSlot = {
   value: string;
   /** The AMS or external holder: "h3c A". */
   place: string;
+  placed?: string;
   /** Its position in that AMS; `null` on an external holder. */
   position: number | null;
   /** "Orange PLA Basic", as the printer describes it. */
@@ -53,8 +55,8 @@ export const getUnlinkedSlots = async () =>
 export const getUntaggedSpools = async () =>
   (await read<{ spools: UntaggedSpool[] }>("/api/filament/spools/untagged")).spools;
 
-export const linkRfidTag = (code: string, tag: RfidTag) =>
-  send<Spool>("POST", `/api/filament/spools/${code}/rfid-tag`, tag);
+export const linkRfidTag = (code: string, tag: RfidTag, expected?: Expected) =>
+  send<Spool>("POST", `/api/filament/spools/${code}/rfid-tag`, { ...tag, expected });
 
 /** The tag a listed slot reads, with the slot it reads it in. */
 export function tagOfSlot(slot: UnlinkedSlot): RfidTag {

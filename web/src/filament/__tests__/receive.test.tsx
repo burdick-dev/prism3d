@@ -48,7 +48,7 @@ describe("Receive", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Receive a spool" })).toBeTruthy();
     const place = await screen.findByRole("region", { name: "P7Q3K · Choose a place" });
     expect(screen.getByText("Choosing a place does not receive the spool until you confirm.")).toBeTruthy();
-    expect(within(place).getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true);
+    expect(within(place).getByRole("radio", { name: "Holding", checked: true })).toBeTruthy();
     await user.click(within(place).getByRole("radio", { name: /^Shelf A/ }));
     const picker = within(place).getByRole("region", { name: "Spot in Shelf A" });
     await user.click(within(within(picker).getByRole("group", { name: "Column" })).getByRole("button", { name: "2" }));
@@ -192,9 +192,22 @@ describe("Receive, when it cannot go on", () => {
     expect(await screen.findByText("The places could not be read. Reload the page to try again.")).toBeTruthy();
   });
 
-  test("with no places yet, it says to add one", async () => {
-    open("/filament/receive?spools=J4DWT", { "GET /api/filament/places": { body: { places: [], not_placed: [] } } });
-    expect(await screen.findByRole("link", { name: "Add a shelf or cabinet" })).toBeTruthy();
+  test("with no places yet, a spool can still be received into Holding", async () => {
+    const { api, user } = open("/filament/receive?spools=J4DWT", {
+      "GET /api/filament/places": { body: { places: [], not_placed: [] } },
+      [RECEIVE]: { body: { received: ["J4DWT"] } },
+    });
+    expect(await screen.findByRole("radio", { name: "Holding", checked: true })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    const confirm = within(card("Receive J4DWT"));
+    expect(confirm.getByText("Holding")).toBeTruthy();
+    await user.click(confirm.getByRole("button", { name: "Without labels" }));
+    const done = await screen.findByRole("region", { name: "J4DWT is now in stock" });
+    expect(within(done).getByText("Holding")).toBeTruthy();
+    expect(api.sent("POST", "/api/filament/spools/receive")[0]?.body).toEqual({
+      spools: ["J4DWT"],
+      to: { place: null },
+    });
   });
 
   test("spools on order that cannot be read say so", async () => {
@@ -233,6 +246,10 @@ describe("Receive, when things change under it", () => {
     expect(await screen.findByText("The place you chose is no longer there.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Choose another place" }));
     expect(screen.getByRole("region", { name: "J4DWT · Choose a place" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Continue" })).toHaveProperty("disabled", true);
+    await user.click(screen.getByRole("radio", { name: "Holding" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(within(card("Receive J4DWT")).getByText("Holding")).toBeTruthy();
   });
 
   test("another address starts over, not with the last receipt", async () => {

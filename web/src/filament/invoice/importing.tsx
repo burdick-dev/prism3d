@@ -1,11 +1,11 @@
 import { type ReactNode, useRef, useState } from "react";
 import { labelTab, showLabel } from "../add-spool/new-label";
 import type { InvoiceLine, InvoiceReview } from "../data/invoice";
-import { getPlaces, type PlaceCard, type Places } from "../data/places";
+import { getPlaces, type Places } from "../data/places";
 import { keys, useRead } from "../data/query";
 import { mySpoolsAddress } from "../data/remembered-search";
 import { ChoosePlace } from "../receive/choose-place";
-import { placeText, type Spot, spotChoiceOf, useSpot } from "../receive/spot-choice";
+import { type Chosen, useSpot } from "../receive/spot-choice";
 import { ArrivalStep, LabelsStep, type Order } from "./arrival";
 import { type Edits, spoolsOf, totalOf } from "./edits";
 import { type Added, CheckStep, Done, Failed, Unknown } from "./imported";
@@ -45,11 +45,11 @@ type Props = {
   onTitle: (title: string) => void;
 };
 
-/** Where the spools go and its words: on order, or the place chosen; null while no place is. */
-function arrivalOf(onOrder: boolean, target: PlaceCard | undefined, spot: Spot): Where | null {
+/** Only On order has no destination. Holding is a valid choice for an arrival. */
+function arrivalOf(onOrder: boolean, destination: Chosen | null): Where | null {
   if (onOrder) return { arrival: { on_order: true }, place: null };
-  if (!target) return null;
-  return { arrival: { to: { place: target.code, ...spotChoiceOf(target, spot) } }, place: placeText(target, spot) };
+  if (!destination) return null;
+  return { arrival: { to: destination.to }, place: destination.label };
 }
 
 type Where = { arrival: Arrival; place: string | null };
@@ -82,9 +82,8 @@ function useImporting({ review, lines, edits, onTitle }: Props) {
   const [labels, setLabels] = useState(false);
   const [error, setError] = useState("");
   const [added, setAdded] = useState<Added | null>(null);
-  const choice = useSpot();
   const places = useRead<Places>(keys.places, getPlaces);
-  const target = places.value?.places.find((place) => place.code === choice.spot.place);
+  const choice = useSpot(places.value?.places);
   const names = spoolNames(lines, edits);
   const go = (next: Step) => {
     setStep(next);
@@ -122,7 +121,6 @@ function useImporting({ review, lines, edits, onTitle }: Props) {
     added,
     choice,
     places,
-    target,
     names,
     save,
   };
@@ -142,7 +140,6 @@ const views: Views = {
     <ChoosePlace
       title="Choose a place"
       single={order.spools === 1}
-      places={flow.places.value?.places ?? null}
       unread={flow.places.error !== null}
       choice={flow.choice}
       back={mySpoolsAddress()}
@@ -195,6 +192,6 @@ export function Importing(props: Props) {
     spools: spoolsOf(props.lines),
     total: totalOf(props.lines),
   };
-  const where = arrivalOf(flow.onOrder, flow.target, flow.choice.spot);
+  const where = arrivalOf(flow.onOrder, flow.choice.destination);
   return views[shown(flow.step, where)]({ flow, order, where, onBack: props.onBack });
 }

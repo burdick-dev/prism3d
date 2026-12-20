@@ -32,11 +32,10 @@ pub struct Choices {
     #[serde(default)]
     pub refills: Vec<RefillChoice>,
     /// Step 3, by the location's `text`. Left out, a location that is yours goes there and any
-    /// other comes in not placed.
+    /// other goes to Holding unless `on_printer` applies.
     #[serde(default)]
     pub places: BTreeMap<String, PlaceChoice>,
-    /// Step 3: where spools of locations on a printer go. Left out, the preview's
-    /// `printer_destination`.
+    /// Step 3: where spools of locations on a printer go. Left out, Holding.
     #[serde(default)]
     pub on_printer: Option<PrinterChoice>,
     /// Step 4: the source ids of likely duplicates the person unticked.

@@ -114,6 +114,7 @@ test("a person adds a spool from the catalog and finds it in my spools", async (
   const { color, colorPage } = await addSpoolOfFirstColor(page);
 
   await expect(page.getByRole("heading", { level: 1, name: "Add a spool" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Place" })).toHaveValue("Holding");
   const lot = `E2E-${Date.now()}`;
   await page.getByRole("textbox", { name: "Purchased from" }).fill("Bambu Lab");
   await page.getByRole("textbox", { name: "Lot" }).fill(lot);
@@ -122,12 +123,14 @@ test("a person adds a spool from the catalog and finds it in my spools", async (
   await expect(page).toHaveURL(/\/filament\/spools\/[A-HJKMNP-Z2-9]{5}$/);
   await expect(page.getByRole("heading", { level: 1, name: color })).toBeVisible();
   await expect(page.getByRole("region", { name: "Purchase details" }).getByText(lot)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Where it is" }).getByText("Holding")).toBeVisible();
   const code = page.url().split("/").at(-1);
 
   await page.getByRole("link", { name: "← My spools" }).click();
   await page.getByRole("searchbox", { name: "Find a spool" }).fill(code?.toLowerCase() ?? "");
   await expect(page.getByRole("listitem")).toHaveCount(1);
   await expect(page.getByRole("link", { name: color, exact: true })).toBeVisible();
+  await expect(page.getByRole("listitem").getByText("Holding")).toBeVisible();
 
   await page.goto(colorPage);
   await expect(
@@ -252,7 +255,7 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
     await held;
     await route.continue();
   });
-  for (const name of [shelf, dryer]) {
+  for (const name of [shelf, dryer, "Holding"]) {
     await where.getByRole("button", { name: "Move" }).click();
     const move = page.getByRole("dialog", { name: /^Move spool [A-HJKMNP-Z2-9]{5}( \(.*\))?$/ });
     await move.getByRole("radio", { name: new RegExp(name) }).check();
@@ -350,12 +353,19 @@ test("a person records drying for a spool in a dryer, corrects it, and sees it o
   await addSpoolOfFirstColor(page);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/[A-HJKMNP-Z2-9]{5}$/);
-  const where = page.getByRole("region", { name: "Where it is" });
-  await where.getByRole("button", { name: "Move" }).click();
-  const move = page.getByRole("dialog", { name: /^Move spool [A-HJKMNP-Z2-9]{5}( \(.*\))?$/ });
-  await move.getByRole("radio", { name: new RegExp(dryer) }).check();
-  await move.getByRole("button", { name: "Move", exact: true }).click();
-  await expect(where.getByText(dryer, { exact: true })).toBeVisible();
+  const code = page.url().slice(-5);
+  await page.goto("/filament/places");
+  const card = page.getByRole("region", { name: dryer });
+  await card.getByRole("button", { name: `Add a spool to ${dryer}` }).click();
+  const search = page.getByRole("dialog", { name: `Add a spool to ${dryer}` });
+  await search.getByRole("searchbox", { name: "Find a spool" }).fill(code);
+  await search.getByRole("button", { name: new RegExp(` · ${code}\\b`) }).click();
+  await page.getByRole("button", { name: "Move here" }).click();
+  await expect(card.getByRole("link", { name: new RegExp(` · ${code}\\b`) })).toBeVisible();
+  await page.goto("/filament/spools?in=dryers");
+  await page.getByRole("combobox", { name: "Place" }).selectOption({ label: dryer });
+  await page.getByRole("listitem").filter({ hasText: code }).getByRole("link").first().click();
+  await expect(page.getByRole("region", { name: "Where it is" }).getByText(dryer, { exact: true })).toBeVisible();
 
   const drying = page.getByRole("region", { name: "Drying" });
   await drying.getByRole("button", { name: "Record drying" }).click();
@@ -651,9 +661,16 @@ test("on order, a row opens its spool and the rest of the page still works", asy
   await expect(list.getByRole("listitem")).toHaveCount(2);
   await list.getByRole("link", { name: `Receive ${first}` }).click();
   await expect(page).toHaveURL(new RegExp(`/filament/receive\\?.*${first}`));
+  await expect(page.getByRole("radio", { name: "Holding" })).toBeChecked();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Without labels" }).click();
+  await expect(page.getByRole("region", { name: `${first} is now in stock` }).getByText("Holding")).toBeVisible();
+  await page.goto("/filament/places");
+  const holding = page.getByRole("region", { name: "Holding" });
+  await expect(holding.getByRole("link", { name: new RegExp(` · ${first}\\b`) })).toBeVisible();
 
   await page.goto(`/filament/spools?ordered=true&q=${tag}`);
-  await expect(page.getByRole("region", { name: "On order" }).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "On order" }).getByRole("listitem")).toHaveCount(1);
   await page.getByRole("navigation", { name: "Filament" }).getByRole("link", { name: "Catalog" }).click();
   await expect(page).toHaveURL(/\/filament\/catalog/);
 });

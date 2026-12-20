@@ -71,8 +71,6 @@ pub struct YourPlace {
     pub name: String,
     /// `shelf`, `cabinet`, `dryer`, `ams` or `external`.
     pub kind: String,
-    /// How many spools in stock are in it.
-    pub spools: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -120,7 +118,7 @@ pub struct Summary {
     pub places_to_check: usize,
     pub places_to_create: usize,
     pub places_on_printer: usize,
-    /// Spools that come in not placed: no location in the file.
+    /// Spools with no location in the file.
     pub not_placed: usize,
     pub already_here: usize,
     pub likely_duplicates: usize,

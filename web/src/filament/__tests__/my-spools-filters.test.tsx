@@ -15,8 +15,8 @@ const filament = (brand: string, name: string, material = "PLA") => ({
   drying: null,
 });
 
-const place = (kind: PlaceKind, name: string): SpoolPlace => ({
-  code: name,
+const place = (kind: PlaceKind, name: string, code: string): SpoolPlace => ({
+  code,
   name,
   kind,
   path: name,
@@ -35,13 +35,13 @@ const groups: Group[] = [
   },
   {
     filament: filament("Anycubic", "PLA"),
-    spools: [listed("C3MWP", "Grey", { place: place("dryer", "Sunlu S4") }), listed("P5TGH", "Cobalt")],
+    spools: [listed("C3MWP", "Grey", { place: place("dryer", "Sunlu S4", "D42") }), listed("P5TGH", "Cobalt")],
   },
   {
     filament: filament("Bambu Lab", "PLA Basic"),
     spools: [
-      listed("A2XKN", "Jade White", { place: place("ams", "H2C AMS A"), seller: "Amazon" }),
-      listed("B2RTK", "Cyan", { place: place("external", "H2C external") }),
+      listed("A2XKN", "Jade White", { place: place("ams", "H2C AMS A", "A42"), seller: "Amazon" }),
+      listed("B2RTK", "Cyan", { place: place("external", "H2C external", "E42") }),
     ],
   },
   { filament: filament("Elegoo", "Rapid PETG", "PETG"), spools: [listed("D4GKR", "Red"), listed("G6YHT", "Lime")] },
@@ -50,7 +50,7 @@ const groups: Group[] = [
   {
     filament: filament("Polymaker", "PolyTerra PLA"),
     spools: [
-      listed("G7QXA", "Aqua Blue", { place: place("shelf", "Shelf A") }),
+      listed("G7QXA", "Aqua Blue", { place: place("shelf", "Shelf A", "S42") }),
       listed("H8VPM", "Black", { remaining_grams: 210, running_low: true }),
       listed("J9KDS", "Sakura Pink", { order_number: "112-4471" }),
     ],
@@ -108,19 +108,19 @@ describe("My spools' count tiles", () => {
     expect(pressed("Spools · 16")).toBe("true");
   });
 
-  test("Drying shows the spools in a dryer, and a Show chip clears it", async () => {
+  test("old Drying links show In dryers, and a Show chip clears it", async () => {
     const user = userEvent.setup();
     open("/filament/spools?in=drying");
 
     expect(await screen.findByRole("link", { name: "Grey" })).toBeTruthy();
     expect(shown()).toEqual(["Grey"]);
-    expect(pressed("Drying 1")).toBe("true");
+    expect(pressed("In dryers 1")).toBe("true");
 
     await user.click(screen.getByRole("button", { name: "Running low · 1" }));
 
     expect(shown()).toEqual(["Black"]);
     expect(window.location.search).toBe("?low=true");
-    expect(pressed("Drying 1")).toBe("false");
+    expect(pressed("In dryers 1")).toBe("false");
     expect(pressed("Running low 1")).toBe("true");
   });
 
@@ -146,7 +146,7 @@ describe("My spools' count tiles", () => {
     open("/filament/spools");
 
     await user.click(await screen.findByRole("button", { name: "In printers 2" }));
-    await user.click(screen.getByRole("button", { name: "Drying 1" }));
+    await user.click(screen.getByRole("button", { name: "In dryers 1" }));
     expect(shown()).toEqual(["Grey"]);
 
     await act(async () => window.history.back());
@@ -165,12 +165,14 @@ describe("My spools' count tiles", () => {
     const user = userEvent.setup();
     open("/filament/spools");
 
-    await user.click(await screen.findByRole("button", { name: "Drying 1" }));
+    await user.click(await screen.findByRole("button", { name: "In dryers 1" }));
 
     expect(shown()).toEqual(["Grey"]);
-    // In printers and Drying are the tiles' on a phone, and Used up has none, so neither shows.
+    // In printers and In dryers are left to the tiles on a phone.
     expect(chips("Show")).toEqual(["Spools 16", "Low 1"]);
     expect(screen.queryByRole("group", { name: "Brand" })).toBeNull();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Place" }), "Shelf A");
+    expect(shown()).toEqual(["Aqua Blue"]);
   });
 });
 
@@ -435,12 +437,12 @@ describe("My spools' Show row", () => {
     openWithUsedUp("/filament/spools?in=drying");
 
     const search = await screen.findByRole("searchbox", { name: "Find a spool" });
-    expect(pressed("Drying 1")).toBe("true");
+    expect(pressed("In dryers 1")).toBe("true");
     await user.type(search, "grey");
-    expect(pressed("Drying 1")).toBe("false");
-    expect(pressed("Drying · 1")).toBe("true");
+    expect(pressed("In dryers 1")).toBe("false");
+    expect(pressed("In dryers · 1")).toBe("true");
     await user.clear(search);
-    expect(pressed("Drying 1")).toBe("true");
+    expect(pressed("In dryers 1")).toBe("true");
   });
 
   test("a search only used-up spools match shows only Used up", async () => {
@@ -466,14 +468,130 @@ describe("My spools' Show row", () => {
     expect(pressed("Spools 16")).toBe("true");
   });
 
-  test("a tile starts over: it clears the search, material and brand before its own filter", async () => {
+  test("a tile starts over: it clears search, material, brand and place before its own filter", async () => {
     const user = userEvent.setup();
-    openWithUsedUp("/filament/spools?q=jade&material=PLA&brand=Bambu+Lab");
+    openWithUsedUp("/filament/spools?q=jade&material=PLA&brand=Bambu+Lab&place=A42");
 
-    await user.click(await screen.findByRole("button", { name: "Drying 1" }));
+    await user.click(await screen.findByRole("button", { name: "In dryers 1" }));
 
-    expect(window.location.search).toBe("?in=drying");
+    expect(window.location.search).toBe("?in=dryers");
     expect(shown()).toEqual(["Grey"]);
+  });
+});
+
+describe("My spools by place", () => {
+  test("each place appears once across groups and spots, with the place code kept in the address", async () => {
+    const user = userEvent.setup();
+    const cabinet = place("cabinet", "Dry box", "B42");
+    open("/filament/spools", {
+      ...shelf,
+      groups: [
+        ...groups,
+        { filament: filament("A", "PLA"), spools: [listed("P3X7K", "Coral", { place: cabinet })] },
+        {
+          filament: filament("B", "PLA"),
+          spools: [listed("X7KV2", "Peach", { place: { ...cabinet, row: 2, path: "Dry box, row 2" } })],
+        },
+      ],
+      counts: { ...shelf.counts, spools: 18 },
+    });
+    const picker = await screen.findByRole("combobox", { name: "Place" });
+    expect(
+      within(picker)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["All places", "Holding", "Dry box", "H2C AMS A", "H2C external", "Shelf A", "Sunlu S4"]);
+    await user.selectOptions(picker, "Dry box");
+    expect(window.location.search).toBe("?place=B42");
+    expect(shown()).toEqual(["Coral", "Peach"]);
+    expect(pressed("Spools 18")).toBe("false");
+    expect(chips("Show")).toEqual(["Spools · 2"]);
+    await user.selectOptions(picker, "All places");
+    expect(shown()).toHaveLength(18);
+    expect(window.location.search).toBe("");
+  });
+
+  test("Holding means unplaced and combines with search, brand, material and low stock", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools?q=poly&material=PLA&brand=Polymaker");
+    const picker = await screen.findByRole("combobox", { name: "Place" });
+    await user.selectOptions(picker, "Holding");
+    expect(shown()).toEqual(["Black", "Sakura Pink"]);
+    expect(chips("Show")).toEqual(["Spools · 2", "Running low · 1"]);
+    await user.click(screen.getByRole("button", { name: "Running low · 1" }));
+    expect(shown()).toEqual(["Black"]);
+    expect(window.location.search).toBe("?q=poly&material=PLA&brand=Polymaker&place=holding&low=true");
+    await user.selectOptions(picker, "All places");
+    expect(window.location.search).toBe("?q=poly&material=PLA&brand=Polymaker&low=true");
+  });
+
+  test("places with the same name, even Holding, can be picked separately", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools", {
+      ...shelf,
+      groups: [
+        {
+          filament: filament("A", "PLA"),
+          spools: [
+            listed("P3X7K", "Coral", { place: place("dryer", "Dry box", "D42") }),
+            listed("X7KV2", "Peach", { place: place("dryer", "Dry box", "D43") }),
+            listed("K7Q2M", "Yellow", { place: place("shelf", "Holding", "S42") }),
+            listed("C4ZNQ", "Ivory"),
+          ],
+        },
+      ],
+      counts: { ...shelf.counts, spools: 4, drying: 2, in_printers: 0, running_low: 0 },
+    });
+    await user.click(await screen.findByRole("button", { name: "In dryers 2" }));
+    expect(shown()).toEqual(["Coral", "Peach"]);
+    const picker = screen.getByRole("combobox", { name: "Place" });
+    await user.selectOptions(picker, "Dry box · D43");
+    expect(shown()).toEqual(["Peach"]);
+    expect(chips("Show")).toEqual(["Spools · 1", "In dryers · 1"]);
+    await user.selectOptions(picker, "Holding");
+    expect(shown()).toEqual(["Ivory"]);
+    await user.selectOptions(picker, "Holding · S42");
+    expect(shown()).toEqual(["Yellow"]);
+  });
+});
+
+describe("My spools’ place filter when other filters change", () => {
+  test("a place narrows a matching Show filter and replaces an incompatible one", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools?material=PLA");
+    await user.click(await screen.findByRole("button", { name: "In dryers · 1" }));
+    expect(shown()).toEqual(["Grey"]);
+    const picker = screen.getByRole("combobox", { name: "Place" });
+    await user.selectOptions(picker, "Sunlu S4");
+    expect(window.location.search).toBe("?material=PLA&in=dryers&place=D42");
+    expect(pressed("In dryers · 1")).toBe("true");
+    await user.selectOptions(picker, "H2C external");
+    expect(shown()).toEqual(["Cyan"]);
+    expect(window.location.search).toBe("?material=PLA&place=E42");
+    await act(async () => window.history.back());
+    await waitFor(() => expect(shown()).toEqual(["Grey"]));
+    expect(within(picker).getByRole("option", { selected: true }).textContent).toBe("Sunlu S4");
+  });
+
+  test("Used up drops the place rather than treating archived spools as Holding", async () => {
+    const user = userEvent.setup();
+    openWithUsedUp("/filament/spools?place=holding");
+    expect(await screen.findByRole("button", { name: "Spools · 12" })).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "Used up · 2" }));
+    expect(window.location.search).toBe("?used=true");
+    expect(screen.queryByRole("combobox", { name: "Place" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Spools · 16" }));
+    expect(shown()).toHaveLength(16);
+  });
+
+  test("a remembered place that no longer has spools is visible and clearable", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools?place=Z99");
+    const picker = await screen.findByRole("combobox", { name: "Place" });
+    expect(shown()).toEqual([]);
+    expect(within(picker).getByRole("option", { selected: true }).textContent).toContain("Z99");
+    await user.selectOptions(picker, "All places");
+    expect(shown()).toHaveLength(16);
   });
 });
 

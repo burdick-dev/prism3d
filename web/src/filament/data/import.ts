@@ -109,7 +109,7 @@ export type Draft = {
   /** By empty weight: one of your reusable spool types, or a name for a new one. */
   refills: Record<string, RefillChoice>;
   places: Record<string, PlaceChoice>;
-  /** Where spools on a printer go: one of your places, or "" for not placed. */
+  /** Where spools on a printer go: one of your places, or "" for Holding. */
   onPrinter: string;
   /** Likely duplicates unticked, by their id in the file. */
   skip: string[];
@@ -117,15 +117,15 @@ export type Draft = {
 
 export type Added = { spools: number; codes: string[] };
 
-/** What the person has chosen before choosing anything: the preview's own presets. */
+/** Keep exact matches. Never create a shelf or guess where a printer's spools went. */
 export function draftOf(preview: Preview): Draft {
   const refills = weighed(preview).map((refill): [string, RefillChoice] => [
     `${refill.empty_grams}`,
     presetRefill(refill.reusable_spools),
   ]);
   const places = preview.places.locations
-    .filter((location) => location.kind === "new")
-    .map((location): [string, PlaceChoice] => [location.text, { create: true }]);
+    .filter((location) => location.kind === "new" || location.kind === "close")
+    .map((location): [string, PlaceChoice] => [location.text, { not_placed: true }]);
   return {
     currency: preview.file.prices.currency ?? "USD",
     usedUp: true,
@@ -133,7 +133,7 @@ export function draftOf(preview: Preview): Draft {
     differences: keyed([]),
     refills: keyed(refills),
     places: keyed(places),
-    onPrinter: preview.places.printer_destination?.code ?? "",
+    onPrinter: "",
     skip: [],
   };
 }

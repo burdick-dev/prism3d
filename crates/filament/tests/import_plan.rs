@@ -48,13 +48,12 @@ fn grams(value: i64) -> Decimal {
     Decimal::from(value)
 }
 
-fn place(name: &str, kind: &str, spools: i64) -> YourPlace {
+fn place(name: &str, kind: &str) -> YourPlace {
     YourPlace {
         id: Uuid::new_v5(&Uuid::NAMESPACE_OID, name.as_bytes()),
         code: name.to_uppercase().chars().take(3).collect(),
         name: name.to_string(),
         kind: kind.to_string(),
-        spools,
     }
 }
 
@@ -263,14 +262,14 @@ fn refills_are_grouped_by_empty_spool_weight_with_your_reusable_spools_of_that_w
 
 #[test]
 fn locations_are_your_places_close_ones_new_ones_or_on_a_printer() {
-    let rack = place("Rack A", "shelf", 3);
-    let cabinet = place("Dry Cabinet", "cabinet", 5);
+    let rack = place("Rack A", "shelf");
+    let cabinet = place("Dry Cabinet", "cabinet");
     let yours = Yours {
         places: vec![
             rack.clone(),
             cabinet.clone(),
-            place("Bookshelf", "shelf", 5),
-            place("H3C AMS 1", "ams", 4),
+            place("Bookshelf", "shelf"),
+            place("H3C AMS 1", "ams"),
         ],
         printers: vec!["H3C".to_string()],
         ..Yours::default()
@@ -318,27 +317,13 @@ fn locations_are_your_places_close_ones_new_ones_or_on_a_printer() {
         ]
     );
     assert_eq!(places.not_placed, 2);
-    let destination = places.printer_destination.as_ref().expect("a destination");
-    assert_eq!(
-        destination.id, cabinet.id,
-        "the first shelf or cabinet of the most spools"
-    );
+    assert_eq!(places.printer_destination, None);
     let summary = &preview.summary;
     assert_eq!(summary.places, 7);
     assert_eq!(summary.places_to_check, 2);
     assert_eq!(summary.places_to_create, 1);
     assert_eq!(summary.places_on_printer, 3);
     assert_eq!(summary.not_placed, 2);
-}
-
-#[test]
-fn printer_spools_have_no_destination_when_no_shelf_or_cabinet_holds_a_spool() {
-    let yours = Yours {
-        places: vec![place("Rack A", "shelf", 0), place("Dryer", "dryer", 4)],
-        ..Yours::default()
-    };
-    let preview = planned(&["a1,Acme,PLA,Matte,Moss,,Shelf: AMS 1,500,,,,,,,"], &yours);
-    assert_eq!(preview.places.printer_destination, None);
 }
 
 #[test]

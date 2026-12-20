@@ -42,6 +42,8 @@ export function OnePlace({ which, search }: { which: string; search: string }) {
   }, [answer]);
   const view = placeViewFrom(search);
   const grid = answer ? gridOf(answer.place) : null;
+  // A saved spot link must not filter the list after the grid is turned off.
+  if (!grid) view.spot = null;
   const change: Change = (next, replace = false) =>
     navigate(placeHref(answer?.place.code ?? which) + placeSearch({ ...view, ...next }), replace);
   const back = (

@@ -4,6 +4,7 @@ import { counted } from "../data/format";
 import { type Draft, type Location, type PlaceChoice, type PlaceRef, type Preview, put } from "../data/import";
 import { getPlaces } from "../data/places";
 import { keys, useRead } from "../data/query";
+import { HOLDING } from "../data/spools";
 import { unreadSpools } from "../data/use-spools";
 
 type Change = (next: Partial<Draft>) => void;
@@ -34,9 +35,7 @@ export function PlacesStep({ preview, draft, change }: { preview: Preview; draft
             {counted(stored.length, "place", "places")} · {toCheck} to check
           </small>
         </div>
-        <small>
-          A place that matches one of yours is used as it is. For each new place, create it or pick one of yours.
-        </small>
+        <small>Exact matches keep their place. Other spools go to Holding unless you choose a place.</small>
         {stored.map((location) => (
           <PlaceRow
             key={location.text}
@@ -50,28 +49,16 @@ export function PlacesStep({ preview, draft, change }: { preview: Preview; draft
         {notPlaced > 0 ? (
           <div className="import-place">
             <Named title="No location" detail={counted(notPlaced, "spool", "spools")} />
-            <small>Come in not placed</small>
+            <small>Go to Holding</small>
           </div>
         ) : null}
         {printers.length > 0 ? (
-          <OnPrinters
-            printers={printers}
-            storage={withPlace(storage, preview.places.printer_destination)}
-            draft={draft}
-            change={change}
-          />
+          <OnPrinters printers={printers} storage={storage} draft={draft} change={change} />
         ) : null}
-        <small>
-          A new place set to Not placed, or no place chosen for spools on a printer: those spools come in not placed.
-        </small>
       </section>
     </>
   );
 }
-
-/** Your places, with the preset destination while they load. */
-const withPlace = (storage: PlaceRef[], place: PlaceRef | null) =>
-  !place || storage.some((each) => each.code === place.code) ? storage : [place, ...storage];
 
 function Named({ title, detail }: { title: string; detail: string }) {
   return (
@@ -106,7 +93,7 @@ function PlaceRow({ location, choice, storage, choose }: RowProps) {
   return <NewPlace location={location} spools={spools} choice={choice} storage={storage} choose={choose} />;
 }
 
-/** A choice as a select's value: one of your places' ids, "new" to create it, or "" for not placed. */
+/** A choice as a select's value: one of your places' codes, "new" to create it, or "" for Holding. */
 function selected(choice: PlaceChoice | undefined): string {
   if (!choice || "not_placed" in choice) return "";
   return "place" in choice ? choice.place : "new";
@@ -148,7 +135,7 @@ function WhichPlace({ location, close, choice, storage, choose }: WhichProps) {
   const others = storage.filter((place) => !close.some((near) => near.code === place.code));
   return (
     <PlaceSelect location={location} choice={choice} choose={choose}>
-      <option value="">Which place?</option>
+      <option value="">{HOLDING}</option>
       {options([...close, ...others])}
       <option value="new">A new place, {location.text}</option>
     </PlaceSelect>
@@ -170,7 +157,7 @@ function NewName({ location, spools, name, renaming, choose }: NameProps) {
   );
 }
 
-/** A location like none of yours: a new place, which can be renamed, not placed, or one of yours. */
+/** A location like none of yours: Holding, a new place that can be renamed, or one of yours. */
 function NewPlace({ location, spools, choice, storage, choose }: RowProps & { spools: string }) {
   const [renaming, setRenaming] = useState(false);
   const creating = selected(choice) === "new";
@@ -195,7 +182,7 @@ function NewPlace({ location, spools, choice, storage, choose }: RowProps & { sp
       ) : null}
       <PlaceSelect location={location} choice={choice} choose={choose}>
         <option value="new">A new place, {location.text}</option>
-        <option value="">Not placed</option>
+        <option value="">{HOLDING}</option>
         {options(storage)}
       </PlaceSelect>
     </div>
@@ -218,12 +205,8 @@ function OnPrinters({ printers, storage, draft, change }: PrinterProps) {
         value={draft.onPrinter}
         onChange={(event) => change({ onPrinter: event.target.value })}
       >
-        {storage.map((place) => (
-          <option key={place.code} value={place.code}>
-            {place.name}
-          </option>
-        ))}
-        <option value="">Not placed</option>
+        <option value="">{HOLDING}</option>
+        {options(storage)}
       </select>
     </div>
   );

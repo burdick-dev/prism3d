@@ -72,6 +72,27 @@ const jade = {
 };
 const ocean = { ...jade, name: "PLA Matte · Ocean Blue", total: 24, spools: [{ candidates: [] }] };
 
+describe("Importing into Holding", () => {
+  test("drops a previously chosen spot when switched back", async () => {
+    const { user, api } = await arrival();
+    await placed(user);
+    await user.click(button("Change place"));
+    await user.click(screen.getByRole("radio", { name: "Holding" }));
+    await user.click(button("Continue"));
+    expect(within(card("Labels are optional")).getByText("Holding")).toBeTruthy();
+    await user.click(button("Without labels"));
+    expect(within(card("Arrived")).getByText("Holding")).toBeTruthy();
+    await user.click(button("Import spools"));
+    await title("Spools imported");
+    expect(api.sent("POST", "/api/filament/invoices/import")[0]?.body).toEqual({
+      order: review.order,
+      lines: [jade, ocean],
+      to: { place: null },
+    });
+    expect(within(card("Added to My spools")).getByText("5 rolls added · Holding")).toBeTruthy();
+  });
+});
+
 describe("Importing spools that arrived", () => {
   test("go to a place, with labels (Figma 729:250, 729:252, 729:254, 729:258, 729:263)", async () => {
     fakeTab();
@@ -89,7 +110,7 @@ describe("Importing spools that arrived", () => {
       screen.getByText("This place applies to all imported rolls. You can move individual spools later."),
     ).toBeTruthy();
     const place = card("Choose a place");
-    expect(within(place).getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true);
+    expect(within(place).getByRole("radio", { name: "Holding", checked: true })).toBeTruthy();
     // Five spools take no AMS position, so the AMS offers none.
     await user.click(within(place).getByRole("radio", { name: /^H2D Workshop A/ }));
     expect(within(place).queryByRole("group", { name: /Position/ })).toBeNull();

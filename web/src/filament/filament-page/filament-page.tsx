@@ -80,7 +80,10 @@ export function FilamentPage({ id, search = "" }: { id: string; search?: string 
         ) : null}
       </header>
       <div className="filament-columns">
-        <Colors colors={filament.colors} owned={page.owned} from={from} />
+        <div className="filament-main">
+          <Colors colors={filament.colors} owned={page.owned} from={from} />
+          <Datasheet filament={filament} held={held} />
+        </div>
         <div className="filament-side">
           <Tiles
             id="settings-title"
@@ -99,7 +102,6 @@ export function FilamentPage({ id, search = "" }: { id: string; search?: string 
           <Sizes filament={filament} />
         </div>
       </div>
-      <Datasheet filament={filament} held={held} />
       <YourSpools title="Your spools" filament={filament.id} />
       <Attribution text={page.attribution} />
     </>

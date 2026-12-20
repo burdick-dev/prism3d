@@ -23,13 +23,11 @@ export type OnOrderSpool = {
 
 export const getOnOrder = async () => (await read<{ spools: OnOrderSpool[] }>("/api/filament/spools/on-order")).spools;
 
-/** Receives the spools with `codes` into `place`, at `spot` when it has spots. */
-export const receiveSpools = (
-  codes: string[],
-  place: string,
-  spot: SpotChoice | null,
-): Promise<Changed<{ received: string[] }>> =>
-  send("POST", "/api/filament/spools/receive", { spools: codes, to: { place, ...spot } });
+/** An arrival goes to Holding (null place) or a physical place with an optional spot. */
+export type Destination = { place: null } | ({ place: string } & SpotChoice);
+
+export const receiveSpools = (codes: string[], to: Destination): Promise<Changed<{ received: string[] }>> =>
+  send("POST", "/api/filament/spools/receive", { spools: codes, to });
 
 export const RECEIVE = "/filament/receive";
 

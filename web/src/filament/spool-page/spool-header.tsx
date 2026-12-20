@@ -2,7 +2,7 @@ import { materialName } from "../../material";
 import { colorHref } from "../data/catalog";
 import { weight } from "../data/format";
 import { receiveHref } from "../data/on-order";
-import type { Spool } from "../data/spools";
+import { HOLDING, type Spool } from "../data/spools";
 import { toLabel } from "../label-card";
 import { Link } from "../link";
 import { MoreMenu } from "./more-menu";
@@ -107,7 +107,7 @@ function placed(spool: Spool): Badge {
   const kind = spool.place?.kind;
   if (kind === "ams" || kind === "external") return { tone: "printing", text: "In a printer" };
   if (kind === "dryer") return { tone: "drying", text: "Drying" };
-  return spool.place ? null : { tone: "none", text: "Not placed" };
+  return spool.place ? null : { tone: "none", text: HOLDING };
 }
 
 /** A spool bought but not yet received. */

@@ -139,6 +139,26 @@ async fn a_new_spool_is_announced_by_its_code() {
 }
 
 #[tokio::test]
+async fn places_is_refreshed_when_a_report_changes_without_moving_a_spool() {
+    let service = service().await;
+    let printer = uuid::Uuid::new_v4();
+    service.reads(printer, "ams:0", 1, None).await;
+    service.get("/api/filament/places").await;
+    let mut stream = Stream::open(&service).await;
+    service.reads(printer, "ams:0", 1, Some("AABB")).await;
+    assert_eq!(stream.next_of("places").await, json!({}));
+    for attached in [false, true] {
+        sqlx::query("update printer_positions set attached = $1 where printer_id = $2")
+            .bind(attached)
+            .bind(printer)
+            .execute(&service.pool)
+            .await
+            .expect("change attachment");
+        assert_eq!(stream.next_of("places").await, json!({}));
+    }
+}
+
+#[tokio::test]
 async fn a_change_rolled_back_is_never_announced() {
     let service = service().await;
     let mut stream = Stream::open(&service).await;

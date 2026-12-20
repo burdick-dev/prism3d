@@ -475,6 +475,35 @@ async fn a_server_starting_with_another_settings_key_waits_for_a_save_and_keeps_
     assert!(checked(settings_key()).await.expect("checked").is_some());
 }
 
+#[tokio::test]
+async fn an_edit_with_a_key_waits_for_the_settings_key_before_holding_its_provider() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let ada = workshop.person("Ada").await;
+    let (_, hosted) = workshop.add(&ada, anthropic(Some(KEY))).await;
+    // The start-up check holds the check value's row before any provider's, as `checked` does.
+    let mut starting = db.pool.begin().await.expect("begin");
+    sqlx::query("select sealed from ai_settings_key_check for update")
+        .execute(&mut *starting)
+        .await
+        .expect("hold the check value");
+    let editing = workshop.change(&ada, &hosted["id"], anthropic(Some(KEY)));
+    let checking = async {
+        waits_for_a_lock(&db.pool).await;
+        let mut other = db.pool.begin().await.expect("begin");
+        let free = sqlx::query("select 1 from ai_providers for update nowait")
+            .execute(&mut *other)
+            .await
+            .is_ok();
+        other.rollback().await.expect("rollback");
+        starting.commit().await.expect("commit");
+        free
+    };
+    let ((status, _), free) = tokio::join!(editing, checking);
+    assert!(free, "the edit held its provider before the settings key");
+    assert_eq!(status, StatusCode::OK);
+}
+
 /// Returns once a session on this test's database waits on a lock; fails if none does within five
 /// seconds.
 async fn waits_for_a_lock(pool: &PgPool) {

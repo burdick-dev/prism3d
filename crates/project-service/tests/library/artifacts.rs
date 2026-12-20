@@ -1,3 +1,8 @@
+#[path = "artifacts/attachment.rs"]
+mod attachment;
+#[path = "artifacts/recovery.rs"]
+mod recovery;
+
 use super::*;
 use revisions::uuid;
 use sha2::{Digest, Sha256};
@@ -137,6 +142,44 @@ fn package(paths: &[(&str, &[u8])]) -> Vec<u8> {
         zip.write_all(bytes).unwrap();
     }
     zip.finish().unwrap().into_inner()
+}
+
+#[tokio::test]
+async fn standalone_bgcode_requires_verified_content_and_preserves_unknown_metadata() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let owner = Uuid::new_v4();
+    let location = local::location(&api, owner).await;
+    let upload = Uuid::new_v4();
+    let name = "cube.BGCODE";
+    // v1/CRC32, an unknown printer setting, zlib slicer metadata, and
+    // Heatshrink 12/4 + MeatPackComments encoding two G1 X2 E1 moves.
+    let data = hex::decode(
+        include_str!("artifacts/cube.hex")
+            .lines()
+            .collect::<String>(),
+    )
+    .unwrap();
+    let mut corrupt = data.clone();
+    *corrupt.last_mut().unwrap() ^= 1;
+    for (filename, bytes) in [(name, &corrupt), (NAME, &data)] {
+        let form = selection(upload, location, filename, bytes);
+        response_json(send(&api, owner, form).await, 422).await;
+    }
+    assert!(object_keys(&storage).await.is_empty());
+    let form = || selection(upload, location, name, &data);
+    let saved = response_json(send(&api, owner, form()).await, 201).await;
+    assert_eq!(saved["kind"], "bgcode");
+    assert_eq!(saved["plates"], json!([{"number":null, "generator":null}]));
+    assert_eq!(
+        saved["original"],
+        json!({"file_name": name, "sha256": hex::encode(Sha256::digest(&data)), "size": data.len()})
+    );
+    assert_eq!(
+        response_json(send(&api, owner, form()).await, 200).await,
+        saved
+    );
+    check_original(&api, owner, &saved, &data).await;
 }
 
 #[tokio::test]

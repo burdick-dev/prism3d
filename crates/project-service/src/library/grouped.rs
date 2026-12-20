@@ -1,5 +1,6 @@
 //! A single reviewed selection publishes one generation or nothing. The
 //! Library's presentation anchor remains independent of the import receipt.
+mod from_artifact;
 mod from_revision;
 mod input;
 mod legacy;
@@ -26,10 +27,16 @@ use plan::{Destination, Plan};
 const PLAN_BYTES: usize = 64 * 1024;
 
 pub(super) fn routes() -> Router<Library> {
-    Router::new().route(
-        "/api/projects/library/from-revision",
-        post(from_revision::start).layer(DefaultBodyLimit::max(PLAN_BYTES)),
-    )
+    Router::new()
+        .route(
+            "/api/projects/library/from-revision",
+            post(from_revision::start),
+        )
+        .route(
+            "/api/projects/library/from-artifact",
+            post(from_artifact::attach),
+        )
+        .layer(DefaultBodyLimit::max(PLAN_BYTES))
 }
 
 #[derive(Serialize)]

@@ -48,6 +48,7 @@ pub(super) struct Saved {
 enum Source {
     Upload(Uuid),
     Grouped(Uuid),
+    Artifact(Uuid),
     External { automatic: bool },
 }
 
@@ -63,6 +64,25 @@ pub(super) struct Save<'a> {
 }
 
 impl<'a> Save<'a> {
+    pub(super) fn artifact(
+        project: Uuid,
+        profile: Uuid,
+        file: &'a StagedFile,
+        model: Option<Uuid>,
+        artifact: Uuid,
+    ) -> Self {
+        Self {
+            project,
+            profile,
+            file,
+            model,
+            parent: None,
+            source: Source::Artifact(artifact),
+            source_url: None,
+            derivation: None,
+        }
+    }
+
     pub(super) fn grouped(
         project: Uuid,
         profile: Uuid,

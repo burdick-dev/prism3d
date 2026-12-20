@@ -1,5 +1,7 @@
 //! Recognize a narrow set of sliced uploads. This is not machine preflight:
 //! neither a toolpath nor a generator comment grants permission to dispatch.
+mod bgcode;
+
 use std::io::{BufRead, BufReader, Read};
 
 use flate2::read::GzDecoder;
@@ -15,17 +17,30 @@ pub(super) struct Plate {
 }
 
 fn unsupported() -> ApiError {
-    ApiError::invalid("Choose plain sliced G-code or a 3MF with identifiable plate toolpaths.")
+    ApiError::invalid(
+        "Choose supported sliced G-code, BGCODE or a 3MF with identifiable plate toolpaths.",
+    )
+}
+
+/// Only register this label after `plates` has checked the corresponding bytes.
+pub(super) fn kind(file: &StagedFile) -> String {
+    if file.parts.is_some() {
+        "sliced_3mf".into()
+    } else {
+        files::extension(&file.original.file_name)
+    }
 }
 
 pub(super) fn plates(file: &mut StagedFile) -> Result<Vec<Plate>, ApiError> {
-    match &file.parts {
-        Some(package) => package_plates(package),
-        None if files::extension(&file.original.file_name) == "gcode" => {
-            Ok(vec![scan(&mut file.content, None)?])
-        }
-        None => Err(unsupported()),
+    if let Some(package) = &file.parts {
+        return package_plates(package);
     }
+    let plate = match kind(file).as_str() {
+        "gcode" => scan(&mut file.content, None)?,
+        "bgcode" => bgcode::scan(&mut file.content)?,
+        _ => return Err(unsupported()),
+    };
+    Ok(vec![plate])
 }
 
 fn package_plates(package: &StagedPackage) -> Result<Vec<Plate>, ApiError> {
@@ -76,11 +91,40 @@ fn generator_comment(text: &str) -> Option<String> {
         .then(|| value.to_owned())
 }
 
+#[derive(Default)]
+struct Toolpath {
+    generator: Option<String>,
+    extrusion: bool,
+}
+
+impl Toolpath {
+    fn line(&mut self, line: &[u8]) -> Result<(), ApiError> {
+        // Read the rest too: a text prefix must not mask a binary payload.
+        let text = checked_text(line)?;
+        if !self.extrusion {
+            if self.generator.is_none() {
+                self.generator = generator_comment(text);
+            }
+            self.extrusion = deposits_material(text);
+        }
+        Ok(())
+    }
+
+    fn finish(self, number: Option<u32>) -> Result<Plate, ApiError> {
+        if !self.extrusion {
+            return Err(unsupported());
+        }
+        Ok(Plate {
+            number,
+            generator: self.generator,
+        })
+    }
+}
+
 fn scan(input: impl Read, number: Option<u32>) -> Result<Plate, ApiError> {
     let mut reader = BufReader::new(Reader(input));
     let mut line = Vec::new();
-    let mut generator = None;
-    let mut extrusion = false;
+    let mut toolpath = Toolpath::default();
     loop {
         line.clear();
         let size = reader
@@ -91,17 +135,9 @@ fn scan(input: impl Read, number: Option<u32>) -> Result<Plate, ApiError> {
         if size == 0 {
             break;
         }
-        // Read the rest too: a text prefix must not mask a binary payload.
-        let text = checked_text(&line)?;
-        if !extrusion {
-            generator = generator.or_else(|| generator_comment(text));
-            extrusion = deposits_material(text);
-        }
+        toolpath.line(&line)?;
     }
-    if !extrusion {
-        return Err(unsupported());
-    }
-    Ok(Plate { number, generator })
+    toolpath.finish(number)
 }
 
 fn deposits_material(line: &str) -> bool {

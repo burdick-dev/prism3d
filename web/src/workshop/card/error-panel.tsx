@@ -1,13 +1,14 @@
 import "./error-panel.css";
+import type { ReactNode } from "react";
 import { levelLabel, type PrinterError } from "../data/errors";
 
 /**
  * A Stop or Act error (Figma, Event workflows: Failed, Needs a person, Filament runs out): the
  * title with its level, what to do, and the printer's code, linked to the maker's page for it, or
- * the printer's own words. Pause, Resume, and Stop stay in the card's controls; the panel will offer
- * only actions that belong to its error, once Prism3D can send them (#110).
+ * the printer's own words. Pause, Resume, and Stop stay in the card's controls; only actions that
+ * belong to this error go here.
  */
-export function ErrorPanel({ error }: { error: PrinterError }) {
+export function ErrorPanel({ error, children }: { error: PrinterError; children?: ReactNode }) {
   return (
     <section className={`error-panel ${error.level}`} aria-label={error.title}>
       <p className="error-title">
@@ -18,6 +19,7 @@ export function ErrorPanel({ error }: { error: PrinterError }) {
       <p className="error-detail">{error.detail}</p>
       {error.said ? <p className="error-code">{error.said}</p> : null}
       {error.code ? <ErrorCode code={error.code} link={error.link} link_label={error.link_label} /> : null}
+      {children}
     </section>
   );
 }

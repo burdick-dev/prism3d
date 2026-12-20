@@ -24,9 +24,13 @@ use rumqttc::Transport;
 use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
+use super::recovery::Attempt;
 use super::tls;
-use crate::printers::protocol::{BambuObservation, ControlError, RecordBambuMode};
+use crate::printers::models::Model;
+use crate::printers::protocol::{BambuObservation, ControlError, DeveloperMode, RecordBambuMode};
+use crate::printers::recovery::{Error, Request, View};
 use reader::Reports;
 
 const PORT: u16 = 8883;
@@ -198,6 +202,10 @@ impl Link {
             return Err(ControlError::Unreachable);
         }
         let request = prepare(&reports.data, reports.observation)?;
+        self.enqueue(request).map_err(|_| ControlError::Unreachable)
+    }
+
+    fn enqueue(&self, request: Value) -> Result<(), Error> {
         self.client
             .try_publish(
                 format!("device/{}/request", self.serial),
@@ -205,7 +213,51 @@ impl Link {
                 false,
                 request.to_string(),
             )
-            .map_err(|_| ControlError::Unreachable)
+            .map_err(|_| Error::Unreachable)
+    }
+
+    fn recovery_ready(&self, reports: &Reports, max_age: Duration) -> bool {
+        self.is_alive()
+            && !reports.saving_mode
+            && reports.observation.mode == DeveloperMode::On
+            && reports.full_at.is_some_and(|at| at.elapsed() < max_age)
+    }
+
+    pub(super) fn recovery(&self, model: &Model, max_age: Duration) -> View {
+        let mut reports = self.reports();
+        let ready = self.recovery_ready(&reports, max_age);
+        reports
+            .recovery
+            .view(model, &self.serial, ready, Instant::now())
+    }
+
+    pub(super) fn recover(
+        &self,
+        model: &Model,
+        request: Request,
+    ) -> Result<(View, Attempt), Error> {
+        let mut reports = self.reports();
+        if !self.recovery_ready(&reports, Duration::from_secs(5)) {
+            return Err(Error::Stale);
+        }
+        // Read the latest evidence and enqueue under the report lock; no competing local
+        // request or report can change the prompt between the two.
+        let view =
+            reports
+                .recovery
+                .send(model, &self.serial, request, Instant::now(), |value| {
+                    self.enqueue(value)
+                })?;
+        let attempt = reports.recovery.attempt().expect("queued attempt").clone();
+        Ok((view, attempt))
+    }
+
+    pub(super) fn take_recovery(&self) -> Option<Attempt> {
+        self.reports().recovery.take_attempt()
+    }
+
+    pub(super) fn restore_recovery(&self, attempt: Option<Attempt>) {
+        self.reports().recovery.restore_attempt(attempt);
     }
 }
 

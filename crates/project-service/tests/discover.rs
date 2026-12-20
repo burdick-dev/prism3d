@@ -167,6 +167,27 @@ async fn a_bundled_instance_offers_keyless_search_without_exposing_disabled_serv
 }
 
 #[tokio::test]
+async fn searxng_settings_require_a_trusted_profile_and_an_installed_instance() {
+    let postgres = test_support::postgres().await;
+    let api = Discover::start(&postgres.url, "").await;
+    for method in [reqwest::Method::GET, reqwest::Method::PUT] {
+        let request = api.client.request(method, format!("{}/searxng", api.url));
+        let request = request.json(&json!({"engines":[]}));
+        for (request, status) in [
+            (request.try_clone().unwrap(), StatusCode::UNAUTHORIZED),
+            (
+                request.header("X-Prism3D-Profile", ADA),
+                StatusCode::NOT_FOUND,
+            ),
+        ] {
+            let reply = request.send().await.unwrap();
+            assert_eq!(reply.status(), status);
+            assert_eq!(reply.headers()["Cache-Control"], "private, no-store");
+        }
+    }
+}
+
+#[tokio::test]
 async fn missing_installation_and_invalid_scopes_never_start_a_search() {
     let postgres = test_support::postgres().await;
     let api = Discover::start(&postgres.url, "PROJECT_SERPER_ENABLED").await;

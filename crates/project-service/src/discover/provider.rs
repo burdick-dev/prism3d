@@ -10,6 +10,7 @@ use super::valid_key;
 
 mod images;
 mod response;
+pub(super) mod searxng;
 mod text;
 pub use response::ResultItem;
 use response::normalize;
@@ -55,6 +56,8 @@ pub struct SearchResults {
     pub results: Vec<ResultItem>,
     pub next_page: Option<u8>,
     pub partial: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub failed_engines: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -72,6 +75,7 @@ pub struct WebSearch {
     http: Client,
     local: Option<Client>,
     searxng: String,
+    searxng_config: String,
     brave: String,
     tavily: String,
     serper: String,
@@ -102,6 +106,7 @@ impl WebSearch {
             local,
             // HTTP needs a Host even over a Unix socket. No DNS or TCP is involved.
             searxng: "http://localhost/search".into(),
+            searxng_config: "http://localhost/config".into(),
             brave: "https://api.search.brave.com/res/v1/web/search".into(),
             tavily: "https://api.tavily.com/search".into(),
             serper: "https://google.serper.dev/search".into(),
@@ -114,6 +119,7 @@ impl WebSearch {
         Self {
             local: Some(web.http.clone()),
             searxng: format!("{base}/searxng"),
+            searxng_config: format!("{base}/config"),
             brave: format!("{base}/brave"),
             tavily: format!("{base}/tavily"),
             serper: format!("{base}/serper"),
@@ -121,13 +127,45 @@ impl WebSearch {
         }
     }
 
-    pub async fn search(
+    pub async fn search_hosted(
         &self,
         provider: Provider,
         key: Option<&str>,
         query: &str,
         domains: &[String],
         page: u8,
+    ) -> Result<SearchResults, Failure> {
+        Self::search(provider, query, domains, page, None, |terms| {
+            self.hosted_request(provider, key, terms, domains, page)
+        })
+        .await
+    }
+
+    pub async fn search_searxng(
+        &self,
+        engines: searxng::EngineSelection<'_>,
+        query: &str,
+        domains: &[String],
+        page: u8,
+    ) -> Result<SearchResults, Failure> {
+        Self::search(
+            Provider::Searxng,
+            query,
+            domains,
+            page,
+            Some(&engines),
+            |terms| self.searxng_request(&engines, &scoped_query(terms, domains)?, page),
+        )
+        .await
+    }
+
+    async fn search(
+        provider: Provider,
+        query: &str,
+        domains: &[String],
+        page: u8,
+        engines: Option<&searxng::EngineSelection<'_>>,
+        request: impl FnOnce(&str) -> Result<RequestBuilder, Failure>,
     ) -> Result<SearchResults, Failure> {
         if !(1..=provider.last_page()).contains(&page) {
             return Err(Failure::InvalidPage);
@@ -137,22 +175,28 @@ impl WebSearch {
         if terms.is_empty() {
             return Ok(SearchResults::default());
         }
-        let request = match provider {
-            Provider::Searxng => self
-                .local
-                .as_ref()
-                .ok_or(Failure::Unavailable)?
-                .post(&self.searxng)
-                .form(&[
-                    ("q", scoped_query(&terms, domains)?.as_str()),
-                    ("format", "json"),
-                    ("categories", "general"),
-                    ("safesearch", "2"),
-                    ("pageno", &page.to_string()),
-                ]),
+        // Do not log the request, response, or errors containing the query.
+        let response = request(&terms)?
+            .send()
+            .await
+            .map_err(|_| Failure::Unavailable)?;
+        let bytes = read_response(provider, response).await?;
+        normalize(provider, &bytes, domains, page, engines)
+    }
+
+    fn hosted_request(
+        &self,
+        provider: Provider,
+        key: Option<&str>,
+        terms: &str,
+        domains: &[String],
+        page: u8,
+    ) -> Result<RequestBuilder, Failure> {
+        Ok(match provider {
+            Provider::Searxng => return Err(Failure::KeyRejected),
             Provider::Brave => self.brave_search(
                 sensitive(api_key(key)?)?,
-                &scoped_query(&terms, domains)?,
+                &scoped_query(terms, domains)?,
                 page,
             ),
             Provider::Tavily => self
@@ -168,12 +212,8 @@ impl WebSearch {
                 .http
                 .post(&self.serper)
                 .header("X-API-KEY", sensitive(api_key(key)?)?)
-                .json(&json!({"q":scoped_query(&terms, domains)?, "safe":"active"})),
-        };
-        // Do not log the request, response, or errors containing the query.
-        let response = request.send().await.map_err(|_| Failure::Unavailable)?;
-        let bytes = read_response(provider, response).await?;
-        normalize(provider, &bytes, domains, page)
+                .json(&json!({"q":scoped_query(terms, domains)?, "safe":"active"})),
+        })
     }
 
     fn brave_search(&self, token: HeaderValue, q: &str, page: u8) -> RequestBuilder {

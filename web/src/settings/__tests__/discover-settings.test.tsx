@@ -2,7 +2,15 @@ import { expect, test } from "bun:test";
 import { render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
-import { brave, searxng, settings, settingsPath, tavily, testPath } from "../../projects/__tests__/fixtures";
+import {
+  brave,
+  enginesPath,
+  searxng,
+  settings,
+  settingsPath,
+  tavily,
+  testPath,
+} from "../../projects/__tests__/fixtures";
 import { Settings } from "../settings";
 
 async function openSettings() {
@@ -27,12 +35,13 @@ const both = {
   providers: [searxng, savedBrave, savedTavily],
 };
 const tavilyFailure = { ...both, providers: [searxng, savedBrave, failedTavily] };
+const installedEngines = { [`GET ${enginesPath}`]: { body: { available: ["example"], selected: ["example"] } } };
 
 test("Library lists independent connections, not a key form or provider selector", async () => {
-  const api = fakeApi({ [`GET ${settingsPath}`]: { body: both } });
+  const api = fakeApi({ ...installedEngines, [`GET ${settingsPath}`]: { body: both } });
   const { projects, row } = await openSettings();
   expect(await projects.findByRole("heading", { name: "Search providers" })).toBeTruthy();
-  expect(row("SearXNG").getByText(/default.*no key.*upstream search engines/i)).toBeTruthy();
+  expect(await row("SearXNG").findByText(/built in.*no key.*engines: example/i)).toBeTruthy();
   expect(row("Brave Search").getByText("Connected")).toBeTruthy();
   expect(row("Tavily").getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:00:00.000Z");
   expect(projects.queryByLabelText("API key")).toBeNull();
@@ -418,6 +427,7 @@ test("an unexpected Discover settings error offers a retry", async () => {
 
 test("missing vault disables hosted credentials, not built-in search or community management", async () => {
   const api = fakeApi({
+    ...installedEngines,
     [`GET ${settingsPath}`]: { body: { ...settings, credentials_available: false } },
     [`POST ${testPath}`]: { status: 204 },
   });
@@ -428,9 +438,12 @@ test("missing vault disables hosted credentials, not built-in search or communit
   );
   expect(row("Tavily").getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
   expect(projects.getByRole("button", { name: "Remove Model Club" })).toHaveProperty("disabled", false);
-  await user.click(row("SearXNG").getByRole("button", { name: "Test connection" }));
-  expect(await row("SearXNG").findByText("Connected")).toBeTruthy();
+  await user.click(row("SearXNG").getByRole("button", { name: "Manage" }));
+  const overview = within(projects.getByRole("region", { name: "Built-in search (SearXNG)" }));
+  await user.click(overview.getByRole("button", { name: "Test connection" }));
+  expect(await overview.findByText("Ready")).toBeTruthy();
   expect(api.sent("POST", testPath)[0].body).toEqual({ provider: "searxng" });
+  await user.click(overview.getByRole("button", { name: "Back to search providers" }));
   const dialog = await open("Brave Search");
   expect(dialog.getByRole("button", { name: "Test connection" })).toHaveProperty("disabled", true);
   expect(dialog.getByRole("button", { name: "Edit connection" })).toHaveProperty("disabled", true);
@@ -438,29 +451,33 @@ test("missing vault disables hosted credentials, not built-in search or communit
 });
 
 test("a missing SearXNG installation links to setup instead of offering a retry", async () => {
-  fakeApi({ [`GET ${settingsPath}`]: { body: { ...settings, providers: [tavily] } } });
+  const api = fakeApi({ [`GET ${settingsPath}`]: { body: { ...settings, providers: [tavily] } } });
   const { projects, row } = await openSettings();
   expect(await projects.findByText(/at least one hosted provider/i)).toBeTruthy();
   expect(row("SearXNG").getByText(/not installed/i)).toBeTruthy();
   expect(row("SearXNG").getByRole("link", { name: /setup guide/i })).toBeTruthy();
   expect(row("SearXNG").queryByRole("button")).toBeNull();
+  expect(api.sent("GET", enginesPath)).toEqual([]);
   expect(row("Tavily").getByRole("button", { name: "Add" })).toHaveProperty("disabled", false);
 });
 
 test("an installed SearXNG that fails its test can be retried without contacting hosted providers", async () => {
   const api = fakeApi({
+    ...installedEngines,
     [`GET ${settingsPath}`]: { body: both },
     [`POST ${testPath}`]: { body: { unexpected: "A test must return 204" } },
   });
-  const { user, row } = await openSettings();
-  const builtIn = row("SearXNG");
+  const { user, row, projects } = await openSettings();
+  await user.click(row("SearXNG").getByRole("button", { name: "Manage" }));
+  const builtIn = within(projects.getByRole("region", { name: "Built-in search (SearXNG)" }));
   await user.click(builtIn.getByRole("button", { name: "Test connection" }));
   expect(await builtIn.findByText(/not responding/i)).toBeTruthy();
   expect(builtIn.queryByText(/not installed/i)).toBeNull();
-  expect(row("Brave Search").getByText("Connected")).toBeTruthy();
   api.route(`POST ${testPath}`, { status: 204 });
   await user.click(builtIn.getByRole("button", { name: "Retry" }));
-  expect(await builtIn.findByText("Connected")).toBeTruthy();
+  expect(await builtIn.findByText("Ready")).toBeTruthy();
+  await user.click(builtIn.getByRole("button", { name: "Back to search providers" }));
+  expect(row("Brave Search").getByText("Connected")).toBeTruthy();
   expect(api.sent("POST", testPath).map(({ body }) => body)).toEqual([
     { provider: "searxng" },
     { provider: "searxng" },
@@ -469,11 +486,13 @@ test("an installed SearXNG that fails its test can be retried without contacting
 
 test("a SearXNG request limit does not imply the installation is down", async () => {
   fakeApi({
+    ...installedEngines,
     [`GET ${settingsPath}`]: { body: both },
     [`POST ${testPath}`]: { status: 429 },
   });
-  const { user, row } = await openSettings();
-  const builtIn = row("SearXNG");
+  const { user, row, projects } = await openSettings();
+  await user.click(row("SearXNG").getByRole("button", { name: "Manage" }));
+  const builtIn = within(projects.getByRole("region", { name: "Built-in search (SearXNG)" }));
   await user.click(builtIn.getByRole("button", { name: "Test connection" }));
   expect((await builtIn.findByRole("alert")).textContent).toMatch(/request limit/i);
   expect(builtIn.queryByText(/not responding/i)).toBeNull();

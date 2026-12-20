@@ -12,8 +12,7 @@ use crate::settings_key;
 
 async fn removed(workshop: &Workshop, code: &str) -> StatusCode {
     let ada = workshop.person().await;
-    let pasted = workshop.approved(&ada, code).await;
-    let (_, connected) = workshop.finish(&ada, &pasted).await;
+    let connected = workshop.connected(&ada, code).await;
     let path = format!("/providers/{}", connected["id"].as_str().expect("an id"));
     let status = workshop.send(&ada, Method::DELETE, &path, None).await.0;
     assert!(workshop.listed(&ada).await.is_empty());
@@ -46,11 +45,11 @@ async fn a_sign_in_this_server_cannot_open_is_removed_without_revoking() {
     let db = common::database().await;
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let ada = workshop.person().await;
-    let pasted = workshop.approved(&ada, "first").await;
-    let (_, connected) = workshop.finish(&ada, &pasted).await;
+    let connected = workshop.connected(&ada, "first").await;
     let keyless = Workshop::new(&db.pool, None).await;
     let path = format!("/providers/{}", connected["id"].as_str().expect("an id"));
     let status = keyless.send(&ada, Method::DELETE, &path, None).await.0;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(keyless.listed(&ada).await.is_empty());
     assert!(keyless.accounts.revoked().is_empty());
 }

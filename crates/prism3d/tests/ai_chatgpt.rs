@@ -83,8 +83,19 @@ impl Workshop {
 
     /// Starts a sign-in; answers the address that opens it.
     async fn start(&self, cookie: &str) -> Url {
+        self.start_replacing(cookie, None).await
+    }
+
+    /// Starts a sign-in that replaces `connection`, as the person saw it, if one is given.
+    async fn start_replacing(&self, cookie: &str, connection: Option<&Value>) -> Url {
+        let body = match connection {
+            Some(seen) => {
+                json!({ "replacing": { "id": seen["id"], "revision": seen["updated_at"] } })
+            }
+            None => json!({}),
+        };
         let (status, started) = self
-            .send(cookie, Method::POST, "/chatgpt/sign-in", None)
+            .send(cookie, Method::POST, "/chatgpt/sign-in", Some(body))
             .await;
         assert_eq!(status, StatusCode::OK, "{started}");
         Url::parse(started["address"].as_str().expect("an address")).expect("a url")
@@ -93,7 +104,17 @@ impl Workshop {
     /// Starts a sign-in, approves it at ChatGPT with `code`, and answers the address the browser
     /// is then sent to.
     async fn approved(&self, cookie: &str, code: &str) -> String {
-        let address = self.start(cookie).await;
+        self.approved_replacing(cookie, code, None).await
+    }
+
+    /// As [`Self::approved`], for a sign-in that replaces `connection`.
+    async fn approved_replacing(
+        &self,
+        cookie: &str,
+        code: &str,
+        connection: Option<&Value>,
+    ) -> String {
+        let address = self.start_replacing(cookie, connection).await;
         let pair = |name: &str| {
             address
                 .query_pairs()
@@ -107,6 +128,22 @@ impl Workshop {
             "http://127.0.0.1:1455/auth/callback?code={code}&scope=openid&state={}&client_id={CLIENT_ID}",
             pair("state")
         )
+    }
+
+    /// Connects ChatGPT with a sign-in approved with `code`; answers the connection.
+    async fn connected(&self, cookie: &str, code: &str) -> Value {
+        let pasted = self.approved(cookie, code).await;
+        let (status, connected) = self.finish(cookie, &pasted).await;
+        assert_eq!(status, StatusCode::CREATED, "{connected}");
+        connected
+    }
+
+    /// Signs in again in place of `connection`, approved with `code`.
+    async fn replaced(&self, cookie: &str, code: &str, connection: &Value) -> (StatusCode, Value) {
+        let pasted = self
+            .approved_replacing(cookie, code, Some(connection))
+            .await;
+        self.finish(cookie, &pasted).await
     }
 
     async fn finish(&self, cookie: &str, pasted: &str) -> (StatusCode, Value) {

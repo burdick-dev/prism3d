@@ -8,9 +8,14 @@ type Failure = { message: string; code?: string };
 type Props = {
   /** The saved sign-in a new one replaces once it completes, when signing in again. */
   replacing?: Provider;
+  /** Why the providers may have changed unseen: they could not be read again after a stopped finish. */
+  error?: string | null;
   onSignedIn: (provider: Provider) => void;
-  /** After a stopped finish: the list is read again, since the server may have saved meanwhile. */
-  onStopped: () => void;
+  /**
+   * After a stopped finish, or one refused because ChatGPT changed meanwhile: ChatGPT is shown as the server has it
+   * now, if that is not what the sign-in started from. Resolves true when something else is shown.
+   */
+  onSettled: (why?: string) => Promise<boolean>;
   onBack: () => void;
 };
 
@@ -20,7 +25,7 @@ const nothingSaved = "Nothing was saved.";
  * Sign in with ChatGPT, as OpenAI's open-source route has it: ChatGPT sends the browser to an address on the
  * person's own computer, which doesn't load because Prism3D runs on a server, and the person pastes it back here.
  */
-function useSignIn({ onSignedIn, onStopped }: Pick<Props, "onSignedIn" | "onStopped">) {
+function useSignIn({ replacing, onSignedIn, onSettled }: Pick<Props, "replacing" | "onSignedIn" | "onSettled">) {
   const [address, setAddress] = useState<string | null>(null);
   const [unopened, setUnopened] = useState<string | null>(null);
   const [step, setStep] = useState<Step>("open");
@@ -30,10 +35,10 @@ function useSignIn({ onSignedIn, onStopped }: Pick<Props, "onSignedIn" | "onStop
   /** A sign-in of its own for the next tab opened: one that failed to finish can't be finished again. */
   const renew = useCallback(async () => {
     setAddress(null);
-    const started = await startChatgpt();
+    const started = await startChatgpt(replacing);
     setUnopened(started.ok ? null : started.error);
     if (started.ok) setAddress(started.data.address);
-  }, []);
+  }, [replacing]);
 
   useEffect(() => {
     void renew();
@@ -48,8 +53,12 @@ function useSignIn({ onSignedIn, onStopped }: Pick<Props, "onSignedIn" | "onStop
     finishing.current = null;
     if (result.ok) return onSignedIn(result.data);
     setStep("paste");
-    if (controller.signal.aborted) return onStopped();
-    setFailure({ message: result.status ? `${result.error} ${nothingSaved}` : result.error, code: result.code });
+    const overtaken = result.code === "provider_changed" ? result.error : undefined;
+    const settling = controller.signal.aborted || overtaken !== undefined;
+    if (settling && (await onSettled(overtaken))) return;
+    if (!controller.signal.aborted) {
+      setFailure({ message: result.status ? `${result.error} ${nothingSaved}` : result.error, code: result.code });
+    }
     void renew();
   }
 
@@ -74,7 +83,7 @@ type SignIn = ReturnType<typeof useSignIn>;
 export function ChatgptSignIn(props: Props) {
   const signIn = useSignIn(props);
   if (signIn.step === "finishing") return <Finishing onCancel={signIn.cancel} />;
-  if (signIn.step === "paste") return <Paste signIn={signIn} />;
+  if (signIn.step === "paste") return <Paste signIn={signIn} error={props.error} />;
   return <Open signIn={signIn} replacing={props.replacing} onBack={props.onBack} />;
 }
 
@@ -144,7 +153,17 @@ function OpenAction({ signIn }: { signIn: SignIn }) {
   );
 }
 
-function Paste({ signIn }: { signIn: SignIn }) {
+/** Open sign-in again, or Try again when the fresh sign-in could not start. */
+function ReopenAction({ signIn }: { signIn: SignIn }) {
+  if (!signIn.unopened) return <OpenLink address={signIn.address} secondary />;
+  return (
+    <Button type="button" variant="secondary" onClick={() => void signIn.renew()}>
+      Try again
+    </Button>
+  );
+}
+
+function Paste({ signIn, error }: { signIn: SignIn; error?: string | null }) {
   const [pasted, setPasted] = useState("");
   const { failure } = signIn;
   const limited = failure?.code === "usage_limit";
@@ -162,6 +181,8 @@ function Paste({ signIn }: { signIn: SignIn }) {
       <p className="quiet">Server connection · every profile can use it</p>
       <p>After you approve Prism3D, your browser opens a page that doesn’t load. Copy its address and paste it here.</p>
       {failure ? <Banner>{failure.message}</Banner> : null}
+      {signIn.unopened ? <Banner>{signIn.unopened}</Banner> : null}
+      {error ? <Banner>{error}</Banner> : null}
       <Field
         label="Address of the page that didn’t load"
         value={pasted}
@@ -183,7 +204,7 @@ function Paste({ signIn }: { signIn: SignIn }) {
             Finish sign-in
           </Button>
         )}
-        <OpenLink address={signIn.address} secondary />
+        <ReopenAction signIn={signIn} />
         <Button type="button" variant="secondary" onClick={() => signIn.go("open")}>
           Cancel
         </Button>

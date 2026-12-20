@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
-import { Button } from "../../ui";
+import { Banner, Button } from "../../ui";
 import { kindLabel, learnMore, manageUsage, type Provider, providerName } from "./api";
 import { PlanNotice } from "./plan-notice";
 import type { useProviders, View } from "./use-providers";
@@ -13,41 +13,56 @@ type Props = {
 /** One saved connection: what is kept, and the ways to change or remove it. */
 export function ProviderDetails({ view: { provider, checked, notice }, editor }: Props) {
   const [removing, setRemoving] = useState(false);
-  const { show, pending, edited } = editor;
   const kept = keeping(provider);
 
   return (
     <div className="ai-panel">
       <h3>{providerName(provider)}</h3>
       <p className="quiet">Server connection · every profile can use it</p>
+      {editor.error && !removing ? <Banner>{editor.error}</Banner> : null}
       <Kept kept={kept} checked={checked} />
       {kept.links ? <UsageLinks /> : null}
       <p>
         This connects the provider only. Each person chooses their own models in Settings → Filament.{kept.replaces}{" "}
         Removing a provider removes it for every profile.
       </p>
-      <div className="actions">
-        <Button type="button" onClick={() => show({ at: "list" })}>
-          Done
-        </Button>
-        <Button type="button" variant="secondary" onClick={() => show(kept.changing)}>
-          {kept.change}
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => {
-            edited();
-            setRemoving(true);
-          }}
-        >
-          Remove provider
-        </Button>
-      </div>
+      <Actions kept={kept} editor={editor} onRemove={() => setRemoving(true)} />
       {removing ? (
-        <RemoveDialog provider={provider} editor={editor} onCancel={() => pending || setRemoving(false)} />
+        <RemoveDialog provider={provider} editor={editor} onCancel={() => editor.pending || setRemoving(false)} />
       ) : null}
-      {notice ? <PlanNotice onDone={() => show({ at: "provider", provider, checked })} /> : null}
+      {notice ? <PlanNotice onDone={() => editor.show({ at: "provider", provider, checked })} /> : null}
+    </div>
+  );
+}
+
+/** Done, the way to change the connection, and Remove provider. */
+function Actions({
+  kept,
+  editor: { show, edited },
+  onRemove,
+}: {
+  kept: ReturnType<typeof keeping>;
+  editor: Props["editor"];
+  onRemove: () => void;
+}) {
+  return (
+    <div className="actions">
+      <Button type="button" onClick={() => show({ at: "list" })}>
+        Done
+      </Button>
+      <Button type="button" variant="secondary" onClick={() => show(kept.changing)}>
+        {kept.change}
+      </Button>
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={() => {
+          edited();
+          onRemove();
+        }}
+      >
+        Remove provider
+      </Button>
     </div>
   );
 }

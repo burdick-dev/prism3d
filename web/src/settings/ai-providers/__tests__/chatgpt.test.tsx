@@ -147,20 +147,67 @@ test("a sign-in that could not start says so and can start again", async () => {
   expect(screen.getByRole("heading", { name: "Choose a provider" })).toBeTruthy();
 });
 
-test("stopping a sign-in as it finishes goes back to pasting and reads the list again", async () => {
-  const api = signInApi();
+/** Pastes the address and finishes, with the finish left waiting; answers the reads made so far. */
+async function finishing(api: ReturnType<typeof signInApi>, user: ReturnType<typeof userEvent.setup>) {
   api.route(`POST ${finish}`, () => new Promise(() => {}));
-  const user = await openSignIn();
   await toPaste(user);
   await user.type(screen.getByLabelText("Address of the page that didn’t load"), pasted);
   await user.click(screen.getByRole("button", { name: "Finish sign-in" }));
   expect((await screen.findByRole("status")).textContent).toBe("Signing in to ChatGPT…");
-  const reads = api.sent("GET", path).length;
+}
+
+test("stopping a sign-in as it finishes goes back to pasting with a fresh sign-in", async () => {
+  const api = signInApi();
+  const user = await openSignIn();
+  await finishing(api, user);
 
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(await screen.findByRole("heading", { name: "Finish signing in at ChatGPT" })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(api.sent("GET", path).length).toBe(reads + 1);
+  const again = (await screen.findByRole("link", { name: "Open sign-in again" })) as HTMLAnchorElement;
+  expect(again.href).toBe("https://auth.example/authorize?state=s2");
+});
+
+test("a sign-in the server saved before it was stopped shows ChatGPT connected", async () => {
+  const api = signInApi();
+  const user = await openSignIn();
+  await finishing(api, user);
+  api.route(`GET ${path}`, { body: { providers: [chatgpt], keeps_keys: true } });
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(await screen.findByRole("heading", { name: "ChatGPT" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Finish signing in at ChatGPT" })).toBeNull();
+});
+
+test("a stopped sign-in whose list can't be read again says ChatGPT may be connected", async () => {
+  const api = signInApi();
+  const user = await openSignIn();
+  await finishing(api, user);
+  api.route(`GET ${path}`, { status: 500, body: { error: "down" } });
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The providers could not be read again. ChatGPT may have been connected meanwhile.",
+  );
+  expect(screen.getByRole("heading", { name: "Finish signing in at ChatGPT" })).toBeTruthy();
+});
+
+test("a fresh sign-in that can't start after a failed finish offers Try again", async () => {
+  const api = signInApi();
+  const expired = "This sign-in expired or was already used. Open sign-in again.";
+  api.route(`POST ${finish}`, { status: 502, body: { code: "sign_in_expired", error: expired } });
+  const user = await openSignIn();
+  await toPaste(user);
+  api.route(`POST ${start}`, { status: 502, body: { error: "ChatGPT could not be reached." } });
+  await user.type(screen.getByLabelText("Address of the page that didn’t load"), pasted);
+  await user.click(screen.getByRole("button", { name: "Finish sign-in" }));
+
+  expect(await screen.findByText("ChatGPT could not be reached.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Open sign-in again" })).toBeNull();
+  api.route(`POST ${start}`, { body: { address: "https://auth.example/authorize?state=later" } });
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  const again = (await screen.findByRole("link", { name: "Open sign-in again" })) as HTMLAnchorElement;
+  expect(again.href).toBe("https://auth.example/authorize?state=later");
 });
 
 test("signing in again replaces the saved sign-in without the plan notice", async () => {
@@ -181,6 +228,41 @@ test("signing in again replaces the saved sign-in without the plan notice", asyn
 
   expect((await screen.findByRole("status")).textContent).toBe("Saved after a successful sign-in");
   expect(screen.queryByRole("heading", { name: "You’re using your ChatGPT plan" })).toBeNull();
+  const replacing = { id: chatgpt.id, revision: chatgpt.updated_at };
+  expect(api.sent("POST", start).map(({ body }) => body)).toEqual([{ replacing }, { replacing }]);
   await user.click(screen.getByRole("button", { name: "Remove provider" }));
   expect(screen.getByRole("alertdialog").textContent).toContain("its saved sign-in is deleted");
+});
+
+test("a sign-in over a connection changed meanwhile shows ChatGPT as it is now", async () => {
+  const api = signInApi([chatgpt]);
+  const changed = "This provider was changed while you were editing it. Check it and save again.";
+  const renewed = { ...chatgpt, updated_at: "2026-12-20T11:00:00Z" };
+  api.route(`POST ${finish}`, () => {
+    api.route(`GET ${path}`, { body: { providers: [renewed], keeps_keys: true } });
+    return { status: 409, body: { code: "provider_changed", error: changed } };
+  });
+  const user = userEvent.setup();
+  render(<AiProviders />);
+  await user.click(await screen.findByRole("button", { name: /^ChatGPT/ }));
+  await user.click(screen.getByRole("button", { name: "Sign in again" }));
+  await toPaste(user);
+  await user.type(screen.getByLabelText("Address of the page that didn’t load"), pasted);
+  await user.click(screen.getByRole("button", { name: "Finish sign-in" }));
+
+  expect((await screen.findByRole("alert")).textContent).toContain(changed);
+  expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
+});
+
+test("a first sign-in refused as changed while ChatGPT is still not connected says why", async () => {
+  const api = signInApi();
+  const changed = "This provider was changed while you were editing it. Check it and save again.";
+  api.route(`POST ${finish}`, { status: 409, body: { code: "provider_changed", error: changed } });
+  const user = await openSignIn();
+  await toPaste(user);
+  await user.type(screen.getByLabelText("Address of the page that didn’t load"), pasted);
+  await user.click(screen.getByRole("button", { name: "Finish sign-in" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(`${changed} Nothing was saved.`);
+  expect(api.sent("POST", start).map(({ body }) => body)).toEqual([{}, {}]);
 });

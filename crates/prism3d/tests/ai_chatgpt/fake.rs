@@ -184,7 +184,7 @@ fn refused(error: &str) -> Response {
 
 async fn token(State(accounts): State<Accounts>, Form(form): Form<TokenForm>) -> Response {
     assert_eq!(form.resource, "https://api.openai.com/v1");
-    assert_eq!(form.client_id, CLIENT_ID);
+    assert!(form.client_id.starts_with("oaiapp_"));
     match form.grant_type.as_str() {
         "authorization_code" => redeem(&accounts, &form),
         "refresh_token" => refresh(&accounts, &form).await,
@@ -199,36 +199,47 @@ fn redeem(accounts: &Accounts, form: &TokenForm) -> Response {
         Some("http://127.0.0.1:1455/auth/callback")
     );
     let code = form.code.clone().expect("a code");
+    if let Some(refused) = refused_code(&code) {
+        return refused;
+    }
+    match verified(accounts, form, &code) {
+        Some(started) => issued(accounts, form, &code, &started),
+        None => refused("invalid_grant"),
+    }
+}
+
+/// How a code that never reaches its sign-in is answered.
+fn refused_code(code: &str) -> Option<Response> {
     if code.contains("moved") {
         let to = [(axum::http::header::LOCATION, "/api/accounts/oauth/token")];
-        return (StatusCode::TEMPORARY_REDIRECT, to).into_response();
+        return Some((StatusCode::TEMPORARY_REDIRECT, to).into_response());
     }
-    if code.contains("denied") {
-        return refused("invalid_client");
-    }
-    let Some(started) = accounts.started.lock().expect("started").remove(&code) else {
-        return refused("invalid_grant");
-    };
+    code.contains("denied").then(|| refused("invalid_client"))
+}
+
+/// The sign-in `code` was approved for, taken once, if the verifier matches its challenge.
+fn verified(accounts: &Accounts, form: &TokenForm, code: &str) -> Option<Started> {
+    let started = accounts.started.lock().expect("started").remove(code)?;
     let verifier = form.code_verifier.as_deref().expect("a verifier");
     let challenge = URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
-    if challenge != started.challenge {
-        return refused("invalid_grant");
-    }
-    let nonce = if code.contains("wrong-nonce") {
-        "another"
-    } else {
-        &started.nonce
+    (challenge == started.challenge).then_some(started)
+}
+
+/// The tokens a redeemed code is answered with.
+fn issued(accounts: &Accounts, form: &TokenForm, code: &str, started: &Started) -> Response {
+    let nonce = match code.contains("wrong-nonce") {
+        true => format!("{}-other", started.nonce),
+        false => started.nonce.clone(),
     };
-    let scope = if code.contains("plan-free") {
-        "openid profile email offline_access"
-    } else {
-        PLAN_SCOPE
+    let scope = match code.contains("plan-free") {
+        true => "openid profile email offline_access",
+        false => PLAN_SCOPE,
     };
     let expires_in = if code.contains("short") { 0 } else { 3600 };
     Json(json!({
         "access_token": format!("access-{code}"),
         "refresh_token": format!("refresh-{code}"),
-        "id_token": id_token(&accounts.base, nonce),
+        "id_token": id_token(&accounts.base, &form.client_id, &nonce),
         "token_type": "Bearer",
         "expires_in": expires_in,
         "scope": scope,
@@ -251,12 +262,12 @@ async fn refresh(accounts: &Accounts, form: &TokenForm) -> Response {
         .into_response()
 }
 
-fn id_token(issuer: &str, nonce: &str) -> String {
+fn id_token(issuer: &str, client_id: &str, nonce: &str) -> String {
     let mut header = Header::new(Algorithm::RS256);
     header.kid = Some("fake".to_string());
     let claims = json!({
         "iss": issuer,
-        "aud": CLIENT_ID,
+        "aud": client_id,
         "sub": "user-1",
         "exp": jsonwebtoken::get_current_timestamp() + 600,
         "nonce": nonce,

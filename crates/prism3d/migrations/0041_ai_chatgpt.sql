@@ -18,7 +18,12 @@ create table ai_chatgpt_sign_ins (
     nonce text not null,
     -- The client id this server was issued, or null while it has none yet.
     client_id text,
-    expires_at timestamptz not null
+    -- The ChatGPT connection a sign-in again replaces, as the person saw it; null to connect ChatGPT
+    -- where none is. Finishing saves only while that is still so.
+    replaces uuid,
+    revision timestamptz,
+    expires_at timestamptz not null,
+    constraint ai_chatgpt_sign_ins_replaces check ((replaces is null) = (revision is null))
 );
 
 -- This server as OpenAI knows it: the host id it names in every sign-in, and the client id OpenAI

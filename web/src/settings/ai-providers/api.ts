@@ -69,10 +69,11 @@ export const manageUsage = "https://chatgpt.com/settings/usage";
 export const learnMore = "https://help.openai.com";
 
 /** Starts a ChatGPT sign-in; answers the address that opens it at ChatGPT, in a new tab. */
-export function startChatgpt(signal?: AbortSignal) {
+export function startChatgpt(replacing?: Provider) {
+  const body = replacing ? { replacing: { id: replacing.id, revision: replacing.updated_at } } : {};
   return requestJson<{ address: string }>(`${chatgpt}/sign-in`, "Could not start the ChatGPT sign-in.", {
     method: "POST",
-    signal,
+    body,
   });
 }
 

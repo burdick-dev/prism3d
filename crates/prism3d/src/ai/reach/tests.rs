@@ -7,6 +7,7 @@ use super::Failure;
 use super::Reach;
 use super::allowed;
 use super::plain_http_allowed;
+use super::read;
 use super::same_origin;
 
 fn at(text: &str) -> SocketAddr {
@@ -100,4 +101,33 @@ fn the_native_providers_are_reached_over_https_within_limits() {
     );
     assert_eq!(reach.timeout.as_secs(), 30);
     assert_eq!(reach.most_bytes, 8 * 1024 * 1024);
+}
+
+fn response(status: u16, body: Vec<u8>) -> reqwest::Response {
+    let answer = axum::http::Response::builder()
+        .status(status)
+        .body(body)
+        .expect("a response");
+    reqwest::Response::from(answer)
+}
+
+#[tokio::test]
+async fn an_empty_answer_reads_as_null_and_a_large_failure_keeps_its_status() {
+    let empty = read(response(200, Vec::new()), 16)
+        .await
+        .expect("an answer");
+    assert_eq!(empty.body, serde_json::Value::Null);
+    assert_eq!(
+        read(response(200, b"not json".to_vec()), 16).await.err(),
+        Some(Failure::Answer)
+    );
+    let large = read(response(401, vec![b'x'; 64]), 16)
+        .await
+        .expect("an answer");
+    assert_eq!(large.status.as_u16(), 401);
+    assert_eq!(large.body, serde_json::Value::Null);
+    assert_eq!(
+        read(response(200, vec![b'1'; 64]), 16).await.err(),
+        Some(Failure::Answer)
+    );
 }

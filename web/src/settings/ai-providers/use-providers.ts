@@ -26,6 +26,7 @@ export type Draft = { address: string; key: string };
 
 const nothingSaved = "Nothing was saved.";
 const failedRead = "Could not read the AI providers.";
+const unreadSignIn = "The providers could not be read again. ChatGPT may have been connected meanwhile.";
 const unread = "The check was stopped, and the providers could not be read again. The provider may have been saved.";
 
 /** The host of `address` as it names it, with its port when it has one; null for no address. */
@@ -164,23 +165,54 @@ export function useProviders(initial: Providers) {
     show({ at: "list" });
   }
 
-  /** ChatGPT signed in: connected, with the plan notice the first time, or its sign-in replaced. */
-  function signedIn(provider: Provider, replacing: Provider | undefined) {
-    keep(provider);
-    show({ at: "provider", provider, checked: true, notice: replacing === undefined });
-  }
-
-  /** Reads the list again after a stopped sign-in, which the server may have saved meanwhile. */
-  function refresh() {
-    void reread();
-  }
-
   /** Clears a refusal once the person changes what was refused, or starts again. */
   function edited() {
     setError(null);
   }
 
-  return { saved, view, pending, error, stale, show, connect, stop, choose, retry, remove, edited, signedIn, refresh };
+  const chatgpt = signingIn({ keep, show, reread, setError });
+  return { saved, view, pending, error, stale, show, connect, stop, choose, retry, remove, edited, ...chatgpt };
+}
+
+type Card = {
+  keep: (provider: Provider) => void;
+  show: (next: View) => void;
+  reread: () => Promise<Provider[] | null>;
+  setError: (error: string | null) => void;
+};
+
+/** ChatGPT as `providers` have it now; null while it is still what the sign-in started from. */
+function signInOutcome(providers: Provider[], replacing: Provider | undefined): View | null {
+  const now = providers.find(({ kind }) => kind === "chatgpt");
+  if (now?.id === replacing?.id && now?.updated_at === replacing?.updated_at) return null;
+  return now ? { at: "provider", provider: now, checked: false } : { at: "list" };
+}
+
+/** How the card follows signing in with ChatGPT. */
+function signingIn({ keep, show, reread, setError }: Card) {
+  return {
+    /** ChatGPT signed in: connected, with the plan notice the first time, or its sign-in replaced. */
+    signedIn(provider: Provider, replacing: Provider | undefined) {
+      keep(provider);
+      show({ at: "provider", provider, checked: true, notice: replacing === undefined });
+    },
+    /**
+     * After a stopped sign-in, which the server may have saved meanwhile, or one refused because ChatGPT changed:
+     * ChatGPT as it is now, unless it is still what the sign-in started from. True when the provider or list is shown.
+     */
+    async settledSignIn(replacing: Provider | undefined, why?: string) {
+      const providers = await reread();
+      if (providers === null) {
+        setError(unreadSignIn);
+        return false;
+      }
+      const next = signInOutcome(providers, replacing);
+      if (next === null) return false;
+      show(next);
+      if (why) setError(why);
+      return true;
+    },
+  };
 }
 
 type Saving = Awaited<ReturnType<typeof addProvider>>;

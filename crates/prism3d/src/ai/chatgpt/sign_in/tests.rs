@@ -27,7 +27,7 @@ fn named<'a>(pairs: &'a [(String, String)], name: &str) -> Option<&'a str> {
 #[test]
 fn a_first_sign_in_registers_prism3d_by_name() {
     let host = host(None);
-    let pending = Pending::new(&host);
+    let pending = Pending::new(&host, None);
     let address = authorize_url("https://auth.example", &host, &pending).expect("an address");
     assert!(address.starts_with("https://auth.example/api/accounts/authorize?"));
     let pairs = query(&address);
@@ -54,7 +54,7 @@ fn a_first_sign_in_registers_prism3d_by_name() {
 #[test]
 fn a_later_sign_in_names_the_client_id_it_was_issued() {
     let host = host(Some("oaiapp_1"));
-    let pending = Pending::new(&host);
+    let pending = Pending::new(&host, None);
     let address = authorize_url("https://auth.example", &host, &pending).expect("an address");
     let pairs = query(&address);
     assert_eq!(named(&pairs, "client_id"), Some("oaiapp_1"));
@@ -63,8 +63,8 @@ fn a_later_sign_in_names_the_client_id_it_was_issued() {
 
 #[test]
 fn each_sign_in_has_its_own_secrets() {
-    let one = Pending::new(&host(None));
-    let two = Pending::new(&host(None));
+    let one = Pending::new(&host(None), None);
+    let two = Pending::new(&host(None), None);
     assert_ne!(one.state, two.state);
     assert_ne!(one.verifier, two.verifier);
     assert_ne!(one.nonce, two.nonce);
@@ -104,8 +104,8 @@ fn the_sign_in_finishes_as_the_client_id_issued() {
         state: "s".into(),
         client_id: client_id.map(String::from),
     };
-    let first = Pending::new(&host(None));
-    let later = Pending::new(&host(Some("oaiapp_1")));
+    let first = Pending::new(&host(None), None);
+    let later = Pending::new(&host(Some("oaiapp_1")), None);
     assert_eq!(
         client_id(&first, &callback(Some("oaiapp_2"))).as_deref(),
         Ok("oaiapp_2")

@@ -266,3 +266,19 @@ Project access authorizes operations on Library data, not operation of a printer
 In [reviewed intake](../development/library-intake.md#transition-from-immediate-3mf-uploads), confirm the selection and storage destination before transferring files. Preserve existing projects, attribution and committed receipts.
 
 Use the existing `project-service` storage, revision and membership boundaries in both deployments. Do not create a second file store, a project for a bookmark, or production work on import. See the [intake contract and verification cases](../development/library-intake.md) and [source handoff](0024-model-connectors.md#listing-links-are-not-download-requests).
+
+### Standalone artifacts and print retention
+
+> A sliced revision commits with the event from [ADR 0009](0009-sliced-file-event.md) in one transaction.
+
+~~A sliced revision commits with the event from [ADR 0009](0009-sliced-file-event.md) in one transaction.~~
+
+Saving a revision or [staging a standalone artifact](../development/README.md#stage-a-private-sliced-file-without-a-project) commits no print event. An artifact belongs to the submitting profile, not a placeholder project. Share immutable bytes by digest within a location, never identities, access or provenance. Keep the exact original alongside any package manifest. Attaching an artifact to a project requires a separate decision, source access, destination write access and preservation of the exact origin. [Dispatch requires confirmation](0009-sliced-file-event.md#dispatch-requires-confirmation).
+
+> A revision whose job has been sent counts as printed from then on, whether or not the job finishes, so there is no gap between the send and the printer side's record.
+
+~~A revision whose job has been sent counts as printed from then on, whether or not the job finishes, so there is no gap between the send and the printer side's record.~~
+
+Protect queued, active and uncertain starts until reconciled. Sending is not recording a print, and recording is not accepting a successful plate. A print-recorded event protects the exact revision or artifact and its dependencies independently of project lifetime. Observation alone never stores a copy. Archiving an external file requires explicit per-job authorization and verified file identity and destination.
+
+Unknown external settings and slicer versions stay unknown. Only reproducible, unprotected slices can be cache candidates. Before releasing bytes account for all references, including pins, snapshots, dependencies, shared parts, artifacts and print records. Until that audit and an explicit discard or expiry policy exist, keep committed uploads and do not reclaim orphaned objects automatically.

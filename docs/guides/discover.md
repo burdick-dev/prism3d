@@ -2,12 +2,36 @@
 
 From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Library → Discover** (`/library/discover`) and sign in with your [Prism3D profile](first-sign-in.md). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
 
-1. Choose one search provider. **Search in** starts with MakerWorld, Printables, Thingiverse, MyMiniFactory and Snapmaker Space selected unless your operator has replaced the default list. Deselect sites to narrow the search. To include other public model sites, add their domains in **Settings → Library → Discover communities**. These additions are private to your profile.
-2. Enter a query and press **Search**. Changing provider keeps your query and sites without sending anything. The results still identify the provider that returned them. There is no automatic fallback.
-3. **Load more** requests another page from the original provider where supported. The count is the number of distinct results loaded, not an estimate of all matching models. If a page fails, retry without losing earlier results. To avoid spending credits on repeated pages, Discover stops when every listing on a nonempty page is already displayed. If filtering removes the entire page, you can still continue when the provider offers another page.
-4. Select a model to see the available pictures and longer excerpt. Opening the preview does not read the listing. **Open on site** opens it separately. **Save a link only** keeps a private reference in My Designs. [Import this model](projects-library.md#import-a-model) lets you review completed files or a ZIP after downloading them yourself. Transfer starts with **Save to Library**.
+1. For built-in search, first choose engines in **Settings → Library → Search providers → SearXNG**. The selection is private to your profile. Saving it does not restart anything, and testing the connection uses only those engines. If a deployment change removes a selected engine, update the selection before searching again.
+2. Choose one search provider. **Search in** starts with MakerWorld, Printables, Thingiverse, MyMiniFactory and Snapmaker Space selected unless your operator has replaced the default list. Deselect sites to narrow the search. To include other public model sites, add their domains in **Settings → Library → Discover communities**. These additions are private to your profile.
+3. Enter a query and press **Search**. Changing provider keeps your query and sites without sending anything. The results still identify the provider that returned them. There is no automatic fallback.
+4. Results fill the shortest available column on wide screens and stack in search order on phones. **Load more** requests another page from the original provider where supported. If your saved engine selection changed, start a fresh search instead of mixing pages. The count is the number of distinct results loaded, not an estimate of all matching models. If a page fails, retry without losing earlier results. To avoid spending credits on repeated pages, Discover stops when every listing on a nonempty page is already displayed. If filtering removes the entire page and no engine failed, you can still continue when the provider offers another page.
+5. Select a model to see the available pictures and longer excerpt. Opening the preview does not read the listing. **Open on site** opens it separately. **Save a link only** keeps a private reference in My Designs. [Import this model](projects-library.md#import-a-model) lets you review completed files or a ZIP after downloading them yourself. Transfer starts with **Save to Library**.
 
-**Privacy:** SearXNG is private to the Compose stack, not offline. It sends submitted queries and site filters to Brave and Google. A hosted provider receives your query and site filters instead when selected. Your browser loads trusted previews from Brave's image proxy; results without a trusted picture still show the title and available text. Prism3D doesn't save search history or run a separate image search. A saved import can retain the selected title, short excerpt and preview URL as fallbacks for missing 3MF details, not the whole gallery.
+**Privacy:** SearXNG is private to the Compose stack, not offline. It sends submitted queries and site filters only to the engines in your saved selection. A hosted provider receives your query and site filters instead when selected. Your browser loads trusted previews from Brave's image proxy; results without a trusted picture still show the title and available text. Prism3D doesn't save search history or run a separate image search. A saved import can retain the selected title, short excerpt and preview URL as fallbacks for missing 3MF details, not the whole gallery.
+
+**If built-in search isn’t responding:** A healthy SearXNG container can still have upstream engines refuse or rate-limit a request. Discover keeps usable partial results, but offers a retry or a provider switch if an engine failed and the page has no usable matches. Wait before retrying a throttled search, or explicitly select a configured hosted provider.
+
+Operators can inspect SearXNG's in-memory engine errors on the private socket:
+
+```sh
+docker compose exec -T projects curl --unix-socket /run/project-search/searxng.sock \
+  --fail --silent --show-error http://localhost/stats/errors
+```
+
+These statistics reset when SearXNG restarts. The endpoint is not exposed through Prism3D's web proxy, the OpenMetrics exporter is disabled, and Compose does not retain SearXNG logs. Error details can include upstream request information; review them before sharing.
+
+## Make more SearXNG engines available
+
+The bundled catalog makes DuckDuckGo and Mwmbl available for people to select; neither is queried by default. To offer a different catalog, copy the bundled `searxng.template.yml` to an operator-owned file and set its `use_default_settings.engines.keep_only` list and `engines` entries using [SearXNG's engine settings](https://docs.searxng.org/admin/settings/settings_engines.html). Every loaded engine must have `disabled: true`, not `inactive: true`: this lets Prism3D select it explicitly without enabling automatic category searches. Keep the `categories` preference unlocked and JSON responses enabled. Preserve the server settings in the template, including the placeholder secret that the image replaces on startup. Keep customized settings containing any upstream credentials out of version control.
+
+Set `SEARXNG_SETTINGS_TEMPLATE` to the absolute path of the file in the deployment's Compose environment. Recreate only SearXNG to load it:
+
+```sh
+docker compose up -d --no-deps --force-recreate searxng
+```
+
+Unset `SEARXNG_SETTINGS_TEMPLATE` and recreate SearXNG again to restore the bundled configuration. This changes neither the socket-only connection to SearXNG nor any saved hosted search key.
 
 ## Run without SearXNG
 

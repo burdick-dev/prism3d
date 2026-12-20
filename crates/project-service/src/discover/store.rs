@@ -1,4 +1,4 @@
-//! A profile's community list and independently managed hosted search keys.
+//! A profile's community list, hosted search keys, and SearXNG engine choices.
 
 use sqlx::PgPool;
 use sqlx::types::Json;
@@ -21,6 +21,42 @@ pub struct Observation {
     pub credential: Vec<u8>,
     provider_revision: i64,
     attempt: i64,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct SearxngSelection {
+    pub engines: Vec<String>,
+    pub revision: Uuid,
+}
+
+pub async fn searxng_selection(
+    pool: &PgPool,
+    profile: Uuid,
+) -> Result<Option<SearxngSelection>, sqlx::Error> {
+    sqlx::query_as("select engines, revision from discover_searxng where profile_id = $1")
+        .bind(profile)
+        .fetch_optional(pool)
+        .await
+}
+
+/// Keep the revision for an identical set, including concurrent saves of that set.
+pub async fn save_searxng_selection(
+    pool: &PgPool,
+    profile: Uuid,
+    engines: &[String],
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "insert into discover_searxng (profile_id, engines, revision) values ($1, $2, $3)
+         on conflict (profile_id) do update
+         set engines = excluded.engines, revision = excluded.revision
+         where discover_searxng.engines is distinct from excluded.engines",
+    )
+    .bind(profile)
+    .bind(engines)
+    .bind(Uuid::new_v4())
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 pub async fn communities(pool: &PgPool, profile: Uuid) -> Result<Vec<Entry>, sqlx::Error> {

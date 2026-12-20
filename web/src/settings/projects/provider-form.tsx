@@ -107,9 +107,9 @@ function ProviderFormActions({
 }
 
 function ProviderFormNotice({ feedback }: Pick<ReturnType<typeof useEditor>, "feedback">) {
-  if (!feedback || !isProviderFormAction(feedback.action)) return null;
-  if (feedback.kind === "error" || feedback.kind === "rate-limited") return <Banner>{feedback.message}</Banner>;
-  return null;
+  const failed = feedback?.kind === "error" || feedback?.kind === "rate-limited";
+  if (!failed || !isProviderFormAction(feedback.action)) return null;
+  return <Banner>{feedback.message}</Banner>;
 }
 
 function ProviderPicker({

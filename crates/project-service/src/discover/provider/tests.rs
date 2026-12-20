@@ -55,6 +55,7 @@ fn mojeek_response_status_can_report_failure_even_with_http_success() {
             r#"{"response":{"status":"ERROR: service unavailable"}}"#,
             Failure::UnexpectedReply,
         ),
+        (r#"{"response":{"results":[]}}"#, Failure::UnexpectedReply),
     ] {
         let failure = parse(Provider::Mojeek, payload.as_bytes()).err().unwrap();
         assert_eq!(

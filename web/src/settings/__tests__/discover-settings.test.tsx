@@ -421,6 +421,25 @@ test("a rate-limited check in Edit keeps the saved key without closing the form"
   expect(projects.queryByRole("alert")).toBeNull();
 });
 
+test("a failed check in Edit does not replace the unchanged saved status", async () => {
+  fakeApi({
+    [`GET ${settingsPath}`]: { body: saved },
+    [`POST ${testPath}`]: { status: 500 },
+  });
+  const { user, projects } = await openSettings();
+  await user.click(await projects.findByRole("button", { name: "Edit connection" }));
+  await user.click(projects.getByRole("button", { name: "Test and save" }));
+
+  expect((await projects.findByRole("alert")).textContent).toMatch(/could not test the connection/i);
+  expect(projects.getByRole("heading", { name: "Edit Discover search" })).toBeTruthy();
+  expect(projects.queryByLabelText("Web search API key")).toBeNull();
+
+  await user.click(projects.getByRole("button", { name: "Cancel" }));
+  expect(projects.getByText("Connected")).toBeTruthy();
+  expect(projects.getByRole("time").getAttribute("datetime")).toBe(connected.checked_at);
+  expect(projects.queryByRole("alert")).toBeNull();
+});
+
 test("a successful check still shows a result when the settings refresh fails", async () => {
   const api = fakeApi({
     [`GET ${settingsPath}`]: { body: { ...saved, status: { state: "not_connected" } } },

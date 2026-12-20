@@ -25,18 +25,8 @@ async fn settings_and_health_are_private_to_a_profile_and_never_return_the_key()
             .unwrap()
             .contains(&json!({"domain":"models.example","name":"Model Club","custom":true}))
     );
-    let other = |method, path| {
-        api.client
-            .request(method, format!("{}/{path}", api.url))
-            .header("X-Prism3D-Profile", OTHER_PROFILE)
-    };
-    let read: Value = other(Method::GET, "settings")
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let other = api.for_profile(OTHER_PROFILE);
+    let read = other.read().await;
     assert_eq!(read["provider"], Value::Null);
     assert_eq!(read["has_api_key"], false);
     assert!(read.get("status").is_none());
@@ -47,12 +37,10 @@ async fn settings_and_health_are_private_to_a_profile_and_never_return_the_key()
             .iter()
             .any(|c| c["custom"] == true)
     );
-    let test = other(Method::POST, "test")
-        .json(&json!({"provider":"mojeek"}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(test.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        other.test(json!({"provider":"mojeek"})).await,
+        StatusCode::CONFLICT
+    );
     assert_eq!(api.read().await, saved);
     let bytes: Vec<u8> = sqlx::query_scalar("select credential from discover_settings")
         .fetch_one(&database.pool)

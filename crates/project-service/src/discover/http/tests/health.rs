@@ -1,7 +1,5 @@
-use std::sync::atomic::AtomicU16;
-use std::sync::atomic::Ordering;
-
 use tokio::sync::Notify;
+use tokio::sync::RwLock;
 
 use super::*;
 
@@ -34,6 +32,7 @@ async fn save_verifies_before_creating_or_replacing_a_connection() {
         ("quota-exhausted", StatusCode::TOO_MANY_REQUESTS),
         ("provider-unavailable", StatusCode::BAD_GATEWAY),
         ("unrecognized-reply", StatusCode::BAD_GATEWAY),
+        ("oversized-reply", StatusCode::BAD_GATEWAY),
     ] {
         assert_eq!(api.save("brave", key).await, expected);
         assert_eq!(api.read().await, saved);
@@ -53,7 +52,7 @@ async fn previously_saved_credentials_stay_unchecked_until_the_first_test() {
     let db = test_support::postgres().await;
     let vault = fixture_vault();
     let providers = provider_fixture().await;
-    let api = ApiClient::new(discover_with_vault(&db.pool, &providers, vault.clone()).await);
+    let api = ApiClient::new(discover_with_vault(&db.pool, &providers, Some(vault.clone())).await);
     let profile = PROFILE.parse().unwrap();
     let credential = vault.seal(profile, "brave", SEARCH_KEY).unwrap();
     sqlx::query(
@@ -76,14 +75,46 @@ async fn previously_saved_credentials_stay_unchecked_until_the_first_test() {
     assert_eq!(api.read().await["status"]["state"], "connected");
 }
 
+#[tokio::test]
+async fn settings_show_a_saved_connection_is_unavailable_without_a_vault() {
+    let db = test_support::postgres().await;
+    let providers = provider_fixture().await;
+    let original = ApiClient::new(discover_with(&db.pool, &providers).await);
+    assert_eq!(
+        original.save("brave", SEARCH_KEY).await,
+        StatusCode::NO_CONTENT
+    );
+    let connected = original.read().await;
+
+    let api = ApiClient::new(discover_with_vault(&db.pool, &providers, None).await);
+    let settings = api.read().await;
+    assert_eq!(settings["provider"], "brave");
+    assert_eq!(settings["has_api_key"], true);
+    assert_eq!(settings["credentials_available"], false);
+    assert_eq!(settings["key_needs_replacement"], false);
+    assert_eq!(
+        settings["status"],
+        json!({
+            "state": "not_connected",
+            "reason": "Search credentials are unavailable on this server."
+        })
+    );
+    assert_eq!(api.search("clip").await, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        api.test(json!({"provider":"brave"})).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(original.read().await, connected);
+}
+
 async fn brave_response(
-    State(status): State<Arc<AtomicU16>>,
+    State(status): State<Arc<RwLock<StatusCode>>>,
     headers: HeaderMap,
 ) -> (StatusCode, Json<Value>) {
     if headers["X-Subscription-Token"] != SEARCH_KEY {
         return (StatusCode::UNAUTHORIZED, Json(json!({"error":"bad key"})));
     }
-    let status = StatusCode::from_u16(status.load(Ordering::Relaxed)).unwrap();
+    let status = *status.read().await;
     if status == StatusCode::TOO_MANY_REQUESTS {
         return (
             status,
@@ -93,7 +124,7 @@ async fn brave_response(
     (status, Json(json!({"web":{"results":[]}})))
 }
 
-async fn discover_with_brave_status(pool: &PgPool, status: Arc<AtomicU16>) -> ApiClient {
+async fn discover_with_brave_status(pool: &PgPool, status: Arc<RwLock<StatusCode>>) -> ApiClient {
     let providers = fixture(
         Router::new()
             .route("/brave", get(brave_response))
@@ -106,13 +137,13 @@ async fn discover_with_brave_status(pool: &PgPool, status: Arc<AtomicU16>) -> Ap
 #[tokio::test]
 async fn a_rate_limited_search_returns_429_without_changing_saved_health() {
     let db = test_support::postgres().await;
-    let status = Arc::new(AtomicU16::new(200));
+    let status = Arc::new(RwLock::new(StatusCode::OK));
     let api = discover_with_brave_status(&db.pool, status.clone()).await;
     assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
     let connected = api.read().await;
     assert_eq!(connected["status"]["state"], "connected");
 
-    status.store(429, Ordering::Relaxed);
+    *status.write().await = StatusCode::TOO_MANY_REQUESTS;
     let response = api
         .request(Method::POST, "search")
         .json(&json!({"query":"clip","domains":["printables.com"]}))
@@ -127,7 +158,7 @@ async fn a_rate_limited_search_returns_429_without_changing_saved_health() {
 #[tokio::test]
 async fn saved_test_and_search_update_health_but_drafts_and_invalid_searches_do_not() {
     let db = test_support::postgres().await;
-    let status = Arc::new(AtomicU16::new(200));
+    let status = Arc::new(RwLock::new(StatusCode::OK));
     let api = discover_with_brave_status(&db.pool, status.clone()).await;
     assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
     let connected = api.read().await;
@@ -138,19 +169,24 @@ async fn saved_test_and_search_update_health_but_drafts_and_invalid_searches_do_
         StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(api.read().await, connected);
-    status.store(429, Ordering::Relaxed);
+    *status.write().await = StatusCode::TOO_MANY_REQUESTS;
     assert_eq!(
         api.test(json!({"provider":"brave"})).await,
         StatusCode::TOO_MANY_REQUESTS
     );
     assert_eq!(api.read().await, connected);
-    status.store(201, Ordering::Relaxed);
+    *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
     assert_eq!(
         api.test(json!({"provider":"brave"})).await,
         StatusCode::BAD_GATEWAY
     );
-    assert_eq!(api.read().await["status"]["state"], "not_connected");
-    status.store(401, Ordering::Relaxed);
+    let unavailable = api.read().await;
+    assert_eq!(unavailable["status"]["state"], "not_connected");
+    assert_eq!(
+        unavailable["status"]["reason"],
+        "The search provider could not be reached."
+    );
+    *status.write().await = StatusCode::UNAUTHORIZED;
     assert_eq!(
         api.test(json!({"provider":"brave"})).await,
         StatusCode::UNPROCESSABLE_ENTITY
@@ -166,12 +202,12 @@ async fn saved_test_and_search_update_health_but_drafts_and_invalid_searches_do_
     );
     assert_eq!(api.read().await, rejected);
 
-    status.store(200, Ordering::Relaxed);
+    *status.write().await = StatusCode::OK;
     assert_eq!(api.search("clip").await, StatusCode::OK);
     let recovered = api.read().await;
     assert_eq!(recovered["status"]["state"], "connected");
     assert!(recovered["status"].get("reason").is_none());
-    status.store(201, Ordering::Relaxed);
+    *status.write().await = StatusCode::CREATED;
     assert_eq!(api.search("clip").await, StatusCode::BAD_GATEWAY);
     let unexpected = api.read().await;
     assert_eq!(unexpected["status"]["state"], "not_connected");
@@ -180,7 +216,7 @@ async fn saved_test_and_search_update_health_but_drafts_and_invalid_searches_do_
         "The search provider did not return a usable response."
     );
 
-    status.store(401, Ordering::Relaxed);
+    *status.write().await = StatusCode::UNAUTHORIZED;
     assert_eq!(api.search("clip").await, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(api.read().await["status"]["state"], "not_connected");
     assert_eq!(
@@ -188,6 +224,39 @@ async fn saved_test_and_search_update_health_but_drafts_and_invalid_searches_do_
         StatusCode::NO_CONTENT
     );
     assert!(api.read().await.get("status").is_none());
+}
+
+#[tokio::test]
+async fn a_failed_health_write_does_not_hide_a_successful_search() -> Result<(), sqlx::Error> {
+    let db = test_support::postgres().await;
+    let status = Arc::new(RwLock::new(StatusCode::OK));
+    let api = discover_with_brave_status(&db.pool, status).await;
+    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
+    let connected = api.read().await;
+
+    // Reject health updates in this test database without breaking settings reads.
+    sqlx::query("alter table discover_settings add check (last_check_attempt is null)")
+        .execute(&db.pool)
+        .await?;
+
+    assert_eq!(api.search("clip").await, StatusCode::OK);
+    assert_eq!(api.read().await, connected);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_settings_read_cannot_be_used_to_record_health() -> Result<(), sqlx::Error> {
+    let db = test_support::postgres().await;
+    let api = ApiClient::new(discover_fixture(&db.pool).await);
+    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
+    let connected = api.read().await;
+
+    let profile = PROFILE.parse().expect("fixture profile is a UUID");
+    let settings = store::read(&db.pool, profile).await?;
+    store::record_check(&db.pool, profile, &settings, Some("not a provider check")).await?;
+
+    assert_eq!(api.read().await, connected);
+    Ok(())
 }
 
 #[derive(Default)]

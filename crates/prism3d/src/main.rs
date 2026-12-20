@@ -136,7 +136,23 @@ async fn run() -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
-    axum::serve(listener, prism3d::router(state))
+    serve(listener, prism3d::router(state)).await
+}
+
+async fn serve(listener: tokio::net::TcpListener, router: axum::Router) -> Result<(), String> {
+    // Install the shutdown handler before announcing readiness. Docker sends SIGTERM.
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|error| format!("could not listen for SIGTERM: {error}"))?;
+    let shutdown = async move {
+        #[cfg(unix)]
+        terminate.recv().await;
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    tracing::info!(address = ?listener.local_addr(), "prism3d listening");
+    axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown)
         .await
         .map_err(|error| format!("server failed: {error}"))
 }

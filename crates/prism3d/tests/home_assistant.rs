@@ -4,6 +4,9 @@ mod common;
 mod power_control;
 #[path = "home_assistant/saved_connection.rs"]
 mod saved_connection;
+#[cfg(unix)]
+#[path = "home_assistant/startup.rs"]
+mod startup;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

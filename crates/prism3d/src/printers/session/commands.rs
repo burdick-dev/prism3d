@@ -3,11 +3,25 @@
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
-use super::{SendError, Session, Sessions, Tasks};
+use super::{Session, Sessions, Tasks};
 use crate::permissions::{self, Action};
 use crate::printers::protocol::{Control, ControlError, Live};
 use crate::printers::store;
 use crate::sign_in;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SendError {
+    Forbidden,
+    /// No session is running for that printer, because it is not saved or was removed.
+    NotWatched,
+    Control(ControlError),
+}
+
+impl From<ControlError> for SendError {
+    fn from(error: ControlError) -> Self {
+        Self::Control(error)
+    }
+}
 
 pub(super) enum Command {
     Control(ControlCommand),

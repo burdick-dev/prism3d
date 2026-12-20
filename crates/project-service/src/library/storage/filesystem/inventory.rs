@@ -246,16 +246,21 @@ mod tests {
     use super::*;
     use crate::library::storage::run;
 
+    fn model_directory() -> io::Result<tempfile::TempDir> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("model.step"), [1; 4096])?;
+        Ok(dir)
+    }
+
     #[tokio::test]
     async fn cancelled_scan_stops_hashing_and_releases_its_worker() {
         static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("model.step"), [1; 4096]).unwrap();
-        let root = Root::open(&dir.path().canonicalize().unwrap()).unwrap();
         let (started, ready) = tokio::sync::oneshot::channel();
         let (release, stalled) = std::sync::mpsc::channel();
         let (finished, result) = tokio::sync::oneshot::channel();
         let scan = tokio::spawn(run(&WORKERS, "scan", move || {
+            let dir = model_directory()?;
+            let root = Root::open(&dir.path().canonicalize()?)?;
             let before = root.stat("model.step")?;
             started.send(()).unwrap();
             stalled.recv().unwrap();

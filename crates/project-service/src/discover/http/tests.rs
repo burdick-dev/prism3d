@@ -2,6 +2,7 @@
 
 mod health;
 mod ownership;
+mod searxng_selection;
 
 use std::collections::HashMap;
 
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 use super::*;
+use provider::searxng::fixture_config;
 
 const PROFILE: &str = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
 const OTHER: &str = "2abb7249-545c-4439-ac38-707b6a932f1c";
@@ -89,6 +91,8 @@ async fn searxng(
 ) -> Json<Value> {
     assert!(!headers.contains_key("authorization"));
     assert!(!headers.contains_key("x-subscription-token"));
+    assert_eq!(form["engines"], "duckduckgo");
+    assert!(!form.contains_key("categories"));
     if form["q"] == "example (site:example.com)" {
         return Json(json!({"results":[],"unresponsive_engines":[]}));
     }
@@ -99,7 +103,7 @@ async fn searxng(
             {"title":"Imitation", "url":"https://space.snapmaker.com.example/models/42"}
         ]}));
     }
-    assert_eq!(form["pageno"], "2");
+    assert_eq!(form["q"], "clip (site:printables.com)");
     let results: Vec<_> = (1..=13)
         .map(|i| {
             json!({
@@ -129,6 +133,7 @@ impl ApiClient {
             Router::new()
                 .route("/brave", get(brave))
                 .route("/tavily", post(tavily))
+                .route("/config", get(|| async { Json(fixture_config()) }))
                 .route("/searxng", post(searxng)),
         )
         .await
@@ -170,6 +175,19 @@ impl ApiClient {
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["Cache-Control"], "private, no-store");
         response.json().await.unwrap()
+    }
+
+    async fn save_engines(&self, profile: &str, engines: &[&str]) -> Reply {
+        self.request(Method::PUT, "searxng", profile)
+            .json(&json!({"engines":engines}))
+            .send()
+            .await
+            .unwrap()
+    }
+
+    async fn choose_duckduckgo(&self) {
+        let reply = self.save_engines(PROFILE, &["duckduckgo"]).await;
+        assert_eq!(reply.status(), StatusCode::NO_CONTENT);
     }
 
     async fn edit(&self, body: Value) -> StatusCode {
@@ -264,7 +282,13 @@ async fn all_five_public_communities_and_a_personal_site_can_be_searched_togethe
             ]}))
         }),
     );
-    let api = ApiClient::with_providers(&db.pool, None, providers).await;
+    let api = ApiClient::with_providers(
+        &db.pool,
+        None,
+        providers.route("/config", get(|| async { Json(fixture_config()) })),
+    )
+    .await;
+    api.choose_duckduckgo().await;
     let add = json!({"action":"add_community","community":{"name":"Model Club","domain":"models.example"}});
     assert_eq!(api.edit(add).await, StatusCode::NO_CONTENT);
     let settings = api.settings(PROFILE).await;
@@ -285,6 +309,7 @@ async fn all_five_public_communities_and_a_personal_site_can_be_searched_togethe
 async fn snapmaker_space_is_searchable_without_a_community_login_or_search_key() {
     let db = test_support::postgres().await;
     let api = ApiClient::start(&db.pool, None).await;
+    api.choose_duckduckgo().await;
     let settings = api.settings(PROFILE).await;
     assert!(settings["communities"].as_array().unwrap().contains(
         &json!({"name":"Snapmaker Space","domain":"space.snapmaker.com","custom":false})
@@ -306,11 +331,18 @@ async fn snapmaker_space_is_searchable_without_a_community_login_or_search_key()
 async fn bundled_search_pages_and_tests_without_a_vault_or_hosted_key() {
     let db = test_support::postgres().await;
     let api = ApiClient::start(&db.pool, None).await;
-    assert_eq!(api.test("searxng").await, StatusCode::NO_CONTENT);
-    let body = json!({"provider":"searxng","query":"clip","domains":["printables.com"],"page":2});
+    api.choose_duckduckgo().await;
+    assert_eq!(api.test("searxng").await, StatusCode::OK);
+    let mut body = json!({"provider":"searxng","query":"clip","domains":["printables.com"]});
+    let first = api.page(body.clone()).await;
+    body["page"] = json!(2);
+    body["searxng_revision"] = first["searxng_revision"].clone();
     let page = api.page(body).await;
+    assert_eq!(page["searxng_revision"], first["searxng_revision"]);
+    assert_eq!(page["searxng_engines"], json!(["duckduckgo"]));
     assert_eq!(page["results"].as_array().unwrap().len(), 13);
     assert_eq!(page["partial"], true);
+    assert!(page.get("failed_engines").is_none());
     assert_eq!(page["next_page"], 3);
     let leaked = api
         .post("test", json!({"provider":"searxng","api_key":SEARCH_KEY}))

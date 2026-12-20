@@ -231,9 +231,10 @@ async fn remove(
 ) -> ApiResult {
     let removed = store::remove(&state.pool, id)
         .await
-        .map_err(error::internal("remove an AI provider"))?;
-    if !removed {
-        return Err(NOT_FOUND);
+        .map_err(error::internal("remove an AI provider"))?
+        .ok_or(NOT_FOUND)?;
+    if removed.kind.signs_in() {
+        super::chatgpt::revoke(&state, &removed).await;
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }

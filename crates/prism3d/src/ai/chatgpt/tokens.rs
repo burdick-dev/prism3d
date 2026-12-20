@@ -7,6 +7,7 @@ use jsonwebtoken::decode_header;
 use reqwest::header::HeaderMap;
 use serde::Deserialize;
 use serde_json::Value;
+use url::Url;
 
 use super::sign_in::PLAN_SCOPE;
 use super::sign_in::REDIRECT_URI;
@@ -17,6 +18,8 @@ use crate::ai::reach::Destination;
 use crate::ai::reach::Failure;
 use crate::ai::reach::Reach;
 use crate::ai::reach::Sending;
+use crate::ai::reach::answered;
+use crate::ai::reach::same_origin;
 use crate::sign_in::Jwks;
 use crate::sign_in::decoding_key;
 use crate::sign_in::select_key;
@@ -86,6 +89,42 @@ pub async fn refresh(reach: &Reach, client_id: &str, refresh: &str) -> Result<To
         Some(code) if SIGN_IN_AGAIN.contains(&code.as_str()) => Err(Failure::SignInAgain),
         Some(_) => Err(Failure::Status),
     }
+}
+
+/// Revokes a saved sign-in's refresh token at the revocation endpoint OpenAI's discovery names.
+pub async fn revoke(reach: &Reach, client_id: &str, refresh: &str) -> Result<(), Failure> {
+    let endpoint = revocation_endpoint(reach).await?;
+    let form = [
+        ("token", refresh),
+        ("token_type_hint", "refresh_token"),
+        ("client_id", client_id),
+    ];
+    let to = Destination {
+        url: &endpoint,
+        any_address: true,
+    };
+    let answer = reach
+        .ask(&to, HeaderMap::new(), Sending::Form(&form))
+        .await?;
+    answered(answer.status)
+}
+
+/// The revocation endpoint, only on OpenAI's accounts service itself.
+async fn revocation_endpoint(reach: &Reach) -> Result<String, Failure> {
+    let auth = reach.endpoints.chatgpt_auth.as_str();
+    let url = format!("{auth}/.well-known/openid-configuration");
+    let to = Destination {
+        url: &url,
+        any_address: true,
+    };
+    let discovery = reach.get_json(&to, HeaderMap::new()).await?;
+    let endpoint = discovery.get("revocation_endpoint").and_then(Value::as_str);
+    let endpoint = endpoint.and_then(|endpoint| Url::parse(endpoint).ok());
+    let home = Url::parse(auth).map_err(|_| Failure::Answer)?;
+    endpoint
+        .filter(|endpoint| same_origin(&home, endpoint))
+        .map(String::from)
+        .ok_or(Failure::Answer)
 }
 
 /// Why a sign-in did not finish: the address or ChatGPT's answer, or reaching OpenAI.

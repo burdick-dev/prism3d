@@ -142,3 +142,5 @@ fn settings_key() -> Option<prism3d::SettingsKey> {
 mod connect;
 #[path = "ai_chatgpt/refresh.rs"]
 mod refresh;
+#[path = "ai_chatgpt/remove.rs"]
+mod remove;

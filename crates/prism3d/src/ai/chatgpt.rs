@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use credential::Credential;
 pub use credential::access_token;
+pub use credential::revoke;
 use credential::unreached;
 use sign_in::Pending;
 use sign_in::Refusal;

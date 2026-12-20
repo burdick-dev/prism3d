@@ -1,0 +1,136 @@
+.search-providers {
+  display: grid;
+  gap: 0.75rem;
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+.search-providers a {
+  color: var(--ink);
+}
+
+.search-provider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  gap: 0.75rem;
+  border: 0;
+}
+
+.search-provider strong,
+.search-providers button,
+.search-provider > a {
+  font: var(--type-body-strong);
+}
+
+.search-provider p {
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.search-provider time::before {
+  content: " · ";
+}
+
+.search-providers button,
+.search-provider > a {
+  min-height: 2.5rem;
+}
+
+.search-provider > a {
+  padding: 0.55rem 0.9rem;
+  border-radius: 999px;
+  text-decoration: none;
+}
+
+.search-providers button.secondary:not(:disabled),
+.search-provider > a {
+  color: var(--ink);
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--field);
+}
+
+.search-providers button.secondary:not(:disabled):hover,
+.search-provider > a:hover {
+  background: var(--sunken);
+}
+
+.dialog.provider-dialog {
+  width: min(40.375rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  font: var(--type-body);
+}
+
+.provider-dialog .dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+.provider-dialog .dialog-body h2 {
+  font: var(--type-headline);
+}
+
+.provider-dialog .discover-settings-form {
+  padding: 0;
+  border: 0;
+}
+
+.provider-dialog button:not(.link) {
+  border-radius: 0.625rem;
+}
+
+.provider-summary {
+  margin: 0;
+  border-radius: 0.625rem;
+  padding: 0.875rem;
+  border: 1px solid var(--line);
+}
+
+.provider-summary dt {
+  font: var(--type-label);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.provider-summary dd {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0;
+}
+
+.provider-summary dd + dt {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  margin-top: 0.75rem;
+}
+
+.provider-summary time {
+  color: var(--muted);
+}
+
+.provider-summary span {
+  font: var(--type-body-strong);
+}
+
+.provider-summary span::before {
+  display: inline-block;
+  content: "";
+  border-radius: 50%;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.5rem;
+  background: var(--status-finished);
+}
+
+.provider-summary .check-failed::before {
+  background: var(--status-failed);
+}

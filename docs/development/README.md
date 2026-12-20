@@ -24,7 +24,9 @@ The Library and Workspace links open `/projects/library` and `/projects/workspac
 
 The service starts against an empty Postgres with its own `_project_migrations` history. To build the standalone navigation from `web/`, run `bunx vite build -c vite.projects.config.ts --mode standalone --outDir ../dist-projects-standalone`. That mode changes the brand and navigation only. It expects the host to supply `/settings` and trusted sign-in, not a printer service. Standalone sign-in is not implemented by this build. Do not expose the service directly or accept profile headers from clients.
 
-Discover shows transient web results only. It passes along available Brave Web Search thumbnails served by Brave's image proxy; it does not make a separate image search, persist queries or results, or fetch pages from the communities. Read the provider's terms before using it, including any end-user obligations if you operate access on behalf of others.
+Discover shows transient web results only. [Built-in SearXNG and hosted search](../guides/discover.md) are independent. Compose sets `PROJECT_SEARXNG_ENABLED=true` and mounts `/run/project-search/searxng.sock` for Projects to call SearXNG. Keep SearXNG on its own network: it needs internet access, but must not reach the Projects listener that trusts Caddy's profile header. Run `sh scripts/check-project-search.sh` to check network separation and socket access without submitting a search.
+
+`POST /api/projects/discover/search` requires a provider, a query and selected domains. `page` starts at 1; `next_page` is null at the end. A partial result indicates upstream failures. A provider outage never triggers automatic fallback. Only Brave-proxied preview URLs are accepted, regardless of the selected provider. Do not fetch community pages or persist search history.
 
 Optionally set `PROJECT_DISCOVER_COMMUNITIES` to a JSON array of `{ "name": "...", "domain": "..." }` entries to replace the default MakerWorld, Printables and Thingiverse filters. Custom communities added in Settings are private to each profile. `PROJECT_WEB_ROOT` points the binary at the built Projects app when running outside the image.
 

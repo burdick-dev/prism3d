@@ -3,7 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
-import { archive, searchPath, settings, settingsPath, storagePath, workshop } from "./fixtures";
+import { archive, emptyPage, searchPath, settings, settingsPath, storagePath, workshop } from "./fixtures";
 
 const library = "/api/projects/library";
 const inbox = "/api/projects/inbox";
@@ -35,7 +35,7 @@ function open(path: string, inboxes: string[]) {
     [`GET ${library}`]: { body: { storage_configured: true, projects: [], inboxes } },
     [`GET ${storagePath}`]: { body: { locations: [workshop, archive] } },
     [`GET ${settingsPath}`]: { body: settings },
-    [`POST ${searchPath}`]: { body: { results: [listing] } },
+    [`POST ${searchPath}`]: { body: { ...emptyPage, results: [listing] } },
     [`GET ${inbox}`]: ({ query }) =>
       new URLSearchParams(query).get("name") === downloads
         ? { body: { files: [file], truncated: false } }

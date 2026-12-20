@@ -1,4 +1,3 @@
-use tokio::sync::Notify;
 use tokio::sync::RwLock;
 
 use super::*;
@@ -6,26 +5,24 @@ use super::*;
 #[tokio::test]
 async fn save_verifies_before_creating_or_replacing_a_connection() {
     let db = test_support::postgres().await;
-    let api = ApiClient::new(discover_fixture(&db.pool).await);
+    let api = ApiClient::start(&db.pool, Some(fixture_vault())).await;
+    let empty = api.settings(PROFILE).await;
     for (key, expected) in [
         ("bad-key", StatusCode::UNPROCESSABLE_ENTITY),
         ("quota-exhausted", StatusCode::TOO_MANY_REQUESTS),
     ] {
         assert_eq!(api.save("brave", key).await, expected);
-        let settings = api.read().await;
-        assert_eq!(settings["provider"], Value::Null);
-        assert_eq!(settings["has_api_key"], false);
-        assert!(settings.get("status").is_none());
+        assert_eq!(api.settings(PROFILE).await, empty);
     }
 
-    assert_eq!(api.save("mojeek", MOJEEK_KEY).await, StatusCode::NO_CONTENT);
-    let saved = api.read().await;
-    assert_eq!(saved["status"]["state"], "connected");
-    assert!(
-        saved["status"]["checked_at"]
-            .as_str()
-            .unwrap()
-            .ends_with('Z')
+    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
+    let saved = api.settings(PROFILE).await;
+    assert_connected(&saved["providers"][1]);
+    assert_eq!(api.test("tavily").await, StatusCode::CONFLICT);
+    assert_eq!(
+        api.edit(json!({"action":"save_provider","provider":"brave"}))
+            .await,
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     for (key, expected) in [
         ("bad-key", StatusCode::UNPROCESSABLE_ENTITY),
@@ -34,13 +31,10 @@ async fn save_verifies_before_creating_or_replacing_a_connection() {
         ("unrecognized-reply", StatusCode::BAD_GATEWAY),
         ("oversized-reply", StatusCode::BAD_GATEWAY),
     ] {
-        assert_eq!(api.save("brave", key).await, expected);
-        assert_eq!(api.read().await, saved);
+        assert_eq!(api.save("brave", key).await, expected, "save case: {key}");
+        assert_eq!(api.settings(PROFILE).await, saved);
     }
-    assert_eq!(
-        api.test(json!({"provider":"mojeek"})).await,
-        StatusCode::NO_CONTENT
-    );
+    assert_eq!(api.test("brave").await, StatusCode::NO_CONTENT);
     assert_eq!(
         api.save("brave", "valid-empty-reply").await,
         StatusCode::NO_CONTENT
@@ -51,60 +45,33 @@ async fn save_verifies_before_creating_or_replacing_a_connection() {
 async fn previously_saved_credentials_stay_unchecked_until_the_first_test() {
     let db = test_support::postgres().await;
     let vault = fixture_vault();
-    let providers = provider_fixture().await;
-    let api = ApiClient::new(discover_with_vault(&db.pool, &providers, Some(vault.clone())).await);
+    let api = ApiClient::start(&db.pool, Some(vault.clone())).await;
     let profile = PROFILE.parse().unwrap();
     let credential = vault.seal(profile, "brave", SEARCH_KEY).unwrap();
     sqlx::query(
-        "insert into discover_settings (profile_id, provider, credential) values ($1, 'brave', $2)",
+        "insert into discover_credentials (profile_id, provider, credential) values ($1, 'brave', $2)",
     )
     .bind(profile)
     .bind(credential)
     .execute(&db.pool)
     .await
     .unwrap();
-    let before = api.read().await;
+    let before = api.brave().await;
     assert_eq!(before["has_api_key"], true);
     assert_eq!(before["key_needs_replacement"], false);
-    assert_eq!(before["status"]["state"], "not_connected");
-    assert!(before["status"].get("checked_at").is_none());
-    assert_eq!(
-        api.test(json!({"provider":"brave"})).await,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(api.read().await["status"]["state"], "connected");
-}
-
-#[tokio::test]
-async fn settings_show_a_saved_connection_is_unavailable_without_a_vault() {
-    let db = test_support::postgres().await;
-    let providers = provider_fixture().await;
-    let original = ApiClient::new(discover_with(&db.pool, &providers).await);
-    assert_eq!(
-        original.save("brave", SEARCH_KEY).await,
-        StatusCode::NO_CONTENT
-    );
-    let connected = original.read().await;
-
-    let api = ApiClient::new(discover_with_vault(&db.pool, &providers, None).await);
-    let settings = api.read().await;
-    assert_eq!(settings["provider"], "brave");
-    assert_eq!(settings["has_api_key"], true);
-    assert_eq!(settings["credentials_available"], false);
-    assert_eq!(settings["key_needs_replacement"], false);
-    assert_eq!(
-        settings["status"],
-        json!({
-            "state": "not_connected",
-            "reason": "Search credentials are unavailable on this server."
-        })
-    );
-    assert_eq!(api.search("clip").await, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(
-        api.test(json!({"provider":"brave"})).await,
-        StatusCode::SERVICE_UNAVAILABLE
-    );
-    assert_eq!(original.read().await, connected);
+    assert_eq!(before["connection_revision"], "0");
+    assert_unchecked(&before);
+    assert_eq!(api.test("brave").await, StatusCode::NO_CONTENT);
+    let after = api.brave().await;
+    assert_connected(&after);
+    let seconds: i64 = sqlx::query_scalar(
+        "select floor(extract(epoch from checked_at))::bigint from discover_credentials",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(after["checked_at"], seconds);
+    assert_eq!(after["connection_revision"], before["connection_revision"]);
 }
 
 async fn brave_response(
@@ -124,269 +91,195 @@ async fn brave_response(
     (status, Json(json!({"web":{"results":[]}})))
 }
 
-async fn discover_with_brave_status(pool: &PgPool, status: Arc<RwLock<StatusCode>>) -> ApiClient {
-    let providers = fixture(
-        Router::new()
-            .route("/brave", get(brave_response))
-            .with_state(status),
-    )
-    .await;
-    ApiClient::new(discover_with(pool, &providers).await)
+async fn connected_brave(pool: &PgPool) -> (ApiClient, Arc<RwLock<StatusCode>>) {
+    let status = Arc::new(RwLock::new(StatusCode::OK));
+    let routes = Router::new()
+        .route("/brave", get(brave_response))
+        .route("/tavily", post(tavily))
+        .with_state(status.clone());
+    let api = ApiClient::with_providers(pool, Some(fixture_vault()), routes).await;
+    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
+    (api, status)
 }
 
 #[tokio::test]
-async fn a_rate_limited_search_returns_429_without_changing_saved_health() {
+async fn missing_or_rotated_vault_masks_saved_health_without_changing_it() {
     let db = test_support::postgres().await;
-    let status = Arc::new(RwLock::new(StatusCode::OK));
-    let api = discover_with_brave_status(&db.pool, status.clone()).await;
-    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
-    let connected = api.read().await;
-    assert_eq!(connected["status"]["state"], "connected");
+    let (original, status) = connected_brave(&db.pool).await;
+    *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
+    assert_eq!(original.test("brave").await, StatusCode::BAD_GATEWAY);
+    let saved = original.brave().await;
+    assert_eq!(saved["key_needs_replacement"], false);
+    assert!(saved["connection_error"].is_string());
+    assert!(saved["checked_at"].is_i64());
+
+    let missing = ApiClient::start(&db.pool, None).await;
+    let settings = missing.settings(PROFILE).await;
+    let choice = &settings["providers"][1];
+    assert_eq!(settings["credentials_available"], false);
+    assert_eq!(choice["has_api_key"], true);
+    assert_eq!(choice["key_needs_replacement"], false);
+    assert_unchecked(choice);
+    assert_eq!(
+        missing.search("clip").await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(missing.test("brave").await, StatusCode::SERVICE_UNAVAILABLE);
+
+    let rotated = ApiClient::start(&db.pool, Some(fixture_vault())).await;
+    let settings = rotated.settings(PROFILE).await;
+    let choice = &settings["providers"][1];
+    assert_eq!(settings["credentials_available"], true);
+    assert_eq!(choice["has_api_key"], true);
+    assert_eq!(choice["key_needs_replacement"], true);
+    assert_unchecked(choice);
+    assert_eq!(rotated.search("clip").await.status(), StatusCode::CONFLICT);
+    assert_eq!(rotated.test("brave").await, StatusCode::CONFLICT);
+    assert_eq!(original.brave().await, saved);
+    assert_eq!(
+        rotated.save("brave", SEARCH_KEY).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_connected(&rotated.brave().await);
+}
+
+#[tokio::test]
+async fn draft_checks_and_rate_limits_leave_saved_health_untouched() {
+    let db = test_support::postgres().await;
+    let (api, status) = connected_brave(&db.pool).await;
+    let connected = api.brave().await;
+    assert_connected(&connected);
+    let draft = json!({"provider":"brave","api_key":"bad-key"});
+    assert_eq!(
+        api.post("test", draft).await.status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(api.brave().await, connected);
 
     *status.write().await = StatusCode::TOO_MANY_REQUESTS;
-    let response = api
-        .request(Method::POST, "search")
-        .json(&json!({"query":"clip","domains":["printables.com"]}))
-        .send()
-        .await
-        .unwrap();
+    assert_eq!(api.test("brave").await, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(api.brave().await, connected);
+    let response = api.search("clip").await;
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(response.bytes().await.unwrap().is_empty());
-    assert_eq!(api.read().await, connected);
+    assert_eq!(api.brave().await, connected);
+
+    // A limit must not clear a prior error either, even within the same clock second.
+    *status.write().await = StatusCode::UNAUTHORIZED;
+    assert_eq!(api.test("brave").await, StatusCode::UNPROCESSABLE_ENTITY);
+    let rejected = api.brave().await;
+    *status.write().await = StatusCode::TOO_MANY_REQUESTS;
+    assert_eq!(api.test("brave").await, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        api.search("clip").await.status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(api.brave().await, rejected);
 }
 
 #[tokio::test]
-async fn saved_test_and_search_update_health_but_drafts_and_invalid_searches_do_not() {
+async fn saved_checks_and_searches_report_distinct_errors_only_for_the_selected_provider() {
     let db = test_support::postgres().await;
-    let status = Arc::new(RwLock::new(StatusCode::OK));
-    let api = discover_with_brave_status(&db.pool, status.clone()).await;
-    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
-    let connected = api.read().await;
-    assert_eq!(connected["status"]["state"], "connected");
-    assert_eq!(
-        api.test(json!({"provider":"brave","api_key":"bad-key"}))
-            .await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    assert_eq!(api.read().await, connected);
-    *status.write().await = StatusCode::TOO_MANY_REQUESTS;
-    assert_eq!(
-        api.test(json!({"provider":"brave"})).await,
-        StatusCode::TOO_MANY_REQUESTS
-    );
-    assert_eq!(api.read().await, connected);
+    let (api, status) = connected_brave(&db.pool).await;
+    assert_eq!(api.save("tavily", TAVILY_KEY).await, StatusCode::NO_CONTENT);
+    let saved = api.settings(PROFILE).await;
+    let brave = &saved["providers"][1];
+    let tavily = &saved["providers"][2];
+    assert_connected(brave);
+    assert_connected(tavily);
     *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
+    assert_eq!(api.test("brave").await, StatusCode::BAD_GATEWAY);
     assert_eq!(
-        api.test(json!({"provider":"brave"})).await,
-        StatusCode::BAD_GATEWAY
-    );
-    let unavailable = api.read().await;
-    assert_eq!(unavailable["status"]["state"], "not_connected");
-    assert_eq!(
-        unavailable["status"]["reason"],
+        api.brave().await["connection_error"],
         "The search provider could not be reached."
     );
+
     *status.write().await = StatusCode::UNAUTHORIZED;
+    assert_eq!(api.test("brave").await, StatusCode::UNPROCESSABLE_ENTITY);
+    let rejected = api.brave().await;
     assert_eq!(
-        api.test(json!({"provider":"brave"})).await,
-        StatusCode::UNPROCESSABLE_ENTITY
+        rejected["connection_error"],
+        "The provider rejected the saved API key."
     );
-    let rejected = api.read().await;
-    assert_eq!(rejected["status"]["state"], "not_connected");
-    assert!(rejected["status"]["reason"].as_str().is_some());
     assert_eq!(rejected["has_api_key"], true);
-    assert_eq!(api.search("").await, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(
-        api.search(&"a ".repeat(80)).await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    assert_eq!(api.read().await, rejected);
+    assert_eq!(api.settings(PROFILE).await["providers"][2], *tavily);
 
     *status.write().await = StatusCode::OK;
-    assert_eq!(api.search("clip").await, StatusCode::OK);
-    let recovered = api.read().await;
-    assert_eq!(recovered["status"]["state"], "connected");
-    assert!(recovered["status"].get("reason").is_none());
+    assert_eq!(api.search("clip").await.status(), StatusCode::OK);
+    assert_connected(&api.brave().await);
     *status.write().await = StatusCode::CREATED;
-    assert_eq!(api.search("clip").await, StatusCode::BAD_GATEWAY);
-    let unexpected = api.read().await;
-    assert_eq!(unexpected["status"]["state"], "not_connected");
+    assert_eq!(api.search("clip").await.status(), StatusCode::BAD_GATEWAY);
     assert_eq!(
-        unexpected["status"]["reason"],
+        api.brave().await["connection_error"],
         "The search provider did not return a usable response."
     );
 
     *status.write().await = StatusCode::UNAUTHORIZED;
-    assert_eq!(api.search("clip").await, StatusCode::UNPROCESSABLE_ENTITY);
-    let rejected = api.read().await;
-    assert_eq!(rejected["status"]["state"], "not_connected");
     assert_eq!(
-        rejected["provider_revision"],
-        connected["provider_revision"]
+        api.search("clip").await.status(),
+        StatusCode::UNPROCESSABLE_ENTITY
     );
-    assert_eq!(api.remove(&rejected).await, StatusCode::NO_CONTENT);
-    assert!(api.read().await.get("status").is_none());
+    let rejected = api.brave().await;
+    assert_eq!(
+        rejected["connection_error"],
+        "The provider rejected the saved API key."
+    );
+    assert_eq!(
+        rejected["connection_revision"],
+        brave["connection_revision"]
+    );
+    assert_eq!(api.remove(brave).await, StatusCode::NO_CONTENT);
+    let removed = api.settings(PROFILE).await;
+    assert_unchecked(&removed["providers"][1]);
+    assert_eq!(removed["providers"][2], *tavily);
+}
+
+#[tokio::test]
+async fn invalid_and_operator_only_searches_do_not_change_a_saved_error() {
+    let db = test_support::postgres().await;
+    let (api, status) = connected_brave(&db.pool).await;
+    *status.write().await = StatusCode::UNAUTHORIZED;
+    assert_eq!(api.test("brave").await, StatusCode::UNPROCESSABLE_ENTITY);
+    let rejected = api.brave().await;
+    *status.write().await = StatusCode::OK;
+    assert_eq!(
+        api.search("").await.status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let invalid_page =
+        json!({"provider":"brave","query":"clip","domains":["printables.com"],"page":0});
+    assert_eq!(
+        api.post("search", invalid_page).await.status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let response = api.search(&"a ".repeat(80)).await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"code":"scope_too_long"})
+    );
+    assert_eq!(api.search("!!g").await.status(), StatusCode::OK);
+    assert_eq!(api.brave().await, rejected);
 }
 
 #[tokio::test]
 async fn a_failed_health_write_does_not_hide_a_successful_test_or_search() -> Result<(), sqlx::Error>
 {
     let db = test_support::postgres().await;
-    let status = Arc::new(RwLock::new(StatusCode::OK));
-    let api = discover_with_brave_status(&db.pool, status).await;
-    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
-    let connected = api.read().await;
+    let (api, status) = connected_brave(&db.pool).await;
+    *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
+    assert_eq!(api.test("brave").await, StatusCode::BAD_GATEWAY);
+    let unavailable = api.brave().await;
 
-    // Reject health updates in this test database without breaking settings reads.
-    sqlx::query("alter table discover_settings add check (last_check_attempt is null)")
-        .execute(&db.pool)
-        .await?;
-
-    assert_eq!(
-        api.test(json!({"provider":"brave"})).await,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(api.search("clip").await, StatusCode::OK);
-    assert_eq!(api.read().await, connected);
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_settings_read_cannot_be_used_to_record_health() -> Result<(), sqlx::Error> {
-    let db = test_support::postgres().await;
-    let api = ApiClient::new(discover_fixture(&db.pool).await);
-    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
-    let connected = api.read().await;
-
-    let profile = PROFILE.parse().expect("fixture profile is a UUID");
-    let settings = store::read(&db.pool, profile).await?;
-    store::record_check(&db.pool, profile, &settings, Some("not a provider check")).await?;
-
-    assert_eq!(api.read().await, connected);
-    Ok(())
-}
-
-#[derive(Default)]
-struct ProviderGate {
-    entered: Notify,
-    release: Notify,
-}
-
-impl ProviderGate {
-    async fn pause_reply(&self) {
-        self.entered.notify_one();
-        self.release.notified().await;
-    }
-
-    async fn wait_for_request(&self) {
-        tokio::time::timeout(std::time::Duration::from_secs(5), self.entered.notified())
-            .await
-            .expect("provider received the request");
-    }
-}
-
-async fn slow_failed_search(
-    State(gate): State<Arc<ProviderGate>>,
-    Query(query): Query<HashMap<String, String>>,
-) -> (StatusCode, Json<Value>) {
-    if query["q"] == "slow (site:printables.com)" {
-        gate.pause_reply().await;
-        return (StatusCode::UNAUTHORIZED, Json(json!({})));
-    }
-    (StatusCode::OK, Json(json!({"web":{"results":[]}})))
-}
-
-#[tokio::test]
-async fn an_older_search_cannot_replace_a_newer_check_or_connection() {
-    let db = test_support::postgres().await;
-    let gate = Arc::new(ProviderGate::default());
-    let providers = fixture(
-        Router::new()
-            .route("/brave", get(slow_failed_search))
-            .with_state(gate.clone()),
+    // Reject new health writes in this database without invalidating existing rows.
+    sqlx::query(
+        "alter table discover_credentials add check (last_check_attempt is null) not valid",
     )
-    .await;
-    let api = Arc::new(ApiClient::new(discover_with(&db.pool, &providers).await));
-    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
-    for replace in [false, true] {
-        let client = api.clone();
-        let old = tokio::spawn(async move { client.search("slow").await });
-        gate.wait_for_request().await;
-        if replace {
-            assert_eq!(
-                api.save("brave", "replacement-fixture-key").await,
-                StatusCode::NO_CONTENT
-            );
-        } else {
-            assert_eq!(
-                api.test(json!({"provider":"brave"})).await,
-                StatusCode::NO_CONTENT
-            );
-        }
-        let current = api.read().await;
-        assert_eq!(current["status"]["state"], "connected");
-        gate.release.notify_one();
-        assert_eq!(old.await.unwrap(), StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(api.read().await, current);
-    }
-}
-
-async fn slow_verification(State(gate): State<Arc<ProviderGate>>) -> Json<Value> {
-    gate.pause_reply().await;
-    Json(json!({"web":{"results":[]}}))
-}
-
-#[tokio::test]
-async fn removing_a_provider_cancels_a_pending_verified_save() {
-    let db = test_support::postgres().await;
-    let gate = Arc::new(ProviderGate::default());
-    let providers = fixture(
-        Router::new()
-            .route("/brave", get(slow_verification))
-            .with_state(gate.clone()),
-    )
-    .await;
-    let api = Arc::new(ApiClient::new(discover_with(&db.pool, &providers).await));
-    let unconfigured = api.read().await;
-    assert_eq!(unconfigured["has_api_key"], false);
-    let client = api.clone();
-    let save = tokio::spawn(async move { client.save("brave", SEARCH_KEY).await });
-    gate.wait_for_request().await;
-    assert_eq!(api.remove(&unconfigured).await, StatusCode::NO_CONTENT);
-    gate.release.notify_one();
-    assert_eq!(save.await.unwrap(), StatusCode::CONFLICT);
-    let removed = api.read().await;
-    assert_eq!(removed["has_api_key"], false);
-    assert!(removed.get("status").is_none());
-    assert_ne!(
-        removed["provider_revision"],
-        unconfigured["provider_revision"]
-    );
-}
-
-#[tokio::test]
-async fn stale_removal_does_not_clear_a_same_provider_replacement() {
-    let db = test_support::postgres().await;
-    let api = ApiClient::new(discover_fixture(&db.pool).await);
-    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
-    let confirmed = api.read().await;
-    assert_eq!(
-        api.save("brave", "valid-empty-reply").await,
-        StatusCode::NO_CONTENT
-    );
-    let replacement = api.read().await;
-
-    assert_eq!(api.remove(&confirmed).await, StatusCode::CONFLICT);
-    assert_eq!(api.read().await, replacement);
-    assert_eq!(
-        api.update(json!({"action":"remove_provider"})).await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    assert_eq!(
-        api.update(json!({"action":"remove_provider","provider_revision":"not-a-revision"}))
-            .await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    assert_eq!(api.remove(&replacement).await, StatusCode::NO_CONTENT);
-    assert_eq!(api.read().await["has_api_key"], false);
+    .execute(&db.pool)
+    .await?;
+    *status.write().await = StatusCode::OK;
+    assert_eq!(api.test("brave").await, StatusCode::NO_CONTENT);
+    assert_eq!(api.search("clip").await.status(), StatusCode::OK);
+    assert_eq!(api.brave().await, unavailable);
+    Ok(())
 }

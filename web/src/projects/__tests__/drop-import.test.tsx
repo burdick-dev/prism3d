@@ -8,7 +8,16 @@ import type { SearchResult } from "../data/api";
 import { fileProblem } from "../data/import-file";
 import { useSaveProject } from "../data/use-library";
 import { ImportDialog } from "../library/import-download";
-import { archive, offline, searchPath, settings, settingsPath, storagePath, workshop } from "./fixtures";
+import {
+  archive,
+  emptyPage,
+  offline,
+  searchPath,
+  settingsPath,
+  storagePath,
+  withMakerWorld,
+  workshop,
+} from "./fixtures";
 
 const library = "/api/projects/library";
 const listing = {
@@ -60,8 +69,8 @@ async function discover(results: SearchResult[]) {
   const api = fakeApi({
     [`GET ${library}`]: { body: { storage_configured: true, projects: [] } },
     [`GET ${storagePath}`]: { body: { locations: [workshop] } },
-    [`GET ${settingsPath}`]: { body: settings },
-    [`POST ${searchPath}`]: { body: { results } },
+    [`GET ${settingsPath}`]: { body: withMakerWorld },
+    [`POST ${searchPath}`]: { body: { ...emptyPage, results } },
   });
   window.history.replaceState(null, "", "/projects/");
   const user = userEvent.setup();

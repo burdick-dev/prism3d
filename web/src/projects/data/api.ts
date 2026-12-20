@@ -4,37 +4,41 @@ import { discoveryPreview, webUrl } from "./web-url";
 const root = "/api/projects/discover";
 
 export type Community = { domain: string; name: string };
-export type SearchProviderInfo = { id: string; name: string; key_url: string; terms_url: string };
-export type DiscoverConnectionStatus = {
-  state: "connected" | "not_connected" | "checking";
-  checked_at?: string;
-  reason?: string;
+export type SearchProviderInfo = {
+  id: string;
+  name: string;
+  key_url: string | null;
+  terms_url: string | null;
+  has_api_key: boolean;
+  key_needs_replacement: boolean;
+  connection_revision: string;
+  checked_at: number | null;
+  connection_error: string | null;
 };
 export type DiscoverSettings = {
   providers: SearchProviderInfo[];
-  provider: string | null;
-  provider_revision: string;
-  has_api_key: boolean;
-  key_needs_replacement: boolean;
   credentials_available: boolean;
-  status?: DiscoverConnectionStatus;
   communities: (Community & { custom: boolean })[];
 };
 export type SettingsAction =
   | { action: "save_provider"; provider: string; api_key: string }
-  | { action: "remove_provider"; provider_revision: string }
+  | { action: "remove_provider"; provider: string; connection_revision: string }
   | { action: "add_community"; community: Community }
   | { action: "remove_community"; domain: string };
-export type SearchScope = { query: string; domains: string[] };
+export type SearchScope = { provider: string; query: string; domains: string[]; page?: number };
 export type SearchResult = {
   title: string;
   url: string;
   listing_profile_id?: string;
   domain: string;
+  engine_count?: number;
   snippet: string | null;
   thumbnail_url?: string;
+  details?: string;
+  images?: string[];
 };
-type SearchReply = { kind: "results"; results: SearchResult[] } | { kind: "scope_too_long" };
+type SearchPage = { results: SearchResult[]; next_page: number | null; partial: boolean };
+type SearchReply = ({ kind: "results" } & SearchPage) | { kind: "scope_too_long" };
 
 /** A listing anchor identifies a link, not the contents of the selected file. */
 export function listingTitle({ title, listing_profile_id }: SearchResult) {
@@ -54,7 +58,9 @@ export async function getDiscoverSettings(signal: AbortSignal, optional = false)
   return response.json();
 }
 
-export async function putDiscoverSettings(update: SettingsAction): Promise<"saved" | "invalid" | "conflict"> {
+export async function putDiscoverSettings(
+  update: SettingsAction,
+): Promise<"saved" | "invalid" | "conflict" | "rate-limited"> {
   const response = await request("/settings", json("PUT", update));
   switch (response.status) {
     case 204:
@@ -63,16 +69,22 @@ export async function putDiscoverSettings(update: SettingsAction): Promise<"save
       return "conflict";
     case 422:
       return "invalid";
+    case 429:
+      return "rate-limited";
     default:
       throw new Error("Unexpected Discover settings response");
   }
 }
 
-export async function testDiscoverConnection(provider: string) {
-  const response = await request("/test", json("POST", { provider }));
+export async function testDiscoverConnection(
+  provider: string,
+  api_key?: string,
+): Promise<"verified" | "conflict" | "rate-limited"> {
+  const response = await request("/test", json("POST", { provider, api_key }));
+  if (response.status === 409) return "conflict";
   if (response.status === 429) return "rate-limited";
-  if (response.status === 204) return "passed";
-  return "failed";
+  if (response.status === 204) return "verified";
+  throw new Error("Unexpected Discover connection test response");
 }
 
 export async function searchDiscover(scope: SearchScope): Promise<SearchReply> {
@@ -82,12 +94,19 @@ export async function searchDiscover(scope: SearchScope): Promise<SearchReply> {
     if (error?.code === "scope_too_long") return { kind: "scope_too_long" };
   }
   requireSuccess(response);
-  const { results }: { results: SearchResult[] } = await response.json();
-  const listings = results.filter(({ url }) => webUrl(url));
+  const { results, next_page, partial }: SearchPage = await response.json();
   return {
     kind: "results",
-    results: listings.map((item) => ({ ...item, thumbnail_url: discoveryPreview(item.thumbnail_url) })),
+    next_page,
+    partial,
+    results: results.filter(({ url }) => webUrl(url)).map(withSafePreviews),
   };
+}
+
+function withSafePreviews(item: SearchResult): SearchResult {
+  const previews = [item.thumbnail_url, ...(item.images ?? [])].map(discoveryPreview);
+  const images = [...new Set(previews.filter((src) => src !== undefined))];
+  return { ...item, thumbnail_url: images[0], images };
 }
 
 function json(method: string, body: unknown): RequestInit {

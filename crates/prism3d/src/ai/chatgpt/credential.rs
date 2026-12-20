@@ -108,6 +108,22 @@ async fn refresh(state: &AppState, id: Uuid) -> ApiResult<String> {
     Ok(renewed.access_token)
 }
 
+/// Revokes a removed ChatGPT provider's sign-in at OpenAI. It is already deleted here, so a revocation
+/// that fails is only logged.
+pub async fn revoke(state: &AppState, removed: &Saved) {
+    let sealed = removed.sealed_key.as_deref().unwrap_or_default();
+    let Ok(credential) = Credential::opened(state, removed.id, sealed) else {
+        return;
+    };
+    let (client_id, token) = (&credential.client_id, &credential.refresh_token);
+    if let Err(failure) = tokens::revoke(&state.ai_reach, client_id, token).await {
+        tracing::warn!(
+            code = failure.code(),
+            "revoking a removed ChatGPT sign-in failed"
+        );
+    }
+}
+
 pub fn unreached(failure: Failure) -> ApiError {
     ApiError::Upstream {
         code: failure.code(),

@@ -108,3 +108,36 @@
   padding: 0;
   font: var(--type-label);
 }
+
+/* ChatGPT's sign-in opens in a new tab from a link, drawn as a button. */
+.ai-link-button {
+  display: inline-block;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: 0.55rem 0.9rem;
+  text-decoration: none;
+}
+
+.ai-link-button.secondary,
+.ai-link-button.disabled {
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+.ai-link-button.disabled {
+  cursor: default;
+}
+
+.ai-eyebrow {
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ai-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}

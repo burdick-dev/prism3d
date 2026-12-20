@@ -49,6 +49,9 @@ pub struct Accounts {
     pub base: String,
     started: Arc<Mutex<HashMap<String, Started>>>,
     refreshes: Arc<AtomicUsize>,
+    revoked: Arc<Mutex<Vec<String>>>,
+    /// Whether discovery names a revocation endpoint on another host, which is never reached.
+    pub elsewhere: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Accounts {
@@ -64,6 +67,11 @@ impl Accounts {
             .insert(code.to_string(), started);
     }
 
+    /// The refresh tokens revoked, in order.
+    pub fn revoked(&self) -> Vec<String> {
+        self.revoked.lock().expect("revoked").clone()
+    }
+
     pub fn refreshes(&self) -> usize {
         self.refreshes.load(Ordering::SeqCst)
     }
@@ -75,6 +83,8 @@ pub async fn accounts() -> Accounts {
     let router = Router::new()
         .route("/api/accounts/oauth/token", post(token))
         .route("/.well-known/jwks.json", get(jwks))
+        .route("/.well-known/openid-configuration", get(discovery))
+        .route("/api/accounts/oauth/revoke", post(revoke))
         .route("/v1/models", get(models));
     let (listener, base) = bind().await;
     accounts.base = base;
@@ -125,6 +135,36 @@ async fn jwks() -> Json<Value> {
     Json(
         json!({ "keys": [{ "kty": "RSA", "kid": "fake", "alg": "RS256", "n": key.n, "e": key.e }] }),
     )
+}
+
+async fn discovery(State(accounts): State<Accounts>) -> Json<Value> {
+    let base = if accounts.elsewhere.load(Ordering::SeqCst) {
+        "https://elsewhere.example"
+    } else {
+        &accounts.base
+    };
+    Json(json!({
+        "issuer": accounts.base,
+        "revocation_endpoint": format!("{base}/api/accounts/oauth/revoke"),
+    }))
+}
+
+#[derive(Deserialize)]
+struct RevokeForm {
+    token: String,
+    token_type_hint: String,
+    client_id: String,
+}
+
+/// Revokes a refresh token; one with `stuck` in it can't be.
+async fn revoke(State(accounts): State<Accounts>, Form(form): Form<RevokeForm>) -> StatusCode {
+    assert_eq!(form.token_type_hint, "refresh_token");
+    assert_eq!(form.client_id, CLIENT_ID);
+    if form.token.contains("stuck") {
+        return StatusCode::INTERNAL_SERVER_ERROR;
+    }
+    accounts.revoked.lock().expect("revoked").push(form.token);
+    StatusCode::OK
 }
 
 #[derive(Deserialize)]

@@ -10,13 +10,17 @@ import {
   removeProvider,
 } from "./api";
 
-/** What the card shows: the list, the kinds to choose from, a form, a host to confirm, or one provider. */
+/**
+ * What the card shows: the list, the kinds to choose from, a form, a host to confirm, signing in with ChatGPT, or one
+ * provider, with the one-time ChatGPT plan notice just after ChatGPT is connected.
+ */
 export type View =
   | { at: "list" }
   | { at: "choose" }
   | { at: "form"; kind: Kind; editing?: Provider; draft?: Draft }
   | { at: "confirm"; kind: Kind; editing?: Provider; draft: Draft }
-  | { at: "provider"; provider: Provider; checked: boolean };
+  | { at: "chatgpt"; replacing?: Provider }
+  | { at: "provider"; provider: Provider; checked: boolean; notice?: boolean };
 
 export type Draft = { address: string; key: string };
 
@@ -160,12 +164,23 @@ export function useProviders(initial: Providers) {
     show({ at: "list" });
   }
 
+  /** ChatGPT signed in: connected, with the plan notice the first time, or its sign-in replaced. */
+  function signedIn(provider: Provider, replacing: Provider | undefined) {
+    keep(provider);
+    show({ at: "provider", provider, checked: true, notice: replacing === undefined });
+  }
+
+  /** Reads the list again after a stopped sign-in, which the server may have saved meanwhile. */
+  function refresh() {
+    void reread();
+  }
+
   /** Clears a refusal once the person changes what was refused, or starts again. */
   function edited() {
     setError(null);
   }
 
-  return { saved, view, pending, error, stale, show, connect, stop, choose, retry, remove, edited };
+  return { saved, view, pending, error, stale, show, connect, stop, choose, retry, remove, edited, signedIn, refresh };
 }
 
 type Saving = Awaited<ReturnType<typeof addProvider>>;

@@ -230,10 +230,14 @@ fn key_needed(writing: &Writing<'_>, sealed: Option<&[u8]>) -> Option<Outcome> {
     (writing.kind.native() && sealed.is_none()).then_some(Outcome::KeyNeeded)
 }
 
-pub async fn remove(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
-    let removed = sqlx::query("delete from ai_providers where id = $1")
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(removed.rows_affected() > 0)
+/// Removes the provider `id`; answers what it was, or none when it was not connected.
+pub async fn remove(pool: &PgPool, id: Uuid) -> Result<Option<Saved>, sqlx::Error> {
+    sqlx::query_as(concat!(
+        "delete from ai_providers where id = $1 and kind = any($2) returning ",
+        columns!()
+    ))
+    .bind(id)
+    .bind(Kind::KNOWN)
+    .fetch_optional(pool)
+    .await
 }

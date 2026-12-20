@@ -69,10 +69,9 @@ fn refused(kind: Kind, answer: &Answer) -> Result<(), Failure> {
 /// Why OpenAI refused a request made with a ChatGPT plan, if it says why.
 pub fn plan_refusal(answer: &Answer) -> Option<Failure> {
     let body = &answer.body;
-    let code = body
-        .pointer("/error/code")
-        .or_else(|| body.get("code"))
-        .and_then(Value::as_str);
+    let code = ["/error/code", "/code", "/error"]
+        .iter()
+        .find_map(|at| body.pointer(at).and_then(Value::as_str));
     match code {
         Some("subscription_sharing_usage_limit_exceeded") => Some(Failure::UsageLimit),
         Some("subscription_sharing_user_not_eligible") => Some(Failure::PlanNotShared),

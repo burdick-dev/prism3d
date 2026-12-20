@@ -2,7 +2,7 @@ import { requestEmpty, requestJson } from "../home-assistant/api";
 
 const path = "/api/ai/providers";
 
-export type Kind = "anthropic" | "openai" | "gemini" | "xai" | "openai_compatible";
+export type Kind = "anthropic" | "openai" | "gemini" | "xai" | "chatgpt" | "openai_compatible";
 
 /** A connected provider as Settings sees it: never its key, only whether one is saved. */
 export type Provider = {
@@ -27,6 +27,7 @@ export const kindLabel: Record<Kind, string> = {
   openai: "OpenAI",
   gemini: "Google Gemini",
   xai: "xAI",
+  chatgpt: "ChatGPT",
   openai_compatible: "OpenAI-compatible",
 };
 
@@ -62,3 +63,27 @@ export function changeProvider(id: string, form: ProviderForm, signal: AbortSign
 export function removeProvider(id: string) {
   return requestEmpty(`${path}/${id}`, "Could not remove the provider.", { method: "DELETE" });
 }
+
+/** Where the person sees and limits Prism3D's share of their ChatGPT plan, and OpenAI's help. */
+export const manageUsage = "https://chatgpt.com/settings/usage";
+export const learnMore = "https://help.openai.com";
+
+/** Starts a ChatGPT sign-in; answers the address that opens it at ChatGPT, in a new tab. */
+export function startChatgpt(signal?: AbortSignal) {
+  return requestJson<{ address: string }>(`${chatgpt}/sign-in`, "Could not start the ChatGPT sign-in.", {
+    method: "POST",
+    signal,
+  });
+}
+
+/** Finishes a sign-in from the address of the page that didn't load, which carries its one-time code. */
+export function finishChatgpt(address: string, signal: AbortSignal) {
+  return requestJson<Provider>(`${chatgpt}/sign-in/finish`, "Could not finish the ChatGPT sign-in.", {
+    method: "POST",
+    body: { address },
+    signal,
+    redact: address,
+  });
+}
+
+const chatgpt = "/api/ai/chatgpt";

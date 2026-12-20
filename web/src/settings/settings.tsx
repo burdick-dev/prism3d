@@ -68,10 +68,10 @@ export function Settings() {
           </SettingsColumns>
         </CategoryPane>
         <CategoryPane active={active} category="printers">
-          <div className="settings-printer-cards">
+          <SettingsColumns layoutKey={`${omitted.fleetDisplay}:${omitted.camerasView}`}>
             <PrinterDisplaySettings />
             <CameraSettings />
-          </div>
+          </SettingsColumns>
         </CategoryPane>
         <CategoryPane active={active} category="filament">
           <SettingsColumns layoutKey={`${omitted.clients}:${omitted.spoolman}`}>

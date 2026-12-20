@@ -52,7 +52,7 @@ fn text_is_sent_as_text_to_every_provider() {
         sent(Kind::Openai)["input"][0]["content"][0]["type"],
         "input_text"
     );
-    assert_eq!(sent(Kind::Openai).get("stream"), None);
+    assert_eq!(sent(Kind::Openai)["stream"], false);
     assert_eq!(sent(Kind::Chatgpt)["stream"], true);
     assert_eq!(
         sent(Kind::Gemini)["contents"][0]["parts"][0]["text"],

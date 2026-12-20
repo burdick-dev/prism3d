@@ -34,22 +34,23 @@ pub fn answer(status: StatusCode, body: &[u8]) -> Result<Answer, Failure> {
 
 /// What `event` says about how the response ended, if it is an ending.
 fn ending(event: &Value) -> Option<Result<Answer, Failure>> {
-    let failed = |body: Value| {
-        Ok(Answer {
-            status: StatusCode::BAD_GATEWAY,
-            body,
-        })
+    let answer = |status, body: &Value| {
+        Some(Ok(Answer {
+            status,
+            body: body.clone(),
+        }))
     };
     match event.get("type")?.as_str()? {
-        "response.completed" => Some(Ok(Answer {
-            status: StatusCode::OK,
-            body: event.get("response")?.clone(),
-        })),
-        "response.failed" => Some(failed(event.get("response")?.clone())),
-        "error" => Some(failed(event.clone())),
-        "response.incomplete" => Some(Err(Failure::Reply)),
-        _ => None,
+        "response.completed" => answer(StatusCode::OK, event.get("response")?),
+        "response.failed" => answer(StatusCode::BAD_GATEWAY, event.get("response")?),
+        "error" => answer(StatusCode::BAD_GATEWAY, event),
+        other => stopped_short(other),
     }
+}
+
+/// A response that ended without its answer: no answer at all.
+fn stopped_short(kind: &str) -> Option<Result<Answer, Failure>> {
+    (kind == "response.incomplete").then_some(Err(Failure::Reply))
 }
 
 /// Each event's data, as JSON; data that is not JSON is passed over.

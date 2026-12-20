@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PrinterError } from "../data/errors";
 import type { Printer, Reach } from "../data/printers";
 import { isPrintError } from "../data/recovery";
@@ -23,28 +24,49 @@ export function JobFault(props: Props) {
   );
 }
 
-/** Use the primary job error as the sole home for an exact matching offer, never a slot/HMS notice. */
 function RecoverableFault({ printer, state, error, announcement }: Props) {
-  const code = state === "paused" && isPrintError(error?.code) ? error?.code : undefined;
+  const code = pausedPrintError(state, error?.code);
   const recovery = useRecovery(printer, code);
-  const { view } = recovery;
-  const matches = "code" in view && view.code === code;
-  const message = recoveryMessage(view);
-  const status = message ? <RecoveryStatus recovery={recovery} /> : null;
+  const message = recoveryMessage(recovery.view);
   return (
     <>
-      {error ? (
-        <ErrorPanel error={error}>
-          {matches && view.state === "offered" && !recovery.unread ? (
-            <RecoveryChoice key={view.offer} offer={view} submit={recovery.submit} />
-          ) : null}
-          {matches ? status : null}
-        </ErrorPanel>
-      ) : null}
-      {matches ? null : status}
+      <RecoveryPlacement error={error} code={code} recovery={recovery}>
+        {message ? <RecoveryStatus recovery={recovery} /> : null}
+      </RecoveryPlacement>
       <JobAnnouncement>{message ? statusAnnouncement(message, recovery) : announcement}</JobAnnouncement>
     </>
   );
+}
+
+function pausedPrintError(state: Reach, code?: string) {
+  return state === "paused" && isPrintError(code) ? code : undefined;
+}
+
+/** The primary error owns matching controls. A result can outlast that error and stays in the job. */
+function RecoveryPlacement({
+  error,
+  code,
+  recovery,
+  children: status,
+}: {
+  error: PrinterError | null;
+  code?: string;
+  recovery: ReturnType<typeof useRecovery>;
+  children: ReactNode;
+}) {
+  const { view } = recovery;
+  const inline = !!error && "code" in view && view.code === code;
+  return (
+    <>
+      {error ? <ErrorPanel error={error}>{inline ? (offeredChoice(recovery) ?? status) : null}</ErrorPanel> : null}
+      {inline ? null : status}
+    </>
+  );
+}
+
+function offeredChoice({ view, submit, unread }: ReturnType<typeof useRecovery>) {
+  if (view.state !== "offered" || unread) return null;
+  return <RecoveryChoice key={view.offer} offer={view} submit={submit} />;
 }
 
 function statusAnnouncement(message: string, { checking, unread }: ReturnType<typeof useRecovery>) {

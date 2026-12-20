@@ -40,22 +40,12 @@ export function RecoveryChoice({
 }) {
   const [selected, select] = useState<RecoveryAction | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const confirmHeading = useRef<HTMLLegendElement>(null);
-  const warningId = useId();
   useLayoutEffect(() => {
-    if (selected) confirmHeading.current?.focus();
-    else trigger.current?.focus();
+    if (!selected) trigger.current?.focus();
   }, [selected]);
-  const cancel = () => select(null);
-  const choice = selected ? copy[selected] : null;
-  const extrusionCheck = offer.actions.includes("extruded_continue") && offer.actions.includes("retry_feeding");
   return (
     <div className="fault-recovery">
-      {extrusionCheck && !selected ? (
-        <p>
-          <strong>Did filament come out of the nozzle?</strong> If it did, continue. If nothing came out, retry feeding.
-        </p>
-      ) : null}
+      {selected ? null : <ExtrusionPrompt actions={offer.actions} />}
       <div className="recovery-actions" hidden={!!selected}>
         {offer.actions.map((action, index) => (
           <Button
@@ -71,34 +61,63 @@ export function RecoveryChoice({
           </Button>
         ))}
       </div>
-      {selected && choice ? (
-        <fieldset
-          className="recovery-confirm"
-          aria-describedby={warningId}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            cancel();
-          }}
-        >
-          <legend ref={confirmHeading} tabIndex={-1}>
-            Confirm: {choice.label}?
-          </legend>
-          <p id={warningId}>
-            {choice.confirm} The printer can move and filament can come out of the nozzle. Keep hands clear.
-          </p>
-          <div className="recovery-actions">
-            <Button type="button" aria-describedby={warningId} onClick={() => submit(offer.offer, selected)}>
-              {choice.label}
-            </Button>
-            <Button type="button" variant="secondary" onClick={cancel}>
-              Cancel
-            </Button>
-          </div>
-        </fieldset>
+      {selected ? (
+        <RecoveryConfirmation
+          action={selected}
+          onCancel={() => select(null)}
+          onConfirm={() => submit(offer.offer, selected)}
+        />
       ) : null}
     </div>
+  );
+}
+
+function ExtrusionPrompt({ actions }: { actions: RecoveryAction[] }) {
+  if (!actions.includes("extruded_continue") || !actions.includes("retry_feeding")) return null;
+  return (
+    <p>
+      <strong>Did filament come out of the nozzle?</strong> If it did, continue. If nothing came out, retry feeding.
+    </p>
+  );
+}
+
+function RecoveryConfirmation({
+  action,
+  onCancel,
+  onConfirm,
+}: {
+  action: RecoveryAction;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const { label, confirm } = copy[action];
+  const heading = useRef<HTMLLegendElement>(null);
+  const warningId = useId();
+  useLayoutEffect(() => heading.current?.focus(), []);
+  return (
+    <fieldset
+      className="recovery-confirm"
+      aria-describedby={warningId}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onCancel();
+      }}
+    >
+      <legend ref={heading} tabIndex={-1}>
+        Confirm: {label}?
+      </legend>
+      <p id={warningId}>{confirm} The printer can move and filament can come out of the nozzle. Keep hands clear.</p>
+      <div className="recovery-actions">
+        <Button type="button" aria-describedby={warningId} onClick={onConfirm}>
+          {label}
+        </Button>
+        <Button type="button" variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </fieldset>
   );
 }
 

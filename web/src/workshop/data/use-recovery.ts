@@ -6,6 +6,7 @@ import {
   isRecoveryAction,
   type RecoveryAction,
   type RecoveryAttempt,
+  type RecoveryOffer,
   type RecoveryView,
   readRecovery,
   sendRecovery,
@@ -39,15 +40,17 @@ function mergeRead(
   code?: string,
 ): RecoveryView {
   if (read.state === "ineligible") return read;
-  if (read.state === "offered" && read.code === code) {
-    // A cached report can still carry the offer that was just submitted. It is not an invitation.
-    if ("action" in view && read.offer === view.offer) return view;
-    const remembered = rememberedAttempt(id, read.offer);
-    return remembered ? { ...remembered, state: "not_confirmed" } : read;
-  }
+  if (read.state === "offered" && read.code === code) return mergeOffer(view, read, id);
   if ("action" in read && matchesReceipt(view, read, code)) return read;
   if (view.state === "pending") return { ...view, state: "not_confirmed" };
   return "action" in view ? view : unavailable;
+}
+
+function mergeOffer(view: RecoveryView, read: RecoveryOffer, id: string): RecoveryView {
+  // A cached report can still carry the offer that was just submitted. It is not an invitation.
+  if ("action" in view && read.offer === view.offer) return view;
+  const remembered = rememberedAttempt(id, read.offer);
+  return remembered ? { ...remembered, state: "not_confirmed" } : read;
 }
 
 function matchesReceipt(view: RecoveryView, receipt: RecoveryAttempt, code?: string) {

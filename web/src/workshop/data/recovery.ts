@@ -33,14 +33,19 @@ function decode(value: unknown): RecoveryOffer | Receipt | typeof unavailable {
   if (typeof value !== "object" || value === null) throw new Error("Invalid recovery state");
   const { state, offer, code, actions, action } = value as Record<string, unknown>;
   if (state === "unavailable") return unavailable;
+  const identity = readIdentity(offer, code);
+  if (state === "offered" && Array.isArray(actions)) {
+    return { state, ...identity, actions: recoveryActions.filter((each) => actions.includes(each)) };
+  }
+  if (isReceipt(state) && isRecoveryAction(action)) return { state, ...identity, action };
+  throw new Error("Invalid recovery outcome");
+}
+
+function readIdentity(offer: unknown, code: unknown) {
   if (typeof offer !== "string" || !offer || typeof code !== "string" || !isPrintError(code)) {
     throw new Error("Invalid recovery offer");
   }
-  if (state === "offered" && Array.isArray(actions)) {
-    return { state, offer, code, actions: recoveryActions.filter((each) => actions.includes(each)) };
-  }
-  if (isReceipt(state) && isRecoveryAction(action)) return { state, offer, code, action };
-  throw new Error("Invalid recovery outcome");
+  return { offer, code };
 }
 
 function isReceipt(state: unknown): state is Outcome {
@@ -70,7 +75,7 @@ export async function readRecovery(id: string, signal?: AbortSignal, refresh = f
 }
 
 export async function sendRecovery(id: string, attempt: RecoveryAttempt): Promise<RecoveryView> {
-  const { offer, action, code } = attempt;
+  const { offer, action } = attempt;
   try {
     const response = await fetch(url(id), {
       method: "POST",
@@ -82,11 +87,19 @@ export async function sendRecovery(id: string, attempt: RecoveryAttempt): Promis
     if (response.status === 409) return { ...attempt, state: "stale" };
     if (response.ok) {
       const result = decode(await response.json());
-      if ("action" in result && result.offer === offer && result.code === code && result.action === action)
-        return result;
+      if (isReceiptFor(result, attempt)) return result;
     }
   } catch {
     // The request may have reached the printer even if Prism3D did not get a usable reply.
   }
   return { ...attempt, state: "not_confirmed" };
+}
+
+function isReceiptFor(result: ReturnType<typeof decode>, attempt: RecoveryAttempt): result is Receipt {
+  return (
+    "action" in result &&
+    result.offer === attempt.offer &&
+    result.code === attempt.code &&
+    result.action === attempt.action
+  );
 }

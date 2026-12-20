@@ -9,7 +9,7 @@ export type ItemScreen = {
   id: string;
 };
 export type WorkScreen =
-  | { kind: "choose" | "idea" }
+  | { kind: "choose" | "idea"; bookmark?: never }
   | { kind: "link"; bookmark?: Bookmark }
   | { kind: "pick"; projectId?: string }
   | ItemScreen;

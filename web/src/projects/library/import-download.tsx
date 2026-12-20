@@ -1,8 +1,9 @@
-import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
+import { type MouseEvent, type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Banner, Button } from "../../ui";
 import { listingTitle, type SearchResult } from "../data/api";
 import { useGroupImport } from "../data/group-import";
+import type { Review } from "../data/import-review";
 import { projectSource } from "../data/project-presentation";
 import { useLibrary } from "../data/use-library";
 import { navigateProjects, projectAddress } from "../location";
@@ -80,21 +81,25 @@ type Props = { result: SearchResult; open: boolean; dismiss: (keep: boolean) => 
 function ImportDialog({ result, open, dismiss }: Props) {
   const dialog = useDropDialog(open);
   const title = useId();
-  const { data: library } = useLibrary({ enabled: false });
-  const [scope] = useState(library?.importScope);
-  const [folder, setFolder] = useState<string>();
   const source = projectSource(result.url);
-  const { picker, reading, review, update, inbox } = useSelection(result);
+  const selection = useSelection(result);
   const save = useGroupImport((id) => navigateProjects(projectAddress(id)));
 
   function cancel() {
     if (save.busy.current) return;
     dialog.current?.close();
-    dismiss(!!review && !!save.error);
+    dismiss(!!selection.review && !!save.error);
+  }
+
+  function handleCancel(event: SyntheticEvent<HTMLDialogElement>) {
+    // A file picker also emits a bubbling cancel event.
+    if (event.target !== event.currentTarget) return;
+    event.preventDefault();
+    cancel();
   }
 
   function close(node: HTMLDialogElement) {
-    if (!open || node.open || !node.isConnected) return;
+    if (node.open || !node.isConnected) return;
     if (save.busy.current) node.showModal();
     else cancel();
   }
@@ -102,65 +107,77 @@ function ImportDialog({ result, open, dismiss }: Props) {
   return (
     <dialog
       className="dialog import-download"
-      data-review={!!review}
+      data-review={!!selection.review}
       ref={dialog}
       aria-labelledby={title}
       closedby={save.pending ? "none" : "closerequest"}
-      onCancel={(event) => {
-        // A file picker also emits a bubbling cancel event.
-        if (event.target !== event.currentTarget) return;
-        event.preventDefault();
-        cancel();
+      onCancel={handleCancel}
+      onClose={({ currentTarget }) => {
+        if (open) close(currentTarget);
       }}
-      onClose={({ currentTarget }) => close(currentTarget)}
     >
       <div className="dialog-body">
         <header>
           <h2 id={title}>Import from {source.name}</h2>
-          {!review && (
+          {!selection.review && (
             <Button type="button" variant="secondary" onClick={cancel}>
               Cancel
             </Button>
           )}
         </header>
         <Listing result={result} name={source.name} />
-        {library && scope ? (
-          review ? (
-            <ReviewForm
-              library={library}
-              scope={scope}
-              review={review}
-              update={(next) => {
-                if (!next) save.reset();
-                update(next);
-              }}
-              reading={reading}
-              save={save}
-              cancel={cancel}
-            >
-              {picker}
-            </ReviewForm>
-          ) : (
-            <InboxPicker
-              action="Select"
-              initialInbox={folder}
-              onSelect={(source) => {
-                setFolder(source.inbox);
-                inbox(source);
-              }}
-              disabled={reading}
-            >
-              {picker}
-              <p className="import-hint">
-                Nothing is sent until you choose Save to Library. Your local copy stays on your device.
-              </p>
-            </InboxPicker>
-          )
-        ) : (
-          <Banner>Reload Library to check your profile before selecting files.</Banner>
-        )}
+        <DownloadSelection selection={selection} save={save} cancel={cancel} />
       </div>
     </dialog>
+  );
+}
+
+type DownloadProps = {
+  selection: ReturnType<typeof useSelection>;
+  save: ReturnType<typeof useGroupImport>;
+  cancel: () => void;
+};
+
+function DownloadSelection({ selection, save, cancel }: DownloadProps) {
+  const { data: library } = useLibrary({ enabled: false });
+  const [scope] = useState(library?.importScope);
+  const [folder, setFolder] = useState<string>();
+  const { picker, reading, review, inbox } = selection;
+  function update(next?: Review) {
+    if (!next) save.reset();
+    selection.update(next);
+  }
+  if (!library || !scope) return <Banner>Reload Library to check your profile before selecting files.</Banner>;
+  if (review) {
+    return (
+      <ReviewForm
+        library={library}
+        scope={scope}
+        review={review}
+        update={update}
+        reading={reading}
+        save={save}
+        cancel={cancel}
+      >
+        {picker}
+      </ReviewForm>
+    );
+  }
+  return (
+    <InboxPicker
+      action="Select"
+      initialInbox={folder}
+      onSelect={(source) => {
+        setFolder(source.inbox);
+        inbox(source);
+      }}
+      disabled={reading}
+    >
+      {picker}
+      <p className="import-hint">
+        Nothing is sent until you choose Save to Library. Your local copy stays on your device.
+      </p>
+    </InboxPicker>
   );
 }
 

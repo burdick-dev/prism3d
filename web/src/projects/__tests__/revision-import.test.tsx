@@ -78,6 +78,18 @@ async function open() {
 
 const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "Save to Library" });
 
+test("neither destination accepts a blank name for an otherwise complete copy", async () => {
+  const { api, user } = await open();
+  await user.selectOptions(screen.getByLabelText("Source project"), project.id);
+  await user.selectOptions(await screen.findByLabelText("Saved revision"), previous.id);
+  await user.type(screen.getByLabelText("Project name"), "   ");
+  expect(save().disabled).toBe(true);
+  await user.selectOptions(screen.getByLabelText("Start as"), "New model");
+  await user.selectOptions(screen.getByLabelText("Destination project"), project.id);
+  expect(save().disabled).toBe(true);
+  expect(api.sent("POST", start)).toHaveLength(0);
+});
+
 test("a new project from an older save sends only exact revision and destination IDs", async () => {
   const { api, user } = await open();
   await user.selectOptions(screen.getByLabelText("Source project"), "bracket");

@@ -423,8 +423,10 @@ async fn grouped_receipts_are_private_and_cannot_be_reused_for_another_selection
     let missing_scope = request(&api, writer, loose(&plan)).send().await.unwrap();
     response_json(missing_scope, 412).await;
     let mut invalid = plan.clone();
-    invalid["entries"][0]["id"] = plan["entries"][1]["id"].clone();
-    response_json(send(&api, writer, loose(&invalid)).await, 422).await;
+    // Both targets must be valid so this actually reaches the duplicate-ID check.
+    invalid["entries"][2]["id"] = plan["entries"][1]["id"].clone();
+    let duplicate = response_json(send(&api, writer, loose(&invalid)).await, 422).await;
+    assert_eq!(duplicate["error"], "Give each entry a distinct ID.");
     invalid = plan.clone();
     invalid["storage_basis"] = json!("download");
     response_json(send(&api, writer, loose(&invalid)).await, 422).await;

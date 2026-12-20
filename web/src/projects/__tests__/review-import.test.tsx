@@ -351,6 +351,24 @@ test("an oversized review plan keeps all files editable without sending a partia
   expect(save().disabled).toBe(false);
 });
 
+test("an oversized addition keeps the existing review and allows a smaller selection", async () => {
+  const { api, user } = open();
+  await user.upload(await choose(), file("start.step"));
+  await user.type(await screen.findByLabelText("Project name"), "Bracket");
+  const add = screen.getByLabelText("Add more files");
+  await user.upload(
+    add,
+    Array.from({ length: 32 }, (_, index) => file(`part-${index}.stl`)),
+  );
+  await screen.findByText(/Choose up to 32 files/);
+  expect(screen.queryByText("part-0.stl")).toBeNull();
+  await user.upload(add, file("other.stl"));
+  await screen.findByText("other.stl", { selector: "strong" });
+  expect(screen.getByLabelText<HTMLInputElement>("Project name").value).toBe("Bracket");
+  expect(screen.queryByText(/Choose up to 32 files/)).toBeNull();
+  expect(api.sent("POST", grouped)).toHaveLength(0);
+});
+
 test("reviewing a ZIP preserves paths, sends the original once and rejects a second ZIP", async () => {
   const { api, user } = open();
   // Python zipfile, writestr(ZipInfo("a/pin.step"), "0") and writestr(ZipInfo("b/pin.step"), "1").

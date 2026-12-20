@@ -2,8 +2,8 @@ import { useRef, useState } from "react";
 import { DropZone } from "../../drop-zone";
 import { Banner, Button } from "../../ui";
 import type { SearchResult } from "../data/api";
-import { entry, member, type Review } from "../data/import-review";
-import { designAccept, inspectSelection } from "../data/import-selection";
+import { type Entry, entry, member, type Review } from "../data/import-review";
+import { designAccept, inspectSelection, type SelectedDesign } from "../data/import-selection";
 import type { InboxSource, Library } from "../data/library-api";
 import { DISCOVER, LIBRARY, navigateProjects, WORKSPACE } from "../location";
 import { ProjectLink } from "../project-link";
@@ -19,7 +19,7 @@ function check(files: ArrayLike<File>, folder: boolean) {
   return null;
 }
 
-function selection(sources: Parameters<typeof entry>[0][], listing?: SearchResult): Review {
+function selection(sources: Entry["source"][], listing?: SearchResult): Review {
   const entries = sources.map((source) => {
     const item = entry(source);
     if (listing) item.credit.source_url = listing.url;
@@ -28,9 +28,7 @@ function selection(sources: Parameters<typeof entry>[0][], listing?: SearchResul
   return { entries, initial: entries[0].id, title: "", listing };
 }
 
-async function append(review: Review | undefined, files: File[], listing?: SearchResult): Promise<Review> {
-  const selected = await inspectSelection(files);
-  if (!review) return selection(selected, listing);
+function append(review: Review, selected: SelectedDesign[]): Review {
   const previous = review.entries;
   if (selected.length + previous.length > 32) throw new Error("Choose up to 32 files for one project.");
   if (previous.some(member) && selected.some((item) => item.member)) {
@@ -52,9 +50,10 @@ export function useSelection(listing?: SearchResult) {
     setReading(true);
     setError("");
     try {
-      update(await append(review, files, listing));
+      const selected = await inspectSelection(files);
+      update(review ? append(review, selected) : selection(selected, listing));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not read the selected files.");
+      setError(selectionError(cause));
     } finally {
       busy.current = false;
       setReading(false);
@@ -88,11 +87,16 @@ export function useSelection(listing?: SearchResult) {
   return { picker, reading, review, update, inbox };
 }
 
+function selectionError(cause: unknown) {
+  return cause instanceof Error ? cause.message : "Could not read the selected files.";
+}
+
 export function Intake({ library, focus }: { library: Library; focus: boolean }) {
   // A profile change during asynchronous ZIP inspection must not reassign the selection.
   const [scope] = useState(library.importScope);
   const [copying, copy] = useState(false);
-  const { picker, reading, review, update, inbox } = useSelection();
+  const selection = useSelection();
+  const { picker, reading, review, update } = selection;
   if (copying) return <RevisionImport library={library} scope={scope} cancel={() => copy(false)} />;
   if (review) {
     return (
@@ -101,6 +105,27 @@ export function Intake({ library, focus }: { library: Library; focus: boolean })
       </ReviewFiles>
     );
   }
+  return (
+    <Chooser
+      library={library}
+      focus={focus}
+      selection={selection}
+      canCopy={!!scope && library.projects.some((project) => project.can_move)}
+      startCopy={() => copy(true)}
+    />
+  );
+}
+
+type ChooserProps = {
+  library: Library;
+  focus: boolean;
+  selection: ReturnType<typeof useSelection>;
+  canCopy: boolean;
+  startCopy: () => void;
+};
+
+function Chooser({ library, focus, selection, canCopy, startCopy }: ChooserProps) {
+  const { picker, reading, inbox } = selection;
   return (
     <>
       <LibraryHeading title="Add to Library" focus={focus} />
@@ -111,13 +136,13 @@ export function Intake({ library, focus }: { library: Library; focus: boolean })
           <p>Nothing is sent until you choose Save to Library on the next screen.</p>
           {library.importScope ? picker : <Banner>Reload Library to check your profile before choosing files.</Banner>}
           <p>Native CAD, STEP, IGES, STL, OBJ, PLY and 3MF</p>
-          {scope && library.projects.some((project) => project.can_move) && (
+          {canCopy && (
             <button
               type="button"
               className="intake-link"
               aria-label="From a saved revision"
               disabled={reading}
-              onClick={() => copy(true)}
+              onClick={startCopy}
             >
               From a saved revision
               <small>Start a project or a new model from a file already in Library.</small>

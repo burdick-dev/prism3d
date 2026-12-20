@@ -19,7 +19,7 @@ test("a saved provider shows whether a key is kept, never the key, and no check 
   expect(screen.getByText(/Each person chooses their own models in Settings → Filament/)).toBeTruthy();
 });
 
-test("an edit with no key keeps the saved key and never sends the kind", async () => {
+test("an edit with no key keeps the saved key, names the revision it read, and never sends the kind", async () => {
   const api = providersApi([anthropic]);
   api.route(`PUT ${path}/${anthropic.id}`, { body: anthropic });
   const user = await open(/^Anthropic/);
@@ -28,7 +28,9 @@ test("an edit with no key keeps the saved key and never sends the kind", async (
   await user.click(screen.getByRole("button", { name: "Check and save" }));
 
   await screen.findByText("Saved after a successful check");
-  expect(api.sent("PUT", `${path}/${anthropic.id}`).map(({ body }) => body)).toEqual([{}]);
+  expect(api.sent("PUT", `${path}/${anthropic.id}`).map(({ body }) => body)).toEqual([
+    { revision: anthropic.updated_at },
+  ]);
 });
 
 test("an edit that keeps the address keeps its confirmed host", async () => {
@@ -41,7 +43,7 @@ test("an edit that keeps the address keeps its confirmed host", async () => {
 
   await screen.findByText("Saved after a successful check");
   expect(api.sent("PUT", `${path}/${ollama.id}`).map(({ body }) => body)).toEqual([
-    { address: ollama.address, confirmed_host: "ollama:11434", key },
+    { address: ollama.address, confirmed_host: "ollama:11434", key, revision: ollama.updated_at },
   ]);
 });
 
@@ -56,7 +58,10 @@ test("an edit to a new address asks for that host again", async () => {
   await user.click(screen.getByRole("button", { name: "Check and save" }));
 
   await screen.findByRole("heading", { name: "Allow this address?" });
-  expect(api.sent("PUT", `${path}/${ollama.id}`)[0]?.body).toEqual({ address: "http://studio.local:1234/v1" });
+  expect(api.sent("PUT", `${path}/${ollama.id}`)[0]?.body).toEqual({
+    address: "http://studio.local:1234/v1",
+    revision: ollama.updated_at,
+  });
 });
 
 test("cancelling an edit returns to the provider", async () => {
@@ -100,6 +105,9 @@ test("a failed removal stays in the dialog and says why", async () => {
   expect((await within(dialog).findByRole("alert")).textContent).toBe("Could not remove the provider.");
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Remove provider" }));
+  expect(within(screen.getByRole("alertdialog")).queryByRole("alert")).toBeNull();
 });
 
 test("a removal in progress cannot be dismissed, so its result cannot replace a later choice", async () => {
@@ -118,7 +126,6 @@ test("a removal in progress cannot be dismissed, so its result cannot replace a 
   await user.click(within(dialog).getByRole("button", { name: "Remove provider" }));
   await within(dialog).findByRole("button", { name: "Removing…" });
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-  await user.keyboard("{Escape}");
   expect(screen.getByRole("alertdialog")).toBeTruthy();
 
   finish();

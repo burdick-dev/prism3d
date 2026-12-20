@@ -11,7 +11,14 @@ export type Connection =
   | { url: string; token_saved: true; revision: string; status?: MonitorStatus | null };
 export type ConnectionInput = { url: string; token?: string };
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; code?: string };
-type RequestOptions = { method?: string; body?: unknown; signal?: AbortSignal; redact?: string };
+type RequestOptions = {
+  method?: string;
+  body?: unknown;
+  signal?: AbortSignal;
+  redact?: string;
+  /** False answers a 401 as a refusal, for a card a profile-less visitor may not use, instead of sending Settings to sign-in. */
+  signIn?: boolean;
+};
 
 export function isConnectionChanged(result: Result<unknown>) {
   return !result.ok && result.status === 409 && result.code === "home_assistant_connection_changed";
@@ -58,7 +65,7 @@ async function request<T>(
   url: string,
   fallback: string,
   decode: (response: Response) => T | Promise<T>,
-  { method = "GET", body, signal, redact }: RequestOptions,
+  { method = "GET", body, signal, redact, signIn = true }: RequestOptions,
   expectedStatus?: number,
 ): Promise<Result<T>> {
   try {
@@ -71,7 +78,7 @@ async function request<T>(
       body: body ? JSON.stringify(body) : undefined,
       signal,
     });
-    if (response.status === 401) {
+    if (response.status === 401 && signIn) {
       signInToSettings();
       return { ok: false, error: "Sign in again to continue." };
     }

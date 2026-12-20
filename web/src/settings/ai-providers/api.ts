@@ -16,8 +16,11 @@ export type Provider = {
 
 export type Providers = { providers: Provider[]; keeps_keys: boolean };
 
-/** What Connect or Check and save sends. An edit leaves out the kind, which never changes. */
-export type ProviderForm = { address?: string; confirmed_host?: string; key?: string };
+/**
+ * What Connect or Check and save sends. An edit leaves out the kind, which never changes, and names the provider's
+ * `updated_at` as its revision, so the server refuses it if someone changed the provider meanwhile.
+ */
+export type ProviderForm = { address?: string; confirmed_host?: string; key?: string; revision?: string };
 
 export const kindLabel: Record<Kind, string> = {
   anthropic: "Anthropic",
@@ -33,7 +36,8 @@ export function providerName(provider: Provider) {
 }
 
 export function readProviders(signal?: AbortSignal) {
-  return requestJson<Providers>(path, "Could not read the AI providers.", { signal });
+  // In a workshop open without sign-in, a visitor with no profile is refused here; the rest of Settings stays.
+  return requestJson<Providers>(path, "Could not read the AI providers.", { signal, signIn: false });
 }
 
 export function addProvider(kind: Kind, form: ProviderForm, signal: AbortSignal) {

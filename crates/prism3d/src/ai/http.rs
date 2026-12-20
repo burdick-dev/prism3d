@@ -41,7 +41,10 @@ use crate::sign_in::current_profile;
 const UNAUTHORIZED: ApiError = ApiError::Status(StatusCode::UNAUTHORIZED);
 const NOT_FOUND: ApiError = ApiError::Status(StatusCode::NOT_FOUND);
 
-const CHANGED: &str = "This provider was changed while it was being checked. Try again.";
+const CHANGED: ApiError = ApiError::CodedConflict {
+    code: "provider_changed",
+    reason: "This provider was changed while you were editing it. Check it and save again.",
+};
 
 const DUPLICATE: &str = "This provider is already connected at this address.";
 
@@ -160,10 +163,7 @@ async fn change(
     form: Result<Json<Edit>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let current = store::one(&state.pool, id)
-        .await
-        .map_err(error::internal("read an AI provider"))?
-        .ok_or(NOT_FOUND)?;
+    let current = editable(&state, id, form.revision).await?;
     let sent = Sent {
         kind: current.kind,
         address: form.address.as_deref(),
@@ -179,10 +179,23 @@ async fn change(
         keeps_key,
         ..checked.writing(&state, sealed.as_deref())
     };
-    let outcome = store::change(&state.pool, id, &writing)
+    let outcome = store::change(&state.pool, id, form.revision, &writing)
         .await
         .map_err(error::internal("change an AI provider"))?;
     Ok(Json(saved(outcome)?).into_response())
+}
+
+/// The provider an edit changes, if the form was read from it as it is now.
+async fn editable(state: &AppState, id: Uuid, revision: DateTime<Utc>) -> ApiResult<Saved> {
+    let current = store::one(&state.pool, id)
+        .await
+        .map_err(error::internal("read an AI provider"))?
+        .ok_or(NOT_FOUND)?;
+    if current.updated_at == revision {
+        Ok(current)
+    } else {
+        Err(CHANGED)
+    }
 }
 
 /// The models a provider offers, as Settings lists them to choose from.
@@ -320,7 +333,7 @@ fn saved(outcome: Outcome) -> ApiResult<Summary> {
         Outcome::Duplicate => Err(ApiError::Conflict(DUPLICATE)),
         Outcome::KeyNeeded => Err(refused(Refusal::KeyNeeded)),
         Outcome::KeyMismatch => Err(ApiError::Conflict(NO_SETTINGS_KEY)),
-        Outcome::Changed => Err(ApiError::Conflict(CHANGED)),
+        Outcome::Changed => Err(CHANGED),
     }
 }
 

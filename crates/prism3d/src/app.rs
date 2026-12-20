@@ -35,6 +35,7 @@ pub struct AppState {
     pub cameras: printers::Cameras,
     /// The workshop's change streams open on this process (ADR 0020).
     pub changes: printers::Changes,
+    pub home_assistant: home_assistant::HomeAssistantMonitor,
     /// The key that seals AI provider keys (ADR 0027); without one, no key can be saved.
     pub settings_key: Option<Arc<crate::ai::SettingsKey>>,
     /// Where AI providers are, and the limits on reaching them.

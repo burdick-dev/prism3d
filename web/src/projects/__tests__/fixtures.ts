@@ -22,6 +22,8 @@ export const searxng = {
   terms_url: null,
   has_api_key: false,
   key_needs_replacement: false,
+  connection_revision: "0",
+  connection_error: null,
   checked_at: null,
 };
 export const brave = {
@@ -31,6 +33,8 @@ export const brave = {
   terms_url: "https://brave.example/terms",
   has_api_key: true,
   key_needs_replacement: false,
+  connection_revision: "1",
+  connection_error: null,
   checked_at: 1_700_000_000,
 };
 export const tavily = {
@@ -40,6 +44,8 @@ export const tavily = {
   terms_url: "https://tavily.example/terms",
   has_api_key: false,
   key_needs_replacement: false,
+  connection_revision: "0",
+  connection_error: null,
   checked_at: null,
 };
 

@@ -6,11 +6,11 @@ import type { BindingStore } from "./use-bindings";
 export type SavedSensor = { type: SensorType; binding: Binding; destination: string };
 export type SensorAction = "edit" | "remove";
 type Actions = {
-  testing: boolean;
+  edit: "enabled" | "disabled" | null;
   onAction: (action: SensorAction, sensor: SavedSensor) => void;
 };
 
-export function SavedSensors({ type, store, testing, onAction }: Actions & { type: SensorType; store: BindingStore }) {
+export function SavedSensors({ type, store, edit, onAction }: Actions & { type: SensorType; store: BindingStore }) {
   const { bindings, destinations } = store;
   if (!bindings.result) return <p className="hint">Loading {type} sensors…</p>;
   if (!bindings.result.ok) {
@@ -34,7 +34,7 @@ export function SavedSensors({ type, store, testing, onAction }: Actions & { typ
           <SavedSensorRow
             key={binding.target}
             sensor={{ type, binding, destination }}
-            testing={testing}
+            edit={edit}
             onAction={onAction}
           />
         );
@@ -43,7 +43,7 @@ export function SavedSensors({ type, store, testing, onAction }: Actions & { typ
   );
 }
 
-function SavedSensorRow({ sensor, testing, onAction }: Actions & { sensor: SavedSensor }) {
+function SavedSensorRow({ sensor, edit, onAction }: Actions & { sensor: SavedSensor }) {
   const { type, binding, destination } = sensor;
   const roles = sensorTypes[type].roles.filter((role) => binding.entities[role]).map((role) => roleLabel[role]);
   return (
@@ -53,15 +53,17 @@ function SavedSensorRow({ sensor, testing, onAction }: Actions & { sensor: Saved
         <p className="hint">{[destination, roles.join(", ")].filter(Boolean).join(" · ")}</p>
       </div>
       <div className="ha-sensor-actions">
-        <Button
-          type="button"
-          variant="secondary"
-          aria-label={`Edit ${binding.deviceName} for ${destination}`}
-          onClick={() => onAction("edit", sensor)}
-          disabled={testing}
-        >
-          Edit
-        </Button>
+        {edit ? (
+          <Button
+            type="button"
+            variant="secondary"
+            aria-label={`Edit ${binding.deviceName} for ${destination}`}
+            onClick={() => onAction("edit", sensor)}
+            disabled={edit === "disabled"}
+          >
+            Edit
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="secondary"

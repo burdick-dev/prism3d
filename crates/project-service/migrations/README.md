@@ -122,8 +122,15 @@ pointer when copying a snapshot that contains this origin. The transaction
 fails without committing a restore receipt. Retry on a compatible instance
 using the [upgrade procedure](../../../docs/guides/projects-library.md#upgrading-to-local-designs).
 
-Migration 18 moves the existing Brave ciphertext unchanged to a row per
-profile and provider. No personal credential is needed for built-in search.
-The retired provider's key is discarded, not recycled. Stop older writers and
-back up the database and the deployment key separately before upgrading. See
-[Discover setup](../../../docs/guides/discover.md).
+Migration 18 records the last observed Discover connection health for each
+saved provider. Previously saved providers start unchecked. Provider edits
+invalidate in-flight observations, and the order of checks keeps a late
+response from overwriting a newer result. No queries, results or keys are added
+to the health record. Upgrade Project service instances together so all
+provider edits perform verification and invalidate old health.
+
+Migration 19 moves the existing Brave ciphertext, revision and health unchanged
+to a row per profile and provider. No personal credential is needed for built-in
+search. The retired provider's key is discarded, not recycled. Stop older writers
+and back up the database and the deployment key separately before upgrading.
+See [Discover setup](../../../docs/guides/discover.md).

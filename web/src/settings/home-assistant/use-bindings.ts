@@ -13,13 +13,16 @@ import { useResource } from "./use-resource";
 
 export type BindingStore = ReturnType<typeof useBindings>;
 
-export function useBindings(type: SensorType) {
-  const bindings = useResource(type === "power" ? readPowerBindings : readClimateBindings);
-  const destinations = useResource(type === "power" ? readPrinters : readPlaces);
+export function useBindings(type: SensorType, configured: boolean) {
+  const power = type === "power";
+  const bindings = useResource(power ? readPowerBindings : readClimateBindings, configured || !power);
+  const hasBindings = bindings.result?.ok === true && bindings.result.data.length > 0;
+  const destinations = useResource(power ? readPrinters : readPlaces, configured || hasBindings);
 
   return {
     bindings,
     destinations,
+    hasBindings,
     async save(link: Link) {
       const result = await saveBinding(type, link);
       if (result.ok) {

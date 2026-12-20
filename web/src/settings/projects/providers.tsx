@@ -1,9 +1,9 @@
 import { useId, useRef, useState } from "react";
 import type { DiscoverSettings, SearchProviderInfo } from "../../projects/data/api";
-import { Button } from "../../ui";
+import { Banner, Button } from "../../ui";
 import { ScopeBadge } from "../heading";
 import { ProviderDialog } from "./provider-dialog";
-import type { useEditor } from "./use-editor";
+import { requestLimit, type useEditor } from "./use-editor";
 import { useBuiltInCheck, useProviderCheck } from "./use-provider-check";
 import "./providers.css";
 
@@ -69,13 +69,14 @@ function BuiltInSearch({ installed }: { installed: boolean }) {
 }
 
 function InstalledSearch() {
-  const { busy, passed, test } = useBuiltInCheck();
+  const { busy, passed, limited, test } = useBuiltInCheck();
   return (
     <>
       <div>
         <strong>SearXNG</strong>
         <p>Built-in default · No key · Sends your query to upstream search engines.</p>
         <p role="status">{builtInStatus(busy, passed)}</p>
+        {limited && !busy && <Banner>{requestLimit}</Banner>}
       </div>
       <Button type="button" variant="secondary" disabled={busy} onClick={test}>
         {passed === false ? "Retry" : "Test connection"}
@@ -93,10 +94,11 @@ function builtInStatus(busy: boolean, passed?: boolean) {
 function HostedProvider({ provider, vault, editor }: { provider: SearchProviderInfo; vault: boolean; editor: Editor }) {
   const { name, has_api_key, key_needs_replacement } = provider;
   const saved = has_api_key || key_needs_replacement;
-  const revision = provider.connection_revision ?? null;
-  const [selected, setSelected] = useState<string | null>();
+  const revision = provider.connection_revision;
+  const [selected, setSelected] = useState<string | null>(null);
   const heading = useRef<HTMLElement>(null);
-  const check = useProviderCheck(provider, editor);
+  const close = () => setSelected(null);
+  const check = useProviderCheck(provider.id, editor, close);
   const status = <ConnectionStatus provider={provider} vault={vault} check={check} />;
   return (
     <>
@@ -113,6 +115,7 @@ function HostedProvider({ provider, vault, editor }: { provider: SearchProviderI
           busy={editor.busy}
           open={() => {
             editor.clear();
+            check.clear();
             setSelected(revision);
           }}
         />
@@ -124,7 +127,7 @@ function HostedProvider({ provider, vault, editor }: { provider: SearchProviderI
           saved={saved}
           editor={editor}
           check={check}
-          close={() => setSelected(undefined)}
+          close={close}
           fallbackFocus={() => heading.current}
         >
           {status}
@@ -164,20 +167,15 @@ function ConnectionStatus({
   if (check.busy) return <>Checking…</>;
   if (!vault) return <>Hosted search unavailable</>;
   if (provider.key_needs_replacement) return <>Not connected · Replace key</>;
-  return <CheckResult checkedAt={provider.checked_at} failedAt={check.failedAt} />;
+  return <CheckResult checkedAt={provider.checked_at} failed={!!provider.connection_error} />;
 }
 
-function CheckResult({ checkedAt, failedAt }: { checkedAt: number | null; failedAt?: number }) {
-  const timestamp = failedAt ?? (checkedAt === null ? null : checkedAt * 1000);
-  if (timestamp === null) return <>Saved · Not checked yet</>;
-  const checked = new Date(timestamp);
+function CheckResult({ checkedAt, failed }: { checkedAt: number | null; failed: boolean }) {
+  if (checkedAt === null) return <>Saved · Not checked yet</>;
+  const checked = new Date(checkedAt * 1000);
   return (
     <>
-      {failedAt === undefined ? (
-        <span className="check-passed">Connected</span>
-      ) : (
-        <span className="check-failed">Not connected</span>
-      )}
+      {failed ? <span className="check-failed">Not connected</span> : <span className="check-passed">Connected</span>}
       <time dateTime={checked.toISOString()}>
         Checked {checked.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
       </time>

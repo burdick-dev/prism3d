@@ -35,9 +35,9 @@ pub(super) fn normalize(
     domains: &[String],
     page: u8,
 ) -> Result<SearchResults, Failure> {
-    let body: Value = serde_json::from_slice(bytes).map_err(|_| Failure::Unavailable)?;
+    let body: Value = serde_json::from_slice(bytes).map_err(|_| Failure::UnexpectedReply)?;
     if !body["error"].is_null() {
-        return Err(Failure::Unavailable);
+        return Err(Failure::UnexpectedReply);
     }
     let hits = hits(provider, &body)?;
     let partial = partial_results(provider, &body, hits)?;
@@ -53,6 +53,7 @@ pub(super) fn normalize(
         .take(limit)
         .collect();
     Ok(SearchResults {
+        contacted: true,
         next_page: next_page(provider, page, &body, hits),
         results,
         partial,
@@ -89,30 +90,31 @@ fn hits(provider: Provider, body: &Value) -> Result<&[Value], Failure> {
     let rows = match provider {
         Provider::Searxng | Provider::Tavily => &body["results"],
         // Brave can omit the whole web section on a valid empty page.
-        Provider::Brave
-            if body["web"].is_null() && body["query"]["more_results_available"] == false =>
-        {
-            return Ok(&[]);
-        }
+        Provider::Brave if empty_brave_page(body) => return Ok(&[]),
         Provider::Brave => &body["web"]["results"],
         Provider::Serper => return serper_hits(body),
     };
     rows.as_array()
         .map(Vec::as_slice)
-        .ok_or(Failure::Unavailable)
+        .ok_or(Failure::UnexpectedReply)
+}
+
+fn empty_brave_page(body: &Value) -> bool {
+    body["web"].is_null()
+        && (body["type"] == "search" || body["query"]["more_results_available"] == false)
 }
 
 fn serper_hits(body: &Value) -> Result<&[Value], Failure> {
     if !body["message"].is_null() || body["statusCode"].as_u64().is_some_and(|s| s != 200) {
-        return Err(Failure::Unavailable);
+        return Err(Failure::UnexpectedReply);
     }
     match body.get("organic") {
         Some(rows) => rows
             .as_array()
             .map(Vec::as_slice)
-            .ok_or(Failure::Unavailable),
+            .ok_or(Failure::UnexpectedReply),
         None if completed_serper_search(body) => Ok(&[]),
-        None => Err(Failure::Unavailable),
+        None => Err(Failure::UnexpectedReply),
     }
 }
 

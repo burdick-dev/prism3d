@@ -2,6 +2,11 @@
 mod common;
 #[path = "home_assistant/power_control.rs"]
 mod power_control;
+#[path = "home_assistant/saved_connection.rs"]
+mod saved_connection;
+#[cfg(unix)]
+#[path = "home_assistant/startup.rs"]
+mod startup;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -69,10 +74,17 @@ async fn validates_and_saves_a_connection_without_returning_the_token() {
     );
     let saved = http.put(&settings).json(&input).send().await.unwrap();
     assert_eq!(saved.status(), StatusCode::OK);
+    let saved = saved.json::<Value>().await.unwrap();
+    assert_eq!(saved["url"], ha);
+    assert_eq!(saved["token_saved"], true);
+    let revision: Uuid = serde_json::from_value(saved["revision"].clone()).unwrap();
+    assert!(!revision.is_nil());
     assert_eq!(
-        saved.json::<Value>().await.unwrap(),
-        json!({"url": ha, "token_saved": true})
+        read_json(&http, &settings).await["revision"],
+        json!(revision)
     );
+    assert_eq!(saved["status"]["state"], "connected");
+    assert!(saved.get("token").is_none());
     let restarted = common::serve(&db.pool).await;
     let saved_test = format!("{}{SETTINGS}/test", restarted.url);
     assert_eq!(
@@ -169,6 +181,20 @@ async fn tokenless_test_conflicts_if_the_saved_token_rotates_during_authenticati
 }
 
 #[tokio::test]
+async fn tokenless_test_conflicts_if_an_identical_save_replaces_the_revision() {
+    let ha = start_home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        &[(&ha.url, TOKEN)],
+        (reqwest::Method::POST, None),
+        true,
+        AuthReply::Reject,
+        StatusCode::CONFLICT,
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn tokenless_test_conflicts_if_the_saved_address_changes_during_authentication() {
     let ha = start_home_assistant().await;
     let other = home_assistant().await;
@@ -231,7 +257,7 @@ async fn tokenless_test_returns_the_auth_error_when_the_saved_connection_is_unch
     let ha = start_home_assistant().await;
     assert_authentication_race(
         &ha,
-        &[(&ha.url, TOKEN)],
+        &[],
         (reqwest::Method::POST, None),
         true,
         AuthReply::Reject,
@@ -245,7 +271,7 @@ async fn tokenless_save_returns_the_auth_error_when_the_saved_connection_is_unch
     let ha = start_home_assistant().await;
     assert_authentication_race(
         &ha,
-        &[(&ha.url, TOKEN)],
+        &[],
         (reqwest::Method::PUT, None),
         true,
         AuthReply::Reject,
@@ -405,10 +431,21 @@ async fn assert_authentication_race(
     resume.send(auth_reply).unwrap();
     assert_authentication_result(pending.await.unwrap(), expected).await;
 
-    let (expected_url, expected_token) = replacements.last().copied().unwrap_or((&ha.url, TOKEN));
+    if let Some(&(url, token)) = replacements.last() {
+        assert_saved_credentials(&db.pool, url, token).await;
+        assert_eq!(
+            read_json(&http, &settings).await["status"]["state"],
+            "connected"
+        );
+    } else {
+        assert_saved_credentials(&db.pool, &ha.url, TOKEN).await;
+    }
+}
+
+async fn assert_saved_credentials(pool: &sqlx::PgPool, expected_url: &str, expected_token: &str) {
     let (url, token): (String, String) =
         sqlx::query_as("select url, access_token from home_assistant_connection")
-            .fetch_one(&db.pool)
+            .fetch_one(pool)
             .await
             .unwrap();
     assert_eq!(url, expected_url);
@@ -582,6 +619,13 @@ async fn discovery_and_connection_settings_require_a_session_when_sign_in_is_ena
             .unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
+    let response = common::client()
+        .delete(format!("{}{SETTINGS}", app.url))
+        .query(&[("revision", Uuid::new_v4())])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -1075,10 +1119,9 @@ async fn refuses_to_change_the_home_assistant_address_while_power_is_bound() {
         "0"
     );
     assert_eq!(other.state_reads.load(Ordering::Relaxed), 0);
-    assert_eq!(
-        read_json(&workshop.http, &settings).await,
-        json!({"url": workshop.ha.url, "token_saved": true})
-    );
+    let saved = read_json(&workshop.http, &settings).await;
+    assert_eq!(saved["url"], workshop.ha.url);
+    assert_eq!(saved["token_saved"], true);
     assert_eq!(
         workshop
             .http
@@ -1237,6 +1280,32 @@ async fn read_json(http: &Client, url: &str) -> Value {
     response.json().await.unwrap()
 }
 
+async fn wait_for_pg_waiter(pool: &sqlx::PgPool, blocker: Option<i32>) {
+    // Wait for Postgres to observe a real lock wait instead of guessing which request won.
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let blocked: bool = sqlx::query_scalar(
+                "select exists (
+                    select 1 from pg_stat_activity
+                    where datname = current_database() and wait_event_type = 'Lock'
+                      and case when $1::int is null then wait_event = 'advisory'
+                               else $1 = any(pg_blocking_pids(pid)) end
+                )",
+            )
+            .bind(blocker)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if blocked {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("expected the database operations to serialize");
+}
+
 #[derive(Clone)]
 struct FakeHomeAssistant {
     url: String,
@@ -1342,16 +1411,21 @@ async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
         return;
     }
     while let Some(command) = receive(&mut socket).await {
-        let kind = command["type"].as_str().unwrap_or_default();
-        fake.commands.lock().unwrap().push(kind.to_owned());
-        let sent = if kind == "call_service" {
-            answer_service_call(&mut socket, &fake, &command).await
-        } else {
-            answer_query(&mut socket, &fake, &command, kind).await
-        };
-        if !sent {
+        if !answer_command(&mut socket, &fake, &command).await {
             return;
         }
+    }
+}
+
+async fn answer_command(socket: &mut WebSocket, fake: &FakeHomeAssistant, command: &Value) -> bool {
+    let kind = command["type"].as_str().unwrap_or_default();
+    if kind == "ping" {
+        return send(socket, json!({"id": command["id"], "type": "pong"})).await;
+    }
+    fake.commands.lock().unwrap().push(kind.to_owned());
+    match kind {
+        "call_service" => answer_service_call(socket, fake, command).await,
+        _ => answer_query(socket, fake, command, kind).await,
     }
 }
 

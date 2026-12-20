@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type SearchProviderInfo, testDiscoverConnection } from "../../projects/data/api";
+import { testDiscoverConnection } from "../../projects/data/api";
 import { useOneAtATime } from "../../workshop/data/use-one-at-a-time";
 import type { useEditor } from "./use-editor";
 
@@ -14,30 +14,32 @@ async function check(id: string) {
 export function useBuiltInCheck() {
   const { busy, run } = useOneAtATime();
   const [passed, setPassed] = useState<boolean>();
+  const [limited, setLimited] = useState(false);
   function test() {
-    run(async () => setPassed((await check("searxng")) === "verified"));
+    run(async () => {
+      const result = await check("searxng");
+      setLimited(result === "rate-limited");
+      if (result !== "rate-limited") setPassed(result === "verified");
+    });
   }
-  return { busy, passed, test };
+  return { busy, passed, limited, test };
 }
 
-/** Settings owns successful checks. Only the failure for this saved key is local. */
-export function useProviderCheck(provider: SearchProviderInfo, editor: ReturnType<typeof useEditor>) {
+/** The test result is transient feedback. Only Settings knows the latest saved health. */
+export function useProviderCheck(id: string, editor: ReturnType<typeof useEditor>, close: () => void) {
   const { busy, run } = useOneAtATime();
-  const connection = provider.connection_revision ?? provider;
-  const [failure, setFailure] = useState<{ connection: typeof connection; at: number }>();
+  const [result, setResult] = useState<Awaited<ReturnType<typeof check>>>();
 
   function test() {
     run(async () => {
-      const result = await check(provider.id);
-      if (result === "failed") {
-        setFailure({ connection, at: Date.now() });
-        return;
-      }
-      await editor.refreshCheck(result);
-      setFailure(undefined);
+      setResult(undefined);
+      const outcome = await check(id);
+      await editor.refreshCheck(outcome === "conflict");
+      if (outcome === "conflict") close();
+      else setResult(outcome);
     });
   }
 
-  const failedAt = failure?.connection === connection ? failure.at : undefined;
-  return { busy, failedAt, test };
+  const problem = result === "failed" ? "Could not test the connection. Try again." : null;
+  return { busy, result, problem, test, clear: () => setResult(undefined) };
 }

@@ -155,7 +155,7 @@ fn serper_accepts_empty_organic_or_a_recognizable_search_envelope_but_not_errors
     ] {
         assert!(matches!(
             response(Provider::Serper, body, domains),
-            Err(Failure::Unavailable)
+            Err(Failure::UnexpectedReply)
         ));
     }
 }
@@ -170,14 +170,17 @@ fn malformed_and_error_responses_are_not_empty_pages_or_successful_connection_te
         ] {
             assert!(matches!(
                 response(provider, body, &["printables.com"]),
-                Err(Failure::Unavailable)
+                Err(Failure::UnexpectedReply)
             ));
         }
     }
-    let empty =
-        json!({"type":"search", "query":{"original":"clip","more_results_available":false}});
-    assert_eq!(
-        response(Provider::Brave, empty, &["printables.com"]).unwrap()["results"],
-        json!([])
-    );
+    for empty in [
+        json!({"query":{"original":"clip","more_results_available":false}}),
+        json!({"type":"search"}),
+    ] {
+        assert_eq!(
+            response(Provider::Brave, empty, &["printables.com"]).unwrap()["results"],
+            json!([])
+        );
+    }
 }

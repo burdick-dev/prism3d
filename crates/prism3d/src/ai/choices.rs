@@ -1,0 +1,162 @@
+//! Each person's preferred and backup model for reading invoices (ADR 0027). A choice is picked
+//! from a connected provider's list and kept by the provider's kind and address, so it stays,
+//! marked unavailable, while that provider is not connected.
+
+mod store;
+
+use axum::Json;
+use axum::Router;
+use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
+use axum::http::HeaderMap;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::routing::get;
+use serde::Deserialize;
+use serde::Serialize;
+use uuid::Uuid;
+
+use super::provider::Kind;
+use super::store as providers;
+use super::store::Saved;
+use crate::app::AppState;
+use crate::error;
+use crate::error::ApiError;
+use crate::error::ApiResult;
+use crate::sign_in::current_profile;
+use store::Chosen;
+use store::Feature;
+
+/// The longest model name kept, as the table allows.
+const MOST_MODEL: usize = 200;
+
+const NOT_CONNECTED: &str = "This provider is not connected. Choose a model from a connected one.";
+const MODEL: &str = "Choose a model from the provider's list.";
+const SAME: &str = "Choose a different backup model.";
+
+pub(super) fn routes() -> Router<AppState> {
+    Router::new().route("/api/ai/models/invoice", get(read).put(choose))
+}
+
+/// A model chosen from the provider `provider`'s list.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pick {
+    provider: Uuid,
+    model: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Picks {
+    preferred: Option<Pick>,
+    #[serde(default)]
+    backup: Option<Pick>,
+}
+
+/// A choice as Settings shows it: `provider` is the connection it is on now, or null while no
+/// connected provider has its kind and address.
+#[derive(Debug, Serialize)]
+struct Shown {
+    kind: Kind,
+    address: Option<String>,
+    model: String,
+    provider: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+struct Choices {
+    preferred: Option<Shown>,
+    backup: Option<Shown>,
+}
+
+async fn signed_in(state: &AppState, headers: &HeaderMap) -> ApiResult<Uuid> {
+    current_profile(state, headers)
+        .await
+        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))
+}
+
+async fn read(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
+    let profile = signed_in(&state, &headers).await?;
+    shown(&state, profile).await
+}
+
+async fn choose(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    picks: Result<Json<Picks>, JsonRejection>,
+) -> ApiResult {
+    let profile = signed_in(&state, &headers).await?;
+    let Json(picks) = picks.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let connected = providers::list(&state.pool)
+        .await
+        .map_err(error::internal("read AI providers"))?;
+    let (preferred, backup) = promoted(picks);
+    let preferred = preferred.map(|pick| chosen(&connected, pick)).transpose()?;
+    let backup = backup.map(|pick| chosen(&connected, pick)).transpose()?;
+    if preferred.is_some() && preferred == backup {
+        return Err(ApiError::Refused(SAME));
+    }
+    store::save(&state.pool, profile, Feature::Invoice, preferred, backup)
+        .await
+        .map_err(error::internal("save model choices"))?;
+    shown(&state, profile).await
+}
+
+/// A backup without a preferred model becomes the preferred one.
+fn promoted(picks: Picks) -> (Option<Pick>, Option<Pick>) {
+    match picks.preferred {
+        Some(preferred) => (Some(preferred), picks.backup),
+        None => (picks.backup, None),
+    }
+}
+
+/// The choice `pick` names, on a connected provider, with a model name the table keeps.
+fn chosen(connected: &[Saved], pick: Pick) -> ApiResult<Chosen> {
+    let provider = connected
+        .iter()
+        .find(|saved| saved.id == pick.provider)
+        .ok_or(ApiError::Refused(NOT_CONNECTED))?;
+    Ok(Chosen {
+        kind: provider.kind,
+        address: provider.address.clone(),
+        model: model_name(&pick.model)?,
+    })
+}
+
+/// A model's name as the provider lists it: one line, no longer than the table keeps.
+fn model_name(sent: &str) -> ApiResult<String> {
+    let model = sent.trim();
+    let fits = !model.is_empty() && model.len() <= MOST_MODEL;
+    (fits && !model.chars().any(char::is_control))
+        .then(|| model.to_string())
+        .ok_or(ApiError::Refused(MODEL))
+}
+
+async fn shown(state: &AppState, profile: Uuid) -> ApiResult {
+    let (preferred, backup) = store::read(&state.pool, profile, Feature::Invoice)
+        .await
+        .map_err(error::internal("read model choices"))?;
+    let connected = providers::list(&state.pool)
+        .await
+        .map_err(error::internal("read AI providers"))?;
+    let show = |chosen: Chosen| Shown {
+        provider: connection(&connected, &chosen),
+        kind: chosen.kind,
+        address: chosen.address,
+        model: chosen.model,
+    };
+    let choices = Choices {
+        preferred: preferred.map(show),
+        backup: backup.map(show),
+    };
+    Ok(Json(choices).into_response())
+}
+
+/// The connection a choice is on now: the provider of its kind at its address, if connected.
+fn connection(connected: &[Saved], chosen: &Chosen) -> Option<Uuid> {
+    connected
+        .iter()
+        .find(|saved| saved.kind == chosen.kind && saved.address == chosen.address)
+        .map(|saved| saved.id)
+}

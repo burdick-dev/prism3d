@@ -11,8 +11,9 @@ export type SearchProviderInfo = {
   terms_url: string | null;
   has_api_key: boolean;
   key_needs_replacement: boolean;
-  connection_revision?: string | null;
+  connection_revision: string;
   checked_at: number | null;
+  connection_error: string | null;
 };
 export type DiscoverSettings = {
   providers: SearchProviderInfo[];
@@ -21,7 +22,7 @@ export type DiscoverSettings = {
 };
 export type SettingsAction =
   | { action: "save_provider"; provider: string; api_key: string }
-  | { action: "remove_provider"; provider: string }
+  | { action: "remove_provider"; provider: string; connection_revision: string }
   | { action: "add_community"; community: Community }
   | { action: "remove_community"; domain: string };
 export type SearchScope = { provider: string; query: string; domains: string[]; page?: number };
@@ -57,7 +58,9 @@ export async function getDiscoverSettings(signal: AbortSignal, optional = false)
   return response.json();
 }
 
-export async function putDiscoverSettings(update: SettingsAction): Promise<"saved" | "invalid" | "conflict"> {
+export async function putDiscoverSettings(
+  update: SettingsAction,
+): Promise<"saved" | "invalid" | "conflict" | "rate-limited"> {
   const response = await request("/settings", json("PUT", update));
   switch (response.status) {
     case 204:
@@ -66,14 +69,20 @@ export async function putDiscoverSettings(update: SettingsAction): Promise<"save
       return "conflict";
     case 422:
       return "invalid";
+    case 429:
+      return "rate-limited";
     default:
       throw new Error("Unexpected Discover settings response");
   }
 }
 
-export async function testDiscoverConnection(provider: string, api_key?: string): Promise<"verified" | "conflict"> {
+export async function testDiscoverConnection(
+  provider: string,
+  api_key?: string,
+): Promise<"verified" | "conflict" | "rate-limited"> {
   const response = await request("/test", json("POST", { provider, api_key }));
   if (response.status === 409) return "conflict";
+  if (response.status === 429) return "rate-limited";
   if (response.status === 204) return "verified";
   throw new Error("Unexpected Discover connection test response");
 }

@@ -19,6 +19,7 @@ use super::communities::Entry;
 use super::credentials::Vault;
 use super::credentials::valid_key;
 use super::provider;
+use super::provider::Failure;
 use super::provider::Provider;
 use super::store;
 use crate::Config;
@@ -78,23 +79,20 @@ async fn test_connection(
         state.validate_draft(provider, &key).await?;
     } else {
         let saved = state.saved_key(profile, provider).await?;
-        state
+        let result = state
             .check(provider, saved.as_ref().map(|key| key.plain.as_str()))
-            .await?;
-        if let Some(key) = saved
-            && !store::checked(&state.pool, profile.0, provider.id(), &key.sealed)
-                .await
-                .map_err(database_failed)?
-        {
+            .await;
+        if !state.record_check(profile, provider, saved, &result).await {
             return Err(StatusCode::CONFLICT);
         }
+        result.map_err(provider_failed)?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
 
 struct SavedKey {
     plain: String,
-    sealed: Vec<u8>,
+    observation: store::Observation,
 }
 
 impl Discover {
@@ -114,14 +112,14 @@ impl Discover {
             .vault
             .as_deref()
             .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-        let sealed = store::credential(&self.pool, profile.0, provider.id())
+        let observation = store::read_for_check(&self.pool, profile.0, provider.id())
             .await
             .map_err(database_failed)?
             .ok_or(StatusCode::CONFLICT)?;
         let plain = vault
-            .open(profile.0, provider.id(), &sealed)
+            .open(profile.0, provider.id(), &observation.credential)
             .ok_or(StatusCode::CONFLICT)?;
-        Ok(Some(SavedKey { plain, sealed }))
+        Ok(Some(SavedKey { plain, observation }))
     }
 
     async fn validate_draft(&self, provider: Provider, key: &str) -> Api<&Vault> {
@@ -133,16 +131,54 @@ impl Discover {
             .vault
             .as_deref()
             .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-        self.check(provider, Some(key)).await?;
+        self.check(provider, Some(key))
+            .await
+            .map_err(provider_failed)?;
         Ok(vault)
     }
 
-    async fn check(&self, provider: Provider, key: Option<&str>) -> Api<()> {
+    async fn check(
+        &self,
+        provider: Provider,
+        key: Option<&str>,
+    ) -> Result<provider::SearchResults, Failure> {
         self.web
             .search(provider, key, "example", &["example.com".into()], 1)
             .await
-            .map_err(provider_failed)?;
-        Ok(())
+    }
+
+    /// A superseded check cannot certify the new connection. A database outage
+    /// while writing optional health should not hide the upstream result.
+    async fn record_check(
+        &self,
+        profile: Profile,
+        provider: Provider,
+        saved: Option<SavedKey>,
+        result: &Result<provider::SearchResults, Failure>,
+    ) -> bool {
+        let Some(saved) = saved else { return true };
+        let reason = match result {
+            Ok(page) if !page.contacted => return true,
+            Ok(_) => None,
+            Err(Failure::ScopeTooLong | Failure::InvalidPage | Failure::Limit) => return true,
+            Err(Failure::KeyRejected) => Some("The provider rejected the saved API key."),
+            Err(Failure::Unavailable) => Some("The search provider could not be reached."),
+            Err(Failure::UnexpectedReply) => {
+                Some("The search provider did not return a usable response.")
+            }
+        };
+        store::record_check(
+            &self.pool,
+            profile.0,
+            provider.id(),
+            &saved.observation,
+            reason,
+        )
+        .await
+        .unwrap_or_else(|error| {
+            database_failed(error);
+            true
+        })
     }
 }
 
@@ -180,8 +216,11 @@ async fn search(
             &body.domains,
             body.page.unwrap_or(1),
         )
-        .await?;
-    Ok(Json(results))
+        .await;
+    state
+        .record_check(profile, body.provider, key, &results)
+        .await;
+    Ok(Json(results?))
 }
 
 fn database_failed(error: sqlx::Error) -> StatusCode {
@@ -234,7 +273,9 @@ fn provider_failed(failure: provider::Failure) -> StatusCode {
         | provider::Failure::ScopeTooLong
         | provider::Failure::KeyRejected => StatusCode::UNPROCESSABLE_ENTITY,
         provider::Failure::Limit => StatusCode::TOO_MANY_REQUESTS,
-        provider::Failure::Unavailable => StatusCode::BAD_GATEWAY,
+        provider::Failure::Unavailable | provider::Failure::UnexpectedReply => {
+            StatusCode::BAD_GATEWAY
+        }
     }
 }
 

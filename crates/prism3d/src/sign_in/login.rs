@@ -299,7 +299,12 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
         Ok(profile) => profile,
         Err(kind) => return see_other(&login_error(kind, &login.next), None),
     };
-    let cookie = session_cookie(&state.session_key, provider.id, profile);
+    let Ok((link, version)) =
+        profiles::linked_session(&state.pool, profile, provider.issuer(), &identity.subject).await
+    else {
+        return denied();
+    };
+    let cookie = session_cookie(&state.session_key, provider.id, link, profile, version);
     see_other(&login.next, Some(set_session(&cookie, &state.public_url)))
 }
 

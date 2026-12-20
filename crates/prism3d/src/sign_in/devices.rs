@@ -1,32 +1,19 @@
-//! Passkeys in the people section of settings (ADR 0004): an "Add a device" code for your own
-//! profile, a recovery code for someone else's, renaming your own passkeys and removing anyone's
-//! lost one. Like inviting, these wait until sign-in is on and need someone signed in.
-
-use axum::Json;
-use axum::Router;
-use axum::extract::Path;
-use axum::extract::State;
-use axum::http::HeaderMap;
-use axum::http::StatusCode;
-use axum::routing::patch;
-use axum::routing::post;
+//! Passkeys and recovery codes belong to the person signing in, not the workshop.
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::routing::{patch, post};
+use axum::{Json, Router};
 use serde::Deserialize;
-use serde::Serialize;
-use sqlx::PgConnection;
-use sqlx::types::chrono::DateTime;
-use sqlx::types::chrono::Utc;
+use sqlx::PgTransaction;
 use uuid::Uuid;
 
-use super::device_codes;
-use super::device_codes::Kind;
+use super::device_codes::{self, Kind, Made};
 use super::people::GONE;
-use super::people::someone;
-use super::people::still_in;
+use super::permissions::{self, Action};
 use super::profiles::profile_name;
+use super::session::current_session;
 use crate::app::AppState;
-use crate::error::ApiError;
-use crate::error::ApiResult;
-use crate::error::internal;
+use crate::error::{ApiError, ApiResult, internal};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -38,82 +25,69 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
-#[derive(Serialize)]
-struct NewCode {
-    /// Shown once. Only its hash is kept.
-    code: String,
-    expires_at: DateTime<Utc>,
-}
-
-/// A code that adds a passkey on another device to the caller's own profile.
-async fn device_code(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> ApiResult<(StatusCode, Json<NewCode>)> {
-    let caller = someone(&state, &headers).await?;
-    let mut change = state.pool.begin().await.map_err(internal("device code"))?;
-    if !still_in(&mut change, &caller)
+// Serialize code rotation and last-key checks with other credential and
+// role changes. A valid profile works even when the workshop is open.
+async fn owner(
+    state: &AppState,
+    headers: &HeaderMap,
+    fresh: bool,
+) -> ApiResult<(PgTransaction<'static>, Uuid)> {
+    let caller = current_session(state, headers).await.ok_or(GONE)?;
+    if fresh && !caller.recent() {
+        return Err(GONE);
+    }
+    let mut tx = state
+        .pool
+        .begin()
         .await
-        .map_err(internal("device code"))?
+        .map_err(internal("credential owner"))?;
+    sqlx::query("select id from profiles where id=$1 for update")
+        .bind(caller.profile_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal("credential owner"))?;
+    if !permissions::hold(&mut tx, &caller, Action::Personal(caller.profile_id))
+        .await
+        .map_err(internal("credential owner"))?
     {
         return Err(GONE);
     }
-    let made = device_codes::make(
-        &mut change,
-        Kind::Device,
-        caller.profile_id,
-        caller.profile_id,
-    )
-    .await
-    .map_err(internal("device code"))?;
-    change.commit().await.map_err(internal("device code"))?;
-    Ok(created(made))
+    Ok((tx, caller.profile_id))
 }
 
-/// A code that adds a passkey to someone else's profile, for when they have lost every passkey.
+type Created = (
+    StatusCode,
+    [(header::HeaderName, &'static str); 1],
+    Json<Made>,
+);
+
+async fn device_code(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Created> {
+    let (tx, profile) = owner(&state, &headers, true).await?;
+    issue(tx, profile, Kind::Device).await
+}
+
 async fn recovery_code(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-) -> ApiResult<(StatusCode, Json<NewCode>)> {
-    let caller = someone(&state, &headers).await?;
-    if id == caller.profile_id {
-        return Err(ApiError::Conflict(
-            "Use Add a device to add a passkey to your own profile.",
-        ));
-    }
-    let mut change = state
-        .pool
-        .begin()
-        .await
-        .map_err(internal("recovery code"))?;
-    let held = both(&mut change, caller.profile_id, id, Lock::Share)
-        .await
-        .map_err(internal("recovery code"))?;
-    if !still_in(&mut change, &caller)
-        .await
-        .map_err(internal("recovery code"))?
-    {
+) -> ApiResult<Created> {
+    let (tx, profile) = owner(&state, &headers, true).await?;
+    if id != profile {
         return Err(GONE);
     }
-    if !held.contains(&id) {
-        return Err(ApiError::Status(StatusCode::NOT_FOUND));
-    }
-    let made = device_codes::make(&mut change, Kind::Recovery, id, caller.profile_id)
-        .await
-        .map_err(internal("recovery code"))?;
-    change.commit().await.map_err(internal("recovery code"))?;
-    Ok(created(made))
+    issue(tx, profile, Kind::Recovery).await
 }
 
-fn created(made: device_codes::Made) -> (StatusCode, Json<NewCode>) {
-    (
+async fn issue(mut tx: PgTransaction<'_>, profile: Uuid, kind: Kind) -> ApiResult<Created> {
+    let made = device_codes::make(&mut tx, kind, profile)
+        .await
+        .map_err(internal("device code"))?;
+    tx.commit().await.map_err(internal("device code"))?;
+    Ok((
         StatusCode::CREATED,
-        Json(NewCode {
-            code: made.code,
-            expires_at: made.expires_at,
-        }),
-    )
+        [(header::CACHE_CONTROL, "private, no-store")],
+        Json(made),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -121,105 +95,42 @@ struct Rename {
     label: String,
 }
 
-/// Renames one of the caller's own passkeys.
 async fn rename_passkey(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
     Json(body): Json<Rename>,
 ) -> ApiResult<StatusCode> {
-    let caller = someone(&state, &headers).await?;
+    let (mut tx, profile) = owner(&state, &headers, false).await?;
     let label = profile_name(&body.label).ok_or(ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let mut change = state
-        .pool
-        .begin()
-        .await
-        .map_err(internal("rename passkey"))?;
-    if !still_in(&mut change, &caller)
-        .await
-        .map_err(internal("rename passkey"))?
-    {
-        return Err(GONE);
-    }
     let renamed = sqlx::query("update passkeys set label = $3 where id = $1 and profile_id = $2")
         .bind(id)
-        .bind(caller.profile_id)
+        .bind(profile)
         .bind(label)
-        .execute(&mut *change)
+        .execute(&mut *tx)
         .await
         .map_err(internal("rename passkey"))?;
-    change.commit().await.map_err(internal("rename passkey"))?;
+    tx.commit().await.map_err(internal("rename passkey"))?;
     if renamed.rows_affected() == 0 {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
     Ok(StatusCode::NO_CONTENT)
 }
 
-enum Lock {
-    Share,
-    Update,
-}
-
-/// Locks profiles `a` and `b`, in id order as removing a profile locks
-/// every one, so two people acting on each other's profiles at once never wait on each other.
-/// Returns those still there.
-async fn both(
-    change: &mut PgConnection,
-    a: Uuid,
-    b: Uuid,
-    lock: Lock,
-) -> Result<Vec<Uuid>, sqlx::Error> {
-    let sql = match lock {
-        Lock::Share => "select id from profiles where id = any($1) order by id for share",
-        Lock::Update => "select id from profiles where id = any($1) order by id for update",
-    };
-    sqlx::query_scalar(sql)
-        .bind(vec![a, b])
-        .fetch_all(change)
-        .await
-}
-
-/// Removes a passkey from any profile, such as one on a lost phone, which ends the sessions it
-/// signed in. A profile's last passkey stays: remove the profile instead.
 async fn remove_passkey(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let caller = someone(&state, &headers).await?;
-    let owner: Option<Uuid> = sqlx::query_scalar("select profile_id from passkeys where id = $1")
-        .bind(id)
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(internal("remove passkey"))?;
-    let Some(owner) = owner else {
-        return Ok(StatusCode::NO_CONTENT);
-    };
-    let mut change = state
-        .pool
-        .begin()
-        .await
-        .map_err(internal("remove passkey"))?;
-    // The owner for update, so two removals from one profile take turns and the second counts
-    // what the first left.
-    both(&mut change, owner, caller.profile_id, Lock::Update)
-        .await
-        .map_err(internal("remove passkey"))?;
-    if !still_in(&mut change, &caller)
-        .await
-        .map_err(internal("remove passkey"))?
-    {
-        return Err(GONE);
-    }
-    let counted: (bool, i64) = sqlx::query_as(
+    let (mut tx, profile) = owner(&state, &headers, true).await?;
+    let (still_there, left): (bool, i64) = sqlx::query_as(
         "select coalesce(bool_or(id = $2), false), count(*) from passkeys where profile_id = $1",
     )
-    .bind(owner)
+    .bind(profile)
     .bind(id)
-    .fetch_one(&mut *change)
+    .fetch_one(&mut *tx)
     .await
     .map_err(internal("remove passkey"))?;
-    let (still_there, left) = counted;
     if !still_there {
         return Ok(StatusCode::NO_CONTENT);
     }
@@ -230,10 +141,10 @@ async fn remove_passkey(
     }
     sqlx::query("delete from passkeys where id = $1 and profile_id = $2")
         .bind(id)
-        .bind(owner)
-        .execute(&mut *change)
+        .bind(profile)
+        .execute(&mut *tx)
         .await
         .map_err(internal("remove passkey"))?;
-    change.commit().await.map_err(internal("remove passkey"))?;
+    tx.commit().await.map_err(internal("remove passkey"))?;
     Ok(StatusCode::NO_CONTENT)
 }

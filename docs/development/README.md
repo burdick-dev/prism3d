@@ -6,6 +6,10 @@ The workspace includes `crates/prism3d`, `crates/filament-service`, `crates/fila
 
 From the repository root, `bun install` once, then `bun run check` lints and checks formatting for the web app and behavioral tests, and `bun run fix` applies the safe fixes. `scripts/size-budget.sh` checks file sizes.
 
+## Workshop permissions
+
+The [workshop permission contract](workshop-permissions.md) for [#365](https://github.com/burdick-dev/prism3d/issues/365) distinguishes admission from permission to act. The server enforces profile administration and personal recovery. Read the [upgrade procedure](workshop-permissions.md#bootstrap-and-upgrade) before migrating. Printer and Filament controls still use the existing admission gates.
+
 ## About build metadata
 
 The shared sidebar reads public metadata baked into the web assets. Set `VITE_PRISM3D_VERSION` and/or `VITE_PRISM3D_BUILD` in the environment for `bun run build` (or supply them as Docker `--build-arg` values) when the installed version or build identifier is known. Leave them unset for builds without that metadata.

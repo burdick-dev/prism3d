@@ -103,6 +103,41 @@ async fn connected_brave(pool: &PgPool) -> (ApiClient, Arc<RwLock<StatusCode>>) 
 }
 
 #[tokio::test]
+async fn a_transient_error_does_not_block_default_assignment_but_a_refused_key_does() {
+    let db = test_support::postgres().await;
+    let (api, status) = connected_brave(&db.pool).await;
+    *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
+    assert_eq!(api.test("brave").await, StatusCode::BAD_GATEWAY);
+    assert_eq!(api.brave().await["key_refused"], false);
+    assert_eq!(
+        api.choose_default(PROFILE, Some("brave")).await,
+        StatusCode::NO_CONTENT
+    );
+
+    *status.write().await = StatusCode::UNAUTHORIZED;
+    assert_eq!(api.test("brave").await, StatusCode::UNPROCESSABLE_ENTITY);
+    let refused = api.settings(PROFILE).await;
+    assert_eq!(refused["default_provider"], "brave");
+    assert_eq!(refused["providers"][1]["key_refused"], true);
+    assert_eq!(
+        api.choose_default(PROFILE, Some("brave")).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        api.choose_default(PROFILE, None).await,
+        StatusCode::NO_CONTENT
+    );
+
+    *status.write().await = StatusCode::OK;
+    assert_eq!(api.test("brave").await, StatusCode::NO_CONTENT);
+    assert_eq!(api.brave().await["key_refused"], false);
+    assert_eq!(
+        api.choose_default(PROFILE, Some("brave")).await,
+        StatusCode::NO_CONTENT
+    );
+}
+
+#[tokio::test]
 async fn missing_or_rotated_vault_masks_saved_health_without_changing_it() {
     let db = test_support::postgres().await;
     let (original, status) = connected_brave(&db.pool).await;
@@ -170,10 +205,6 @@ async fn draft_checks_and_rate_limits_leave_saved_health_untouched() {
     let rejected = api.brave().await;
     *status.write().await = StatusCode::TOO_MANY_REQUESTS;
     assert_eq!(api.test("brave").await, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(
-        api.search("clip").await.status(),
-        StatusCode::TOO_MANY_REQUESTS
-    );
     assert_eq!(api.brave().await, rejected);
 }
 
@@ -205,7 +236,7 @@ async fn saved_checks_and_searches_report_distinct_errors_only_for_the_selected_
     assert_eq!(api.settings(PROFILE).await["providers"][2], *tavily);
 
     *status.write().await = StatusCode::OK;
-    assert_eq!(api.search("clip").await.status(), StatusCode::OK);
+    assert_eq!(api.test("brave").await, StatusCode::NO_CONTENT);
     assert_connected(&api.brave().await);
     *status.write().await = StatusCode::CREATED;
     assert_eq!(api.search("clip").await.status(), StatusCode::BAD_GATEWAY);
@@ -235,12 +266,43 @@ async fn saved_checks_and_searches_report_distinct_errors_only_for_the_selected_
 }
 
 #[tokio::test]
+async fn hosted_search_distinguishes_provider_setup_from_a_temporary_failure() {
+    let db = test_support::postgres().await;
+    let (api, status) = connected_brave(&db.pool).await;
+    *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
+    let unavailable = api.search("clip").await;
+    assert_eq!(unavailable.status(), StatusCode::BAD_GATEWAY);
+    assert!(unavailable.bytes().await.unwrap().is_empty());
+
+    *status.write().await = StatusCode::UNAUTHORIZED;
+    let rejected = api.search("clip").await;
+    let setup = json!({"code":"search_provider_setup_required"});
+    assert_eq!(rejected.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(rejected.json::<Value>().await.unwrap(), setup);
+    let refused = api.brave().await;
+    assert_eq!(refused["key_refused"], true);
+
+    *status.write().await = StatusCode::OK;
+    let still_refused = api.search("clip").await;
+    assert_eq!(still_refused.status(), StatusCode::CONFLICT);
+    assert_eq!(still_refused.json::<Value>().await.unwrap(), setup);
+    assert_eq!(api.brave().await, refused);
+    assert_eq!(api.test("brave").await, StatusCode::NO_CONTENT);
+    assert_eq!(api.search("clip").await.status(), StatusCode::OK);
+
+    assert_eq!(api.remove(&refused).await, StatusCode::NO_CONTENT);
+    let removed = api.search("clip").await;
+    assert_eq!(removed.status(), StatusCode::CONFLICT);
+    assert_eq!(removed.json::<Value>().await.unwrap(), setup);
+}
+
+#[tokio::test]
 async fn invalid_and_operator_only_searches_do_not_change_a_saved_error() {
     let db = test_support::postgres().await;
     let (api, status) = connected_brave(&db.pool).await;
-    *status.write().await = StatusCode::UNAUTHORIZED;
-    assert_eq!(api.test("brave").await, StatusCode::UNPROCESSABLE_ENTITY);
-    let rejected = api.brave().await;
+    *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
+    assert_eq!(api.test("brave").await, StatusCode::BAD_GATEWAY);
+    let unavailable = api.brave().await;
     *status.write().await = StatusCode::OK;
     assert_eq!(
         api.search("").await.status(),
@@ -259,7 +321,7 @@ async fn invalid_and_operator_only_searches_do_not_change_a_saved_error() {
         json!({"code":"scope_too_long"})
     );
     assert_eq!(api.search("!!g").await.status(), StatusCode::OK);
-    assert_eq!(api.brave().await, rejected);
+    assert_eq!(api.brave().await, unavailable);
 }
 
 #[tokio::test]

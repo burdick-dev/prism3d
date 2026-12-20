@@ -310,7 +310,7 @@ async fn removing_a_provider_cancels_a_pending_first_save() {
     assert_ne!(removed["connection_revision"], empty["connection_revision"]);
     let profile = PROFILE.parse().unwrap();
     assert!(
-        store::read_for_check(&db.pool, profile, "brave")
+        store::read_for_check(&db.pool, profile, "brave", store::KeyUse::Test)
             .await
             .unwrap()
             .is_none()

@@ -25,7 +25,13 @@ async fn main() -> ExitCode {
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
-    match run().await {
+    let args: Vec<_> = env::args().skip(1).collect();
+    let result = if args.is_empty() {
+        run().await
+    } else {
+        permissions_command(&args).await
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             tracing::error!("{message}");
@@ -147,6 +153,47 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
     serve(listener, prism3d::router(state)).await
+}
+
+/// Deployment-only operations use the migrated workshop database, not the
+/// web listener. Never resume printers or emit a recovery code in server logs.
+async fn permissions_command(args: &[String]) -> Result<(), String> {
+    use prism3d::permissions;
+    let url = env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
+    let pool = sqlx::PgPool::connect(&url)
+        .await
+        .map_err(|_| "Cannot open workshop database")?;
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["permissions", "list"] => {
+            let roster = permissions::roster(&pool)
+                .await
+                .map_err(|e| e.to_string())?;
+            println!(
+                "{}",
+                serde_json::to_string(&roster).map_err(|e| e.to_string())?
+            );
+        }
+        ["permissions", "nominate", id] => {
+            let id = uuid::Uuid::parse_str(id).map_err(|_| "Expected a profile UUID")?;
+            permissions::nominate(&pool, id)
+                .await
+                .map_err(|e| e.to_string())?;
+            println!("Nomination saved. The selected profile must sign in again.");
+        }
+        ["permissions", "recover-admin"] => {
+            let code = permissions::recovery_code(&pool)
+                .await
+                .map_err(|e| e.to_string())?;
+            println!("{code}");
+        }
+        _ => {
+            return Err(
+                "Usage: prism3d permissions list | nominate PROFILE_ID | recover-admin".into(),
+            );
+        }
+    }
+    Ok(())
 }
 
 async fn serve(listener: tokio::net::TcpListener, router: axum::Router) -> Result<(), String> {

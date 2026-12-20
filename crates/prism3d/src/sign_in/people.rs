@@ -1,6 +1,4 @@
-//! The people section of settings: who has a profile, invite codes, and removing a profile
-//! (ADR 0004). Every route here needs a session while sign-in is required; the router checks that.
-//! Inviting and removing need a profile too, so they wait until sign-in is on.
+//! People (ADR 0004). The open-workshop switch never grants management rights.
 
 use axum::Json;
 use axum::Router;
@@ -12,16 +10,15 @@ use axum::routing::delete;
 use axum::routing::get;
 use axum::routing::post;
 use serde::Serialize;
-use sqlx::PgConnection;
 use sqlx::PgPool;
 use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
 use super::cookie::Session;
-use super::passkey_store::hold_way;
+use super::permissions::{self, Access, Action};
 use super::profiles::new_code;
-use super::session::signed_in_session;
+use super::session::current_session;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
@@ -39,7 +36,7 @@ pub fn routes() -> Router<AppState> {
 
 #[derive(Serialize)]
 struct People {
-    /// The caller's own profile, or `None` while sign-in is off, even with a session from before.
+    /// The caller's own profile, or `None` for guests.
     you: Option<Uuid>,
     people: Vec<Person>,
     invites: Vec<Invite>,
@@ -49,6 +46,10 @@ struct People {
 struct Person {
     id: Uuid,
     name: String,
+    workshop_role: String,
+    suspended: bool,
+    access_version: i64,
+    printer_ids: Option<Vec<Uuid>>,
     /// The providers this person signs in with.
     sign_ins: Vec<String>,
     /// The passkeys on this profile, oldest first.
@@ -74,20 +75,32 @@ struct Invite {
 }
 
 async fn people(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<People>> {
+    let (you, admin) = match permissions::current(&state, &headers)
+        .await
+        .map_err(internal("people access"))?
+    {
+        Some(Access::Admin { profile, .. }) => (Some(profile), true),
+        Some(Access::Member { profile, .. }) => (Some(profile), false),
+        Some(Access::Guest) => (None, false),
+        None => return Err(ApiError::Status(StatusCode::UNAUTHORIZED)),
+    };
     let mut people: Vec<Person> = sqlx::query_as(
-        "select p.id, p.name, \
+        "select p.id, p.name, p.workshop_role, p.suspended, p.access_version, p.printer_ids, \
          coalesce(array_agg(s.provider_name order by s.created_at) \
          filter (where s.provider_name is not null), '{}') as sign_ins \
          from profiles p left join profile_sign_ins s on s.profile_id = p.id \
-         group by p.id order by p.created_at, p.id",
+         where $1 or p.id=$2 group by p.id order by p.created_at, p.id",
     )
+    .bind(admin)
+    .bind(you)
     .fetch_all(&state.pool)
     .await
     .map_err(internal("people"))?;
     let passkeys: Vec<PasskeyView> = sqlx::query_as(
         "select id, profile_id, label, created_at, last_used_at from passkeys \
-         order by created_at, id",
+         where profile_id=$1 order by created_at, id",
     )
+    .bind(you)
     .fetch_all(&state.pool)
     .await
     .map_err(internal("passkeys"))?;
@@ -101,15 +114,14 @@ async fn people(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<
     }
     let invites = sqlx::query_as(
         "select id, created_at, expires_at from join_codes \
-         where kind = 'invite' and expires_at > now() order by created_at, id",
+         where $1 and kind = 'invite' and expires_at > now() order by created_at, id",
     )
+    .bind(admin)
     .fetch_all(&state.pool)
     .await
     .map_err(internal("invites"))?;
     Ok(Json(People {
-        you: signed_in_session(&state, &headers)
-            .await
-            .map(|session| session.profile_id),
+        you,
         people,
         invites,
     }))
@@ -123,33 +135,10 @@ struct NewInvite {
     expires_at: DateTime<Utc>,
 }
 
-/// The caller's profile. Without one, sign-in is off and anyone who can reach the workshop could
-/// let someone in or put them out, so these changes are refused.
-pub(super) async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Session> {
-    signed_in_session(state, headers)
+async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Session> {
+    current_session(state, headers)
         .await
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
-}
-
-/// Holds the caller's profile, then the sign-in policy, then the caller's way in, until `change`
-/// ends, and says whether the caller may still change who is in. Removing the caller or their
-/// passkey, or turning sign-in off, waits for the change, or the change sees it, so none slips
-/// between the first check and the write. Every writer takes profiles first, then the policy, then
-/// passkeys, so no two wait on each other.
-pub(super) async fn still_in(
-    change: &mut PgConnection,
-    caller: &Session,
-) -> Result<bool, sqlx::Error> {
-    let profile: Option<Uuid> =
-        sqlx::query_scalar("select id from profiles where id = $1 for share")
-            .bind(caller.profile_id)
-            .fetch_optional(&mut *change)
-            .await?;
-    let required: bool = sqlx::query_scalar("select required from sign_in_policy for share")
-        .fetch_one(&mut *change)
-        .await?;
-    let way_in = hold_way(change, caller.way, caller.profile_id).await?;
-    Ok(profile.is_some() && required && way_in)
 }
 
 pub(super) const GONE: ApiError = ApiError::Status(StatusCode::FORBIDDEN);
@@ -160,7 +149,7 @@ async fn create_invite(
 ) -> ApiResult<(StatusCode, Json<NewInvite>)> {
     let caller = someone(&state, &headers).await?;
     let mut change = state.pool.begin().await.map_err(internal("invite"))?;
-    if !still_in(&mut change, &caller)
+    if !permissions::hold(&mut change, &caller, Action::Administer)
         .await
         .map_err(internal("invite"))?
     {
@@ -201,7 +190,7 @@ async fn withdraw_invite(
         .begin()
         .await
         .map_err(internal("withdraw invite"))?;
-    if !still_in(&mut change, &caller)
+    if !permissions::hold(&mut change, &caller, Action::Administer)
         .await
         .map_err(internal("withdraw invite"))?
     {
@@ -225,33 +214,40 @@ async fn remove_profile(
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
     let caller = someone(&state, &headers).await?;
-    match remove(&state.pool, &issuers(&state.providers), &caller, id)
-        .await
-        .map_err(internal("remove profile"))?
+    let passkeys = super::relying_party::relying_party(&state.public_url).is_some();
+    match remove(
+        &state.pool,
+        &issuers(&state.providers),
+        passkeys,
+        &caller,
+        id,
+    )
+    .await
+    .map_err(internal("remove profile"))?
     {
         Removal::Removed => Ok(StatusCode::NO_CONTENT),
         Removal::Refused => Err(GONE),
         Removal::Missing => Err(ApiError::Status(StatusCode::NOT_FOUND)),
         Removal::Last => Err(ApiError::Conflict(
-            "No one else could sign in after this. Invite someone before removing it.",
+            "Keep a workshop administrator who can sign in.",
         )),
     }
 }
 
 enum Removal {
     Removed,
-    /// The caller was removed, or sign-in turned off, before this could go ahead.
+    /// The caller no longer has authority.
     Refused,
     Missing,
     Last,
 }
 
-/// Removes a profile with its passkeys, linked sign-ins and the invites it made, which ends its
-/// sessions. A profile stays while no other profile has a passkey or a sign-in with a provider the
-/// deployment lists, so a workshop is never left with no one who can sign in. The caller must still be in, with sign-in still required, once every profile is held.
+/// Serialize removal with grant changes. The caller must still be an Admin,
+/// and at least one usable Admin must remain after the removal.
 async fn remove(
     pool: &PgPool,
     issuers: &[String],
+    passkeys: bool,
     caller: &Session,
     id: Uuid,
 ) -> Result<Removal, sqlx::Error> {
@@ -259,23 +255,13 @@ async fn remove(
     let everyone: Vec<Uuid> = sqlx::query_scalar("select id from profiles order by id for update")
         .fetch_all(&mut *change)
         .await?;
-    if !still_in(&mut change, caller).await? {
+    if !permissions::hold(&mut change, caller, Action::Administer).await? {
         return Ok(Removal::Refused);
     }
     if !everyone.contains(&id) {
         return Ok(Removal::Missing);
     }
-    let others: i64 = sqlx::query_scalar(
-        "select count(*) from profiles f where f.id <> $1 and (\
-           exists (select 1 from passkeys k where k.profile_id = f.id) \
-           or exists (select 1 from profile_sign_ins s \
-             where s.profile_id = f.id and rtrim(s.issuer, '/') = any($2)))",
-    )
-    .bind(id)
-    .bind(issuers)
-    .fetch_one(&mut *change)
-    .await?;
-    if others == 0 {
+    if !super::permissions::can_remove(&mut change, id, passkeys, issuers).await? {
         return Ok(Removal::Last);
     }
     sqlx::query("delete from profiles where id = $1")
@@ -287,7 +273,7 @@ async fn remove(
 }
 
 /// Who vouches for each provider the deployment lists, as sign-ins are linked by.
-fn issuers(providers: &[super::provider::Provider]) -> Vec<String> {
+pub(super) fn issuers(providers: &[super::provider::Provider]) -> Vec<String> {
     providers
         .iter()
         .map(|provider| provider.issuer().to_string())

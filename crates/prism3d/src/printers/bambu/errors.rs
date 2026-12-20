@@ -146,9 +146,9 @@ fn ams_hms(part: u64, error: u64) -> &'static str {
 
 /// The printer's error code for its job, while the job is paused or failed and a person did not
 /// cancel it. A report keeps the last code it was sent, so in any other state the code may be an
-/// earlier job's. Bambu's help pages are for HMS codes, so this one is shown without a link (#112).
+/// earlier job's. Eight-digit codes use Bambu's error-code reference, not the HMS redirect (#112).
 fn print_error(print: &Value) -> Option<Raised> {
-    let error = print.get("print_error").and_then(bits)?;
+    let error = u32::try_from(print.get("print_error").and_then(bits)?).ok()?;
     let general = match print.get("gcode_state").and_then(Value::as_str) {
         Some("FAILED") => "printer.failed",
         Some("PAUSE") => "printer.needs_person",
@@ -157,13 +157,39 @@ fn print_error(print: &Value) -> Option<Raised> {
     if error == 0 || super::stage::cancelled(print) {
         return None;
     }
-    let message = print_error_message(error >> 24, error & 0xFFFF).unwrap_or(general);
+    let message = documented_print_message(error)
+        .or_else(|| print_error_message(error >> 24, error & 0xFFFF))
+        .unwrap_or(general);
     let shown = format!("{:04X}-{:04X}", error >> 16, error & 0xFFFF);
-    Some(Raised::new(message).with_code(shown, None))
+    let (link, label) = print_error_reference(error);
+    Some(Raised::new(message).with_reference(shown, link, label))
 }
 
-fn print_error_message(module: u64, error: u64) -> Option<&'static str> {
-    if AMS.contains(&module) {
+fn documented_print_message(code: u32) -> Option<&'static str> {
+    // Exact codes in https://wiki.bambulab.com/en/hms/error-code. Do not infer the same diagnosis
+    // for a different module or unit just because the low four digits match.
+    match code {
+        0x0500_4016 => Some("hardware.sd_write_protected"),
+        0x0C00_8009 => Some("plate.marker_not_found"),
+        _ => None,
+    }
+}
+
+fn print_error_reference(code: u32) -> (&'static str, &'static str) {
+    match code {
+        0x0300_4006 | 0x0300_8016 => (
+            "https://wiki.bambulab.com/en/filament-acc/filament/print-quality/clog",
+            "Bambu nozzle clog guide",
+        ),
+        _ => (
+            "https://wiki.bambulab.com/en/hms/error-code",
+            "Bambu error-code reference",
+        ),
+    }
+}
+
+fn print_error_message(module: u32, error: u32) -> Option<&'static str> {
+    if AMS.contains(&u64::from(module)) {
         return match error {
             0x8011 => Some("filament.ran_out"),
             0x8010 => Some("filament.tangled"),
@@ -184,6 +210,9 @@ fn print_error_message(module: u64, error: u64) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod print_error_tests;
 
 #[cfg(test)]
 mod tests {
@@ -311,36 +340,5 @@ mod tests {
             ids,
             ["filament.unit_fault", "hardware.fault", "printer.message"]
         );
-    }
-
-    #[test]
-    fn a_print_error_is_mapped_and_shown_without_a_link() {
-        let raised = errors(&json!({"gcode_state": "PAUSE", "print_error": 0x0703_8011}));
-        assert_eq!(raised[0].message, "filament.ran_out");
-        assert_eq!(raised[0].code.as_deref(), Some("0703-8011"));
-        assert_eq!(raised[0].link, None);
-    }
-
-    #[test]
-    fn an_unlisted_print_error_follows_what_the_printer_did() {
-        let failed = errors(&json!({"gcode_state": "FAILED", "print_error": 0x0300_9999}));
-        assert_eq!(failed[0].message, "printer.failed");
-        let paused = errors(&json!({"gcode_state": "PAUSE", "print_error": 0x0300_9999}));
-        assert_eq!(paused[0].message, "printer.needs_person");
-    }
-
-    #[test]
-    fn a_print_error_left_from_an_earlier_job_is_not_raised_while_printing() {
-        let running = json!({"gcode_state": "RUNNING", "print_error": 0x0300_8016});
-        assert!(errors(&running).is_empty());
-        let idle = json!({"gcode_state": "IDLE", "print_error": 0x0300_8016});
-        assert!(errors(&idle).is_empty());
-    }
-
-    #[test]
-    fn a_cancelled_job_and_no_error_raise_nothing() {
-        assert!(errors(&json!({"gcode_state": "FAILED", "print_error": 0x0300_400C})).is_empty());
-        assert!(errors(&json!({"gcode_state": "FAILED", "print_error": "0300400C"})).is_empty());
-        assert!(errors(&json!({"gcode_state": "RUNNING", "print_error": 0, "hms": []})).is_empty());
     }
 }

@@ -7,8 +7,11 @@ import { useBambuCheck } from "./use-bambu-check";
 type ControlsDraft = {
   /** A refusal blocks saved controls until a successful check, even if the fields are restored. */
   fallback: "saved" | "changed" | "refused";
+  fleetOff: boolean;
+  offVersion: number;
   mode?: DeveloperMode;
   choice?: BambuControls;
+  confirming?: boolean;
 };
 
 // A new observation can withdraw an incompatible staged choice, but never enables controls on its own.
@@ -36,15 +39,21 @@ export function useBambuEdit(printer: Printer) {
     serial: printer.serial,
     revision: printer.connection_revision,
   }));
-  const [controls, setControls] = useState<ControlsDraft>({ fallback: "saved" });
-  const [manual, setManual] = useState(false);
   const saved = printer.connection_revision === binding.revision ? printer : undefined;
-  const { observed, choice, status } = controlsForDraft(controls, saved);
+  const [controls, setControls] = useControlsDraft(saved?.developer_mode === "off");
+  const { choice, offVersion } = controls;
+  const savedControls = controls.fallback === "saved" ? saved : undefined;
+  const observed = controls.mode ?? savedControls?.developer_mode;
+  const manual = controls.confirming === true && observed === "unverified";
 
   function change(event: FormEvent<HTMLFormElement>) {
     if (!(event.target instanceof HTMLInputElement) || !connectionFields.includes(event.target.name)) return;
     const fallback = connectionChanged(editDraft(event.currentTarget), binding) ? "changed" : "saved";
-    setControls((current) => ({ fallback: current.fallback === "refused" ? "refused" : fallback }));
+    setControls(({ fleetOff, offVersion, fallback: previous }) => ({
+      fleetOff,
+      offVersion,
+      fallback: previous === "refused" ? previous : fallback,
+    }));
     dismiss();
   }
 
@@ -52,11 +61,12 @@ export function useBambuEdit(printer: Printer) {
     const found = await bambu.check(scoped(draft));
     if (found === "cancelled") return;
     if (found === "failed") return refused();
-    setControls((current) => ({
-      fallback: connectionChanged(draft, binding) ? "changed" : "saved",
-      mode: found,
-      choice: choiceAfterCheck[found][current.choice ?? "unstaged"],
-    }));
+    const fallback = connectionChanged(draft, binding) ? "changed" : "saved";
+    setControls((current) => afterRecheck(current, fallback, found, offVersion));
+  }
+
+  function setManual(confirming: boolean) {
+    setControls((current) => ({ ...current, confirming: confirming && observed === "unverified" }));
   }
 
   function dismiss() {
@@ -64,8 +74,9 @@ export function useBambuEdit(printer: Printer) {
     bambu.dismiss();
   }
 
-  function choose(controls: BambuControls) {
-    setControls((current) => ({ ...current, choice: controls }));
+  function choose(selected: BambuControls) {
+    if (selected === "manual" && !manual) return;
+    setControls((current) => ({ ...current, choice: selected }));
     dismiss();
   }
 
@@ -82,12 +93,7 @@ export function useBambuEdit(printer: Printer) {
   }
 
   function refused() {
-    // Losing verification cannot undo a known Off or a staged withdrawal.
-    setControls((current) => ({
-      fallback: "refused",
-      mode: current.mode === "off" ? current.mode : undefined,
-      choice: current.choice === "monitoring_only" ? current.choice : undefined,
-    }));
+    setControls(afterRefusal);
   }
 
   return {
@@ -102,17 +108,51 @@ export function useBambuEdit(printer: Printer) {
     saveDraft,
     setManual,
     staged: choice !== undefined,
-    status,
-    step: bambu.step,
+    status: choice ?? savedControls?.bambu_controls,
+    step: editStep(bambu.step, observed),
   };
 }
 
-function controlsForDraft(draft: ControlsDraft, saved?: Printer) {
-  const savedControls = draft.fallback === "saved" ? saved : undefined;
-  const observed = draft.mode ?? savedControls?.developer_mode;
-  // A fleet poll for the same binding can report Off while a manual choice is staged.
-  const choice = observed === "off" && draft.choice === "manual" ? "monitoring_only" : draft.choice;
-  return { observed, choice, status: choice ?? savedControls?.bambu_controls };
+function useControlsDraft(fleetOff: boolean) {
+  const [draft, setDraft] = useState<ControlsDraft>({ fallback: "saved", fleetOff, offVersion: 0 });
+  if (fleetOff !== draft.fleetOff) {
+    const next = { ...draft, fleetOff, offVersion: draft.offVersion + Number(fleetOff) };
+    if (fleetOff && draft.fallback === "saved") {
+      // Only a transition to Off supersedes a check; polling an unchanged snapshot does not.
+      next.mode = undefined;
+      next.choice = draft.choice && choiceAfterCheck.off[draft.choice];
+      next.confirming = false;
+    }
+    setDraft(next);
+  }
+  return [draft, setDraft] as const;
+}
+
+function afterRecheck(
+  current: ControlsDraft,
+  fallback: "saved" | "changed",
+  found: DeveloperMode,
+  offVersion: number,
+): ControlsDraft {
+  // A same-binding check that was in flight when fleet reported Off cannot restore older evidence.
+  if (fallback === "saved" && current.offVersion !== offVersion) return { ...current, fallback };
+  return { ...current, fallback, mode: found, choice: choiceAfterCheck[found][current.choice ?? "unstaged"] };
+}
+
+function afterRefusal(current: ControlsDraft): ControlsDraft {
+  // Losing verification cannot undo a known Off or a staged withdrawal.
+  return {
+    ...current,
+    fallback: "refused",
+    mode: current.mode === "off" ? current.mode : undefined,
+    choice: current.choice === "monitoring_only" ? current.choice : undefined,
+    confirming: false,
+  };
+}
+
+function editStep(step: ReturnType<typeof useBambuCheck>["step"], observed?: DeveloperMode) {
+  if (step.kind !== "result") return step;
+  return observed ? { ...step, mode: observed } : { kind: "fields" as const };
 }
 
 const connectionFields = ["address", "serial", "token"];

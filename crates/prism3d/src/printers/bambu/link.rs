@@ -6,6 +6,8 @@
 //! so the certificate is not checked, as other local Bambu tools do. The access code still has
 //! to match, and the connection is still encrypted.
 
+mod reader;
+
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -25,11 +27,10 @@ use rumqttc::Transport;
 use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
-use tokio::time::Instant;
 
-use super::report;
 use super::tls;
-use crate::printers::protocol::{BambuObservation, ControlError};
+use crate::printers::protocol::{BambuObservation, ControlError, RecordBambuMode};
+use reader::Reports;
 
 const PORT: u16 = 8883;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -50,14 +51,6 @@ pub struct Link {
     reader: JoinHandle<()>,
 }
 
-#[derive(Default)]
-struct Reports {
-    data: Value,
-    observation: BambuObservation,
-    full: u64,
-    full_at: Option<Instant>,
-}
-
 impl Drop for Link {
     fn drop(&mut self) {
         self.reader.abort();
@@ -66,7 +59,13 @@ impl Drop for Link {
 
 impl Link {
     /// Connects, subscribes to the printer's reports, and asks for a full one.
-    pub async fn open(address: &str, serial: &str, access_code: &str) -> Result<Self, LinkError> {
+    pub async fn open(
+        address: &str,
+        serial: &str,
+        access_code: &str,
+        record: Option<RecordBambuMode>,
+        conclusive_seen: bool,
+    ) -> Result<Self, LinkError> {
         let (host, Some(port)) = split_port(address) else {
             return Err(LinkError::Unreachable);
         };
@@ -82,7 +81,7 @@ impl Link {
         tokio::time::timeout(CONNECT_TIMEOUT, connected(&mut events))
             .await
             .map_err(|_| LinkError::Unreachable)??;
-        let link = Self::reading(client, serial, events);
+        let link = Self::reading(client, serial, events, record, conclusive_seen);
         let topic = format!("device/{serial}/report");
         link.client
             .subscribe(topic, QoS::AtMostOnce)
@@ -92,17 +91,24 @@ impl Link {
         Ok(link)
     }
 
-    fn reading(client: AsyncClient, serial: &str, events: EventLoop) -> Self {
-        let report = Arc::new(Mutex::new(Reports::default()));
+    fn reading(
+        client: AsyncClient,
+        serial: &str,
+        events: EventLoop,
+        record: Option<RecordBambuMode>,
+        conclusive_seen: bool,
+    ) -> Self {
+        let report = Arc::new(Mutex::new(Reports::new(conclusive_seen)));
         let heard = Arc::new(Notify::new());
         let alive = Arc::new(AtomicBool::new(true));
         let topic = format!("device/{serial}/report");
-        let reader = tokio::spawn(read(
+        let reader = tokio::spawn(reader::read(
             events,
             topic,
             report.clone(),
             heard.clone(),
             alive.clone(),
+            record,
         ));
         Self {
             client,
@@ -188,7 +194,10 @@ impl Link {
         prepare: impl FnOnce(&Value, BambuObservation) -> Result<Value, ControlError>,
     ) -> Result<(), ControlError> {
         let reports = self.reports();
-        if !self.is_alive() || reports.full_at.is_none_or(|at| at.elapsed() >= max_age) {
+        if !self.is_alive()
+            || reports.saving_mode
+            || reports.full_at.is_none_or(|at| at.elapsed() >= max_age)
+        {
             return Err(ControlError::Unreachable);
         }
         let request = prepare(&reports.data, reports.observation)?;
@@ -224,63 +233,6 @@ fn failure(error: &ConnectionError) -> LinkError {
     }
 }
 
-async fn read(
-    mut events: EventLoop,
-    topic: String,
-    report: Arc<Mutex<Reports>>,
-    heard: Arc<Notify>,
-    alive: Arc<AtomicBool>,
-) {
-    loop {
-        match events.poll().await {
-            Ok(Event::Incoming(Packet::Publish(publish)))
-                if publish.retain || publish.topic != topic =>
-            {
-                continue;
-            }
-            Ok(Event::Incoming(Packet::Publish(publish))) => {
-                let Ok(update) = serde_json::from_slice::<Value>(&publish.payload) else {
-                    continue;
-                };
-                if keep(&mut report.lock().expect("bambu report"), update) {
-                    heard.notify_waiters();
-                }
-            }
-            Ok(_) => {}
-            Err(_) => {
-                alive.store(false, Ordering::Relaxed);
-                heard.notify_waiters();
-                return;
-            }
-        }
-    }
-}
-
-/// Merges an update into the report once the full report has arrived. Updates before it are
-/// dropped, since the full report carries everything they do. Returns whether anything was kept.
-fn keep(reports: &mut Reports, update: Value) -> bool {
-    let full = report::is_full(&update);
-    if reports.full == 0 && !full {
-        return false;
-    }
-    if full {
-        reports.full += 1;
-        reports.full_at = Some(Instant::now());
-    }
-    // Classify the unmerged report: a new full one may omit `fun`, and an incremental message
-    // can carry it at a different level. Stale keys in the telemetry merge are not evidence.
-    // A nested `print.fun` can also arrive as a status delta. An info-only root field cannot
-    // update permission; a root `fun` counts as part of a full, usable status report.
-    if full || update.pointer("/print/fun").is_some() {
-        let mode = report::developer_mode(&update);
-        reports.observation.mode = mode;
-        reports.observation.conclusive_seen |= mode.is_conclusive();
-        report::forget_fun(&mut reports.data);
-    }
-    report::merge(&mut reports.data, update);
-    true
-}
-
 /// A printer is saved by its host; a port is accepted for printers behind a forwarded port.
 /// A port that is not a number is refused when the address is saved, so it never reaches here.
 pub(super) fn split_port(address: &str) -> (&str, Option<u16>) {
@@ -297,6 +249,7 @@ mod lifecycle_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::time::Instant;
 
     #[test]
     fn a_refused_access_code_is_told_apart_from_an_unreachable_printer() {
@@ -314,19 +267,6 @@ mod tests {
         assert_eq!(split_port("127.0.0.1:18883"), ("127.0.0.1", Some(18883)));
         assert_eq!(split_port("x1c.local:1883x"), ("x1c.local", None));
         assert_eq!(split_port("x1c.local:"), ("x1c.local", None));
-    }
-
-    #[test]
-    fn updates_before_the_full_report_are_dropped_and_later_ones_merged() {
-        let mut reports = Reports::default();
-        let partial = serde_json::json!({"print": {"gcode_state": "PAUSE"}});
-        assert!(!keep(&mut reports, partial.clone()));
-        assert!(reports.data.is_null());
-        let full = serde_json::json!({"print": {"fun": "41C18FFF", "gcode_state": "RUNNING"}});
-        assert!(keep(&mut reports, full));
-        assert!(keep(&mut reports, partial));
-        assert_eq!(reports.data["print"]["gcode_state"], "PAUSE");
-        assert_eq!(reports.data["print"]["fun"], "41C18FFF");
     }
 
     #[tokio::test]

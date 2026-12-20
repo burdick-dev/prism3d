@@ -51,7 +51,9 @@ test("an open Move panel is hidden if the printer switches to monitoring only", 
   rerender(<CardControls printer={shown} actions={actions} />);
   const panel = within(screen.getByRole("dialog", dialog));
   await user.click(panel.getByRole("button", { name: "X plus" }));
-  expect(api.sent("POST", path).map(({ body }) => body)).toEqual([{ control: "jog", axis: "x", distance: 1 }]);
+  expect(api.sent("POST", path).map(({ body }) => body)).toEqual([
+    { control: "jog", axis: "x", distance: 1, automatic: false },
+  ]);
 });
 
 const moveUnavailable: [string, Partial<Printer>, Partial<CardControlActions>][] = [

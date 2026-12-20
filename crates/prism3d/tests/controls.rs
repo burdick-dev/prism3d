@@ -160,21 +160,8 @@ async fn control(app: &App, id: Uuid, control: &str) -> reqwest::Response {
         .unwrap()
 }
 
-/// The printer as the workshop screen sees it, once `ready` holds.
 async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
-    for _ in 0..40 {
-        let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        if ready(&printers[0]) {
-            return printers[0].clone();
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    panic!("the printer never reached the expected state");
+    common::listed_when(app, 40, ready).await
 }
 
 #[tokio::test]

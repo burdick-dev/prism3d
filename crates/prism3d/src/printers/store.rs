@@ -6,10 +6,12 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 mod connection;
+mod observation;
 mod poll;
 
+pub(super) use connection::manual_for;
 pub use connection::{Connection, connection, connections};
-pub(super) use connection::{manual_for, reset_modes};
+pub(super) use observation::{record_mode, reset_modes};
 
 pub(super) use poll::record;
 
@@ -156,6 +158,8 @@ pub(super) struct Changes<'a> {
     /// The revision whose credentials were used and, if restarting, the new session's revision.
     pub revision: Uuid,
     pub restart_as: Option<Uuid>,
+    /// A probe of the saved binding may not replace an observation that arrived during it.
+    pub observed_bambu_version: Option<i64>,
     pub developer_mode: Option<DeveloperMode>,
     /// `None` keeps consent; `Some(false)` can withdraw it even without a new observation.
     pub bambu_manual: Option<bool>,
@@ -164,6 +168,7 @@ pub(super) struct Changes<'a> {
 /// Saves a changed printer in one statement, so a save happens whole or not at all. A printer
 /// that may be another machine has the fans and air duct read from the old one forgotten until
 /// it reports.
+/// A Manual grant for the same binding must agree with the live mode, not just the probe.
 pub(super) async fn update(
     db: impl PgExecutor<'_>,
     id: Uuid,
@@ -178,6 +183,7 @@ pub(super) async fn update(
         camera,
         revision,
         restart_as,
+        observed_bambu_version,
         developer_mode,
         bambu_manual,
     } = changes;
@@ -192,7 +198,9 @@ pub(super) async fn update(
              connection_revision = coalesce($14, connection_revision),
              developer_mode = coalesce($15, developer_mode),
              bambu_manual = coalesce($16, bambu_manual)
-         where id = $1 and connection_revision = $13 and address is not null",
+         where id = $1 and connection_revision = $13 and address is not null
+           and ($17::bigint is null or bambu_observation_version = $17)
+           and ($8 or not coalesce($16, false) or developer_mode = 'unverified')",
     )
     .bind(id)
     .bind(name.trim())
@@ -210,6 +218,7 @@ pub(super) async fn update(
     .bind(restart_as)
     .bind(developer_mode.map(DeveloperMode::as_str))
     .bind(bambu_manual)
+    .bind(observed_bambu_version)
     .execute(db)
     .await?;
     Ok(done.rows_affected() > 0)

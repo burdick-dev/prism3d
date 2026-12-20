@@ -18,8 +18,7 @@ async fn mode(printer: &Printer, fun: Option<Value>) {
 async fn draft_check_reports_on_off_and_unverified_without_saving() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let (db, app) = common::serve_with_database().await;
     for (fun, expected) in [
         (Some(json!("41C18FFF")), "on"),
         (Some(json!(0x2000_0000)), "off"),
@@ -50,8 +49,7 @@ async fn a_feature_only_message_cannot_verify_a_connection() -> TestResult {
             full_report.clone(),
         ]
     });
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let (_db, app) = common::serve_with_database().await;
     let checked = post(&app, "/bambu-check", draft(&address)).await?;
     assert_eq!(checked.status(), 200);
     assert_eq!(
@@ -65,8 +63,7 @@ async fn a_feature_only_message_cannot_verify_a_connection() -> TestResult {
 async fn final_save_rechecks_after_a_successful_check_and_requires_consent() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let (db, app) = common::serve_with_database().await;
     let checked = post(&app, "/bambu-check", draft(&address)).await?;
     assert_eq!(checked.status(), 200);
     for (fun, choice, expected) in [
@@ -143,6 +140,9 @@ async fn manual_only_publishes_an_explicit_control_and_off_clears_consent() -> T
     )
     .await?;
     assert_eq!(refused.status(), 409);
+    let legacy_camera = post(&app, &path, json!({"control": "light_on"})).await?;
+    assert_eq!(legacy_camera.status(), 409);
+    assert!(printer.sent().await.is_empty());
     assert_eq!(control(&app, &id, "light_on").await?.status(), 204);
     assert_eq!(received(&printer, 1).await, ["light on"]);
 
@@ -166,10 +166,27 @@ async fn editing_connection_never_uses_old_consent_and_checks_draft_credentials(
     let other = Printer::printing(false);
     let other_address = broker(&other);
     let (_db, app, id) = start_saved(&address, Some("manual")).await?;
+    let check_path = format!("/{id}/bambu-check");
+    let edit_path = format!("/{id}");
+    let missing_code = post(&app, &check_path, json!({"address": other_address})).await?;
+    assert_eq!(missing_code.status(), 422);
+    assert_eq!(
+        missing_code.json::<Value>().await?,
+        json!({"error": "new_bambu_access_code"})
+    );
+    let body = json!({"name": "Other", "model": "bambu-x1c", "address": other_address});
+    let missing_code = post(&app, &edit_path, body.clone()).await?;
+    assert_eq!(missing_code.status(), 422);
+    assert_eq!(
+        missing_code.json::<Value>().await?,
+        json!({"error": "new_bambu_access_code"})
+    );
+    assert_eq!(other.status_requests.load(Ordering::Relaxed), 0);
+
     let checked = post(
         &app,
-        &format!("/{id}/bambu-check"),
-        json!({"address": other_address}),
+        &check_path,
+        json!({"address": other_address, "token": CODE}),
     )
     .await?;
     assert_eq!(checked.status(), 200);
@@ -177,15 +194,15 @@ async fn editing_connection_never_uses_old_consent_and_checks_draft_credentials(
         checked.json::<Value>().await?,
         json!({"developer_mode": "off"})
     );
-    let body = json!({"name": "Other", "model": "bambu-x1c", "address": other_address});
-    let refused = post(&app, &format!("/{id}"), body.clone()).await?;
+    let mut body = body;
+    body["token"] = json!(CODE);
+    let refused = post(&app, &edit_path, body.clone()).await?;
     assert_eq!(refused.status(), 422);
     let listed = listed_when(&app, |printer| printer["job_name"] == "Benchy").await;
     assert_eq!(listed["address"], address);
     assert_eq!(listed["bambu_controls"], "manual");
-    let mut body = body;
     body["bambu_controls"] = json!("monitoring_only");
-    assert_eq!(post(&app, &format!("/{id}"), body).await?.status(), 204);
+    assert_eq!(post(&app, &edit_path, body).await?.status(), 204);
     let other = listed_when(&app, |printer| printer["address"] == other_address).await;
     assert_eq!(other["bambu_controls"], "monitoring_only");
     Ok(())

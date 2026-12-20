@@ -8,6 +8,7 @@ export const notices = {
   needsKey: "Moonraker authorization is on. Enter the API key.",
   keyRefused: "The printer refused that key. Check it and try again.",
   needsSerial: "Enter the printer's serial number.",
+  newBambuCode: "Enter the LAN access code for the new address. The saved code is only used at the old address.",
   developerMode:
     "The printer is not in Developer Mode. Turn on LAN Only mode and Developer Mode on the printer, then try again.",
   developerModeUnverified:
@@ -58,6 +59,7 @@ export function formJson(form: HTMLFormElement, booleans: string[] = []) {
 const refusals: Record<string, string> = {
   token: notices.needsKey,
   token_refused: notices.keyRefused,
+  new_bambu_access_code: notices.newBambuCode,
   serial: notices.needsSerial,
   developer_mode: notices.developerMode,
   developer_mode_unverified: notices.developerModeUnverified,

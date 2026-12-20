@@ -37,27 +37,26 @@ export async function controlPrinter(
   control: Control,
   { keepalive = false, automatic = false } = {},
 ): Promise<Outcome> {
-  const body = automatic && printer.model.protocol === "bambu" ? { control, automatic } : { control };
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body, keepalive });
+  const sent = await sendControl(printer, { control }, { automatic, keepalive });
   return sent ? controlOutcome(sent.status, sent.error, printer.name) : lost;
 }
 
 /** Sets a heater's target: a toolhead's label, `bed`, or `chamber`; 0 turns it off. */
 export async function setTemperature(printer: Printer, heater: string, target: number): Promise<Outcome> {
   const body = { control: "set_temperature", heater, target };
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  const sent = await sendControl(printer, body);
   return sent ? temperatureOutcome(sent.status, sent.error, printer.name) : lost;
 }
 
 export async function setFan(printer: Printer, fan: string, percent: number): Promise<Outcome> {
   const body = { control: "set_fan", fan, percent };
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  const sent = await sendControl(printer, body);
   return sent ? fanOutcome(sent.status, sent.error, printer.name) : lost;
 }
 
 export async function setAirDuct(printer: Printer, mode: number): Promise<Outcome> {
   const body = { control: "set_air_duct", mode };
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  const sent = await sendControl(printer, body);
   return sent ? airDuctOutcome(sent.status, sent.error, printer.name) : lost;
 }
 
@@ -74,11 +73,19 @@ export type Axis = "x" | "y" | "z" | "e";
 /** Moves one axis by `distance` millimeters; on E, positive extrudes. */
 export async function jog(printer: Printer, axis: Axis, distance: number): Promise<Outcome> {
   const body = { control: "jog", axis, distance };
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  const sent = await sendControl(printer, body);
   return sent ? jogOutcome(sent.status, sent.error, printer.name) : lost;
 }
 
 export async function home(printer: Printer): Promise<Outcome> {
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body: { control: "home" } });
+  const sent = await sendControl(printer, { control: "home" });
   return sent ? jogOutcome(sent.status, sent.error, printer.name) : lost;
+}
+
+function sendControl(printer: Printer, body: object, { automatic = false, keepalive = false } = {}) {
+  return send(`/api/printers/${printer.id}/controls`, {
+    method: "POST",
+    keepalive,
+    body: printer.model.protocol === "bambu" ? { ...body, automatic } : body,
+  });
 }

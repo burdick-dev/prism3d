@@ -54,7 +54,12 @@ pub(super) async fn edit_check(
     let address = Protocol::Bambu
         .normalize_address(body.address.as_deref().unwrap_or(&existing.address))
         .map_err(|_| ApiError::Refused("address"))?;
-    let token = inputs::edited_token(body.token.as_deref(), body.forget_token, &existing.token);
+    let token = edit_token(
+        &existing,
+        &address,
+        body.token.as_deref(),
+        body.forget_token,
+    )?;
     let serial = inputs::edited_serial(body.serial.as_deref(), &existing.serial);
     check(Target {
         address: &address,
@@ -63,6 +68,21 @@ pub(super) async fn edit_check(
         secret: token.as_deref(),
     })
     .await
+}
+
+/// A saved Bambu code is only supplied to its saved address.
+pub(super) fn edit_token(
+    existing: &store::Connection,
+    address: &str,
+    token: Option<&str>,
+    forget: bool,
+) -> ApiResult<Option<String>> {
+    if existing.protocol == Protocol::Bambu && address != existing.address {
+        return inputs::entered(token)
+            .map(|code| Some(code.to_owned()))
+            .ok_or(ApiError::Refused("new_bambu_access_code"));
+    }
+    Ok(inputs::edited_token(token, forget, &existing.token))
 }
 
 pub(super) fn check_revision(

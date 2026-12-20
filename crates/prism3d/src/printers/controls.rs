@@ -41,9 +41,9 @@ pub(super) enum Action {
 #[derive(Deserialize)]
 pub(super) struct ControlBody {
     control: Action,
-    /// Background actions must identify themselves; manual consent is for explicit actions only.
-    #[serde(default)]
-    automatic: bool,
+    /// Only an explicit false can rely on manual consent. Older clients omitted this field
+    /// for both user actions and background camera lighting.
+    automatic: Option<bool>,
     /// For `set_temperature`: a toolhead's label, `bed`, or `chamber`.
     heater: Option<String>,
     /// For `set_temperature`: degrees; 0 turns the heater off.
@@ -199,10 +199,10 @@ pub(super) async fn send(
 ) -> ApiResult<StatusCode> {
     let automatic = body.automatic;
     let control = requested(&state, id, body).await?;
-    let sent = if automatic {
-        state.sessions.send_automatic(id, control).await
-    } else {
+    let sent = if automatic == Some(false) {
         state.sessions.send(id, control).await
+    } else {
+        state.sessions.send_automatic(id, control).await
     };
     match sent {
         Ok(()) => Ok(StatusCode::NO_CONTENT),

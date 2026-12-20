@@ -70,6 +70,13 @@ pub async fn serve(pool: &PgPool) -> App {
     serve_with(pool, Options::default()).await
 }
 
+/// Starts the default app on a fresh disposable database, without saving any printers.
+pub async fn serve_with_database() -> (Database, App) {
+    let db = database().await;
+    let app = serve(&db.pool).await;
+    (db, app)
+}
+
 pub async fn serve_with(pool: &PgPool, options: Options) -> App {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -104,6 +111,27 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
     let router = prism3d::router(state.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
     App { url, state }
+}
+
+/// Polls the first printer as the workshop screen sees it, until `ready` holds.
+pub async fn listed_when(
+    app: &App,
+    attempts: usize,
+    ready: impl Fn(&serde_json::Value) -> bool,
+) -> serde_json::Value {
+    for _ in 0..attempts {
+        let printers: serde_json::Value = reqwest::get(format!("{}/api/printers", app.url))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if ready(&printers[0]) {
+            return printers[0].clone();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the printer never reached the expected state");
 }
 
 /// The providers a providers file lists, with every secret it names read as `secret`.

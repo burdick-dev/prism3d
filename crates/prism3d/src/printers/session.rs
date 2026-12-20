@@ -2,6 +2,7 @@
 //! Controls are sent to that task, so only it ever talks to the printer.
 
 mod commands;
+mod observation;
 mod pictures;
 
 use std::collections::HashMap;
@@ -71,8 +72,8 @@ impl Sessions {
         }
     }
 
-    /// Serialize committed binding changes, session replacement, and the final Bambu publish.
-    /// No caller holds this across a network status check.
+    /// Serialize binding changes and session replacement with Bambu observations and publishing.
+    /// No caller holds this while waiting for a status report over the network.
     pub(super) fn configuration(&self) -> &tokio::sync::Mutex<()> {
         &self.configuration
     }
@@ -163,6 +164,7 @@ impl Sessions {
         }
         let (commands, inbox) = mpsc::channel(8);
         let mut live = printer.protocol.live();
+        live.record_bambu_mode_with(self.mode_recorder(&pool, &printer));
         if let Some(port) = self.bambu_files {
             live.reach_bambu_files_on(port);
         }
@@ -234,8 +236,7 @@ impl Session {
             // A finish photo another job no longer owns is gone before this poll is shown.
             let finished = self.settle_photos(&update);
             self.keep(&update).await;
-            let bambu = self.live.bambu_observation(reachable);
-            let pending = match store::record(&self.pool, &self.printer, &update, bambu).await {
+            let pending = match store::record(&self.pool, &self.printer, &update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
                 Ok(false) => return self.forget(),

@@ -7,6 +7,8 @@ mod common;
 mod developer_mode;
 #[path = "bambu/mqtt.rs"]
 mod mqtt;
+#[path = "bambu/observation_order.rs"]
+mod observation_order;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -191,8 +193,7 @@ async fn start_saved(
     address: &str,
     choice: Option<&str>,
 ) -> reqwest::Result<(common::Database, App, String)> {
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let (db, app) = common::serve_with_database().await;
     let mut body = draft(address);
     if let Some(choice) = choice {
         body["bambu_controls"] = json!(choice);
@@ -208,19 +209,7 @@ async fn start_saved(
 }
 
 async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
-    for _ in 0..60 {
-        let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        if ready(&printers[0]) {
-            return printers[0].clone();
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    panic!("the printer never reached the expected state");
+    common::listed_when(app, 60, ready).await
 }
 
 /// What the fake printer has received, once it has `count` requests; MQTT delivers them a moment
@@ -236,7 +225,7 @@ async fn received(printer: &Printer, count: usize) -> Vec<String> {
 }
 
 async fn control(app: &App, id: &str, control: &str) -> reqwest::Result<reqwest::Response> {
-    post_control(app, id, json!({ "control": control })).await
+    post_control(app, id, json!({ "control": control, "automatic": false })).await
 }
 
 async fn saved(db: &common::Database) -> i64 {

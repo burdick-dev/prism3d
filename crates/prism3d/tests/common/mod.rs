@@ -45,6 +45,8 @@ pub struct Options {
     pub bare_address: bool,
     /// The identity providers the deployment lists.
     pub providers: Vec<prism3d::Provider>,
+    /// The deployment's settings key, which AI provider keys need.
+    pub settings_key: Option<prism3d::SettingsKey>,
 }
 
 impl Default for Options {
@@ -57,6 +59,7 @@ impl Default for Options {
             cameras: prism3d::Cameras::new(Duration::from_millis(50)),
             bare_address: false,
             providers: Vec::new(),
+            settings_key: prism3d::SettingsKey::from_hex(&"ab".repeat(32)),
         }
     }
 }
@@ -105,6 +108,7 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
         home_assistant: prism3d::HomeAssistantMonitor::start(pool)
             .await
             .expect("start Home Assistant monitor"),
+        settings_key: options.settings_key.map(Arc::new),
     };
     let router = prism3d::router(state.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });

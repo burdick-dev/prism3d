@@ -653,6 +653,7 @@ test("on order, a row opens its spool and the rest of the page still works", asy
   await expect(page).toHaveURL(new RegExp(`/filament/receive\\?.*${first}`));
 
   await page.goto(`/filament/spools?ordered=true&q=${tag}`);
+  await expect(page.getByRole("region", { name: "On order" }).getByRole("listitem")).toHaveCount(2);
   await page.getByRole("navigation", { name: "Filament" }).getByRole("link", { name: "Catalog" }).click();
   await expect(page).toHaveURL(/\/filament\/catalog/);
 });

@@ -13,7 +13,7 @@ pub struct Saved {
     pub communities: Json<Vec<Entry>>,
     pub checked_at: Option<String>,
     pub connection_error: Option<String>,
-    provider_revision: i64,
+    pub provider_revision: i64,
     attempt: Option<i64>,
 }
 
@@ -74,18 +74,34 @@ pub async fn save_provider(
     Ok(result.rows_affected() != 0)
 }
 
-pub async fn remove_provider(pool: &PgPool, profile: Uuid) -> Result<(), sqlx::Error> {
-    // Even an unconfigured profile may have a first verification in flight.
-    sqlx::query(
-        "insert into discover_settings (profile_id, provider_revision) values ($1, 1)
-         on conflict (profile_id) do update set provider = null, credential = null,
-             provider_revision = discover_settings.provider_revision + 1,
-             last_check_attempt = null, checked_at = null, connection_error = null",
+/// Clear the confirmed revision without touching communities or any newer connection.
+pub async fn remove_provider(
+    pool: &PgPool,
+    profile: Uuid,
+    revision: i64,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    if revision == 0 {
+        // Even without a settings row, bump revision zero to cancel a first verification in flight.
+        sqlx::query(
+            "insert into discover_settings (profile_id) values ($1) on conflict do nothing",
+        )
+        .bind(profile)
+        .execute(&mut *tx)
+        .await?;
+    }
+    let result = sqlx::query(
+        "update discover_settings set provider = null, credential = null,
+             provider_revision = provider_revision + 1,
+             last_check_attempt = null, checked_at = null, connection_error = null
+         where profile_id = $1 and provider_revision = $2",
     )
     .bind(profile)
-    .execute(pool)
+    .bind(revision)
+    .execute(&mut *tx)
     .await?;
-    Ok(())
+    tx.commit().await?;
+    Ok(result.rows_affected() != 0)
 }
 
 /// Apply to the same saved connection and never overwrite a newer completed check.

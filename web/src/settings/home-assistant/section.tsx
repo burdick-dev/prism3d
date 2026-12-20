@@ -3,6 +3,7 @@ import { Banner, Button } from "../../ui";
 import { ScopeBadge } from "../heading";
 import { ConnectionForm } from "./connection-form";
 import { SavedSettings } from "./saved-settings";
+import { SensorBindings } from "./sensor-bindings";
 import { useConnection } from "./use-connection";
 import "./home-assistant.css";
 
@@ -44,7 +45,10 @@ function ConnectionBody({ editor, savedUrl, statusId }: { editor: Editor; savedU
   return savedUrl ? (
     <SavedSettings key={savedUrl} url={savedUrl} editor={editor} notice={notice} statusId={statusId} />
   ) : (
-    <ConnectionForm editor={editor} notice={notice} />
+    <>
+      <ConnectionForm editor={editor} notice={notice} />
+      {!editor.editing ? <SensorBindings connection={null} /> : null}
+    </>
   );
 }
 

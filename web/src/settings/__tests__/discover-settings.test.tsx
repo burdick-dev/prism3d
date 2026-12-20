@@ -7,7 +7,7 @@ import { Settings } from "../settings";
 
 const connected = { state: "connected", checked_at: "2026-12-19T22:00:00Z" } as const;
 const saved = { ...settings, status: connected };
-const unsaved = { ...settings, provider: null, has_api_key: false };
+const unsaved = { ...settings, provider: null, provider_revision: "2", has_api_key: false };
 
 async function openSettings() {
   window.history.replaceState(null, "", "/settings?category=projects");
@@ -110,9 +110,55 @@ test("removal requires confirmation and returns to setup without removing commun
   expect(await projects.findByText("Key removed. Discover search is disabled.")).toBeTruthy();
   expect(projects.getByLabelText("Web search API key")).toHaveProperty("value", "");
   expect(document.activeElement === projects.getByRole("heading", { name: "Discover search" })).toBe(true);
-  expect(api.sent("PUT", settingsPath)[0].body).toEqual({ action: "remove_provider" });
+  expect(api.sent("PUT", settingsPath)[0].body).toEqual({ action: "remove_provider", provider_revision: "1" });
   expect(projects.queryByRole("button", { name: "Remove key" })).toBeNull();
   expect(projects.getByText("Model Club")).toBeTruthy();
+});
+
+test("a same-provider replacement must be confirmed separately before removal", async () => {
+  const replacement = { ...saved, provider_revision: "2" };
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: saved },
+    [`PUT ${settingsPath}`]: () => {
+      api.route(`GET ${settingsPath}`, { body: replacement });
+      return { status: 409 };
+    },
+  });
+  const { user, projects } = await openSettings();
+  await confirmRemoval(user, projects);
+  const dialog = within(projects.getByRole("alertdialog"));
+  expect((await dialog.findByRole("alert")).textContent).toMatch(/saved Discover connection changed/i);
+  expect(api.sent("PUT", settingsPath)[0].body).toEqual({ action: "remove_provider", provider_revision: "1" });
+
+  // The conflict refresh loaded the replacement, but this dialog still confirms the old key.
+  await user.click(dialog.getByRole("button", { name: "Remove key" }));
+  expect((await dialog.findByRole("alert")).textContent).toMatch(/saved Discover connection changed/i);
+  expect(api.sent("PUT", settingsPath)[1].body).toEqual({ action: "remove_provider", provider_revision: "1" });
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(projects.getByText("Connected")).toBeTruthy();
+
+  api.route(`PUT ${settingsPath}`, () => {
+    api.route(`GET ${settingsPath}`, { body: { ...unsaved, provider_revision: "3" } });
+    return { status: 204 };
+  });
+  await confirmRemoval(user, projects);
+  expect(await projects.findByLabelText("Web search API key")).toHaveProperty("value", "");
+  expect(api.sent("PUT", settingsPath)[2].body).toEqual({ action: "remove_provider", provider_revision: "2" });
+});
+
+test("a removal conflict with a failed refresh asks for a reload without claiming the key was removed", async () => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: saved },
+    [`PUT ${settingsPath}`]: () => {
+      api.route(`GET ${settingsPath}`, { status: 500 });
+      return { status: 409 };
+    },
+  });
+  const { user, projects } = await openSettings();
+  await confirmRemoval(user, projects);
+  const dialog = within(projects.getByRole("alertdialog"));
+  expect((await dialog.findByRole("alert")).textContent).toMatch(/reload this page/i);
+  expect(projects.queryByText(/key removed/i)).toBeNull();
 });
 
 async function confirmRemoval(user: ReturnType<typeof userEvent.setup>, projects: ReturnType<typeof within>) {
@@ -370,15 +416,16 @@ test("a saved test failure displays the refreshed reason without opening fields"
   expect(api.sent("PUT", settingsPath)).toHaveLength(0);
 });
 
-test("a non-204 test response without a status change does not report success", async () => {
+test("an unexpected test response does not overwrite the saved health", async () => {
   fakeApi({
     [`GET ${settingsPath}`]: { body: saved },
     [`POST ${testPath}`]: { body: { unexpected: "A test must return 204" } },
   });
   const { user, projects } = await openSettings();
   await user.click(await projects.findByRole("button", { name: "Test connection" }));
-  expect(await projects.findByText("Not connected")).toBeTruthy();
-  expect(projects.queryByText("Connected")).toBeNull();
+  await projects.findByText(/could not test the connection/i);
+  expect(projects.getByText("Connected")).toBeTruthy();
+  expect(projects.getByRole("time").getAttribute("datetime")).toBe(connected.checked_at);
 });
 
 test("a rate-limited connection test leaves the saved status and last check unchanged", async () => {
@@ -440,22 +487,34 @@ test("a failed check in Edit does not replace the unchanged saved status", async
   expect(projects.queryByRole("alert")).toBeNull();
 });
 
-test("a successful check still shows a result when the settings refresh fails", async () => {
-  const api = fakeApi({
-    [`GET ${settingsPath}`]: { body: { ...saved, status: { state: "not_connected" } } },
-    [`POST ${testPath}`]: () => {
-      api.route(`GET ${settingsPath}`, { status: 500 });
-      return { status: 204 };
-    },
-  });
-  const { user, projects } = await openSettings();
-  await user.click(await projects.findByRole("button", { name: "Test connection" }));
+test.each(["unchanged health", "same-provider replacement", "failed refresh"])(
+  "a passed test reports separately from saved status after %s",
+  async (scenario) => {
+    const unchecked = {
+      ...saved,
+      status: { state: "not_connected", reason: "The saved connection has not been checked." },
+    };
+    const api = fakeApi({
+      [`GET ${settingsPath}`]: { body: unchecked },
+      [`POST ${testPath}`]: () => {
+        if (scenario === "same-provider replacement") {
+          api.route(`GET ${settingsPath}`, { body: { ...unchecked, provider_revision: "2" } });
+        } else if (scenario === "failed refresh") {
+          api.route(`GET ${settingsPath}`, { status: 500 });
+        }
+        return { status: 204 };
+      },
+    });
+    const { user, projects } = await openSettings();
+    await user.click(await projects.findByRole("button", { name: "Test connection" }));
 
-  const result = await projects.findByText(/^(Connected|Discover settings are unavailable\.)$/);
-  expect(result.textContent).toBe("Connected");
-  expect(projects.queryByRole("button", { name: "Retry Discover settings" })).toBeNull();
-  expect(projects.getByRole("heading", { name: "Discover communities" })).toBeTruthy();
-});
+    await projects.findByText("Connection test passed.");
+    expect(projects.queryByText("Connected") === null).toBe(true);
+    expect(projects.getByText("Not connected")).toBeTruthy();
+    expect(projects.queryByRole("time")).toBeNull();
+    expect(projects.getByRole("heading", { name: "Discover communities" })).toBeTruthy();
+  },
+);
 
 test("provider key help and terms follow the selected provider", async () => {
   fakeApi({

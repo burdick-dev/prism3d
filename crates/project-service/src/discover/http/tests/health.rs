@@ -218,16 +218,19 @@ async fn saved_test_and_search_update_health_but_drafts_and_invalid_searches_do_
 
     *status.write().await = StatusCode::UNAUTHORIZED;
     assert_eq!(api.search("clip").await, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(api.read().await["status"]["state"], "not_connected");
+    let rejected = api.read().await;
+    assert_eq!(rejected["status"]["state"], "not_connected");
     assert_eq!(
-        api.update(json!({"action":"remove_provider"})).await,
-        StatusCode::NO_CONTENT
+        rejected["provider_revision"],
+        connected["provider_revision"]
     );
+    assert_eq!(api.remove(&rejected).await, StatusCode::NO_CONTENT);
     assert!(api.read().await.get("status").is_none());
 }
 
 #[tokio::test]
-async fn a_failed_health_write_does_not_hide_a_successful_search() -> Result<(), sqlx::Error> {
+async fn a_failed_health_write_does_not_hide_a_successful_test_or_search() -> Result<(), sqlx::Error>
+{
     let db = test_support::postgres().await;
     let status = Arc::new(RwLock::new(StatusCode::OK));
     let api = discover_with_brave_status(&db.pool, status).await;
@@ -239,6 +242,10 @@ async fn a_failed_health_write_does_not_hide_a_successful_search() -> Result<(),
         .execute(&db.pool)
         .await?;
 
+    assert_eq!(
+        api.test(json!({"provider":"brave"})).await,
+        StatusCode::NO_CONTENT
+    );
     assert_eq!(api.search("clip").await, StatusCode::OK);
     assert_eq!(api.read().await, connected);
     Ok(())
@@ -340,16 +347,46 @@ async fn removing_a_provider_cancels_a_pending_verified_save() {
     )
     .await;
     let api = Arc::new(ApiClient::new(discover_with(&db.pool, &providers).await));
+    let unconfigured = api.read().await;
+    assert_eq!(unconfigured["has_api_key"], false);
     let client = api.clone();
     let save = tokio::spawn(async move { client.save("brave", SEARCH_KEY).await });
     gate.wait_for_request().await;
-    assert_eq!(
-        api.update(json!({"action":"remove_provider"})).await,
-        StatusCode::NO_CONTENT
-    );
+    assert_eq!(api.remove(&unconfigured).await, StatusCode::NO_CONTENT);
     gate.release.notify_one();
     assert_eq!(save.await.unwrap(), StatusCode::CONFLICT);
     let removed = api.read().await;
     assert_eq!(removed["has_api_key"], false);
     assert!(removed.get("status").is_none());
+    assert_ne!(
+        removed["provider_revision"],
+        unconfigured["provider_revision"]
+    );
+}
+
+#[tokio::test]
+async fn stale_removal_does_not_clear_a_same_provider_replacement() {
+    let db = test_support::postgres().await;
+    let api = ApiClient::new(discover_fixture(&db.pool).await);
+    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
+    let confirmed = api.read().await;
+    assert_eq!(
+        api.save("brave", "valid-empty-reply").await,
+        StatusCode::NO_CONTENT
+    );
+    let replacement = api.read().await;
+
+    assert_eq!(api.remove(&confirmed).await, StatusCode::CONFLICT);
+    assert_eq!(api.read().await, replacement);
+    assert_eq!(
+        api.update(json!({"action":"remove_provider"})).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        api.update(json!({"action":"remove_provider","provider_revision":"not-a-revision"}))
+            .await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(api.remove(&replacement).await, StatusCode::NO_CONTENT);
+    assert_eq!(api.read().await["has_api_key"], false);
 }

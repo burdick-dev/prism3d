@@ -13,7 +13,7 @@ const savedMessages: Record<SettingsAction["action"], string> = {
 };
 const saveFailed = "Could not save Discover settings. Check your entries and try again.";
 const providerSaveFailed = "Could not save Discover search. Check the provider and API key and try again.";
-export const testFailed = "Could not test the connection. Check the provider and API key and try again.";
+const testFailed = "Could not test the connection. Check the provider and API key and try again.";
 const testRateLimited = "The search provider reached its request limit. Try again later.";
 
 export function isProviderFormAction(action: EditorAction | undefined) {
@@ -54,6 +54,11 @@ export function useEditor(refresh: () => Promise<{ isError: boolean }>) {
       update.action,
       async () => {
         const outcome = await putDiscoverSettings(update);
+        if (update.action === "remove_provider" && outcome === "conflict") {
+          const { isError } = await refresh();
+          const next = isError ? "Cancel and reload this page." : "Cancel and review the current connection.";
+          return { kind: "error", message: `The saved Discover connection changed. ${next}` };
+        }
         if (outcome !== "saved") return { kind: "error", message: saveRejection(update.action, outcome) };
         if ((await refresh()).isError) {
           return { kind: "reload-error", message: "Settings were saved, but could not be reloaded." };

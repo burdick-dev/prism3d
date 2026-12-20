@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useReducer } from "react";
 import { Button } from "../ui";
 import "./saved-connection.css";
 
@@ -107,7 +107,7 @@ function ConnectionState({ status, showBolt }: Pick<SummaryProps, "status" | "sh
       <strong>{label}</strong>
       {connected ? (
         <span className="saved-connection-time">
-          <CheckTime at={status.checked_at} />
+          <StatusTime at={status.checked_at} checked />
         </span>
       ) : null}
     </div>
@@ -115,46 +115,58 @@ function ConnectionState({ status, showBolt }: Pick<SummaryProps, "status" | "sh
 }
 
 function ConnectionProblem({ status, retrying }: { status: SavedConnectionStatus; retrying: boolean }) {
-  const since = relativeTime(status.disconnected_at);
   const reason = status.reason ?? (retrying ? "The connection stopped answering" : "Check the saved connection.");
   return (
     <p className="saved-connection-problem">
       {reason}
       {retrying ? (
         <>
-          {since ? (
-            <>
-              {" "}
-              <time dateTime={status.disconnected_at ?? undefined}>{since}</time>
-            </>
-          ) : null}
+          <StatusTime at={status.disconnected_at} separator=" " />
           {" · Trying again"}
         </>
       ) : (
-        <CheckTime at={status.checked_at} separator />
+        <StatusTime at={status.checked_at} checked separator=" · " />
       )}
     </p>
   );
 }
 
-function CheckTime({ at, separator = false }: { at?: string | null; separator?: boolean }) {
-  const age = relativeTime(at);
-  if (!age || !at) return null;
+function StatusTime({ at, checked, separator }: { at?: string | null; checked?: boolean; separator?: string }) {
+  const timestamp = at ? Date.parse(at) : NaN;
+  const [, refresh] = useReducer((tick: number) => tick + 1, 0);
+  useEffect(() => {
+    if (!Number.isFinite(timestamp)) return;
+
+    // Align updates to the timestamp rather than to when Settings opened.
+    function schedule() {
+      const elapsed = Math.max(0, Date.now() - timestamp);
+      const untilNextMinute = minuteMs - (elapsed % minuteMs);
+      return setTimeout(() => {
+        refresh();
+        timer = schedule();
+      }, untilNextMinute);
+    }
+    let timer = schedule();
+    return () => clearTimeout(timer);
+  }, [timestamp]);
+
+  if (!at || !Number.isFinite(timestamp)) return null;
   return (
     <>
-      {separator ? " · " : null}
-      <time dateTime={at}>Checked {age}</time>
+      {separator}
+      <time dateTime={at}>
+        {checked ? "Checked " : null}
+        {relativeTime(timestamp)}
+      </time>
     </>
   );
 }
 
+const minuteMs = 60_000;
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "always", style: "short" });
 
-function relativeTime(at?: string | null) {
-  if (!at) return undefined;
-  const timestamp = Date.parse(at);
-  if (!Number.isFinite(timestamp)) return undefined;
-  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
+function relativeTime(timestamp: number) {
+  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / minuteMs));
   if (minutes === 0) return "just now";
   if (minutes < 60) return relative.format(-minutes, "minute");
   const hours = Math.floor(minutes / 60);

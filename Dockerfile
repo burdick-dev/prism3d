@@ -134,7 +134,8 @@ COPY --from=rust /src/target/release/prism3d /usr/local/bin/prism3d
 COPY --from=web /src/web/dist /app/web/dist
 COPY --from=filaments /out/ /usr/share/prism3d/
 RUN chmod +x /entrypoint.sh \
-    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin prism3d
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin prism3d \
+    && install -d -o prism3d -g prism3d -m 700 /var/lib/prism3d/settings
 USER prism3d
 ENV PRISM3D_WEB_ROOT=/app/web/dist
 ENV PRISM3D_BIND=0.0.0.0:8080

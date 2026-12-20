@@ -159,6 +159,12 @@ services:
       # Sign-in providers are optional, and listed in a providers file that a compose.override.yaml
       # mounts, with this variable naming it (docs/guides/sign-in-providers.md).
       PRISM3D_PROVIDERS_FILE: ${PRISM3D_PROVIDERS_FILE:-}
+      # Seals saved AI provider keys; the entrypoint makes it on the first start (ADR 0027).
+      PRISM3D_SETTINGS_KEY_FILE: /var/lib/prism3d/settings/key
+      # Set to true for one start to adopt a new settings key when the old one is lost for good.
+      PRISM3D_SETTINGS_KEY_REPLACE: ${PRISM3D_SETTINGS_KEY_REPLACE:-}
+    volumes:
+      - prism3d_settings:/var/lib/prism3d/settings
     depends_on:
       postgres:
         condition: service_healthy
@@ -170,6 +176,7 @@ services:
     restart: on-failure
 
 volumes:
+  prism3d_settings:
   projects_blobs:
   project_storage_keys:
   project_storage_settings_keys:

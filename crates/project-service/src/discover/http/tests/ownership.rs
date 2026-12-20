@@ -54,6 +54,8 @@ async fn settings_keys_and_checks_are_private_to_a_profile() {
 async fn concurrent_provider_and_community_edits_preserve_each_other() {
     let db = test_support::postgres().await;
     let api = ApiClient::start(&db.pool, Some(fixture_vault())).await;
+    let original = api.settings(PROFILE).await["communities"].take();
+    let expected_count = original.as_array().unwrap().len() + 2;
     let add = |name, domain| {
         api.edit(json!({
             "action":"add_community","community":{"name":name,"domain":domain}
@@ -81,7 +83,10 @@ async fn concurrent_provider_and_community_edits_preserve_each_other() {
     );
     assert_connected(&providers[1]);
     assert_connected(&providers[2]);
-    assert_eq!(saved["communities"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        saved["communities"].as_array().unwrap().len(),
+        expected_count
+    );
 
     let (remove, add) = tokio::join!(
         api.edit(json!({"action":"remove_community","domain":"models.example"})),
@@ -91,16 +96,10 @@ async fn concurrent_provider_and_community_edits_preserve_each_other() {
     let settings = api.settings(PROFILE).await;
     assert_eq!(settings["providers"], saved["providers"]);
     let communities = settings["communities"].as_array().unwrap();
-    assert_eq!(communities.len(), 5);
+    assert_eq!(communities.len(), expected_count);
     assert!(!communities.iter().any(|c| c["domain"] == "models.example"));
     assert!(communities.iter().any(|c| c["domain"] == "another.example"));
-    assert_eq!(
-        api.settings(OTHER).await["communities"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3
-    );
+    assert_eq!(api.settings(OTHER).await["communities"], original);
 }
 
 #[tokio::test]

@@ -92,6 +92,13 @@ async fn searxng(
     if form["q"] == "example (site:example.com)" {
         return Json(json!({"results":[],"unresponsive_engines":[]}));
     }
+    if form["q"] == "clip (site:space.snapmaker.com)" {
+        return Json(json!({"results":[
+            {"title":"Cable clip", "url":"https://space.snapmaker.com/en/models/42"},
+            {"title":"Printer", "url":"https://shop.snapmaker.com/products/42"},
+            {"title":"Imitation", "url":"https://space.snapmaker.com.example/models/42"}
+        ]}));
+    }
     assert_eq!(form["pageno"], "2");
     let results: Vec<_> = (1..=13)
         .map(|i| {
@@ -239,6 +246,60 @@ fn assert_connected(choice: &Value) {
     assert_eq!(choice["key_needs_replacement"], false);
     assert!(choice["checked_at"].is_i64());
     assert_eq!(choice.get("connection_error"), Some(&Value::Null));
+}
+
+#[tokio::test]
+async fn all_five_public_communities_and_a_personal_site_can_be_searched_together() {
+    let db = test_support::postgres().await;
+    let providers = Router::new().route(
+        "/searxng",
+        post(|axum::Form(form): axum::Form<HashMap<String, String>>| async move {
+            assert_eq!(
+                form["q"],
+                "clip (site:makerworld.com OR site:printables.com OR site:thingiverse.com OR site:myminifactory.com OR site:space.snapmaker.com OR site:models.example)"
+            );
+            Json(json!({"results":[
+                {"title":"Community clip","url":"https://www.myminifactory.com/object/42"},
+                {"title":"Club clip","url":"https://models.example/clip"}
+            ]}))
+        }),
+    );
+    let api = ApiClient::with_providers(&db.pool, None, providers).await;
+    let add = json!({"action":"add_community","community":{"name":"Model Club","domain":"models.example"}});
+    assert_eq!(api.edit(add).await, StatusCode::NO_CONTENT);
+    let settings = api.settings(PROFILE).await;
+    let communities = settings["communities"].as_array().unwrap();
+    assert!(
+        communities
+            .contains(&json!({"name":"MyMiniFactory","domain":"myminifactory.com","custom":false}))
+    );
+    let domains: Vec<_> = communities.iter().map(|site| &site["domain"]).collect();
+    let page = api
+        .page(json!({"provider":"searxng","query":"clip","domains":domains}))
+        .await;
+    assert_eq!(page["results"][0]["domain"], "myminifactory.com");
+    assert_eq!(page["results"][1]["domain"], "models.example");
+}
+
+#[tokio::test]
+async fn snapmaker_space_is_searchable_without_a_community_login_or_search_key() {
+    let db = test_support::postgres().await;
+    let api = ApiClient::start(&db.pool, None).await;
+    let settings = api.settings(PROFILE).await;
+    assert!(settings["communities"].as_array().unwrap().contains(
+        &json!({"name":"Snapmaker Space","domain":"space.snapmaker.com","custom":false})
+    ));
+    let page = api
+        .page(json!({
+            "provider":"searxng","query":"clip","domains":["space.snapmaker.com"]
+        }))
+        .await;
+    assert_eq!(page["results"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        page["results"][0]["url"],
+        "https://space.snapmaker.com/en/models/42"
+    );
+    assert_eq!(page["results"][0]["domain"], "space.snapmaker.com");
 }
 
 #[tokio::test]

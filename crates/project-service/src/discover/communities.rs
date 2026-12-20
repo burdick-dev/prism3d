@@ -26,6 +26,8 @@ pub fn defaults() -> Vec<Entry> {
         ("MakerWorld", "makerworld.com"),
         ("Printables", "printables.com"),
         ("Thingiverse", "thingiverse.com"),
+        ("MyMiniFactory", "myminifactory.com"),
+        ("Snapmaker Space", "space.snapmaker.com"),
     ]
     .into_iter()
     .map(|(name, domain)| Entry {

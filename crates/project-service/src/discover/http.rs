@@ -16,14 +16,14 @@ use sqlx::PgPool;
 
 use super::communities;
 use super::communities::Entry;
-use super::credentials::Vault;
-use super::credentials::valid_key;
 use super::provider;
 use super::provider::Failure;
 use super::provider::Provider;
 use super::store;
+use super::valid_key;
 use crate::Config;
 use crate::Profile;
+use crate::vault::Vault;
 
 mod settings;
 

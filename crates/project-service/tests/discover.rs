@@ -15,6 +15,10 @@ struct Discover {
 impl Discover {
     async fn start(url: &str, enabled: &str) -> Self {
         let config = Config::from_lookup(|name| (name == enabled).then(|| "true".into())).unwrap();
+        Self::configured(url, config).await
+    }
+
+    async fn configured(url: &str, config: Config) -> Self {
         let (listener, router) = start_configured(url, "127.0.0.1:0".parse().unwrap(), config)
             .await
             .unwrap();
@@ -48,6 +52,98 @@ impl Discover {
             .await
             .unwrap()
     }
+}
+
+#[tokio::test]
+async fn community_sign_in_requires_an_installed_integration_and_a_trusted_profile() {
+    let db = test_support::postgres().await;
+    let server = Discover::start(&db.url, "").await;
+    let base = server.url.trim_end_matches("/discover");
+    let get = server
+        .client
+        .get(format!("{base}/community-accounts/myminifactory"));
+    assert_eq!(
+        get.try_clone().unwrap().send().await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let response = get.header("X-Prism3D-Profile", ADA).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"enabled":false,"revision":"0","checked_at":null,"status":"not_connected"})
+    );
+    for (site, expected) in [
+        ("myminifactory", StatusCode::SERVICE_UNAVAILABLE),
+        ("bambu", StatusCode::NOT_FOUND),
+        ("printables", StatusCode::NOT_FOUND),
+        ("thingiverse", StatusCode::NOT_FOUND),
+        ("snapmaker", StatusCode::NOT_FOUND),
+    ] {
+        let reply = server
+            .client
+            .post(format!("{base}/community-accounts/{site}/connect"))
+            .header("X-Prism3D-Profile", ADA)
+            .header("Origin", "https://workshop.example")
+            .json(&json!({"revision":"0"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), expected);
+    }
+    assert_eq!(server.read(ADA).await["credentials_available"], false);
+}
+
+#[tokio::test]
+async fn community_consent_uses_the_registered_origin_without_needing_search_keys() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let db = test_support::postgres().await;
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).unwrap();
+    let config = Config::from_lookup(|name| match name {
+        "PROJECT_COMMUNITY_KEY" => Some(STANDARD.encode(key)),
+        "PRISM3D_PUBLIC_URL" => Some("https://workshop.example/".into()),
+        "PROJECT_MYMINIFACTORY_CLIENT_ID" => Some("example-client".into()),
+        "PROJECT_MYMINIFACTORY_CLIENT_SECRET" => Some("fixture-only-secret".into()),
+        _ => None,
+    })
+    .unwrap();
+    let server = Discover::configured(&db.url, config).await;
+    assert_eq!(server.read(ADA).await["credentials_available"], false);
+    let base = server.url.trim_end_matches("/discover");
+    let connect = server
+        .client
+        .post(format!("{base}/community-accounts/myminifactory/connect"))
+        .header("X-Prism3D-Profile", ADA)
+        .json(&json!({"revision":"0"}));
+    let cross_site = connect
+        .try_clone()
+        .unwrap()
+        .header("Origin", "https://other.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cross_site.status(), StatusCode::FORBIDDEN);
+    let reply = connect
+        .header("Origin", "https://workshop.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reply.status(), StatusCode::OK);
+    let body = reply.text().await.unwrap();
+    assert!(!body.contains("fixture-only-secret"));
+    let json: Value = serde_json::from_str(&body).unwrap();
+    let url = url::Url::parse(json["authorization_url"].as_str().unwrap()).unwrap();
+    assert_eq!(url.host_str(), Some("auth.myminifactory.com"));
+    let params = url
+        .query_pairs()
+        .collect::<std::collections::HashMap<_, _>>();
+    assert_eq!(
+        params["redirect_uri"],
+        "https://workshop.example/api/projects/community-accounts/myminifactory/callback"
+    );
+    assert_eq!(params["response_type"], "code");
+    assert_eq!(params["scope"], "basic");
 }
 
 #[tokio::test]
@@ -134,9 +230,15 @@ async fn upgrade_preserves_brave_ciphertext_and_both_profiles_communities_but_dr
     assert_eq!(ada["providers"][0]["id"], "brave");
     assert_eq!(ada["providers"][0]["has_api_key"], true);
     assert!(ada["providers"][0]["checked_at"].is_null());
-    assert_eq!(ada["communities"][3]["name"], "Ada");
     let grace = api.read(GRACE).await;
-    assert_eq!(grace["communities"][3]["name"], "Grace");
+    for (settings, owner) in [(&ada, "Ada"), (&grace, "Grace")] {
+        assert!(
+            settings["communities"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"name":owner,"domain":"models.example","custom":true}))
+        );
+    }
     assert!(
         grace["providers"]
             .as_array()

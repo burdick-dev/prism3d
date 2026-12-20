@@ -30,6 +30,7 @@ pub struct Endpoints {
     pub anthropic: String,
     pub openai: String,
     pub gemini: String,
+    pub xai: String,
 }
 
 impl Default for Reach {
@@ -39,6 +40,8 @@ impl Default for Reach {
                 anthropic: "https://api.anthropic.com/v1".to_string(),
                 openai: "https://api.openai.com/v1".to_string(),
                 gemini: "https://generativelanguage.googleapis.com/v1beta".to_string(),
+                // xAI's API reference (docs.grok.com) names this host for inference and models.
+                xai: "https://api.grok.com/v1".to_string(),
             },
             timeout: Duration::from_secs(30),
             // OpenRouter's list of several hundred models, with descriptions, is a few MiB.

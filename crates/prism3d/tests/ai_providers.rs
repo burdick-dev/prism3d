@@ -43,6 +43,7 @@ impl Workshop {
                 anthropic: format!("http://{fake}/v1"),
                 openai: format!("http://{fake}/v1"),
                 gemini: format!("http://{fake}/v1beta"),
+                xai: format!("http://{fake}/xai/v1"),
             },
             timeout: Duration::from_secs(1),
             most_bytes: 64 * 1024,

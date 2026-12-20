@@ -26,8 +26,11 @@ test("the first usable connection is built-in even if the vault is missing or a 
       { ...hosted, id: "serper", has_api_key: false },
     ],
   };
-  expect(availableProviders(settings)).toEqual([builtin, hosted]);
-  expect(availableProviders({ ...settings, credentials_available: false })).toEqual([builtin]);
+  const catalog = { available: ["engine"], selected: ["engine"] };
+  expect(availableProviders(settings, catalog)).toEqual([builtin, hosted]);
+  expect(availableProviders({ ...settings, credentials_available: false }, catalog)).toEqual([builtin]);
+  expect(availableProviders(settings, { ...catalog, selected: ["removed"] })).toEqual([hosted]);
+  expect(availableProviders(settings, { ...catalog, available: null })).toEqual([builtin, hosted]);
 });
 
 test("the gallery receives only distinct trusted previews with the next page of a partial search", async () => {

@@ -27,7 +27,9 @@ export function ProjectsSettings({ onOpenAccounts }: { onOpenAccounts?: MouseEve
       <h2 id={title} className="settings-sr-only">
         Library
       </h2>
-      {settings.isSuccess && <EditorStatus busy={editor.busy} feedback={editor.feedback} />}
+      {settings.isSuccess && editor.action !== "set_default_provider" && (
+        <EditorStatus busy={editor.busy} feedback={editor.feedback} />
+      )}
       <SettingsColumns layoutKey={discoverUnavailable ? "unavailable" : settings.status}>
         <StoragePanel storage={storage} />
         <DiscoverSettingsContent settings={settings} editor={editor} />

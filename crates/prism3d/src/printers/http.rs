@@ -34,6 +34,7 @@ use super::models;
 use super::plate;
 use super::plate_image;
 use super::protocol::{BambuControls, Target};
+use super::recovery;
 use super::store;
 use super::view::PrinterView;
 use crate::app::AppState;
@@ -52,6 +53,7 @@ pub fn routes() -> Router<AppState> {
             post(bambu_setup::edit_check),
         )
         .route("/api/printers/{id}/controls", post(controls::send))
+        .merge(recovery::routes())
         .route("/api/printers/{id}/history", get(history))
         .route("/api/printers/{id}/plate-cleared", post(plate::cleared))
         .route("/api/printer-models", get(printer_models))
@@ -276,13 +278,7 @@ async fn apply_edit(
         ..connection.clone()
     };
     let (http, pool) = (state.http.clone(), state.pool.clone());
-    if reconnect {
-        // Perhaps another machine: nothing read from the old one carries over.
-        state.sessions.stop(id);
-        state.sessions.watch(http, pool, connection);
-    } else {
-        state.sessions.restart(http, pool, connection);
-    }
+    state.sessions.restart(http, pool, connection, reconnect);
     Ok(())
 }
 

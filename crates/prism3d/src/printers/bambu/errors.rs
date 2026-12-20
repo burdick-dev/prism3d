@@ -128,6 +128,18 @@ fn hms_message(module: u64, part: u64, error: u64) -> &'static str {
     }
 }
 
+/// A matching unit is not enough: a separate HMS fault on that unit also blocks recovery.
+pub(super) fn supports_recovery_fault(attr: u64, code: u64, fault: u32) -> bool {
+    if attr >> 16 != u64::from(fault >> 16) {
+        return false;
+    }
+    let message = hms_message(attr >> 24, (attr >> 8) & 0xFF, code & 0xFFFF);
+    matches!(
+        (fault & 0xFFFF, message),
+        (0x8011, "filament.ran_out") | (0x8006, "filament.not_feeding")
+    )
+}
+
 /// An AMS entry, by the part's high digit (the low one is the slot) and the error.
 fn ams_hms(part: u64, error: u64) -> &'static str {
     match (part, error) {
@@ -171,6 +183,13 @@ fn documented_print_message(code: u32) -> Option<&'static str> {
     match code {
         0x0500_4016 => Some("hardware.sd_write_protected"),
         0x0C00_8009 => Some("plate.marker_not_found"),
+        0x0500_8062 => Some("plate.check_setup"),
+        0x07FF_8007 => Some("extrusion.check_flow"),
+        0x0700_801D => Some("filament.not_unloading"),
+        0x0700_8006 | 0x0701_8006 | 0x0702_8006 | 0x0703_8006 => Some("filament.ams_not_feeding"),
+        0x1800_8006..=0x1807_8006 if code & 0xFFFF == 0x8006 => Some("filament.ams_not_feeding"),
+        0x2A00_8006..=0x2A08_8006 if code & 0xFFFF == 0x8006 => Some("filament.not_feeding_3h"),
+        0x2A00_8011..=0x2A08_8011 if code & 0xFFFF == 0x8011 => Some("filament.ran_out"),
         _ => None,
     }
 }

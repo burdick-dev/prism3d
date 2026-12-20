@@ -84,7 +84,13 @@ export function PrinterCard({
         />
       ) : null}
       <ControlAccess printer={printer} onEdit={actions?.onEdit} />
-      <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} printTotal={printTotal} />
+      <CardJob
+        printer={printer}
+        state={state}
+        onPlateCleared={actions?.onPlateCleared}
+        offerRecovery={!!actions}
+        printTotal={printTotal}
+      />
     </PrinterCardFrame>
   );
 }

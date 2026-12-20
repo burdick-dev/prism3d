@@ -193,6 +193,38 @@ async fn refresh_without_a_serial_updates_status_but_keeps_the_verified_hardware
 }
 
 #[tokio::test]
+async fn refresh_cannot_claim_another_bindings_hardware_or_undo_lost_access() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let home = w.connect(ada, "Home", "home").await;
+    w.offer();
+    w.prusa.detail("b", json!({"id":"b","online":true}));
+    w.prusa.detail("c", json!({"id":"c","online":true}));
+    let all = batch(
+        &home,
+        json!([draft("Desk"),{"id":"b","name":"B"},{"id":"c","name":"C"}]),
+    );
+    assert_eq!(
+        w.post(ada, "enroll", all).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let fleet = w.fleet(ada).await;
+    let b = fleet.iter().find(|p| p["name"] == "B").unwrap();
+    // C is gone, while B now reports the serial that already belongs to Desk.
+    w.prusa.offer_printers(json!({"structuredContent":{"items":[
+        {"id":"a","name":"A","organization_id":42},{"id":"b","name":"B"}
+    ]}}));
+    w.prusa
+        .detail("b", json!({"id":"b","online":false,"serial":SERIAL}));
+    assert_eq!(w.update(ada, "refresh", b).await, StatusCode::CONFLICT);
+    let remaining = w.fleet(ada).await;
+    assert_eq!(remaining.len(), 2);
+    assert!(remaining.contains(b));
+    assert!(remaining.iter().any(|p| p["name"] == "Desk"));
+}
+
+#[tokio::test]
 async fn two_profiles_must_enroll_independently_and_cannot_target_each_others_binding() {
     let db = common::database().await;
     let w = Workshop::new(&db.pool).await;

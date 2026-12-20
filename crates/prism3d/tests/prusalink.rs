@@ -94,7 +94,7 @@ fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method, uri: &Uri) -> 
     }
 }
 
-/// Verify the challenge and request against the Digest response.
+/// Verify the challenge and actual request before checking the Digest response.
 fn digest_answered(prusa: &Prusa, headers: &HeaderMap, method: &Method, uri: &Uri) -> bool {
     let Some(header) = headers
         .get("authorization")

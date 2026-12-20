@@ -323,22 +323,29 @@ jobs:
           files: ${{ runner.temp }}/sandbox.json
           set: "*.cache-from=type=gha,scope=e2e-rust"
           load: true
-      - name: Start the sandbox
-        run: docker compose -f compose.yaml -f e2e/compose.yaml up --no-build -d --wait
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      - name: Install Chromium and test dependencies
-        working-directory: e2e
+      - name: Start the sandbox and install Chromium in parallel
         run: |
-          bun install --frozen-lockfile
-          bunx playwright install --with-deps chromium
+          (
+            cd e2e &&
+              bun install --frozen-lockfile &&
+              bunx playwright install --with-deps chromium
+          ) &
+          browser_pid=$!
+
+          # Wait for both tasks even on failure, before running tests or tearing down.
+          status=0
+          docker compose -f compose.yaml -f e2e/compose.yaml up --no-build -d --wait || status=$?
+          wait "$browser_pid" || status=$?
+          exit "$status"
       - name: Run the behavioral tests
         working-directory: e2e
         run: bunx playwright test
       - name: Remove the sandbox
         if: always()
-        run: docker compose -f compose.yaml -f e2e/compose.yaml down -v
+        run: docker compose -f compose.yaml -f e2e/compose.yaml down -v --timeout 2
 
   web:
     needs: [changes, web-build]

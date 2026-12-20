@@ -30,14 +30,14 @@ type ConnectionList = { state: Prusa; accounts: Accounts; title: React.RefObject
 
 function Connections({ state: { show }, accounts, title }: ConnectionList) {
   const another = accounts.connections.length > 0;
-  const name = another && accounts.enabled ? "Another Prusa account" : "Prusa account";
+  const name = another && accounts.enabled ? "Another Prusa account" : "Prusa Connect";
   return (
     <>
       {accounts.connections.map((account) => (
         <fieldset key={account.id} className="connection-row" aria-label={account.name}>
           <div>
             <strong>{account.name}</strong>
-            <p>Prusa account · {statusLabel[account.status]}</p>
+            <p>Prusa Connect · {statusLabel[account.status]}</p>
           </div>
           <Button type="button" variant="secondary" onClick={() => show({ mode: "manage", account })}>
             Manage
@@ -49,7 +49,9 @@ function Connections({ state: { show }, accounts, title }: ConnectionList) {
           <strong ref={title} tabIndex={-1}>
             {name}
           </strong>
-          <p>{setup(accounts.enabled, another)}</p>
+          <p>
+            {accounts.unavailable ?? (another ? "Add a different Prusa account under its own name" : "Not connected")}
+          </p>
         </div>
         {accounts.enabled && (
           <Button type="button" variant="secondary" onClick={() => show({ mode: "connect" })}>
@@ -80,14 +82,6 @@ function AccountDialog({ state, panel, fallbackFocus }: DialogProps) {
   );
 }
 
-export const setupRequired =
-  "Setup required on the workshop server. Enable Prusa sign-in and configure the settings key.";
-
-function setup(enabled: boolean, another: boolean) {
-  if (!enabled) return setupRequired;
-  return another ? "Add a different Prusa account under its own name" : "Not connected";
-}
-
 function panelTitle(mode: string, account?: Connection) {
   if (mode === "remove") return `Remove ${account?.name}?`;
   if (mode === "connect") return "Prusa account";
@@ -108,9 +102,9 @@ export function Loading({ state: { error, start } }: { state: Prusa }) {
 
 function SignInFirst() {
   return (
-    <fieldset className="connection-row community-account" aria-label="Prusa account">
+    <fieldset className="connection-row community-account" aria-label="Prusa Connect">
       <div>
-        <strong>Prusa account</strong>
+        <strong>Prusa Connect</strong>
         <p>Sign in to Prism3D first. A connected account belongs to one profile, even in an open workshop.</p>
         <p>Local printers, public search and manual imports still work without signing in.</p>
       </div>

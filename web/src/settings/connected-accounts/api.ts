@@ -14,7 +14,7 @@ export type Connection = {
   printables_verified: boolean;
 };
 
-export type Accounts = { enabled: boolean; connections: Connection[] };
+export type Accounts = { enabled: boolean; connections: Connection[]; unavailable?: string };
 export type Destination = "general" | "printers";
 
 export type Printer = {
@@ -58,14 +58,20 @@ function validConnection(account: Connection) {
 
 export async function readAccounts(signal: AbortSignal): Promise<Accounts> {
   const response = await fetch(path, { ...privateRequest, signal });
-  if (response.status === 404) return { enabled: false, connections: [] };
+  if (response.status === 404) {
+    return { enabled: false, connections: [], unavailable: "Prusa Connect is not available on this server." };
+  }
   if (response.status !== 200) throw new PrusaError(response.status);
   const { enabled, connections } = await response.json();
   if (typeof enabled !== "boolean" || !Array.isArray(connections) || !connections.every(validConnection)) {
     throw new PrusaError(200);
   }
   if (new Set(connections.map(({ id }) => id)).size !== connections.length) throw new PrusaError(200);
-  return { enabled, connections };
+  return {
+    enabled,
+    connections,
+    unavailable: enabled ? undefined : "Prusa Connect needs a working settings key on the workshop server.",
+  };
 }
 
 function validPrinter({ id, organization_id, name, model, online, state, already_added }: Printer) {

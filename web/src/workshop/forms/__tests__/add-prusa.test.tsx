@@ -107,13 +107,13 @@ test.each([true, false])(
   },
 );
 
-test("an unreadable account list offers retry and a disabled service gives setup guidance", async () => {
+test("an unreadable account list offers retry and an absent service does not request credentials", async () => {
   const api = fakeApi({ [read]: { status: 500 } });
   render(<AddPrusa onCancel={noop} />);
   expect(await screen.findByRole("alert")).toBeTruthy();
   api.route(read, { status: 404 });
   await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
-  expect(await screen.findByText(/setup required/i)).toBeTruthy();
+  expect(await screen.findByText(/Prusa Connect is not available on this server/i)).toBeTruthy();
   expect(screen.queryByRole("textbox")).toBeNull();
 });
 

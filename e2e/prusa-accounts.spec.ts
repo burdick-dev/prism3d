@@ -87,13 +87,42 @@ test("a failed printer lookup can be retried without reconnecting Prusa", async 
 });
 
 for (const width of [390, 1356]) {
+  test(`Prusa Connect is ready by default in General and Library links to it at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page);
+    // Exercise the real account status endpoint, but never start a live sign-in.
+    const attempts: string[] = [];
+    await page.route(`**${base}/connect`, (route) => {
+      attempts.push(route.request().method());
+      return route.abort();
+    });
+    await page.goto("/settings?category=projects");
+    await page.getByRole("link", { name: "Manage connected accounts" }).click();
+    const card = page.getByRole("region", { name: "Connected accounts" });
+    await expect(card).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    const row = card.getByRole("group", { name: "Prusa Connect" });
+    const connect = row.getByRole("button", { name: "Connect", exact: true });
+    await expect(connect).toBeInViewport();
+    await connect.click();
+    const dialog = page.getByRole("dialog", { name: "Prusa account" });
+    await expect(dialog.getByRole("textbox", { name: "Connection name" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(connect).toBeFocused();
+    expect(attempts).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+
   test(`Prusa sign-in discovers printers only for the returned connection at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await signIn(page);
     await fakeConsent(page, "general");
     await page.goto("/settings");
-    await page.getByRole("link", { name: "Manage connected accounts" }).click();
-    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    const card = page.getByRole("region", { name: "Connected accounts" });
+    await expect(card.getByRole("link", { name: "Manage connected accounts" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    await card.getByRole("group", { name: "Another Prusa account" }).getByRole("button", { name: "Connect" }).click();
+    await expect(page).toHaveURL(`${new URL(page.url()).origin}/settings`);
     await page.getByRole("textbox", { name: "Connection name" }).fill(saved.name);
     await page.getByRole("button", { name: /Connect on Prusa/ }).click();
     await expect(page).toHaveURL(authorize);

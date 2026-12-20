@@ -21,6 +21,7 @@ use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
+use super::key_check;
 use super::provider;
 use super::provider::Edit;
 use super::provider::Form;
@@ -105,7 +106,7 @@ impl From<Saved> for Summary {
 #[derive(Serialize)]
 struct Providers {
     providers: Vec<Summary>,
-    /// Whether this server can keep a key: it has a settings key.
+    /// Whether this server can keep a key now: it has the settings key saved keys were sealed with.
     keeps_keys: bool,
 }
 
@@ -113,9 +114,15 @@ async fn read(State(state): State<AppState>, SignedIn: SignedIn) -> ApiResult {
     let saved = store::list(&state.pool)
         .await
         .map_err(error::internal("read AI providers"))?;
+    let keeps_keys = match state.settings_key.as_deref() {
+        Some(key) => key_check::keeps_keys(&state.pool, key)
+            .await
+            .map_err(error::internal("check the settings key"))?,
+        None => false,
+    };
     let providers = Providers {
         providers: saved.into_iter().map(Summary::from).collect(),
-        keeps_keys: state.settings_key.is_some(),
+        keeps_keys,
     };
     Ok(Json(providers).into_response())
 }

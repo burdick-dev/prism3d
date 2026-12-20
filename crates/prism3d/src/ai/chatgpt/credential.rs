@@ -1,8 +1,10 @@
 //! A saved ChatGPT sign-in: its tokens, sealed with the settings key as a provider key is, and
 //! refreshed when they are about to expire.
 
+use axum::http::StatusCode;
 use serde::Deserialize;
 use serde::Serialize;
+use sqlx::PgConnection;
 use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
@@ -84,21 +86,12 @@ async fn refresh(state: &AppState, id: Uuid) -> ApiResult<String> {
         .begin()
         .await
         .map_err(error::internal("refresh"))?;
-    let sealed = store::held(&mut change, id)
-        .await
-        .map_err(error::internal("hold a sign-in"));
-    let sealed = sealed?.ok_or(ApiError::Status(axum::http::StatusCode::NOT_FOUND))?;
-    let held = Credential::opened(state, id, &sealed)?;
+    let held = held(state, &mut change, id).await?;
     if held.fresh() {
         return Ok(held.access_token);
     }
-    let refresh_token = held.refresh_token.as_str();
-    let tokens = tokens::refresh(&state.ai_reach, &held.client_id, refresh_token).await;
-    let renewed = tokens.map_err(unreached)?;
-    let renewed = Credential::of(&held.client_id, renewed, Some(refresh_token));
-    let renewed = renewed.ok_or(unreached(Failure::Answer))?;
-    let sealed = renewed.sealed(state, id)?;
-    store::refreshed(&mut change, id, &sealed)
+    let renewed = renewed(state, &held).await?;
+    store::refreshed(&mut change, id, &renewed.sealed(state, id)?)
         .await
         .map_err(error::internal("save a sign-in"))?;
     change
@@ -106,6 +99,24 @@ async fn refresh(state: &AppState, id: Uuid) -> ApiResult<String> {
         .await
         .map_err(error::internal("save a sign-in"))?;
     Ok(renewed.access_token)
+}
+
+/// The saved sign-in, held until `change` ends.
+async fn held(state: &AppState, change: &mut PgConnection, id: Uuid) -> ApiResult<Credential> {
+    let sealed = store::held(change, id)
+        .await
+        .map_err(error::internal("hold a sign-in"))?
+        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
+    Credential::opened(state, id, &sealed)
+}
+
+/// The sign-in with fresh tokens, keeping its refresh token when OpenAI sends no new one.
+async fn renewed(state: &AppState, held: &Credential) -> ApiResult<Credential> {
+    let refresh_token = held.refresh_token.as_str();
+    let tokens = tokens::refresh(&state.ai_reach, &held.client_id, refresh_token)
+        .await
+        .map_err(unreached)?;
+    Credential::of(&held.client_id, tokens, Some(refresh_token)).ok_or(unreached(Failure::Answer))
 }
 
 /// Revokes a removed ChatGPT provider's sign-in at OpenAI. It is already deleted here, so a revocation

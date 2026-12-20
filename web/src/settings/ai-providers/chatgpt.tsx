@@ -105,10 +105,13 @@ function OpenLink({
 }
 
 function Open({ signIn, replacing, onBack }: { signIn: SignIn; replacing?: Provider; onBack: () => void }) {
+  const words = replacing
+    ? { heading: "Sign in to ChatGPT again", back: "Cancel" }
+    : { heading: "Connect ChatGPT", back: "Change provider" };
   return (
     <div className="ai-panel">
       <p className="ai-eyebrow">Subscription / Sign in with ChatGPT</p>
-      <h3>{replacing ? "Sign in to ChatGPT again" : "Connect ChatGPT"}</h3>
+      <h3>{words.heading}</h3>
       <p className="quiet">Server connection · every profile can use it</p>
       <p>
         Prism3D uses your ChatGPT plan. Every profile’s requests count toward your plan’s usage; you can cap Prism3D’s
@@ -122,18 +125,22 @@ function Open({ signIn, replacing, onBack }: { signIn: SignIn; replacing?: Provi
       </p>
       {signIn.unopened ? <Banner>{signIn.unopened}</Banner> : null}
       <div className="actions">
-        {signIn.unopened ? (
-          <Button type="button" onClick={() => void signIn.renew()}>
-            Try again
-          </Button>
-        ) : (
-          <OpenLink address={signIn.address} onOpen={() => signIn.go("paste")} />
-        )}
+        <OpenAction signIn={signIn} />
         <Button type="button" variant="secondary" onClick={onBack}>
-          {replacing ? "Cancel" : "Change provider"}
+          {words.back}
         </Button>
       </div>
     </div>
+  );
+}
+
+/** Continue with ChatGPT, or Try again when the sign-in could not start. */
+function OpenAction({ signIn }: { signIn: SignIn }) {
+  if (!signIn.unopened) return <OpenLink address={signIn.address} onOpen={() => signIn.go("paste")} />;
+  return (
+    <Button type="button" onClick={() => void signIn.renew()}>
+      Try again
+    </Button>
   );
 }
 

@@ -153,11 +153,15 @@ pub fn callback(pasted: &str) -> Result<Callback, Refusal> {
 /// The client id the sign-in finishes as: the one this server was issued, which a reauthorization
 /// may leave out of the address, or the one the first sign-in issues.
 pub fn client_id(pending: &Pending, callback: &Callback) -> Result<String, Refusal> {
-    match (&pending.client_id, &callback.client_id) {
-        (Some(issued), Some(named)) if issued != named => Err(Refusal::Refused),
-        (Some(issued), _) => Ok(issued.clone()),
-        (None, Some(named)) => Ok(named.clone()),
-        (None, None) => Err(Refusal::WrongAddress),
+    let named = callback.client_id.as_ref();
+    let issued = pending
+        .client_id
+        .as_ref()
+        .or(named)
+        .ok_or(Refusal::WrongAddress)?;
+    match named.is_some_and(|named| named != issued) {
+        true => Err(Refusal::Refused),
+        false => Ok(issued.clone()),
     }
 }
 

@@ -32,7 +32,7 @@ test("the workshop's shared local service is marked, and removing it says everyo
   expect(screen.getByText(/shared with the workshop.*Removing it removes it for everyone\./)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Remove provider" }));
   expect(screen.getByRole("alertdialog").textContent).toContain(
-    "Everyone stops using this shared local service. Model choices that use it are kept",
+    "This shared local service is removed for everyone in the workshop. Invoice-model choices on it are removed for everyone who chose one.",
   );
 });
 
@@ -110,7 +110,7 @@ test("removing a provider asks first, then removes it from the list", async () =
   await user.click(screen.getByRole("button", { name: "Remove provider" }));
   const dialog = screen.getByRole("alertdialog", { name: "Remove Anthropic?" });
   expect(dialog.textContent).toContain(
-    "You stop using this connection, and its saved key is deleted. Your model choices that use it are kept and marked unavailable until it is connected again. Nobody else is affected.",
+    "You stop using this connection, and its saved key is deleted. Your invoice-model choices on it are removed. If that removes your preferred model, your backup becomes the preferred model. Nobody else is affected.",
   );
   await user.click(within(dialog).getByRole("button", { name: "Remove provider" }));
 

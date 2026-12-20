@@ -170,15 +170,21 @@ pub async fn change(
     .bind(profile)
     .fetch_optional(&mut *change)
     .await?;
-    let sealed = match current {
+    let current = match current {
         None => return Ok(Outcome::Missing),
         Some(current) if current.updated_at != revision || moved(&current, writing) => {
             return Ok(Outcome::Changed);
         }
-        Some(current) => kept_key(current, writing),
+        Some(current) => current,
     };
+    let address_moves = current.address.as_deref() != writing.address;
+    let sealed = kept_key(current, writing);
     // A native provider takes no address, so an edit keeps its key; the table refuses one without.
     let outcome = update(&mut change, id, writing, sealed).await?;
+    if address_moves && matches!(outcome, Outcome::Saved(_)) {
+        // Another address is another server: the models chosen on this one go.
+        super::choices::store::forget(&mut change, id).await?;
+    }
     change.commit().await?;
     Ok(outcome)
 }

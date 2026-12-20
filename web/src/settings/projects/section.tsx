@@ -1,31 +1,27 @@
-import { useId } from "react";
+import { type MouseEventHandler, useId } from "react";
 import { ProjectsUnavailable } from "../../projects/data/api";
 import { useDiscoverSettings } from "../../projects/data/use-discover";
 import { Banner, Button } from "../../ui";
 import { useSectionAvailability } from "../availability";
 import { SettingsColumns } from "../columns";
+import { AccountsShortcut } from "../connected-accounts/section";
 import { SettingsHeading } from "../heading";
 import { Communities } from "./communities";
-import { CommunityAccounts } from "./community-accounts";
 import { SearchProviders } from "./providers";
 import { RevisionPolicies } from "./revision-policies";
 import { StoragePanel } from "./storage/panel";
 import { useStorageSettings } from "./storage/requests";
-import { useCommunityAccount } from "./use-community-account";
 import { useEditor } from "./use-editor";
 import "./settings.css";
 
-export function ProjectsSettings() {
+export function ProjectsSettings({ onOpenAccounts }: { onOpenAccounts?: MouseEventHandler<HTMLAnchorElement> }) {
   const settings = useDiscoverSettings({ optional: true });
   const storage = useStorageSettings();
-  const account = useCommunityAccount();
   const editor = useEditor(settings.refetch);
   const title = useId();
   const discoverUnavailable = isDiscoverUnavailable(settings);
-  const unavailable = discoverUnavailable && storage.isLoadingError && account.unavailable;
-  const ready = [settings, storage, account.query].every((query) => query.isFetched);
+  const unavailable = discoverUnavailable && storage.isLoadingError;
   useSectionAvailability("projects", unavailable);
-  if (unavailable) return null;
   return (
     <section className="settings-projects" aria-labelledby={title}>
       <h2 id={title} className="settings-sr-only">
@@ -35,7 +31,7 @@ export function ProjectsSettings() {
       <SettingsColumns layoutKey={discoverUnavailable ? "unavailable" : settings.status}>
         <StoragePanel storage={storage} />
         <DiscoverSettingsContent settings={settings} editor={editor} />
-        <CommunityAccounts state={account} ready={ready} />
+        <AccountsShortcut library onOpen={onOpenAccounts} />
         <ProjectPolicySettings storage={storage} />
       </SettingsColumns>
     </section>

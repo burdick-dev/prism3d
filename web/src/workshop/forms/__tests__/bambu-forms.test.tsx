@@ -83,6 +83,7 @@ describe("adding a Bambu Lab printer", () => {
       "Klipper / Moonraker",
       "Prusa",
       "Bambu Lab",
+      "Prusa Connect",
     ]);
   });
 

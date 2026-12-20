@@ -192,6 +192,7 @@ pub(super) async fn update(
     let done = sqlx::query(
         "update printers
          set name = $2, model = $3, address = $4, access_token = $5, access_user = $6, serial = $7,
+             prusa_hardware = CASE WHEN $8 THEN NULL ELSE prusa_hardware END,
              details = CASE WHEN $8 THEN NULL ELSE details END,
              errors = CASE WHEN $8 THEN NULL ELSE errors END,
              door_opened_at = CASE WHEN $8 THEN NULL ELSE door_opened_at END,

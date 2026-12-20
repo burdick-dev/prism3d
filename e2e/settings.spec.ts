@@ -49,7 +49,15 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
   await signIn(page);
   await page.goto("/settings");
   await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeVisible();
-  const cards = settingsCards(page, ["Sign-in", "Appearance", "People", "Home Assistant", "AI providers", "Network"]);
+  const cards = settingsCards(page, [
+    "Sign-in",
+    "Appearance",
+    "People",
+    "Home Assistant",
+    "AI providers",
+    "Connected accounts",
+    "Network",
+  ]);
 
   await expect(page.getByRole("textbox", { name: "Home Assistant URL" })).toBeVisible();
   await expect(
@@ -95,7 +103,7 @@ test("Library packs each card separately after Discover settings load", async ({
     "Storage locations",
     "Search providers",
     "Discover communities",
-    "Community accounts",
+    "Connected accounts",
     "Project configuration",
   ]);
   await expectPacked(cards);

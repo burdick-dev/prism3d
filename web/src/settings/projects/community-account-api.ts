@@ -1,5 +1,6 @@
+import { authorizationUrl, privateRequest } from "../connected-accounts/requests";
+
 const path = "/api/projects/community-accounts/myminifactory";
-const options = { credentials: "same-origin", redirect: "error", cache: "no-store" } as const;
 const statuses = ["not_connected", "connected", "expired"] as const;
 
 export type CommunityAccount = {
@@ -29,7 +30,7 @@ function validTime(value: number | null) {
 }
 
 export async function readCommunityAccount(signal: AbortSignal): Promise<CommunityAccount | null> {
-  const response = await fetch(path, { ...options, signal });
+  const response = await fetch(path, { ...privateRequest, signal });
   if (response.status === 404) return null;
   if (response.status !== 200) throw new AccountError(response.status);
   return parseAccount(await response.json());
@@ -45,24 +46,20 @@ function validGrant(revision: string, time: number | null) {
   return typeof revision === "string" && revision.length > 0 && validTime(time);
 }
 
-// Match the exact endpoint before URL parsing can normalize credentials, ports or dot segments.
-const authorization =
-  /^https:\/\/auth\.myminifactory\.com\/web\/authorize\?(?:[a-zA-Z0-9._~!$&'()*+,;=:@/?-]|%[a-fA-F0-9]{2})+$/;
-
-async function authorizationUrl(response: Response) {
+async function readAuthorization(response: Response) {
   if (response.status !== 200) throw new AccountError(response.status);
   const { authorization_url: url } = await response.json();
-  if (typeof url !== "string" || !authorization.test(url)) throw new AccountError(200);
+  if (!authorizationUrl("myminifactory", url)) throw new AccountError(200);
   return url;
 }
 
 export async function updateCommunityAccount({ action, revision }: Change) {
   const response = await fetch(`${path}/${action}`, {
-    ...options,
+    ...privateRequest,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ revision }),
   });
-  if (action === "connect") return authorizationUrl(response);
+  if (action === "connect") return readAuthorization(response);
   if (response.status !== 204) throw new AccountError(response.status);
 }

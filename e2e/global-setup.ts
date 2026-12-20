@@ -44,6 +44,8 @@ export default async function globalSetup(config: FullConfig) {
     await expect(guest.getByText(/Library requires sign-in/)).toBeVisible();
     expect(new URL(guest.url()).searchParams.get("next")).toBe("/library");
     expect((await guest.request.get("/api/projects/library")).status()).toBe(401);
+    expect((await guest.request.get("/api/connected-accounts/prusa")).status()).toBe(401);
+    expect((await guest.request.get("/api/printers/prusa-connect")).status()).toBe(401);
     await guest.goto("/settings?category=projects");
     await expect(guest.getByText("Library settings are not available here.")).toBeVisible();
     await expect(guest.getByRole("heading", { name: "Appearance" })).toBeVisible();

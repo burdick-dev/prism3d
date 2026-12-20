@@ -3,9 +3,9 @@
 
 mod common;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::extract::Path;
 use axum::extract::State;
@@ -18,29 +18,41 @@ use axum::response::Response;
 use axum::routing::any;
 use common::App;
 use common::database;
-use md5::Digest as _;
 use serde_json::Value;
 use serde_json::json;
+use sha2::Digest as _;
 
 const REALM: &str = "Printer API";
-const NONCE: &str = "6a1f0c2b";
+const SERIAL: &str = "CZPX0422X003XC01234";
+
+fn hardware_digest() -> String {
+    let mut hash = sha2::Sha256::new();
+    hash.update(b"prism3d:prusa:hardware:v1\0");
+    hash.update(SERIAL.as_bytes());
+    format!("{:x}", hash.finalize())
+}
 
 /// How a printer checks its API key. Newer firmware takes `X-Api-Key`; some wants HTTP Digest,
 /// as the user `maker` with the API key as the password.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Auth {
     ApiKey,
     Digest,
+    Open,
 }
 
-/// A PrusaLink printer. Every request needs its API key, in the form `auth` expects.
+/// A PrusaLink printer that checks every request as `auth` specifies.
 #[derive(Clone)]
 struct Prusa {
     auth: Auth,
+    nonce: uuid::Uuid,
     password: &'static str,
     state: Arc<Mutex<&'static str>>,
     sent: Arc<Mutex<Vec<String>>>,
-    job_fails: Arc<std::sync::atomic::AtomicBool>,
+    job_fails: Arc<AtomicBool>,
+    info: Value,
+    info_fails: Arc<AtomicBool>,
+    info_requests: Arc<Mutex<Vec<Auth>>>,
 }
 
 impl Prusa {
@@ -51,10 +63,14 @@ impl Prusa {
     fn with(auth: Auth, state: &'static str) -> Self {
         Self {
             auth,
+            nonce: uuid::Uuid::new_v4(),
             password: "printer-password",
             state: Arc::new(Mutex::new(state)),
             sent: Arc::default(),
             job_fails: Arc::default(),
+            info: json!({"nozzle_diameter": 0.4, "mmu": false, "hostname": "core-one"}),
+            info_fails: Arc::default(),
+            info_requests: Arc::default(),
         }
     }
 
@@ -67,11 +83,7 @@ impl Prusa {
     }
 }
 
-fn md5_hex(text: &str) -> String {
-    format!("{:x}", md5::Md5::digest(text.as_bytes()))
-}
-
-fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method) -> bool {
+fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method, uri: &Uri) -> bool {
     match prusa.auth {
         Auth::ApiKey => {
             headers
@@ -79,53 +91,76 @@ fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method) -> bool {
                 .and_then(|value| value.to_str().ok())
                 == Some(prusa.password)
         }
-        Auth::Digest => digest_answered(prusa, headers, method),
+        Auth::Digest => digest_answered(prusa, headers, method, uri),
+        Auth::Open => true,
     }
 }
 
-/// Checks a Digest answer the way the printer does, independent of the client's library.
-fn digest_answered(prusa: &Prusa, headers: &HeaderMap, method: &Method) -> bool {
+/// Verify the challenge and actual request before checking the Digest response.
+fn digest_answered(prusa: &Prusa, headers: &HeaderMap, method: &Method, uri: &Uri) -> bool {
     let Some(header) = headers
         .get("authorization")
         .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Digest "))
     else {
         return false;
     };
-    let Some(params) = header.strip_prefix("Digest ") else {
+    let Ok(mut answer) = digest_auth::AuthorizationHeader::parse(header) else {
         return false;
     };
-    let fields: HashMap<&str, &str> = params
-        .split(',')
-        .filter_map(|part| part.trim().split_once('='))
-        .map(|(key, value)| (key, value.trim_matches('"')))
-        .collect();
-    let ha1 = md5_hex(&format!("maker:{REALM}:{}", prusa.password));
-    let ha2 = md5_hex(&format!(
-        "{}:{}",
-        method.as_str(),
-        fields.get("uri").unwrap_or(&"")
-    ));
-    let expected = md5_hex(&format!("{ha1}:{NONCE}:{ha2}"));
-    fields.get("username") == Some(&"maker") && fields.get("response") == Some(&expected.as_str())
+    if answer.realm != REALM || answer.nonce != prusa.nonce.to_string() {
+        return false;
+    }
+    if answer.algorithm.to_string() != "SHA-256"
+        || answer.username != "maker"
+        || answer.uri != uri.path()
+    {
+        return false;
+    }
+    let context = digest_auth::AuthContext::new_with_method(
+        "maker",
+        prusa.password,
+        uri.path(),
+        None::<&[u8]>,
+        digest_auth::HttpMethod::from(method.as_str()),
+    );
+    let received = std::mem::take(&mut answer.response);
+    answer.digest(&context);
+    answer.response == received
 }
 
 fn challenge(prusa: &Prusa) -> Response {
     if prusa.auth == Auth::ApiKey {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let header = format!(r#"Digest realm="{REALM}", nonce="{NONCE}", stale=FALSE"#);
+    let header = format!(
+        r#"Digest realm="{REALM}", nonce="{}", algorithm=SHA-256, stale=FALSE"#,
+        prusa.nonce
+    );
     (StatusCode::UNAUTHORIZED, [("www-authenticate", header)]).into_response()
 }
 
 async fn api(State(prusa): State<Prusa>, method: Method, uri: Uri, headers: HeaderMap) -> Response {
-    if !signed_in(&prusa, &headers, &method) {
+    if uri.path() == "/api/v1/info" {
+        let supplied = if headers.contains_key("x-api-key") {
+            Auth::ApiKey
+        } else if headers.contains_key("authorization") {
+            Auth::Digest
+        } else {
+            Auth::Open
+        };
+        prusa.info_requests.lock().unwrap().push(supplied);
+    }
+    if !signed_in(&prusa, &headers, &method, &uri) {
         return challenge(&prusa);
     }
     match (method.as_str(), uri.path()) {
         ("GET", "/api/version") => axum::Json(json!({"api": "1.0.0", "version": "0.7.0", "printer": "1.3.1", "text": "PrusaLink", "firmware": "6.2.0"})).into_response(),
+        ("GET", "/api/v1/status") if *prusa.state.lock().unwrap() == "OFFLINE" => StatusCode::SERVICE_UNAVAILABLE.into_response(),
         ("GET", "/api/v1/status") => axum::Json(status(&prusa)).into_response(),
-        ("GET", "/api/v1/info") => axum::Json(json!({"nozzle_diameter": 0.4, "mmu": false, "hostname": "core-one"})).into_response(),
-        ("GET", "/api/v1/job") if prusa.job_fails.load(std::sync::atomic::Ordering::Relaxed) => {
+        ("GET", "/api/v1/info") if prusa.info_fails.load(Ordering::Relaxed) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        ("GET", "/api/v1/info") => axum::Json(prusa.info).into_response(),
+        ("GET", "/api/v1/job") if prusa.job_fails.load(Ordering::Relaxed) => {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
         ("GET", "/api/v1/job") if prusa.printing() => axum::Json(json!({
@@ -154,10 +189,11 @@ fn status(prusa: &Prusa) -> Value {
 async fn job(
     State(prusa): State<Prusa>,
     method: Method,
+    uri: Uri,
     headers: HeaderMap,
     Path(rest): Path<String>,
 ) -> Response {
-    if !signed_in(&prusa, &headers, &method) {
+    if !signed_in(&prusa, &headers, &method, &uri) {
         return challenge(&prusa);
     }
     prusa.sent.lock().unwrap().push(format!("{method} {rest}"));
@@ -171,12 +207,15 @@ async fn job(
     StatusCode::NO_CONTENT.into_response()
 }
 
-async fn workshop(prusa: &Prusa) -> (common::Database, App, String) {
-    let router = axum::Router::new()
+fn fake(prusa: &Prusa) -> axum::Router {
+    axum::Router::new()
         .route("/api/v1/job/{*rest}", any(job))
         .fallback(api)
-        .with_state(prusa.clone());
-    let address = common::serve_fake(router).await;
+        .with_state(prusa.clone())
+}
+
+async fn workshop(prusa: &Prusa) -> (common::Database, App, String) {
+    let address = common::serve_fake(fake(prusa)).await;
     let db = database().await;
     let app = common::serve(&db.pool).await;
     (db, app, address)
@@ -224,6 +263,155 @@ async fn control(app: &App, id: &str, control: &str) -> reqwest::Response {
         .send()
         .await
         .unwrap()
+}
+
+async fn hardware(db: &common::Database) -> Option<String> {
+    sqlx::query_scalar("select encode(prusa_hardware, 'hex') from printers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_nozzle_lookup_also_identifies_the_printer_without_disclosing_its_serial() {
+    let mut prusa = Prusa::new("IDLE");
+    prusa.info["serial"] = json!(SERIAL);
+    let (db, app, address) = workshop(&prusa).await;
+    let id = core_one(&app, &address).await;
+    let listed = listed_when(&app, |p| p["job_state"] == "standby").await;
+    assert_eq!(listed["toolheads"][0]["nozzle"]["diameter"], 0.4);
+    assert!(!listed.to_string().contains(SERIAL));
+    assert!(listed.get("prusa_hardware").is_none());
+    let stored_serial: Option<String> = sqlx::query_scalar("select serial from printers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored_serial, None);
+    assert_eq!(hardware(&db).await, Some(hardware_digest()));
+
+    let edit = |address: &str| {
+        reqwest::Client::new()
+            .post(format!("{}/api/printers/{id}", app.url))
+            .json(&json!({"name": "Renamed", "model": "prusa-core-one", "address": address}))
+            .send()
+    };
+    assert_eq!(edit(&address).await.unwrap().status(), 204);
+    *prusa.state.lock().unwrap() = "PRINTING";
+    listed_when(&app, |p| p["job_state"] == "printing").await;
+    // One unauthenticated rejection and one successful read, not another pair per poll.
+    assert_eq!(
+        *prusa.info_requests.lock().unwrap(),
+        [Auth::Open, Auth::ApiKey]
+    );
+    assert_eq!(hardware(&db).await, Some(hardware_digest()));
+
+    // A successful probe but no readings: the edit itself must forget the old identity.
+    let other = fake(&Prusa::new("IDLE")).route(
+        "/api/v1/status",
+        any(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+    );
+    let other = common::serve_fake(other).await;
+    assert_eq!(edit(&other).await.unwrap().status(), 204);
+    listed_when(&app, |p| p["status"] == "unavailable").await;
+    assert_eq!(hardware(&db).await, None);
+}
+
+#[tokio::test]
+async fn reconnecting_while_info_is_unavailable_keeps_the_known_hardware() {
+    let mut prusa = Prusa::new("IDLE");
+    prusa.info["serial"] = json!(SERIAL);
+    let (db, app, address) = workshop(&prusa).await;
+    core_one(&app, &address).await;
+    listed_when(&app, |p| p["job_state"] == "standby").await;
+    assert_eq!(hardware(&db).await, Some(hardware_digest()));
+
+    *prusa.state.lock().unwrap() = "OFFLINE";
+    listed_when(&app, |p| p["status"] == "unavailable").await;
+    prusa.info_fails.store(true, Ordering::Relaxed);
+    *prusa.state.lock().unwrap() = "PRINTING";
+    listed_when(&app, |p| p["job_state"] == "printing").await;
+    assert_eq!(prusa.info_requests.lock().unwrap().len(), 4);
+    assert_eq!(hardware(&db).await, Some(hardware_digest()));
+}
+
+#[tokio::test]
+async fn open_info_ignoring_a_supplied_key_reports_only_the_nozzle() {
+    // Version and status require the saved key, but info accepts anyone.
+    let router = fake(&Prusa::new("IDLE")).route(
+        "/api/v1/info",
+        any(|| async { axum::Json(json!({"serial": SERIAL, "nozzle_diameter": 0.6})) }),
+    );
+    let address = common::serve_fake(router).await;
+    let (db, app) = common::serve_with_database().await;
+    core_one(&app, &address).await;
+    let listed = listed_when(&app, |p| p["job_state"] == "standby").await;
+    assert_eq!(listed["has_token"], true);
+    assert_eq!(listed["toolheads"][0]["nozzle"]["diameter"], 0.6);
+    assert_eq!(hardware(&db).await, None);
+}
+
+#[tokio::test]
+async fn a_redirected_info_reply_does_not_identify_the_saved_printer() {
+    let router = fake(&Prusa::new("IDLE"))
+        .route(
+            "/api/v1/info",
+            any(|| async { axum::response::Redirect::temporary("/other") }),
+        )
+        .route(
+            "/other",
+            any(|| async { axum::Json(json!({"serial": SERIAL, "nozzle_diameter": 0.6})) }),
+        );
+    let address = common::serve_fake(router).await;
+    let (db, app) = common::serve_with_database().await;
+    core_one(&app, &address).await;
+    let listed = listed_when(&app, |p| p["job_state"] == "standby").await;
+    assert_eq!(listed["toolheads"][0]["nozzle"]["diameter"], 0.6);
+    assert_eq!(hardware(&db).await, None);
+}
+
+#[tokio::test]
+async fn a_redirect_back_to_info_after_a_challenge_cannot_prove_hardware() {
+    async fn info(State(seen): State<Arc<AtomicBool>>, headers: HeaderMap) -> Response {
+        if !headers.contains_key("x-api-key") {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        if !seen.swap(true, Ordering::Relaxed) {
+            return axum::response::Redirect::temporary("/api/v1/info").into_response();
+        }
+        axum::Json(json!({"serial": SERIAL})).into_response()
+    }
+
+    let redirected = Arc::new(AtomicBool::new(false));
+    let router =
+        fake(&Prusa::new("IDLE")).route("/api/v1/info", any(info).with_state(redirected.clone()));
+    let address = common::serve_fake(router).await;
+    let (db, app) = common::serve_with_database().await;
+    core_one(&app, &address).await;
+    listed_when(&app, |p| p["job_state"] == "standby").await;
+    assert!(redirected.load(Ordering::Relaxed));
+    assert_eq!(hardware(&db).await, None);
+}
+
+#[tokio::test]
+async fn neither_a_draft_serial_nor_an_open_endpoint_proves_hardware() {
+    for auth in [Auth::ApiKey, Auth::Open] {
+        let mut prusa = Prusa::with(auth, "IDLE");
+        if auth == Auth::Open {
+            prusa.info["serial"] = json!(SERIAL);
+        }
+        let (db, app, address) = workshop(&prusa).await;
+        let token = (auth == Auth::ApiKey).then_some(prusa.password);
+        let saved = add(
+            &app,
+            json!({"name":"Core", "model":"prusa-core-one", "address":address,
+                   "serial":SERIAL, "token":token}),
+        )
+        .await;
+        assert_eq!(saved.status(), 201);
+        let listed = listed_when(&app, |p| p["job_state"] == "standby").await;
+        assert_eq!(listed["toolheads"][0]["nozzle"]["diameter"], 0.4);
+        assert_eq!(hardware(&db).await, None);
+    }
 }
 
 #[tokio::test]
@@ -278,9 +466,7 @@ async fn a_saved_core_one_reports_its_job_and_temperatures_without_its_api_key()
 #[tokio::test]
 async fn a_failed_job_name_lookup_keeps_the_rest_of_the_status() {
     let prusa = Prusa::new("PRINTING");
-    prusa
-        .job_fails
-        .store(true, std::sync::atomic::Ordering::Relaxed);
+    prusa.job_fails.store(true, Ordering::Relaxed);
     let (_db, app, address) = workshop(&prusa).await;
     core_one(&app, &address).await;
     let listed = listed_when(&app, |printer| printer["job_state"] == "printing").await;
@@ -325,9 +511,10 @@ async fn an_idle_prusa_has_no_job() {
 }
 
 #[tokio::test]
-async fn a_printer_that_wants_digest_signs_in_as_maker_with_the_api_key() {
-    let prusa = Prusa::with(Auth::Digest, "PRINTING");
-    let (_db, app, address) = workshop(&prusa).await;
+async fn a_printer_that_wants_sha256_digest_signs_in_as_maker_with_the_api_key() {
+    let mut prusa = Prusa::with(Auth::Digest, "PRINTING");
+    prusa.info["serial_number"] = json!(SERIAL);
+    let (db, app, address) = workshop(&prusa).await;
     let wrong = add(
         &app,
         json!({"name": "XL", "address": address, "model": "prusa-xl", "token": "not-it"}),
@@ -337,6 +524,11 @@ async fn a_printer_that_wants_digest_signs_in_as_maker_with_the_api_key() {
     let id = core_one(&app, &address).await;
     let listed = listed_when(&app, |printer| printer["job_name"].is_string()).await;
     assert_eq!(listed["job_state"], "printing");
+    assert_eq!(
+        prusa.info_requests.lock().unwrap().first(),
+        Some(&Auth::Open)
+    );
+    assert_eq!(hardware(&db).await, Some(hardware_digest()));
     assert_eq!(control(&app, &id, "pause").await.status(), 204);
     assert_eq!(prusa.sent(), ["PUT 420/pause"]);
 }

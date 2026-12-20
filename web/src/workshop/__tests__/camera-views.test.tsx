@@ -79,7 +79,7 @@ describe("the light while a feed shows", () => {
     const { user, controls } = workshop({ light_on: false });
     await watch(user);
     await waitFor(() => expect(controls()).toHaveLength(1));
-    window.dispatchEvent(new Event("pagehide"));
+    act(() => window.dispatchEvent(new Event("pagehide")));
     await waitFor(() => expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]));
   });
 
@@ -105,7 +105,7 @@ describe("the light while a feed shows", () => {
       () => new Promise((resolve) => (answer = () => resolve({ status: 204 }))),
     );
     await watch(user);
-    window.dispatchEvent(new Event("pagehide"));
+    act(() => window.dispatchEvent(new Event("pagehide")));
     await Promise.resolve();
     expect(controls()).toEqual([{ control: "light_on" }]);
     answer();

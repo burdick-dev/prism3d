@@ -55,6 +55,7 @@ pub(in crate::printers) async fn record(
              slots = CASE WHEN $6 THEN $12 ELSE slots END,
              light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
              details = CASE WHEN $6 THEN $15 ELSE details END,
+             prusa_hardware = coalesce($23, prusa_hardware),
              errors = CASE WHEN $19 THEN $20 ELSE errors END,
              door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END,
              developer_mode = CASE WHEN NOT $19 THEN 'unverified' ELSE developer_mode END,
@@ -85,6 +86,7 @@ pub(in crate::printers) async fn record(
     .bind(Json(&update.errors))
     .bind(update.errors.iter().any(|error| error.message == DOOR_OPEN))
     .bind(printer.revision)
+    .bind(readings.and_then(|r| r.hardware))
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)
@@ -98,6 +100,70 @@ mod tests {
     use crate::printers::store;
     use serde_json::json;
     use uuid::Uuid;
+
+    async fn hardware(pool: &PgPool, id: Uuid) -> Option<Vec<u8>> {
+        sqlx::query_scalar("select prusa_hardware from printers where id = $1")
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_recovered_poll_keeps_hardware_until_info_reports_a_new_serial() {
+        let postgres = test_support::postgres().await;
+        let pool = &postgres.pool;
+        crate::migrate(pool).await.unwrap();
+        let id = Uuid::new_v4();
+        sqlx::query("insert into printers (id, name, protocol, address) values ($1, 'XL', 'prusalink', 'http://printer.test')")
+            .bind(id).execute(pool).await.unwrap();
+        let printer = store::connection(pool, id).await.unwrap().unwrap();
+        let mut poll = PrinterStatus::unavailable();
+        poll.state = "connected".into();
+        poll.readings.as_mut().unwrap().hardware = Some([42; 32]);
+        assert!(record(pool, &printer, &poll).await.unwrap());
+        assert!(
+            record(pool, &printer, &PrinterStatus::unavailable())
+                .await
+                .unwrap()
+        );
+        // Status has recovered but the optional info lookup is still backing off.
+        poll.readings.as_mut().unwrap().hardware = None;
+        assert!(record(pool, &printer, &poll).await.unwrap());
+        assert_eq!(hardware(pool, id).await, Some(vec![42; 32]));
+
+        poll.readings.as_mut().unwrap().hardware = Some([43; 32]);
+        assert!(record(pool, &printer, &poll).await.unwrap());
+        assert_eq!(hardware(pool, id).await, Some(vec![43; 32]));
+    }
+
+    #[tokio::test]
+    async fn a_retired_poll_cannot_identify_the_new_revision_at_the_same_address() {
+        let postgres = test_support::postgres().await;
+        let pool = &postgres.pool;
+        crate::migrate(pool).await.expect("migrate");
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "insert into printers (id, name, protocol, address, access_token)
+             values ($1, 'Printer', 'prusalink', 'http://printer.test', 'fake')",
+        )
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+        let old = store::connection(pool, id).await.unwrap().unwrap();
+        sqlx::query("update printers set connection_revision = $1 where id = $2")
+            .bind(Uuid::new_v4())
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+        let mut poll = PrinterStatus::unavailable();
+        poll.state = "connected".into();
+        poll.readings.as_mut().unwrap().hardware = Some([42; 32]);
+        assert!(!record(pool, &old, &poll).await.unwrap());
+        assert_eq!(hardware(pool, id).await, None);
+    }
 
     #[tokio::test]
     async fn telemetry_does_not_restore_consent_or_keep_a_mode_from_an_unavailable_connection() {

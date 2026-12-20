@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { Category } from "./paths";
 
-type Section = "clients" | "spoolman" | "projects" | "proxies" | "tailscale" | "fleetDisplay" | "camerasView";
+type Section = keyof typeof initialOmissions;
 const initialOmissions = {
   clients: false,
   spoolman: false,
   projects: false,
+  community: false,
   proxies: false,
   tailscale: false,
   fleetDisplay: false,
@@ -23,7 +24,7 @@ export function useSettingsAvailability() {
     workshop: false,
     printers: omitted.fleetDisplay && omitted.camerasView,
     filament: omitted.clients && omitted.spoolman,
-    projects: omitted.projects,
+    projects: omitted.projects && omitted.community,
   } satisfies Record<Category, boolean>;
   return { report, missing, omitted };
 }

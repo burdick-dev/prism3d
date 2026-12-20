@@ -38,7 +38,7 @@ impl SettingsKey {
             Ok(path) => path,
             Err(VarError::NotPresent) => {
                 tracing::warn!(
-                    "PRISM3D_SETTINGS_KEY_FILE is not set: AI provider keys cannot be saved"
+                    "PRISM3D_SETTINGS_KEY_FILE is not set: AI keys and Prusa grants cannot be saved"
                 );
                 return Ok(None);
             }
@@ -92,7 +92,7 @@ impl SettingsKey {
         self.open_bytes(CHECK.as_bytes(), stored).as_deref() == Some(CHECK.as_bytes())
     }
 
-    fn seal_bytes(&self, aad: &[u8], msg: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn seal_bytes(&self, aad: &[u8], msg: &[u8]) -> Option<Vec<u8>> {
         let cipher = Aes256Gcm::new_from_slice(&self.0).ok()?;
         let mut raw = [0; NONCE_SIZE];
         getrandom::fill(&mut raw).ok()?;
@@ -101,7 +101,7 @@ impl SettingsKey {
         Some([raw.as_slice(), &sealed].concat())
     }
 
-    fn open_bytes(&self, aad: &[u8], stored: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn open_bytes(&self, aad: &[u8], stored: &[u8]) -> Option<Vec<u8>> {
         let (raw, msg) = stored.split_at_checked(NONCE_SIZE)?;
         let nonce = <&Nonce<_>>::try_from(raw).ok()?;
         let cipher = Aes256Gcm::new_from_slice(&self.0).ok()?;

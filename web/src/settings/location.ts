@@ -1,9 +1,30 @@
 import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type Category, categories, settingsPath } from "./paths";
+import { categories, type SettingsView, settingsPath } from "./paths";
 
-function readCategory() {
-  const key = new URLSearchParams(window.location.search).get("category");
+function readView(): SettingsView {
+  const { search, hash } = window.location;
+  const params = new URLSearchParams(search);
+  if (
+    hash === "#connected-accounts" ||
+    hash === "#community-accounts" ||
+    params.has("community") ||
+    params.has("prusa")
+  ) {
+    return "accounts";
+  }
+  const key = params.get("category");
   return categories.find((category) => category.key === key)?.key ?? "workshop";
+}
+
+// The account hooks read the return once, before layout. Reload and Back must not replay it.
+function normalizeReturn(view: SettingsView) {
+  const url = new URL(window.location.href);
+  if (view === "accounts") {
+    url.searchParams.set("category", "general");
+    url.hash = "connected-accounts";
+  }
+  for (const key of ["community", "prusa", "prusa_id"]) url.searchParams.delete(key);
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
 }
 
 function followInPlace(event: MouseEvent<HTMLAnchorElement>) {
@@ -12,7 +33,8 @@ function followInPlace(event: MouseEvent<HTMLAnchorElement>) {
 }
 
 export function useSettingsLocation() {
-  const [requested, setRequested] = useState(readCategory);
+  const [requested, setRequested] = useState(readView);
+  useLayoutEffect(() => normalizeReturn(requested), [requested]);
   const removedFocusedLink = useRef(false);
   const followedHistory = useRef(false);
   const navigation = useRef<HTMLElement>(null);
@@ -31,7 +53,7 @@ export function useSettingsLocation() {
 
   useEffect(() => {
     function restore() {
-      const category = readCategory();
+      const category = readView();
       if (category === requested) return;
       followedHistory.current = true;
       setRequested(category);
@@ -54,7 +76,7 @@ export function useSettingsLocation() {
     focusCurrentLink();
   }, [focusCurrentLink, requested]);
 
-  function follow(event: MouseEvent<HTMLAnchorElement>, category: Category) {
+  function follow(event: MouseEvent<HTMLAnchorElement>, category: SettingsView) {
     if (!followInPlace(event)) return;
     event.preventDefault();
     if (requested === category) return;

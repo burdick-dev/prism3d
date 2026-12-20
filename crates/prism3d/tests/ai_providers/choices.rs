@@ -1,5 +1,5 @@
 //! Each person's preferred and backup invoice models (ADR 0027): their own, picked from a
-//! connected provider, kept while that provider is gone and back when it is connected again.
+//! connected provider, and removed with that connection or when it moves to another address.
 
 use reqwest::StatusCode;
 use serde_json::Value;
@@ -90,7 +90,7 @@ async fn a_backup_is_a_different_model_and_never_stands_alone() {
 }
 
 #[tokio::test]
-async fn a_choice_outlives_its_provider_and_returns_with_it() {
+async fn removing_a_provider_removes_the_choices_on_it_and_promotes_the_backup() {
     let db = common::database().await;
     let (workshop, ada, _, claude, local) = connected(&db.pool).await;
     let picks = json!({
@@ -102,24 +102,48 @@ async fn a_choice_outlives_its_provider_and_returns_with_it() {
         workshop.remove(&ada, &claude["id"]).await,
         StatusCode::NO_CONTENT
     );
-    let (_, chosen) = workshop.invoice_models(&ada, None).await;
-    assert_eq!(chosen["preferred"]["provider"], Value::Null);
-    assert_eq!(chosen["preferred"]["model"], "claude-sonnet-5-5");
-    assert_eq!(chosen["backup"], shown(&local, "gpt-5"));
-    // The unavailable preferred model stays while the backup changes or goes.
-    let other = json!({ "backup": pick(&local, "qwen3-vl") });
-    let (status, chosen) = workshop.invoice_models(&ada, Some(other)).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(chosen["preferred"]["model"], "claude-sonnet-5-5");
-    assert_eq!(chosen["backup"], shown(&local, "qwen3-vl"));
-    let (_, chosen) = workshop
-        .invoice_models(&ada, Some(json!({ "backup": null })))
+    let promoted = json!({ "preferred": shown(&local, "gpt-5"), "backup": null });
+    assert_eq!(workshop.invoice_models(&ada, None).await.1, promoted);
+    // Connecting the same provider again brings nothing back.
+    workshop.add(&ada, anthropic(Some(KEY))).await;
+    assert_eq!(workshop.invoice_models(&ada, None).await.1, promoted);
+    workshop.remove(&ada, &local["id"]).await;
+    let none = json!({ "preferred": null, "backup": null });
+    assert_eq!(workshop.invoice_models(&ada, None).await.1, none);
+}
+
+#[tokio::test]
+async fn moving_a_provider_to_another_address_removes_the_choices_on_it() {
+    let db = common::database().await;
+    let (workshop, ada, grace, claude, local) = connected(&db.pool).await;
+    let picks = json!({
+        "preferred": pick(&local, "qwen3-vl"),
+        "backup": pick(&claude, "claude-sonnet-5-5"),
+    });
+    workshop.invoice_models(&ada, Some(picks)).await;
+    let graces = json!({ "preferred": pick(&local, "qwen3-vl") });
+    workshop.invoice_models(&grace, Some(graces)).await;
+    // A new key at the same address keeps them.
+    let (status, _) = workshop
+        .change(&ada, &claude["id"], anthropic(Some(KEY)))
         .await;
-    assert_eq!(chosen["preferred"]["model"], "claude-sonnet-5-5");
-    assert_eq!(chosen["backup"], Value::Null);
-    let (_, again) = workshop.add(&ada, anthropic(Some(KEY))).await;
-    let (_, chosen) = workshop.invoice_models(&ada, None).await;
-    assert_eq!(chosen["preferred"], shown(&again, "claude-sonnet-5-5"));
+    assert_eq!(status, StatusCode::OK);
+    let (_, kept) = workshop.invoice_models(&ada, None).await;
+    assert_eq!(kept["backup"], shown(&claude, "claude-sonnet-5-5"));
+
+    let (status, moved) = workshop
+        .change(&ada, &local["id"], workshop.local("moved/v1", None))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(moved["id"], local["id"]);
+    assert_eq!(
+        workshop.invoice_models(&ada, None).await.1,
+        json!({ "preferred": shown(&claude, "claude-sonnet-5-5"), "backup": null })
+    );
+    assert_eq!(
+        workshop.invoice_models(&grace, None).await.1,
+        json!({ "preferred": null, "backup": null })
+    );
 }
 
 #[tokio::test]
@@ -189,10 +213,9 @@ async fn a_choice_is_never_served_by_another_profiles_provider() {
     let adas = json!({ "preferred": pick(&claude, "claude-sonnet-5-5") });
     workshop.invoice_models(&ada, Some(adas)).await;
     workshop.remove(&ada, &claude["id"]).await;
-    let (_, graces) = workshop.add(&grace, anthropic(Some(KEY))).await;
+    workshop.add(&grace, anthropic(Some(KEY))).await;
     let (_, chosen) = workshop.invoice_models(&ada, None).await;
-    assert_eq!(chosen["preferred"]["provider"], Value::Null);
-    assert_ne!(chosen["preferred"]["provider"], graces["id"]);
+    assert_eq!(chosen["preferred"], Value::Null);
 }
 
 #[tokio::test]
@@ -210,11 +233,12 @@ async fn a_choice_stays_with_the_workshops_service_or_the_persons_own() {
     assert_eq!(chosen["preferred"], shown(&local, "qwen3-vl"));
     assert_eq!(chosen["backup"], shown(&own, "qwen3-vl"));
 
+    // Removing the workshop's service leaves the person's own at the same address.
     workshop.remove(&ada, &local["id"]).await;
-    let (_, chosen) = workshop.invoice_models(&ada, None).await;
-    assert_eq!(chosen["preferred"]["provider"], Value::Null);
-    assert_eq!(chosen["preferred"]["shared"], true);
-    assert_eq!(chosen["backup"], shown(&own, "qwen3-vl"));
+    assert_eq!(
+        workshop.invoice_models(&ada, None).await.1,
+        json!({ "preferred": shown(&own, "qwen3-vl"), "backup": null })
+    );
 }
 
 #[tokio::test]

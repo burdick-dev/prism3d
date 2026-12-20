@@ -3,14 +3,14 @@ import { requestJson } from "../home-assistant/api";
 
 const path = "/api/ai/models/invoice";
 
-/** A chosen model: `provider` is the connection it is on now, or null while that provider is not connected. */
+/** A chosen model on the connection `provider`, which a choice never outlives. */
 export type Choice = {
   kind: Kind;
   address: string | null;
   /** Whether it is on the workshop's shared local service rather than the person's own provider. */
   shared: boolean;
   model: string;
-  provider: string | null;
+  provider: string;
 };
 
 export type Choices = { preferred: Choice | null; backup: Choice | null };

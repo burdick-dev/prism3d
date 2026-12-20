@@ -67,6 +67,9 @@ export type Camera = {
   shown: string;
 };
 
+export type DeveloperMode = "on" | "off" | "unverified";
+export type BambuControls = "verified" | "monitoring_only" | "manual";
+
 export type Printer = {
   id: string;
   name: string;
@@ -90,6 +93,11 @@ export type Printer = {
   has_token: boolean;
   /** A Bambu printer's serial number. */
   serial?: string | null;
+  /** The last mode reported by the Bambu connection, independent of a person's confirmation. */
+  developer_mode?: DeveloperMode;
+  bambu_controls?: BambuControls;
+  /** The saved Bambu connection this edit was opened against. */
+  connection_revision?: string;
   details?: Details;
   /** The errors the printer reports, in Prism3D's words, most serious first. */
   errors?: PrinterError[];
@@ -187,16 +195,35 @@ export function slotLabel(slot: Slot) {
 
 export type Control = "pause" | "resume" | "stop" | "light_on" | "light_off";
 
-/** Pause while printing, Resume while paused, Stop in either; offline, those of its last job, disabled. */
+export function bambuControls(printer: Printer): BambuControls | undefined {
+  if (printer.model.protocol !== "bambu") return;
+  if (printer.developer_mode === "off") return "monitoring_only";
+  return printer.bambu_controls ?? "monitoring_only";
+}
+
+/** The card can show job actions from the last report, even when it can't send them. */
 export function availableControls(printer: Printer) {
-  const online = reach(printer) !== "offline";
-  const job = printer.job_state;
+  const pause = printer.job_state === "printing";
+  const resume = printer.job_state === "paused";
+  return { pause, resume, stop: pause || resume, ...liveControls(printer), ...controlAccess(printer) };
+}
+
+/** Device controls need a live report; Move also needs a known, idle job state. */
+function liveControls(printer: Printer) {
+  if (reach(printer) === "offline") return { light: false, motion: undefined, online: false };
   return {
-    pause: job === "printing",
-    resume: job === "paused",
-    stop: job === "printing" || job === "paused",
-    light: online && printer.light_on !== null,
-    online,
+    light: printer.light_on !== null,
+    motion: idle(printer) ? printer.details?.motion : undefined,
+    online: true,
+  };
+}
+
+/** Access gates command execution without hiding the controls the printer supports. */
+function controlAccess(printer: Printer) {
+  const access = bambuControls(printer);
+  return {
+    monitoring: access === "monitoring_only",
+    automatic: access === undefined || access === "verified",
   };
 }
 

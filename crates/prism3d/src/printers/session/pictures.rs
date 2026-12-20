@@ -47,7 +47,7 @@ impl Session {
     /// Keeps a picture while this is still the printer's session, as `keep` does readings.
     pub(super) fn keep_picture(&self, pictures: &Pictures, job: String, image: Image) {
         let tasks = self.tasks.lock().expect("printer sessions");
-        if self.is_current(&tasks) {
+        if Self::is_current(&tasks, self.id) {
             pictures.keep(self.id, job, image);
         }
     }

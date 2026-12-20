@@ -1,11 +1,14 @@
 import { type FormEvent, useState } from "react";
 import { Picker } from "../../picker";
 import { Banner, Button, Field, PageHeader } from "../../ui";
-import type { PrinterModel } from "../data/printers";
-import { notices } from "../data/requests";
+import type { PrinterDraft } from "../data/bambu-setup";
+import type { BambuControls, PrinterModel } from "../data/printers";
+import { formJson, notices } from "../data/requests";
+import { AllowBambuControls, BambuResult, CheckingBambu } from "./bambu-panels";
 import { LocationField } from "./location-field";
 import { ModelPicker } from "./model-picker";
-import { availableTypes } from "./printer-types";
+import { availableTypes, type PrinterType } from "./printer-types";
+import { useBambuCheck } from "./use-bambu-check";
 
 /** Printer type first, then how to reach the printer, then its model, as in Figma frames 13 to 16. */
 export function AddPrinter({
@@ -20,67 +23,123 @@ export function AddPrinter({
   notice: string | null;
   busy?: boolean;
   onCancel: () => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onSubmit: (draft: PrinterDraft, onRefused?: () => void) => void;
 }) {
   const types = availableTypes(models ?? []);
   const [chosen, setChosen] = useState<string | null>(null);
   const type = types.find((candidate) => candidate.protocol === chosen) ?? types[0];
   const typeModels = (models ?? []).filter((model) => model.protocol === type?.protocol);
+  const bambu = useBambuCheck();
+  const [manual, setManual] = useState(false);
+  const { step } = bambu;
+
+  function connect(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const draft = formJson(event.currentTarget);
+    if (type?.protocol === "bambu") void bambu.check(draft);
+    else onSubmit(draft);
+  }
+
+  function save(controls: BambuControls) {
+    if (step.kind !== "result") return;
+    onSubmit({ ...step.draft, bambu_controls: controls }, () => {
+      setManual(false);
+      bambu.dismiss();
+    });
+  }
+
   return (
-    <section className="add">
-      <PageHeader
-        title="Add printer"
-        detail="Choose the printer type, then how Prism3D reaches it. It is saved only if the printer answers."
+    <>
+      <section className="add" hidden={step.kind !== "fields"}>
+        <PageHeader
+          title="Add printer"
+          detail="Choose the printer type, then how Prism3D reaches it. It is saved only if the printer answers."
+        />
+        <form onSubmit={connect}>
+          {type ? (
+            <Picker
+              label="Printer type"
+              value={type.protocol}
+              onChange={(value) => {
+                bambu.dismiss();
+                setChosen(value);
+              }}
+              items={types.map((each) => ({ id: each.protocol, title: each.name, detail: each.description }))}
+            />
+          ) : null}
+          {models?.length === 0 ? <p className="hint">{notices.noModels}</p> : null}
+          <AddFields type={type} models={typeModels} />
+          {bambu.notice || notice ? <Banner>{bambu.notice ?? retryNotice(notice, type)}</Banner> : null}
+          <div className="actions">
+            <Button type="button" variant="secondary" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {connectLabel(busy, type)}
+            </Button>
+          </div>
+        </form>
+      </section>
+      {step.kind === "checking" && <CheckingBambu onCancel={onCancel} />}
+      {step.kind === "result" &&
+        (manual ? (
+          <AllowBambuControls busy={busy} onBack={() => setManual(false)} onConfirm={() => save("manual")} />
+        ) : (
+          <BambuResult
+            mode={step.mode}
+            busy={busy}
+            onCancel={onCancel}
+            onRetry={() => void bambu.check(step.draft)}
+            onManual={() => setManual(true)}
+            onChoose={save}
+          />
+        ))}
+    </>
+  );
+}
+
+function connectLabel(busy: boolean, type: PrinterType | undefined) {
+  if (busy) return "Checking the printer…";
+  return type?.protocol === "bambu" ? "Check connection" : "Connect";
+}
+
+function retryNotice(notice: string | null, type: PrinterType | undefined) {
+  if (notice && type?.protocol === "bambu") return `${notice} Check the connection again before saving.`;
+  return notice;
+}
+
+function AddFields({ type, models }: { type: PrinterType | undefined; models: PrinterModel[] }) {
+  return (
+    <>
+      <Field label="Printer name" name="name" required placeholder={type?.namePlaceholder ?? "e.g. U1"} />
+      <LocationField />
+      <Field
+        label="Address"
+        name="address"
+        required
+        placeholder={type?.address.placeholder ?? "printer.local"}
+        hint={type?.address.hint}
       />
-      <form onSubmit={onSubmit}>
-        {type ? (
-          <Picker
-            label="Printer type"
-            value={type.protocol}
-            onChange={setChosen}
-            items={types.map((each) => ({ id: each.protocol, title: each.name, detail: each.description }))}
-          />
-        ) : null}
-        {models?.length === 0 ? <p className="hint">{notices.noModels}</p> : null}
-        <Field label="Printer name" name="name" required placeholder={type?.namePlaceholder ?? "e.g. U1"} />
-        <LocationField />
+      {type?.serial ? (
         <Field
-          label="Address"
-          name="address"
+          label={type.serial.label}
+          name="serial"
           required
-          placeholder={type?.address.placeholder ?? "printer.local"}
-          hint={type?.address.hint}
-        />
-        {type?.serial ? (
-          <Field
-            label={type.serial.label}
-            name="serial"
-            required
-            autoComplete="off"
-            placeholder={type.serial.placeholder}
-            hint={type.serial.hint}
-          />
-        ) : null}
-        <Field
-          label={type?.key.label ?? "API key (optional)"}
-          name="token"
-          type="password"
           autoComplete="off"
-          required={type?.key.required}
-          placeholder={type?.key.placeholder}
-          hint={type?.key.hint}
+          placeholder={type.serial.placeholder}
+          hint={type.serial.hint}
         />
-        {typeModels.length ? <ModelPicker key={type?.protocol} models={typeModels} /> : null}
-        {notice ? <Banner>{notice}</Banner> : null}
-        <div className="actions">
-          <Button type="button" variant="secondary" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={busy}>
-            {busy ? "Checking the printer…" : "Connect"}
-          </Button>
-        </div>
-      </form>
-    </section>
+      ) : null}
+      <Field
+        label={type?.key.label ?? "API key (optional)"}
+        name="token"
+        type="password"
+        autoComplete="off"
+        required={type?.key.required}
+        placeholder={type?.key.placeholder}
+        hint={type?.key.hint}
+      />
+      {models.length ? <ModelPicker key={type?.protocol} models={models} /> : null}
+    </>
   );
 }

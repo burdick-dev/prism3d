@@ -142,3 +142,20 @@ test("a change refused for a session that ended sends Settings to sign-in", asyn
   expect((await within(dialog).findByRole("alert")).textContent).toBe("Sign in again to continue.");
   expect(api.navigations()).toEqual(["/login?next=%2Fsettings"]);
 });
+
+test("a native provider already connected is shown but cannot be chosen again; a compatible server always can", async () => {
+  providersApi([anthropic, ollama]);
+  const user = userEvent.setup();
+  render(<AiProviders />);
+  await user.click(await screen.findByRole("button", { name: "Add a provider" }));
+  const kinds = within(screen.getByRole("list", { name: "Provider kinds" }));
+
+  const connected = kinds.getByRole("button", { name: /^Anthropic/ }) as HTMLButtonElement;
+  expect(connected.disabled).toBe(true);
+  expect(connected.textContent).toContain("Already connected");
+  for (const name of [/^OpenAI(?!-)/, /^Google Gemini/, /^OpenAI-compatible/]) {
+    const open = kinds.getByRole("button", { name }) as HTMLButtonElement;
+    expect(open.disabled).toBe(false);
+    expect(open.textContent).not.toContain("Already connected");
+  }
+});

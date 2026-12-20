@@ -3,7 +3,8 @@ import { CameraSurface } from "../card/camera";
 import type { FeedLight } from "../card/feed-controls";
 import type { CameraPlayback } from "../data/camera-fleet";
 import { type CameraViews, useCameraViewsHere } from "../data/camera-views";
-import { bambuControls, type Camera, type Printer } from "../data/printers";
+import type { FleetPrinter } from "../data/fleet-printer";
+import { bambuControls, type Camera } from "../data/printers";
 import { CameraIdentity, CameraPrintOverlay } from "./camera-overlay";
 import { CameraPlaybackView } from "./camera-playback";
 import { CameraNotice } from "./camera-row";
@@ -12,7 +13,7 @@ import { useCanFloatCamera } from "./camera-viewport";
 import { useFullScreen } from "./full-screen";
 
 export type PlaybackProps = {
-  printer: Printer;
+  printer: FleetPrinter;
   camera: Camera;
   playback: CameraPlayback;
   interval: number;
@@ -45,7 +46,7 @@ export function CameraTile({
     />
   );
   return (
-    <article className="camera-tile" ref={tile}>
+    <article className="camera-tile" ref={tile} aria-label={printer.name}>
       {playback === "live" ? (
         <CameraSurface printerId={printer.id} camera={camera} zoomable={false} overlay={() => overlay()} />
       ) : (
@@ -67,7 +68,7 @@ function TileOverlay({
   collapse,
   media,
 }: {
-  printer: Printer;
+  printer: FleetPrinter;
   screen: ReturnType<typeof useFullScreen>;
   playback: CameraPlayback;
   light: FeedLight;
@@ -80,14 +81,14 @@ function TileOverlay({
   return (
     <>
       <CameraIdentity printer={printer}>
-        <CameraNotice printer={printer} open={showCard} />
+        {!("snapshot" in printer) && <CameraNotice printer={printer} open={showCard} />}
       </CameraIdentity>
       <CameraTileActions>
         <TileWindowAction printer={printer} playback={playback} screen={screen} play={play} />
         <CameraTileAction
           icon="card"
           focusTarget="card"
-          label={`Show full card${bambuControls(printer) === "monitoring_only" ? " and controls" : ""}, ${name}`}
+          label={`Show full card${!("snapshot" in printer) && bambuControls(printer) === "monitoring_only" ? " and controls" : ""}, ${name}`}
           onClick={showCard}
         />
         <CameraTileAction
@@ -104,7 +105,7 @@ function TileOverlay({
 }
 
 type WindowAction = {
-  printer: Printer;
+  printer: FleetPrinter;
   playback: CameraPlayback;
   screen: ReturnType<typeof useFullScreen>;
   play: () => void;

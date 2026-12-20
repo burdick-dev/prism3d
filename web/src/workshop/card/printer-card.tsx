@@ -2,6 +2,7 @@ import "./card.css";
 import { type ReactNode, useId } from "react";
 import { noDetails } from "../data/details";
 import { doorRaised, printerMessages, ranOutSlot } from "../data/errors";
+import type { FleetPrinter } from "../data/fleet-printer";
 import { availableControls, idle, type Printer, type Reach, reach } from "../data/printers";
 import type { Outcome } from "../data/requests";
 import type { PrinterPowerReading } from "../data/use-power-readings";
@@ -33,7 +34,7 @@ export type CardActions = CardControlActions & {
   onPlateCleared?: () => Promise<Outcome>;
 };
 
-type CameraSlot = { feed: ReactNode; open: boolean; onToggle: () => void };
+export type CameraSlot = { feed: ReactNode; open: boolean; onToggle: () => void };
 
 /** Without `actions` the card only shows the printer; with them it offers its menu and controls. */
 export function PrinterCard({
@@ -59,19 +60,20 @@ export function PrinterCard({
   const state = reach(printer);
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
-  const readingsId = useId();
   const showDetails = disclosure?.expanded ?? true;
   return (
-    <article className={`card ${state}`}>
-      <CardHeader
-        printer={printer}
-        state={state}
-        actions={actions}
-        disclosure={disclosure}
-        readingsId={readingsId}
-        cameraSlot={cameraSlot}
-        headerAction={headerAction}
-      />
+    <PrinterCardFrame
+      printer={printer}
+      state={state}
+      actions={actions}
+      disclosure={disclosure}
+      cameraButton={online && <CameraHeaderButton printer={printer} cameraSlot={cameraSlot} />}
+      headerAction={headerAction}
+      details={<CardReadings printer={printer} state={state} actions={actions} />}
+      footer={
+        <CardControls printer={printer} actions={actions} powerReading={powerReading} refreshPower={refreshPower} />
+      }
+    >
       {cameraSlot ? cameraSlot.feed : online && <CardCameraFeed printer={printer} onControl={actions?.onControl} />}
       {online ? (
         <CardFacts
@@ -83,49 +85,66 @@ export function PrinterCard({
       ) : null}
       <ControlAccess printer={printer} onEdit={actions?.onEdit} />
       <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} printTotal={printTotal} />
-      <div id={readingsId} hidden={!showDetails}>
-        {showDetails ? <CardReadings printer={printer} state={state} actions={actions} /> : null}
-      </div>
-      <CardControls printer={printer} actions={actions} powerReading={powerReading} refreshPower={refreshPower} />
-    </article>
+    </PrinterCardFrame>
   );
 }
 
 type Part = { printer: Printer; state: Reach; actions?: CardActions };
 
-/** The picture, name and model, with the camera button and the menu. Reach shows in the job's state. */
-function CardHeader({
+/** All fleet entries use the same layout and disclosure, without sharing command handlers. */
+export function PrinterCardFrame({
   printer,
   state,
   actions,
   disclosure,
-  readingsId,
-  cameraSlot,
+  cameraButton,
   headerAction,
-}: Part & { disclosure?: PrinterDisclosure; readingsId: string; cameraSlot?: CameraSlot; headerAction?: ReactNode }) {
+  children,
+  details,
+  footer,
+}: {
+  printer: FleetPrinter;
+  state: Reach | "unknown";
+  actions?: Pick<CardActions, "onEdit" | "onRemove">;
+  disclosure?: PrinterDisclosure;
+  cameraButton?: ReactNode;
+  headerAction?: ReactNode;
+  children: ReactNode;
+  details: ReactNode;
+  footer: ReactNode;
+}) {
+  const readingsId = useId();
+  const showDetails = disclosure?.expanded ?? true;
   return (
-    <header>
-      <span className="well">
-        <Machine drawing={printer.model.drawing} />
-      </span>
-      <div>
-        <h2 title={printer.name}>{printer.name}</h2>
-        <p className="model" title={printer.model.name}>
-          {printer.model.name}
-        </p>
+    <article className={`card ${state}`} aria-label={printer.name}>
+      <header>
+        <span className="well">
+          <Machine drawing={printer.model.drawing} />
+        </span>
+        <div>
+          <h2 title={printer.name}>{printer.name}</h2>
+          <p className="model" title={printer.model.name}>
+            {printer.model.name}
+          </p>
+        </div>
+        <div className="card-tools">
+          {cameraButton}
+          {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
+          {disclosure ? <DetailsDisclosure name={printer.name} panel={readingsId} {...disclosure} /> : null}
+          {headerAction}
+        </div>
+      </header>
+      {children}
+      <div id={readingsId} hidden={!showDetails}>
+        {showDetails ? details : null}
       </div>
-      <div className="card-tools">
-        <CameraHeaderButton printer={printer} state={state} cameraSlot={cameraSlot} />
-        {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
-        {disclosure ? <DetailsDisclosure name={printer.name} panel={readingsId} {...disclosure} /> : null}
-        {headerAction}
-      </div>
-    </header>
+      {footer}
+    </article>
   );
 }
 
-function CameraHeaderButton({ printer, state, cameraSlot }: Part & { cameraSlot?: CameraSlot }) {
-  if (state === "offline" || !printer.camera) return null;
+export function CameraHeaderButton({ printer, cameraSlot }: { printer: FleetPrinter; cameraSlot?: CameraSlot }) {
+  if (!printer.camera) return null;
   if (!cameraSlot) return <CardCameraButton printer={printer} />;
   return <CameraButton name={printer.name} pressed={cameraSlot.open} onToggle={cameraSlot.onToggle} />;
 }

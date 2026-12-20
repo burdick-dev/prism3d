@@ -1,6 +1,7 @@
 import { materialName } from "../../material";
 import type { Details, NozzleInfo } from "./details";
 import { needsPerson, type PrinterError } from "./errors";
+import type { FleetPrinter } from "./fleet-printer";
 
 export type Drawing = "toolchanger" | "single" | "enclosed" | "open-frame" | "open-toolchanger";
 
@@ -65,6 +66,8 @@ export type Camera = {
   kind: "rtsp" | "mjpeg" | "unsupported";
   /** The address without its user name, password, or query. */
   shown: string;
+  /** Private camera routes use the binding and source IDs, never a LAN address. */
+  buddy?: { printerId: string; cameraId: string };
 };
 
 export type DeveloperMode = "on" | "off" | "unverified";
@@ -144,15 +147,19 @@ export function reach(printer: Printer): Reach {
 export type FleetStatus = "attention" | "printing" | "idle" | "offline";
 
 /** A pause, an ended job on the plate, or a print with a Stop or Act error needs attention. */
-export function fleetStatus(printer: Printer): FleetStatus {
+export function fleetStatus(printer: FleetPrinter): FleetStatus | null {
+  if ("snapshot" in printer) return printer.reading.filter;
   const state = reach(printer);
   if (state === "printing") return needsPerson(printer) ? "attention" : "printing";
   return state === "idle" || state === "offline" ? state : "attention";
 }
 
-export function fleetCounts(printers: readonly Printer[]) {
+export function fleetCounts(printers: readonly FleetPrinter[]) {
   const counts: Record<FleetStatus, number> = { attention: 0, printing: 0, idle: 0, offline: 0 };
-  for (const printer of printers) counts[fleetStatus(printer)] += 1;
+  for (const printer of printers) {
+    const status = fleetStatus(printer);
+    if (status) counts[status] += 1;
+  }
   return counts;
 }
 

@@ -2,7 +2,8 @@ import { type ReactNode, useRef } from "react";
 import { useMasonry } from "../masonry";
 import { Button } from "../ui";
 import { CameraFleetItem } from "./cameras/camera-fleet-item";
-import { type CardActions, PrinterCard } from "./card/printer-card";
+import { FleetCard, type FleetCardData } from "./card/fleet-card";
+import type { CardActions } from "./card/printer-card";
 import type { CameraPlayback } from "./data/camera-fleet";
 import { duration } from "./data/card-text";
 import {
@@ -13,22 +14,26 @@ import {
   printerCount,
   type StatusFilter,
 } from "./data/fleet";
+import type { FleetPrinter } from "./data/fleet-printer";
 import type { Printer } from "./data/printers";
 import type { FleetDisplay } from "./data/use-fleet-display";
 import { type PrinterPowerReading, usePowerReadings } from "./data/use-power-readings";
+import type { PrusaFleet } from "./data/use-prusa-fleet";
 import type { ChangeFleet } from "./fleet-controls";
 
 type CardsProps = {
+  personal: PrusaFleet;
   actionsFor: (printer: Printer) => CardActions;
   readings: ReadonlyMap<string, PrinterPowerReading> | null;
   refreshPower: () => void;
   showPrintTotals: boolean;
   display: FleetDisplay;
-  cameras?: { playback: ReadonlyMap<string, CameraPlayback>; snapshotInterval: number };
+  cameras?: { playback: ReadonlyMap<string, CameraPlayback>; snapshotInterval: number; hidden: number };
 };
 
 export function FleetList({
   printers,
+  personal,
   results,
   view,
   display,
@@ -37,7 +42,8 @@ export function FleetList({
   onChange,
   actionsFor,
 }: {
-  printers: readonly Printer[] | null;
+  printers: readonly FleetPrinter[] | null;
+  personal: PrusaFleet;
   results: FleetResults;
   view: FleetView;
   display: CardsProps["display"];
@@ -49,11 +55,12 @@ export function FleetList({
   const { readings, refresh } = usePowerReadings();
   if (printers === null) return <p className="quiet">Loading printers.</p>;
   const showPrintTotals = !results.searching && view.status === "printing" && isTotalOrder(view.printOrder);
-  const cards = { actionsFor, readings, refreshPower: refresh, showPrintTotals, display, cameras };
-  const emptySearch = printers.length > 0 && results.searching && results.shown.length === 0;
+  const cards = { personal, actionsFor, readings, refreshPower: refresh, showPrintTotals, display, cameras };
+  // The toolbar already explains zero search results or rows hidden by the camera preference.
+  const explained = printers.length > 0 && (results.searching || !!cameras?.hidden) && results.shown.length === 0;
   return (
     <>
-      {emptySearch ? null : results.shown.length === 0 ? (
+      {explained ? null : results.shown.length === 0 ? (
         <FleetEmpty hasPrinters={printers.length > 0} results={results} view={view} onAdd={onAdd} onChange={onChange} />
       ) : results.groups.length ? (
         <div className="fleet-groups">
@@ -146,13 +153,14 @@ function totalLabel(printer: Printer) {
 /** The cards stay in reading order, even when a group has several masonry columns. */
 function Cards({
   shown,
+  personal,
   actionsFor,
   readings,
   refreshPower,
   showPrintTotals,
   display,
   cameras,
-}: CardsProps & { shown: Printer[] }) {
+}: CardsProps & { shown: FleetPrinter[] }) {
   const grid = useRef<HTMLElement>(null);
   // A layout switch can replace every child without changing the printer IDs.
   useMasonry(grid, `${display.layout}:${shown.map((printer) => printer.id).join(" ")}`);
@@ -164,23 +172,26 @@ function Cards({
       onPointerDownCapture={display.keepLayoutForInteraction}
     >
       {shown.map((printer) => {
-        const shared = {
-          printer,
-          printTotal: showPrintTotals ? totalLabel(printer) : undefined,
-          actions: actionsFor(printer),
-          powerReading: readings?.get(printer.id),
-          refreshPower,
-        };
+        const card: FleetCardData =
+          "snapshot" in printer
+            ? { printer, personal }
+            : {
+                printer,
+                printTotal: showPrintTotals ? totalLabel(printer) : undefined,
+                actions: actionsFor(printer),
+                powerReading: readings?.get(printer.id),
+                refreshPower,
+              };
         return cameras ? (
           <CameraFleetItem
             key={printer.id}
-            {...shared}
+            card={card}
             display={display}
             playback={cameras.playback.get(printer.id) ?? "pause"}
             interval={cameras.snapshotInterval}
           />
         ) : (
-          <PrinterCard key={printer.id} {...shared} disclosure={display.detailsFor(printer.id)} />
+          <FleetCard key={printer.id} card={card} disclosure={display.detailsFor(printer.id)} />
         );
       })}
     </section>

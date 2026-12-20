@@ -199,7 +199,12 @@ pub(super) async fn send(
 ) -> ApiResult<StatusCode> {
     let automatic = body.automatic;
     let control = requested(&state, id, body).await?;
-    match state.sessions.send_control(id, control, automatic).await {
+    let sent = if automatic {
+        state.sessions.send_automatic(id, control).await
+    } else {
+        state.sessions.send(id, control).await
+    };
+    match sent {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(SendError::NotWatched) => Err(ApiError::Status(StatusCode::NOT_FOUND)),
         Err(SendError::Control(ControlError::Refused)) => Err(ApiError::Conflict("refused")),

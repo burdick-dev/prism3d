@@ -305,33 +305,6 @@ impl Live {
         }
     }
 
-    /// Bambu needs a fresh report on its live connection. HTTP protocols have their own control
-    /// checks and do not use Bambu's saved manual decision.
-    pub(super) async fn refresh_before_control(
-        &mut self,
-        target: Target<'_>,
-    ) -> Result<bool, ControlError> {
-        match self {
-            Live::Bambu(live) => {
-                live.refresh_before_control(target).await?;
-                Ok(true)
-            }
-            _ => Ok(false),
-        }
-    }
-
-    pub(super) fn publish_bambu_control(
-        &self,
-        control: Control,
-        automatic: bool,
-        manual: bool,
-    ) -> Result<(), ControlError> {
-        match self {
-            Live::Bambu(live) => live.control(control, automatic, manual),
-            _ => Err(ControlError::Unsupported),
-        }
-    }
-
     /// The slicer's plate image for the job `status` names. Bambu's comes from the job's 3MF over
     /// FTPS.
     /// The longest a plate image fetch may take. Bambu's opens three TLS connections to a printer
@@ -380,5 +353,26 @@ impl Live {
             // Bambu controls use the permission-checked path in the session.
             Live::Bambu(_) => Err(ControlError::BambuMonitoringOnly),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_generic_control_path_cannot_send_a_bambu_command() {
+        let mut live = Protocol::Bambu.live();
+        let target = Target {
+            address: "127.0.0.1",
+            username: None,
+            secret: None,
+            serial: None,
+        };
+        assert_eq!(
+            live.control(&reqwest::Client::new(), target, Control::LightOn)
+                .await,
+            Err(ControlError::BambuMonitoringOnly)
+        );
     }
 }

@@ -310,23 +310,23 @@ impl Session {
     async fn keep(&self, update: &PrinterStatus) {
         let sample = {
             let tasks = self.tasks.lock().expect("printer sessions");
-            self.is_current(&tasks)
+            Self::is_current(&tasks, self.id)
                 .then(|| self.history.note(self.id, update, unix_now()))
         };
         history::keep(&self.pool, &self.printer, sample.flatten()).await;
     }
 
     /// Whether this task is still the one registered for its printer.
-    fn is_current(&self, tasks: &HashMap<Uuid, Handle>) -> bool {
+    fn is_current(tasks: &HashMap<Uuid, Handle>, id: Uuid) -> bool {
         tasks
-            .get(&self.id)
+            .get(&id)
             .is_some_and(|handle| handle.task.id() == tokio::task::id())
     }
 
     /// Removes this session's entry, unless a newer session for the printer already replaced it.
     fn forget(&self) {
         let mut tasks = self.tasks.lock().expect("printer sessions");
-        if self.is_current(&tasks) {
+        if Self::is_current(&tasks, self.id) {
             tasks.remove(&self.id);
             self.history.forget(self.id);
             self.plate_images.forget(self.id);

@@ -1,4 +1,5 @@
 import { QueryClient, type QueryKey } from "@tanstack/react-query";
+import type { Printer } from "./printers";
 
 /**
  * The workshop's one store of server answers (ADR 0020). The change stream (`changes.ts`) keeps
@@ -24,6 +25,12 @@ export const keys = {
   printers: ["printers"],
   history: (printerId: string) => ["history", printerId],
 } as const;
+
+/** A failed refetch can retain old data, which is not a current fleet snapshot. */
+export function successfulPrinterList(): Printer[] | undefined {
+  const fleet = workshopClient.getQueryState<Printer[]>(keys.printers);
+  return fleet?.status === "success" ? fleet.data : undefined;
+}
 
 /**
  * Reads an answer again now, after a change this page made. A read still on its way is stopped and

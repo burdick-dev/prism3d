@@ -627,6 +627,29 @@ const conclusiveFleetReports = [
 ] as const;
 
 describe("reconciling fleet reports with a Bambu edit check", () => {
+  test("a successful retry honors newer fleet On without discarding a staged withdrawal", async () => {
+    const api = fakeApi({ [editCheck]: { body: { developer_mode: "off" } } });
+    const { refresh, submitted, user } = openBoundEdit();
+    const recheck = () => user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    await recheck();
+    await user.click(await screen.findByRole("button", { name: "Continue monitoring only" }));
+
+    api.route(editCheck, { status: 422, body: { error: "unreachable" } });
+    await recheck();
+    await screen.findByRole("alert");
+
+    const pending = Promise.withResolvers<{ body: { developer_mode: "on" } }>();
+    api.route(editCheck, () => pending.promise);
+    await recheck();
+    refresh({ developer_mode: "on", bambu_controls: "verified" });
+    expect(screen.getByRole("heading", { name: "Checking the printer…" })).toBeTruthy();
+    await act(async () => pending.resolve({ body: { developer_mode: "on" } }));
+    expect(screen.queryByRole("heading", { name: "Developer Mode is on" })).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(submitted[0]).toMatchObject({ bambu_controls: "monitoring_only" });
+  });
+
   test.each(conclusiveFleetReports)(
     "an in-flight same-connection check cannot replace newer fleet $developer_mode",
     async (fleet) => {

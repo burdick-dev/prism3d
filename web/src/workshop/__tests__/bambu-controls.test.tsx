@@ -50,7 +50,7 @@ function open(access: Pick<Printer, "bambu_controls" | "developer_mode">) {
     api.route("GET /api/printers", { body: [printer] });
     return act(async () => changes.send("printer", printer));
   };
-  return { api, view, controls, report, user: userEvent.setup() };
+  return { api, changes, view, controls, report, user: userEvent.setup() };
 }
 
 test("monitoring keeps telemetry and plug power while disabling printer commands", async () => {
@@ -148,6 +148,24 @@ test("pending light cleanup does not target a verified replacement with the same
   await screen.findByRole("switch", { name: "Light on Atlas", checked: true });
 
   await act(async () => activation.resolve({ status: 204 }));
+  expect(controls()).toEqual([{ control: "light_on", automatic: true }]);
+});
+
+test("camera cleanup does not trust the old binding after a failed fleet read", async () => {
+  const { api, changes, controls, user } = open(verified);
+  const camera = await screen.findByRole("button", { name: "Camera on Atlas" });
+  api.route("GET /api/printers", { status: 500 });
+  await user.click(camera);
+  await screen.findByText("The printer list could not be read.");
+  await act(async () =>
+    changes.send("printer", {
+      ...verified,
+      connection_revision: "973e93fa-9c64-46f7-8dd9-6d872bb6c689",
+      light_on: true,
+    }),
+  );
+  await user.click(camera);
+  expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
   expect(controls()).toEqual([{ control: "light_on", automatic: true }]);
 });
 

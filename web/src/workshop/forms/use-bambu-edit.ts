@@ -144,7 +144,9 @@ function afterRecheck(
   fleetVersion: number,
 ): ControlsDraft {
   // A same-binding check cannot overwrite a conclusive fleet report that arrived while it was in flight.
-  if (fallback === "saved" && current.fleetVersion !== fleetVersion) return { ...current, fallback };
+  if (fallback === "saved" && current.fleetVersion !== fleetVersion) {
+    return { ...current, fallback, mode: undefined };
+  }
   return { ...current, fallback, mode: found, choice: choiceAfterCheck[found][current.choice ?? "unstaged"] };
 }
 

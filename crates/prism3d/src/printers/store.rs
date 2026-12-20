@@ -161,7 +161,7 @@ pub(super) struct Changes<'a> {
     /// A probe of the saved binding may not replace an observation that arrived during it.
     pub observed_bambu_version: Option<i64>,
     pub developer_mode: Option<DeveloperMode>,
-    /// `None` keeps consent; `Some(false)` can withdraw it even without a new observation.
+    /// `None` keeps consent only at the same revision. `Some(false)` withdraws it.
     pub bambu_manual: Option<bool>,
 }
 
@@ -169,6 +169,8 @@ pub(super) struct Changes<'a> {
 /// that may be another machine has the fans and air duct read from the old one forgotten until
 /// it reports.
 /// A Manual grant for the same binding must agree with the live mode, not just the probe.
+/// A replacement without a permission decision cannot inherit consent: the outgoing reader may
+/// be waiting to record a conclusive observation that would revoke it.
 pub(super) async fn update(
     db: impl PgExecutor<'_>,
     id: Uuid,
@@ -197,7 +199,7 @@ pub(super) async fn update(
              location = CASE WHEN $11 THEN $12 ELSE location END,
              connection_revision = coalesce($14, connection_revision),
              developer_mode = coalesce($15, developer_mode),
-             bambu_manual = coalesce($16, bambu_manual)
+             bambu_manual = coalesce($16, bambu_manual and $14 is null)
          where id = $1 and connection_revision = $13 and address is not null
            and ($17::bigint is null or bambu_observation_version = $17)
            and ($8 or not coalesce($16, false) or developer_mode = 'unverified')",

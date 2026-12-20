@@ -1,5 +1,5 @@
 import { availableControls, type Control, type Printer } from "./printers";
-import { keys, workshopClient } from "./query";
+import { successfulPrinterList } from "./query";
 import {
   airDuctOutcome,
   controlOutcome,
@@ -53,8 +53,7 @@ export async function controlCameraLight(printer: Printer, control: "light_on" |
 function currentCameraPrinter(printer: Printer) {
   const binding = cameraLightBinding(printer);
   if (!binding) return;
-  const fleet = workshopClient.getQueryData<Printer[]>(keys.printers);
-  return fleet?.find((each) => each.id === printer.id && cameraLightBinding(each) === binding);
+  return successfulPrinterList()?.find((each) => each.id === printer.id && cameraLightBinding(each) === binding);
 }
 
 function cameraLightBinding(printer: Printer) {

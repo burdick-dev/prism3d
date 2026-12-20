@@ -122,17 +122,42 @@ async fn an_off_push_revokes_manual_across_a_service_restart_without_another_pol
 }
 
 #[tokio::test]
-async fn a_model_only_restart_keeps_consent_when_nothing_has_revoked_it() -> TestResult {
+async fn a_model_only_restart_requires_fresh_manual_confirmation() -> TestResult {
     let printer = Printer::printing(true);
     printer.set_print([("fun", Value::Null)]).await;
     let address = broker(&printer);
     let (_db, app, id) = start_manual_with_slow_polls(&address).await?;
+    let before = listed_when(&app, |_| true).await;
     printer.set_print([("bed_temper", json!(70.0))]).await;
     let edit = json!({"name": "P1S", "model": "bambu-p1s", "address": address});
     assert_eq!(post(&app, &format!("/{id}"), edit).await?.status(), 204);
     let successor = listed_when(&app, |printer| printer["bed_temp"] == 70.0).await;
+    assert_ne!(
+        successor["connection_revision"],
+        before["connection_revision"]
+    );
     assert_eq!(successor["developer_mode"], "unverified");
-    assert_eq!(successor["bambu_controls"], "manual");
+    assert_eq!(successor["bambu_controls"], "monitoring_only");
+    assert_monitoring_only(&app, &id).await?;
+    assert!(printer.sent().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn editing_only_metadata_keeps_manual_consent() -> TestResult {
+    let printer = Printer::printing(true);
+    printer.set_print([("fun", Value::Null)]).await;
+    let address = broker(&printer);
+    let (_db, app, id) = start_manual_with_slow_polls(&address).await?;
+    let before = listed_when(&app, |_| true).await;
+    let edit = json!({
+        "name": "Renamed", "model": "bambu-x1c", "address": address,
+        "location": "Rack", "camera": "http://127.0.0.1:1/camera"
+    });
+    assert_eq!(post(&app, &format!("/{id}"), edit).await?.status(), 204);
+    let after = listed_when(&app, |printer| printer["name"] == "Renamed").await;
+    assert_eq!(after["connection_revision"], before["connection_revision"]);
+    assert_eq!(after["bambu_controls"], "manual");
     assert_eq!(manual_light(&app, &id).await?.status(), 204);
     assert_eq!(received(&printer, 1).await, ["light on"]);
     Ok(())

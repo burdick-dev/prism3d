@@ -122,6 +122,14 @@ test("when both models fail, each reason is shown and another model is chosen in
   expect(screen.getByRole("link", { name: "Cancel import" })).toBeTruthy();
 });
 
+test("a backup removed while the preferred model read still shows why the preferred model failed", async () => {
+  await readPhoto(models(failed("timeout", "The provider did not answer in time.", true)));
+
+  expect(await screen.findByRole("heading", { level: 1, name: "This invoice could not be read" })).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("did not answer in time");
+  expect(screen.queryByText("No model chosen")).toBeNull();
+});
+
 test("a model that takes no images says to choose another", async () => {
   await readPhoto(models(failed("file_refused", "The model could not read this file.")));
 

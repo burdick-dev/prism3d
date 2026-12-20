@@ -36,8 +36,9 @@ export type Card = { title: string; sub: string; notice: ReactNode; actions: Rea
 
 /** A step's card: what was sent, which models, what happened, and what to do. */
 export function AiCard({ title, sub, notice, actions, busy }: Card) {
+  // Not aria-busy: the status inside must be announced when the backup starts reading.
   return (
-    <section className="invoice-card" aria-labelledby="invoice-ai" aria-busy={busy}>
+    <section className="invoice-card" aria-labelledby="invoice-ai">
       <h2 id="invoice-ai">{title}</h2>
       <p>{sub}</p>
       <p className="invoice-warning" role={busy ? "status" : "alert"}>

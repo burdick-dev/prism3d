@@ -17,6 +17,7 @@ export function homeAssistantApi(saved: string | null = null) {
     "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } },
     "GET /api/identity-providers": { body: [] },
     "GET /api/people": { body: { you: null, people: [], invites: [] } },
+    "GET /api/ai/providers": { body: { providers: [], keeps_keys: true } },
     "GET /api/printers": { body: [] },
     "GET /api/filament/places": { body: { places: [], not_placed: [] } },
     [`GET ${connectionPath}`]: { body: { url: saved, token_saved: saved !== null } },

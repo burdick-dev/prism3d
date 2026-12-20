@@ -18,6 +18,7 @@ function settings({ required = false, passkeys = true, providers = [workshop] } 
     "GET /api/sign-in": { body: { passkeys, providers, setup: false } },
     "GET /api/people": { body: { you: null, people: [], invites: [] } },
     "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
+    "GET /api/ai/providers": { body: { providers: [], keeps_keys: true } },
   });
 }
 
@@ -94,6 +95,7 @@ describe("the sign-in settings", () => {
       "GET /api/sign-in-policy": { status: 500 },
       "GET /api/people": { body: { you: null, people: [], invites: [] } },
       "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
+      "GET /api/ai/providers": { body: { providers: [], keeps_keys: true } },
     });
     render(<Settings />);
     expect((await screen.findByRole("alert")).textContent).toBe(unread);
@@ -109,6 +111,7 @@ describe("the sign-in settings", () => {
     const api = fakeApi({
       "GET /api/sign-in-policy": { status: 401 },
       "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
+      "GET /api/ai/providers": { body: { providers: [], keeps_keys: true } },
     });
     render(<Settings />);
     await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fsettings"]));

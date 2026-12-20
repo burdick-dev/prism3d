@@ -1,0 +1,103 @@
+import { expect, test } from "bun:test";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { AiProviders } from "../section";
+import { anthropic, key, ollama, path, providersApi } from "./fixtures";
+
+async function open(name: RegExp) {
+  const user = userEvent.setup();
+  render(<AiProviders />);
+  await user.click(await screen.findByRole("button", { name }));
+  return user;
+}
+
+test("a saved provider shows whether a key is kept, never the key, and no check it did not just pass", async () => {
+  providersApi([anthropic]);
+  await open(/^Anthropic/);
+  expect(screen.getByText("Key saved · not shown again")).toBeTruthy();
+  expect(screen.queryByText("Saved after a successful check")).toBeNull();
+  expect(screen.getByText(/Each person chooses their own models in Settings → Filament/)).toBeTruthy();
+});
+
+test("an edit with no key keeps the saved key and never sends the kind", async () => {
+  const api = providersApi([anthropic]);
+  api.route(`PUT ${path}/${anthropic.id}`, { body: anthropic });
+  const user = await open(/^Anthropic/);
+  await user.click(screen.getByRole("button", { name: "Edit connection" }));
+  expect(screen.getByRole("heading", { name: "Edit Anthropic connection" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Check and save" }));
+
+  await screen.findByText("Saved after a successful check");
+  expect(api.sent("PUT", `${path}/${anthropic.id}`).map(({ body }) => body)).toEqual([{}]);
+});
+
+test("an edit that keeps the address keeps its confirmed host", async () => {
+  const api = providersApi([ollama]);
+  api.route(`PUT ${path}/${ollama.id}`, { body: ollama });
+  const user = await open(/^OpenAI-compatible/);
+  await user.click(screen.getByRole("button", { name: "Edit connection" }));
+  await user.type(screen.getByLabelText("API key (optional)"), key);
+  await user.click(screen.getByRole("button", { name: "Check and save" }));
+
+  await screen.findByText("Saved after a successful check");
+  expect(api.sent("PUT", `${path}/${ollama.id}`).map(({ body }) => body)).toEqual([
+    { address: ollama.address, confirmed_host: "ollama:11434", key },
+  ]);
+});
+
+test("an edit to a new address asks for that host again", async () => {
+  const api = providersApi([ollama]);
+  api.route(`PUT ${path}/${ollama.id}`, { status: 409, body: { code: "confirm_host", error: "Confirm this host." } });
+  const user = await open(/^OpenAI-compatible/);
+  await user.click(screen.getByRole("button", { name: "Edit connection" }));
+  const address = screen.getByLabelText("Address");
+  await user.clear(address);
+  await user.type(address, "http://studio.local:1234/v1");
+  await user.click(screen.getByRole("button", { name: "Check and save" }));
+
+  await screen.findByRole("heading", { name: "Allow this address?" });
+  expect(api.sent("PUT", `${path}/${ollama.id}`)[0]?.body).toEqual({ address: "http://studio.local:1234/v1" });
+});
+
+test("cancelling an edit returns to the provider", async () => {
+  providersApi([anthropic]);
+  const user = await open(/^Anthropic/);
+  await user.click(screen.getByRole("button", { name: "Edit connection" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: "Remove provider" })).toBeTruthy();
+});
+
+test("removing a provider asks first, then removes it from the list", async () => {
+  const api = providersApi([anthropic, ollama]);
+  api.route(`DELETE ${path}/${anthropic.id}`, { status: 204 });
+  const user = await open(/^Anthropic/);
+  await user.click(screen.getByRole("button", { name: "Remove provider" }));
+  const dialog = screen.getByRole("alertdialog", { name: "Remove Anthropic?" });
+  expect(dialog.textContent).toContain("Every profile stops using this connection");
+  await user.click(within(dialog).getByRole("button", { name: "Remove provider" }));
+
+  await screen.findByRole("button", { name: "Add a provider" });
+  expect(screen.queryByRole("button", { name: /^Anthropic/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /^OpenAI-compatible/ })).toBeTruthy();
+});
+
+test("a provider already removed elsewhere leaves the list", async () => {
+  const api = providersApi([anthropic]);
+  api.route(`DELETE ${path}/${anthropic.id}`, { status: 404 });
+  const user = await open(/^Anthropic/);
+  await user.click(screen.getByRole("button", { name: "Remove provider" }));
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove provider" }));
+  expect((await screen.findByText(/No AI provider is connected/)).textContent).toBeTruthy();
+});
+
+test("a failed removal stays in the dialog and says why", async () => {
+  const api = providersApi([anthropic]);
+  api.route(`DELETE ${path}/${anthropic.id}`, { status: 500 });
+  const user = await open(/^Anthropic/);
+  await user.click(screen.getByRole("button", { name: "Remove provider" }));
+  const dialog = screen.getByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Remove provider" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("Could not remove the provider.");
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});

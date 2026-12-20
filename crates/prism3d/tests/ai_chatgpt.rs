@@ -171,6 +171,14 @@ impl Workshop {
     }
 }
 
+/// A workshop with a settings key, and Ada signed in to it. The database lives as long as the first value.
+async fn signed_in() -> (common::Database, Workshop, String) {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let ada = workshop.person().await;
+    (db, workshop, ada)
+}
+
 fn settings_key() -> Option<prism3d::SettingsKey> {
     prism3d::SettingsKey::from_hex(&"ab".repeat(32))
 }

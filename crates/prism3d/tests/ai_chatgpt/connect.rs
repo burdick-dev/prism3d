@@ -19,9 +19,7 @@ fn pair(address: &url::Url, name: &str) -> Option<String> {
 
 #[tokio::test]
 async fn a_finished_sign_in_connects_chatgpt_for_every_profile() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (_db, workshop, ada) = crate::signed_in().await;
     let first = workshop.start(&ada).await;
     assert_eq!(first.path(), "/api/accounts/authorize");
     assert_eq!(
@@ -61,9 +59,7 @@ async fn a_finished_sign_in_connects_chatgpt_for_every_profile() {
 
 #[tokio::test]
 async fn signing_in_again_replaces_the_saved_sign_in_once_it_finishes() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (_db, workshop, ada) = crate::signed_in().await;
     let connected = workshop.connected(&ada, "first").await;
     let before = workshop.sealed().await;
 
@@ -81,9 +77,7 @@ async fn signing_in_again_replaces_the_saved_sign_in_once_it_finishes() {
 
 #[tokio::test]
 async fn a_sign_in_saves_only_over_the_connection_it_started_from() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (_db, workshop, ada) = crate::signed_in().await;
     let connected = workshop.connected(&ada, "first").await;
 
     let another = workshop.approved(&ada, "another").await;
@@ -112,9 +106,7 @@ async fn a_sign_in_saves_only_over_the_connection_it_started_from() {
 
 #[tokio::test]
 async fn a_sign_in_finishes_once_and_only_from_its_own_address() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (_db, workshop, ada) = crate::signed_in().await;
     let pasted = workshop.approved(&ada, "first").await;
 
     let (status, wrong) = workshop
@@ -173,9 +165,7 @@ async fn a_sign_in_finishes_once_and_only_from_its_own_address() {
 
 #[tokio::test]
 async fn a_plan_that_cannot_be_used_saves_nothing() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (_db, workshop, ada) = crate::signed_in().await;
     let cases = [
         ("plan-free", "plan_not_shared"),
         ("unshared", "plan_not_shared"),
@@ -193,9 +183,7 @@ async fn a_plan_that_cannot_be_used_saves_nothing() {
 
 #[tokio::test]
 async fn chatgpt_is_never_connected_or_changed_with_a_key() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (_db, workshop, ada) = crate::signed_in().await;
     let form = json!({ "kind": "chatgpt", "key": "sk-test" });
     let (status, refused) = workshop
         .send(&ada, Method::POST, "/providers", Some(form))
@@ -254,9 +242,7 @@ async fn only_a_signed_in_profile_with_a_settings_key_signs_in() {
 
 #[tokio::test]
 async fn a_settings_key_other_than_the_saved_one_saves_no_sign_in() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (db, workshop, ada) = crate::signed_in().await;
     let other = prism3d::SettingsKey::from_hex(&"cd".repeat(32)).expect("a key");
     sqlx::query("insert into ai_settings_key_check (sealed) values ($1)")
         .bind(other.seal_check().expect("sealed"))
@@ -270,9 +256,7 @@ async fn a_settings_key_other_than_the_saved_one_saves_no_sign_in() {
 
 #[tokio::test]
 async fn an_address_missing_its_client_id_can_be_pasted_again_whole() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (_db, workshop, ada) = crate::signed_in().await;
     let pasted = workshop.approved(&ada, "first").await;
     let cut = pasted.replace(&format!("&client_id={CLIENT_ID}"), "");
     assert_eq!(
@@ -284,9 +268,7 @@ async fn an_address_missing_its_client_id_can_be_pasted_again_whole() {
 
 #[tokio::test]
 async fn of_two_first_sign_ins_only_the_client_id_kept_connects() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (_db, workshop, ada) = crate::signed_in().await;
     let one = workshop.approved(&ada, "one").await;
     let other = workshop
         .approved(&ada, "other")

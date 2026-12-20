@@ -11,28 +11,43 @@ type Props = {
 };
 
 /** One saved connection: what is kept, and the ways to change or remove it. */
-export function ProviderDetails({ view: { provider, checked, notice }, editor }: Props) {
+export function ProviderDetails({ view, editor }: Props) {
   const [removing, setRemoving] = useState(false);
-  const kept = keeping(provider);
+  const kept = keeping(view.provider);
 
   return (
     <div className="ai-panel">
-      <h3>{providerName(provider)}</h3>
+      <h3>{providerName(view.provider)}</h3>
       <p className="quiet">Server connection · every profile can use it</p>
-      {editor.error && !removing ? <Banner>{editor.error}</Banner> : null}
-      <Kept kept={kept} checked={checked} />
+      <Refusal error={removing ? null : editor.error} />
+      <Kept kept={kept} checked={view.checked} />
       {kept.links ? <UsageLinks /> : null}
       <p>
         This connects the provider only. Each person chooses their own models in Settings → Filament.{kept.replaces}{" "}
         Removing a provider removes it for every profile.
       </p>
       <Actions kept={kept} editor={editor} onRemove={() => setRemoving(true)} />
-      {removing ? (
-        <RemoveDialog provider={provider} editor={editor} onCancel={() => editor.pending || setRemoving(false)} />
-      ) : null}
-      {notice ? <PlanNotice onDone={() => editor.show({ at: "provider", provider, checked })} /> : null}
+      <Dialogs view={view} editor={editor} removing={removing} onCancelRemove={() => setRemoving(false)} />
     </div>
   );
+}
+
+/** Why the last change was refused, if it was. */
+function Refusal({ error }: { error: string | null }) {
+  return error ? <Banner>{error}</Banner> : null;
+}
+
+/** Remove provider's confirmation, or the one-time ChatGPT plan notice. */
+function Dialogs({
+  view: { provider, checked, notice },
+  editor,
+  removing,
+  onCancelRemove,
+}: Props & { removing: boolean; onCancelRemove: () => void }) {
+  if (removing) {
+    return <RemoveDialog provider={provider} editor={editor} onCancel={() => editor.pending || onCancelRemove()} />;
+  }
+  return notice ? <PlanNotice onDone={() => editor.show({ at: "provider", provider, checked })} /> : null;
 }
 
 /** Done, the way to change the connection, and Remove provider. */

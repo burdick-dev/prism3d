@@ -3,15 +3,9 @@
 
 use reqwest::StatusCode;
 
-use crate::Workshop;
-use crate::common;
-use crate::settings_key;
-
 #[tokio::test]
 async fn an_expiring_sign_in_is_refreshed_before_it_lists_models() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (_db, workshop, ada) = crate::signed_in().await;
     let connected = workshop.connected(&ada, "short").await;
     let before = workshop.sealed().await;
 
@@ -33,9 +27,7 @@ async fn an_expiring_sign_in_is_refreshed_before_it_lists_models() {
 
 #[tokio::test]
 async fn a_sign_in_chatgpt_no_longer_accepts_asks_to_sign_in_again() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (_db, workshop, ada) = crate::signed_in().await;
     let connected = workshop.connected(&ada, "short-revoked").await;
     let (status, refused) = workshop.models(&ada, &connected["id"]).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
@@ -49,9 +41,7 @@ async fn a_sign_in_chatgpt_no_longer_accepts_asks_to_sign_in_again() {
 
 #[tokio::test]
 async fn a_refresh_that_fails_otherwise_keeps_the_sign_in() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (_db, workshop, ada) = crate::signed_in().await;
     let connected = workshop.connected(&ada, "short-broken").await;
     let before = workshop.sealed().await;
     let (status, refused) = workshop.models(&ada, &connected["id"]).await;

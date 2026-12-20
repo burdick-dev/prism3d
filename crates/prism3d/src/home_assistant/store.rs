@@ -85,25 +85,27 @@ pub(super) async fn save(
     result?.ok_or(WriteError::ConnectionChanged)
 }
 
-pub(super) async fn remove(pool: &PgPool) -> Result<(), WriteError> {
+pub(super) async fn remove(pool: &PgPool, expected_revision: Uuid) -> Result<(), WriteError> {
     let mut tx = pool
         .begin_with("begin isolation level read committed")
         .await?;
     // The filament service holds a share lock on this same row while writing a
     // climate binding. Acquire the exclusive lock before reading its bindings.
-    let source_id: Option<Uuid> =
-        sqlx::query_scalar("select source_id from home_assistant_connection for update")
+    let (source_id, revision): (Uuid, Uuid) =
+        sqlx::query_as("select source_id, revision from home_assistant_connection for update")
             .fetch_optional(&mut *tx)
-            .await?;
-    if let Some(source_id) = source_id {
-        if climate_bound(&mut tx, source_id).await? {
-            return Err(WriteError::ClimateBound);
-        }
-        sqlx::query("delete from home_assistant_connection where source_id = $1")
-            .bind(source_id)
-            .execute(&mut *tx)
-            .await?;
+            .await?
+            .ok_or(WriteError::ConnectionChanged)?;
+    if revision != expected_revision {
+        return Err(WriteError::ConnectionChanged);
     }
+    if climate_bound(&mut tx, source_id).await? {
+        return Err(WriteError::ClimateBound);
+    }
+    sqlx::query("delete from home_assistant_connection where source_id = $1")
+        .bind(source_id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(())
 }

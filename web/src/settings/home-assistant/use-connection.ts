@@ -1,7 +1,7 @@
 import { useContext, useState } from "react";
 import { DialogVisibility } from "../../dialog-visibility";
 import type { SavedConnectionStatus } from "../saved-connection";
-import type { ConnectionInput } from "./api";
+import { type ConnectionInput, isConnectionChanged } from "./api";
 import { useSavedConnection } from "./use-saved-connection";
 
 type Draft = { url: string; token: string; replacing: boolean };
@@ -88,12 +88,16 @@ export function useConnection() {
         if (!result.ok) setError(result.error);
       });
     },
-    remove(onFailure: (error: string) => void) {
+    remove(revision: string, onConflict: () => void, onFailure: (error: string) => void) {
       perform("remove", async () => {
+        setError(undefined);
         setCompleted(undefined);
-        const result = await remote.remove();
+        const result = await remote.remove(revision);
         if (result.ok) finish("removed");
-        else onFailure(result.error);
+        else if (isConnectionChanged(result)) {
+          setError(result.error);
+          onConflict();
+        } else onFailure(result.error);
       });
     },
   };

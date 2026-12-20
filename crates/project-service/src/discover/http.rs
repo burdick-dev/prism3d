@@ -18,6 +18,7 @@ use super::communities;
 use super::communities::Entry;
 use super::credentials::Vault;
 use super::provider;
+use super::provider::Failure;
 use super::provider::Provider;
 use super::store;
 use crate::Config;
@@ -99,13 +100,7 @@ async fn search(
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let key = open_key(vault, profile, provider, saved.credential.as_deref())?;
     let results = state.web.search(provider, &key, query, &body.domains).await;
-    match &results {
-        Ok(_) => record_check(&state, profile, &saved, None).await,
-        Err(failure) if failure.indicates_connection_failure() => {
-            record_check(&state, profile, &saved, Some(failure.reason())).await;
-        }
-        Err(_) => {}
-    }
+    record_check(&state, profile, &saved, &results).await;
     Ok(Json(SearchResults { results: results? }))
 }
 
@@ -121,12 +116,22 @@ fn open_key(
         .ok_or(StatusCode::CONFLICT)
 }
 
-async fn record_check(
+async fn record_check<T>(
     state: &Discover,
     profile: Profile,
     saved: &store::Saved,
-    reason: Option<&'static str>,
+    result: &Result<T, Failure>,
 ) {
+    let reason = match result {
+        Ok(_) => None,
+        // A query or quota limit says nothing about the saved connection's health.
+        Err(Failure::ScopeTooLong | Failure::Limit) => return,
+        Err(Failure::KeyRejected) => Some("The provider rejected the saved API key."),
+        Err(Failure::Unavailable) => Some("The search provider could not be reached."),
+        Err(Failure::UnexpectedReply) => {
+            Some("The search provider did not return a usable response.")
+        }
+    };
     // Recording health must not change the outcome of a search or test.
     if let Err(error) = store::record_check(&state.pool, profile.0, saved, reason).await {
         database_failed(error);
@@ -149,10 +154,10 @@ impl From<StatusCode> for SearchError {
     }
 }
 
-impl From<provider::Failure> for SearchError {
-    fn from(failure: provider::Failure) -> Self {
+impl From<Failure> for SearchError {
+    fn from(failure: Failure) -> Self {
         match failure {
-            provider::Failure::ScopeTooLong => Self::ScopeTooLong,
+            Failure::ScopeTooLong => Self::ScopeTooLong,
             other => Self::Status(provider_failed(other)),
         }
     }
@@ -177,15 +182,11 @@ impl IntoResponse for SearchError {
     }
 }
 
-fn provider_failed(failure: provider::Failure) -> StatusCode {
+fn provider_failed(failure: Failure) -> StatusCode {
     match failure {
-        provider::Failure::ScopeTooLong | provider::Failure::KeyRejected => {
-            StatusCode::UNPROCESSABLE_ENTITY
-        }
-        provider::Failure::Limit => StatusCode::TOO_MANY_REQUESTS,
-        provider::Failure::Unavailable | provider::Failure::UnexpectedReply => {
-            StatusCode::BAD_GATEWAY
-        }
+        Failure::ScopeTooLong | Failure::KeyRejected => StatusCode::UNPROCESSABLE_ENTITY,
+        Failure::Limit => StatusCode::TOO_MANY_REQUESTS,
+        Failure::Unavailable | Failure::UnexpectedReply => StatusCode::BAD_GATEWAY,
     }
 }
 

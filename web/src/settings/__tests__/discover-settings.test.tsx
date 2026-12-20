@@ -149,6 +149,7 @@ test("keeping the saved key clears the replacement and tests without writing", a
   await user.type(key, "discarded-example");
   await user.click(projects.getByRole("button", { name: "Keep saved key" }));
   expect(projects.queryByLabelText("Web search API key")).toBeNull();
+  expect(document.activeElement === projects.getByRole("button", { name: "Replace key" })).toBe(true);
   await user.click(projects.getByRole("button", { name: "Replace key" }));
   expect(projects.getByLabelText("Web search API key")).toHaveProperty("value", "");
   await user.click(projects.getByRole("button", { name: "Keep saved key" }));
@@ -378,6 +379,63 @@ test("a non-204 test response without a status change does not report success", 
   await user.click(await projects.findByRole("button", { name: "Test connection" }));
   expect(await projects.findByText("Not connected")).toBeTruthy();
   expect(projects.queryByText("Connected")).toBeNull();
+});
+
+test("a rate-limited connection test leaves the saved status and last check unchanged", async () => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: saved },
+    [`POST ${testPath}`]: { status: 429 },
+  });
+  const { user, projects } = await openSettings();
+  await user.click(await projects.findByRole("button", { name: "Test connection" }));
+
+  expect((await projects.findByRole("alert")).textContent).toMatch(/request limit.*try again later/i);
+  expect(projects.getByText("Connected")).toBeTruthy();
+  expect(projects.getByRole("time").getAttribute("datetime")).toBe(connected.checked_at);
+  expect(projects.queryByText("Not connected")).toBeNull();
+  expect(projects.queryByLabelText("Web search API key")).toBeNull();
+
+  api.route(`POST ${testPath}`, { status: 204 });
+  await user.click(projects.getByRole("button", { name: "Test connection" }));
+  expect(await projects.findByText("Connected")).toBeTruthy();
+  expect(projects.queryByRole("alert")).toBeNull();
+});
+
+test("a rate-limited check in Edit keeps the saved key without closing the form", async () => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: saved },
+    [`POST ${testPath}`]: { status: 429 },
+  });
+  const { user, projects } = await openSettings();
+  await user.click(await projects.findByRole("button", { name: "Edit connection" }));
+  await user.click(projects.getByRole("button", { name: "Test and save" }));
+
+  expect((await projects.findByRole("alert")).textContent).toMatch(/request limit.*try again later/i);
+  expect(projects.getByRole("heading", { name: "Edit Discover search" })).toBeTruthy();
+  expect(projects.getByText(/saved key will be kept/i)).toBeTruthy();
+  expect(projects.queryByLabelText("Web search API key")).toBeNull();
+  expect(api.sent("PUT", settingsPath)).toHaveLength(0);
+
+  await user.click(projects.getByRole("button", { name: "Cancel" }));
+  expect(projects.getByText("Connected")).toBeTruthy();
+  expect(projects.queryByRole("alert")).toBeNull();
+});
+
+test("a successful check still shows a result when the settings refresh fails", async () => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: { ...saved, status: { state: "not_connected" } } },
+    [`POST ${testPath}`]: () => {
+      api.route(`GET ${settingsPath}`, { status: 500 });
+      return { status: 204 };
+    },
+  });
+  const { user, projects } = await openSettings();
+  await user.click(await projects.findByRole("button", { name: "Test connection" }));
+
+  const result = await projects.findByText(/^(Connected|Discover settings are unavailable\.)$/);
+  expect(result.textContent).toBe("Connected");
+  expect(projects.queryByRole("button", { name: "Retry Discover settings" })).toBeNull();
+  expect(projects.getByRole("heading", { name: "Discover communities" })).toBeTruthy();
 });
 
 test("provider key help and terms follow the selected provider", async () => {

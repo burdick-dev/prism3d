@@ -195,13 +195,7 @@ pub(super) async fn test_connection(
         }
         let key = open_key(vault, profile, provider, saved.credential.as_deref())?;
         let result = state.web.verify(provider, &key).await;
-        record_check(
-            &state,
-            profile,
-            &saved,
-            result.as_ref().err().map(provider::Failure::reason),
-        )
-        .await;
+        record_check(&state, profile, &saved, &result).await;
         result.map_err(provider_failed)?;
     }
     Ok(StatusCode::NO_CONTENT)

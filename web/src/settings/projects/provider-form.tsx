@@ -2,8 +2,8 @@ import { useState } from "react";
 import type { DiscoverSettings, SearchProviderInfo } from "../../projects/data/api";
 import { Banner, Button, Field, Select } from "../../ui";
 import { SavedSecret } from "../saved-connection";
-import { type ProviderSubmission, providerDraft } from "./provider-draft";
-import type { useEditor } from "./use-editor";
+import { type ProviderKeyMode, type ProviderSubmission, providerDraft } from "./provider-draft";
+import { isProviderFormAction, type useEditor } from "./use-editor";
 
 export function ProviderForm({
   settings,
@@ -21,77 +21,80 @@ export function ProviderForm({
   const [selected, setSelected] = useState<string>();
   const [key, setKey] = useState("");
   const [replacing, setReplacing] = useState(false);
-  const draft = providerDraft(settings, selected, key, replacing);
-  const { busy, feedback, operation } = editor;
-  const checking = operation === "test_provider" || operation === "save_provider";
-  const error =
-    feedback?.kind === "error" && (feedback.action === "save_provider" || feedback.action === "test_provider");
+  const { choice, keyMode, submit: ready } = providerDraft(settings, selected, key, replacing);
+  const { busy, operation } = editor;
+  const submission = busy ? undefined : ready;
+  const enteringKeyFor = keyMode === "saved" ? undefined : choice;
+
+  function changeKey(value: string) {
+    setKey(value);
+    editor.clear();
+  }
 
   return (
     <form
       className="discover-provider-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!busy && draft.submit) submit(draft.submit);
+        if (submission) submit(submission);
       }}
     >
       <ProviderPicker
         providers={settings.providers}
-        value={draft.choice?.id ?? ""}
+        value={choice?.id}
         busy={busy}
         editing={editing}
         choose={(provider) => {
           setSelected(provider);
           setReplacing(false);
-          setKey("");
-          editor.clear();
+          changeKey("");
         }}
       />
-      {draft.choice ? (
+      {choice && (
         <ProviderKeyControl
-          choice={draft.choice}
-          showKey={draft.showKey}
-          sameProvider={draft.sameProvider}
-          replacing={replacing}
+          choice={choice}
+          mode={keyMode}
           disabled={busy || !settings.credentials_available}
           value={key}
-          change={(value) => {
-            setKey(value);
-            editor.clear();
-          }}
+          change={changeKey}
           toggle={() => {
-            setReplacing(!replacing);
-            setKey("");
-            editor.clear();
+            setReplacing((active) => !active);
+            changeKey("");
           }}
         />
-      ) : null}
-      {draft.choice && draft.showKey ? <ProviderDisclosure choice={draft.choice} /> : null}
-      {error ? <Banner>{feedback.message}</Banner> : null}
+      )}
+      {enteringKeyFor && <ProviderDisclosure choice={enteringKeyFor} />}
+      <ProviderFormNotice feedback={editor.feedback} />
       <div className="discover-settings-actions">
         {editing ? (
           <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>
             Cancel
           </Button>
         ) : null}
-        <Button type="submit" disabled={busy || !draft.submit}>
-          {checking ? "Checking…" : "Test and save"}
+        <Button type="submit" disabled={!submission}>
+          {isProviderFormAction(operation) ? "Checking…" : "Test and save"}
         </Button>
       </div>
-      {draft.choice && draft.showKey ? <ProviderLinks choice={draft.choice} /> : null}
+      {enteringKeyFor && <ProviderLinks choice={enteringKeyFor} />}
     </form>
   );
 }
 
+function ProviderFormNotice({ feedback }: Pick<ReturnType<typeof useEditor>, "feedback">) {
+  if (!feedback || !isProviderFormAction(feedback.action)) return null;
+  if (feedback.kind === "error" || feedback.kind === "rate-limited") return <Banner>{feedback.message}</Banner>;
+  return null;
+}
+
 function ProviderPicker({
   providers,
-  value,
+  value = "",
   busy,
   editing,
   choose,
 }: {
   providers: SearchProviderInfo[];
-  value: string;
+  value?: string;
   busy: boolean;
   editing: boolean;
   choose: (provider: string) => void;
@@ -120,43 +123,41 @@ function ProviderPicker({
 
 function ProviderKeyControl({
   choice,
-  showKey,
-  sameProvider,
-  replacing,
+  mode,
   disabled,
   value,
   change,
   toggle,
 }: {
   choice: SearchProviderInfo;
-  showKey: boolean;
-  sameProvider: boolean;
-  replacing: boolean;
+  mode: ProviderKeyMode;
   disabled: boolean;
   value: string;
   change: (value: string) => void;
   toggle: () => void;
 }) {
+  const keepSaved = mode === "saved";
+  const replacing = mode === "replace";
   return (
     <>
-      {showKey ? (
+      {!keepSaved && (
         <Field
           label="Web search API key"
           type="password"
           autoComplete="off"
-          autoFocus={sameProvider && replacing}
+          autoFocus={replacing}
           placeholder={`Paste your ${choice.name} API key`}
           disabled={disabled}
           value={value}
           onChange={(event) => change(event.target.value)}
         />
-      ) : null}
-      {sameProvider ? (
-        <div className={replacing ? undefined : "discover-provider-secret"}>
-          {replacing ? null : <span className="saved-connection-label">API key</span>}
+      )}
+      {mode !== "new" && (
+        <div className={keepSaved ? "discover-provider-secret" : undefined}>
+          {keepSaved && <span className="saved-connection-label">API key</span>}
           <SavedSecret kind="key" replacing={replacing} disabled={disabled} onToggle={toggle} />
         </div>
-      ) : null}
+      )}
     </>
   );
 }

@@ -300,32 +300,6 @@ fn plug() -> Value {
     json!({"plug_state": "switch.printer_plug"})
 }
 
-async fn wait_for_pg_waiter(pool: &sqlx::PgPool, blocker: Option<i32>) {
-    // Wait for Postgres to observe a real lock wait instead of guessing which request won.
-    tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            let blocked: bool = sqlx::query_scalar(
-                "select exists (
-                    select 1 from pg_stat_activity
-                    where datname = current_database() and wait_event_type = 'Lock'
-                      and case when $1::int is null then wait_event = 'advisory'
-                               else $1 = any(pg_blocking_pids(pid)) end
-                )",
-            )
-            .bind(blocker)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-            if blocked {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("expected the database operations to serialize");
-}
-
 async fn switch(workshop: &PowerWorkshop, body: Value) -> Response {
     workshop
         .http

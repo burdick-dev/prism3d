@@ -18,6 +18,24 @@ test("a connected or checking summary does not render saved connection details",
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Edit connection" }).disabled).toBe(true);
 });
 
+test("checking hides previous failure diagnostics and success restores the last checked time", () => {
+  const checkedAt = "2026-01-10T12:00:00Z";
+  const fields = { details: <p>Saved secret</p>, onTest: noop, onEdit: noop };
+  const refused = { state: "not_connected", reason: "Could not reach provider.", checked_at: checkedAt } as const;
+  const { rerender } = render(<ConnectionSummary {...fields} status={refused} />);
+  expect(screen.getByRole("status").textContent).toMatch(/Could not reach provider\..*Checked/);
+  expect(screen.getByText("Saved secret")).toBeTruthy();
+
+  rerender(<ConnectionSummary {...fields} status={refused} testing />);
+  expect(screen.queryByText(/could not reach provider/i)).toBeNull();
+  expect(screen.queryByText(/checked/i)).toBeNull();
+  expect(screen.queryByText("Saved secret")).toBeNull();
+
+  rerender(<ConnectionSummary {...fields} status={{ state: "connected", checked_at: checkedAt }} />);
+  expect(screen.getByText(/checked/i).getAttribute("datetime")).toBe(checkedAt);
+  expect(screen.queryByText("Saved secret")).toBeNull();
+});
+
 test("a disconnected summary exposes a reason, diagnostics, and an immediate retry", async () => {
   const retry = mock();
   render(

@@ -5,6 +5,7 @@ import { useOneAtATime } from "../../workshop/data/use-one-at-a-time";
 import {
   type Connection,
   type ConnectionInput,
+  isConnectionChanged,
   readConnection,
   removeConnection,
   saveConnection,
@@ -58,7 +59,7 @@ export function useSavedConnection(visible: boolean) {
     async save(body: ConnectionInput) {
       const result = await saveConnection(body);
       if (result.ok) workshopClient.setQueryData(key, result.data);
-      else if (result.status === 409 && result.code === "home_assistant_connection_changed") await query.refetch();
+      else if (isConnectionChanged(result)) await query.refetch();
       return result;
     },
     async test(url: string) {
@@ -67,13 +68,13 @@ export function useSavedConnection(visible: boolean) {
       await query.refetch();
       return result;
     },
-    async remove() {
-      const result = await removeConnection();
+    async remove(revision: string) {
+      const result = await removeConnection(revision);
       if (result.ok) {
         workshopClient.setQueryData(key, emptyConnection);
-        // Refetch explicitly; the normal polling stops as soon as the token is gone.
-        await query.refetch();
       }
+      // Polling stops once the token is gone and is paused during writes.
+      if (result.ok || isConnectionChanged(result)) await query.refetch();
       return result;
     },
   };

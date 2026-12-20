@@ -67,9 +67,11 @@ export async function putDiscoverSettings(update: SettingsAction): Promise<"save
   }
 }
 
-export async function testDiscoverConnection(provider: string, api_key?: string): Promise<void> {
-  const response = await request("/test", json("POST", { provider, api_key }));
-  if (response.status !== 204) throw new Error("Unexpected Discover connection test response");
+export async function testDiscoverConnection(provider: string) {
+  const response = await request("/test", json("POST", { provider }));
+  if (response.status === 429) return "rate-limited";
+  if (response.status === 204) return "passed";
+  return "failed";
 }
 
 export async function searchDiscover(scope: SearchScope): Promise<SearchReply> {

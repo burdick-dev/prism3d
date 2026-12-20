@@ -1,4 +1,4 @@
-import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Category, categories, settingsPath } from "./paths";
 
 function readCategory() {
@@ -13,14 +13,19 @@ function followInPlace(event: MouseEvent<HTMLAnchorElement>) {
 
 export function useSettingsLocation() {
   const [requested, setRequested] = useState(readCategory);
-  const restoreFocus = useRef(false);
+  const removedFocusedLink = useRef(false);
+  const followedHistory = useRef(false);
   const navigation = useRef<HTMLElement>(null);
+
+  const focusCurrentLink = useCallback(() => {
+    navigation.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+  }, []);
 
   const trackCategoryLink = useCallback((link: HTMLAnchorElement | null) => {
     if (!link) return;
     return () => {
       // Ref cleanup runs before React removes a category that has become unavailable.
-      if (document.activeElement === link) restoreFocus.current = true;
+      if (document.activeElement === link) removedFocusedLink.current = true;
     };
   }, []);
 
@@ -28,18 +33,26 @@ export function useSettingsLocation() {
     function restore() {
       const category = readCategory();
       if (category === requested) return;
-      restoreFocus.current = true;
+      followedHistory.current = true;
       setRequested(category);
     }
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, [requested]);
 
-  useEffect(() => {
-    if (!restoreFocus.current) return;
-    restoreFocus.current = false;
-    navigation.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+  // The current link and restored focus should change in the same paint.
+  useLayoutEffect(() => {
+    if (!removedFocusedLink.current) return;
+    removedFocusedLink.current = false;
+    focusCurrentLink();
   });
+
+  useEffect(() => {
+    if (!followedHistory.current) return;
+    followedHistory.current = false;
+    // A dialog in the previous category must release focus before history restores it.
+    focusCurrentLink();
+  }, [focusCurrentLink, requested]);
 
   function follow(event: MouseEvent<HTMLAnchorElement>, category: Category) {
     if (!followInPlace(event)) return;

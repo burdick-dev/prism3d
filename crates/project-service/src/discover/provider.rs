@@ -94,23 +94,6 @@ pub enum Failure {
     UnexpectedReply,
 }
 
-impl Failure {
-    pub fn reason(&self) -> &'static str {
-        match self {
-            Self::KeyRejected => "The provider rejected the saved API key.",
-            Self::Limit => "The provider's request limit was reached.",
-            Self::Unavailable => "The search provider could not be reached.",
-            Self::UnexpectedReply => "The search provider did not return a usable response.",
-            Self::ScopeTooLong => "The search is too long for this provider.",
-        }
-    }
-
-    pub fn indicates_connection_failure(&self) -> bool {
-        // A local scope limit says nothing about the saved connection.
-        !matches!(self, Self::ScopeTooLong)
-    }
-}
-
 #[derive(Clone)]
 pub struct WebSearch {
     http: Client,

@@ -9,13 +9,16 @@ use super::*;
 async fn save_verifies_before_creating_or_replacing_a_connection() {
     let db = test_support::postgres().await;
     let api = ApiClient::new(discover_fixture(&db.pool).await);
-    assert_eq!(
-        api.save("brave", "bad-key").await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    let settings = api.read().await;
-    assert_eq!(settings["has_api_key"], false);
-    assert!(settings.get("status").is_none());
+    for (key, expected) in [
+        ("bad-key", StatusCode::UNPROCESSABLE_ENTITY),
+        ("quota-exhausted", StatusCode::TOO_MANY_REQUESTS),
+    ] {
+        assert_eq!(api.save("brave", key).await, expected);
+        let settings = api.read().await;
+        assert_eq!(settings["provider"], Value::Null);
+        assert_eq!(settings["has_api_key"], false);
+        assert!(settings.get("status").is_none());
+    }
 
     assert_eq!(api.save("mojeek", MOJEEK_KEY).await, StatusCode::NO_CONTENT);
     let saved = api.read().await;
@@ -78,23 +81,52 @@ async fn brave_response(
     if headers["X-Subscription-Token"] != SEARCH_KEY {
         return (StatusCode::UNAUTHORIZED, Json(json!({"error":"bad key"})));
     }
-    (
-        StatusCode::from_u16(status.load(Ordering::Relaxed)).unwrap(),
-        Json(json!({"web":{"results":[]}})),
+    let status = StatusCode::from_u16(status.load(Ordering::Relaxed)).unwrap();
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        return (
+            status,
+            Json(json!({"error":"limit reached","key":SEARCH_KEY})),
+        );
+    }
+    (status, Json(json!({"web":{"results":[]}})))
+}
+
+async fn discover_with_brave_status(pool: &PgPool, status: Arc<AtomicU16>) -> ApiClient {
+    let providers = fixture(
+        Router::new()
+            .route("/brave", get(brave_response))
+            .with_state(status),
     )
+    .await;
+    ApiClient::new(discover_with(pool, &providers, 7).await)
+}
+
+#[tokio::test]
+async fn a_rate_limited_search_returns_429_without_changing_saved_health() {
+    let db = test_support::postgres().await;
+    let status = Arc::new(AtomicU16::new(200));
+    let api = discover_with_brave_status(&db.pool, status.clone()).await;
+    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
+    let connected = api.read().await;
+    assert_eq!(connected["status"]["state"], "connected");
+
+    status.store(429, Ordering::Relaxed);
+    let response = api
+        .request(Method::POST, "search")
+        .json(&json!({"query":"clip","domains":["printables.com"]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(response.bytes().await.unwrap().is_empty());
+    assert_eq!(api.read().await, connected);
 }
 
 #[tokio::test]
 async fn saved_test_and_search_update_health_but_drafts_and_invalid_searches_do_not() {
     let db = test_support::postgres().await;
     let status = Arc::new(AtomicU16::new(200));
-    let providers = fixture(
-        Router::new()
-            .route("/brave", get(brave_response))
-            .with_state(status.clone()),
-    )
-    .await;
-    let api = ApiClient::new(discover_with(&db.pool, &providers, 7).await);
+    let api = discover_with_brave_status(&db.pool, status.clone()).await;
     assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
     let connected = api.read().await;
     assert_eq!(connected["status"]["state"], "connected");
@@ -102,6 +134,12 @@ async fn saved_test_and_search_update_health_but_drafts_and_invalid_searches_do_
         api.test(json!({"provider":"brave","api_key":"bad-key"}))
             .await,
         StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(api.read().await, connected);
+    status.store(429, Ordering::Relaxed);
+    assert_eq!(
+        api.test(json!({"provider":"brave"})).await,
+        StatusCode::TOO_MANY_REQUESTS
     );
     assert_eq!(api.read().await, connected);
     status.store(201, Ordering::Relaxed);

@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
-import type { DiscoverConnectionStatus, DiscoverSettings } from "../../projects/data/api";
+import type { DiscoverConnectionStatus, DiscoverSettings, SettingsAction } from "../../projects/data/api";
 import { Banner } from "../../ui";
 import { ScopeBadge } from "../heading";
-import { ConnectionSummary } from "../saved-connection";
+import { ConnectionSummary, type SavedConnectionStatus } from "../saved-connection";
 import type { ProviderSubmission } from "./provider-draft";
 import { ProviderForm } from "./provider-form";
 import { testFailed, type useEditor } from "./use-editor";
@@ -13,36 +13,54 @@ type Editor = ReturnType<typeof useEditor>;
 type Props = { settings: DiscoverSettings; editor: Editor };
 type Check = { provider: string; previous?: DiscoverConnectionStatus; status: DiscoverConnectionStatus };
 
+const viewCopy = {
+  title: "Discover search",
+  description: "Choose how Discover searches the web for your profile.",
+};
+const editCopy = {
+  title: "Edit Discover search",
+  description: "Change the provider or replace the key. Changing the provider needs a key for the new provider.",
+};
+
 export function SearchProvider({ settings, editor }: Props) {
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const { check, clearCheck, test } = useProviderCheck(settings, editor);
+  const connection = useProviderCheck(settings, editor);
   const heading = useRef<HTMLHeadingElement>(null);
   const [focusRequest, focusHeading] = useState(0);
   const headingId = useId();
-  const summary = settings.has_api_key && !editing;
+  const statusId = settings.has_api_key && !editing ? `${headingId}-status` : undefined;
+  const copy = editing ? editCopy : viewCopy;
 
   useEffect(() => {
     if (focusRequest) heading.current?.focus();
   }, [focusRequest]);
 
+  function returnFocus() {
+    focusHeading((request) => request + 1);
+  }
+
   function closeForm() {
     setEditing(false);
-    focusHeading((request) => request + 1);
+    returnFocus();
+  }
+
+  async function saveKeyChange(update: Extract<SettingsAction, { action: "save_provider" | "remove_provider" }>) {
+    const saved = await editor.save(update);
+    if (saved) connection.clearCheck();
+    return saved;
   }
 
   async function submit(draft: ProviderSubmission) {
-    const passed = draft.action === "test_saved" ? await test(draft.provider, false) : await editor.save(draft);
-    if (!passed) return;
-    if (draft.action === "save_provider") clearCheck();
-    closeForm();
+    const done =
+      draft.action === "test_saved" ? await connection.test(draft.provider, "form") : await saveKeyChange(draft);
+    if (done) closeForm();
   }
 
   async function remove() {
-    if (!(await editor.save({ action: "remove_provider" }))) return;
-    clearCheck();
+    if (!(await saveKeyChange({ action: "remove_provider" }))) return;
     setRemoving(false);
-    focusHeading((request) => request + 1);
+    returnFocus();
   }
 
   function edit() {
@@ -54,25 +72,21 @@ export function SearchProvider({ settings, editor }: Props) {
     <section className="settings-card discover-provider" aria-labelledby={headingId}>
       <header>
         <div className="settings-heading-row">
-          <h3 id={headingId} ref={heading} tabIndex={-1} aria-describedby={summary ? `${headingId}-status` : undefined}>
-            {editing ? "Edit Discover search" : "Discover search"}
+          <h3 id={headingId} ref={heading} tabIndex={-1} aria-describedby={statusId}>
+            {copy.title}
           </h3>
           <ScopeBadge scope="Your profile" />
         </div>
-        <p>
-          {editing
-            ? "Change the provider or replace the key. Changing the provider needs a key for the new provider."
-            : "Choose how Discover searches the web for your profile."}
-        </p>
+        <p>{copy.description}</p>
       </header>
       <CredentialNotice settings={settings} editing={editing} />
-      {summary ? (
+      {statusId ? (
         <ProviderSummary
-          statusId={`${headingId}-status`}
+          statusId={statusId}
           settings={settings}
           editor={editor}
-          check={check}
-          test={test}
+          status={connection.status}
+          test={connection.testFromSummary}
           edit={edit}
           remove={() => {
             editor.clear();
@@ -99,55 +113,60 @@ export function SearchProvider({ settings, editor }: Props) {
 function useProviderCheck(settings: DiscoverSettings, editor: Editor) {
   const [check, setCheck] = useState<Check>();
 
-  async function test(provider: string, reportFailure = true) {
-    if (editor.busy) return false;
-    const passed = await editor.test(provider);
-    if (!passed && !reportFailure) return false;
-
-    // A newer server status wins. If it did not change (for example, a
-    // request never reached the service), show this attempt's outcome.
-    const checked_at = new Date().toISOString();
-    const status: DiscoverConnectionStatus = passed
-      ? { state: "connected", checked_at }
-      : { state: "not_connected", checked_at, reason: testFailed };
-    setCheck({ provider, previous: settings.status, status });
+  async function test(provider: string, source: "form" | "summary") {
+    const result = await editor.test(provider);
+    const passed = result === "success";
+    if (passed || (source === "summary" && result === "error")) {
+      const checked_at = new Date().toISOString();
+      const status: DiscoverConnectionStatus = passed
+        ? { state: "connected", checked_at }
+        : { state: "not_connected", checked_at, reason: testFailed };
+      setCheck({ provider, previous: settings.status, status });
+    }
     return passed;
   }
 
-  return { check, test, clearCheck: () => setCheck(undefined) };
+  function testFromSummary() {
+    if (settings.provider) void test(settings.provider, "summary");
+  }
+
+  return { status: providerStatus(settings, check), test, testFromSummary, clearCheck: () => setCheck(undefined) };
+}
+
+function providerStatus(settings: DiscoverSettings, check: Check | undefined): SavedConnectionStatus {
+  // Use the attempt only when a refresh did not supply a newer status for the saved provider.
+  if (check && check.provider === settings.provider && check.previous === settings.status) return check.status;
+  if (settings.status) return settings.status;
+  return settings.key_needs_replacement
+    ? { state: "not_connected", reason: replacementRequired }
+    : { state: "unchecked" };
 }
 
 function ProviderSummary({
   statusId,
   settings,
   editor,
-  check,
+  status,
   test,
   edit,
   remove,
 }: Props & {
   statusId: string;
-  check?: Check;
-  test: (provider: string) => Promise<boolean>;
+  status: SavedConnectionStatus;
+  test: () => void;
   edit: () => void;
   remove: () => void;
 }) {
   const { provider } = settings;
-  const status =
-    check && check.provider === provider && check.previous === settings.status ? check.status : settings.status;
   const name = settings.providers.find(({ id }) => id === provider)?.name ?? provider ?? "Unavailable";
 
   return (
     <ConnectionSummary
       statusId={statusId}
-      status={
-        status ??
-        (settings.key_needs_replacement
-          ? { state: "not_connected", reason: replacementRequired }
-          : { state: "unchecked" })
-      }
+      status={status}
       testing={editor.operation === "test_provider"}
       busy={editor.busy}
+      notice={editor.feedback?.kind === "rate-limited" ? <Banner>{editor.feedback.message}</Banner> : null}
       identity={
         <>
           <span className="saved-connection-label">Provider</span>
@@ -160,9 +179,7 @@ function ProviderSummary({
           <div>Saved · never shown again</div>
         </>
       }
-      onTest={() => {
-        if (provider) void test(provider);
-      }}
+      onTest={test}
       onEdit={edit}
       onRemove={remove}
       removeLabel="Remove key"

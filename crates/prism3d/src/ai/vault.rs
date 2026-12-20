@@ -2,6 +2,7 @@
 //! (ADR 0027), as the project service seals storage credentials. A sealed key opens only for the
 //! provider it was sealed for, of the kind it was added as.
 
+use std::env::VarError;
 use std::io::Read;
 use std::path::Path;
 
@@ -32,14 +33,20 @@ impl std::fmt::Debug for SettingsKey {
 
 impl SettingsKey {
     /// The key in the file a deployment names, which must hold one. Without a file, no key.
-    pub fn configured(path: Option<&str>) -> Result<Option<Self>, String> {
-        let Some(path) = path else {
-            tracing::warn!(
-                "PRISM3D_SETTINGS_KEY_FILE is not set: AI provider keys cannot be saved"
-            );
-            return Ok(None);
+    pub fn configured(var: Result<String, VarError>) -> Result<Option<Self>, String> {
+        let path = match var {
+            Ok(path) => path,
+            Err(VarError::NotPresent) => {
+                tracing::warn!(
+                    "PRISM3D_SETTINGS_KEY_FILE is not set: AI provider keys cannot be saved"
+                );
+                return Ok(None);
+            }
+            Err(VarError::NotUnicode(_)) => {
+                return Err("PRISM3D_SETTINGS_KEY_FILE must be valid Unicode".to_string());
+            }
         };
-        Self::from_file(Path::new(path))
+        Self::from_file(Path::new(&path))
             .map(Some)
             .ok_or_else(|| "PRISM3D_SETTINGS_KEY_FILE must hold 64 hex digits".to_string())
     }
@@ -136,6 +143,11 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_key_never_shows_itself() {
+        assert_eq!(format!("{:?}", key()), "SettingsKey(..)");
+    }
+
+    #[test]
     fn the_check_value_opens_only_with_its_own_key() {
         let check = key().seal_check().expect("sealed");
         assert!(key().opens_check(&check));
@@ -165,10 +177,16 @@ mod tests {
         assert!(SettingsKey::from_file(&dir).is_none());
         std::fs::write(&dir, format!("{}\n", "0f".repeat(32))).expect("write");
         let named = dir.to_str().expect("a path in UTF-8");
-        assert!(matches!(SettingsKey::configured(Some(named)), Ok(Some(_))));
+        let set = || Ok(named.to_string());
+        assert!(matches!(SettingsKey::configured(set()), Ok(Some(_))));
         std::fs::remove_file(&dir).expect("remove");
         assert!(SettingsKey::from_file(&dir).is_none());
-        assert!(SettingsKey::configured(Some(named)).is_err());
-        assert!(matches!(SettingsKey::configured(None), Ok(None)));
+        assert!(SettingsKey::configured(set()).is_err());
+        assert!(matches!(
+            SettingsKey::configured(Err(VarError::NotPresent)),
+            Ok(None)
+        ));
+        let garbled = Err(VarError::NotUnicode("k".into()));
+        assert!(SettingsKey::configured(garbled).is_err());
     }
 }

@@ -142,3 +142,21 @@ fn a_fully_qualified_local_name_is_still_local() {
         assert_eq!(saved.confirmed.as_deref(), Some(host));
     }
 }
+
+#[test]
+fn every_refusal_is_a_sentence_the_page_shows() {
+    let refusals = [
+        Refusal::Key,
+        Refusal::KeyNeeded,
+        Refusal::AddressNeeded,
+        Refusal::NoAddress,
+        Refusal::Address,
+        Refusal::Parts,
+        Refusal::PlainHttp,
+        Refusal::ConfirmHost,
+    ];
+    let messages: std::collections::HashSet<_> =
+        refusals.iter().map(|refusal| refusal.message()).collect();
+    assert_eq!(messages.len(), refusals.len());
+    assert!(messages.iter().all(|message| message.ends_with('.')));
+}

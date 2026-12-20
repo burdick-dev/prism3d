@@ -2,7 +2,7 @@
 // goes to prism3d, which asks the preferred model and, only when it fails, the backup. The import
 // never names a model or a provider. The answers are invented.
 import { expect, test } from "bun:test";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import type { Sent } from "../../__tests__/fake-api";
 import { choose, open, REVIEW, review } from "./invoice-fixtures";
 
@@ -216,4 +216,28 @@ test("a review the filament service does not give is a problem too", async () =>
   await readPhoto(models({ body: { found } }), { [FOUND]: { status: 500 } });
 
   expect(await screen.findByRole("heading", { name: "The file wasn’t read" })).toBeTruthy();
+});
+
+test("a PDF a model does not take is named as a file, not a photo", async () => {
+  const opened = await open({
+    [REVIEW]: { status: 422, body: { error: "needs AI", code: "no_parser", kind: "pdf" } },
+    [READ]: models(failed("file_refused", "The model could not read this file.")),
+  });
+  await choose(opened.user);
+
+  expect(await screen.findByRole("heading", { level: 1, name: "This model could not read the file" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Invoice PDF" })).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("Your model did not accept the file");
+});
+
+test("when Prism3D does not answer at all, the file wasn't read", async () => {
+  await readPhoto(() => Promise.reject(new TypeError("offline")));
+
+  expect(await screen.findByRole("heading", { name: "The file wasn’t read" })).toBeTruthy();
+});
+
+test("a signed-out reader is sent to sign in and back", async () => {
+  const { api } = await readPhoto(models({ status: 401 }));
+
+  await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Ffilament%2Finvoice"]));
 });

@@ -19,7 +19,8 @@ use crate::three_mf::{BlobKey, Manifest, StagedPackage, metadata};
 const MAX_COVER: u64 = metadata::COVER_LIMIT;
 const COVER_TIMEOUT: Duration = Duration::from_secs(8);
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Discovery {
     pub(super) title: Option<String>,
     pub(super) snippet: Option<String>,

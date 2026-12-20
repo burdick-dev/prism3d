@@ -3,6 +3,7 @@ import { Banner, Button, Field, PageHeader, Select } from "../../ui";
 import { type Design, type DesignDetails, priorities, stages } from "../data/designs";
 import { newId } from "../data/id";
 import { type DesignWrite, pendingCreation } from "../data/use-designs";
+import type { Bookmark } from "../location";
 import type { Show } from "./navigation";
 
 const modes = {
@@ -11,7 +12,7 @@ const modes = {
   edit: { title: "Edit personal details", heading: "Private details", save: "Save changes" },
 };
 type Mode = keyof typeof modes;
-type Props = { mode: Mode; item?: Design; show: Show; write: DesignWrite };
+type Props = { mode: Mode; item?: Design; show: Show; write: DesignWrite; bookmark?: Bookmark };
 
 export function readDesign(form: HTMLFormElement): DesignDetails {
   const fields = new FormData(form);
@@ -75,7 +76,7 @@ export function DesignForm(props: Props) {
       <div className="workspace-panels">
         <form aria-label={title} onSubmit={submit}>
           <h2>{heading}</h2>
-          <Fields mode={mode} details={details} disabled={!!pinned} />
+          <Fields mode={mode} details={details} disabled={!!pinned} bookmark={props.bookmark} />
           {conflict && <Conflict keep={keep} pending={write.isPending} />}
           <div className="project-chips">
             <Button type="submit" disabled={write.isPending || conflict}>
@@ -92,19 +93,29 @@ export function DesignForm(props: Props) {
   );
 }
 
-function Fields({ mode, details, disabled }: { mode: Mode; details?: DesignDetails; disabled: boolean }) {
+function Fields({
+  mode,
+  details,
+  disabled,
+  bookmark,
+}: {
+  mode: Mode;
+  details?: DesignDetails;
+  disabled: boolean;
+  bookmark?: Bookmark;
+}) {
   return (
     <>
       <Field
         name="title"
         label="Title"
         maxLength={200}
-        defaultValue={details?.title}
+        defaultValue={details?.title ?? bookmark?.title.slice(0, 200)}
         required
         pattern=".*\S.*"
         disabled={disabled}
       />
-      <Address mode={mode} value={details?.source_url} disabled={disabled} />
+      <Address mode={mode} value={details?.source_url ?? bookmark?.url} disabled={disabled} />
       <label>
         Private note
         <textarea name="notes" maxLength={4000} rows={4} defaultValue={details?.notes ?? ""} disabled={disabled} />

@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Banner, Button, Field, Select } from "../../ui";
+import { useGroupImport } from "../data/group-import";
 import { type Entry, member, type Review } from "../data/import-review";
 import { fileCount, projectSize } from "../data/project-presentation";
 import { type ReviewProps, useReview } from "../data/use-import-review";
-import { LIBRARY, navigateProjects } from "../location";
+import { LIBRARY, navigateProjects, projectAddress } from "../location";
 import { Destination } from "./destination";
 import { LibraryHeading, LibraryReadFeedback } from "./parts";
 import { ReviewRow } from "./review-row";
@@ -91,10 +92,15 @@ function Summary({ entries }: Review) {
   );
 }
 
-function ReviewActions({ save, ready, submit }: State) {
+export function ReviewActions({
+  save,
+  ready,
+  submit,
+  cancel,
+}: Pick<State, "save" | "ready" | "submit"> & { cancel?: () => void }) {
   return (
     <div className="project-chips">
-      {save.locked && !save.pending ? (
+      {save.canRetry ? (
         <Button type="button" onClick={save.retry}>
           {save.retryLabel}
         </Button>
@@ -103,8 +109,13 @@ function ReviewActions({ save, ready, submit }: State) {
           Save to Library
         </Button>
       )}
-      <Button type="button" variant="secondary" disabled={save.pending} onClick={() => navigateProjects(LIBRARY, true)}>
-        {save.locked ? "Back to Library" : "Cancel"}
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={save.pending}
+        onClick={cancel ?? (() => navigateProjects(LIBRARY, true))}
+      >
+        {save.locked && !cancel ? "Back to Library" : "Cancel"}
       </Button>
     </div>
   );
@@ -184,7 +195,12 @@ function FileRows({ review, history, project, query, result, change, remove }: S
 }
 
 export function ReviewFiles(props: Props) {
-  const state = useReview(props);
+  const save = useGroupImport((id) => navigateProjects(projectAddress(id), true));
+  return <ReviewForm {...props} save={save} />;
+}
+
+export function ReviewForm(props: Props & { save: ReturnType<typeof useGroupImport> }) {
+  const state = useReview(props, props.save);
   const { review, children } = props;
   return (
     <>

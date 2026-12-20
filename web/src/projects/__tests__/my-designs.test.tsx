@@ -66,6 +66,19 @@ test("a lost idea response retries the original save without creating another ex
   expect(screen.getAllByRole("article")).toHaveLength(1);
 });
 
+test("switching from a cancelled link to an idea does not reuse its title or address", async () => {
+  const { api, user, click } = open();
+  await click("Add a design");
+  await click("Save a link");
+  await user.type(screen.getByLabelText("Title"), "Reference");
+  await user.type(screen.getByLabelText("Address"), "https://example.com/clip");
+  await click("Cancel");
+  await click("Write an idea");
+  expect(screen.getByLabelText<HTMLInputElement>("Title").value).toBe("");
+  expect(screen.queryByLabelText("Address")).toBeNull();
+  expect(api.sent("POST", path)).toHaveLength(0);
+});
+
 test("a saved link is private text and a rejected entry can be corrected", async () => {
   const { api, user, click } = open();
   await click("Add a design");

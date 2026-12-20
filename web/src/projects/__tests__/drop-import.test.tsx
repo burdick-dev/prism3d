@@ -1,13 +1,11 @@
 import { expect, test } from "bun:test";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { fakeApi } from "../../__tests__/fake-api";
+import { fakeApi, type Sent } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
 import type { SearchResult } from "../data/api";
 import { fileProblem } from "../data/import-file";
-import { useSaveProject } from "../data/use-library";
-import { ImportDialog } from "../library/import-download";
+import { importScopeHeader } from "../data/upload";
 import {
   archive,
   emptyPage,
@@ -20,6 +18,7 @@ import {
 } from "./fixtures";
 
 const library = "/api/projects/library";
+const grouped = `${library}/grouped`;
 const listing = {
   title: "CMYKW Chameleon Statue",
   url: "https://makerworld.com/en/models/42#profileId-123",
@@ -27,218 +26,205 @@ const listing = {
   snippet: "Toolchanger Color Mixing",
   thumbnail_url: "https://imgs.search.brave.com/chameleon",
 };
-const saved = {
-  id: "chameleon",
-  source_url: listing.url,
-  title: "Embedded chameleon",
-  creator: "Henryk",
-  file_name: "colors.3mf",
-  license: null,
-  revision_id: "rev-1",
-  location_id: workshop.id,
-  location_revision: "6a73ad50-dfe8-456e-a838-a69f8f8fa06a",
-  location_name: workshop.name,
-  can_move: true,
-};
-const file = () => new File(["fixture"], saved.file_name);
-
-function beginImport(locations = [workshop]) {
-  const api = fakeApi({
-    [`GET ${storagePath}`]: { body: { locations } },
-    [`POST ${library}`]: { status: 201, body: saved },
-  });
-  window.history.replaceState(null, "", "/projects/");
-  const user = userEvent.setup();
-  function Dialog() {
-    return <ImportDialog result={listing} save={useSaveProject()} dismiss={() => view.unmount()} />;
-  }
-  const view = render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Dialog />
-    </QueryClientProvider>,
-  );
-  const zone = screen.getByRole("group", { name: "3MF file" });
-  return { api, user, zone };
-}
+const file = (name = "colors.3mf") => new File(["fixture"], name);
 
 function drop(zone: HTMLElement, files: File[]) {
   return fireEvent.drop(zone, { dataTransfer: { files, items: [] } });
 }
 
-async function discover(results: SearchResult[]) {
+function plan(request: Sent) {
+  return JSON.parse(String((request.body as FormData).get("plan")));
+}
+
+function saved(request: Sent) {
+  const entries = plan(request).entries.map(({ id }: { id: string }) => ({
+    id,
+    file_id: `file-${id}`,
+    revision_id: `rev-${id}`,
+  }));
+  return { status: 201, body: { project_id: "saved", entries } };
+}
+
+async function begin(results: SearchResult[] = [listing], locations = [workshop]) {
   const api = fakeApi({
-    [`GET ${library}`]: { body: { storage_configured: true, projects: [] } },
-    [`GET ${storagePath}`]: { body: { locations: [workshop] } },
+    [`GET ${library}`]: {
+      body: { storage_configured: true, projects: [] },
+      headers: { [importScopeHeader]: "writer" },
+    },
+    [`GET ${storagePath}`]: { body: { locations } },
     [`GET ${settingsPath}`]: { body: withMakerWorld },
     [`POST ${searchPath}`]: { body: { ...emptyPage, results } },
+    [`POST ${grouped}`]: saved,
   });
   window.history.replaceState(null, "", "/projects/");
   const user = userEvent.setup();
   render(<ProjectsApp />);
   await user.type(await screen.findByRole("searchbox"), "clip{Enter}");
-  return { api, user };
+  const triggers = await screen.findAllByRole("button", { name: "Import this model" });
+  const trigger = triggers[triggers.length - 1];
+  await user.click(trigger);
+  const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+  const zone = within(dialog).getByRole("group", { name: "Design files" });
+  return { api, user, trigger, dialog, zone };
 }
 
-test("only the selected result resumes an interrupted import, even without a snippet or preview", async () => {
-  const other = { title: "Cable clip", url: "https://models.example/clip", domain: "models.example", snippet: null };
-  const { api, user } = await discover([listing, other]);
-  api.route(`POST ${library}`, { status: 502 });
-  const selected = within(await screen.findByRole("article", { name: other.title }));
-  await user.click(selected.getByRole("button", { name: "Import this model" }));
-  const dialog = within(screen.getByRole("dialog", { name: "Import from models.example" }));
-  expect(dialog.getByRole("link", { name: "Open models.example" }).getAttribute("href")).toBe(other.url);
-  expect(dialog.queryByAltText("")).toBeNull();
-  await dialog.findByText(workshop.name);
-  drop(dialog.getByRole("group", { name: "3MF file" }), [file()]);
-  await dialog.findByRole("alert");
-  await user.click(dialog.getByRole("button", { name: "Cancel" }));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  const first = within(screen.getByRole("article", { name: listing.title }));
-  expect(first.getByRole("button", { name: "Import this model" })).toBeTruthy();
-  await user.click(selected.getByRole("button", { name: "Resume import" }));
-  expect(screen.getByText(saved.file_name)).toBeTruthy();
-  const original = api.sent("POST", library)[0].body as FormData;
-  const path = `${library}/receipts/${original.get("import_id")}`;
-  api.route(`GET ${path}`, { status: 200, body: { ...saved, source_url: other.url } });
-  await user.click(screen.getByRole("button", { name: "Retry import" }));
-  expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
-  expect(api.sent("GET", path)).toHaveLength(1);
-  expect(api.sent("POST", library)).toHaveLength(1);
-  expect(original.get("source_url")).toBe(other.url);
-  expect(original.get("search_title")).toBe(other.title);
-  expect(original.has("search_snippet")).toBe(false);
-  expect(original.has("search_thumbnail_url")).toBe(false);
-});
+const save = () => screen.findByRole<HTMLButtonElement>("button", { name: "Save to Library" });
 
-test("the dialog keeps the selected listing link and can be dismissed without uploading", async () => {
-  const { api, user } = beginImport();
+function expectNoUpload(api: ReturnType<typeof fakeApi>) {
+  expect(api.sent("POST", grouped)).toHaveLength(0);
+  expect(api.sent("POST", library)).toHaveLength(0);
+}
+
+test("the dialog keeps the listing, opens no upload on cancel and restores the invoking result", async () => {
+  const { api, user, trigger } = await begin();
   expect(screen.getByRole("dialog", { name: "Import from MakerWorld" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open MakerWorld" }).getAttribute("href")).toBe(listing.url);
   expect(screen.getByText(/print profile on MakerWorld/i)).toBeTruthy();
   expect(screen.queryAllByText(/permission/i).length).toBe(0);
-  expect(screen.getByText(/uploads.*listing/i)).toBeTruthy();
-  expect(screen.getByText(listing.title)).toBeTruthy();
-  expect(screen.getByAltText("").getAttribute("src")).toBe(listing.thumbnail_url);
-  expect(screen.getByText(/local copy stays/i)).toBeTruthy();
+  expect(screen.getByText(/Nothing is sent/i)).toBeTruthy();
+  fireEvent(screen.getByLabelText("Choose files"), new Event("cancel", { bubbles: true }));
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(trigger);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement === trigger).toBe(true);
   expect(window.location.pathname).toBe("/projects/");
-  expect(api.sent("POST", library)).toHaveLength(0);
+  expectNoUpload(api);
 });
 
-test("same-title profiles stay distinguishable through selection without changing the saved title", async () => {
+test("a late close notification cannot dismiss a reopened Discover review", async () => {
+  const { api, dialog, trigger, user } = await begin();
+  act(() => dialog.close());
+  expect(document.activeElement === trigger).toBe(true);
+  await user.click(trigger);
+  const reopened = screen.getByRole<HTMLDialogElement>("dialog");
+  drop(within(reopened).getByRole("group", { name: "Design files" }), [file()]);
+  await within(reopened).findByText(workshop.name);
+  fireEvent(reopened, new Event("close"));
+  expect(reopened.open).toBe(true);
+  expect(within(reopened).getByRole("form", { name: "Review import" })).toBeTruthy();
+  expectNoUpload(api);
+});
+
+test("a listing can become a private bookmark without submitting files or putting the URL in history", async () => {
+  const { api, user, dialog } = await begin();
+  api.route("GET /api/projects/designs", { body: { scope: "writer", revision: "one", items: [] } });
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("link", { name: "Save a link only" }));
+  expect((await screen.findByLabelText<HTMLInputElement>("Address")).value).toBe(listing.url);
+  expect(screen.getByLabelText<HTMLInputElement>("Title").value).toBe(listing.title);
+  expect(JSON.stringify(window.history.state)).not.toContain(listing.url);
+  expect(window.location.search).toBe("?new=link");
+  expectNoUpload(api);
+});
+
+test("same-title profiles stay distinguishable and review keeps the exact link until explicitly saved", async () => {
   const results = ["123", "456"].map((listing_profile_id) => ({
     ...listing,
     listing_profile_id,
     url: `https://makerworld.com/en/models/42#profileId-${listing_profile_id}`,
   }));
-  const { api, user } = await discover(results);
-  api.route(`POST ${library}`, { status: 201, body: { ...saved, source_url: results[1].url } });
-  await screen.findByRole("article", { name: `${listing.title} · Profile 123` });
-  const selected = within(screen.getByRole("article", { name: `${listing.title} · Profile 456` }));
-  await user.click(selected.getByRole("button", { name: "Import this model" }));
-  const dialog = within(screen.getByRole("dialog"));
-  expect(dialog.getByText(`${listing.title} · Profile 456`)).toBeTruthy();
-  await dialog.findByText(workshop.name);
-  drop(dialog.getByRole("group", { name: "3MF file" }), [file()]);
-  await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
-  const body = api.sent("POST", library)[0].body as FormData;
-  expect(body.get("source_url")).toBe(results[1].url);
-  expect(body.get("search_title")).toBe(listing.title);
+  const { api, zone, user, dialog } = await begin(results);
+  expect(within(dialog).getByText(`${listing.title} · Profile 456`)).toBeTruthy();
+  fireEvent.dragEnter(zone);
+  expect(screen.getByText("Release to review")).toBeTruthy();
+  fireEvent.dragLeave(zone);
+  expect(drop(zone, [file(), file("plate.step")])).toBe(false);
+  await within(dialog).findByText(workshop.name);
+  expectNoUpload(api);
+  await user.click(await save());
+  await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
+  const [request] = api.sent("POST", grouped);
+  expect(request.headers.get(importScopeHeader)).toBe("writer");
+  const group = plan(request);
+  expect(group.entries).toHaveLength(2);
+  for (const item of group.entries) expect(item.attribution).toEqual({ source_url: results[1].url });
+  expect(group.discovery).toEqual({
+    title: listing.title,
+    snippet: listing.snippet,
+    thumbnail_url: listing.thumbnail_url,
+  });
+  expect(group.destination.title).toBeUndefined();
 });
 
-test("Printables handoff never loads or forwards a community image", async () => {
+test("changing the initial listing drops its search presentation and never forwards a community image", async () => {
   const url = "https://www.printables.com/model/123-clip/files?lang=en";
   const result = { ...listing, url, domain: "printables.com", thumbnail_url: "https://media.printables.com/clip" };
-  const { api, user } = await discover([result]);
-  api.route(`POST ${library}`, { status: 201, body: { ...saved, source_url: url } });
-  await user.click(await screen.findByRole("button", { name: "Import this model" }));
-  const dialog = within(screen.getByRole("dialog", { name: "Import from Printables" }));
-  expect(dialog.getByText(/files on Printables/i)).toBeTruthy();
-  expect(dialog.getByRole("link", { name: "Open Printables" }).getAttribute("href")).toBe(url);
+  const { api, user, dialog } = await begin([result]);
+  expect(screen.getByText(/files on Printables/i)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open Printables" }).getAttribute("href")).toBe(url);
   expect(screen.queryByAltText("")).toBeNull();
-  await dialog.findByText(workshop.name);
-  expect(api.sent("POST", library)).toHaveLength(0);
-  drop(dialog.getByRole("group", { name: "3MF file" }), [file()]);
-  await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
-  const body = api.sent("POST", library)[0].body as FormData;
-  expect(body.get("source_url")).toBe(url);
-  expect(body.has("search_thumbnail_url")).toBe(false);
-  expect(body.has("creator")).toBe(false);
-  expect(body.has("license")).toBe(false);
+  await user.upload(screen.getByLabelText("Choose files"), file());
+  await user.click(await within(dialog).findByText("Edit details"));
+  const input = screen.getByLabelText<HTMLInputElement>("Original listing URL");
+  expect(input.value).toBe(url);
+  await user.clear(input);
+  await user.type(input, "https://example.org/new");
+  await user.click(await save());
+  await waitFor(() => expect(api.sent("POST", grouped)).toHaveLength(1));
+  const group = plan(api.sent("POST", grouped)[0]);
+  expect(group.discovery).toBeUndefined();
+  expect(group.entries[0].attribution).toEqual({ source_url: "https://example.org/new" });
 });
 
-test("dropping a file saves immediately with the result context and opens the confirmed revision", async () => {
-  const { api, zone } = beginImport();
-  const pending = Promise.withResolvers<{ status: number; body: typeof saved }>();
-  api.route(`POST ${library}`, () => pending.promise);
-  expect(await screen.findByText(workshop.name)).toBeTruthy();
-  fireEvent.dragEnter(zone);
-  expect(screen.getByText("Release to import")).toBeTruthy();
-  fireEvent.dragLeave(zone);
-  expect(screen.queryByText("Release to import")).toBeNull();
-  expect(drop(zone, [file()])).toBe(false);
-  expect(await screen.findByText(saved.file_name)).toBeTruthy();
-  expect(screen.getByRole("status").textContent).toContain("Workshop Library");
-  const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+test("a pending upload stays modal, prevents navigation and accepts only a verified receipt", async () => {
+  const { api, user, dialog, zone } = await begin();
+  const pending = Promise.withResolvers<ReturnType<typeof saved>>();
+  api.route(`POST ${grouped}`, () => pending.promise);
+  drop(zone, [file()]);
+  await within(dialog).findByText(workshop.name);
+  await user.click(await save());
+  await within(dialog).findByText(/Saving to Library/);
   act(() => dialog.close());
   expect(dialog.open).toBe(true);
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
-  expect(window.location.pathname).toBe("/projects/");
   expect(drop(document.body, [file()])).toBe(false);
-  expect(api.sent("POST", library)).toHaveLength(1);
-  const body = api.sent("POST", library)[0].body as FormData;
-  expect(body.get("location_id")).toBe(workshop.id);
-  expect(body.get("source_url")).toBe(listing.url);
-  expect(body.get("search_title")).toBe(listing.title);
-  expect(body.get("search_snippet")).toBe(listing.snippet);
-  expect(body.get("search_thumbnail_url")).toBe(listing.thumbnail_url);
-  expect(body.has("title")).toBe(false);
-  pending.resolve({ status: 201, body: saved });
-  await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
+  expect(window.location.pathname).toBe("/projects/");
+  expect(api.sent("POST", grouped)).toHaveLength(1);
+  pending.resolve(saved(api.sent("POST", grouped)[0]));
+  await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
 });
 
-test("an interrupted picker upload recovers its receipt without resending the file", async () => {
-  const { api, user } = beginImport([workshop, archive]);
-  await user.selectOptions(await screen.findByRole("combobox", { name: "Save to" }), archive.id);
-  api.route(`POST ${library}`, { status: 502 });
-  const picker = screen.getByLabelText<HTMLInputElement>("Choose file");
-  await user.upload(picker, file());
-  await screen.findByRole("alert");
-  expect(screen.getByText(saved.file_name)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Choose file" })).toBeNull();
-  expect(screen.getByText(archive.name)).toBeTruthy();
-  const first = api.sent("POST", library)[0].body as FormData;
-  api.route(`GET ${library}/receipts/${first.get("import_id")}`, {
-    status: 200,
-    body: { ...saved, location_id: archive.id, location_name: archive.name },
-  });
-  await user.click(screen.getByRole("button", { name: "Retry import" }));
-  await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
-  const requests = api.sent("POST", library).map((request) => request.body as FormData);
-  expect(requests).toHaveLength(1);
-  expect(requests[0].get("import_id")).toBeTruthy();
-  expect(first.get("location_id")).toBe(archive.id);
-  expect((first.get("file") as File).name).toBe(saved.file_name);
+test("only the selected result resumes a lost response and no file is resent on a receipt hit", async () => {
+  const other = { title: "Cable clip", url: "https://models.example/clip", domain: "models.example", snippet: null };
+  const { api, user, zone, dialog } = await begin([listing, other], [workshop, archive]);
+  api.route(`POST ${grouped}`, { status: 502 });
+  expect(within(dialog).queryByAltText("")).toBeNull();
+  drop(zone, [file()]);
+  await user.selectOptions(await screen.findByLabelText("Save to"), archive.id);
+  await user.click(await save());
+  await within(dialog).findByRole("alert");
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  const selected = within(screen.getByRole("article", { name: other.title }));
+  await user.click(selected.getByRole("button", { name: "Resume import" }));
+  const original = api.sent("POST", grouped)[0];
+  const group = plan(original);
+  expect(group.location_id).toBe(archive.id);
+  expect(group.entries[0].attribution.source_url).toBe(other.url);
+  const path = `${library}/receipts/${group.import_id}`;
+  api.route(`GET ${path}`, { body: saved(original).body });
+  await user.click(await screen.findByRole("button", { name: "Check receipt" }));
+  await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
+  expect(api.sent("POST", grouped)).toHaveLength(1);
+  const lookups = api.sent("GET", path);
+  expect(lookups.map(({ headers }) => headers.get(importScopeHeader))).toEqual(["writer", "writer"]);
 });
 
-test("invalid drops stay in the same dialog and do not fetch links or submit files", async () => {
-  const { api, zone } = beginImport();
-  await screen.findByText(workshop.name);
-  fireEvent.dragEnter(zone);
+test("invalid drops stay in the dialog and never fetch links or submit files", async () => {
+  const { api, zone, dialog } = await begin();
   expect(fireEvent.dragOver(zone)).toBe(false);
   expect(drop(zone, [])).toBe(false);
-  expect(screen.getByText(/drop your downloaded 3mf here/i)).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toMatch(/link|downloaded file/i);
-  drop(zone, [file(), file()]);
-  expect(screen.getByRole("alert").textContent).toMatch(/one/i);
-  drop(zone, [new File(["link"], "listing.url")]);
-  expect(screen.getByRole("alert").textContent).toMatch(/\.3mf/i);
-  drop(zone, [new File([], "empty.3mf")]);
-  expect(screen.getByRole("alert").textContent).toMatch(/empty/i);
-  drop(zone, [new File(["partial"], "clip.3mf.crdownload")]);
-  expect(screen.getByRole("alert").textContent).toMatch(/finish/i);
-  expect(api.sent("POST", library)).toHaveLength(0);
+  expect(within(dialog).getByRole("alert").textContent).toMatch(/link/);
+  for (const [bad, reason] of [
+    [file("listing.url"), /design file/],
+    [new File([], "empty.3mf"), /empty/i],
+    [file("partial.crdownload"), /finish/i],
+  ] as const) {
+    drop(zone, [bad]);
+    await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toMatch(reason));
+  }
+  expectNoUpload(api);
 });
 
 test("rejects folders and partial downloads but accepts large 3MF originals", () => {
@@ -252,54 +238,31 @@ test("rejects folders and partial downloads but accepts large 3MF originals", ()
   expect(fileProblem([{ name, size: 2 ** 32 }], false)).toBeNull();
 });
 
-test("a rejected package can be replaced without leaving a stale error", async () => {
-  const { api, zone } = beginImport();
-  await screen.findByText(workshop.name);
-  api.route(`POST ${library}`, { status: 422, body: { code: "invalid_file", error: "Invalid package." } });
+test("an unavailable destination allows review but prevents saving", async () => {
+  const { api, zone, dialog } = await begin([listing], [offline]);
   drop(zone, [file()]);
-  expect((await screen.findByRole("alert")).textContent).toBe("Invalid package.");
-  drop(screen.getByRole("group", { name: "3MF file" }), []);
-  expect(screen.getByRole("alert").textContent).toMatch(/link/i);
-  api.route(`POST ${library}`, { status: 201, body: saved });
-  drop(screen.getByRole("group", { name: "3MF file" }), [new File(["new"], "replacement.3MF")]);
-  await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
+  await within(dialog).findByText(/No available storage/);
+  expect((await save()).disabled).toBe(true);
+  expectNoUpload(api);
 });
 
-test("a missing or unavailable destination prevents drops and picking without hiding the listing", async () => {
-  const { api, zone } = beginImport([offline]);
-  expect(screen.getByRole("link", { name: "Open MakerWorld" })).toBeTruthy();
-  const choose = screen.getByRole<HTMLButtonElement>("button", { name: "Choose file" });
-  expect(choose.disabled).toBe(true);
-  expect(screen.queryByText("Drop your downloaded 3MF here")).toBeNull();
-  expect(drop(zone, [file()])).toBe(false);
-  expect(await screen.findByText(/Unavailable/)).toBeTruthy();
-  expect(screen.getByText(/choose an available location/i)).toBeTruthy();
-  expect(choose.disabled).toBe(true);
-  expect(drop(zone, [file()])).toBe(false);
-  expect(api.sent("POST", library)).toHaveLength(0);
-});
-
-test("a stale drop can be retried at an explicitly selected location without losing the file or listing", async () => {
-  const { api, zone, user } = beginImport();
-  await screen.findByText(workshop.name);
+test("a rejected destination can be refreshed and explicitly chosen without losing the file", async () => {
+  const { api, user, zone, dialog } = await begin();
+  drop(zone, [file()]);
+  await within(dialog).findByText(workshop.name);
   api.route(`GET ${storagePath}`, { body: { locations: [offline, { ...archive, is_default: true }] } });
-  api.route(`POST ${library}`, { status: 409, body: { error: "Location removed." } });
-  drop(zone, [file()]);
-  expect((await screen.findByRole("alert")).textContent).toContain("Location removed.");
-  expect(screen.getByText(saved.file_name)).toBeTruthy();
+  api.route(`POST ${grouped}`, { status: 409, body: { error: "Location removed." } });
+  await user.click(await save());
+  await within(dialog).findByText("Location removed.");
+  await user.click(screen.getByRole("button", { name: "Refresh locations" }));
   const choice = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Save to" });
-  const retry = screen.getByRole<HTMLButtonElement>("button", { name: "Retry import" });
   expect(choice.value).toBe("");
-  expect(retry.disabled).toBe(true);
+  expect((await save()).disabled).toBe(true);
   await user.selectOptions(choice, archive.id);
-  api.route(`POST ${library}`, {
-    status: 201,
-    body: { ...saved, location_id: archive.id, location_name: archive.name },
-  });
-  await user.click(retry);
-  await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
-  const second = api.sent("POST", library)[1].body as FormData;
-  expect(second.get("location_id")).toBe(archive.id);
-  expect(second.get("search_title")).toBe(listing.title);
-  expect((second.get("file") as File).name).toBe(saved.file_name);
+  api.route(`POST ${grouped}`, saved);
+  await user.click(await save());
+  await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
+  const second = plan(api.sent("POST", grouped)[1]);
+  expect(second.location_id).toBe(archive.id);
+  expect(second.discovery.title).toBe(listing.title);
 });

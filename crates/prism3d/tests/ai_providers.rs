@@ -46,6 +46,7 @@ impl Workshop {
                 openai: format!("http://{fake}/v1"),
                 gemini: format!("http://{fake}/v1beta"),
                 xai: format!("http://{fake}/xai/v1"),
+                chatgpt_auth: format!("http://{fake}"),
             },
             timeout: Duration::from_secs(1),
             most_bytes: 64 * 1024,

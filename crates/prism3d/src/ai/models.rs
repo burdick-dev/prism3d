@@ -1,6 +1,7 @@
 //! The models a provider offers, read from its own list, which is also how a provider is checked
 //! before it is saved: a list answered means the address, and any key, work.
 
+use reqwest::StatusCode;
 use reqwest::header::HeaderMap;
 use reqwest::header::HeaderName;
 use reqwest::header::HeaderValue;
@@ -8,10 +9,13 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::provider::Kind;
+use super::reach::Answer;
 use super::reach::Destination;
 use super::reach::Endpoints;
 use super::reach::Failure;
 use super::reach::Reach;
+use super::reach::Sending;
+use super::reach::answered;
 
 /// The Anthropic API version every request names.
 const ANTHROPIC_VERSION: &str = "2026-10-21";
@@ -43,13 +47,36 @@ pub async fn list(reach: &Reach, asking: &Asking<'_>) -> Result<Vec<Model>, Fail
         url: &url,
         any_address,
     };
-    let answer = reach.get_json(&to, headers).await?;
+    let answer = reach.ask(&to, headers, Sending::Get).await?;
+    refused(asking.kind, &answer)?;
     let models = match asking.kind {
-        Kind::Anthropic => anthropic(&answer),
-        Kind::Gemini => gemini(&answer),
-        Kind::Openai | Kind::Xai | Kind::OpenaiCompatible => openai(&answer),
+        Kind::Anthropic => anthropic(&answer.body),
+        Kind::Gemini => gemini(&answer.body),
+        Kind::Chatgpt => chatgpt(&answer.body),
+        Kind::Openai | Kind::Xai | Kind::OpenaiCompatible => openai(&answer.body),
     };
     models.ok_or(Failure::Answer)
+}
+
+/// A failed answer: for ChatGPT, what its plan allows, else a refused key or another failure.
+fn refused(kind: Kind, answer: &Answer) -> Result<(), Failure> {
+    match plan_refusal(answer).filter(|_| kind.signs_in()) {
+        Some(failure) => Err(failure),
+        None => answered(answer.status),
+    }
+}
+
+/// Why OpenAI refused a request made with a ChatGPT plan, if it says why.
+pub fn plan_refusal(answer: &Answer) -> Option<Failure> {
+    let body = &answer.body;
+    let code = ["/error/code", "/code", "/error"]
+        .iter()
+        .find_map(|at| body.pointer(at).and_then(Value::as_str));
+    match code {
+        Some("subscription_sharing_usage_limit_exceeded") => Some(Failure::UsageLimit),
+        Some("subscription_sharing_user_not_eligible") => Some(Failure::PlanNotShared),
+        _ => (answer.status == StatusCode::UNAUTHORIZED).then_some(Failure::SignInAgain),
+    }
 }
 
 fn list_url(reach: &Reach, asking: &Asking<'_>) -> Result<(String, bool), Failure> {
@@ -65,7 +92,9 @@ fn native_list(endpoints: &Endpoints, kind: Kind) -> String {
         Kind::Anthropic => format!("{}/models?limit=1000", endpoints.anthropic),
         Kind::Gemini => format!("{}/models?pageSize=1000", endpoints.gemini),
         Kind::Xai => format!("{}/models", endpoints.xai),
-        Kind::Openai | Kind::OpenaiCompatible => format!("{}/models", endpoints.openai),
+        Kind::Openai | Kind::Chatgpt | Kind::OpenaiCompatible => {
+            format!("{}/models", endpoints.openai)
+        }
     }
 }
 
@@ -87,7 +116,7 @@ fn key_headers(kind: Kind, key: &str) -> Vec<(&'static str, String)> {
             ("anthropic-version", ANTHROPIC_VERSION.to_string()),
         ],
         Kind::Gemini => vec![("x-goog-api-key", key.to_string())],
-        Kind::Openai | Kind::Xai | Kind::OpenaiCompatible => {
+        Kind::Openai | Kind::Xai | Kind::Chatgpt | Kind::OpenaiCompatible => {
             vec![("authorization", format!("Bearer {key}"))]
         }
     }
@@ -106,6 +135,16 @@ fn openai(answer: &Value) -> Option<Vec<Model>> {
     entries(answer, "data", |entry| {
         let id = entry.get("id")?.as_str()?;
         Some(model(id, entry.get("name").and_then(Value::as_str)))
+    })
+}
+
+/// `{"models": [{"slug", "display_name", "visibility"}]}`, as a ChatGPT plan lists them; only the
+/// models ChatGPT lists, not those it keeps hidden.
+fn chatgpt(answer: &Value) -> Option<Vec<Model>> {
+    entries(answer, "models", |entry| {
+        (entry.get("visibility")? == "list").then_some(())?;
+        let id = entry.get("slug")?.as_str()?;
+        Some(model(id, entry.get("display_name").and_then(Value::as_str)))
     })
 }
 

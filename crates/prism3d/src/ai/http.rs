@@ -48,6 +48,9 @@ const CHANGED: ApiError = ApiError::CodedConflict {
 
 const DUPLICATE: &str = "This provider is already connected at this address.";
 
+/// ChatGPT is connected, and changed, by signing in; never by a form with a key.
+const SIGNS_IN: ApiError = ApiError::Refused("Connect ChatGPT by signing in with ChatGPT.");
+
 pub(super) const NO_SETTINGS_KEY: &str = "This server cannot keep a provider key: it has no settings key, or \
                                not the one saved keys were sealed with. Its log says which.";
 
@@ -72,7 +75,7 @@ pub(super) fn sent_key(key: Option<&str>) -> Option<&str> {
 
 /// A caller with a profile, checked before a body is read. In a workshop open without sign-in, a
 /// caller with no profile may not see or change the providers.
-struct SignedIn;
+pub(super) struct SignedIn;
 
 impl FromRequestParts<AppState> for SignedIn {
     type Rejection = ApiError;
@@ -87,7 +90,7 @@ impl FromRequestParts<AppState> for SignedIn {
 
 /// A provider as Settings shows it: never its key, only whether it has one.
 #[derive(Serialize)]
-struct Summary {
+pub(super) struct Summary {
     id: Uuid,
     kind: Kind,
     address: Option<String>,
@@ -139,6 +142,9 @@ async fn add(
     form: Result<Json<Form>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    if form.kind.signs_in() {
+        return Err(SIGNS_IN);
+    }
     let sent = Sent {
         kind: form.kind,
         address: form.address.as_deref(),
@@ -191,10 +197,10 @@ async fn editable(state: &AppState, id: Uuid, revision: DateTime<Utc>) -> ApiRes
         .await
         .map_err(error::internal("read an AI provider"))?
         .ok_or(NOT_FOUND)?;
-    if current.updated_at == revision {
-        Ok(current)
-    } else {
-        Err(CHANGED)
+    match current {
+        current if current.kind.signs_in() => Err(SIGNS_IN),
+        current if current.updated_at == revision => Ok(current),
+        _ => Err(CHANGED),
     }
 }
 
@@ -225,9 +231,10 @@ async fn remove(
 ) -> ApiResult {
     let removed = store::remove(&state.pool, id)
         .await
-        .map_err(error::internal("remove an AI provider"))?;
-    if !removed {
-        return Err(NOT_FOUND);
+        .map_err(error::internal("remove an AI provider"))?
+        .ok_or(NOT_FOUND)?;
+    if removed.kind.signs_in() {
+        super::chatgpt::revoke(&state, &removed).await;
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -326,7 +333,7 @@ fn sealed(state: &AppState, id: Uuid, sent: &Sent<'_>) -> ApiResult<Option<Vec<u
         .transpose()
 }
 
-fn saved(outcome: Outcome) -> ApiResult<Summary> {
+pub(super) fn saved(outcome: Outcome) -> ApiResult<Summary> {
     match outcome {
         Outcome::Saved(saved) => Ok(Summary::from(saved)),
         Outcome::Missing => Err(NOT_FOUND),

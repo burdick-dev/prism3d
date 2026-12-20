@@ -1,0 +1,51 @@
+//! A saved sign-in is refreshed when it is about to expire, once at a time, and one ChatGPT no
+//! longer accepts asks the person to sign in again.
+
+use reqwest::StatusCode;
+
+#[tokio::test]
+async fn an_expiring_sign_in_is_refreshed_before_it_lists_models() {
+    let (_db, workshop, ada) = crate::signed_in().await;
+    let connected = workshop.connected(&ada, "short").await;
+    let before = workshop.sealed().await;
+
+    let (one, two) = tokio::join!(
+        workshop.models(&ada, &connected["id"]),
+        workshop.models(&ada, &connected["id"]),
+    );
+    assert_eq!((one.0, two.0), (StatusCode::OK, StatusCode::OK));
+    assert_eq!(workshop.accounts.refreshes(), 1);
+    assert_ne!(workshop.sealed().await, before);
+    let (status, _) = workshop.models(&ada, &connected["id"]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(workshop.accounts.refreshes(), 1);
+    assert_eq!(
+        workshop.listed(&ada).await[0]["updated_at"],
+        connected["updated_at"]
+    );
+}
+
+#[tokio::test]
+async fn a_sign_in_chatgpt_no_longer_accepts_asks_to_sign_in_again() {
+    let (_db, workshop, ada) = crate::signed_in().await;
+    let connected = workshop.connected(&ada, "short-revoked").await;
+    let (status, refused) = workshop.models(&ada, &connected["id"]).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(refused["code"], "sign_in_again");
+    assert_eq!(
+        refused["error"],
+        "ChatGPT no longer accepts this sign-in. Sign in again."
+    );
+    assert_eq!(workshop.listed(&ada).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_refresh_that_fails_otherwise_keeps_the_sign_in() {
+    let (_db, workshop, ada) = crate::signed_in().await;
+    let connected = workshop.connected(&ada, "short-broken").await;
+    let before = workshop.sealed().await;
+    let (status, refused) = workshop.models(&ada, &connected["id"]).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(refused["code"], "provider_error");
+    assert_eq!(workshop.sealed().await, before);
+}

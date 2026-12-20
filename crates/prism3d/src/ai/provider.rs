@@ -22,18 +22,31 @@ pub enum Kind {
     Openai,
     Gemini,
     Xai,
+    /// A ChatGPT plan, connected by signing in with ChatGPT rather than with a key.
+    Chatgpt,
     OpenaiCompatible,
 }
 
 impl Kind {
     /// Every kind this version knows, as the database names them. Reads keep to these, so a kind a
     /// newer Prism3D adds is passed over here rather than failing the whole list mid-upgrade.
-    pub const KNOWN: [&'static str; 5] =
-        ["anthropic", "openai", "gemini", "xai", "openai_compatible"];
+    pub const KNOWN: [&'static str; 6] = [
+        "anthropic",
+        "openai",
+        "gemini",
+        "xai",
+        "chatgpt",
+        "openai_compatible",
+    ];
 
     /// Native providers have their own address and always need a key.
     pub fn native(self) -> bool {
         self != Self::OpenaiCompatible
+    }
+
+    /// ChatGPT is connected by signing in, never with a key a form sends.
+    pub fn signs_in(self) -> bool {
+        self == Self::Chatgpt
     }
 }
 

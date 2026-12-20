@@ -9,8 +9,8 @@ use rcgen::{
 
 pub struct TestCa(CertifiedIssuer<'static, KeyPair>);
 
-impl TestCa {
-    pub fn new() -> Self {
+impl Default for TestCa {
+    fn default() -> Self {
         let mut params = CertificateParams::default();
         params
             .distinguished_name
@@ -20,7 +20,9 @@ impl TestCa {
         let key = KeyPair::generate().expect("generate fixture CA key");
         Self(CertifiedIssuer::self_signed(params, key).expect("sign fixture CA certificate"))
     }
+}
 
+impl TestCa {
     pub fn certificate_der(&self) -> Vec<u8> {
         self.0.der().to_vec()
     }
@@ -53,13 +55,7 @@ impl TestCa {
     }
 }
 
-impl Default for TestCa {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 pub fn bambu_ca() -> &'static TestCa {
     static CA: OnceLock<TestCa> = OnceLock::new();
-    CA.get_or_init(TestCa::new)
+    CA.get_or_init(TestCa::default)
 }

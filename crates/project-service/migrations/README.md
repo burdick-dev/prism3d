@@ -141,3 +141,10 @@ consent digest. Starting a replacement does not erase the current grant.
 Disconnecting deletes both. Keep `PROJECT_COMMUNITY_KEY` separate from the
 database backup. Restoring an old backup may restore previously disconnected
 grants; revoke those authorizations at the provider as well.
+
+Migration 21 adds private standalone artifacts and a view of location
+references shared by projects and artifacts. The upload ID is a per-profile
+retry receipt. Original bytes and 3MF parts use the existing managed store;
+no projects, queue entries or jobs are backfilled. Upgrade all Projects
+instances together: older writers do not check artifact references when
+removing or rebinding locations. Back up both the database and the blobs.

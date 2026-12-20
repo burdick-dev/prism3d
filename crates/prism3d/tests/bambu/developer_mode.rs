@@ -343,8 +343,9 @@ async fn reused_credentials_need_the_revision_the_person_confirmed() -> TestResu
         .as_str()
         .expect("a Bambu binding has a revision");
     let path = format!("/{id}");
-    let mut body = json!({"name": "X1C", "model": "bambu-x1c", "address": address, "bambu_controls": "manual"});
+    let mut body = json!({"name": "P1S", "model": "bambu-p1s", "address": address, "bambu_controls": "manual"});
     assert_eq!(post(&app, &path, body.clone()).await?.status(), 409);
+    // A door-sensor model edit still accepts a fresh, successfully probed confirmation.
     body["connection_revision"] = json!(old);
     assert_eq!(post(&app, &path, body.clone()).await?.status(), 204);
     let saved = listed_when(&app, |printer| printer["bambu_controls"] == "manual").await;

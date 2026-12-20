@@ -38,8 +38,77 @@ async fn accept_mode(pool: &PgPool, printer: &Connection, observed: BambuObserva
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::printers::protocol::{DeveloperMode, Protocol};
+    use crate::printers::models;
+    use crate::printers::protocol::{BambuControls, DeveloperMode, Protocol, Target};
+    use crate::printers::store::Changes;
+    use std::task::{Context, Poll, Waker};
     use uuid::Uuid;
+
+    #[tokio::test]
+    async fn a_model_edit_winning_the_lock_cannot_pass_manual_consent_to_its_successor()
+    -> Result<(), sqlx::Error> {
+        let db = test_support::postgres().await;
+        let pool = &db.pool;
+        crate::migrate(pool).await.expect("migrate");
+        let target = Target {
+            address: "printer.test",
+            username: None,
+            serial: Some("serial"),
+            secret: Some("code"),
+        };
+        let (id, revision) = store::insert(
+            pool,
+            "X1C",
+            None,
+            target,
+            models::find("bambu-x1c").unwrap(),
+            Some((DeveloperMode::Unverified, BambuControls::Manual)),
+        )
+        .await?;
+        let outgoing = store::connection(pool, id).await?.unwrap();
+        assert_eq!(store::manual_for(pool, &outgoing).await?, Some(true));
+
+        let sessions = Sessions::default();
+        let edit_gate = sessions.configuration().lock().await;
+        let record = sessions.mode_recorder(pool, &outgoing);
+        let mut off = record(BambuObservation {
+            mode: DeveloperMode::Off,
+            conclusive_seen: true,
+        });
+        // The reader classified Off, but the edit already holds the configuration lock.
+        assert_eq!(
+            off.as_mut().poll(&mut Context::from_waker(Waker::noop())),
+            Poll::Pending
+        );
+        let successor_revision = Uuid::new_v4();
+        let changes = Changes {
+            name: "P1S",
+            location: None,
+            model: models::find("bambu-p1s").unwrap(),
+            target,
+            reconnect: false,
+            camera: None,
+            revision,
+            restart_as: Some(successor_revision),
+            observed_bambu_version: None,
+            developer_mode: None,
+            bambu_manual: None,
+        };
+        assert!(store::update(pool, id, changes).await?);
+        let successor = store::connection(pool, id).await?.unwrap();
+        assert_eq!(successor.revision, successor_revision);
+        assert_eq!(store::manual_for(pool, &successor).await?, Some(false));
+        drop(edit_gate);
+        assert!(
+            !off.await,
+            "retired evidence cannot write to the new revision"
+        );
+
+        let record = sessions.mode_recorder(pool, &successor);
+        assert!(record(BambuObservation::default()).await);
+        assert_eq!(store::manual_for(pool, &successor).await?, Some(false));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn a_closed_store_cannot_accept_a_live_observation() -> Result<(), sqlx::Error> {

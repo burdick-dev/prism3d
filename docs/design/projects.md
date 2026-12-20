@@ -12,11 +12,13 @@ In Prism3D, use **Printers**, **Filament**, **Library**, **Workspace**, **Settin
 
 | Address | Destination |
 | --- | --- |
-| `/projects`, `/projects/`, `/projects/discover` | Library → Discover |
-| `/projects/library` | Library → Projects (the new Library link) |
-| `/projects/library/import` | Import a project |
-| `/projects/library/{id}` | The requested project, not the list |
-| `/projects/workspace` | Workspace → My Designs |
+| `/library` | Library → Projects |
+| `/library/discover` | Library → Discover |
+| `/library/import` | Import a project |
+| `/library/{id}` | The requested project, not the list |
+| `/workspace` | Workspace → My Designs |
+
+Keep `/projects`, `/projects/` and `/projects/discover` as Discover bookmarks. Existing `/projects/library` and `/projects/workspace` links, including imports and project details, still work. Use the short paths for new links. Explain on the sign-in screen that Library and Workspace need a profile even when the workshop is open, and offer a way back.
 
 Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) with direct loads, reload, Back and Forward. Mark the containing destination active, including on detail pages. Return a signed-out visitor to the requested destination after sign-in, even when the rest of the workshop is open. Do not turn an unavailable project into an unrelated Discover page. Restore selection, scroll position and focus to the invoking control when returning from a detail or cancelling an action. Test keyboard and phone navigation as well as pointer input.
 

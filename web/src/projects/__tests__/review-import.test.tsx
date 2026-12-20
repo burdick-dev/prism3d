@@ -196,7 +196,7 @@ test("bad drops and partial downloads stay local and cancel saves nothing", asyn
   await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/download/i));
   await user.upload(await choose(), file("model.stl"));
   await user.click(await screen.findByRole("button", { name: "Cancel" }));
-  expect(window.location.pathname).toBe("/projects/library");
+  expect(window.location.pathname).toBe("/library");
   expect(api.sent("POST", grouped)).toHaveLength(0);
 });
 
@@ -332,7 +332,7 @@ test.each(["malformed", "lost"])(
     await user.upload(await choose(), file("clip.stl"));
     await screen.findByLabelText("Save to");
     await user.click(save());
-    await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
+    await waitFor(() => expect(window.location.pathname).toBe("/library/saved"));
     expect(api.sent("POST", grouped)).toHaveLength(1);
   },
 );

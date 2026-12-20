@@ -3,9 +3,10 @@ import { defineConfig } from "vite";
 import { appearanceHead } from "./vite.appearance.ts";
 
 // Bundled Projects is a separate build, but uses the workshop's shell and sign-in.
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   root: "projects",
-  base: "/projects/",
+  // The dev server owns its whole port. Only built assets need a shared prefix.
+  base: command === "serve" ? "/" : "/projects/",
   plugins: [appearanceHead(), react()],
   build: {
     outDir: "../dist-projects",
@@ -20,4 +21,4 @@ export default defineConfig({
       "/assets": "http://127.0.0.1:8080",
     },
   },
-});
+}));

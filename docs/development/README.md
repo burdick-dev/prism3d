@@ -36,7 +36,7 @@ When [Inboxes are configured](../guides/projects-library.md#set-up-an-optional-i
 
 ### Start a project with a local design
 
-`POST /api/projects/library/local` starts one writer-private project from the signed-in person's own design. This is an API for clients that have already reviewed the file and destination locally. It does not switch the existing Discover, Inbox or **Import 3MF** screens to the proposed [reviewed intake workflow](library-intake.md#transition-from-immediate-3mf-uploads). Do not use it for third-party downloads or production submissions.
+`POST /api/projects/library/local` starts one writer-private project from a local file, including a completed download. The person chooses the file and destination. Saving doesn't submit work for printing. Discover, Inbox and **Import 3MF** still use the single-3MF listing route.
 
 Read `X-Prism3D-Import-Scope` from `GET /api/projects/library` before selection. Send it unchanged with `X-Prism3D-Upload: 1` and these multipart fields:
 
@@ -44,11 +44,10 @@ Read `X-Prism3D-Import-Scope` from `GET /api/projects/library` before selection.
 | --- | --- |
 | `import_id` | Fresh UUID per intentional import. Retain it until the outcome is known. |
 | `location_id` | Explicit destination UUID from `GET /api/projects/storage/settings`. Never substitute a new default. |
-| `storage_basis` | `own_design` only. This records the person's declaration that this is their own design and they authorize storing it at the selected location. It does not prove ownership or grant other uses. |
-| `file` | One nonempty file up to 64 MiB. CAD (`fcstd`, `f3d`, `scad`, `sldprt`, `sldasm`, `ipt`, `cad`), exchange (`step`, `stp`, `iges`, `igs`), mesh (`stl`, `obj`, `ply`) or `3mf`. |
+| `file` | One nonempty file. CAD (`fcstd`, `f3d`, `scad`, `sldprt`, `sldasm`, `ipt`, `cad`), exchange (`step`, `stp`, `iges`, `igs`), mesh (`stl`, `obj`, `ply`) or `3mf`. |
 | `title`, `creator`, `license`, `source_url` | Optional attribution. Omit an absent listing. If supplied, the URL must be HTTP(S) without credentials and is never fetched. |
 
-The session determines ownership. A missing, repeated or mismatched scope returns 412. A successful save returns 201 and a Library project. Local receipts include the project `id`, logical `file_id` and initial `revision_id`, not the latest save. The `kind` field is `source`, `exchange` or `mesh` for opaque files; omitted means `print` for compatibility with existing 3MF projects. A missing `source_url` is JSON null, including in working manifests and snapshots. File histories record the initial origin as `own_design`.
+The session identifies the writer, not the designer. A missing, repeated or mismatched scope returns 412. A successful save returns 201 and a Library project. Local receipts include the project `id`, logical `file_id` and initial `revision_id`, not the latest save. The `kind` field is `source`, `exchange` or `mesh` for opaque files; omitted means `print` for compatibility with existing 3MF projects. A missing `source_url` is JSON null, including in working manifests and snapshots. New imports use `attributed_import` even when credit is unknown. Older clients explicitly sending `storage_basis=own_design` retain that origin and retry identity.
 
 After a lost response, `GET /api/projects/library/receipts/{import_id}` returns the current project with the original revision ID, without another upload or Inbox read. This works for both import routes. Only the importing profile with current membership can read the receipt. Retrying the same local selection returns 200 after commit; changing the bytes, filename, attribution, title or destination under the same ID returns 409. Legacy listing retries still replay by ID. Never switch routes on retry.
 
@@ -56,9 +55,9 @@ After a lost response, `GET /api/projects/library/receipts/{import_id}` returns 
 
 ### Import a reviewed group of local designs
 
-`POST /api/projects/library/grouped` accepts the same upload and profile headers as `/local`. Choose one private project and one location. Use `own_design` only for the person's own designs. Use [per-entry review](#per-revision-credit-and-permissions) for separately licensed files. A writer cannot use this route for a shared project. It does not download from a community or interpret license text.
+`POST /api/projects/library/grouped` accepts the same upload and profile headers as `/local`. Choose one private project and one location. Each entry can have its own [credit](#per-revision-credit). A writer cannot use this route for a shared project. It does not download from a community or interpret license text.
 
-Review the names, grouping, destination and managed storage use **on the device**. `previewIntake` in `web/src/projects/data/intake.ts` groups supplied names by stem for comparison only. It accepts listed Inbox selections and already enumerated ZIP paths, not ZIP bytes. For an existing project supply its ID, location revision and loaded history. The check rejects stale generations, unknown models or parents, incompatible extensions, blocked remix permissions and multiple updates to one logical file, even across branches. It neither authorizes nor starts a transfer. The browser chooser is not enabled yet.
+Review names, grouping and destination **on the device**. `previewIntake` in `web/src/projects/data/intake.ts` groups names by stem for comparison only. It accepts listed Inbox selections and already enumerated ZIP paths, not ZIP bytes. For an existing project supply its ID, location revision and loaded history. The check rejects stale generations, unknown models or sources, incompatible extensions and multiple updates to one logical file, even across branches. It neither authorizes nor starts a transfer. The browser chooser is not enabled yet.
 
 Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by each loose entry's UUID, and optionally one `.zip` part named `bundle`. Give every file a different UUID, even identical files. A ZIP entry uses `member` instead of a loose part. Match every regular member by its exact UTF-8 path. The example takes a loose STEP file and one profile from a ZIP:
 
@@ -66,7 +65,6 @@ Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by ea
 {
   "import_id": "754aea52-2271-474c-b472-8085b0bc0bb9",
   "location_id": "2fa06ce1-3122-4354-80db-322e81ba0933",
-  "storage_basis": "own_design",
   "destination": {
     "type": "new",
     "title": "Bracket",
@@ -81,15 +79,16 @@ Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by ea
 
 - **New:** the initial entry belongs to `initial_model` and supplies the Library presentation. Omit `title` for the usual fallback. Other files may join that model or use `{"type":"project"}` to stay unassigned.
 - **Existing:** set `destination` to `{"type":"existing","project_id":"…","location_revision":"…","generation":3}` using current project details and `/files`. Use `project`, `{"type":"model","model_id":"…"}` or `{"type":"revision","parent_revision_id":"…"}`. Only the last updates a file. Choose at most one update per logical file and keep its extension. A changed generation, location or audience requires fresh review.
-- **Inbox:** with `storage_basis: "reviewed"`, an entry can specify `"inbox":{"name":"Downloads","file_name":"clip.3mf","version":"…"}` instead of a loose part or `member`. Use the exact folder name and 3MF name and version returned to this profile. Include a per-entry permission even for your own design. A plan with only Inbox entries needs no file parts. The service checks the receipt before opening the Inbox. A new import requires the listed version to still be accessible and unchanged. Credit records `method: "inbox"`, not the folder or version.
-- **Limits:** 1–32 designs, the same formats as `/local`, 64 MiB combined across loose uploads, the ZIP and Inbox originals, 64 MiB per member, 128 ZIP entries including directories, eight path components, 512 MiB total originals plus expanded 3MF parts, and 2,048 retained parts. Unsafe paths, normalized collisions, links, nested bundles, unreviewed members and invalid packages reject the group before storage. ZIP paths never become working paths.
+- **Inbox:** an entry can specify `"inbox":{"name":"Downloads","file_name":"clip.3mf","version":"…"}` instead of a loose part or `member`. Use the exact folder name and 3MF name and version returned to this profile. A plan with only Inbox entries needs no file parts. The service checks the receipt before opening the Inbox. A new import requires the listed version to still be accessible and unchanged. Credit records `method: "inbox"`, not the folder or version.
+- **Files:** 1–32 designs, the same formats as `/local`. Multipart handlers stream originals to temporary storage without a fixed byte cutoff on a file or selection. Provide space for concurrent transfers, temporary files, decoded parts and editable copies. Storage capacity, proxy configuration and transfer timeouts still apply.
+- **Archive safety:** allow 128 ZIP entries including directories, eight path components, 512 MiB total bytes unpacked and 2,048 retained 3MF parts. A 3MF inside a ZIP counts both its extracted member and decoded parts; loose and Inbox originals do not consume expansion space until decoded. Unsafe paths, normalized collisions, links, nested bundles, unselected members and invalid packages reject the group before storage. ZIP paths never become working paths.
 - **Timeouts:** upload and staging each have 120 seconds. A staging timeout returns 503, not the 413 used for size limits. Storage has 180 seconds per file and at most 720 seconds for the entire selection. Do not apply a single-file client timeout to a group; look up the receipt after an uncertain response.
 - **Result:** 201 with `project_id` and ordered `entries` containing `id`, `file_id`, `revision_id` and, for ZIP files, `member` and `bundle_sha256`. Only member originals are retained, not the enclosing ZIP. The transaction advances the working generation once. A failure publishing the editable directory after commit does not undo the receipt.
 - **Recovery:** `GET /api/projects/library/receipts/{import_id}` returns the grouped result for the importing profile with current access. `recoverGroup` checks the project, entry order, IDs and ZIP member paths without submitting anything. A miss is not permission to transfer. An identical retry returns 200, even after the Inbox file disappears. Keep entry order, IDs, decisions, Inbox versions, filenames and bytes (including the ZIP) unchanged. Reusing a committed ID for a different selection or route returns 409. A new project or intentional second import needs a fresh ID.
 
-### Per-revision credit and permissions
+### Per-revision credit
 
-For `storage_basis: "reviewed"`, every grouped entry needs its own `permission`. Include `attribution` when known. Example entry:
+Use `creditPlan` to validate and attach optional `attribution` by entry ID without sending files. Omit unknown fields. Example entry:
 
 ```json
 {
@@ -102,36 +101,13 @@ For `storage_basis: "reviewed"`, every grouped entry needs its own `permission`.
     "source_url": "https://example.org/bracket",
     "license": "Personal use",
     "license_url": "https://example.org/terms"
-  },
-  "permission": {
-    "basis": "permission",
-    "evidence": {"granted_by": "Designer", "reference": "Approval letter, section 2"},
-    "uses": {
-      "managed_storage": "allowed",
-      "editable_copy": "allowed",
-      "zip_export": "restricted"
-    }
   }
 }
 ```
 
-1. Review locally before sending files, previews or evidence. Use `reviewStorage` with a complete grouping, location and decisions keyed by entry ID. It performs no network I/O. Discard the review on a change of profile, selection, destination or audience. Never retry a rejected selection through an unreviewed route.
-2. Each declaration requires `managed_storage` and `editable_copy` explicitly `allowed`. A `permission` basis needs both evidence fields. The `own_design` basis is a declaration by the importing person and requires no letter. Neither the server nor the client can verify legal ownership. Use a private reference, not credentials, proof documents or signed links. Text is limited to 4,096 UTF-8 bytes per field, within the 64 KiB plan. URLs must be credential-free HTTP(S). No URL is fetched.
-3. The server checks every entry, scope and destination. Malformed declarations return 422; unresolved or restricted storage returns 403 before any managed file is stored. The receipt fingerprint includes the submitted claims, evidence and decisions. Committed pre-review requests keep their original fingerprints.
-4. `/files` and snapshot entries expose `attribution` with the acquisition `method`, `acquired_at` (Library save time), `user` and `embedded` claims. Missing facts stay absent. `permissions` contains the declared basis and uses, not evidence. A parent, input or nearby file is not the author of the new save. The exact parent and input IDs retain the credit chain.
-5. `remix` covers creating edits and conversions from exact sources. Snapshot `zip_export` and `restore` check every selected revision and historical dependency. The server rechecks current scope and lineage, including inputs recorded after capture. `restricted` wins over `unknown`; neither permits the action. A mixed set with unreviewed saves is unknown unless restricted. Entirely `unreviewed` histories retain the pre-transition behavior; that state is not evidence of permission. No declaration authorizes a new storage location, sharing, commercial use or production.
+Each supplied field is nonempty and at most 4,096 UTF-8 bytes, within the 64 KiB plan. URLs must be credential-free HTTP(S) addresses and are never fetched. `/files` and snapshot entries expose `attribution` with `method`, `acquired_at` (Library save time), `user` and `embedded` claims. Edits keep their own credit; exact parent and input IDs trace earlier contributions. Snapshot downloads include credit and restoration remaps the revision IDs.
 
-Snapshot ZIPs include credit but not permission declarations or private proof. Restoring remaps revision IDs and keeps the source credit and review scope. An original download remains a member operation, not a license to redistribute. The new review API does not change the immediate-upload behavior of Discover or Inbox. See the [coordinated client transition](library-intake.md#transition-from-immediate-3mf-uploads).
-
-#### Review a saved revision
-
-Permission to make an edit is not permission to use the result. After a browser save or external capture, use `PUT /api/projects/library/{id}/revisions/{revision}/permission` with the same upload and import-scope headers as `/local`. Send `{"location_revision":"…","permission":{…}}` with the current project binding and the same per-entry declaration described above. This is an API operation; the new chooser is not required.
-
-Only the profile that saved, reviewed or automatically captured the revision can attach its first declaration, while it remains the sole member and a writer. The JSON limit is 64 KiB, including escaping. A matching retry returns 204. A stale binding, changed audience, concurrent copy or attempt to replace a review returns 409. Missing access or a revision outside this project returns 404. This neither resends bytes nor changes the generation, credit or lineage. Reopen the history or snapshot to see current decisions. All recorded parents and inputs are still checked independently.
-
-Once a project has a review, new editable copies wait until every current revision has its own review. The immutable save remains available. Review any outstanding revisions, then prepare the working directory again. Recording an external edit already present at its verified path does not create a new copy. A missing copy still needs permission before restoration.
-
-Automatic capture advertises only due edits whose exact parents and transitive sources permit remix. Other changes remain visible for inspection. Applying an edit checks again. A 403 on an automatic save triggers a fresh scan without retrying the same observation. Uncertain saves still pause capture.
+License text is informational. Only authenticated access, project membership and the operation's storage and file checks govern Library actions. New clients omit `storage_basis` and `permission`. Older grouped and revision-start payloads retain their v1 retry fingerprints; declarations are not stored or enforced. The revision `/permission` endpoint is retired. Responses no longer expose `permissions`, `zip_export` or `restore` decisions. Existing private records remain in the database, not in copies, working manifests or exports.
 
 If inline credit alone would take an editable `project.json` over 4 MiB, the compact manifest sets `attribution_source` to `revision_id` and omits **all** inline revision credit. Resolve each ID in `/files`. This does not truncate history, remove ZIP attribution or relax the size limit on the underlying working manifest.
 
@@ -149,17 +125,11 @@ If inline credit alone would take an editable `project.json` over 4 MiB, the com
     "location_revision": "bb018d3b-c5f5-46d8-9897-04add5604eb4",
     "generation": 3
   },
-  "destination": {"type": "new", "title": "Bracket variant"},
-  "permission": {
-    "basis": "permission",
-    "evidence": {"granted_by": "Designer", "reference": "Approval letter, section 2"},
-    "uses": {"managed_storage": "allowed", "editable_copy": "allowed"}
-  }
+  "destination": {"type": "new", "title": "Bracket variant"}
 }
 ```
 
 - **New model:** replace `destination` with `{"type":"new_model","project_id":"…","location_revision":"…","generation":4,"name":"Variant"}`. This can be the source project. Use the destination's current `location_id`. Adding a model leaves the project's original presentation intact.
-- **Permission:** the source, its edit parents and all recorded inputs must explicitly allow `remix`. [Review unreviewed saves](#review-a-saved-revision) first. Supply a separate declaration for the destination; `own_design` requires that basis throughout the source history. A copy cannot broaden ZIP export or restore permissions.
 - **History:** the service verifies the retained original and stores it at the destination. It never substitutes a rebuilt package. The new first revision has `origin: "revision"`, no edit parent and no input links. `/files` includes `source_revision` with `project_id` and `revision_id` only for current source members. Public `attribution.source_credits` survives loss of source access. Snapshot exports omit source IDs and private evidence.
 - **Recovery:** a 201 returns a [grouped receipt](#import-a-reviewed-group-of-local-designs) with one entry (`id` equals `import_id`, plus `model_id`, `file_id` and `revision_id`). Look up the receipt after a lost response. An identical retry returns 200. Changed intent, stale generation, changed binding or a newly shared project returns 409.
 
@@ -167,7 +137,7 @@ If inline credit alone would take an editable `project.json` over 4 MiB, the com
 
 `GET /api/projects/library/{id}/files` lists a member's project files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.
 
-`POST` to the same URL requires write access, `X-Prism3D-Upload: 1` and multipart `save_id` (UUID), `file` (one non-empty file, at most 64 MiB) and optional `parent_revision_id`. Omitting the parent adds a file. A parent must belong to this project; the extension must match ignoring case. A successful save returns 201 with `file_id` and `revision_id`. Retrying the same save returns 200 with the same IDs. Reusing the ID for different input or moving the project during storage returns 409. Publication rechecks the project binding and writer before committing.
+`POST` to the same URL requires write access, `X-Prism3D-Upload: 1` and multipart `save_id` (UUID), `file` (one non-empty file) and optional `parent_revision_id`. Omitting the parent adds a file. A parent must belong to this project; the extension must match ignoring case. A successful save returns 201 with `file_id` and `revision_id`. Retrying the same save returns 200 with the same IDs. Reusing the ID for different input or moving the project during storage returns 409. Publication rechecks the project binding and writer before committing.
 
 For a downloaded file, include one optional multipart text field `source_url` (credential-free HTTP or HTTPS, at most 4,096 UTF-8 bytes). Omit it if unknown. The supplied spelling, including the profile fragment, belongs to this revision's `attribution.user.source_url` and the retry identity. Adding, changing or removing the address on a committed save ID conflicts. New 3MF saves also retain `attribution.embedded.profile_title` when present. Neither a listing nor a profile title chooses a parent, replaces the initial project presentation or grants rights.
 
@@ -191,7 +161,7 @@ Writers use these JSON requests:
 
 - `POST /models` and `PUT /models/{model}` accept `{"name":"Bracket"}`. Names are trimmed and limited to 80 characters; a case-insensitive duplicate in this project returns 409.
 - `PUT /files/{file}/model` accepts `{"model_id":"…"}` to assign the whole file or `{"model_id":null}` to unassign it. Omission is an error.
-- `PUT /revisions/{revision}/inputs` accepts a derivation once. An identical retry succeeds. Replacing an existing record or creating a cycle returns 409. A first annotation also returns 409 if this revision or a dependent save has already been [copied into a new history](#start-from-a-saved-revision). That copy's credit and permissions would no longer describe its sources. Save a new revision instead. The project lock serializes annotations with copy publication.
+- `PUT /revisions/{revision}/inputs` accepts a derivation once. An identical retry succeeds. Replacing an existing record or creating a cycle returns 409. A first annotation also returns 409 if this revision or a dependent save has already been [copied into a new history](#start-from-a-saved-revision). That copy's credit would no longer describe its sources. Save a new revision instead. The project lock serializes annotations with copy publication.
 
 Multipart `POST /files` also accepts `model_id` for a new file and `derivation` as a JSON text field for any save. Model membership on an edit follows its file. A derivation has 1–32 distinct inputs from other files within the project. Tool and settings are optional text (120 and 1,024 characters respectively); omit `derivation` when unknown. Replaying a save compares the original submitted model and input data, not later assignments or annotations.
 

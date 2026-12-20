@@ -49,18 +49,11 @@ fn stage_package(
 }
 
 impl StagedOriginal {
-    pub(super) fn capture(
-        mut input: File,
-        file_name: String,
-        limits: Limits,
-    ) -> Result<Self, ApiError> {
+    pub(super) fn capture(mut input: File, file_name: String) -> Result<Self, ApiError> {
         let size = input
             .metadata()
             .map_err(|_| ApiError::local("size upload"))?
             .len();
-        if size > limits.archive_bytes {
-            return Err(ApiError::size_limit());
-        }
         let (sha256, archive) =
             stage_bytes(&mut input, size).map_err(|_| ApiError::local("stage original bytes"))?;
         Ok(Self {
@@ -108,15 +101,10 @@ impl StagedFile {
         // Ordinary saves have no import receipt to check before decoding.
         // Reject invalid packages before creating a second spool.
         let parts = stage_package(&mut input, &file_name, limits)?;
-        StagedOriginal::capture(input, file_name, limits)?.finish(parts)
+        StagedOriginal::capture(input, file_name)?.finish(parts)
     }
 
-    pub(super) async fn store(
-        &self,
-        backend: &Backend,
-        limits: Limits,
-        lease: &Lease,
-    ) -> Result<(), ApiError> {
+    pub(super) async fn store(&self, backend: &Backend, lease: &Lease) -> Result<(), ApiError> {
         if let Some(parts) = &self.parts {
             store_parts(parts, backend, lease).await?;
         }
@@ -128,7 +116,7 @@ impl StagedFile {
             )
             .await?;
         if !stored {
-            self.original.verify(backend, limits, lease).await?;
+            self.original.verify(backend, lease).await?;
         }
         Ok(())
     }
@@ -197,8 +185,10 @@ fn read_verified(
 }
 
 impl Original {
-    async fn fetch(&self, backend: &Backend, limits: Limits) -> Result<TempDir, ApiError> {
-        if !(1..=limits.archive_bytes).contains(&self.size) {
+    async fn fetch(&self, backend: &Backend) -> Result<TempDir, ApiError> {
+        // The database stores signed lengths. Never trust a corrupt record
+        // to overflow the compressed spool budget.
+        if self.size == 0 || i64::try_from(self.size).is_err() {
             return Err(ApiError::storage("check original size"));
         }
         backend
@@ -209,13 +199,8 @@ impl Original {
             .await
     }
 
-    async fn verify(
-        &self,
-        backend: &Backend,
-        limits: Limits,
-        lease: &Lease,
-    ) -> Result<TempDir, ApiError> {
-        let spool = self.fetch(backend, limits).await?;
+    async fn verify(&self, backend: &Backend, lease: &Lease) -> Result<TempDir, ApiError> {
+        let spool = self.fetch(backend).await?;
         let original = self.clone();
         with_codec(lease.clone(), move || {
             read_verified(&spool, original.sha256, original.size, io::sink())?;
@@ -228,10 +213,9 @@ impl Original {
         &self,
         source: &Backend,
         destination: &Backend,
-        limits: Limits,
         lease: &Lease,
     ) -> Result<(), ApiError> {
-        let spool = self.verify(source, limits, lease).await?;
+        let spool = self.verify(source, lease).await?;
         destination
             .put_original(
                 self.sha256,
@@ -240,7 +224,7 @@ impl Original {
             )
             .await?;
         drop(spool);
-        self.verify(destination, limits, lease).await?;
+        self.verify(destination, lease).await?;
         Ok(())
     }
 }
@@ -248,10 +232,9 @@ impl Original {
 pub(super) async fn download(
     original: Original,
     backend: &Backend,
-    limits: Limits,
     lease: &Lease,
 ) -> Result<(File, u64), ApiError> {
-    let spool = tokio::time::timeout(STORAGE_TIMEOUT, original.fetch(backend, limits))
+    let spool = tokio::time::timeout(STORAGE_TIMEOUT, original.fetch(backend))
         .await
         .map_err(|_| ApiError::storage("time out reading original"))??;
     with_codec(lease.clone(), move || {

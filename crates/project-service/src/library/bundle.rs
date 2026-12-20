@@ -36,12 +36,15 @@ pub(super) fn unpack(input: File, limits: Limits) -> Result<BTreeMap<String, Fil
             }
             continue;
         }
-        if members.len() == MAX_FILES || entry.size() > limits.archive_bytes {
+        if members.len() == MAX_FILES {
             return Err(ApiError::size_limit());
         }
         remaining = remaining
             .checked_sub(entry.size())
-            .ok_or_else(ApiError::size_limit)?;
+            .ok_or(ApiError(
+                axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+                "This ZIP expands beyond the unpacking limit. Add the files separately or split the bundle.",
+            ))?;
         let name = name.to_owned();
         let file = spool(entry, &name)?;
         members.insert(name, file);
@@ -59,14 +62,6 @@ fn invalid() -> ApiError {
 }
 
 fn open_archive(mut input: File, limits: Limits) -> Result<ZipArchive<File>, ApiError> {
-    if input
-        .metadata()
-        .map_err(|_| ApiError::local("size ZIP"))?
-        .len()
-        > limits.archive_bytes
-    {
-        return Err(ApiError::size_limit());
-    }
     // ZipArchive builds an index before exposing len(), and coalesces equal
     // names. Read the raw count first, without allocating that index.
     let mut directory =

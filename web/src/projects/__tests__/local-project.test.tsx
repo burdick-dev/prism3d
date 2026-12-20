@@ -20,7 +20,7 @@ const local = {
 } satisfies Project;
 const exact = `${detail}/revisions/import/original`;
 
-function setup(record: Project = local, address = path, origin = "own_design") {
+function setup(record: Project = local, address = path, origin = "attributed_import") {
   const revision = { ...mesh, id: record.revision_id, file_name: record.file_name, origin, pinned: false };
   const file = {
     id: "part",
@@ -65,7 +65,8 @@ test("the first STEP revision offers its exact original, not a package rebuild",
   expect(row.queryAllByRole("link", { name: "Download 3MF" }).length).toBe(0);
   expect(row.queryAllByText(/rebuilt|plate/i).length).toBe(0);
   expect(row.getByRole("heading", { name: "bracket.step" })).toBeTruthy();
-  expect(row.getByText("Revision 1 · Own design")).toBeTruthy();
+  expect(row.getByText("Revision 1 · Imported file")).toBeTruthy();
+  expect(row.queryByText(/own design/i)).toBeNull();
   expect(row.getByText("Preview not supported")).toBeTruthy();
   expect(row.getByRole("button", { name: /Save revision from bracket.step/ })).toBeTruthy();
   expect(row.getByRole("button", { name: /Pin bracket.step/ })).toBeTruthy();
@@ -133,7 +134,7 @@ test("a local 3MF without a listing keeps embedded facts and both downloads", as
   expect(screen.getByText("Local file")).toBeTruthy();
   expect(screen.queryByRole("link", { name: /View on/ })).toBeNull();
   expect(screen.getByRole("img").getAttribute("src")).toBe(`${detail}/cover`);
-  expect(row.getByText(/Own design.*1 plate/)).toBeTruthy();
+  expect(row.getByText(/Imported file.*1 plate/)).toBeTruthy();
   expect(row.getByRole("link", { name: "Download original" }).getAttribute("href")).toBe(exact);
   expect(row.getByRole("link", { name: "Download 3MF" }).getAttribute("href")).toBe(
     `${detail}/revisions/import/download`,
@@ -189,7 +190,7 @@ test.each([{ digest: true }, { digest: false }])("snapshot uses original (digest
     id: "part",
     model_id: "clamp",
     kind: "exchange",
-    origin: "own_design",
+    origin: "attributed_import",
     revision_id: "import",
     revision_number: 1,
     derivation: null,

@@ -68,7 +68,7 @@ function ImportForm({ context }: { context?: ImportContext }) {
 
   return (
     <form className="project-panel library-import" aria-label="Import 3MF" onSubmit={submit}>
-      <p>Choose a completed 3MF and its listing. Check that you have permission to store it at this location.</p>
+      <p>Choose a completed 3MF and its listing.</p>
       <SaveTo choice={choice} />
       <fieldset disabled={!!choice.pinned}>
         <ImportFile {...file} />

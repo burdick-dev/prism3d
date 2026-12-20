@@ -75,7 +75,7 @@ impl Manifest {
                  select id, revision_number, parent_revision_id, origin, original
                  from project_file_revisions where file_id=f.id order by revision_number desc limit 1
              ) r on true
-             join project_revision_attribution a on a.revision_id=r.id
+             join project_revision_credits a on a.revision_id=r.id
              left join project_revision_lineage l on l.revision_id=r.id
              where f.project_id=$1 order by f.id",
         )
@@ -176,15 +176,6 @@ impl Manifest {
         // Bound the document before writing any copies, and again after
         // filling in hashes of pre-original, reconstructed packages.
         self.bytes()?;
-        // Adopting an already-present external edit records the observed
-        // path; it does not create another editable copy.
-        if self
-            .files
-            .iter()
-            .any(|entry| !prior.contains_key(&entry.path))
-        {
-            work.require_copy(tx).await?;
-        }
         for entry in &mut self.files {
             if let Some((size, hash)) = prior.get(&entry.path) {
                 entry.size = *size;
@@ -245,7 +236,7 @@ impl Entry {
         .execute(publication.pool)
         .await?;
         let file = self.content(publication, tx).await?;
-        // Fetching the original can outlive a change to the reviewed audience.
+        // The project can move or change while we fetch the original.
         work.check_current(tx).await?;
         let path = format!("{}/{}", work.directory(), self.path);
         publication
@@ -288,13 +279,8 @@ impl Entry {
             sha256: serde_json::from_value(self.sha256.clone().into())
                 .map_err(|_| ApiError::storage("read working file digest"))?,
         };
-        let (file, _) = original::download(
-            original,
-            publication.backend,
-            publication.limits,
-            &publication.lease,
-        )
-        .await?;
+        let (file, _) =
+            original::download(original, publication.backend, &publication.lease).await?;
         Ok(file)
     }
 

@@ -1,5 +1,7 @@
 //! The bundled Library API, backed by disposable Postgres and RustFS.
 
+#[path = "library/credit.rs"]
+mod credit;
 #[path = "library/design_links.rs"]
 mod design_links;
 #[path = "library/designs.rs"]
@@ -29,8 +31,6 @@ mod originals;
 mod presentation;
 #[path = "library/revisions.rs"]
 mod revisions;
-#[path = "library/rights.rs"]
-mod rights;
 #[path = "library/settings.rs"]
 mod settings;
 #[path = "library/snapshot_export.rs"]

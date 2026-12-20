@@ -8,25 +8,26 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
 use std::path::Path;
 
 use flate2::{Compression, bufread::GzDecoder, write::GzEncoder};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tempfile::{NamedTempFile, TempDir, TempPath};
-use zip::{CompressionMethod, ZipArchive, ZipWriter, result::ZipError, write::SimpleFileOptions};
+use zip::{
+    CompressionMethod, ZipArchive, ZipWriter, result::ZipError, unstable::read::ZipIterable,
+    write::SimpleFileOptions,
+};
 
 pub mod metadata;
 
 const MIB: u64 = 1024 * 1024;
 const MAX_PATH_BYTES: usize = 1024;
 
-/// Bounds for spooled local input. The HTTP layer must separately bound the
-/// incoming request and the number of concurrent imports.
+/// Bounds on the work of unpacking an archive, not on the original file.
 #[derive(Clone, Copy)]
 pub struct Limits {
-    pub archive_bytes: u64,
     pub expanded_bytes: u64,
     pub entries: usize,
 }
@@ -34,7 +35,6 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            archive_bytes: 64 * MIB,
             expanded_bytes: 512 * MIB,
             entries: 2048,
         }
@@ -161,8 +161,9 @@ pub fn stage<R: Read + Seek>(input: R, limits: Limits) -> Result<StagedPackage, 
 }
 
 fn check_archive<R: Read + Seek>(mut input: R, limits: Limits) -> Result<ZipArchive<R>, Error> {
-    if input.seek(SeekFrom::End(0))? > limits.archive_bytes {
-        return Err(Error::Limit("archive size"));
+    // Bound the directory before ZipArchive allocates an index for it.
+    if ZipIterable::try_new(&mut input, Default::default())?.len() > limits.entries {
+        return Err(Error::Limit("entry count"));
     }
     let mut archive = ZipArchive::new(input)?;
     if archive.len() > limits.entries {

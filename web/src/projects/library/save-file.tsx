@@ -1,8 +1,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Banner, Button, Select } from "../../ui";
 import { FileRejected, type FileRevision } from "../data/file-api";
-import { listingProblem } from "../data/import-file";
-import { selectionProblem } from "../data/intake-rights";
+import { listingProblem, missingSources, revisionProblem } from "../data/import-file";
 import type { Project } from "../data/library-api";
 import { newSaveId } from "../data/upload";
 import { useSaveFile } from "../data/use-library";
@@ -23,7 +22,7 @@ function operation({ project, parent }: FileActionProps) {
       action: "Add file",
       trigger: "Add file",
       style: "project-open",
-      hint: "One file up to 64 MiB.",
+      hint: "Choose one file.",
       description: () =>
         `Add a separate file to ${project.title}. To update a file, use Save revision on the earlier save.`,
     };
@@ -33,7 +32,7 @@ function operation({ project, parent }: FileActionProps) {
     action: "Save revision",
     trigger: `Save revision from ${label}`,
     style: "project-chip",
-    hint: "Keep the same extension. Up to 64 MiB.",
+    hint: "Keep the same extension.",
     description: (current = label) => (
       <>
         From <strong>{current}</strong>. All earlier revisions stay available.
@@ -76,7 +75,10 @@ function useFileAttempt({ project, parent }: FileActionProps) {
   const [file, setFile] = useState<File>();
   const [listing, setListing] = useState("");
   const source_url = listing.trim();
-  const fileError = selectionProblem(picker, parent?.revision, file);
+  const sources = parent ? [parent.revision.id, ...picker.ids] : picker.ids;
+  const fileError =
+    (file && revisionProblem(file, parent?.revision.file_name)) ??
+    (missingSources(picker.history, sources) ? "Reload the project to check the selected revisions." : undefined);
 
   function upload(selected: File) {
     // A lost response may hide a successful save. Replay the entire request unchanged.

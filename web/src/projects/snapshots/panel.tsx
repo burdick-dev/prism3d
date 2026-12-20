@@ -5,7 +5,7 @@ import type { Project } from "../data/library-api";
 import { fileCount } from "../data/project-presentation";
 import { LibraryReadFeedback } from "../library/parts";
 import { type Detail, type Summary, useSnapshot, useSnapshots } from "./api";
-import { CapturedFiles, SnapshotAction } from "./captured-files";
+import { CapturedFiles } from "./captured-files";
 import { Compare } from "./compare";
 import { CreateSnapshot, Release, RestoreSnapshot } from "./forms";
 import "./snapshots.css";
@@ -98,9 +98,7 @@ function SnapshotDetail({ project, snapshot, list, history }: Props & { snapshot
       {project.can_move && (
         <>
           {!snapshot.release && <Release snapshot={snapshot} />}
-          <SnapshotAction snapshot={snapshot} action="restore">
-            <RestoreSnapshot project={project} snapshot={snapshot} />
-          </SnapshotAction>
+          <RestoreSnapshot project={project} snapshot={snapshot} />
         </>
       )}
       <Compare snapshot={snapshot} history={history} list={list} />

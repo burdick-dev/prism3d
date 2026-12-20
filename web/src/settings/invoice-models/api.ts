@@ -1,5 +1,5 @@
-import type { Kind } from "../ai-providers/api";
-import { requestJson } from "../home-assistant/api";
+import { type Kind, type Provider, readProviders } from "../ai-providers/api";
+import { type Result, requestJson } from "../home-assistant/api";
 
 const path = "/api/ai/models/invoice";
 
@@ -38,4 +38,14 @@ export async function readModels(provider: string, signal?: AbortSignal) {
     { signal },
   );
   return offered.ok ? { ...offered, data: offered.data.models } : offered;
+}
+
+/** What the card needs: the person's choices and the providers they may use. */
+export type Setup = { choices: Choices; providers: Provider[] };
+
+export async function readSetup(signal: AbortSignal): Promise<Result<Setup>> {
+  const [choices, providers] = await Promise.all([readChoices(signal), readProviders(signal)]);
+  if (!choices.ok) return choices;
+  if (!providers.ok) return providers;
+  return { ok: true, data: { choices: choices.data, providers: providers.data.providers } };
 }

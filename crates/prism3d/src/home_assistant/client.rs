@@ -7,7 +7,7 @@ use futures::{FutureExt, SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
-use tokio::time::{Instant, sleep_until, timeout};
+use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::error::ProtocolError;
 use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
@@ -59,43 +59,17 @@ pub(super) fn workshop_url(input: &str) -> Option<String> {
     Some(url.as_str().trim_end_matches('/').to_owned())
 }
 
-pub(super) async fn check(connection: &Connection) -> Result<Heartbeat, Error> {
-    let socket = timeout(DEADLINE, authenticate(connection))
+/// Verify the same WebSocket path as discovery and controls, then close it.
+pub(super) async fn check(connection: &Connection) -> Result<(), Error> {
+    let mut socket = timeout(DEADLINE, authenticate(connection))
         .await
         .map_err(|_| Error::Unreachable)??;
-    let mut heartbeat = Heartbeat { socket, id: 0 };
-    heartbeat.ping().await?;
-    Ok(heartbeat)
-}
-
-/// Only JSON heartbeats run on this socket; discovery, readings and controls use their own.
-pub(super) struct Heartbeat {
-    socket: Socket,
-    id: u64,
-}
-
-impl Heartbeat {
-    pub(super) async fn next(&mut self, interval: Duration) -> Result<(), Error> {
-        let next = Instant::now() + interval;
-        // Keep reading while idle so a peer close doesn't wait for the next ping.
-        loop {
-            tokio::select! {
-                biased;
-                _ = sleep_until(next) => break,
-                reply = receive::<HeartbeatReply>(&mut self.socket) => {
-                    reply?.verify_not_rejected()?;
-                }
-            }
-        }
-        self.ping().await
-    }
-
-    async fn ping(&mut self) -> Result<(), Error> {
-        self.id += 1;
-        timeout(PONG_DEADLINE, exchange_ping(&mut self.socket, self.id))
-            .await
-            .map_err(|_| Error::HeartbeatTimedOut)?
-    }
+    let result = timeout(PONG_DEADLINE, exchange_ping(&mut socket, 1))
+        .await
+        .map_err(|_| Error::HeartbeatTimedOut)?;
+    // Send a close frame if ready, but do not wait for the peer after the check.
+    let _ = socket.close(None).now_or_never();
+    result
 }
 
 async fn exchange_ping(socket: &mut Socket, id: u64) -> Result<(), Error> {

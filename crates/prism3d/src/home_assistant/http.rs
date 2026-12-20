@@ -88,8 +88,8 @@ async fn test(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResul
         verify_recheck(&app, &current, &saved).await?;
         let connection = saved.connection;
         match result {
-            Ok(socket) => {
-                current.replace(connection.revision, connection.credentials, Some(socket));
+            Ok(()) => {
+                current.verified(connection.revision, connection.credentials);
             }
             Err(error) => {
                 if !saved.check.keep_retrying(error) {
@@ -111,11 +111,12 @@ async fn save(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResul
             let result = client::check(&saved.connection.credentials).await;
             let mut current = app.home_assistant.lock().await;
             verify_recheck(&app, &current, &saved).await?;
-            Ok(restart(
+            result.map_err(connection_error)?;
+            let connection = saved.connection;
+            Ok(verified_settings(
                 &mut current,
-                saved.connection.revision,
-                saved.connection.credentials,
-                result.map_err(connection_error)?,
+                connection.revision,
+                connection.credentials,
             ))
         }
     }
@@ -130,11 +131,11 @@ async fn save_draft(app: AppState, credentials: store::Connection) -> ApiResult<
             .map_err(internal("read Home Assistant settings revision"))?;
         (revision, current.generation())
     };
-    let socket = client::check(&credentials)
+    client::check(&credentials)
         .await
         .map_err(connection_error)?;
     // Once storage can change, finish updating its monitor even if the HTTP client leaves.
-    tokio::spawn(commit_draft(app, credentials, socket, revision, generation))
+    tokio::spawn(commit_draft(app, credentials, revision, generation))
         .await
         .map_err(internal("apply Home Assistant settings"))?
 }
@@ -142,7 +143,6 @@ async fn save_draft(app: AppState, credentials: store::Connection) -> ApiResult<
 async fn commit_draft(
     app: AppState,
     credentials: store::Connection,
-    socket: client::Heartbeat,
     expected_revision: Option<uuid::Uuid>,
     generation: u64,
 ) -> ApiResult<Json<Settings>> {
@@ -154,17 +154,16 @@ async fn commit_draft(
         .await
         .map_err(write_error("save Home Assistant settings"))?;
     current.configuration_changed();
-    Ok(restart(&mut current, revision, credentials, socket))
+    Ok(verified_settings(&mut current, revision, credentials))
 }
 
-fn restart(
+fn verified_settings(
     current: &mut monitor::Current,
     revision: uuid::Uuid,
     credentials: store::Connection,
-    socket: client::Heartbeat,
 ) -> Json<Settings> {
     let url = credentials.url.clone();
-    let status = current.replace(revision, credentials, Some(socket));
+    let status = current.verified(revision, credentials);
     Json(Settings::new(Some(url), Some(status)))
 }
 

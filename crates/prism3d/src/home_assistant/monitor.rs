@@ -1,4 +1,4 @@
-//! The server's one heartbeat task for the currently saved credential.
+//! Periodic, short-lived checks for the currently saved credential.
 
 use std::{sync::Arc, time::Duration};
 
@@ -12,8 +12,8 @@ use uuid::Uuid;
 
 use super::{client, store};
 
-const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
-const FIRST_RETRY: Duration = Duration::from_secs(1);
+const CHECK_INTERVAL: Duration = Duration::from_secs(30);
+const FIRST_RETRY: Duration = Duration::from_secs(5);
 const MAX_RETRY: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Serialize)]
@@ -57,7 +57,7 @@ impl HomeAssistantMonitor {
     pub async fn start(pool: &PgPool) -> sqlx::Result<Self> {
         let mut current = Current::default();
         if let Some(saved) = store::load(pool).await? {
-            current.replace(saved.revision, saved.credentials, None);
+            current.replace(saved.revision, saved.credentials, false);
         }
         Ok(Self(Arc::new(Mutex::new(current))))
     }
@@ -128,13 +128,12 @@ impl Current {
         self.latest_recheck == recheck.order
     }
 
-    pub(super) fn replace(
-        &mut self,
-        revision: Uuid,
-        credential: store::Connection,
-        checked: Option<client::Heartbeat>,
-    ) -> Status {
-        let status = if checked.is_some() {
+    pub(super) fn verified(&mut self, revision: Uuid, credential: store::Connection) -> Status {
+        self.replace(revision, credential, true)
+    }
+
+    fn replace(&mut self, revision: Uuid, credential: store::Connection, checked: bool) -> Status {
+        let status = if checked {
             Status::connected()
         } else {
             Status::Checking
@@ -165,48 +164,40 @@ impl Current {
     }
 }
 
-async fn run(
-    credentials: store::Connection,
-    mut checked: Option<client::Heartbeat>,
-    updates: watch::Sender<Status>,
-) {
-    let mut outage_start = None;
-    let mut delay = FIRST_RETRY;
+async fn run(credentials: store::Connection, checked: bool, updates: watch::Sender<Status>) {
+    let mut first_failure = None;
+    let mut delay = if checked {
+        CHECK_INTERVAL
+    } else {
+        Duration::ZERO
+    };
     loop {
-        let result = match checked.take() {
-            Some(socket) => Ok(socket),
-            None => client::check(&credentials).await.inspect(|_| {
-                updates.send_replace(Status::connected());
-            }),
-        };
-        let error = match result {
-            Ok(socket) => {
-                outage_start = None;
-                delay = FIRST_RETRY;
-                follow(socket, &updates).await
-            }
-            Err(error) => error,
-        };
-        if !error.can_retry() {
-            updates.send_replace(Status::not_connected(error));
-            return;
-        }
-        let now = Utc::now();
-        updates.send_replace(Status::Disconnected {
-            checked_at: now,
-            disconnected_at: *outage_start.get_or_insert(now),
-            reason: error.reason(),
-        });
         sleep(delay).await;
-        delay = (delay * 2).min(MAX_RETRY);
-    }
-}
-
-async fn follow(mut socket: client::Heartbeat, updates: &watch::Sender<Status>) -> client::Error {
-    loop {
-        if let Err(error) = socket.next(HEARTBEAT_INTERVAL).await {
-            return error;
-        }
-        updates.send_replace(Status::connected());
+        delay = match client::check(&credentials).await {
+            Ok(()) => {
+                updates.send_replace(Status::connected());
+                first_failure = None;
+                CHECK_INTERVAL
+            }
+            Err(error) if error.can_retry() => {
+                let now = Utc::now();
+                if let Some(disconnected_at) = first_failure {
+                    updates.send_replace(Status::Disconnected {
+                        checked_at: now,
+                        disconnected_at,
+                        reason: error.reason(),
+                    });
+                    (delay * 2).min(MAX_RETRY)
+                } else {
+                    // Confirm a transient failure before replacing the last good status.
+                    first_failure = Some(now);
+                    FIRST_RETRY
+                }
+            }
+            Err(error) => {
+                updates.send_replace(Status::not_connected(error));
+                return;
+            }
+        };
     }
 }

@@ -70,8 +70,8 @@ function StatusNotice({ state }: { state: Editor["status"]["state"] }) {
   if (state === "disconnected") {
     return (
       <Banner>
-        Sensor readings and plug controls from Home Assistant may be unavailable. Prism3D keeps trying to reconnect;
-        nothing needs to be saved again.
+        Sensor readings and plug controls from Home Assistant may be unavailable. Prism3D will keep checking; nothing
+        needs to be saved again.
       </Banner>
     );
   }

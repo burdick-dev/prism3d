@@ -227,8 +227,10 @@ async fn a_transient_try_now_failure_does_not_stop_the_disconnected_monitor() {
     remote.authenticate(&mut socket, TOKEN, true).await;
     respond_to_ping(&mut socket).await;
     wait_for_state(&http, &settings, "connected").await;
+    wait_for_close(&mut socket).await;
 
-    socket.send(Message::Close(None)).await.unwrap();
+    close_next_check(&mut remote, 31).await;
+    close_next_check(&mut remote, 6).await;
     let outage = wait_for_state(&http, &settings, "disconnected").await;
     let test = http
         .post(format!("{settings}/test"))
@@ -248,7 +250,7 @@ async fn a_transient_try_now_failure_does_not_stop_the_disconnected_monitor() {
         outage["disconnected_at"]
     );
 
-    advance_clock(Duration::from_secs(2)).await;
+    advance_clock(Duration::from_secs(11)).await;
     let mut retry = remote.connect().await;
     remote.authenticate(&mut retry, TOKEN, true).await;
     respond_to_ping(&mut retry).await;
@@ -256,7 +258,7 @@ async fn a_transient_try_now_failure_does_not_stop_the_disconnected_monitor() {
 }
 
 #[tokio::test]
-async fn startup_monitor_ignores_wrong_pongs_and_reconnects_after_an_outage() {
+async fn checks_close_each_socket_and_retry_without_flapping_after_one_miss() {
     let mut remote = MonitorRemote::start().await;
     let (_db, app) = remote.serve_with_saved_token().await;
     let settings = format!("{}{SETTINGS}", app.url);
@@ -277,17 +279,26 @@ async fn startup_monitor_ignores_wrong_pongs_and_reconnects_after_an_outage() {
         "GET must not open a socket"
     );
     assert!(send(&mut socket, json!({"type": "pong", "id": id})).await);
-    wait_for_state(&http, &settings, "connected").await;
+    let connected = wait_for_state(&http, &settings, "connected").await;
+    wait_for_close(&mut socket).await;
+    assert!(remote.incoming.try_recv().is_err(), "no idle socket");
 
-    advance_clock(Duration::from_secs(30)).await;
-    let next = ping(&mut socket).await;
-    assert!(next > id, "HA command IDs must increase on the same socket");
+    advance_clock(Duration::from_secs(31)).await;
+    let mut missed = remote.connect().await;
+    remote.authenticate(&mut missed, TOKEN, true).await;
+    ping(&mut missed).await;
     // A transport-layer pong does not satisfy the application heartbeat.
-    socket
+    missed
         .send(Message::Pong(Default::default()))
         .await
         .unwrap();
     advance_clock(Duration::from_secs(6)).await;
+    wait_for_close(&mut missed).await;
+    assert_eq!(read_json(&http, &settings).await["status"], connected);
+
+    advance_clock(Duration::from_secs(6)).await;
+    let mut second_miss = remote.connect().await;
+    second_miss.send(Message::Close(None)).await.unwrap();
     let disconnected = wait_for_state(&http, &settings, "disconnected").await;
     timestamp(&disconnected["disconnected_at"]);
     timestamp(&disconnected["checked_at"]);
@@ -297,20 +308,16 @@ async fn startup_monitor_ignores_wrong_pongs_and_reconnects_after_an_outage() {
         "reconnect must back off"
     );
 
-    advance_clock(Duration::from_secs(2)).await;
+    advance_clock(Duration::from_secs(11)).await;
     let mut retry = remote.connect().await;
     remote.authenticate(&mut retry, TOKEN, true).await;
-    let retry_id = ping(&mut retry).await;
-    assert!(send(&mut retry, json!({"type": "pong", "id": retry_id})).await);
+    respond_to_ping(&mut retry).await;
     let recovered = wait_for_state(&http, &settings, "connected").await;
     assert!(recovered.get("disconnected_at").is_none());
+    wait_for_close(&mut retry).await;
 
-    retry.send(Message::Close(None)).await.unwrap();
-    wait_for_state(&http, &settings, "disconnected").await;
-    assert!(
-        remote.incoming.try_recv().is_err(),
-        "closing must also back off"
-    );
+    close_next_check(&mut remote, 31).await;
+    assert_eq!(read_json(&http, &settings).await["status"], recovered);
 }
 
 #[tokio::test]
@@ -364,7 +371,7 @@ async fn a_refused_upgrade_is_terminal_and_provider_text_does_not_escape() {
 }
 
 #[tokio::test]
-async fn replacing_or_removing_a_connection_stops_the_previous_heartbeat_socket() {
+async fn replacing_or_removing_a_connection_cancels_an_in_flight_check() {
     let mut old = MonitorRemote::start().await;
     let (_db, app) = old.serve_with_saved_token().await;
     let settings = format!("{}{SETTINGS}", app.url);
@@ -373,6 +380,12 @@ async fn replacing_or_removing_a_connection_stops_the_previous_heartbeat_socket(
     old.authenticate(&mut old_socket, TOKEN, true).await;
     respond_to_ping(&mut old_socket).await;
     wait_for_state(&http, &settings, "connected").await;
+    wait_for_close(&mut old_socket).await;
+
+    advance_clock(Duration::from_secs(31)).await;
+    let mut old_probe = old.connect().await;
+    old.authenticate(&mut old_probe, TOKEN, true).await;
+    ping(&mut old_probe).await;
 
     let mut new = MonitorRemote::start().await;
     let new_settings = settings.clone();
@@ -384,13 +397,19 @@ async fn replacing_or_removing_a_connection_stops_the_previous_heartbeat_socket(
     new.authenticate(&mut new_socket, ROTATED_TOKEN, true).await;
     respond_to_ping(&mut new_socket).await;
     save.await.unwrap();
-    wait_for_close(&mut old_socket).await;
+    wait_for_close(&mut old_probe).await;
+    wait_for_close(&mut new_socket).await;
     assert_eq!(read_json(&http, &settings).await["url"], new.url);
+
+    advance_clock(Duration::from_secs(31)).await;
+    let mut new_probe = new.connect().await;
+    new.authenticate(&mut new_probe, ROTATED_TOKEN, true).await;
+    ping(&mut new_probe).await;
     assert_eq!(
         http.delete(&settings).send().await.unwrap().status(),
         StatusCode::NO_CONTENT
     );
-    wait_for_close(&mut new_socket).await;
+    wait_for_close(&mut new_probe).await;
     assert_eq!(
         read_json(&http, &settings).await,
         json!({"url": null, "token_saved": false})
@@ -401,6 +420,13 @@ async fn replacing_or_removing_a_connection_stops_the_previous_heartbeat_socket(
     assert!(new.incoming.try_recv().is_err());
 }
 
+async fn close_next_check(remote: &mut MonitorRemote, after_seconds: u64) {
+    advance_clock(Duration::from_secs(after_seconds)).await;
+    let mut socket = remote.connect().await;
+    socket.send(Message::Close(None)).await.unwrap();
+    wait_for_close(&mut socket).await;
+}
+
 async fn respond_to_ping(socket: &mut WebSocket) {
     let id = ping(socket).await;
     assert!(send(socket, json!({"type": "pong", "id": id})).await);
@@ -409,7 +435,7 @@ async fn respond_to_ping(socket: &mut WebSocket) {
 async fn wait_for_close(socket: &mut WebSocket) {
     let frame = timeout(Duration::from_secs(2), socket.recv())
         .await
-        .expect("old socket stayed open");
+        .expect("check socket stayed open");
     assert!(matches!(
         frame,
         None | Some(Err(_)) | Some(Ok(Message::Close(_)))

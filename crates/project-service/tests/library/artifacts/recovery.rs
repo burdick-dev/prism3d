@@ -2,23 +2,24 @@ use super::*;
 
 // Observe the actual wait on the uncommitted receipt, not a timing guess.
 async fn wait_for_retry(api: &Api) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let waiting: bool = sqlx::query_scalar(
-                "select exists(select from pg_stat_activity
-                 where datname=current_database() and wait_event_type='Lock'
-                   and query like 'insert into project_artifacts%'
-                   and cardinality(pg_blocking_pids(pid)) > 0)",
-            )
-            .fetch_one(api.pool())
-            .await
-            .unwrap();
-            if waiting {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
+    sqlx::query(
+        "do $wait$
+         declare deadline timestamptz := clock_timestamp() + interval '10 seconds';
+         begin
+             loop
+                 perform pg_stat_clear_snapshot();
+                 exit when exists (select from pg_stat_activity
+                    where datname=current_database() and wait_event_type='Lock'
+                      and query like 'insert into project_artifacts%'
+                      and cardinality(pg_blocking_pids(pid)) > 0);
+                 if clock_timestamp() >= deadline then
+                     raise exception 'retry did not wait for artifact receipt';
+                 end if;
+                 perform pg_sleep(0.01);
+             end loop;
+         end; $wait$",
+    )
+    .execute(api.pool())
     .await
     .unwrap();
 }

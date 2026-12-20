@@ -61,13 +61,24 @@ fn package_plates(package: &StagedPackage) -> Result<Vec<Plate>, ApiError> {
         let gzip = package
             .open_blob(part.digest())
             .map_err(|_| ApiError::local("open staged toolpath"))?;
-        plates.push(scan(GzDecoder::new(gzip), Some(number))?);
+        plates.push(scan_plate(gzip, part.size(), number)?);
     }
     if plates.is_empty() {
         return Err(unsupported());
     }
     plates.sort_by_key(|plate| plate.number);
     Ok(plates)
+}
+
+fn scan_plate(gzip: impl Read, size: u64, number: u32) -> Result<Plate, ApiError> {
+    // Staging already charged this part against the package expansion limit.
+    // Allow one extra byte to distinguish an exact EOF from a truncated read.
+    let mut decoded = GzDecoder::new(gzip).take(size + 1);
+    let plate = scan(&mut decoded, Some(number))?;
+    if decoded.limit() != 1 {
+        return Err(unsupported());
+    }
+    Ok(plate)
 }
 
 const MAX_LINE: u64 = 64 * 1024;
@@ -158,9 +169,46 @@ fn deposits_material(line: &str) -> bool {
         };
         match letter {
             "X" | "Y" => axis = true,
-            "E" => extrusion = value != 0.0,
+            "E" => extrusion |= value != 0.0,
             _ => {}
         }
     }
     axis && extrusion
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use flate2::{Compression, write::GzEncoder};
+
+    use super::*;
+
+    #[test]
+    fn a_valid_move_does_not_mask_a_plate_length_mismatch() -> std::io::Result<()> {
+        let motion = b"G1 X1 E1\n";
+        let mut gzip = GzEncoder::new(Vec::new(), Compression::fast());
+        gzip.write_all(motion)?;
+        let comments = b";\n".repeat(64 * 1024);
+        gzip.write_all(&comments)?;
+        let gzip = gzip.finish()?;
+        let size = (motion.len() + comments.len()) as u64;
+        assert!(scan_plate(&gzip[..], size, 1).is_ok());
+        for claimed in [motion.len() as u64, size - 1, size + 1] {
+            assert!(matches!(
+                scan_plate(&gzip[..], claimed, 1),
+                Err(ApiError(axum::http::StatusCode::UNPROCESSABLE_ENTITY, _))
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn extrusion_is_independent_of_word_order_and_still_requires_valid_motion() {
+        assert!(deposits_material("G1 X1 Y1 E1 E0"));
+        assert!(deposits_material("G2 E0 Y1 E1"));
+        assert!(!deposits_material("G3 Y1 E0 E0"));
+        assert!(!deposits_material("G1 X1 E1 Ebad"));
+        assert!(!deposits_material("G1 E1 E0"));
+    }
 }

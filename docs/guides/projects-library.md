@@ -26,11 +26,11 @@ If reverting is unavoidable, first back up the current state separately. Restore
 
 ## Find your projects
 
-The former **Projects** menu entry is now two destinations. Choose **Library → Projects** (`/projects/library`) to browse saved projects or **Library → Discover** to search model sites. Existing `/projects`, `/projects/` and `/projects/discover` bookmarks still open Discover. Import and individual project links keep their destinations.
+Choose **Library → Projects** (`/library`) to browse saved projects or **Library → Discover** (`/library/discover`) to search model sites. Existing `/projects`, `/projects/` and `/projects/discover` bookmarks still open Discover. Older Library, import, individual project and Workspace links still work.
 
-**Workspace → My Designs** (`/projects/workspace`) is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
+**Workspace → My Designs** (`/workspace`) is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
 
-Both destinations use your Prism3D profile. Even in an open workshop, sign in if prompted to return to the requested page. On a phone, open **Menu** to switch destinations.
+Library (including Discover) and Workspace require your Prism3D profile even when **Require sign-in** is off. Sign in to continue to the requested page, or choose **Back to workshop**. You don't have to turn on sign-in for everyone. On a phone, open **Menu** to switch destinations.
 
 ## Add files to Library
 

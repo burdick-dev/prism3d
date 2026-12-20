@@ -101,7 +101,7 @@
 	# Projects requires a valid Prism3D profile even when the workshop is open.
 	# Drop the caller's profile header before copying the session check's trusted profile.
 	# Keep the explicit order: Caddy otherwise runs forward_auth first.
-	@projectsApp path /projects /projects/*
+	@projectsApp path /library /library/* /workspace /workspace/ /projects /projects/*
 	handle @projectsApp {
                 route {
                         request_header -X-Prism3D-Profile
@@ -136,7 +136,7 @@
 	# The Projects link stays visible even when its upstream is unavailable.
 	# Only change the response for the Projects app, not the API or other apps.
 	handle_errors 502 {
-	        @projectsPage path /projects /projects/*
+	        @projectsPage path /library /library/* /workspace /workspace/ /projects /projects/*
 	        respond @projectsPage "Projects is unavailable. Ask the workshop administrator to check that the Projects service is running." 503
 	}
 }

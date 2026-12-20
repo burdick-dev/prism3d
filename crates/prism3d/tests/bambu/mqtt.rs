@@ -6,15 +6,20 @@ use std::time::Duration;
 
 use rumqttd::{
     Broker, Config, ConnectionSettings, Notification, RouterConfig, ServerSettings, TlsConfig,
+    local::{LinkError, LinkTx},
 };
 use serde_json::Value;
+
+type LinkResult<T> = Result<T, Box<LinkError>>;
 
 pub fn broker(
     serial: &str,
     code: &str,
     answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
 ) -> String {
-    serve_broker(serial, code, answer, false).0
+    let (address, broker) = setup(code);
+    serve_broker(serial, broker, answer);
+    address
 }
 
 #[allow(dead_code)] // A few test binaries reuse just `broker`.
@@ -22,21 +27,17 @@ pub fn reporting_broker(
     serial: &str,
     code: &str,
     answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
-) -> (String, impl FnMut(Value)) {
-    let (address, updates) = serve_broker(serial, code, answer, true);
-    let mut updates = updates.unwrap();
+) -> LinkResult<(String, impl FnMut(Value) -> LinkResult<()>)> {
+    let (address, broker) = setup(code);
+    let (mut updates, _) = broker.link("printer-updates").map_err(Box::new)?;
     let topic = format!("device/{serial}/report");
-    (address, move |report| {
+    serve_broker(serial, broker, answer);
+    Ok((address, move |report| {
         publish(&mut updates, &topic, 0, &report)
-    })
+    }))
 }
 
-fn serve_broker(
-    serial: &str,
-    code: &str,
-    answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
-    report_updates: bool,
-) -> (String, Option<rumqttd::local::LinkTx>) {
+fn setup(code: &str) -> (String, Broker) {
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -48,9 +49,16 @@ fn serve_broker(
     let (cert, key) = (directory.join("cert.pem"), directory.join("key.pem"));
     std::fs::write(&cert, certificate.cert.pem()).unwrap();
     std::fs::write(&key, certificate.signing_key.serialize_pem()).unwrap();
-    let mut broker = Broker::new(config(port, code, &cert, &key));
+    let broker = Broker::new(config(port, code, &cert, &key));
+    (format!("127.0.0.1:{port}"), broker)
+}
+
+fn serve_broker(
+    serial: &str,
+    mut broker: Broker,
+    answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
+) {
     let (mut tx, mut rx) = broker.link("printer").unwrap();
-    let updates = report_updates.then(|| broker.link("printer-updates").unwrap().0);
     std::thread::spawn(move || broker.start().unwrap());
     tx.subscribe(format!("device/{serial}/request")).unwrap();
     let topic = format!("device/{serial}/report");
@@ -63,19 +71,20 @@ fn serve_broker(
                 continue;
             };
             for (n, report) in answer(&request).into_iter().enumerate() {
-                publish(&mut tx, &topic, n, &report);
+                publish(&mut tx, &topic, n, &report).unwrap();
             }
         }
     });
-    (format!("127.0.0.1:{port}"), updates)
 }
 
-fn publish(tx: &mut rumqttd::local::LinkTx, topic: &str, n: usize, report: &Value) {
+fn publish(tx: &mut LinkTx, topic: &str, n: usize, report: &Value) -> LinkResult<()> {
     // The printer takes a moment to gather its full report.
     if n > 0 {
         std::thread::sleep(Duration::from_millis(300));
     }
-    tx.publish(topic.to_owned(), report.to_string()).unwrap();
+    tx.publish(topic.to_owned(), report.to_string())
+        .map_err(Box::new)?;
+    Ok(())
 }
 
 fn config(port: u16, code: &str, cert: &std::path::Path, key: &std::path::Path) -> Config {

@@ -61,6 +61,16 @@ async fn verified_link() -> (Link, TcpStream) {
     (link, peer)
 }
 
+async fn wait_for_pause(link: &Link) {
+    loop {
+        let changed = link.heard.notified();
+        if link.reports().data["print"]["gcode_state"] == "PAUSE" {
+            return;
+        }
+        changed.await;
+    }
+}
+
 #[tokio::test]
 async fn retained_or_unrelated_reports_cannot_change_the_live_mode() {
     let (link, mut peer) = verified_link().await;
@@ -74,17 +84,9 @@ async fn retained_or_unrelated_reports_cannot_change_the_live_mode() {
         json!({"print": {"gcode_state": "PAUSE"}}),
     )
     .await;
-    timeout(WAIT, async {
-        loop {
-            let changed = link.heard.notified();
-            if link.reports().data["print"]["gcode_state"] == "PAUSE" {
-                break;
-            }
-            changed.await;
-        }
-    })
-    .await
-    .expect("the later partial report was applied");
+    timeout(WAIT, wait_for_pause(&link))
+        .await
+        .expect("the later partial report was applied");
     assert_eq!(link.observation().mode, DeveloperMode::On);
 }
 

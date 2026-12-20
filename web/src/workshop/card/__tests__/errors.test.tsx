@@ -41,6 +41,26 @@ const ranOut: PrinterError = {
 
 const job = { job_name: "bracket.gcode", job_progress: 0.42 };
 
+test("a Bambu print error gives guidance before offering a labeled reference link", () => {
+  const cardError = {
+    message: "hardware.sd_write_protected",
+    category: "hardware",
+    place: "job",
+    level: "act",
+    title: "SD card is write-protected",
+    detail:
+      "Check whether the card is writable on a computer. If it stays read-only, replace it with a compatible card.",
+    code: "0500-4016",
+    link: "https://wiki.bambulab.com/en/hms/error-code",
+    link_label: "Bambu error-code reference",
+  } satisfies PrinterError;
+  render(<PrinterCard printer={printer({ ...job, job_state: "paused", errors: [cardError] })} />);
+  const panel = within(screen.getByRole("region", { name: cardError.title }));
+  expect(panel.getByText(/check whether the card is writable on a computer/i)).toBeTruthy();
+  expect(panel.getByText("0500-4016").closest("a")).toBeNull();
+  expect(panel.getByRole("link", { name: /Bambu error-code reference/ }).getAttribute("href")).toBe(cardError.link);
+});
+
 /** Needs a person, Filament runs out, and Failed (Figma, Event workflows). */
 describe("a printer card with an error", () => {
   test("a failed job shows its Stop error with the code linked, and Plate cleared apart from it", () => {

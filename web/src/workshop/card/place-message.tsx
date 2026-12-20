@@ -36,7 +36,7 @@ export function PlaceMessage({ error }: { error: PrinterError }) {
       </p>
       <p>{error.detail}</p>
       {error.said ? <p>{error.said}</p> : null}
-      {error.code ? <ErrorCode code={error.code} link={error.link} /> : null}
+      {error.code ? <ErrorCode code={error.code} link={error.link} link_label={error.link_label} /> : null}
     </section>
   );
 }

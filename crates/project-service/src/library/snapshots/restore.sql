@@ -26,11 +26,11 @@ with models as materialized (
     insert into project_file_revisions
         (id, file_id, revision_number, parent_revision_id, saved_by, saved_at,
          origin, source_url, creator, license, manifest, manifest_sha256, original,
-         save_id, reviewed_by, captured_by, source_revision_id)
+         save_id, reviewed_by, captured_by, source_revision_id, source_artifact_id)
     select v.new_id, v.new_file_id, v.number, parent.new_id, r.saved_by, r.saved_at,
            r.origin, r.source_url, r.creator, r.license, r.manifest, r.manifest_sha256, r.original,
            case when r.save_id is not null then gen_random_uuid() end, r.reviewed_by, r.captured_by,
-           r.source_revision_id
+           r.source_revision_id, r.source_artifact_id
     from revisions v join project_file_revisions r on r.id=v.revision_id
     left join revisions parent on parent.revision_id=r.parent_revision_id
 ), copy_credit as (

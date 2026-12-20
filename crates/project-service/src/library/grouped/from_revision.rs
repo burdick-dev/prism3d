@@ -133,37 +133,49 @@ impl Request {
         if revision.location_id != location {
             return Err(conflict());
         }
-        let original = revision
-            .original
-            .ok_or_else(|| {
-                ApiError::invalid(
-                    "This revision has no retained original. A rebuilt package cannot replace it.",
-                )
-            })?
-            .0;
-        store::verify_manifest(
-            revision.manifest.as_deref(),
-            revision.manifest_sha256.as_deref(),
-        )?;
         self.credit(tx).await?;
-        settings::reserve(tx, location).await?;
-        settings::reserve(tx, self.selection.location_id).await?;
-        let backend = settings::backend(tx, state, location).await?;
-        let limits = state.limits;
-        let (file, _) = original::download(original, &backend, lease).await?;
-        let staged = with_codec(lease.clone(), move || {
-            StagedFile::stage(file, revision.file_name, limits)
-        })
-        .await?;
-        store::verify_manifest(
-            staged.parts.as_ref().map(|p| p.manifest()),
-            revision.manifest_sha256.as_deref(),
-        )?;
+        let staged = stage_original(tx, state, lease, revision, self.selection.location_id).await?;
         self.check(tx).await?;
         let destination = settings::backend(tx, state, self.selection.location_id).await?;
         staged.store(&destination, lease).await?;
         Ok(staged)
     }
+}
+
+/// Both server-side imports copy verified originals, never reconstructed ZIPs.
+pub(super) async fn stage_original(
+    tx: &mut PgTransaction<'_>,
+    state: &Library,
+    lease: &Lease,
+    source: store::Revision,
+    destination: Uuid,
+) -> Result<StagedFile, ApiError> {
+    let original = source
+        .original
+        .ok_or_else(|| {
+            ApiError::invalid(
+                "This revision has no retained original. A rebuilt package cannot replace it.",
+            )
+        })?
+        .0;
+    store::verify_manifest(
+        source.manifest.as_deref(),
+        source.manifest_sha256.as_deref(),
+    )?;
+    settings::reserve(tx, source.location_id).await?;
+    settings::reserve(tx, destination).await?;
+    let backend = settings::backend(tx, state, source.location_id).await?;
+    let limits = state.limits;
+    let (file, _) = original::download(original, &backend, lease).await?;
+    let staged = with_codec(lease.clone(), move || {
+        StagedFile::stage(file, source.file_name, limits)
+    })
+    .await?;
+    store::verify_manifest(
+        staged.parts.as_ref().map(|p| p.manifest()),
+        source.manifest_sha256.as_deref(),
+    )?;
+    Ok(staged)
 }
 
 pub(super) async fn start(

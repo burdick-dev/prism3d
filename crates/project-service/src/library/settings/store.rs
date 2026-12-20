@@ -56,7 +56,7 @@ pub(super) async fn read(pool: &PgPool) -> Result<Registry, sqlx::Error> {
     .fetch_one(&mut *tx)
     .await?;
     let locations = sqlx::query_as(
-        "select l.*, exists(select from projects where location_id=l.id) as in_use
+        "select l.*, exists(select from project_location_references where location_id=l.id) as in_use
          from project_storage_locations l order by created_at, id",
     )
     .fetch_all(&mut *tx)
@@ -70,7 +70,7 @@ pub(super) async fn read(pool: &PgPool) -> Result<Registry, sqlx::Error> {
 
 pub(super) async fn location<'a>(db: impl PgExecutor<'a>, id: Uuid) -> Result<Location, ApiError> {
     sqlx::query_as(
-        "select l.*, exists(select from projects where location_id=l.id) as in_use
+        "select l.*, exists(select from project_location_references where location_id=l.id) as in_use
          from project_storage_locations l where id=$1",
     )
     .bind(id)
@@ -139,7 +139,7 @@ pub(super) async fn remove(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), A
     let result = sqlx::query(
         "delete from project_storage_locations where id=$1 and kind <> 'deployment'
          and not exists(select from project_storage_settings where default_id=$1)
-         and not exists(select from projects where location_id=$1)",
+         and not exists(select from project_location_references where location_id=$1)",
     )
     .bind(id)
     .execute(&mut **tx)
@@ -230,7 +230,7 @@ async fn reconcile_deployment(
     tx: &mut PgTransaction<'_>,
     digest: &[u8],
 ) -> Result<bool, sqlx::Error> {
-    // Bind pre-settings projects once. A corrected deployment with no projects
+    // Bind pre-settings projects once. A corrected deployment with no references
     // gets a fresh ID, invalidating stale import forms instead of redirecting them.
     let candidate: Option<Uuid> = sqlx::query_scalar(
         "select id from project_storage_locations
@@ -247,7 +247,8 @@ async fn reconcile_deployment(
         "update project_storage_locations set bound_destination=$1,
             revision_rules=case when bound_destination is null then revision_rules else '{}' end,
             id=case when bound_destination is null then id else gen_random_uuid() end
-         where id=$2 and (bound_destination is null or not exists(select from projects where location_id=$2))",
+         where id=$2 and (bound_destination is null or not exists(
+            select from project_location_references where location_id=$2))",
     )
     .bind(digest)
     .bind(id)

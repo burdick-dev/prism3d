@@ -74,7 +74,10 @@ pub async fn kind(pool: &PgPool, id: Uuid) -> Result<Option<Kind>, sqlx::Error> 
 /// Connects a new provider as `id`, the id its key was sealed for.
 pub async fn add(pool: &PgPool, id: Uuid, writing: &Writing<'_>) -> Result<Outcome, sqlx::Error> {
     let mut change = pool.begin().await?;
-    if let Some(refused) = refusal(&mut change, writing, writing.sealed_key).await? {
+    if let Some(refused) = key_needed(writing, writing.sealed_key) {
+        return Ok(refused);
+    }
+    if let Some(refused) = refusal(&mut change, writing).await? {
         return Ok(refused);
     }
     let added: Option<Saved> = sqlx::query_as(concat!(
@@ -101,6 +104,9 @@ pub async fn change(
     writing: &Writing<'_>,
 ) -> Result<Outcome, sqlx::Error> {
     let mut change = pool.begin().await?;
+    if let Some(refused) = refusal(&mut change, writing).await? {
+        return Ok(refused);
+    }
     let current: Option<Saved> = sqlx::query_as(concat!(
         "select ",
         columns!(),
@@ -113,7 +119,7 @@ pub async fn change(
         None => return Ok(Outcome::Missing),
         Some(current) => kept_key(current, writing),
     };
-    if let Some(refused) = refusal(&mut change, writing, sealed.as_deref()).await? {
+    if let Some(refused) = key_needed(writing, sealed.as_deref()) {
         return Ok(refused);
     }
     let outcome = update(&mut change, id, writing, sealed).await?;
@@ -155,18 +161,21 @@ async fn update(
 }
 
 /// Why a save that would keep `sealed` is refused, if it is.
+/// A save that seals a key first holds the settings key's check value, before any provider row,
+/// in the order the start-up check takes them, so the two never wait on each other.
 async fn refusal(
     change: &mut PgConnection,
     writing: &Writing<'_>,
-    sealed: Option<&[u8]>,
 ) -> Result<Option<Outcome>, sqlx::Error> {
-    if writing.kind.native() && sealed.is_none() {
-        return Ok(Some(Outcome::KeyNeeded));
-    }
     match writing.sealed_by {
         Some(key) if !still_current(change, key).await? => Ok(Some(Outcome::KeyMismatch)),
         _ => Ok(None),
     }
+}
+
+/// A native provider is never left without a key.
+fn key_needed(writing: &Writing<'_>, sealed: Option<&[u8]>) -> Option<Outcome> {
+    (writing.kind.native() && sealed.is_none()).then_some(Outcome::KeyNeeded)
 }
 
 pub async fn remove(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {

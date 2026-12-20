@@ -36,7 +36,8 @@ pub fn from_pdf(lines: &[String]) -> Option<Invoice> {
         return None;
     }
     Some(Invoice {
-        vendor: Vendor::Prusa,
+        vendor: Some(Vendor::Prusa),
+        seller: Vendor::Prusa.name().to_string(),
         order_number: value(lines, "Order #"),
         order_date: value(lines, "Order date")
             .and_then(|date| NaiveDate::parse_from_str(&date, "%d %B %Y").ok()),

@@ -318,7 +318,7 @@ fn money(text: &str) -> Decimal {
 #[test]
 fn a_bambu_lab_invoice_pdf_reads_every_line_with_its_total_after_discount() {
     let invoice = invoice(&pdf_of(PDF_RUNS));
-    assert_eq!(invoice.vendor, Vendor::BambuLab);
+    assert_eq!(invoice.vendor, Some(Vendor::BambuLab));
     assert_eq!(
         invoice.order_number.as_deref(),
         Some("us000000000000000001")
@@ -368,7 +368,7 @@ fn a_bambu_lab_invoice_pdf_reads_every_line_with_its_total_after_discount() {
 #[test]
 fn a_bambu_lab_order_email_reads_the_same_lines_and_the_day_it_was_sent() {
     let invoice = invoice(EMAIL);
-    assert_eq!(invoice.vendor, Vendor::BambuLab);
+    assert_eq!(invoice.vendor, Some(Vendor::BambuLab));
     assert_eq!(
         invoice.order_number.as_deref(),
         Some("us000000000000000001")
@@ -622,7 +622,7 @@ const GLOBAL_E_RUNS: &[&str] = &[
 #[test]
 fn a_prusa_receipt_from_global_e_reads_its_order_and_names_prusa_research_as_seller() {
     let invoice = invoice(&pdf_of(GLOBAL_E_RUNS));
-    assert_eq!(invoice.vendor, Vendor::Prusa);
+    assert_eq!(invoice.vendor, Some(Vendor::Prusa));
     assert_eq!(invoice.order_number.as_deref(), Some("GE10000000001NL"));
     assert_eq!(invoice.order_date, NaiveDate::from_ymd_opt(2026, 3, 2));
     assert_eq!(invoice.currency.as_deref(), Some("USD"));

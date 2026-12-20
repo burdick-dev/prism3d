@@ -15,7 +15,12 @@ use url::Url;
 
 use super::provider::private_ip;
 
+mod events;
+
 const MOST_REDIRECTS: usize = 3;
+
+/// How many times its usual time a model is given to read a file.
+pub const READING_TIMES: u32 = 10;
 
 /// Where the native providers' APIs are, how long a provider may take, and how much it may send.
 #[derive(Clone, Debug)]
@@ -70,6 +75,10 @@ pub enum Failure {
     UsageLimit,
     /// The saved ChatGPT sign-in is no longer accepted.
     SignInAgain,
+    /// The model did not take the file: it reads no images, say, or no PDFs.
+    FileRefused,
+    /// The model answered, but not with what it was asked for.
+    Reply,
 }
 
 impl Failure {
@@ -86,6 +95,8 @@ impl Failure {
             Self::PlanNotShared => "plan_not_shared",
             Self::UsageLimit => "usage_limit",
             Self::SignInAgain => "sign_in_again",
+            Self::FileRefused => "file_refused",
+            Self::Reply => "unreadable_answer",
         }
     }
 
@@ -113,6 +124,8 @@ impl Failure {
             Self::PlanNotShared => "Your ChatGPT plan can't be used by other apps.",
             Self::UsageLimit => "Your ChatGPT plan's usage limit for Prism3D is reached.",
             Self::SignInAgain => "ChatGPT no longer accepts this sign-in. Sign in again.",
+            Self::FileRefused => "The model could not read this file.",
+            Self::Reply => "The model's answer could not be read.",
         }
     }
 }
@@ -125,11 +138,12 @@ pub struct Destination<'a> {
     pub any_address: bool,
 }
 
-/// What a request sends: a GET, or a form, which is never sent on to a redirect.
+/// What a request sends: a GET, or a form or JSON, which is never sent on to a redirect.
 #[derive(Clone, Copy)]
 pub enum Sending<'a> {
     Get,
     Form(&'a [(&'a str, &'a str)]),
+    Json(&'a Value),
 }
 
 /// A provider's answer, failed or not: its status and its body as JSON, `null` when a failure's
@@ -159,7 +173,29 @@ impl Reach {
         headers: HeaderMap,
         sending: Sending<'_>,
     ) -> Result<Answer, Failure> {
-        tokio::time::timeout(self.timeout, self.fetch(to, headers, sending))
+        self.ask_within(self.timeout, to, headers, sending).await
+    }
+
+    /// `sending` to `to` as [`Self::ask`] does, given [`READING_TIMES`] as long: a model reading a
+    /// file takes far longer than a list.
+    pub async fn ask_reading(
+        &self,
+        to: &Destination<'_>,
+        headers: HeaderMap,
+        sending: Sending<'_>,
+    ) -> Result<Answer, Failure> {
+        let within = self.timeout * READING_TIMES;
+        self.ask_within(within, to, headers, sending).await
+    }
+
+    async fn ask_within(
+        &self,
+        within: Duration,
+        to: &Destination<'_>,
+        headers: HeaderMap,
+        sending: Sending<'_>,
+    ) -> Result<Answer, Failure> {
+        tokio::time::timeout(within, self.fetch(to, headers, sending))
             .await
             .map_err(|_| Failure::Timeout)?
     }
@@ -179,7 +215,7 @@ impl Reach {
                 .map_err(|_| Failure::Unreachable)?;
             match (redirect(&url, &response)?, sending) {
                 (Some(next), Sending::Get) => url = next,
-                (Some(_), Sending::Form(_)) => return Err(Failure::Redirect),
+                (Some(_), Sending::Form(_) | Sending::Json(_)) => return Err(Failure::Redirect),
                 (None, _) => return read(response, self.most_bytes).await,
             }
         }
@@ -196,6 +232,7 @@ fn request(
     match sending {
         Sending::Get => client.get(url.clone()).headers(headers),
         Sending::Form(form) => client.post(url.clone()).headers(headers).form(form),
+        Sending::Json(body) => client.post(url.clone()).headers(headers).json(body),
     }
 }
 
@@ -281,18 +318,23 @@ pub fn same_origin(from: &Url, next: &Url) -> bool {
 }
 
 /// The answer, its body read no further than `most_bytes`. A successful answer with a body must be
-/// JSON; an empty body, as a revocation answers, reads as `null`.
+/// JSON, or a stream of events that ends in a whole response; an empty body, as a revocation
+/// answers, reads as `null`.
 pub(super) async fn read(
     mut response: reqwest::Response,
     most_bytes: usize,
 ) -> Result<Answer, Failure> {
     let status = response.status();
+    let streamed = events::streamed(response.headers());
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Unreachable)? {
         body.extend_from_slice(&chunk);
         if body.len() > most_bytes {
             return unread(status);
         }
+    }
+    if streamed {
+        return events::answer(status, &body);
     }
     let body = match serde_json::from_slice(&body) {
         Ok(body) => body,

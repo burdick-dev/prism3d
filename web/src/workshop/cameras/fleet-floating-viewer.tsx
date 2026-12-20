@@ -2,6 +2,7 @@ import { type RefObject, useLayoutEffect, useRef } from "react";
 import { feedLight } from "../card/feed-controls";
 import { FloatingCamera } from "../card/floating-camera";
 import type { CardActions } from "../card/printer-card";
+import type { FleetPrinter } from "../data/fleet-printer";
 import type { Printer } from "../data/printers";
 
 export function FleetFloatingViewer({
@@ -10,7 +11,7 @@ export function FleetFloatingViewer({
   actionsFor,
   camerasButton,
 }: {
-  printer?: Printer;
+  printer?: FleetPrinter;
   dock?: () => void;
   actionsFor: (printer: Printer) => CardActions;
   camerasButton?: RefObject<HTMLButtonElement | null>;
@@ -27,7 +28,7 @@ export function FleetFloatingViewer({
   return (
     <FloatingCamera
       printer={printer}
-      light={feedLight(printer, actionsFor(printer).onControl)}
+      light={"snapshot" in printer ? null : feedLight(printer, actionsFor(printer).onControl)}
       onDock={() => {
         if (camerasButton) closed.current = printer.id;
         dock();

@@ -64,7 +64,7 @@ export function CameraView({
           </>
         )}
       />
-      <p className="camera-footer">{footers[camera.kind]}</p>
+      <p className="camera-footer">{camera.buddy ? "Buddy3D · Local RTSP through Prism3D" : footers[camera.kind]}</p>
     </>
   );
 }

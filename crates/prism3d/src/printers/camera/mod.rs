@@ -4,6 +4,7 @@
 //! stays on the server.
 
 mod bambu;
+mod buddy;
 mod chamber;
 mod failure;
 mod feed;
@@ -22,6 +23,7 @@ use std::time::Duration;
 use serde::Serialize;
 use url::Url;
 
+pub(crate) use buddy::routes as buddy_camera_routes;
 pub use feed::Cameras;
 pub use http::routes;
 pub(super) use source::of_printer;

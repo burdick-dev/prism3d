@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useCanFloatCamera } from "../cameras/camera-viewport";
+import type { FleetPrinter } from "./fleet-printer";
 import { availableControls, type Printer } from "./printers";
 
 /**
@@ -11,7 +12,7 @@ export type CameraViews = {
   floating: string | null;
   floatingFromFleet: boolean;
   /** Shows a printer's feed, or hides it wherever it is. */
-  toggle: (printer: Printer) => void;
+  toggle: (printer: FleetPrinter) => void;
   /** Moves a watched feed into the floating viewer; any other printer there goes back to its card. */
   float: (id: string) => void;
   /** Moves an automatic feed without watching its card or switching its light on. */
@@ -97,7 +98,7 @@ export function useCameraViews(switchLight: SwitchLight): CameraViews {
     return () => window.removeEventListener("pageshow", restored);
   }, []);
 
-  function toggle(printer: Printer) {
+  function toggle(printer: FleetPrinter) {
     const next = new Set(watched);
     if (next.has(printer.id)) {
       next.delete(printer.id);
@@ -106,7 +107,7 @@ export function useCameraViews(switchLight: SwitchLight): CameraViews {
     } else {
       next.add(printer.id);
       // `null` is a printer with no light Prism3D can switch.
-      if (printer.light_on === false && availableControls(printer).automatic) {
+      if (!("snapshot" in printer) && printer.light_on === false && availableControls(printer).automatic) {
         lights.turnOn(printer);
       }
     }

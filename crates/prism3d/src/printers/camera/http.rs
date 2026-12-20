@@ -95,7 +95,7 @@ fn failed(failure: Failure) -> Message {
 }
 
 /// Passes the camera on until it fails or the browser goes.
-async fn relay(mut socket: WebSocket, viewer: Option<Viewer>) {
+pub(super) async fn relay(mut socket: WebSocket, viewer: Option<Viewer>) {
     let Some(mut viewer) = viewer else {
         let _ = socket.send(failed(Failure::Unsupported)).await;
         return;
@@ -161,7 +161,11 @@ fn failure_body(failure: Failure) -> axum::Json<serde_json::Value> {
 /// the camera cannot give one.
 async fn snapshot(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
     let source = camera(&state, id).await?;
-    Ok(match state.cameras.snapshot(&source).await {
+    Ok(snapshot_response(state.cameras.snapshot(&source).await))
+}
+
+pub(super) fn snapshot_response(snapshot: Result<Bytes, Failure>) -> Response {
+    match snapshot {
         Ok(jpeg) => (
             [
                 (header::CONTENT_TYPE, "image/jpeg"),
@@ -177,7 +181,7 @@ async fn snapshot(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiRes
             failure_body(failure),
         )
             .into_response(),
-    })
+    }
 }
 
 /// The camera as MJPEG, for an `<img>`. It answers once the first frame is in, and with 502 if

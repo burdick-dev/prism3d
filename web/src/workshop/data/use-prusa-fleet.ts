@@ -5,6 +5,18 @@ import { useAccountVisit } from "../../settings/connected-accounts/use-account-v
 
 const path = "/api/printers/prusa-connect";
 
+type Telemetry = {
+  firmware?: string | null;
+  nozzle_diameter_mm?: number | null;
+  progress_percent?: number | null;
+  time_remaining_seconds?: number | null;
+  estimated_end?: string | null;
+  nozzle_temperature_c?: number | null;
+  nozzle_target_temperature_c?: number | null;
+  bed_temperature_c?: number | null;
+  bed_target_temperature_c?: number | null;
+};
+
 export type PrusaPrinter = {
   id: string;
   account_id: string;
@@ -16,9 +28,26 @@ export type PrusaPrinter = {
   state: string | null;
   online: boolean | null;
   checked_at: string;
+  telemetry?: Telemetry | null;
+  can_manage_camera?: boolean;
+  camera?: { kind: "rtsp"; shown: string; id: string } | null;
 };
 
-function validPrinter(printer: PrusaPrinter) {
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+function validCamera({ camera, id, can_manage_camera }: PrusaPrinter) {
+  if (camera == null) return true;
+  return (
+    can_manage_camera === true &&
+    camera.kind === "rtsp" &&
+    typeof camera.shown === "string" &&
+    typeof camera.id === "string" &&
+    uuid.test(camera.id) &&
+    uuid.test(id)
+  );
+}
+
+function validSnapshot(printer: PrusaPrinter) {
   const { id, account_id, revision, name, connection, checked_at, online } = printer;
   if (![id, account_id, revision, name, connection].every((field) => typeof field === "string" && field.trim())) {
     return false;
@@ -36,7 +65,9 @@ async function readFleet(signal: AbortSignal): Promise<PrusaPrinter[] | null> {
   if (response.status === 401 || response.status === 404) return null;
   if (response.status !== 200) throw new Error("Prusa Connect list unavailable");
   const { printers } = await response.json();
-  if (!Array.isArray(printers) || !printers.every(validPrinter)) throw new Error("Invalid Prusa Connect list");
+  if (!Array.isArray(printers) || !printers.every((printer) => validSnapshot(printer) && validCamera(printer))) {
+    throw new Error("Invalid Prusa Connect list");
+  }
   return printers;
 }
 
@@ -68,14 +99,17 @@ export function usePrusaFleet() {
 }
 
 export type PrusaFleet = ReturnType<typeof usePrusaFleet>;
-type Action = "refresh" | "remove";
+export type PrusaEdit = { name: string; location: string | null; buddy_camera?: string | null };
+type Action = "refresh" | "remove" | PrusaEdit;
 
 async function change({ id, account_id, revision }: PrusaPrinter, action: Action) {
-  const response = await fetch(`${path}/${action}`, {
+  const target = { id, account_id, revision };
+  const editing = typeof action !== "string";
+  const response = await fetch(`${path}/${editing ? "edit" : action}`, {
     ...privateRequest,
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, account_id, revision }),
+    body: JSON.stringify(editing ? { ...target, ...action } : target),
     signal: AbortSignal.timeout(30_000),
   });
   return response.status;
@@ -97,6 +131,7 @@ export function usePrusaAction(printer: PrusaPrinter, fleet: PrusaFleet) {
     fleet.client,
   );
   const failed = mutation.isError || (mutation.isSuccess && mutation.data !== 204);
-  const notice = failed ? `Could not ${mutation.variables} this printer. Try again later.` : null;
+  const verb = typeof mutation.variables === "string" ? mutation.variables : "edit";
+  const notice = failed ? `Could not ${verb} this printer. Try again later.` : null;
   return { busy: mutation.isPending, run: mutation.mutate, reset: mutation.reset, notice };
 }

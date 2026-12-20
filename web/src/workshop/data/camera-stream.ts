@@ -4,6 +4,8 @@
  * kept close to live by jumping ahead when it falls behind.
  */
 
+import type { Camera } from "./printers";
+
 /** `page`: the address is a web page with no stream Prism3D could find beside it. */
 export type FeedState =
   | "connecting"
@@ -50,19 +52,31 @@ function mediaSource(): SourceClass | undefined {
   return scope.ManagedMediaSource ?? scope.MediaSource;
 }
 
-export function streamUrl(printerId: string) {
+export function cameraPath(printerId: string, buddy?: Camera["buddy"]) {
+  if (buddy) {
+    return `/api/printers/prusa-connect/${encodeURIComponent(buddy.printerId)}/camera/${encodeURIComponent(buddy.cameraId)}`;
+  }
+  return `/api/printers/${encodeURIComponent(printerId)}/camera`;
+}
+
+export function streamUrl(printerId: string, buddy?: Camera["buddy"]) {
   const scheme = window.location.protocol === "https:" ? "wss" : "ws";
-  return `${scheme}://${window.location.host}/api/printers/${encodeURIComponent(printerId)}/camera/stream`;
+  return `${scheme}://${window.location.host}${cameraPath(printerId, buddy)}/stream`;
 }
 
 /** Plays printer `printerId`'s camera in `video`, saying how it goes. Returns what stops it. */
-export function playStream(printerId: string, video: HTMLVideoElement, onState: (state: FeedState) => void) {
+export function playStream(
+  printerId: string,
+  video: HTMLVideoElement,
+  onState: (state: FeedState) => void,
+  buddy?: Camera["buddy"],
+) {
   const Source = mediaSource();
   if (!Source) {
     onState("unplayable");
     return () => {};
   }
-  const socket = new WebSocket(streamUrl(printerId));
+  const socket = new WebSocket(streamUrl(printerId, buddy));
   socket.binaryType = "arraybuffer";
   const queue: ArrayBuffer[] = [];
   let buffer: SourceBuffer | null = null;

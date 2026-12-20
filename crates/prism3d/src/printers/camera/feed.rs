@@ -101,6 +101,8 @@ struct Inner {
 struct Open {
     feed: Arc<Feed>,
     viewers: usize,
+    /// Private feeds last only while someone has access and is watching.
+    private: bool,
     /// Counts the lingers armed, so only the one armed by the latest leave may close the camera.
     lingers: u64,
     task: AbortHandle,
@@ -206,21 +208,26 @@ impl Cameras {
         let feed = Arc::new(Feed::new());
         let cameras = self.clone();
         let reading = feed.clone();
+        let private = matches!(source, Source::Buddy { .. });
         let task = tokio::spawn(async move {
             let failure = source
                 .read(&cameras.0.http, &cameras.0.bambu_trust, &reading)
                 .await;
-            let failures = &cameras.0.failures;
-            failures
-                .lock()
-                .expect("camera failures")
-                .insert(key, failure);
+            if !private {
+                cameras
+                    .0
+                    .failures
+                    .lock()
+                    .expect("camera failures")
+                    .insert(key, failure);
+            }
             reading.send(Piece::Failed(failure), Keep::After(0));
             cameras.close(&key, &reading, |_| true);
         });
         Open {
             feed,
             viewers: 0,
+            private,
             lingers: 0,
             task: task.abort_handle(),
         }
@@ -258,6 +265,11 @@ impl Drop for Watch {
         if entry.viewers > 0 {
             return;
         }
+        if entry.private {
+            entry.task.abort();
+            open.remove(&self.key);
+            return;
+        }
         entry.lingers += 1;
         let armed = entry.lingers;
         let cameras = self.cameras.clone();
@@ -291,6 +303,7 @@ mod tests {
         let entry = Open {
             feed: feed.clone(),
             viewers: 0,
+            private: false,
             lingers: 0,
             task,
         };

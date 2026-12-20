@@ -2,13 +2,14 @@ import "./floating-camera.css";
 import { CameraIdentity, CameraPrintOverlay } from "../cameras/camera-overlay";
 import { useCanFloatCamera } from "../cameras/camera-viewport";
 import { useFullScreen } from "../cameras/full-screen";
-import type { Printer } from "../data/printers";
+import type { FleetPrinter } from "../data/fleet-printer";
+import type { Camera } from "../data/printers";
 import { type CameraOverlayView, CameraSurface } from "./camera";
 import { FeedIcon, type FeedLight } from "./feed-controls";
 import { useFloatingPlacement } from "./floating-camera-placement";
 import { IconAction } from "./icon-action";
 
-type ViewerProps = { printer: Printer; light: FeedLight; onDock: () => void };
+type ViewerProps = { printer: FleetPrinter; light: FeedLight; onDock: () => void };
 const arrowKeys = "ArrowLeft ArrowRight ArrowUp ArrowDown";
 
 /** One feed-only viewer. Replacing the printer gets fresh geometry and fresh playback. */
@@ -19,7 +20,7 @@ export function FloatingCamera(props: ViewerProps) {
   return <Viewer key={props.printer.id} {...props} camera={camera} />;
 }
 
-function Viewer({ printer, light, onDock, camera }: ViewerProps & { camera: NonNullable<Printer["camera"]> }) {
+function Viewer({ printer, light, onDock, camera }: ViewerProps & { camera: Camera }) {
   const placement = useFloatingPlacement();
   return (
     <section className="floating-camera" aria-label={`${printer.name} camera`} style={placement.place}>

@@ -52,17 +52,21 @@ function zoomAttributes(zoom: AttemptProps["zoom"]) {
 /** One playback attempt; retry remounts these frames without replacing the fullscreen surface. */
 export function CameraFrames({ camera, state, ...attempt }: AttemptProps & { camera: Camera; state: FeedState }) {
   const visible = state === "connecting" || state === "live";
-  if (camera.kind === "rtsp") return <RtspFrames {...attempt} visible={visible} />;
+  if (camera.kind === "rtsp") return <RtspFrames {...attempt} visible={visible} buddy={camera.buddy} />;
   if (camera.kind === "mjpeg") return <MjpegFrames {...attempt} visible={visible} />;
   return null;
 }
 
-function RtspFrames({ printerId, visible, onState, zoom }: FrameProps) {
+function RtspFrames({ printerId, visible, onState, zoom, buddy }: FrameProps & { buddy?: Camera["buddy"] }) {
   const video = useRef<HTMLVideoElement>(null);
+  const binding = buddy?.printerId;
+  const camera = buddy?.cameraId;
 
   useEffect(() => {
-    if (video.current) return playStream(printerId, video.current, onState);
-  }, [printerId, onState]);
+    if (!video.current) return;
+    const source = binding && camera ? { printerId: binding, cameraId: camera } : undefined;
+    return playStream(printerId, video.current, onState, source);
+  }, [printerId, onState, binding, camera]);
 
   if (!visible) return null;
   return <video ref={video} muted autoPlay playsInline aria-label="Live camera" {...zoomAttributes(zoom)} />;

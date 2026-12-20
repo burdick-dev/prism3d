@@ -1,0 +1,161 @@
+import { useRef, useState } from "react";
+import {
+  addProvider,
+  changeProvider,
+  type Kind,
+  type Provider,
+  type ProviderForm,
+  type Providers,
+  readProviders,
+  removeProvider,
+} from "./api";
+
+/** What the card shows: the list, the kinds to choose from, a form, a host to confirm, or one provider. */
+export type View =
+  | { at: "list" }
+  | { at: "choose" }
+  | { at: "form"; kind: Kind; editing?: Provider; draft?: Draft }
+  | { at: "confirm"; kind: Kind; editing?: Provider; draft: Draft }
+  | { at: "provider"; provider: Provider; checked: boolean };
+
+export type Draft = { address: string; key: string };
+
+const nothingSaved = "Nothing was saved.";
+const failedRead = "Could not read the AI providers.";
+const unread = "The check was stopped, and the providers could not be read again. The provider may have been saved.";
+
+/** The host of `address` as it names it, with its port when it has one; null for no address. */
+export function hostOf(address: string) {
+  const url = URL.parse(address.trim());
+  return url ? url.host : null;
+}
+
+/** The form as the server takes it; a confirmed host goes with the address it was confirmed for. */
+function form(kind: Kind, draft: Draft, editing: Provider | undefined, confirming: boolean): ProviderForm {
+  const sent = { key: draft.key.trim() || undefined, revision: editing?.updated_at };
+  if (kind !== "openai_compatible") return sent;
+  const address = draft.address.trim();
+  return { ...sent, address, confirmed_host: confirmedHost(address, editing, confirming) };
+}
+
+/** The host just confirmed, or the one the provider keeps while its address stays. */
+function confirmedHost(address: string, editing: Provider | undefined, confirming: boolean) {
+  if (confirming) return hostOf(address) ?? undefined;
+  return editing?.address === address ? (editing.confirmed_host ?? undefined) : undefined;
+}
+
+/** The provider being edited as the list now has it; null once it is gone. */
+function refreshed(providers: Provider[], editing?: Provider) {
+  return editing ? (providers.find(({ id }) => id === editing.id) ?? null) : undefined;
+}
+
+export function useProviders(initial: Providers) {
+  const [saved, setSaved] = useState(initial);
+  const [view, setView] = useState<View>({ at: "list" });
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // True while the list may be out of date: a stopped check could not be followed by a read.
+  const [stale, setStale] = useState(false);
+  const checking = useRef<AbortController | null>(null);
+
+  function show(next: View) {
+    setError(null);
+    setView(next);
+  }
+
+  function keep(provider: Provider) {
+    setSaved((now) => ({ ...now, providers: [...now.providers.filter(({ id }) => id !== provider.id), provider] }));
+  }
+
+  /** Reads the list again; null when it could not be read, and the list may be out of date. */
+  async function reread() {
+    const current = await readProviders();
+    setStale(!current.ok);
+    if (!current.ok) return null;
+    setSaved(current.data);
+    return current.data.providers;
+  }
+
+  /**
+   * After a stopped check: the list, or the provider being edited, as they are now. The check may have saved,
+   * so the form is not shown again to save twice.
+   */
+  async function stopped(editing: Provider | undefined) {
+    const providers = await reread();
+    const now = providers && refreshed(providers, editing);
+    show(now ? { at: "provider", provider: now, checked: false } : { at: "list" });
+    if (providers === null) setError(unread);
+  }
+
+  /** After someone else changed the provider: the form again, with the draft, against the provider as it is now. */
+  async function overtaken(kind: Kind, draft: Draft, editing: Provider | undefined, why: string) {
+    const providers = await reread();
+    if (providers === null) return setError(unread);
+    const now = refreshed(providers, editing);
+    if (!now) return show({ at: "list" });
+    setView({ at: "form", kind, editing: now, draft });
+    setError(why);
+  }
+
+  async function settle(kind: Kind, draft: Draft, editing: Provider | undefined, aborted: boolean, result: Saving) {
+    if (aborted) return stopped(editing);
+    if (!result.ok) return refused(kind, draft, editing, result);
+    keep(result.data);
+    show({ at: "provider", provider: result.data, checked: true });
+  }
+
+  async function refused(kind: Kind, draft: Draft, editing: Provider | undefined, result: Refused) {
+    if (result.code === "confirm_host") return show({ at: "confirm", kind, editing, draft });
+    if (result.code === "provider_changed") return overtaken(kind, draft, editing, result.error);
+    setView({ at: "form", kind, editing, draft });
+    setError(result.status ? `${result.error} ${nothingSaved}` : result.error);
+  }
+
+  async function connect(kind: Kind, draft: Draft, editing?: Provider, confirming = false) {
+    const controller = new AbortController();
+    checking.current = controller;
+    setPending(true);
+    setError(null);
+    const body = form(kind, draft, editing, confirming);
+    const result = editing
+      ? await changeProvider(editing.id, body, controller.signal)
+      : await addProvider(kind, body, controller.signal);
+    checking.current = null;
+    // Nothing else can be saved until the outcome, a read after a stopped check included, is shown.
+    await settle(kind, draft, editing, controller.signal.aborted, result);
+    setPending(false);
+  }
+
+  /** Stops waiting for the check. A provider the server saved meanwhile shows up when the list is read again. */
+  function stop() {
+    checking.current?.abort();
+  }
+
+  /** Reads the list again after a stopped check could not. */
+  async function retry() {
+    setPending(true);
+    const providers = await reread();
+    setPending(false);
+    setError(providers === null ? failedRead : null);
+  }
+
+  async function remove(provider: Provider) {
+    setPending(true);
+    setError(null);
+    const result = await removeProvider(provider.id);
+    setPending(false);
+    if (!result.ok && result.status !== 404) return setError(result.error);
+    setSaved((now) => ({ ...now, providers: now.providers.filter(({ id }) => id !== provider.id) }));
+    show({ at: "list" });
+  }
+
+  /** Clears a refusal once the person changes what was refused, or starts again. */
+  function edited() {
+    setError(null);
+  }
+
+  return { saved, view, pending, error, stale, show, connect, stop, retry, remove, edited };
+}
+
+type Saving = Awaited<ReturnType<typeof addProvider>>;
+type Refused = Extract<Saving, { ok: false }>;

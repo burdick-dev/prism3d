@@ -16,7 +16,7 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
   await signIn(page);
   await page.goto("/settings");
   await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeVisible();
-  const cards = ["Sign-in", "Appearance", "People", "Home Assistant", "Network"].map((name) =>
+  const cards = ["Sign-in", "Appearance", "People", "Home Assistant", "AI providers", "Network"].map((name) =>
     page.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) }),
   );
 
@@ -161,4 +161,43 @@ test("an unavailable Projects service leaves General settings usable on a phone"
   await expect(general).toBeFocused();
   await expect(page.getByText("Library settings are not available here.")).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
+});
+
+test("a provider removal in progress stays open through Escape and a click outside", async ({ page }) => {
+  await signIn(page);
+  const anthropic = {
+    id: "8f0c7c56-0f47-4c3a-9f61-3a3f7f4fd001",
+    kind: "anthropic",
+    address: null,
+    confirmed_host: null,
+    has_key: true,
+    updated_at: "2026-12-19T10:00:00Z",
+  };
+  // No provider is contacted: the list and the removal are answered here.
+  await page.route("**/api/ai/providers", (route) =>
+    route.fulfill({ json: { providers: [anthropic], keeps_keys: true } }),
+  );
+  let finish = () => {};
+  const removing = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route(`**/api/ai/providers/${anthropic.id}`, async (route) => {
+    await removing;
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto("/settings");
+  await page.getByRole("button", { name: /^Anthropic/ }).click();
+  await page.getByRole("button", { name: "Remove provider" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Remove Anthropic?" });
+  await dialog.getByRole("button", { name: "Remove provider" }).click();
+  await expect(dialog.getByRole("button", { name: "Removing…" })).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(dialog).toBeVisible();
+
+  finish();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(/No AI provider is connected/)).toBeVisible();
 });

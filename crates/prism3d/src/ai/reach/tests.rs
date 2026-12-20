@@ -6,6 +6,7 @@ use url::Url;
 use super::Failure;
 use super::Reach;
 use super::allowed;
+use super::plain_http_allowed;
 use super::same_origin;
 
 fn at(text: &str) -> SocketAddr {
@@ -32,6 +33,21 @@ fn a_public_name_may_not_lead_to_a_private_address() {
 }
 
 #[test]
+fn plain_http_reaches_only_private_addresses() {
+    let http = Url::parse("http://ollama:11434/v1").expect("url");
+    let https = Url::parse("https://ollama:11434/v1").expect("url");
+    let private = [at("192.168.1.20:11434"), at("[fd00::20]:11434")];
+    let mixed = [at("192.168.1.20:11434"), at("93.184.216.34:11434")];
+    assert_eq!(plain_http_allowed(&http, &private), Ok(()));
+    assert_eq!(plain_http_allowed(&http, &mixed), Err(Failure::PublicHttp));
+    assert_eq!(
+        plain_http_allowed(&http, &[at("93.184.216.34:11434")]),
+        Err(Failure::PublicHttp)
+    );
+    assert_eq!(plain_http_allowed(&https, &mixed), Ok(()));
+}
+
+#[test]
 fn a_redirect_stays_on_its_scheme_host_and_port() {
     let from = Url::parse("https://openrouter.ai/api/v1/models").expect("url");
     let next = |text: &str| Url::parse(text).expect("url");
@@ -54,6 +70,7 @@ fn each_failure_has_its_own_code_and_a_message() {
         Failure::Timeout,
         Failure::Redirect,
         Failure::Private,
+        Failure::PublicHttp,
         Failure::Key,
         Failure::Status,
         Failure::Answer,

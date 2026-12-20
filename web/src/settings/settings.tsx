@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { DialogVisibility } from "../dialog-visibility";
 import { PageHeader } from "../ui";
+import { AiProviders } from "./ai-providers/section";
 import { ApiClients } from "./api-clients/section";
 import { Appearance } from "./appearance";
 import { SettingsAvailability, useSettingsAvailability } from "./availability";
@@ -54,6 +55,7 @@ export function Settings() {
             <Appearance />
             <People />
             <HomeAssistant />
+            <AiProviders />
             <section
               className="settings-card settings-network"
               aria-label="Network"

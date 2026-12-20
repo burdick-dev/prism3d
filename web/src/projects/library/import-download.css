@@ -8,6 +8,10 @@ html:has(.import-download[open]) {
   overflow-wrap: anywhere;
 }
 
+.import-download.dialog[data-review="true"] {
+  width: min(68rem, calc(100% - 1rem));
+}
+
 .import-download .dialog-body {
   padding: clamp(1rem, 4vw, 1.5rem);
   gap: 1rem;
@@ -57,27 +61,9 @@ html:has(.import-download[open]) {
   inline-size: clamp(4rem, 16vw, 5.5rem);
 }
 
-.import-hint,
-.import-transfer span {
+.import-hint {
   color: var(--muted);
   font: var(--type-secondary);
-}
-
-.import-transfer {
-  margin: 0;
-  padding: 1.25rem;
-  min-width: 0;
-  background: var(--bg);
-  border-radius: 0.75rem;
-  display: grid;
-  gap: 0.625rem;
-}
-
-.import-transfer progress {
-  display: block;
-  width: 100%;
-  margin-top: 0.5rem;
-  accent-color: var(--accent);
 }
 
 .import-download :is(a, button):focus-visible {

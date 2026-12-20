@@ -1,13 +1,19 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
-import { groupReceipt, recoverGroup } from "./import-receipt";
+import { type GroupAttempt, groupReceipt, recoverGroup } from "./import-receipt";
 import type { creditPlan } from "./intake-credit";
 import { errorMessage, libraryApi } from "./library-api";
 import { newSaveId, upload } from "./upload";
 import { refreshProjectFiles } from "./use-library";
 
 export type GroupPlan = NonNullable<ReturnType<typeof creditPlan>["plan"]>;
-type Attempt = { plan: GroupPlan & { import_id: string }; files: ReadonlyMap<string, File>; scope: string };
+type Attempt = { plan: GroupAttempt; scope: string; transfer: () => Promise<Response> };
+type Binding = { project_id: string; generation: number; location_revision: string };
+export type RevisionStart = {
+  location_id: string;
+  source: Binding & { revision_id: string };
+  destination: { type: "new"; title: string } | (Binding & { type: "new_model"; name: string });
+};
 type Action = "save" | "check" | "resend";
 type Request = { attempt: Attempt; action: Action };
 
@@ -15,7 +21,7 @@ const uncertain = "Could not confirm the save. Check the receipt before starting
 // Receive and review each allow 120 seconds; storage allows up to four 180-second windows.
 const groupTimeout = (120 + 120 + 4 * 180 + 30) * 1000;
 
-function encodePlan(plan: Attempt["plan"]) {
+function encodePlan(plan: GroupAttempt) {
   const json = JSON.stringify(plan);
   if (new TextEncoder().encode(json).length > 64 * 1024) {
     throw new Error("Shorten the project name or credit details, or save fewer files together.");
@@ -23,7 +29,7 @@ function encodePlan(plan: Attempt["plan"]) {
   return json;
 }
 
-function prepare({ plan, files }: Attempt) {
+function prepare(plan: GroupPlan & GroupAttempt, files: ReadonlyMap<string, File>) {
   const body = new FormData();
   body.set("plan", encodePlan(plan));
   for (const item of plan.entries) {
@@ -70,13 +76,25 @@ async function rejected(response: Response, { attempt, action }: Request) {
 async function send(request: Request) {
   const { attempt, action } = request;
   if (action === "check") return check(attempt);
-  const body = prepare(attempt);
-  const response = await upload(`${libraryApi}/grouped`, body, uncertain, attempt.scope, groupTimeout).catch(
-    () => null,
-  );
+  const response = await attempt.transfer().catch(() => null);
   if (!response) return check(attempt);
   if (![200, 201].includes(response.status)) return rejected(response, request);
   return groupReceipt(response, attempt.plan).catch(() => check(attempt));
+}
+
+function revisionAttempt(selection: RevisionStart, scope: string): Attempt {
+  const import_id = newSaveId();
+  const destination = selection.destination;
+  const body = JSON.stringify({ ...selection, import_id });
+  return {
+    scope,
+    plan: {
+      import_id,
+      entries: [{ id: import_id, startsModel: true }],
+      destination: destination.type === "new" ? destination : { type: "existing", project_id: destination.project_id },
+    },
+    transfer: () => upload(`${libraryApi}/from-revision`, body, uncertain, scope),
+  };
 }
 
 export function useGroupImport(onSaved: (projectId: string) => void) {
@@ -100,16 +118,26 @@ export function useGroupImport(onSaved: (projectId: string) => void) {
     busy.current = true;
     save.mutate(request, { onSuccess: ({ project_id }) => onSaved(project_id) });
   }
-  function submit(plan: GroupPlan, files: ReadonlyMap<string, File>, scope: string) {
-    if (!scope || next || busy.current) return;
-    start({ action: "save", attempt: { plan: { ...plan, import_id: newSaveId() }, files, scope } });
+  function submit(group: GroupPlan, files: ReadonlyMap<string, File>, scope: string) {
+    if (!scope || next) return;
+    const plan = { ...group, import_id: newSaveId() };
+    const transfer = () => upload(`${libraryApi}/grouped`, prepare(plan, files), uncertain, scope, groupTimeout);
+    start({ action: "save", attempt: { plan, scope, transfer } });
+  }
+  function copy(selection: RevisionStart, scope: string) {
+    if (!scope || next) return;
+    start({ action: "save", attempt: revisionAttempt(selection, scope) });
   }
   function retry() {
     if (next && save.variables) start({ action: next, attempt: save.variables.attempt });
   }
   return {
     submit,
+    copy,
     retry,
+    busy,
+    reset: save.reset,
+    canRetry: !!next,
     retryLabel: next === "resend" ? "Retry import" : "Check receipt",
     pending: save.isPending,
     locked: save.isPending || !!next,

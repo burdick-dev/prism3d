@@ -1,64 +1,66 @@
-import { type MouseEvent, type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Banner, Button } from "../../ui";
 import { listingTitle, type SearchResult } from "../data/api";
-import { discoveryDetails, type ImportSource, InvalidFile, type ProjectImport } from "../data/library-api";
-import { projectSize, projectSource } from "../data/project-presentation";
-import { useImportDestination } from "../data/use-destination";
-import { useSaveProject } from "../data/use-library";
+import { useGroupImport } from "../data/group-import";
+import { projectSource } from "../data/project-presentation";
+import { useLibrary } from "../data/use-library";
 import { navigateProjects, projectAddress } from "../location";
 import { ResultThumbnail } from "../result-thumbnail";
-import { SaveTo } from "./destination";
-import { DropZone } from "./drop-zone";
 import { InboxPicker } from "./inbox-picker";
+import { useSelection } from "./intake";
+import { ReviewForm } from "./review-files";
 import "../../confirm-dialog.css";
 import "./import-download.css";
 
+function openListing(url: string) {
+  // Ask in the click gesture. A normal link remains if the browser blocks the popup.
+  const width = Math.round(window.innerWidth * 0.8);
+  const height = Math.round(window.innerHeight * 0.8);
+  const left = Math.round(window.screenX + (window.innerWidth - width) / 2);
+  const top = Math.round(window.screenY + (window.innerHeight - height) / 2);
+  const features = `popup,width=${width},height=${height},left=${left},top=${top}`;
+  const flags = "noopener,noreferrer";
+  window.open(url, "_blank", window.innerWidth < 720 ? flags : `${flags},${features}`);
+}
+
 export function useImportDownload(result: SearchResult) {
   const [open, setOpen] = useState(false);
+  const [resume, setResume] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  // Keep an unconfirmed attempt with its result, even if the dialog is dismissed.
-  const save = useSaveProject();
-  const resumable = save.isError && !(save.error instanceof InvalidFile);
-
   function start(event: MouseEvent<HTMLButtonElement>) {
     trigger.current = event.currentTarget;
     setOpen(true);
-    if (resumable) return;
-    // Ask synchronously, in the click gesture. A separate link remains usable
-    // if a browser blocks popups or opens a tab instead.
-    const width = Math.round(window.innerWidth * 0.8);
-    const height = Math.round(window.innerHeight * 0.8);
-    const left = Math.round(window.screenX + (window.innerWidth - width) / 2);
-    const top = Math.round(window.screenY + (window.innerHeight - height) / 2);
-    const features = `popup,width=${width},height=${height},left=${left},top=${top}`;
-    const flags = "noopener,noreferrer";
-    window.open(result.url, "_blank", window.innerWidth < 720 ? flags : `${flags},${features}`);
+    if (!resume) openListing(result.url);
   }
 
-  function dismiss() {
-    if (!resumable) save.reset();
+  function dismiss(keep: boolean) {
+    setResume(keep);
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
   }
 
+  // Only a dismissed error keeps its pinned files, destination and receipt
+  // alive. Closing the dialog never starts another transfer.
   return {
     action: (
       <button type="button" className="project-open" aria-haspopup="dialog" onClick={start}>
-        {resumable ? "Resume import" : "Import this model"}
+        {resume ? "Resume import" : "Import this model"}
       </button>
     ),
-    dialog: open ? createPortal(<ImportDialog result={result} save={save} dismiss={dismiss} />, document.body) : null,
+    dialog:
+      open || resume
+        ? createPortal(<ImportDialog result={result} open={open} dismiss={dismiss} />, document.body)
+        : null,
   };
 }
 
-function useDropDialog() {
+function useDropDialog(open: boolean) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const node = dialog.current;
-    if (!node) return;
+    if (!node || !open) return;
     node.showModal();
-    // Prevent a missed drop (including one during a retry) from replacing the page.
     function preventNavigation(event: globalThis.DragEvent) {
       event.preventDefault();
     }
@@ -69,81 +71,103 @@ function useDropDialog() {
       document.removeEventListener("drop", preventNavigation);
       node.close();
     };
-  }, []);
+  }, [open]);
   return dialog;
 }
 
-export function ImportDialog({
-  result,
-  save,
-  dismiss,
-}: {
-  result: SearchResult;
-  save: ReturnType<typeof useSaveProject>;
-  dismiss: () => void;
-}) {
-  const dialog = useDropDialog();
-  const title = useId();
-  const source = projectSource(result.url);
-  const choice = useImportDestination(save, (project) => navigateProjects(projectAddress(project.id)));
-  const { submitting, submit } = choice;
+type Props = { result: SearchResult; open: boolean; dismiss: (keep: boolean) => void };
 
-  function select(source: ImportSource) {
-    submit({
-      source,
-      source_url: result.url,
-      discovery: discoveryDetails(result),
-      title: "",
-      creator: "",
-      license: "",
-    });
-  }
+function ImportDialog({ result, open, dismiss }: Props) {
+  const dialog = useDropDialog(open);
+  const title = useId();
+  const { data: library } = useLibrary({ enabled: false });
+  const [scope] = useState(library?.importScope);
+  const [folder, setFolder] = useState<string>();
+  const source = projectSource(result.url);
+  const { picker, reading, review, update, inbox } = useSelection(result);
+  const save = useGroupImport((id) => navigateProjects(projectAddress(id)));
 
   function cancel() {
-    if (submitting.current) return;
+    if (save.busy.current) return;
     dialog.current?.close();
-    dismiss();
+    dismiss(!!review && !!save.error);
   }
 
-  function handleClose({ currentTarget }: SyntheticEvent<HTMLDialogElement>) {
-    // A platform close request isn't always cancelable, even during an upload.
-    if (currentTarget.open || !currentTarget.isConnected) return;
-    if (submitting.current) currentTarget.showModal();
-    else dismiss();
+  function close(node: HTMLDialogElement) {
+    if (!open || node.open || !node.isConnected) return;
+    if (save.busy.current) node.showModal();
+    else cancel();
   }
 
   return (
     <dialog
       className="dialog import-download"
+      data-review={!!review}
       ref={dialog}
       aria-labelledby={title}
-      closedby={save.isPending ? "none" : "closerequest"}
+      closedby={save.pending ? "none" : "closerequest"}
       onCancel={(event) => {
+        // A file picker also emits a bubbling cancel event.
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
         cancel();
       }}
-      onClose={handleClose}
+      onClose={({ currentTarget }) => close(currentTarget)}
     >
       <div className="dialog-body">
         <header>
           <h2 id={title}>Import from {source.name}</h2>
-          <Button type="button" variant="secondary" disabled={save.isPending} onClick={cancel}>
-            Cancel
-          </Button>
+          {!review && (
+            <Button type="button" variant="secondary" onClick={cancel}>
+              Cancel
+            </Button>
+          )}
         </header>
         <Listing result={result} name={source.name} />
-        <SaveTo choice={choice} />
-        <ImportTransfer save={save} destination={choice.destination?.name} select={select} retry={submit} />
+        {library && scope ? (
+          review ? (
+            <ReviewForm
+              library={library}
+              scope={scope}
+              review={review}
+              update={(next) => {
+                if (!next) save.reset();
+                update(next);
+              }}
+              reading={reading}
+              save={save}
+              cancel={cancel}
+            >
+              {picker}
+            </ReviewForm>
+          ) : (
+            <InboxPicker
+              action="Select"
+              initialInbox={folder}
+              onSelect={(source) => {
+                setFolder(source.inbox);
+                inbox(source);
+              }}
+              disabled={reading}
+            >
+              {picker}
+              <p className="import-hint">
+                Nothing is sent until you choose Save to Library. Your local copy stays on your device.
+              </p>
+            </InboxPicker>
+          )
+        ) : (
+          <Banner>Reload Library to check your profile before selecting files.</Banner>
+        )}
       </div>
     </dialog>
   );
 }
 
 function downloadStep(name: string) {
-  if (name === "MakerWorld") return "Choose a print profile on MakerWorld and download its 3MF.";
-  if (name === "Printables") return "Check the model’s files on Printables and download a 3MF if available.";
-  return `Download a 3MF from ${name} if available.`;
+  if (name === "MakerWorld") return "Choose a print profile on MakerWorld or download the design files.";
+  if (name === "Printables") return "Check the model’s files on Printables and download the ones you need.";
+  return `Download the design from ${name}.`;
 }
 
 function Listing({ result, name }: { result: SearchResult; name: string }) {
@@ -163,66 +187,5 @@ function Listing({ result, name }: { result: SearchResult; name: string }) {
         </a>
       </div>
     </>
-  );
-}
-
-type DownloadPickerProps = {
-  save: ReturnType<typeof useSaveProject>;
-  destination?: string;
-  select: (source: ImportSource) => void;
-};
-
-function DownloadPicker({ save, destination, select }: DownloadPickerProps) {
-  const previous = save.variables?.source;
-  return (
-    <InboxPicker
-      action="Import"
-      onSelect={select}
-      disabled={!destination}
-      initialInbox={previous?.kind === "inbox" ? previous.inbox : undefined}
-    >
-      <DropZone
-        destination={destination}
-        onSelect={(file) => select({ kind: "local", file })}
-        rejection={save.error?.message}
-      />
-      <p className="import-hint">
-        Dropping or choosing a file immediately uploads it with the listing details. Your local copy stays on your
-        device.
-      </p>
-    </InboxPicker>
-  );
-}
-
-function ImportTransfer({
-  save,
-  destination,
-  select,
-  retry,
-}: DownloadPickerProps & {
-  retry: (draft: ProjectImport) => void;
-}) {
-  if (save.isIdle || save.error instanceof InvalidFile) {
-    return <DownloadPicker save={save} destination={destination} select={select} />;
-  }
-  const { file } = save.variables.source;
-  return (
-    <div className="import-transfer">
-      <strong>{file.name}</strong>
-      <span>{projectSize(file.size)}</span>
-      {save.isError ? (
-        <>
-          <Banner>{save.error.message}</Banner>
-          <Button type="button" disabled={!destination} autoFocus onClick={() => retry(save.variables)}>
-            Retry import
-          </Button>
-        </>
-      ) : (
-        <div role="status" tabIndex={-1} ref={(node) => node?.focus()}>
-          Saving to {destination}… Keep this window open.
-          <progress aria-label="Saving project" />
-        </div>
-      )}
-    </div>
   );
 }

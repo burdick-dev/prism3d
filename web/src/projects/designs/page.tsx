@@ -61,7 +61,14 @@ function Content(props: Props & { write: DesignWrite }) {
   if (!("id" in screen)) {
     if (screen.kind === "choose") return <Choose show={show} />;
     if (screen.kind === "pick") return <Picker queue={queue} show={show} write={write} projectId={screen.projectId} />;
-    return <DesignForm mode={screen.kind} show={show} write={write} />;
+    return (
+      <DesignForm
+        mode={screen.kind}
+        show={show}
+        write={write}
+        bookmark={screen.kind === "link" ? screen.bookmark : undefined}
+      />
+    );
   }
   return <WorkItem {...props} screen={screen} />;
 }

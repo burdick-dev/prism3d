@@ -8,7 +8,7 @@ import { PreviewAction } from "../preview/preview-action";
 import { TraceAction } from "../trace/trace-action";
 import { Lineage, useLineage } from "./lineage";
 import { RecordInputs } from "./record-inputs";
-import { RevisionCredit } from "./revision-credit";
+import { RevisionOrigin } from "./revision-credit";
 import { RetentionPreview, RevisionPin } from "./revision-retention";
 import { FileAction } from "./save-file";
 
@@ -81,7 +81,7 @@ function RevisionRow({ project, file, revision, number, parent }: RowProps) {
         </div>
         <RevisionActions project={project} revision={revision} number={number} />
       </div>
-      <RevisionCredit attribution={revision.attribution} label={label} />
+      <RevisionOrigin revision={revision} label={label} />
       <Lineage revision={revision} />
       {imported && <ImportDownloads project={project} />}
     </fieldset>
@@ -94,6 +94,7 @@ function FileTitle({ name }: { name: string }) {
 }
 
 const originLabels: Partial<Record<FileRevision["origin"], string>> = {
+  revision: "From a saved revision",
   attributed_import: "Imported file",
   own_design: "Imported file",
   local_upload: "Local upload",

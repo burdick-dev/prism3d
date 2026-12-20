@@ -1,22 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Design } from "../data/designs";
 import { newId } from "../data/id";
-import type { ReturnPoint } from "../location";
+import type { Bookmark, ReturnPoint } from "../location";
 import { WORKSPACE } from "../paths";
 
 export type ItemScreen = {
   kind: "detail" | "edit" | "order" | "set_aside" | "complete" | "remove" | "linked" | "relink";
   id: string;
 };
-export type WorkScreen = { kind: "choose" | "idea" | "link" } | { kind: "pick"; projectId?: string } | ItemScreen;
+export type WorkScreen =
+  | { kind: "choose" | "idea" }
+  | { kind: "link"; bookmark?: Bookmark }
+  | { kind: "pick"; projectId?: string }
+  | ItemScreen;
 type Screen = { kind: "list" } | WorkScreen;
 
 type Visit = { screen: Screen; focus?: string; top?: number; handoff?: "detail" | "linked" };
 const list: Visit = { screen: { kind: "list" } };
 
-function arrival(items: Design[], point?: ReturnPoint): Visit {
+function arrival(items: Design[], point?: ReturnPoint, bookmark?: Bookmark): Visit {
   const params = new URLSearchParams(window.location.search);
-  if (params.get("new") === "link") return { screen: { kind: "link" }, handoff: "detail" };
+  if (params.get("new") === "link") return { screen: { kind: "link", bookmark }, handoff: "detail" };
   const projectId = params.get("add");
   if (projectId) return { screen: { kind: "pick", projectId }, handoff: "linked" };
   if (!window.history.state?.design) return list;
@@ -52,8 +56,8 @@ function forwardVisit(screen: Screen): Visit | null {
 
 // The list and the opened item share a URL. Keep private state out of the
 // address and history; only this mounted profile understands the entry key.
-export function useDesignNavigation(items: Design[], checking: boolean, point?: ReturnPoint) {
-  const [visit, setVisit] = useState(() => arrival(items, point));
+export function useDesignNavigation(items: Design[], checking: boolean, point?: ReturnPoint, bookmark?: Bookmark) {
+  const [visit, setVisit] = useState(() => arrival(items, point, bookmark));
   const forward = useRef<Visit | null>(visit);
   const opener = useRef(list);
   const editor = useRef<Pick<Visit, "focus" | "top">>({});

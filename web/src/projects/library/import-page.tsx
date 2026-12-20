@@ -94,7 +94,7 @@ function ImportForm({ context }: { context?: ImportContext }) {
 }
 
 function matchingDiscovery(context: ImportContext | undefined, source: string) {
-  const match = context?.results.find(({ url }) => source.trim() === url);
+  const match = context?.results?.find(({ url }) => source.trim() === url);
   return match && discoveryDetails(match);
 }
 

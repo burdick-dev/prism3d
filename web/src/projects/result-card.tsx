@@ -3,7 +3,9 @@ import { createPortal } from "react-dom";
 import { Button } from "../ui";
 import { listingTitle, type SearchResult } from "./data/api";
 import { useImportDownload } from "./library/import-download";
+import { type Bookmark, WORKSPACE } from "./location";
 import { ModelDetails } from "./model-details";
+import { ProjectLink } from "./project-link";
 import { ResultThumbnail } from "./result-thumbnail";
 import "./result-card.css";
 
@@ -19,7 +21,7 @@ export function ResultCard({ result, canImport, provider, community }: ResultPro
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const download = useImportDownload(result);
-  const actions = <ResultActions url={result.url} importAction={canImport && download.action} />;
+  const actions = <ResultActions title={result.title} url={result.url} importAction={canImport && download.action} />;
 
   function dismiss() {
     setOpen(false);
@@ -64,7 +66,7 @@ export async function copySourceStatus(copy: () => Promise<void>) {
   }
 }
 
-function ResultActions({ url, importAction }: { url: string; importAction: ReactNode }) {
+function ResultActions({ title, url, importAction }: Bookmark & { importAction: ReactNode }) {
   const [copyStatus, setCopyStatus] = useState("");
   async function copy() {
     setCopyStatus(await copySourceStatus(() => navigator.clipboard.writeText(url)));
@@ -78,6 +80,9 @@ function ResultActions({ url, importAction }: { url: string; importAction: React
       <Button type="button" className="project-chip" onClick={() => void copy()}>
         Copy source link
       </Button>
+      <ProjectLink className="project-chip" href={`${WORKSPACE}?new=link`} importContext={{ bookmark: { title, url } }}>
+        Save a link only
+      </ProjectLink>
       <p role="status">{copyStatus}</p>
     </div>
   );

@@ -44,7 +44,7 @@ Before enabling any direct operation, record written authorization, the account 
 
 ### Transition from immediate 3MF uploads
 
-Today Discover submits the selected 3MF immediately. In the unified flow, dropping or choosing files starts local review. Keep the listing and optional credit available while selecting placement. Transfer begins with **Save to Library**. Preserve the same behavior in bundled and standalone deployments. Verify the service's access checks independently of the UI.
+Discover results and Library use the same file and Inbox review. Dropping or choosing files starts local review. Keep the listing and optional credit available while selecting placement. Transfer begins with **Save to Library**. A saved-revision start sends only the selected IDs, generations, storage bindings and name. Use the same behavior in bundled and standalone deployments. Verify the service's access checks independently of the UI.
 
 ## Commit and retry
 

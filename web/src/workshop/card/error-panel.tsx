@@ -17,17 +17,23 @@ export function ErrorPanel({ error }: { error: PrinterError }) {
       </p>
       <p className="error-detail">{error.detail}</p>
       {error.said ? <p className="error-code">{error.said}</p> : null}
-      {error.code ? <ErrorCode code={error.code} link={error.link} /> : null}
+      {error.code ? <ErrorCode code={error.code} link={error.link} link_label={error.link_label} /> : null}
     </section>
   );
 }
 
-export function ErrorCode({ code, link }: { code: string; link?: string }) {
+export function ErrorCode({ code, link, link_label }: { code: string } & Pick<PrinterError, "link" | "link_label">) {
   if (!link) return <p className="error-code">{code}</p>;
   return (
     <p className="error-code">
+      {link_label && (
+        <>
+          <span>{code}</span>
+          {" · "}
+        </>
+      )}
       <a href={link} target="_blank" rel="noreferrer">
-        {code}
+        {link_label ?? code}
         <span aria-hidden="true"> ↗</span>
         <span className="visually-hidden"> (opens the maker's page)</span>
       </a>

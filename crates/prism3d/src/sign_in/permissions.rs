@@ -224,3 +224,6 @@ pub(super) async fn version(pool: &PgPool, profile: Uuid) -> Result<Option<i64>,
         .fetch_optional(pool)
         .await
 }
+
+#[cfg(test)]
+mod tests;

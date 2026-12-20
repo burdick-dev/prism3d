@@ -196,20 +196,10 @@ impl Attempt {
     }
 
     fn view(&self, reading: Option<&Reading>, now: Instant) -> View {
-        let details = self.details();
-        if let Some(reading) = reading {
-            if matches!(
-                self.action,
-                Action::RefillResume | Action::FixedResume | Action::ExtrudedContinue
-            ) && reading.job() == Some(self.fault.job)
-                && reading.state() == Some("RUNNING")
-            {
-                return View::Resumed(details);
-            }
-            if reading.left(self.fault) {
-                return View::Changed(details);
-            }
+        if let Some(outcome) = reading.and_then(|reading| self.observed_outcome(reading)) {
+            return outcome;
         }
+        let details = self.details();
         if self.rejected.is_some() {
             View::Rejected(details)
         } else if self.disconnected || reading.is_none() || now.duration_since(self.sent) >= WAIT {
@@ -217,6 +207,22 @@ impl Attempt {
         } else {
             View::Pending(details)
         }
+    }
+
+    fn observed_outcome(&self, reading: &Reading) -> Option<View> {
+        let expects_print_to_continue = matches!(
+            self.action,
+            Action::RefillResume | Action::FixedResume | Action::ExtrudedContinue
+        );
+        if expects_print_to_continue
+            && reading.job() == Some(self.fault.job)
+            && reading.state() == Some("RUNNING")
+        {
+            return Some(View::Resumed(self.details()));
+        }
+        reading
+            .left(self.fault)
+            .then(|| View::Changed(self.details()))
     }
 
     fn details(&self) -> AttemptView {

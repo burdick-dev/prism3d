@@ -7,8 +7,8 @@ import { detail, history, mesh, project } from "./directory-fixtures";
 
 const path = "/api/projects/designs";
 const read = `GET ${path}`;
-const library = "/projects/library/bracket";
-const workspace = "/projects/workspace";
+const library = "/library/bracket";
+const workspace = "/workspace";
 const target = { project_id: project.id };
 const revision = { ...target, revision_id: mesh.id };
 const saved = {

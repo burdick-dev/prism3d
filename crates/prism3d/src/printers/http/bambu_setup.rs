@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{inputs, store};
+use crate::BambuTrust;
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
 use crate::printers::bambu;
@@ -27,16 +28,22 @@ pub(super) struct Checked {
     developer_mode: DeveloperMode,
 }
 
-pub(super) async fn add_check(Json(body): Json<Draft>) -> ApiResult<Json<Checked>> {
+pub(super) async fn add_check(
+    State(state): State<AppState>,
+    Json(body): Json<Draft>,
+) -> ApiResult<Json<Checked>> {
     let address = Protocol::Bambu
         .normalize_address(body.address.as_deref().unwrap_or_default())
         .map_err(|_| ApiError::Refused("address"))?;
-    check(Target {
-        address: &address,
-        username: None,
-        serial: inputs::entered(body.serial.as_deref()),
-        secret: inputs::entered(body.token.as_deref()),
-    })
+    check(
+        Target {
+            address: &address,
+            username: None,
+            serial: inputs::entered(body.serial.as_deref()),
+            secret: inputs::entered(body.token.as_deref()),
+        },
+        state.sessions.bambu_trust(),
+    )
     .await
 }
 
@@ -61,12 +68,15 @@ pub(super) async fn edit_check(
         body.forget_token,
     )?;
     let serial = inputs::edited_serial(body.serial.as_deref(), &existing.serial);
-    check(Target {
-        address: &address,
-        username: existing.username.as_deref(),
-        serial: serial.as_deref(),
-        secret: token.as_deref(),
-    })
+    check(
+        Target {
+            address: &address,
+            username: existing.username.as_deref(),
+            serial: serial.as_deref(),
+            secret: token.as_deref(),
+        },
+        state.sessions.bambu_trust(),
+    )
     .await
 }
 
@@ -97,8 +107,8 @@ pub(super) fn check_revision(
     Ok(())
 }
 
-async fn check(target: Target<'_>) -> ApiResult<Json<Checked>> {
-    let developer_mode = bambu::probe(target).await.map_err(refused)?;
+async fn check(target: Target<'_>, trust: &BambuTrust) -> ApiResult<Json<Checked>> {
+    let developer_mode = bambu::probe(target, trust).await.map_err(refused)?;
     Ok(Json(Checked { developer_mode }))
 }
 
@@ -151,7 +161,7 @@ pub(super) async fn verify_save(
     choice: Option<BambuControls>,
 ) -> ApiResult<Option<(DeveloperMode, BambuControls)>> {
     protocol
-        .probe(&state.http, target)
+        .probe(&state.http, target, state.sessions.bambu_trust())
         .await
         .map_err(refused)?
         .map(|mode| BambuControls::for_setup(mode, choice).map(|controls| (mode, controls)))
@@ -164,6 +174,7 @@ fn refused(error: ProbeError) -> ApiError {
         ProbeError::NeedsToken => "token",
         ProbeError::BadToken => "token_refused",
         ProbeError::Unreachable => "unreachable",
+        ProbeError::BambuCertificate => "bambu_certificate",
         ProbeError::NeedsSerial => "serial",
         ProbeError::DeveloperModeOff => "developer_mode",
         ProbeError::DeveloperModeUnverified => "developer_mode_unverified",

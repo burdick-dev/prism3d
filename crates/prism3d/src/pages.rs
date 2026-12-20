@@ -141,7 +141,37 @@ fn settings_page() -> String {
         .to_string()
 }
 
+// Only fixed text goes into the HTML, never the caller's return address.
+fn login_intro(next: &str) -> &'static str {
+    let path = next.split(['?', '#']).next().unwrap_or_default();
+    let mut parts = path.trim_matches('/').split('/');
+    match (parts.next(), parts.next()) {
+        (Some("workspace"), _) | (Some("projects"), Some("workspace")) => {
+            "Workspace requires sign-in, even when the rest of the workshop is open."
+        }
+        (Some("library" | "projects"), _) => {
+            "Library requires sign-in, even when the rest of the workshop is open."
+        }
+        _ => "Sign in to the workshop.",
+    }
+}
+
+/// React replaces the initial content of #root. A failed script download
+/// should leave a useful sign-in page rather than an empty document.
+pub fn login_shell(index: &str, next: &str) -> String {
+    let root = r#"<div id="root">"#;
+    let intro = login_intro(next);
+    let fallback = format!(
+        r#"{root}<div class="gate"><main class="gate-card">
+        <h1>Sign in</h1><p>{intro}</p>
+        <p>If the sign-in options don't appear, reload this page with JavaScript enabled.</p>
+        <a href="/">Back to workshop</a></main></div>"#
+    );
+    index.replacen(root, &fallback, 1)
+}
+
 pub fn login_page(providers: &[(Uuid, String)], error: Option<&str>, next: &str) -> String {
+    let intro = login_intro(next);
     let next = urlencoding::encode(next);
     let message = match error {
         Some("denied") => "<p class=\"error\">The provider did not sign you in.</p>",
@@ -200,7 +230,7 @@ pub fn login_page(providers: &[(Uuid, String)], error: Option<&str>, next: &str)
 <body>
 <main>
   <h1>Prism3D</h1>
-  <p class="lede">Sign in to the workshop.</p>
+  <p class="lede">{intro}</p>
   {message}
   {links}
 </main>

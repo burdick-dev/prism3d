@@ -30,7 +30,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 
 **The program and the products:**
 - A `project-service` crate owns projects, models, file revisions, locks and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is the file service: there is no second one. It does what a person needs to acquire, create and print a model, which overlaps with what a self-hosted model library such as Manyfold offers, so a person has no reason to run both.
-- It follows [ADR 0015](0015-filament-service-process.md) and [ADR 0022](0022-filament-product.md): its own migration history, its own build served at `/projects`, and, when bundled, the proxy routes `/projects` and `/api/projects/` to it with the session check of ADR 0015, and sign-in from the shared sign-in library when on its own.
+- It follows [ADR 0015](0015-filament-service-process.md) and [ADR 0022](0022-filament-product.md): its own migration history and its own build. The bundled proxy routes `/library`, `/workspace`, existing `/projects` links, `/projects/assets/` and `/api/projects/` to it with a profile check. A standalone host supplies trusted sign-in. The service boundary need not appear in the names of the pages.
 - Without a printer service it finds no printers and nothing fails. Printing is a feature that appears when Prism3D is present.
 
 **The shape of the data:**

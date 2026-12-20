@@ -7,8 +7,10 @@
 //! The frames are passed on as MJPEG, like an MJPEG camera's.
 
 use std::io;
+use std::sync::Arc;
 
 use bytes::Bytes;
+use rustls::ClientConfig;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWrite;
@@ -17,7 +19,6 @@ use url::Url;
 
 use super::WAIT;
 use super::bambu;
-use super::credentials;
 use super::failure::Failure;
 use super::failure::Problem;
 use super::pieces::Feed;
@@ -30,21 +31,28 @@ use super::still::Still;
 const LARGEST_FRAME: usize = 8 * 1024 * 1024;
 
 /// Reads the camera at `url` into `feed` until it fails, and says why.
-pub(super) async fn read(url: &Url, feed: &Feed) -> Failure {
-    match stream(url, feed).await {
+pub(super) async fn read(
+    url: &Url,
+    feed: &Feed,
+    tls: Arc<ClientConfig>,
+    access_code: &str,
+) -> Failure {
+    match stream(url, feed, tls, access_code).await {
         Ok(()) => Failure::Unreachable,
         Err(problem) => problem.logged(url),
     }
 }
 
-async fn stream(url: &Url, feed: &Feed) -> Result<(), Problem> {
+async fn stream(
+    url: &Url,
+    feed: &Feed,
+    tls: Arc<ClientConfig>,
+    access_code: &str,
+) -> Result<(), Problem> {
     let host = url.host_str().unwrap_or_default();
     let port = url.port().unwrap_or(bambu::CHAMBER_PORT);
-    let (_, user) = credentials(url);
-    let access_code = user.map(|(_, password)| password).unwrap_or_default();
-    let tls = crate::printers::bambu::tls::config();
     let mut camera = relay::connect(host, port, tls, Failure::Liveview).await?;
-    sign_in_to(&mut camera, &access_code).await?;
+    sign_in_to(&mut camera, access_code).await?;
     loop {
         let frame = match tokio::time::timeout(WAIT, next_frame(&mut camera)).await {
             Ok(Ok(frame)) => frame,

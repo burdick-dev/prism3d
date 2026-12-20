@@ -18,10 +18,10 @@ import {
 } from "./fixtures";
 
 const libraryApi = "/api/projects/library";
-const libraryPath = "/projects/library";
-const importPath = "/projects/library/import";
+const libraryPath = "/library";
+const importPath = "/library/import";
 const listingPath = `${importPath}?source=listing`;
-const projectPath = "/projects/library/proj-1";
+const projectPath = "/library/proj-1";
 const project = {
   id: "proj-1",
   title: "Desk bracket",
@@ -76,7 +76,7 @@ test("empty Library offers a local import, with Library active on both routes", 
   const heading = await screen.findByRole("heading", { name: "Add to Library" });
   expect(document.activeElement).toBe(heading);
   expect(projectNav().getByRole("link", { name: "Projects", current: "page" })).toBeTruthy();
-  expect(projectNav().getByRole("link", { name: "Discover" }).getAttribute("href")).toBe("/projects/");
+  expect(projectNav().getByRole("link", { name: "Discover" }).getAttribute("href")).toBe("/library/discover");
   expect(api.sent("GET", settingsPath)).toHaveLength(0);
   expect(api.sent("GET", storagePath)).toHaveLength(0);
   expect(screen.queryByRole("combobox", { name: "Save to" })).toBeNull();

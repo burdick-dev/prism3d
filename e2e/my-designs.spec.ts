@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { signIn } from "./sign-in";
 
-const workspace = "/projects/workspace";
+const workspace = "/workspace";
 
 async function importHook(page: Page) {
   const original = await readFile(new URL("./fixtures/inbox/hook.3mf", import.meta.url));

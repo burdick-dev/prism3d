@@ -9,6 +9,35 @@ function choices(providers: { id: string; name: string }[], setup = false) {
   return fakeApi({ "GET /api/sign-in": { body: { passkeys: false, providers, setup } } });
 }
 
+describe("sign-in for personal projects", () => {
+  test.each([
+    ["/projects/library", "Library"],
+    ["/library/discover", "Library"],
+    ["/library/import?source=listing", "Library"],
+    ["/workspace?add=clip", "Workspace"],
+    ["/projects/workspace?from=bookmark", "Workspace"],
+  ])("explains why %s requires a profile and keeps the destination", async (next, destination) => {
+    window.history.replaceState(null, "", `/login?next=${encodeURIComponent(next)}`);
+    choices([
+      { id: "p1", name: "Workshop" },
+      { id: "p2", name: "Other" },
+    ]);
+    render(<SignIn />);
+    expect(screen.getByText(new RegExp(`${destination} requires sign-in`))).toBeTruthy();
+    const provider = await screen.findByRole("link", { name: "Continue with Workshop" });
+    expect(new URL((provider as HTMLAnchorElement).href).searchParams.get("next")).toBe(next);
+  });
+
+  test("a failed sign-in request still explains the Library requirement and offers a way back", async () => {
+    window.history.replaceState(null, "", "/login?next=/library");
+    fakeApi({ "GET /api/sign-in": { status: 500 } });
+    render(<SignIn />);
+    await screen.findByRole("alert");
+    expect(screen.getByText(/Library requires sign-in/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Back to workshop" }).getAttribute("href")).toBe("/");
+  });
+});
+
 describe("the sign-in page", () => {
   test("goes straight to the only provider and keeps the return path", async () => {
     window.history.replaceState(null, "", "/login?next=/settings");
@@ -30,6 +59,7 @@ describe("the sign-in page", () => {
     expect(document.querySelector('input[type="password"]')).toBeNull();
     // Without passkeys here, the page asks only for an account, and says why.
     expect(screen.getByText(/^Use an account this workshop already accepts/)).toBeTruthy();
+    expect(screen.queryByText(/requires sign-in/)).toBeNull();
     expect(screen.getByText(noPasskeys)).toBeTruthy();
     // The invite form stays folded away until someone opens it.
     expect(screen.getByText("Have an invite code?").closest("details")?.open).toBe(false);

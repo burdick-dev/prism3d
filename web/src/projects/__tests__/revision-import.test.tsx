@@ -34,7 +34,7 @@ test("a copied revision links to its visible source and retains source credit in
   window.history.replaceState(null, "", "/projects/library/bracket");
   render(<ProjectsApp />);
   const link = await screen.findByRole("link", { name: "View source revision" });
-  expect(link.getAttribute("href")).toBe("/projects/library/earlier#revision-original");
+  expect(link.getAttribute("href")).toBe("/library/earlier#revision-original");
   expect(screen.getByText("Original author")).toBeTruthy();
   expect(screen.getByText("CC BY")).toBeTruthy();
   expect(api.sent("GET", `${library}/earlier`)).toHaveLength(0);
@@ -184,7 +184,7 @@ test("a new model uses the existing project's storage and recovers the exact cop
     return { status: 502 };
   });
   await user.click(save());
-  await waitFor(() => expect(window.location.pathname).toBe("/projects/library/dest"));
+  await waitFor(() => expect(window.location.pathname).toBe("/library/dest"));
   expect(api.sent("POST", start)).toHaveLength(1);
   expect(api.sent("POST", start)[0].body).toMatchObject({
     source,

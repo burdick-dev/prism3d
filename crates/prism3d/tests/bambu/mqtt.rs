@@ -17,7 +17,7 @@ pub fn broker(
     code: &str,
     answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
 ) -> String {
-    let (address, broker) = setup(code);
+    let (address, broker) = setup(serial, code);
     serve_broker(serial, broker, answer);
     address
 }
@@ -28,7 +28,7 @@ pub fn reporting_broker(
     code: &str,
     answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
 ) -> LinkResult<(String, impl FnMut(Value) -> LinkResult<()>)> {
-    let (address, broker) = setup(code);
+    let (address, broker) = setup(serial, code);
     let (mut updates, _) = broker.link("printer-updates").map_err(Box::new)?;
     let topic = format!("device/{serial}/report");
     serve_broker(serial, broker, answer);
@@ -37,7 +37,7 @@ pub fn reporting_broker(
     }))
 }
 
-fn setup(code: &str) -> (String, Broker) {
+fn setup(serial: &str, code: &str) -> (String, Broker) {
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -45,7 +45,7 @@ fn setup(code: &str) -> (String, Broker) {
         .port();
     let directory = std::env::temp_dir().join(format!("prism3d-bambu-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&directory).unwrap();
-    let certificate = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    let certificate = test_support::bambu_ca().issue(serial);
     let (cert, key) = (directory.join("cert.pem"), directory.join("key.pem"));
     std::fs::write(&cert, certificate.cert.pem()).unwrap();
     std::fs::write(&key, certificate.signing_key.serialize_pem()).unwrap();

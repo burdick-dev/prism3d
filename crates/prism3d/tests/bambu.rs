@@ -1,6 +1,6 @@
 //! A Bambu printer over its local MQTT broker: TLS, the `bblp` user with the LAN access code,
 //! the report and request topics, Developer Mode, status, and controls. An in-process broker
-//! with a freshly generated self-signed certificate stands in for the printer's own.
+//! with a serial-bound certificate issued by the test CA stands in for the printer's own.
 
 mod common;
 #[path = "bambu/developer_mode.rs"]
@@ -268,15 +268,55 @@ async fn an_x1c_is_saved_only_with_its_serial_and_the_right_access_code() -> Tes
 }
 
 #[tokio::test]
-async fn a_wrong_serial_is_reported_as_a_printer_that_sent_nothing() -> TestResult {
+async fn a_wrong_serial_fails_certificate_verification_on_check_and_save() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
     let db = database().await;
     let app = common::serve(&db.pool).await;
     let body = printer_draft(&address, Some("01P00A000000000"), Some(CODE));
-    let silent = post(&app, "", body).await?;
-    assert_eq!(silent.text().await?, r#"{"error":"silent"}"#);
+    for path in ["/bambu-check", ""] {
+        let refused = post(&app, path, body.clone()).await?;
+        assert_eq!(refused.status(), 422);
+        assert_eq!(refused.text().await?, r#"{"error":"bambu_certificate"}"#);
+    }
     assert_eq!(saved(&db).await, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_certificate_check_cannot_replace_a_saved_bambu_serial() -> TestResult {
+    let address = broker(&Printer::printing(true));
+    let (db, app, id) = start_saved(&address, None).await?;
+    let mut body = printer_draft(&address, Some("01P00A000000000"), None);
+    body["bambu_controls"] = json!("monitoring_only");
+    for path in [format!("/{id}/bambu-check"), format!("/{id}")] {
+        let refused = post(&app, &path, body.clone()).await?;
+        assert_eq!(refused.status(), 422, "{path}");
+        assert_eq!(refused.text().await?, r#"{"error":"bambu_certificate"}"#);
+    }
+    let serial: String = sqlx::query_scalar("select serial from printers")
+        .fetch_one(&db.pool)
+        .await?;
+    assert_eq!(serial, SERIAL);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_saved_binding_that_fails_certificate_verification_cannot_send_controls() -> TestResult {
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let (db, app, id) = start_saved(&address, None).await?;
+    app.state.sessions.stop(uuid::Uuid::parse_str(&id)?);
+    // Simulate startup with an older saved serial that was never checked against the certificate.
+    sqlx::query("update printers set serial = '01P00A000000000'")
+        .execute(&db.pool)
+        .await?;
+    prism3d::resume(&db.pool, &app.state.http, &app.state.sessions).await?;
+
+    let refused = control(&app, &id, "light_off").await?;
+    assert_eq!(refused.status(), 503);
+    assert_eq!(refused.text().await?, r#"{"error":"bambu_certificate"}"#);
+    assert!(printer.sent().await.is_empty());
     Ok(())
 }
 
@@ -420,6 +460,20 @@ async fn job_events(db: &common::Database, printer: &str) -> Vec<String> {
     .unwrap()
 }
 
+async fn restart_saved(
+    db: &common::Database,
+    app: &common::App,
+    id: uuid::Uuid,
+) -> prism3d::Sessions {
+    app.state.sessions.stop(id);
+    let sessions = prism3d::Sessions::new(std::time::Duration::from_millis(50))
+        .trusting_bambu(common::bambu_trust());
+    prism3d::resume(&db.pool, &reqwest::Client::new(), &sessions)
+        .await
+        .unwrap();
+    sessions
+}
+
 #[tokio::test]
 async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() -> TestResult {
     let printer = Printer::printing(true);
@@ -456,11 +510,7 @@ async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() -
     // A restarted service carries on with the open job, and knows it has recorded the error.
     printer.set_print([("gcode_state", json!("RUNNING"))]).await;
     let uuid = id.parse().unwrap();
-    app.state.sessions.stop(uuid);
-    let restarted = prism3d::Sessions::new(std::time::Duration::from_millis(50));
-    prism3d::resume(&db.pool, &reqwest::Client::new(), &restarted)
-        .await
-        .unwrap();
+    let restarted = restart_saved(&db, &app, uuid).await;
     assert_eq!(
         events_until(&db, id, "resumed").await,
         [paused.as_slice(), &["resumed"]].concat()
@@ -504,11 +554,7 @@ async fn a_door_opened_during_a_print_is_a_check_with_its_time_and_act_once_the_
     // The fake sends a full report only when a session connects, so a new one sees the door shut.
     printer.set_print([("home_flag", json!(0))]).await;
     let uuid = id.parse().unwrap();
-    app.state.sessions.stop(uuid);
-    let restarted = prism3d::Sessions::new(std::time::Duration::from_millis(50));
-    prism3d::resume(&db.pool, &reqwest::Client::new(), &restarted)
-        .await
-        .unwrap();
+    let restarted = restart_saved(&db, &app, uuid).await;
     let closed = listed_when(&app, |printer| printer["door_opened_at"].is_null()).await;
     assert_eq!(closed["errors"], json!([]));
     assert_eq!(closed["details"]["door_open"], false);
@@ -574,13 +620,7 @@ async fn a_new_job_does_not_take_the_door_time_of_the_job_before() -> TestResult
                 ("mc_percent", json!(percent)),
             ])
             .await;
-        let uuid = id.parse().unwrap();
-        app.state.sessions.stop(uuid);
-        let restarted = prism3d::Sessions::new(std::time::Duration::from_millis(50));
-        prism3d::resume(&db.pool, &reqwest::Client::new(), &restarted)
-            .await
-            .unwrap();
-        restarted
+        restart_saved(&db, &app, id.parse().unwrap()).await
     };
 
     // The same job, seen again after a restart, keeps its time.
@@ -866,8 +906,7 @@ struct Files {
 impl Files {
     /// Serves `files` on a free port, and gives the port.
     async fn serve(files: HashMap<String, Vec<u8>>) -> (Self, u16) {
-        let certificate =
-            rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+        let certificate = test_support::bambu_ca().issue(SERIAL);
         let key =
             rustls::pki_types::PrivateKeyDer::Pkcs8(certificate.signing_key.serialize_der().into());
         #[allow(deprecated)]

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { cameraFailure, type FeedState, playStream } from "../data/camera-stream";
+import { cameraCertificateMessage, cameraFailure, type FeedState, playStream } from "../data/camera-stream";
 import type { Camera } from "../data/printers";
 import type { useZoom } from "./zoom";
 
@@ -18,6 +18,7 @@ function messageFor(state: FeedState, camera: Camera) {
     unplayable: "This browser can't play the camera's video.",
     page: "That address is a web page, not a camera stream. Edit the printer and enter the camera's stream address.",
     liveview: "The printer turned the camera away. Turn on LAN Mode Liveview in the printer's network settings.",
+    certificate: cameraCertificateMessage,
   }[state];
 }
 
@@ -27,7 +28,7 @@ export function FeedStatus({ state, camera, onRetry }: { state: FeedState; camer
   return (
     <div className="camera-status" role={state === "connecting" ? "status" : "alert"}>
       <p>{message}</p>
-      {state === "unreachable" || state === "unplayable" || state === "liveview" ? (
+      {state === "unreachable" || state === "unplayable" || state === "liveview" || state === "certificate" ? (
         <button type="button" onClick={onRetry}>
           Try again
         </button>

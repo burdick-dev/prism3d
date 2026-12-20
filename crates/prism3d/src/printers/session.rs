@@ -30,8 +30,10 @@ use super::plate_image::Fetched;
 use super::positions::Positions;
 use super::protocol::ControlError;
 use super::protocol::Live;
+use super::protocol::StatusError;
 use super::status::PrinterStatus;
 use super::store;
+use crate::BambuTrust;
 use commands::Command;
 
 #[derive(Clone)]
@@ -44,6 +46,7 @@ pub struct Sessions {
     finish_photos: Pictures,
     cameras: Option<Cameras>,
     photo_every: Duration,
+    bambu_trust: BambuTrust,
     bambu_files: Option<u16>,
     /// Where a printer whose plate image or finish photo changed is announced.
     nudges: broadcast::Sender<Uuid>,
@@ -67,6 +70,7 @@ impl Sessions {
             finish_photos: Pictures::announcing(nudges.clone()),
             cameras: None,
             photo_every: finish_photo::EVERY,
+            bambu_trust: BambuTrust::default(),
             bambu_files: None,
             nudges,
         }
@@ -100,6 +104,19 @@ impl Sessions {
             photo_every: every,
             ..self
         }
+    }
+
+    /// Use this Bambu trust for setup checks and the sessions started by this registry.
+    #[must_use]
+    pub fn trusting_bambu(self, trust: BambuTrust) -> Self {
+        Self {
+            bambu_trust: trust,
+            ..self
+        }
+    }
+
+    pub(super) fn bambu_trust(&self) -> &BambuTrust {
+        &self.bambu_trust
     }
 
     /// Sessions as `new` gives them, but reaching every Bambu printer's files on `port`, as a
@@ -163,7 +180,7 @@ impl Sessions {
             return;
         }
         let (commands, inbox) = mpsc::channel(8);
-        let mut live = printer.protocol.live();
+        let mut live = printer.protocol.live(self.bambu_trust.clone());
         live.record_bambu_mode_with(self.mode_recorder(&pool, &printer));
         if let Some(port) = self.bambu_files {
             live.reach_bambu_files_on(port);
@@ -229,10 +246,13 @@ impl Session {
     /// After a control is sent, the next poll runs at once so the card shows its effect. A poll
     /// that was saved also moves the printer's job along.
     async fn run(mut self, mut inbox: mpsc::Receiver<Command>, mut jobs: Jobs) {
-        let mut reachable = true;
+        let mut previous_failure = None;
         loop {
-            let update = self.poll().await;
-            reachable = self.note_reachability(reachable, &update);
+            let polled = self.poll().await;
+            let failure = polled.as_ref().err().copied();
+            self.note_reachability(previous_failure, failure);
+            previous_failure = failure;
+            let update = polled.unwrap_or_else(|_| PrinterStatus::unavailable());
             // A finish photo another job no longer owns is gone before this poll is shown.
             let finished = self.settle_photos(&update);
             self.keep(&update).await;
@@ -284,26 +304,28 @@ impl Session {
         }
     }
 
-    async fn poll(&mut self) -> PrinterStatus {
+    async fn poll(&mut self) -> Result<PrinterStatus, StatusError> {
         let door_sensor = self.printer.door_sensor;
         self.live
             .status(&self.http, self.printer.target())
             .await
             .map(|status| errors::with_door(status, door_sensor))
-            .unwrap_or_else(|()| PrinterStatus::unavailable())
     }
 
-    /// Logs only the moment a printer stops or starts answering, not every failed poll.
-    fn note_reachability(&self, was: bool, update: &PrinterStatus) -> bool {
-        let now = update.state != "unavailable";
-        match (was, now) {
-            (false, true) => tracing::info!(printer = %self.id, "printer is answering again"),
-            (true, false) => {
-                tracing::warn!(printer = %self.id, address = %self.printer.address, "printer stopped answering");
-            }
-            _ => {}
+    /// Logs when the connection recovers or the reason it cannot be used changes.
+    fn note_reachability(&self, was: Option<StatusError>, now: Option<StatusError>) {
+        if was == now {
+            return;
         }
-        now
+        let Some(failure) = now else {
+            tracing::info!(printer = %self.id, "printer is answering again");
+            return;
+        };
+        let reason = match failure {
+            StatusError::BambuCertificate => "Bambu MQTT certificate could not be verified",
+            StatusError::Unreachable => "printer stopped answering",
+        };
+        tracing::warn!(printer = %self.id, address = %self.printer.address, "{reason}");
     }
 
     /// Keeps a sample of this poll when one is due, while this is still the printer's session. The

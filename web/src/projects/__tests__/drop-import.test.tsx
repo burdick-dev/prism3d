@@ -135,7 +135,7 @@ test("same-title profiles stay distinguishable and review keeps the exact link u
   await within(dialog).findByText(workshop.name);
   expectNoUpload(api);
   await user.click(await save());
-  await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
+  await waitFor(() => expect(window.location.pathname).toBe("/library/saved"));
   const [request] = api.sent("POST", grouped);
   expect(request.headers.get(importScopeHeader)).toBe("writer");
   const group = plan(request);
@@ -183,7 +183,7 @@ test("a pending upload stays modal, prevents navigation and accepts only a verif
   expect(window.location.pathname).toBe("/projects/");
   expect(api.sent("POST", grouped)).toHaveLength(1);
   pending.resolve(saved(api.sent("POST", grouped)[0]));
-  await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
+  await waitFor(() => expect(window.location.pathname).toBe("/library/saved"));
 });
 
 test("only the selected result resumes a lost response and no file is resent on a receipt hit", async () => {
@@ -205,7 +205,7 @@ test("only the selected result resumes a lost response and no file is resent on 
   const path = `${library}/receipts/${group.import_id}`;
   api.route(`GET ${path}`, { body: saved(original).body });
   await user.click(await screen.findByRole("button", { name: "Check receipt" }));
-  await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
+  await waitFor(() => expect(window.location.pathname).toBe("/library/saved"));
   expect(api.sent("POST", grouped)).toHaveLength(1);
   const lookups = api.sent("GET", path);
   expect(lookups.map(({ headers }) => headers.get(importScopeHeader))).toEqual(["writer", "writer"]);
@@ -261,7 +261,7 @@ test("a rejected destination can be refreshed and explicitly chosen without losi
   await user.selectOptions(choice, archive.id);
   api.route(`POST ${grouped}`, saved);
   await user.click(await save());
-  await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
+  await waitFor(() => expect(window.location.pathname).toBe("/library/saved"));
   const second = plan(api.sent("POST", grouped)[1]);
   expect(second.location_id).toBe(archive.id);
   expect(second.discovery.title).toBe(listing.title);

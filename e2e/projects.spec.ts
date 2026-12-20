@@ -18,6 +18,22 @@ test("the project API refuses a profile header without a Prism3D session", async
   expect(refused.status()).toBe(401);
 });
 
+test("Library explains sign-in even if the web bundle fails to load", async ({ page }) => {
+  await page.route("**/assets/*.js", (route) => route.abort());
+  await page.goto("/library");
+  await expect(page.getByText(/Library requires sign-in/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to workshop" })).toHaveAttribute("href", "/");
+});
+
+test("a signed-out Library bookmark returns to the import page after sign-in", async ({ page }) => {
+  const bookmark = "/library/import?source=listing";
+  await page.goto(bookmark);
+  await expect(page.getByText(/Library requires sign-in/)).toBeVisible();
+  await page.getByRole("link", { name: "Continue with Sandbox" }).click();
+  await expect(page).toHaveURL(bookmark);
+  await expect(page.getByRole("heading", { name: "Import 3MF" })).toBeVisible();
+});
+
 test("a protected Workspace bookmark returns to My Designs and keeps mobile history", async ({ page }) => {
   const bookmark = "/projects/workspace?from=bookmark";
   await page.goto(bookmark);
@@ -34,7 +50,7 @@ test("a protected Workspace bookmark returns to My Designs and keeps mobile hist
   await expect(menu).toBeFocused();
   const browse = page.getByRole("link", { name: "Browse Library" });
   await browse.click();
-  await expect(page).toHaveURL("/projects/library");
+  await expect(page).toHaveURL("/library");
   await expect(page.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute("aria-current", "page");
   await page.goBack();
   await expect(page).toHaveURL(bookmark);
@@ -43,7 +59,7 @@ test("a protected Workspace bookmark returns to My Designs and keeps mobile hist
   await expect(page.getByRole("heading", { name: "Library", level: 1 })).toBeVisible();
   await menu.click();
   await main.getByRole("link", { name: "Workspace" }).click();
-  await expect(page).toHaveURL("/projects/workspace");
+  await expect(page).toHaveURL("/workspace");
   await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
   await expect(main).toBeHidden();
 });
@@ -51,8 +67,10 @@ test("a protected Workspace bookmark returns to My Designs and keeps mobile hist
 test("Discover and its settings use the existing Prism3D sign-in", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  await expect(page).toHaveURL("/projects/library");
+  await expect(page).toHaveURL("/library");
   await page.getByRole("link", { name: "Discover", exact: true }).click();
+  await expect(page).toHaveURL("/library/discover");
+  await page.reload();
   await expect(page.getByRole("heading", { name: "Discover needs a search provider" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Library", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Open Library settings" }).click();

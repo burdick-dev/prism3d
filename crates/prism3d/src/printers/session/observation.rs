@@ -123,7 +123,7 @@ mod tests {
             username: None,
             token: None,
             serial: None,
-            door_sensor: false,
+            model: crate::printers::models::find("bambu-x1c").unwrap(),
         };
         let observed = BambuObservation {
             mode: DeveloperMode::Off,

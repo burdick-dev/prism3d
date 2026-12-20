@@ -48,7 +48,7 @@ function open(path: string, inboxes: string[]) {
   return { api, user };
 }
 
-test("Discover only imports on request and retries the original Inbox version, destination and listing", async () => {
+test("Discover only imports on request and recovers the receipt without reopening the Inbox", async () => {
   const { api, user } = open("/projects/", ["Shared", downloads]);
   await user.type(await screen.findByRole("searchbox"), "zebra{Enter}");
   await user.click(await screen.findByRole("button", { name: "Import this model" }));
@@ -69,12 +69,13 @@ test("Discover only imports on request and retries the original Inbox version, d
   expect(dialog.getByText(listing.title)).toBeTruthy();
   expect(dialog.getByText(archive.name)).toBeTruthy();
   expect(dialog.queryByRole("button", { name: "Choose from Inbox" })).toBeNull();
-  api.route(`POST ${library}`, { status: 200, body: saved });
+  const [first] = api.sent("POST", library);
+  const body = first.body as FormData;
+  const path = `${library}/receipts/${body.get("import_id")}`;
+  api.route(`GET ${path}`, { status: 200, body: saved });
   await user.click(dialog.getByRole("button", { name: "Retry import" }));
   expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
-  const [first, retry] = api.sent("POST", library);
   expect(first.headers.get("X-Prism3D-Upload")).toBe("1");
-  const body = first.body as FormData;
   expect(body.get("import_id")).toBeTruthy();
   expect(Object.fromEntries(body)).toEqual({
     import_id: expect.any(String),
@@ -87,7 +88,9 @@ test("Discover only imports on request and retries the original Inbox version, d
     inbox_file: file.name,
     inbox_version: file.version,
   });
-  expect(Object.fromEntries(retry.body as FormData)).toEqual(Object.fromEntries(body));
+  expect(api.sent("POST", library)).toHaveLength(1);
+  expect(api.sent("GET", path)).toHaveLength(1);
+  expect(api.sent("GET", inbox)).toHaveLength(2);
 });
 
 const manual = "/projects/library/import";

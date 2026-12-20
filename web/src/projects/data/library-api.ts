@@ -1,8 +1,8 @@
 import type { SearchResult } from "./api";
 import { presentProject } from "./project-presentation";
-import { saveTimeoutMs, upload } from "./upload";
+import { importScopeHeader, saveTimeoutMs, upload } from "./upload";
 
-const libraryApi = "/api/projects/library";
+export const libraryApi = "/api/projects/library";
 
 export type Project = {
   id: string;
@@ -39,6 +39,7 @@ type ProjectDiscovery = {
 };
 
 export type Library = {
+  importScope?: string;
   storage_configured: boolean;
   projects: Project[];
   inboxes?: string[];
@@ -85,8 +86,11 @@ export class LibraryReadError extends Error {
 }
 
 export async function getLibrary(signal: AbortSignal): Promise<Library> {
-  const library = await read<Library>(libraryApi, signal);
-  return { ...library, projects: library.projects.map(presentProject) };
+  const response = await fetch(libraryApi, { signal });
+  if (!response.ok) throw new LibraryReadError(response.status);
+  const library: Library = await response.json();
+  const importScope = response.headers.get(importScopeHeader) ?? undefined;
+  return { ...library, importScope, projects: library.projects.map(presentProject) };
 }
 
 export function getInbox(name: string, signal: AbortSignal) {
@@ -129,8 +133,8 @@ export async function read<T>(path: string, signal: AbortSignal): Promise<T> {
 
 const saveFallback = "Could not save the project. Try again.";
 
-export async function saveProject(project: ProjectImport): Promise<Project> {
-  const response = await upload(libraryApi, importForm(project), saveFallback);
+export async function saveProject(project: ProjectImport, scope?: string): Promise<Project> {
+  const response = await upload(libraryApi, importForm(project), saveFallback, scope);
   return readSaveReply(response, project.source);
 }
 
@@ -219,7 +223,7 @@ export function errorMessage(error: unknown, fallback: string) {
   return (typeof error === "string" ? error.trim() : "") || fallback;
 }
 
-function isProject(reply: Partial<Project> | null): reply is Project {
+export function isProject(reply: Partial<Project> | null): reply is Project {
   if (!reply) return false;
   const { id, title, file_name, revision_id } = reply;
   const required = [id, title, file_name, revision_id, reply.location_id, reply.location_revision, reply.location_name];

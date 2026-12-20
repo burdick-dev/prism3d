@@ -117,7 +117,7 @@ test("an allowed host shows the check in progress, which can be stopped", async 
   expect((await screen.findByRole("status")).textContent).toContain("Nothing is saved yet");
   expect(screen.queryByRole("button", { name: "Confirm host & connect" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Add a provider" })).toBeTruthy();
 });
 
 test("cancelling a host confirmation returns to the form with the address kept", async () => {
@@ -139,8 +139,6 @@ test("cancelling a check stops waiting and reads the list again", async () => {
   expect((await screen.findByRole("status")).textContent).toContain("Nothing is saved yet");
 
   api.route(`GET ${path}`, { body: { providers: [anthropic], keeps_keys: true } });
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-  await user.click(await screen.findByRole("button", { name: "Change provider" }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect((await screen.findByRole("button", { name: /^Anthropic/ })).textContent).toContain("Key saved");
 });

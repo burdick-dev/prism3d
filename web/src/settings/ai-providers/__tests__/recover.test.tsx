@@ -40,9 +40,8 @@ test("a stopped check keeps the card busy until the list has been read again", a
   expect(screen.queryByRole("button", { name: "Check and save" })).toBeNull();
 
   answer(listed(moved));
-  await screen.findByRole("button", { name: "Check and save" });
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("heading", { name: `OpenAI-compatible · ${moved.address}` })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: `OpenAI-compatible · ${moved.address}` })).toBeTruthy();
+  expect(screen.queryByText("Saved after a successful check")).toBeNull();
 });
 
 test("a stopped check whose list cannot be read says it may have been saved, and the list can be read again", async () => {
@@ -56,9 +55,8 @@ test("a stopped check whose list cannot be read says it may have been saved, and
   await user.click(screen.getByRole("button", { name: "Connect" }));
   api.route(`GET ${path}`, { status: 500 });
   await user.click(await screen.findByRole("button", { name: "Cancel" }));
-  expect((await screen.findByRole("alert")).textContent).toContain("It may have been saved.");
-
-  await user.click(screen.getByRole("button", { name: "Change provider" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("The provider may have been saved.");
+  await user.click(screen.getByRole("button", { name: "Add a provider" }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.getByRole("alert").textContent).toContain("may be out of date");
   await user.click(screen.getByRole("button", { name: "Read again" }));

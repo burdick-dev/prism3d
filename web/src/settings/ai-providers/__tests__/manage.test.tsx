@@ -131,3 +131,14 @@ test("a removal in progress cannot be dismissed, so its result cannot replace a 
   finish();
   expect((await screen.findByText(/No AI provider is connected/)).textContent).toBeTruthy();
 });
+
+test("a change refused for a session that ended sends Settings to sign-in", async () => {
+  const api = providersApi([anthropic]);
+  api.route(`DELETE ${path}/${anthropic.id}`, { status: 401 });
+  const user = await open(/^Anthropic/);
+  await user.click(screen.getByRole("button", { name: "Remove provider" }));
+  const dialog = screen.getByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Remove provider" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("Sign in again to continue.");
+  expect(api.navigations()).toEqual(["/login?next=%2Fsettings"]);
+});

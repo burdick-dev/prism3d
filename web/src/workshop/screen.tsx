@@ -1,11 +1,13 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Banner } from "../ui";
+import type { PrinterDraft } from "./data/bambu-setup";
 import { CameraViewsContext, useCameraViews } from "./data/camera-views";
 import { startChanges } from "./data/changes";
 import { initialFleetView } from "./data/fleet";
 import {
   addPrinter,
   clearPlate,
+  controlCameraLight,
   controlPrinter,
   home,
   jog,
@@ -16,7 +18,7 @@ import {
   setTemperature,
 } from "./data/printer-api";
 import { type Control, modelsLike, type Printer } from "./data/printers";
-import { formJson, type Outcome } from "./data/requests";
+import type { Outcome } from "./data/requests";
 import { useFleetDisplay } from "./data/use-fleet-display";
 import { useModels } from "./data/use-models";
 import { useOneAtATime } from "./data/use-one-at-a-time";
@@ -47,10 +49,12 @@ export function WorkshopScreen() {
   const display = useFleetDisplay();
   // The light follows a feed outside `run`, so a write already under way doesn't stop it.
   const cameras = useCameraViews(async (printer, which, leaving) => {
-    const outcome = await controlPrinter(printer, which, leaving);
-    if (leaving) return;
-    if (!outcome.ok) setFlash(outcome.notice);
-    void reload();
+    const outcome = await controlCameraLight(printer, which, leaving);
+    if (outcome && !leaving) {
+      if (!outcome.ok) setFlash(outcome.notice);
+      void reload();
+    }
+    return outcome?.ok === true;
   });
 
   function show(next: View, message: string | null = null) {
@@ -59,23 +63,27 @@ export function WorkshopScreen() {
     setView(next);
   }
 
-  function connect(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const body = formJson(event.currentTarget);
+  function connect(body: PrinterDraft, onRefused?: () => void) {
     run(async () => {
+      setNotice(null);
       const outcome = await addPrinter(body);
-      if (!outcome.ok) return setNotice(outcome.notice);
+      if (!outcome.ok) {
+        onRefused?.();
+        return setNotice(outcome.notice);
+      }
       show({ kind: "workshop" });
       void reload();
     });
   }
 
-  function save(id: string, event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const body = formJson(event.currentTarget, ["forget_token", "forget_camera"]);
+  function save(id: string, body: PrinterDraft, onRefused?: () => void) {
     run(async () => {
+      setNotice(null);
       const outcome = await savePrinter(id, body);
-      if (!outcome.ok && !outcome.gone) return setNotice(outcome.notice);
+      if (!outcome.ok && !outcome.gone) {
+        onRefused?.();
+        return setNotice(outcome.notice);
+      }
       show({ kind: "workshop" }, outcome.ok ? null : outcome.notice);
       void reload();
     });
@@ -139,7 +147,7 @@ export function WorkshopScreen() {
           notice={notice}
           busy={busy}
           onCancel={() => show({ kind: "workshop" })}
-          onSubmit={(event) => save(editing.id, event)}
+          onSubmit={(body, onRefused) => save(editing.id, body, onRefused)}
         />
       ) : (
         <CameraViewsContext.Provider value={cameras}>

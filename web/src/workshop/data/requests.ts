@@ -8,13 +8,19 @@ export const notices = {
   needsKey: "Moonraker authorization is on. Enter the API key.",
   keyRefused: "The printer refused that key. Check it and try again.",
   needsSerial: "Enter the printer's serial number.",
+  newBambuCode: "Enter the LAN access code for the new address. The saved code is only used at the old address.",
   developerMode:
     "The printer is not in Developer Mode. Turn on LAN Only mode and Developer Mode on the printer, then try again.",
+  developerModeUnverified:
+    "Prism3D received status but could not verify Developer Mode. Check LAN Only and Developer Mode on the printer and recheck controls.",
+  monitoringOnly: "Printer controls are unavailable while this printer is monitoring only.",
+  automaticUnavailable: "Automatic printer controls are unavailable until Prism3D verifies Developer Mode.",
   silent: "The printer answered but sent no status. Check the serial number.",
   badCamera: "Enter a camera address that starts with rtsp://, http://, or https://. Nothing was saved.",
   badLocation: `Enter a location of ${locationMaxLength} characters or fewer. Nothing was saved.`,
   invalid: "Check the name, model, and address. Nothing was saved.",
   lost: "The connection was lost. Check the printer list before trying again.",
+  printerChanged: "The printer connection changed. Reopen Edit printer and check the connection again.",
   unread: "The printer list could not be read.",
   failed: "Prism3D could not save that. Try again.",
   signedOut: "Your session ended. Sign in again to continue.",
@@ -53,8 +59,10 @@ export function formJson(form: HTMLFormElement, booleans: string[] = []) {
 const refusals: Record<string, string> = {
   token: notices.needsKey,
   token_refused: notices.keyRefused,
+  new_bambu_access_code: notices.newBambuCode,
   serial: notices.needsSerial,
   developer_mode: notices.developerMode,
+  developer_mode_unverified: notices.developerModeUnverified,
   silent: notices.silent,
   unreachable: notices.unreachable,
   camera: notices.badCamera,
@@ -65,6 +73,7 @@ export function savedOutcome(status: number, error: string | undefined): Outcome
   if (status >= 200 && status < 300) return { ok: true };
   if (status === 401) return { ok: false, notice: notices.signedOut };
   if (status === 404) return { ok: false, notice: notices.gone, gone: true };
+  if (status === 409 && error === "printer_changed") return { ok: false, notice: notices.printerChanged };
   if (status === 422) return { ok: false, notice: refusals[error ?? "unreachable"] ?? notices.invalid };
   return { ok: false, notice: notices.failed };
 }
@@ -80,6 +89,8 @@ export function controlOutcome(status: number, error: string | undefined, name: 
   if (status >= 200 && status < 300) return { ok: true };
   if (status === 401) return { ok: false, notice: notices.signedOut };
   if (status === 404) return { ok: false, notice: notices.gone, gone: true };
+  if (status === 409 && error === "bambu_controls") return { ok: false, notice: notices.monitoringOnly };
+  if (status === 409 && error === "bambu_automatic") return { ok: false, notice: notices.automaticUnavailable };
   if (status === 409 && error === "unsupported") return { ok: false, notice: notices.noLight(name) };
   if (status === 409) return { ok: false, notice: notices.controlRefused(name) };
   if (status === 503) return { ok: false, notice: notices.noAnswer(name) };

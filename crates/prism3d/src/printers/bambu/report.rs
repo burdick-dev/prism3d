@@ -11,6 +11,7 @@ use super::heaters;
 use super::motion;
 use super::positions;
 use super::stage;
+use crate::printers::protocol::DeveloperMode;
 use crate::printers::status::Details;
 use crate::printers::status::PrinterStatus;
 use crate::printers::status::Readings;
@@ -66,27 +67,56 @@ fn merge_by(report: &mut Value, update: Value, key: &str, keep: bool) {
 /// A full report is the answer to `pushall`: it carries `fun`, or, from printers that never send
 /// `fun`, the whole `print` object of thirty-odd fields. Updates carry only a few changed fields.
 pub fn is_full(update: &Value) -> bool {
-    let print = update.get("print");
-    update.get("fun").is_some()
-        || print.is_some_and(|print| print.get("fun").is_some())
-        || print
-            .and_then(Value::as_object)
-            .is_some_and(|print| print.len() > FULL_REPORT_FIELDS)
+    let Some(print) = update.get("print").and_then(Value::as_object) else {
+        return false;
+    };
+    let usable = print
+        .get("gcode_state")
+        .and_then(Value::as_str)
+        .is_some_and(|state| !state.trim().is_empty());
+    usable && (has_fun(update) || print.len() > FULL_REPORT_FIELDS)
 }
 
 /// More `print` fields than any partial update carries.
 const FULL_REPORT_FIELDS: usize = 30;
 
-/// Bit 29 of `fun` is clear when Developer Mode is on. Some printers, such as the A1 and P1
-/// series, send no `fun` in a full report; their mode cannot be read, so it is not held against
-/// them.
-pub fn developer_mode(report: &Value) -> bool {
-    fun(report).is_none_or(|bits| bits & 0x2000_0000 == 0)
+pub fn has_fun(report: &Value) -> bool {
+    report.get("fun").is_some() || report.pointer("/print/fun").is_some()
+}
+
+pub fn forget_fun(report: &mut Value) {
+    if let Some(root) = report.as_object_mut() {
+        root.remove("fun");
+    }
+    if let Some(print) = report.get_mut("print").and_then(Value::as_object_mut) {
+        print.remove("fun");
+    }
+}
+
+/// Bit 29 of `fun` is clear when Developer Mode is on. Older/model-specific fields such as
+/// `flag3` have no verified mapping across supported models and firmware, so are not used.
+pub fn developer_mode(report: &Value) -> DeveloperMode {
+    let root = report.get("fun").map(feature_bits);
+    let print = report.pointer("/print/fun").map(feature_bits);
+    let bits = match (root, print) {
+        (Some(root), Some(print)) if root == print => root,
+        (Some(bits), None) | (None, Some(bits)) => bits,
+        _ => None,
+    };
+    match bits {
+        Some(bits) if bits & 0x2000_0000 == 0 => DeveloperMode::On,
+        Some(_) => DeveloperMode::Off,
+        None => DeveloperMode::Unverified,
+    }
 }
 
 /// The printer's feature bits, `fun`, sent as hexadecimal or as a number.
 pub fn fun(report: &Value) -> Option<u64> {
-    match report.get("fun").or_else(|| report.pointer("/print/fun"))? {
+    feature_bits(report.get("fun").or_else(|| report.pointer("/print/fun"))?)
+}
+
+fn feature_bits(value: &Value) -> Option<u64> {
+    match value {
         Value::String(hex) => u64::from_str_radix(hex.trim_start_matches("0x"), 16).ok(),
         value => value.as_u64(),
     }
@@ -290,18 +320,41 @@ mod tests {
 
     #[test]
     fn developer_mode_is_read_from_bit_29_of_fun() {
-        assert!(developer_mode(&json!({"fun": "41C18FFF"})));
-        assert!(!developer_mode(&json!({"fun": "61C18FFF"})));
-        assert!(!developer_mode(&json!({"print": {"fun": 0x2000_0000_u64}})));
-        assert!(developer_mode(&json!({"print": {}})));
+        for (report, expected) in [
+            (json!({"fun": "41C18FFF"}), DeveloperMode::On),
+            (json!({"fun": "61C18FFF"}), DeveloperMode::Off),
+            (
+                json!({"print": {"fun": 0x2000_0000_u64}}),
+                DeveloperMode::Off,
+            ),
+            (json!({"fun": "broken"}), DeveloperMode::Unverified),
+            (
+                json!({"fun": [], "print": {"fun": 0}}),
+                DeveloperMode::Unverified,
+            ),
+            (
+                json!({"fun": "41C18FFF", "print": {"fun": "61C18FFF"}}),
+                DeveloperMode::Unverified,
+            ),
+            (json!({"print": {"flag3": 0}}), DeveloperMode::Unverified),
+        ] {
+            assert_eq!(developer_mode(&report), expected);
+        }
     }
 
     #[test]
     fn only_a_report_with_fun_or_the_whole_print_object_is_full() {
-        assert!(is_full(&json!({"print": {"fun": "41C18FFF"}})));
-        assert!(is_full(&json!({"fun": "41C18FFF", "print": {}})));
-        let whole: serde_json::Map<String, Value> =
+        assert!(is_full(
+            &json!({"print": {"fun": "41C18FFF", "gcode_state": "IDLE"}})
+        ));
+        assert!(is_full(
+            &json!({"fun": "41C18FFF", "print": {"gcode_state": "IDLE"}})
+        ));
+        assert!(!is_full(&json!({"fun": "41C18FFF", "print": {}})));
+        let mut whole: serde_json::Map<String, Value> =
             (0..40).map(|n| (format!("field_{n}"), json!(n))).collect();
+        assert!(!is_full(&json!({ "print": whole })));
+        whole.insert("gcode_state".into(), json!("IDLE"));
         assert!(is_full(&json!({ "print": whole })));
         assert!(!is_full(
             &json!({"print": {"gcode_state": "RUNNING", "mc_percent": 42}})

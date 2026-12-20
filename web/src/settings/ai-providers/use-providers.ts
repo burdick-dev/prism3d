@@ -21,7 +21,8 @@ export type View =
 export type Draft = { address: string; key: string };
 
 const nothingSaved = "Nothing was saved.";
-const unread = "The check was stopped, and the providers could not be read again. It may have been saved.";
+const failedRead = "Could not read the AI providers.";
+const unread = "The check was stopped, and the providers could not be read again. The provider may have been saved.";
 
 /** The host of `address` as it names it, with its port when it has one; null for no address. */
 export function hostOf(address: string) {
@@ -66,20 +67,38 @@ export function useProviders(initial: Providers) {
     setSaved((now) => ({ ...now, providers: [...now.providers.filter(({ id }) => id !== provider.id), provider] }));
   }
 
-  /** Reads the list again and returns to the form with the draft, against the provider as it is now. */
-  async function reconcile(kind: Kind, draft: Draft, editing: Provider | undefined, why: string | null) {
+  /** Reads the list again; null when it could not be read, and the list may be out of date. */
+  async function reread() {
     const current = await readProviders();
     setStale(!current.ok);
-    if (!current.ok) return setError(unread);
+    if (!current.ok) return null;
     setSaved(current.data);
-    const now = refreshed(current.data.providers, editing);
-    if (now === null) return show({ at: "list" });
+    return current.data.providers;
+  }
+
+  /**
+   * After a stopped check: the list, or the provider being edited, as they are now. The check may have saved,
+   * so the form is not shown again to save twice.
+   */
+  async function stopped(editing: Provider | undefined) {
+    const providers = await reread();
+    const now = providers && refreshed(providers, editing);
+    show(now ? { at: "provider", provider: now, checked: false } : { at: "list" });
+    if (providers === null) setError(unread);
+  }
+
+  /** After someone else changed the provider: the form again, with the draft, against the provider as it is now. */
+  async function overtaken(kind: Kind, draft: Draft, editing: Provider | undefined, why: string) {
+    const providers = await reread();
+    if (providers === null) return setError(unread);
+    const now = refreshed(providers, editing);
+    if (!now) return show({ at: "list" });
     setView({ at: "form", kind, editing: now, draft });
     setError(why);
   }
 
   async function settle(kind: Kind, draft: Draft, editing: Provider | undefined, aborted: boolean, result: Saving) {
-    if (aborted) return reconcile(kind, draft, editing, null);
+    if (aborted) return stopped(editing);
     if (!result.ok) return refused(kind, draft, editing, result);
     keep(result.data);
     show({ at: "provider", provider: result.data, checked: true });
@@ -87,7 +106,7 @@ export function useProviders(initial: Providers) {
 
   async function refused(kind: Kind, draft: Draft, editing: Provider | undefined, result: Refused) {
     if (result.code === "confirm_host") return show({ at: "confirm", kind, editing, draft });
-    if (result.code === "provider_changed") return reconcile(kind, draft, editing, result.error);
+    if (result.code === "provider_changed") return overtaken(kind, draft, editing, result.error);
     setView({ at: "form", kind, editing, draft });
     setError(result.status ? `${result.error} ${nothingSaved}` : result.error);
   }
@@ -115,12 +134,9 @@ export function useProviders(initial: Providers) {
   /** Reads the list again after a stopped check could not. */
   async function retry() {
     setPending(true);
-    const current = await readProviders();
+    const providers = await reread();
     setPending(false);
-    setStale(!current.ok);
-    if (!current.ok) return setError(current.error);
-    setSaved(current.data);
-    setError(null);
+    setError(providers === null ? failedRead : null);
   }
 
   async function remove(provider: Provider) {

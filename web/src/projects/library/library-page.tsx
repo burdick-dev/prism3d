@@ -108,8 +108,8 @@ function EmptyLibrary({ canImport }: { canImport: boolean }) {
       <h3 className="library-subtitle">No saved projects yet</h3>
       <p>
         {canImport
-          ? "Import a 3MF file from your device to keep it in your Library."
-          : "Once a storage location is configured, you can import a 3MF file from your device."}
+          ? "Add a design, its CAD and mesh files, or a print profile."
+          : "Once a storage location is configured, you can add files from your device."}
       </p>
       <ProjectLink className="project-chip" href={DISCOVER} returnKey="empty-discover">
         Go to Discover

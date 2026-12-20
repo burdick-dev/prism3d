@@ -2,12 +2,50 @@
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use reqwest::{Certificate, Client};
+use reqwest::{Certificate, Client, RequestBuilder};
 use sqlx::PgPool;
 use tokio::sync::OnceCell;
 
-use super::{Failure, ISSUER, Registration, credential, http::provider_error};
+use super::{Failure, ISSUER, RESOURCE, Registration, credential, http::provider_error};
 use crate::error::{ApiError, ApiResult, internal};
+
+/// Only the loopback test server varies. No registration, account or
+/// provider response can supply a URL for a credential-bearing request.
+#[derive(Clone)]
+pub(super) struct Transport {
+    client: Client,
+    fixture: Option<SocketAddr>,
+}
+
+impl Transport {
+    pub fn issuer(&self) -> String {
+        match self.fixture {
+            None => ISSUER.to_owned(),
+            Some(address) => format!("https://{address}/"),
+        }
+    }
+
+    pub fn register(&self) -> RequestBuilder {
+        match self.fixture {
+            None => self.client.post("https://mcp.prusa3d.com/register"),
+            Some(address) => self.client.post(format!("https://{address}/register")),
+        }
+    }
+
+    pub fn token(&self) -> RequestBuilder {
+        match self.fixture {
+            None => self.client.post("https://mcp.prusa3d.com/token"),
+            Some(address) => self.client.post(format!("https://{address}/token")),
+        }
+    }
+
+    pub fn mcp(&self) -> RequestBuilder {
+        match self.fixture {
+            None => self.client.post(RESOURCE),
+            Some(address) => self.client.post(format!("https://{address}/mcp")),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Connector {
@@ -32,23 +70,22 @@ impl Connector {
         }
     }
 
-    pub(super) fn transport(&self) -> Result<(Client, String), Failure> {
+    pub(super) fn transport(&self) -> Result<Transport, Failure> {
         let mut client = Client::builder()
             .https_only(true)
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(8));
-        let issuer = match &self.fixture {
-            Some((address, certificate)) => {
-                client = client
-                    .tls_built_in_root_certs(false)
-                    .add_root_certificate(certificate.clone());
-                format!("https://{address}/")
-            }
-            None => ISSUER.to_owned(),
-        };
-        Ok((client.build().map_err(|_| Failure::Unavailable)?, issuer))
+        if let Some((_, certificate)) = &self.fixture {
+            client = client
+                .tls_built_in_root_certs(false)
+                .add_root_certificate(certificate.clone());
+        }
+        Ok(Transport {
+            client: client.build().map_err(|_| Failure::Unavailable)?,
+            fixture: self.fixture.as_ref().map(|(address, _)| *address),
+        })
     }
 
     pub(super) async fn registration(
@@ -69,12 +106,10 @@ impl Connector {
                 .await
                 .map_err(internal("read Prusa client"))?;
                 if let Some(client_id) = id {
-                    let (http, issuer) = self.transport().map_err(provider_error)?;
                     return Ok(Registration {
-                        http,
+                        transport: self.transport().map_err(provider_error)?,
                         client_id,
                         redirect_uri: redirect_uri.clone(),
-                        issuer,
                     });
                 }
                 if !allow_registration {
@@ -101,5 +136,27 @@ impl Connector {
             return Err(ApiError::Unavailable("Invalid Prusa client registration."));
         }
         Ok(app)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Connector;
+    use crate::prusa::tests::tls;
+
+    #[tokio::test]
+    async fn both_transports_reject_plain_http_before_connecting() {
+        let (address, certificate) = tls::serve(axum::Router::new()).await;
+        let local = Connector::loopback(address, certificate);
+        for connector in [Connector::enabled(), local] {
+            let transport = connector.transport().unwrap();
+            let error = transport
+                .client
+                .get(format!("http://{address}/"))
+                .send()
+                .await
+                .unwrap_err();
+            assert!(error.is_builder());
+        }
     }
 }

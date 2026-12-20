@@ -73,8 +73,8 @@ impl Grant {
     async fn verified_session(&mut self) -> Result<Verified, Failure> {
         let probe = self
             .registration
-            .http
-            .post(format!("{}mcp", self.registration.issuer))
+            .transport
+            .mcp()
             .bearer_auth(&self.tokens.access_token)
             .header(ACCEPT, "application/json, text/event-stream");
         let result = verify(probe, self.profile).await;

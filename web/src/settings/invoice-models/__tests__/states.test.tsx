@@ -99,3 +99,11 @@ test("a list that can't be read is said so in its group, and the rest stay choos
     screen.getByText("Your providers and the shared local service · 1 model · 1 provider could not be read"),
   ).toBeTruthy();
 });
+
+test("when neither model is listed any more, the card does not offer the backup", async () => {
+  invoiceApi([anthropic, ollama], { preferred: on(anthropic, "claude-gone"), backup: on(ollama, "gone") });
+  render(<InvoiceModels />);
+  await screen.findByText(
+    "Neither model can be used right now, so invoices that need AI can't be read. Choose another preferred model.",
+  );
+});

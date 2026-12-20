@@ -53,7 +53,6 @@ test("a first model is chosen from every list the person's providers give, group
 test("the backup is any other model, and the preferred one is greyed out", async () => {
   const preferred = on(anthropic, "claude-sonnet-5-5");
   const api = invoiceApi([anthropic, ollama], { preferred, backup: null });
-  api.route(`PUT ${choicesPath}`, { status: 422, body: { error: "Choose a different backup model." } });
   const user = show();
   const row = await screen.findByRole("button", { name: /^Preferred model/ });
   await screen.findByText("Claude Sonnet 5.5");
@@ -65,7 +64,15 @@ test("the backup is any other model, and the preferred one is greyed out", async
   expect(taken.hasAttribute("disabled")).toBe(true);
   expect(taken.textContent).toContain("Already your preferred model");
   expect(screen.getByRole("button", { name: /^No backup/ }).textContent).toContain("Use the preferred model only");
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  api.route(`PUT ${choicesPath}`, async () => {
+    await held;
+    return { status: 422, body: { error: "Choose a different backup model." } };
+  });
   await user.click(screen.getByRole("button", { name: /^Claude Haiku 5.5/ }));
+  expect(screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(true);
+  answer();
   expect((await screen.findByRole("alert")).textContent).toBe("Choose a different backup model.");
   expect(api.sent("PUT", choicesPath).map(({ body }) => body)).toEqual([
     { backup: { provider: anthropic.id, model: "claude-haiku-5-5" } },

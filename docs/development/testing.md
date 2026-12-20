@@ -63,13 +63,13 @@ To compare CI timings, record the image build, combined sandbox and browser setu
 
 ## Rust coverage shards
 
-[The shard script](../../scripts/rust_shards.py) reads the workspace's test targets from Cargo. The split uses the timings from [#403](https://github.com/burdick-dev/prism3d/pull/403):
+[The shard script](../../scripts/rust_shards.py) reads the workspace's test targets from Cargo. Shards are balanced by CI runtime, so a shard can run tests from more than one service.
 
 | Shard | Targets |
 | --- | --- |
-| `prism3d` | Printer service integration tests |
+| `prism3d` | Printer service integration tests except `ai_chatgpt` and `ai_providers` |
 | `projects` | Projects, filament library, test support and any new package's integration tests |
-| `filament` | Filament service integration tests other than the three below |
+| `filament` | Printer service `ai_chatgpt` and `ai_providers`, plus filament service integration tests other than the three below |
 | `interfaces` | Filament `public_api`, `spoolman` and `printers`, plus all workspace library and binary unit tests |
 
 Cargo selects integration tests by name across the workspace. The script rejects a name assigned to two shards and checks the test executables Cargo built against the plan before running them. Each runner keeps its binaries local so tests that launch a service can find it. Only the LLVM coverage mappings and execution profiles travel to `rust-build`. LLVM merges the counters before exporting one `coverage-rust/lcov.info`, including coverage of library code exercised by more than one shard.

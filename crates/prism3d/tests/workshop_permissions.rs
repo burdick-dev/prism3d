@@ -275,7 +275,7 @@ async fn command(db: &test_support::Postgres, args: &[&str]) -> std::process::Ou
 
 async fn legacy() -> test_support::Postgres {
     let db = test_support::postgres().await;
-    sqlx::migrate!().run_to(42, &db.pool).await.unwrap();
+    sqlx::migrate!().run_to(43, &db.pool).await.unwrap();
     db
 }
 

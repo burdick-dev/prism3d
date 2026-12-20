@@ -29,11 +29,14 @@ async fn pending_sign_in_and_saved_grant_survive_restarting_with_the_same_origin
             enabled.then(|| prism3d::prusa::Connector::loopback(addr, certificate.clone()));
         async move {
             let origin = state.public_url.clone();
+            let pool = state.pool.clone();
             let server = common::serve_fake(prism3d::router(state)).await;
             Workshop {
                 url: format!("http://{server}{}", super::API),
                 origin,
                 provider: id,
+                pool,
+                cookies: Default::default(),
                 prusa,
             }
         }

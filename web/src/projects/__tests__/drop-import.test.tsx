@@ -70,6 +70,11 @@ async function begin(results: SearchResult[] = [listing], locations = [workshop]
 
 const save = () => screen.findByRole<HTMLButtonElement>("button", { name: "Save to Library" });
 
+function expectNoUpload(api: ReturnType<typeof fakeApi>) {
+  expect(api.sent("POST", grouped)).toHaveLength(0);
+  expect(api.sent("POST", library)).toHaveLength(0);
+}
+
 test("the dialog keeps the listing, opens no upload on cancel and restores the invoking result", async () => {
   const { api, user, trigger } = await begin();
   expect(screen.getByRole("dialog", { name: "Import from MakerWorld" })).toBeTruthy();
@@ -86,7 +91,7 @@ test("the dialog keeps the listing, opens no upload on cancel and restores the i
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement === trigger).toBe(true);
   expect(window.location.pathname).toBe("/projects/");
-  expect(api.sent("POST", grouped)).toHaveLength(0);
+  expectNoUpload(api);
 });
 
 test("a late close notification cannot dismiss a reopened Discover review", async () => {
@@ -100,7 +105,7 @@ test("a late close notification cannot dismiss a reopened Discover review", asyn
   fireEvent(reopened, new Event("close"));
   expect(reopened.open).toBe(true);
   expect(within(reopened).getByRole("form", { name: "Review import" })).toBeTruthy();
-  expect(api.sent("POST", grouped)).toHaveLength(0);
+  expectNoUpload(api);
 });
 
 test("a listing can become a private bookmark without submitting files or putting the URL in history", async () => {
@@ -112,7 +117,7 @@ test("a listing can become a private bookmark without submitting files or puttin
   expect(screen.getByLabelText<HTMLInputElement>("Title").value).toBe(listing.title);
   expect(JSON.stringify(window.history.state)).not.toContain(listing.url);
   expect(window.location.search).toBe("?new=link");
-  expect(api.sent("POST", grouped)).toHaveLength(0);
+  expectNoUpload(api);
 });
 
 test("same-title profiles stay distinguishable and review keeps the exact link until explicitly saved", async () => {
@@ -128,8 +133,7 @@ test("same-title profiles stay distinguishable and review keeps the exact link u
   fireEvent.dragLeave(zone);
   expect(drop(zone, [file(), file("plate.step")])).toBe(false);
   await within(dialog).findByText(workshop.name);
-  expect(api.sent("POST", grouped)).toHaveLength(0);
-  expect(api.sent("POST", library)).toHaveLength(0);
+  expectNoUpload(api);
   await user.click(await save());
   await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
   const [request] = api.sent("POST", grouped);
@@ -203,7 +207,8 @@ test("only the selected result resumes a lost response and no file is resent on 
   await user.click(await screen.findByRole("button", { name: "Check receipt" }));
   await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
   expect(api.sent("POST", grouped)).toHaveLength(1);
-  expect(api.sent("GET", path)).toHaveLength(2);
+  const lookups = api.sent("GET", path);
+  expect(lookups.map(({ headers }) => headers.get(importScopeHeader))).toEqual(["writer", "writer"]);
 });
 
 test("invalid drops stay in the dialog and never fetch links or submit files", async () => {
@@ -219,7 +224,7 @@ test("invalid drops stay in the dialog and never fetch links or submit files", a
     drop(zone, [bad]);
     await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toMatch(reason));
   }
-  expect(api.sent("POST", grouped)).toHaveLength(0);
+  expectNoUpload(api);
 });
 
 test("rejects folders and partial downloads but accepts large 3MF originals", () => {
@@ -238,7 +243,7 @@ test("an unavailable destination allows review but prevents saving", async () =>
   drop(zone, [file()]);
   await within(dialog).findByText(/No available storage/);
   expect((await save()).disabled).toBe(true);
-  expect(api.sent("POST", grouped)).toHaveLength(0);
+  expectNoUpload(api);
 });
 
 test("a rejected destination can be refreshed and explicitly chosen without losing the file", async () => {

@@ -60,10 +60,16 @@ impl Reports {
         Some((full, observation))
     }
 
-    fn keep(&mut self, update: Value, full: bool, observation: Option<BambuObservation>) {
+    fn keep(
+        &mut self,
+        update: Value,
+        full: bool,
+        observation: Option<BambuObservation>,
+        received: Instant,
+    ) {
         if full {
             self.full += 1;
-            self.full_at = Some(Instant::now());
+            self.full_at = Some(received);
         }
         if let Some(observation) = observation {
             self.observation = observation;
@@ -92,6 +98,8 @@ pub(super) async fn read(
         let Ok(update) = serde_json::from_slice::<Value>(&publish.payload) else {
             continue;
         };
+        // Waiting for the store to accept the evidence does not make the packet newer.
+        let received = Instant::now();
         let (full, observation, saving_mode) = {
             let mut reports = report.lock().expect("bambu report");
             let Some((full, observation)) = reports.prepare(&update, record.is_some()) else {
@@ -109,7 +117,7 @@ pub(super) async fn read(
         report
             .lock()
             .expect("bambu report")
-            .keep(update, full, observation);
+            .keep(update, full, observation, received);
         heard.notify_waiters();
     }
     alive.store(false, Ordering::Relaxed);
@@ -129,7 +137,7 @@ mod tests {
         let full = serde_json::json!({"print": {"fun": "41C18FFF", "gcode_state": "RUNNING"}});
         for update in [full, partial] {
             let (full, observed) = reports.prepare(&update, false).expect("usable report");
-            reports.keep(update, full, observed);
+            reports.keep(update, full, observed, Instant::now());
         }
         assert_eq!(reports.data["print"]["gcode_state"], "PAUSE");
         assert_eq!(reports.data["print"]["fun"], "41C18FFF");

@@ -48,7 +48,7 @@ export function useBambuEdit(printer: Printer) {
 
   function change(event: FormEvent<HTMLFormElement>) {
     if (!(event.target instanceof HTMLInputElement) || !connectionFields.includes(event.target.name)) return;
-    const fallback = connectionChanged(editDraft(event.currentTarget), binding) ? "changed" : "saved";
+    const fallback = draftBinding(editDraft(event.currentTarget), binding);
     setControls(({ fleetOff, offVersion, fallback: previous }) => ({
       fleetOff,
       offVersion,
@@ -61,7 +61,7 @@ export function useBambuEdit(printer: Printer) {
     const found = await bambu.check(scoped(draft));
     if (found === "cancelled") return;
     if (found === "failed") return refused();
-    const fallback = connectionChanged(draft, binding) ? "changed" : "saved";
+    const fallback = draftBinding(draft, binding);
     setControls((current) => afterRecheck(current, fallback, found, offVersion));
   }
 
@@ -115,17 +115,20 @@ export function useBambuEdit(printer: Printer) {
 
 function useControlsDraft(fleetOff: boolean) {
   const [draft, setDraft] = useState<ControlsDraft>({ fallback: "saved", fleetOff, offVersion: 0 });
-  if (fleetOff !== draft.fleetOff) {
-    const next = { ...draft, fleetOff, offVersion: draft.offVersion + Number(fleetOff) };
-    if (fleetOff && draft.fallback === "saved") {
-      // Only a transition to Off supersedes a check; polling an unchanged snapshot does not.
-      next.mode = undefined;
-      next.choice = draft.choice && choiceAfterCheck.off[draft.choice];
-      next.confirming = false;
-    }
-    setDraft(next);
-  }
+  // Only a transition to Off supersedes a check; polling an unchanged snapshot does not.
+  if (fleetOff !== draft.fleetOff) setDraft(afterFleetTransition(draft, fleetOff));
   return [draft, setDraft] as const;
+}
+
+function afterFleetTransition(draft: ControlsDraft, fleetOff: boolean): ControlsDraft {
+  const next = { ...draft, fleetOff, offVersion: draft.offVersion + Number(fleetOff) };
+  if (!fleetOff || draft.fallback !== "saved") return next;
+  return {
+    ...next,
+    mode: undefined,
+    choice: draft.choice && choiceAfterCheck.off[draft.choice],
+    confirming: false,
+  };
 }
 
 function afterRecheck(
@@ -167,4 +170,8 @@ function connectionChanged(draft: PrinterDraft, saved: Pick<Printer, "address" |
     String(draft.serial ?? "").trim() !== (saved.serial ?? "") ||
     String(draft.token ?? "").trim() !== ""
   );
+}
+
+function draftBinding(draft: PrinterDraft, saved: Pick<Printer, "address" | "serial">) {
+  return connectionChanged(draft, saved) ? "changed" : "saved";
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { materialName } from "../../material";
 import type { Climate } from "../data/place-climate";
 import { byMaterial, type Chip, type PlaceCard, placeSummary } from "../data/places";
@@ -7,6 +7,7 @@ import { condensed, gridOf } from "../data/spots";
 import { StockChange } from "../frame";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
+import { Assign } from "./assign-spool";
 import { PlaceClimate } from "./climate";
 import { PLACE_CODE } from "./place-code";
 import { Chips, PlaceGrid } from "./place-grid";
@@ -85,7 +86,8 @@ function Materials({ place, note }: { place: PlaceCard; note: string }) {
 function StoredSpools({ place, narrow }: { place: PlaceCard; narrow: boolean }) {
   const grid = gridOf(place);
   if (condensed(grid, place.spools.length, narrow)) return <Materials place={place} note={grid ? TOO_BIG : TOO_MANY} />;
-  return grid ? <PlaceGrid grid={grid} spools={place.spools} /> : <Chips spools={place.spools} />;
+  if (grid) return <PlaceGrid grid={grid} spools={place.spools} />;
+  return <Chips spools={place.spools} pairs={place.kind !== "dryer"} />;
 }
 
 /** A shelf, cabinet or dryer on Places, with the spools in it. A dryer can record drying. */
@@ -102,6 +104,7 @@ export function StorageCard({
   onEdit: (place: PlaceCard) => void;
   onDry: (place: PlaceCard, spools: Chip[]) => void;
 }) {
+  const assign = useContext(Assign);
   const links = (
     <p className="place-links">
       <Link className="text-link" href={placeHref(place.code) + PLACE_CODE} aria-label={`Code for ${place.name}`}>
@@ -129,6 +132,16 @@ export function StorageCard({
       <Head name={place.name} href={placeHref(place.code)} summary={placeSummary(place)} links={links} />
       <PlaceClimate climate={climate} />
       <StoredSpools place={place} narrow={narrow} />
+      {place.kind === "dryer" && assign ? (
+        <button
+          type="button"
+          className="place-empty"
+          aria-label={`Add a spool to ${place.name}`}
+          onClick={() => assign({ place, position: null })}
+        >
+          Add a spool
+        </button>
+      ) : null}
       {place.kind === "dryer" ? <p className="place-note">Putting a spool in a dryer does not record drying.</p> : null}
     </section>
   );

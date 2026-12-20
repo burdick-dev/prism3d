@@ -97,6 +97,12 @@
   min-width: 0;
 }
 
+.spool-tools select.chip {
+  appearance: auto;
+  max-width: min(20rem, 100%);
+  text-overflow: ellipsis;
+}
+
 /* The brands row sits under the materials row, and its More brands list opens to the right. */
 .spool-brands {
   flex-basis: 100%;
@@ -260,6 +266,11 @@
   }
 
   .spool-search {
-    width: 100%;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .spool-tools select.chip {
+    max-width: 45%;
   }
 }

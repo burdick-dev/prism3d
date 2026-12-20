@@ -78,7 +78,7 @@ pub(super) async fn revoked(state: AppState, headers: HeaderMap, access: Access)
 /// Until the queue supplies a verified submitter, a Member may operate
 /// only a printer known to be idle or reporting a finished job.
 pub(super) async fn hold_operation(
-    caller: &crate::sign_in::Session,
+    caller: &crate::sign_in::AuthenticatedSession,
     printer: Uuid,
     db: &mut sqlx::PgConnection,
 ) -> Result<bool, sqlx::Error> {

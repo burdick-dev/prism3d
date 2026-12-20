@@ -47,6 +47,7 @@ pub struct Row {
     pub spot_column: Option<i32>,
     pub spot_row: Option<i32>,
     pub position: Option<i32>,
+    pub has_rfid: bool,
     /// Where it goes back to, as a person reads it, when it has a home.
     pub home_path: Option<String>,
     /// For a spool in no place whose last move took it out of one, that place and spot as a
@@ -268,9 +269,11 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
          s.starting_weight_grams::float8 as starting_grams, \
          p.id as place_id, p.code as place_code, place_name(p.name, p.label, pr.name) as place_name, \
          p.kind as place_kind, spot_text(place_name(p.name, p.label, pr.name), p.column_count, \
-         s.spot_column, s.spot_row, s.position) as place_path, \
+         p.row_count, s.spot_column, s.spot_row, s.position) as place_path, \
          s.spot_column, s.spot_row, s.position, \
-         spot_text(h.name, h.column_count, s.home_column, s.home_row) as home_path, \
+         exists (select 1 from spool_tags t where t.spool_id = s.id and t.kind <> 'nfc' \
+                 and t.released_at is null) as has_rfid, \
+         spot_text(h.name, h.column_count, h.row_count, s.home_column, s.home_row, null) as home_path, \
          m.left_from, m.left_at, s.seller, s.order_number \
          from spools s left join places p on p.id = s.place_id \
          left join places h on h.id = s.home_place_id \

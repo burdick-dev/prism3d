@@ -38,10 +38,11 @@ function placesIntro(_name: string, preview: Preview): string {
   const stored = preview.places.locations.filter((location) => location.kind !== "on_printer");
   const count = (kind: string) => stored.filter((location) => location.kind === kind).length;
   const yours = count("yours");
+  const close = count("close");
   const fresh = count("new");
   return (
     `${counted(stored.length, "location", "locations")} in the file. ${yours} ${yours === 1 ? "matches" : "match"} ` +
-    `one of your places, ${count("close")} need you to pick, and ${fresh} ${are(fresh === 1)} new.`
+    `one of your places, ${close} ${are(close === 1)} close, and ${fresh} ${are(fresh === 1)} new.`
   );
 }
 

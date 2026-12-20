@@ -6,9 +6,17 @@ import { Swatch } from "../swatch";
 
 /** A spool on a place card (Figma Spool chip 145:2179); it opens the spool. `detail` replaces its second line. */
 export function SpoolChip({ chip, detail }: { chip: Chip; detail?: string }) {
-  const text = chipText(chip);
   return (
     <Link className="place-chip" href={`/filament/spools/${chip.code}`}>
+      <ChipLabel chip={chip} detail={detail} />
+    </Link>
+  );
+}
+
+export function ChipLabel({ chip, detail }: { chip: Chip; detail?: string }) {
+  const text = chipText(chip);
+  return (
+    <>
       <Swatch hex={chip.color?.hex ?? null} hexes={chip.color?.hexes} size={24} />
       <span>
         <strong>
@@ -17,7 +25,7 @@ export function SpoolChip({ chip, detail }: { chip: Chip; detail?: string }) {
         </strong>
         <small>{detail ?? text.detail}</small>
       </span>
-    </Link>
+    </>
   );
 }
 
@@ -48,10 +56,9 @@ function Spot({ grid, cell }: { grid: Grid; cell: Cell<Chip> }) {
 
 /**
  * A shelf or cabinet drawn as it stands (Figma 230:2426): columns side by side, row 1 at the top,
- * then the spools with no spot yet. A place with one spot shows only its spools.
+ * then the spools with no spot yet.
  */
 export function PlaceGrid({ grid, spools }: { grid: Grid; spools: Chip[] }) {
-  if (grid.columns === 1 && grid.rows === 1) return <Chips spools={spools} pairs />;
   const rows = cells(grid, spools);
   const loose = noSpot(spools);
   return (

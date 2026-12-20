@@ -76,11 +76,11 @@ const DOOR_OPEN: u64 = 0x0080_0000;
 /// Bit 23 of `stat`, or of `home_flag` on printers that send no `stat`. Only models with a door
 /// sensor show it; the model list decides that.
 fn door(print: &Value) -> Option<bool> {
-    let flags = print
-        .get("stat")
-        .or_else(|| print.get("home_flag"))
-        .and_then(bits)?;
-    Some(flags & DOOR_OPEN != 0)
+    door_flag(print.get("stat").or_else(|| print.get("home_flag"))?)
+}
+
+pub(super) fn door_flag(value: &Value) -> Option<bool> {
+    Some(bits(value)? & DOOR_OPEN != 0)
 }
 
 /// `-56dBm` as -56. A printer on Ethernet, or with Wi-Fi off, reports -90.

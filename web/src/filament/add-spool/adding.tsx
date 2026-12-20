@@ -5,7 +5,7 @@ import type { Color, Filament } from "../data/catalog";
 import { FROM_PRINTERS, navigate, useArrivalFocus } from "../data/location";
 import { withFrom } from "../data/printer-slot";
 import { forgetSpoolSearch } from "../data/remembered-search";
-import { tagOfSlot } from "../data/rfid-tags";
+import { slotName, tagOfSlot } from "../data/rfid-tags";
 import { useNarrow } from "../data/use-narrow";
 import { LinkRfidTag } from "../spool-page/link-rfid-tag";
 import { FilamentCard, SizeCard, TagsCard, ThisSpoolCard } from "./cards";
@@ -103,7 +103,8 @@ export function Adding({ filament, color, back, from, held = false, notice, init
         <LinkRfidTag
           onLink={async (slot) => {
             // A tag is for one spool.
-            setForm((current) => ({ ...current, count: "1", rfid: tagOfSlot(slot) }));
+            const pickedSlot = slotName(slot.place, slot.position);
+            setForm((current) => ({ ...current, count: "1", rfid: tagOfSlot(slot), pickedSlot }));
             setPicking(false);
             return null;
           }}

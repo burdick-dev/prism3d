@@ -79,7 +79,7 @@ export function MySpools({ search }: { search: string }) {
           />
           <InfoTip id={tip} label="What you can search by" text={SEARCHES} />
         </span>
-        {shelf && !narrow ? <ChipRows shelf={shelf} filters={filters} change={change} /> : null}
+        {shelf ? <ChipRows shelf={shelf} filters={filters} change={change} narrow={narrow} /> : null}
       </div>
       {shelf ? (
         <ShowRow

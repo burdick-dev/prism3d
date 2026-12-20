@@ -19,10 +19,10 @@ describe("the Show row", () => {
   test("names each choice with its count and leaves out a choice with none", () => {
     const { chips } = row(false);
 
-    expect(chips()).toEqual(["Spools · 6", "In printers · 2", "Drying · 1", "Used up · 3", "On order · 2"]);
+    expect(chips()).toEqual(["Spools · 6", "In printers · 2", "In dryers · 1", "Used up · 3", "On order · 2"]);
   });
 
-  test("on a phone it is shorter and leaves In printers and Drying to the tiles", () => {
+  test("on a phone it is shorter and leaves In printers and In dryers to the tiles", () => {
     const { chips } = row(true);
 
     expect(chips()).toEqual(["Spools 6", "Used up 3", "On order 2"]);
@@ -30,9 +30,9 @@ describe("the Show row", () => {
 
   test("marks the choice in use and picks another", async () => {
     const user = userEvent.setup();
-    const { picks } = row(false, { ...noFilters, in: "drying" });
+    const { picks } = row(false, { ...noFilters, in: "dryers" });
 
-    expect(screen.getByRole("button", { name: "Drying · 1" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "In dryers · 1" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: "Spools · 6" }).getAttribute("aria-pressed")).toBe("false");
     await user.click(screen.getByRole("button", { name: "In printers · 2" }));
     await user.click(screen.getByRole("button", { name: "Used up · 3" }));
@@ -40,8 +40,8 @@ describe("the Show row", () => {
 
     expect(picks).toEqual([
       { in: "printers", low: false, used: false, ordered: false },
-      { used: true, ordered: false, low: false, in: null },
-      { ordered: true, used: false, low: false, in: null },
+      { used: true, ordered: false, low: false, in: null, place: null },
+      { ordered: true, used: false, low: false, in: null, place: null },
     ]);
   });
 });

@@ -24,11 +24,11 @@ const choices = (filters: SpoolFilters): Choice[] => [
     wide: true,
   },
   {
-    label: "Drying",
-    short: "Drying",
+    label: "In dryers",
+    short: "In dryers",
     count: "drying",
-    on: !outOfStock(filters) && filters.in === "drying",
-    pick: { in: "drying", low: false, used: false, ordered: false },
+    on: !outOfStock(filters) && filters.in === "dryers",
+    pick: { in: "dryers", low: false, used: false, ordered: false },
     wide: true,
   },
   {
@@ -43,19 +43,19 @@ const choices = (filters: SpoolFilters): Choice[] => [
     short: "Used up",
     count: "used_up",
     on: filters.used,
-    pick: { used: true, ordered: false, low: false, in: null },
+    pick: { ...everySpool, used: true, place: null },
   },
   {
     label: "On order",
     short: "On order",
     count: "on_order",
     on: filters.ordered,
-    pick: { ordered: true, used: false, low: false, in: null },
+    pick: { ...everySpool, ordered: true, place: null },
   },
 ];
 
 /**
- * What to show of the spools the search, material and brand let through, each with how many it has
+ * What to show of the spools the filters let through, each with how many it has
  * (Figma 155:2520; shorter on a phone, 161:3002). A choice with none is left out.
  */
 export function ShowRow({

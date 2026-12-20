@@ -9,14 +9,19 @@ use crate::printers::protocol::{Control, ControlError, Live};
 use crate::printers::store;
 use crate::sign_in;
 
-pub(super) struct Command {
+pub(super) enum Command {
+    Control(ControlCommand),
+    Recovery(super::recovery::Command),
+}
+
+pub(super) struct ControlCommand {
     control: Control,
     automatic: bool,
-    caller: sign_in::Session,
+    caller: sign_in::AuthenticatedSession,
     reply: oneshot::Sender<Result<(), SendError>>,
 }
 
-impl Command {
+impl ControlCommand {
     /// The worker owns the lock until dispatch finishes, even if the HTTP
     /// request disappears. A queued request holds no database connection.
     async fn authorize(
@@ -46,7 +51,7 @@ fn unavailable(error: sqlx::Error) -> ControlError {
 }
 
 impl Sessions {
-    fn commands(&self, id: Uuid) -> Result<mpsc::Sender<Command>, SendError> {
+    pub(super) fn commands(&self, id: Uuid) -> Result<mpsc::Sender<Command>, SendError> {
         let tasks = self
             .tasks
             .lock()
@@ -63,17 +68,17 @@ impl Sessions {
         id: Uuid,
         control: Control,
         automatic: bool,
-        caller: sign_in::Session,
+        caller: sign_in::AuthenticatedSession,
     ) -> Result<(), SendError> {
         let commands = self.commands(id)?;
         let (reply, answer) = oneshot::channel();
         commands
-            .send(Command {
+            .send(Command::Control(ControlCommand {
                 control,
                 automatic,
                 caller,
                 reply,
-            })
+            }))
             .await
             .map_err(|_| SendError::NotWatched)?;
         answer.await.map_err(|_| SendError::NotWatched)?
@@ -82,6 +87,10 @@ impl Sessions {
 
 impl Session {
     pub(super) async fn obey(&mut self, command: Command) {
+        let command = match command {
+            Command::Recovery(command) => return self.obey_recovery(command).await,
+            Command::Control(command) => command,
+        };
         if command.reply.is_closed() {
             return;
         }
@@ -92,7 +101,7 @@ impl Session {
         let _ = command.reply.send(result);
     }
 
-    async fn send_control(&mut self, command: &Command) -> Result<(), SendError> {
+    async fn send_control(&mut self, command: &ControlCommand) -> Result<(), SendError> {
         let target = self.printer.target();
         let Live::Bambu(live) = &mut self.live else {
             let _guard = command.authorize(&self.pool, self.id).await?;
@@ -108,24 +117,30 @@ impl Session {
             .await
             .map_err(unavailable)?
             .ok_or(ControlError::Unreachable)?;
-        Ok(publish_if_current(&self.tasks, self.id, || {
-            live.control(command.control.clone(), command.automatic, manual)
-        })?)
+        Ok(publish_if_current(
+            &self.tasks,
+            self.id,
+            ControlError::Unreachable,
+            || live.control(command.control.clone(), command.automatic, manual),
+        )?)
     }
 }
 
 /// Keep the registration locked through the publish; stopping or replacing a session must win or
 /// lose the race with the publish, not happen between the registration check and the publish.
-fn publish_if_current(
+pub(super) fn publish_if_current<T, E>(
     tasks: &Tasks,
     id: Uuid,
-    publish: impl FnOnce() -> Result<(), ControlError>,
-) -> Result<(), ControlError> {
-    let tasks = tasks.lock().map_err(|_| ControlError::Unreachable)?;
+    failure: E,
+    publish: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let Ok(tasks) = tasks.lock() else {
+        return Err(failure);
+    };
     if Session::is_current(&tasks, id) {
         publish()
     } else {
-        Err(ControlError::Unreachable)
+        Err(failure)
     }
 }
 
@@ -133,6 +148,10 @@ fn publish_if_current(
 mod tests {
     use super::*;
     use crate::printers::session::Handle;
+
+    fn unexpected_publish() -> Result<(), ControlError> {
+        panic!("a retired session published a command")
+    }
 
     #[tokio::test]
     async fn a_queued_control_rechecks_the_original_session_at_dispatch() -> Result<(), sqlx::Error>
@@ -172,6 +191,9 @@ mod tests {
             command = inbox.recv() => command.unwrap(),
             _ = &mut request => panic!("request finished before dispatch"),
         };
+        let Command::Control(command) = command else {
+            panic!("expected control")
+        };
         // The command was valid at enqueue. Revocation need not wait for a busy worker.
         drop(command.authorize(&db.pool, id).await.expect("authorized"));
         sqlx::query("update profiles set access_version=access_version+1 where id=$1")
@@ -200,7 +222,7 @@ mod tests {
         );
         let tasks = sessions.tasks.clone();
         let result = tokio::spawn(async move {
-            publish_if_current(&tasks, id, || panic!("replaced session published"))
+            publish_if_current(&tasks, id, ControlError::Unreachable, unexpected_publish)
         })
         .await
         .expect("session fails closed without calling publish");
@@ -223,9 +245,12 @@ mod tests {
             SendError::Control(ControlError::Unreachable)
         );
         assert_eq!(
-            publish_if_current(&sessions.tasks, Uuid::new_v4(), || panic!(
-                "registry poisoned"
-            )),
+            publish_if_current(
+                &sessions.tasks,
+                Uuid::new_v4(),
+                ControlError::Unreachable,
+                unexpected_publish
+            ),
             Err(ControlError::Unreachable)
         );
     }

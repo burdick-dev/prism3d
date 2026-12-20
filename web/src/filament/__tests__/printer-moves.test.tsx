@@ -63,7 +63,7 @@ describe("what printers report on Places", () => {
     });
     await open(changedPlaces({}, {}, [out]));
 
-    const notPlaced = region("Not placed");
+    const notPlaced = region("Holding");
     const link = within(notPlaced).getByRole("link", { name: /Charcoal · K2BWN/ });
     expect(link.textContent).toContain("Panchroma Basic PLA · 1,000 g · taken out of H2D Workshop A, position 3 today");
     expect(

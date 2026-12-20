@@ -19,7 +19,7 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn expired(&self) -> bool {
+    pub(super) fn expired(&self) -> bool {
         self.exp <= now()
     }
 

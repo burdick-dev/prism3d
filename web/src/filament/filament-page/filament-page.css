@@ -25,6 +25,23 @@
   gap: 20px;
 }
 
+.filament-main,
+.filament-side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.filament-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.filament-side {
+  width: 380px;
+  flex: none;
+}
+
 .filament-panel {
   display: flex;
   flex-direction: column;
@@ -74,11 +91,6 @@
   text-align: right;
 }
 
-.colors {
-  flex: 1;
-  min-width: 0;
-}
-
 .colors ul {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -120,14 +132,6 @@
   inset: 0;
   border-radius: 10px;
   content: "";
-}
-
-.filament-side {
-  display: flex;
-  width: 380px;
-  flex: none;
-  flex-direction: column;
-  gap: 20px;
 }
 
 .setting-tiles {

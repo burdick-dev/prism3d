@@ -28,6 +28,9 @@ pub struct Reported {
     position: Option<i32>,
     /// What the printer reports, as a person reads it: "Orange PETG".
     filament: String,
+    /// Only an unclaimed tag can be linked. The write checks this slot again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rfid_tag: Option<serde_json::Value>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -39,6 +42,7 @@ struct Row {
     color: Option<String>,
     brand: Option<String>,
     product: Option<String>,
+    rfid_tag: Option<serde_json::Value>,
     /// The spools without a printer's tag placed in the spot, each with its values.
     spools: Vec<sqlx::types::Json<Stored>>,
     /// Whether a spool with a printer's tag is placed in the spot, which the printer's report
@@ -56,7 +60,12 @@ pub async fn by_place(
     // spools placed in it.
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "select p.id as place_id, p.kind, pp.position, pp.material, pp.color, pp.brand, \
-         pp.product, array(select ",
+         pp.product, case when pp.tag_kind is not null and btrim(pp.tag) <> '' then \
+           jsonb_strip_nulls(jsonb_build_object('printer', pp.printer_id, 'kind', pp.tag_kind, \
+             'value', upper(btrim(pp.tag)), 'unit_id', pp.unit_id, \
+             'slot', case when pp.unit_id is not null then pp.position end, \
+             'holder', case when pp.unit_id is null then pp.holder end)) end as rfid_tag, \
+         array(select ",
         stored!(),
         " from spools s where s.place_id = p.id and s.archived_at is null \
              and (s.catalog_id is not null or s.details is not null) \
@@ -80,15 +89,21 @@ pub async fn by_place(
     .await?;
     let mut found: HashMap<Uuid, Vec<Reported>> = HashMap::new();
     for row in rows {
-        if (row.spools.is_empty() && row.tagged_here) || matches_one(&row) {
+        // Even matching material and color cannot identify which physical spool has this tag.
+        if row.rfid_tag.is_none()
+            && ((row.spools.is_empty() && row.tagged_here) || matches_one(&row))
+        {
             continue;
         }
-        let Some(filament) = filament(catalog, &row)? else {
-            continue;
+        let filament = match filament(catalog, &row)? {
+            Some(name) => name,
+            None if row.rfid_tag.is_some() => "an unknown RFID tag".to_string(),
+            None => continue,
         };
         found.entry(row.place_id).or_default().push(Reported {
             position: (row.kind == "ams").then_some(row.position),
             filament,
+            rfid_tag: row.rfid_tag,
         });
     }
     Ok(found)

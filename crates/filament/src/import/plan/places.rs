@@ -5,14 +5,12 @@
 //!   ignored;
 //! - **on a printer** when it names one: it is an AMS's or external holder's name, case and
 //!   spaces ignored, has every word of a printer's name, or has the word "AMS". The import never
-//!   puts a spool into a printer, so these spools go to one destination, preset to the shelf or
-//!   cabinet holding the most of your spools (the first in your order on a tie; none when no shelf
-//!   or cabinet holds any), or come in not placed;
+//!   puts a spool into a printer, so these spools go to Holding unless a destination is chosen;
 //! - **close** to your shelves, cabinets and dryers whose words, compared as the catalog matcher
 //!   compares them (case, punctuation and grey/gray ignored), are the same in another order, hold
 //!   the location's or are held by them, or differ only by one-letter near misses ("Rakc A" for
 //!   "Rack A");
-//! - **new** otherwise: a place to create.
+//! - **new** otherwise: a place the person can choose to create.
 
 use serde::Serialize;
 use uuid::Uuid;
@@ -29,9 +27,9 @@ use crate::import::ImportedSpool;
 pub struct Places {
     /// Each location, in the order the file first names it.
     pub locations: Vec<Location>,
-    /// Where the spools of locations on a printer are preset to go.
+    /// Kept in the preview for existing clients. Null means Holding.
     pub printer_destination: Option<PlaceRef>,
-    /// Spools with no location: they come in not placed.
+    /// Spools with no location in the file.
     pub not_placed: usize,
 }
 
@@ -95,7 +93,7 @@ pub(super) fn places(spools: &[&ImportedSpool], yours: &Yours) -> Places {
     }
     Places {
         locations,
-        printer_destination: destination(&yours.places),
+        printer_destination: None,
         not_placed: spools
             .iter()
             .filter(|spool| spool.location.is_none())
@@ -174,18 +172,4 @@ fn held(a: &Words, b: &Words) -> bool {
 /// As many words, each the other's or a near miss of it.
 fn near(a: &Words, b: &Words) -> bool {
     a.len() == b.len() && covers(a, b) && covers(b, a)
-}
-
-/// The shelf or cabinet holding the most of your spools, the first in your order on a tie.
-fn destination(places: &[YourPlace]) -> Option<PlaceRef> {
-    let mut best: Option<&YourPlace> = None;
-    for place in places
-        .iter()
-        .filter(|place| matches!(place.kind.as_str(), "shelf" | "cabinet") && place.spools > 0)
-    {
-        if best.is_none_or(|best| place.spools > best.spools) {
-            best = Some(place);
-        }
-    }
-    best.map(PlaceRef::from)
 }

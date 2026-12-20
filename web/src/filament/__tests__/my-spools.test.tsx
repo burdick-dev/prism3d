@@ -27,14 +27,14 @@ describe("my spools", () => {
     expect(within(group).getByText("2 spools")).toBeTruthy();
     expect(rows()).toEqual([
       "Aqua Blue · K7Q2MH2D Workshop A, position 2640 g left",
-      "Black · B3XR9210 g left",
+      "Black · B3XR9Holding210 g left",
       "Prusa Orange · M2FZCShelf A1,000 g left",
     ]);
     // The code follows the color as its own quieter part, not as part of the link.
     const code = within(group).getByText("· K7Q2M");
     expect(code.className).toBe("listed-code");
     expect(within(group).getByRole("link", { name: "Aqua Blue" }).contains(code)).toBe(false);
-    for (const count of ["Spools 3", "In printers 1", "Drying 0", "Running low 1"]) {
+    for (const count of ["Spools 3", "In printers 1", "In dryers 0", "Running low 1"]) {
       expect(screen.getByRole("button", { name: count })).toBeTruthy();
     }
     expect(screen.getByRole("button", { name: "Spools 3" }).getAttribute("aria-pressed")).toBe("true");
@@ -66,7 +66,7 @@ describe("my spools", () => {
     expect(screen.queryByRole("region", { name: "Prusament PETG" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Running low · 1" }));
-    expect(rows()).toEqual(["Black · B3XR9210 g left"]);
+    expect(rows()).toEqual(["Black · B3XR9Holding210 g left"]);
     expect(window.location.search).toBe("?material=PLA&low=true");
 
     await user.type(screen.getByRole("searchbox", { name: "Find a spool" }), "nothing like it");

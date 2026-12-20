@@ -4,6 +4,7 @@
 mod commands;
 mod observation;
 mod pictures;
+mod recovery;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -48,6 +49,7 @@ pub struct Sessions {
     photo_every: Duration,
     bambu_trust: BambuTrust,
     bambu_files: Option<u16>,
+    recovery: recovery::Memory,
     /// Where a printer whose plate image or finish photo changed is announced.
     nudges: broadcast::Sender<Uuid>,
 }
@@ -72,6 +74,7 @@ impl Sessions {
             photo_every: finish_photo::EVERY,
             bambu_trust: BambuTrust::default(),
             bambu_files: None,
+            recovery: recovery::Memory::default(),
             nudges,
         }
     }
@@ -132,15 +135,28 @@ impl Sessions {
     /// `watch` starts a new one.
     pub fn stop(&self, id: Uuid) {
         self.end(id);
+        self.recovery.forget(id);
+        self.forget_readings(id);
+    }
+
+    fn forget_readings(&self, id: Uuid) {
         self.history.forget(id);
         self.plate_images.forget(id);
         self.finish_photos.forget(id);
     }
 
-    /// Starts one printer's session again as `printer`, at the same address, keeping what it has
-    /// read and photographed.
-    pub(crate) fn restart(&self, http: reqwest::Client, pool: PgPool, printer: store::Connection) {
+    /// Restarts a binding. A reconnect may change the machine, so its readings cannot carry over.
+    pub(crate) fn restart(
+        &self,
+        http: reqwest::Client,
+        pool: PgPool,
+        printer: store::Connection,
+        reconnect: bool,
+    ) {
         self.end(printer.id);
+        if reconnect {
+            self.forget_readings(printer.id);
+        }
         self.watch(http, pool, printer);
     }
 
@@ -185,6 +201,11 @@ impl Sessions {
         if let Some(port) = self.bambu_files {
             live.reach_bambu_files_on(port);
         }
+        if let Live::Bambu(bambu) = &mut live
+            && let Some(attempt) = self.recovery.for_binding(&printer)
+        {
+            bambu.continue_recovery(attempt);
+        }
         let session = Session {
             http,
             pool,
@@ -202,6 +223,7 @@ impl Sessions {
             finish: Finish::new(self.photo_every),
             positions: Positions::default(),
             drying: Drying::default(),
+            recovery: self.recovery.clone(),
         };
         let task = tokio::spawn(session.run(inbox, Jobs::new(id)));
         tasks.insert(id, Handle { task, commands });
@@ -247,6 +269,7 @@ struct Session {
     finish: Finish,
     positions: Positions,
     drying: Drying,
+    recovery: recovery::Memory,
 }
 
 impl Session {

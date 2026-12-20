@@ -11,6 +11,8 @@ mod developer_mode;
 mod mqtt;
 #[path = "bambu/observation_order.rs"]
 mod observation_order;
+#[path = "bambu/recovery.rs"]
+mod recovery;
 
 use std::collections::HashMap;
 use std::sync::Arc;

@@ -48,6 +48,8 @@ pub struct Chip {
     row: Option<i32>,
     /// Its position in an AMS, when it has one.
     position: Option<i32>,
+    /// A spool with an active RFID tag cannot be linked to another one.
+    has_rfid: bool,
     /// Where Return puts it, as a person reads it, when it has a home.
     home: Option<String>,
     /// For a spool in no place, the place and spot its last move took it out of, and when.
@@ -138,6 +140,7 @@ fn chip(row: &Row) -> Chip {
         column: row.spot_column,
         row: row.spot_row,
         position: row.position,
+        has_rfid: row.has_rfid,
         home: row.home_path.clone(),
         taken_out: match (&row.left_from, row.left_at) {
             (Some(from), Some(at)) => Some(TakenOut {

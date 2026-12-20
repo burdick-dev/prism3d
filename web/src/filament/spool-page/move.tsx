@@ -5,7 +5,7 @@ import { getPlaces, moveSpool, type PlaceCard, type Places, returnSpool, type Sp
 import { layout, moveDetail as printerDetail } from "../data/printer-places";
 import { keys, useRead } from "../data/query";
 import { nameOf } from "../data/spool-names";
-import type { Spool } from "../data/spools";
+import { HOLDING, type Spool } from "../data/spools";
 import { type Grid, gridOf, kindParts } from "../data/spots";
 import { SpoolDialog } from "./dialog";
 import { homeNote, useChoice } from "./move-choice";
@@ -16,13 +16,40 @@ import { PositionPicker, SpotPicker } from "./spot-picker";
  * then AMS units no printer reports now; each with what it is and how big. The dehumidifier is left
  * out here, as in Figma 237:4004.
  */
-export function placeOptions(places: PlaceCard[]): { place: PlaceCard; detail: string }[] {
+function placeOptions(places: PlaceCard[]) {
   const { storage, printers, detached } = layout(places);
   const printed = [...printers.flatMap((group) => [...group.units, ...group.holders]), ...detached];
   return [
     ...storage.map((place) => ({ place, detail: kindParts({ ...place, dehumidifier: false }).join(" · ") })),
     ...printed.map((place) => ({ place, detail: printerDetail(place) })),
+    { place: null, detail: null },
   ];
+}
+
+type Choices = { places: PlaceCard[]; chosen: string | null; choose: (code: string | null) => void };
+
+/** Move, Receive and arrived invoices all offer Holding, even before a physical place exists. */
+export function PlaceRadios({ places, chosen, choose }: Choices) {
+  return (
+    <fieldset className="reusable-spools">
+      <legend className="visually-hidden">Places</legend>
+      {placeOptions(places).map(({ place, detail }) => (
+        <label key={place?.code ?? "none"} className="reusable-option">
+          <input
+            type="radio"
+            name="place"
+            value={place?.code ?? ""}
+            checked={chosen === (place?.code ?? null)}
+            onChange={() => choose(place?.code ?? null)}
+          />
+          <span>
+            <strong>{place?.name ?? HOLDING}</strong>
+            {detail ? <small>{detail}</small> : null}
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
 }
 
 /** What a move sends for the chosen spot: a row and column, unless the place has one; or an AMS position. */
@@ -33,11 +60,11 @@ function spotOf(target: PlaceCard | null, grid: Grid | null, choice: ReturnType<
   return { column, row: choice.row ?? undefined };
 }
 
-/** "Bambu Lab PLA Matte · 610 g · not placed · its home is Cube shelf, column 3, row 1". */
+/** "Bambu Lab PLA Matte · 610 g · in Holding · its home is Cube shelf, column 3, row 1". */
 function moveDetail(spool: Spool): string {
   const filament = spool.filament ? `${spool.filament.brand} ${spool.filament.name}` : null;
   const home = spool.home && spool.home.path !== spool.place?.path ? `its home is ${spool.home.path}` : null;
-  return [filament, grams(spool.remaining_grams), spool.place ? `in ${spool.place.path}` : "not placed", home]
+  return [filament, grams(spool.remaining_grams), `in ${spool.place?.path ?? HOLDING}`, home]
     .filter(Boolean)
     .join(" · ");
 }
@@ -106,21 +133,6 @@ export function Move({
   const close = () => {
     if (!busy) onClose();
   };
-  const radio = (place: PlaceCard | null, detail: string | null) => (
-    <label key={place?.code ?? "none"} className="reusable-option">
-      <input
-        type="radio"
-        name="place"
-        value={place?.code ?? ""}
-        checked={choice.chosen === (place?.code ?? null)}
-        onChange={() => choice.choose(place?.code ?? null)}
-      />
-      <span>
-        <strong>{place?.name ?? "Not placed"}</strong>
-        {detail ? <small>{detail}</small> : null}
-      </span>
-    </label>
-  );
   const home = spool.home && spool.home.path !== spool.place?.path ? spool.home : null;
   return (
     <SpoolDialog
@@ -130,11 +142,7 @@ export function Move({
       onClose={close}
     >
       <form className="spool-form" onSubmit={submit} noValidate>
-        <fieldset className="reusable-spools">
-          <legend className="visually-hidden">Places</legend>
-          {value ? placeOptions(value.places).map((option) => radio(option.place, option.detail)) : null}
-          {radio(null, null)}
-        </fieldset>
+        <PlaceRadios places={value?.places ?? []} chosen={choice.chosen} choose={choice.choose} />
         {unread ? <Banner>The places could not be read. Reload the page to try again.</Banner> : null}
         {target && grid ? (
           <SpotPicker

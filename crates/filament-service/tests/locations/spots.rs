@@ -182,6 +182,46 @@ async fn a_spool_goes_to_a_spot_and_returns_to_it_from_a_dryer() {
 }
 
 #[tokio::test]
+async fn turning_off_a_grid_hides_the_first_spot_without_losing_the_home() {
+    let service = service().await;
+    let cabinet = place(
+        &service,
+        json!({ "name": "Bin", "kind": "cabinet", "rows": 2 }),
+    )
+    .await;
+    let code = spool_at(&service, &cabinet).await;
+    let path = format!("/api/filament/spools/{code}");
+    let (status, spool) = move_to(&service, &code, json!({ "place": cabinet, "row": 1 })).await;
+    assert_eq!(status, 200, "{spool}");
+    assert_eq!(spool["place"]["path"], "Bin, row 1");
+
+    let (status, body) = service
+        .send(
+            Method::PATCH,
+            &format!("/api/filament/places/{cabinet}"),
+            Some(json!({ "name": "Bin", "columns": 1, "rows": 1 })),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let spool = service.get(&path).await;
+    assert_eq!(spool["place"]["path"], "Bin");
+    assert_eq!(spool["home"]["path"], "Bin");
+    let stock = service.get("/api/filament/spools").await;
+    assert_eq!(stock["groups"][0]["spools"][0]["place"]["path"], "Bin");
+
+    let (status, away) = move_to(&service, &code, json!({ "place": null })).await;
+    assert_eq!(status, 200, "{away}");
+    let places = service.get("/api/filament/places").await;
+    assert_eq!(places["not_placed"][0]["home"], "Bin");
+    assert_eq!(places["not_placed"][0]["taken_out"]["from"], "Bin");
+    let (status, back) = service.post(&format!("{path}/return"), json!({})).await;
+    assert_eq!(status, 200, "{back}");
+    assert_eq!(back["place"]["path"], "Bin");
+    let history = back["history"].as_array().expect("history");
+    assert_eq!(history.last().expect("return")["detail"]["to"], "Bin");
+}
+
+#[tokio::test]
 async fn a_shelf_is_not_made_smaller_past_a_spool_or_its_home() {
     let service = service().await;
     let cube = place(

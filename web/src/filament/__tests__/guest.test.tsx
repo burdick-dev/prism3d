@@ -30,7 +30,11 @@ test("Guests browse storage and printer slots without editing, reordering or ret
   expect(within(rack).getByRole("link", { name: /Black · D4GKR/ })).toBeTruthy();
   expect(screen.getByText("Its home is Shelf A.")).toBeTruthy();
   expect(screen.getByText("H2D Workshop B")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /Add a place|Edit|Record drying|Rename|Return spool/i })).toBeNull();
+  expect(
+    screen.queryByRole("button", {
+      name: /Add a place|Add a spool|Assign a spool|Edit|Record drying|Rename|Return spool/i,
+    }),
+  ).toBeNull();
 });
 
 test("Guests can open a dryer and see its place code without editing it or recording a run", async () => {

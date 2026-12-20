@@ -156,6 +156,19 @@ pub struct Destination {
     pub position: Option<i32>,
 }
 
+impl Destination {
+    /// Check an arrival before looking up a physical place. Holding has no spots or positions.
+    pub fn arrival_refusal(&self, spools: usize) -> Option<String> {
+        if self.place.is_none() {
+            return check_spot(None, self.column, self.row)
+                .err()
+                .or_else(|| check_position(None, self.position).err());
+        }
+        (spools > 1 && self.position.is_some())
+            .then(|| "Only one spool can take an AMS position.".to_string())
+    }
+}
+
 /// The position a move asks for in a place with `positions`, which only an AMS has, or none when
 /// it asks for none.
 pub fn check_position(

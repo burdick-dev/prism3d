@@ -1,0 +1,37 @@
+.fault-recovery {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 0.25rem;
+  font: var(--type-body);
+}
+
+.fault-recovery p {
+  margin: 0;
+}
+
+.recovery-actions:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.recovery-confirm {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid var(--status-paused);
+  border-radius: 0.625rem;
+}
+
+.recovery-confirm legend {
+  padding-inline: 0.25rem;
+  font: var(--type-body-strong);
+  color: var(--ink);
+}
+
+.recovery-confirm .recovery-actions {
+  margin-top: 0.625rem;
+}

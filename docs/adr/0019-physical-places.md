@@ -121,3 +121,7 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 ~~A climate reading is one humidity and temperature per shelf or cabinet, not per row, from an external sensor (#8).~~
 
 A physical place other than a printer or dryer may bind an external temperature sensor, an external humidity sensor, or both. Show these once per place, not per row or per spool, and separately from any climate sensor built into an AMS. Whether a cabinet has a dehumidifier is descriptive; it does not imply a sensor binding, live readings from the dehumidifier, or that it is running.
+
+~~A spool the filament service had in that position before becomes not placed.~~
+
+The app calls this state **Holding**. It is the default for in-stock spools without a destination and keeps the previous home for Return. A new, unclaimed tag of the same kind rules out a differently tagged occupant, which moves to Holding, but does not identify a replacement. Color and material alone still never cause a move. Linking a tag is an explicit placement at the slot that reads it, not a replay of an older report.

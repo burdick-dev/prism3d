@@ -111,7 +111,6 @@ pub struct Receiving {
 impl Receiving {
     /// What is wrong with the request, the first rule it breaks; `None` when it breaks none.
     fn refusal(&self) -> Option<String> {
-        let several = self.spools.len() > 1;
         [
             (
                 self.spools.is_empty(),
@@ -121,17 +120,10 @@ impl Receiving {
                 self.spools.len() > MOST_RECEIVED,
                 format!("Receive at most {MOST_RECEIVED} spools at once."),
             ),
-            (
-                self.to.place.is_none(),
-                "Choose a place to put them in.".to_string(),
-            ),
-            (
-                several && self.to.position.is_some(),
-                "Only one spool can take an AMS position.".to_string(),
-            ),
         ]
         .into_iter()
         .find_map(|(broken, text)| broken.then_some(text))
+        .or_else(|| self.to.arrival_refusal(self.spools.len()))
     }
 
     /// The codes to receive, sorted so two Receives lock them in the same order.

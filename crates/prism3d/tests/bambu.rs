@@ -15,17 +15,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::App;
 use common::database;
-use serde_json::Value;
 use serde_json::json;
+use serde_json::{Map, Value};
 
 const SERIAL: &str = "00M09A350100123";
 const CODE: &str = "12345678";
 
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
 /// What the fake printer reports, and the requests it has received.
 #[derive(Clone)]
 struct Printer {
-    report: Arc<Mutex<Value>>,
-    sent: Arc<Mutex<Vec<String>>>,
+    print: Arc<tokio::sync::Mutex<Map<String, Value>>>,
+    sent: Arc<tokio::sync::Mutex<Vec<String>>>,
     status_requests: Arc<AtomicUsize>,
 }
 
@@ -36,20 +38,34 @@ impl Printer {
         } else {
             "61C18FFF"
         };
-        let report = json!({"print": {
-            "fun": fun, "gcode_state": "RUNNING", "subtask_name": "Benchy", "mc_percent": 42, "mc_remaining_time": 37,
-            "nozzle_temper": 219.5, "nozzle_target_temper": 220.0, "bed_temper": 55.0, "chamber_temper": 31.0,
-            "lights_report": [{"node": "chamber_light", "mode": "off"}],
-            "wifi_signal": "-56dBm", "home_flag": 0x0080_0000, "layer_num": 12, "total_layer_num": 240,
-            "cooling_fan_speed": "15", "big_fan1_speed": "0",
-            "hms": [{"attr": 0x0300_0100, "code": 0x0002_0001}],
-            "ams": {"ams": [{"id": "0", "info": "1001", "humidity_raw": "34", "temp": "21.9", "tray": [
+        let print = [
+            ("fun", json!(fun)),
+            ("gcode_state", json!("RUNNING")),
+            ("subtask_name", json!("Benchy")),
+            ("mc_percent", json!(42)),
+            ("mc_remaining_time", json!(37)),
+            ("nozzle_temper", json!(219.5)),
+            ("nozzle_target_temper", json!(220.0)),
+            ("bed_temper", json!(55.0)),
+            ("chamber_temper", json!(31.0)),
+            ("lights_report", json!([{"node": "chamber_light", "mode": "off"}])),
+            ("wifi_signal", json!("-56dBm")),
+            ("home_flag", json!(0x0080_0000)),
+            ("layer_num", json!(12)),
+            ("total_layer_num", json!(240)),
+            ("cooling_fan_speed", json!("15")),
+            ("big_fan1_speed", json!("0")),
+            ("hms", json!([{"attr": 0x0300_0100, "code": 0x0002_0001}])),
+            ("ams", json!({"ams": [{"id": "0", "info": "1001", "humidity_raw": "34", "temp": "21.9", "tray": [
                 {"id": "0", "tray_type": "PLA", "tray_color": "FF8800FF", "remain": 94, "tray_info_idx": "GFA00"},
                 {"id": "1", "tray_type": "", "tray_color": "00000000"}
-            ]}]}
-        }});
+            ]}]})),
+        ]
+        .into_iter()
+        .map(|(field, value)| (field.to_owned(), value))
+        .collect();
         Self {
-            report: Arc::new(Mutex::new(report)),
+            print: Arc::new(tokio::sync::Mutex::new(print)),
             sent: Arc::default(),
             status_requests: Arc::default(),
         }
@@ -57,49 +73,59 @@ impl Printer {
 
     /// An H2-style printer instead: its fans in an air duct, set with `set_fan`, and homing and
     /// jogging by command (`fun` bits 32 and 38).
-    fn with_air_duct(self) -> Self {
-        {
-            let mut report = self.report.lock().unwrap();
-            let print = &mut report["print"];
-            print["fun"] = json!("4141C18FFF");
-            for key in ["cfg", "aux", "stat"] {
-                print[key] = json!("0");
-            }
-            print["device"] = json!({"airduct": {"modeCur": 0, "modeList": [
+    async fn with_air_duct(self) -> Self {
+        self.set_print([
+            ("fun", json!("4141C18FFF")),
+            ("cfg", json!("0")),
+            ("aux", json!("0")),
+            ("stat", json!("0")),
+            (
+                "device",
+                json!({"airduct": {"modeCur": 0, "modeList": [
                 {"modeId": 0, "ctrl": [0x10, 0x20]}, {"modeId": 1, "ctrl": [0x20]}
-            ], "parts": [{"id": 0x10, "state": 0}, {"id": 0x20, "state": 40}]}});
-        }
+            ], "parts": [{"id": 0x10, "state": 0}, {"id": 0x20, "state": 40}]}}),
+            ),
+        ])
+        .await;
         self
     }
 
-    fn sent(&self) -> Vec<String> {
-        self.sent.lock().unwrap().clone()
+    async fn set_print<'a>(&self, fields: impl IntoIterator<Item = (&'a str, Value)>) {
+        self.print.lock().await.extend(
+            fields
+                .into_iter()
+                .map(|(field, value)| (field.to_owned(), value)),
+        );
+    }
+
+    async fn sent(&self) -> Vec<String> {
+        self.sent.lock().await.clone()
     }
 
     /// Answers one request the way a printer does: a full report for `pushall`, after an update
-    /// already on its way, and a partial report with the changed fields for a control.
+    /// already on its way, and a partial report with the changed field for a control.
+    /// This runs on the broker fixture's worker thread, not a Tokio executor.
     fn answer(&self, request: &Value) -> Vec<Value> {
         if request.pointer("/pushing/command") == Some(&json!("pushall")) {
             self.status_requests.fetch_add(1, Ordering::Relaxed);
             let update = json!({"print": {"mc_percent": 42}});
-            return vec![update, self.report.lock().unwrap().clone()];
+            let print = self.print.blocking_lock().clone();
+            return vec![update, json!({"print": print})];
         }
-        let update = self.control(request);
-        if let Some(print) = update.as_ref().and_then(|value| value["print"].as_object()) {
-            let mut stored = self.report.lock().unwrap();
-            stored["print"]
-                .as_object_mut()
-                .unwrap()
-                .extend(print.clone());
-        }
-        update.into_iter().collect()
+        let Some((field, value)) = self.control(request) else {
+            return Vec::new();
+        };
+        self.print
+            .blocking_lock()
+            .insert(field.to_owned(), value.clone());
+        vec![json!({"print": {field: value}})]
     }
 
-    fn control(&self, request: &Value) -> Option<Value> {
+    fn control(&self, request: &Value) -> Option<(&'static str, Value)> {
         if request.pointer("/print/command") == Some(&json!("gcode_line")) {
             let line = request.pointer("/print/param").and_then(Value::as_str)?;
-            self.sent.lock().unwrap().push(line.trim().to_string());
-            return (line.trim() == "G28").then(|| json!({"print": {"home_flag": 7}}));
+            self.sent.blocking_lock().push(line.trim().to_string());
+            return (line.trim() == "G28").then(|| ("home_flag", json!(7)));
         }
         if let Some(command) = request.pointer("/print/command").and_then(Value::as_str) {
             let print = &request["print"];
@@ -116,9 +142,9 @@ impl Printer {
                 ),
                 other => other.to_string(),
             };
-            self.sent.lock().unwrap().push(shown);
+            self.sent.blocking_lock().push(shown);
             if command == "back_to_center" {
-                return Some(json!({"print": {"home_flag": 7}}));
+                return Some(("home_flag", json!(7)));
             }
             let state = match command {
                 "pause" => "PAUSE",
@@ -126,13 +152,16 @@ impl Printer {
                 "stop" => "FAILED",
                 _ => return None,
             };
-            return Some(json!({"print": {"gcode_state": state}}));
+            return Some(("gcode_state", json!(state)));
         }
         let mode = request
             .pointer("/system/led_mode")
             .and_then(Value::as_str)?;
-        self.sent.lock().unwrap().push(format!("light {mode}"));
-        Some(json!({"print": {"lights_report": [{"node": "chamber_light", "mode": mode}]}}))
+        self.sent.blocking_lock().push(format!("light {mode}"));
+        Some((
+            "lights_report",
+            json!([{"node": "chamber_light", "mode": mode}]),
+        ))
     }
 }
 
@@ -142,18 +171,40 @@ fn broker(printer: &Printer) -> String {
     mqtt::broker(SERIAL, CODE, move |request| printer.answer(request))
 }
 
-async fn add(
-    app: &App,
-    address: &str,
-    serial: Option<&str>,
-    code: Option<&str>,
-) -> reqwest::Response {
+async fn post(app: &App, path: &str, body: Value) -> reqwest::Result<reqwest::Response> {
     reqwest::Client::new()
-        .post(format!("{}/api/printers", app.url))
-        .json(&json!({"name": "X1C", "address": address, "model": "bambu-x1c", "serial": serial, "token": code}))
+        .post(format!("{}/api/printers{path}", app.url))
+        .json(&body)
         .send()
         .await
-        .unwrap()
+}
+
+fn printer_draft(address: &str, serial: Option<&str>, code: Option<&str>) -> Value {
+    json!({"name": "X1C", "model": "bambu-x1c", "address": address, "serial": serial, "token": code})
+}
+
+fn draft(address: &str) -> Value {
+    printer_draft(address, Some(SERIAL), Some(CODE))
+}
+
+async fn start_saved(
+    address: &str,
+    choice: Option<&str>,
+) -> reqwest::Result<(common::Database, App, String)> {
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let mut body = draft(address);
+    if let Some(choice) = choice {
+        body["bambu_controls"] = json!(choice);
+    }
+    let response = post(&app, "", body).await?;
+    assert_eq!(response.status(), 201);
+    #[derive(serde::Deserialize)]
+    struct Created {
+        id: String,
+    }
+    let created: Created = response.json().await?;
+    Ok((db, app, created.id))
 }
 
 async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
@@ -176,21 +227,16 @@ async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
 /// after the service answers.
 async fn received(printer: &Printer, count: usize) -> Vec<String> {
     for _ in 0..60 {
-        if printer.sent().len() >= count {
+        if printer.sent().await.len() >= count {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    printer.sent()
+    printer.sent().await
 }
 
-async fn control(app: &App, id: &str, control: &str) -> reqwest::Response {
-    reqwest::Client::new()
-        .post(format!("{}/api/printers/{id}/controls", app.url))
-        .json(&json!({ "control": control }))
-        .send()
-        .await
-        .unwrap()
+async fn control(app: &App, id: &str, control: &str) -> reqwest::Result<reqwest::Response> {
+    post_control(app, id, json!({ "control": control })).await
 }
 
 async fn saved(db: &common::Database) -> i64 {
@@ -201,24 +247,24 @@ async fn saved(db: &common::Database) -> i64 {
 }
 
 #[tokio::test]
-async fn an_x1c_is_saved_only_with_its_serial_and_the_right_access_code() {
+async fn an_x1c_is_saved_only_with_its_serial_and_the_right_access_code() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
     let db = database().await;
     let app = common::serve(&db.pool).await;
-    let error = |response: reqwest::Response| async move { response.text().await.unwrap() };
+    let add = |serial, code| post(&app, "", printer_draft(&address, serial, code));
     assert_eq!(
-        error(add(&app, &address, None, Some(CODE)).await).await,
+        add(None, Some(CODE)).await?.text().await?,
         r#"{"error":"serial"}"#
     );
     assert_eq!(
-        error(add(&app, &address, Some(SERIAL), None).await).await,
+        add(Some(SERIAL), None).await?.text().await?,
         r#"{"error":"token"}"#
     );
-    let wrong = add(&app, &address, Some(SERIAL), Some("00000000")).await;
+    let wrong = add(Some(SERIAL), Some("00000000")).await?;
     assert_eq!(wrong.status(), 422);
     assert_eq!(saved(&db).await, 0);
-    let added = add(&app, &address, Some(SERIAL), Some(CODE)).await;
+    let added = add(Some(SERIAL), Some(CODE)).await?;
     assert_eq!(added.status(), 201);
     let (protocol, serial): (String, Option<String>) =
         sqlx::query_as("select protocol, serial from printers")
@@ -229,40 +275,39 @@ async fn an_x1c_is_saved_only_with_its_serial_and_the_right_access_code() {
         (protocol.as_str(), serial.as_deref()),
         ("bambu", Some(SERIAL))
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_wrong_serial_is_reported_as_a_printer_that_sent_nothing() {
+async fn a_wrong_serial_is_reported_as_a_printer_that_sent_nothing() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
     let db = database().await;
     let app = common::serve(&db.pool).await;
-    let silent = add(&app, &address, Some("01P00A000000000"), Some(CODE)).await;
-    assert_eq!(silent.text().await.unwrap(), r#"{"error":"silent"}"#);
+    let body = printer_draft(&address, Some("01P00A000000000"), Some(CODE));
+    let silent = post(&app, "", body).await?;
+    assert_eq!(silent.text().await?, r#"{"error":"silent"}"#);
     assert_eq!(saved(&db).await, 0);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_printer_without_developer_mode_is_not_saved() {
+async fn a_printer_without_developer_mode_is_not_saved() -> TestResult {
     let printer = Printer::printing(false);
     let address = broker(&printer);
     let db = database().await;
     let app = common::serve(&db.pool).await;
-    let refused = add(&app, &address, Some(SERIAL), Some(CODE)).await;
-    assert_eq!(
-        refused.text().await.unwrap(),
-        r#"{"error":"developer_mode"}"#
-    );
+    let refused = post(&app, "", draft(&address)).await?;
+    assert_eq!(refused.text().await?, r#"{"error":"developer_mode"}"#);
     assert_eq!(saved(&db).await, 0);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_code() {
+async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_code() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    add(&app, &address, Some(SERIAL), Some(CODE)).await;
+    let (_db, app, _) = start_saved(&address, None).await?;
     let listed = listed_when(&app, |printer| printer["job_name"].is_string()).await;
     assert_eq!(listed["model"]["protocol"], "bambu");
     assert_eq!(listed["serial"], SERIAL);
@@ -297,6 +342,7 @@ async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_co
     assert_eq!(listed["slots"][0]["remaining"], 94.0);
     assert_eq!(listed["slots"][0]["filament"]["id"], "GFA00");
     assert!(!listed.to_string().contains(CODE));
+    Ok(())
 }
 
 /// Wakes the test when the session writes `printer_positions`: the writer notifies on commit, as
@@ -310,13 +356,13 @@ async fn positions_written(db: &common::Database) -> sqlx::postgres::PgListener 
 }
 
 #[tokio::test]
-async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service() {
+async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
     let db = database().await;
     let mut written = positions_written(&db).await;
     let app = common::serve(&db.pool).await;
-    add(&app, &address, Some(SERIAL), Some(CODE)).await;
+    assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
     tokio::time::timeout(std::time::Duration::from_secs(10), written.recv())
         .await
         .expect("the session never wrote its positions")
@@ -346,31 +392,30 @@ async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service(
         printers[0]["details"]["units"][0]["id"], 0,
         "the card names its AMS by its id, and shows it as before"
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn pause_resume_stop_and_the_light_are_sent_and_followed() {
+async fn pause_resume_stop_and_the_light_are_sent_and_followed() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
-        .await
-        .json()
-        .await
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
+    let (_db, app, id) = start_saved(&address, None).await?;
+    let id = id.as_str();
     listed_when(&app, |printer| printer["job_state"] == "printing").await;
     let requests = printer.status_requests.load(Ordering::Relaxed);
-    assert_eq!(control(&app, id, "pause").await.status(), 204);
+    assert_eq!(control(&app, id, "pause").await?.status(), 204);
     listed_when(&app, |printer| printer["job_state"] == "paused").await;
-    assert_eq!(control(&app, id, "light_on").await.status(), 204);
+    assert_eq!(control(&app, id, "light_on").await?.status(), 204);
     listed_when(&app, |printer| printer["light_on"] == true).await;
-    assert_eq!(control(&app, id, "resume").await.status(), 204);
-    assert_eq!(control(&app, id, "stop").await.status(), 204);
+    assert_eq!(control(&app, id, "resume").await?.status(), 204);
+    assert_eq!(control(&app, id, "stop").await?.status(), 204);
     listed_when(&app, |printer| printer["job_state"] == "error").await;
-    assert_eq!(printer.sent(), ["pause", "light on", "resume", "stop"]);
+    assert_eq!(
+        printer.sent().await,
+        ["pause", "light on", "resume", "stop"]
+    );
     assert_eq!(printer.status_requests.load(Ordering::Relaxed), requests);
+    Ok(())
 }
 
 /// The events the printer's one job has recorded, in order, as `kind` or `kind message level`.
@@ -387,22 +432,17 @@ async fn job_events(db: &common::Database, printer: &str) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() {
+async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() -> TestResult {
     let printer = Printer::printing(true);
-    {
-        let print = &mut printer.report.lock().unwrap()["print"];
-        print["hms"] = json!([{"attr": 0x0300_A100, "code": 0x0001_0001}]);
-        print["home_flag"] = json!(0);
-    }
+    printer
+        .set_print([
+            ("hms", json!([{"attr": 0x0300_A100, "code": 0x0001_0001}])),
+            ("home_flag", json!(0)),
+        ])
+        .await;
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
-        .await
-        .json()
-        .await
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
+    let (db, app, id) = start_saved(&address, None).await?;
+    let id = id.as_str();
 
     let shown = listed_when(&app, |printer| printer["errors"][0].is_object()).await;
     let error = &shown["errors"][0];
@@ -420,12 +460,12 @@ async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() {
     );
     assert!(shown["details"].get("errors").is_none());
 
-    assert_eq!(control(&app, id, "pause").await.status(), 204);
+    assert_eq!(control(&app, id, "pause").await?.status(), 204);
     let paused = ["started", "error temperature.chamber_hot act", "paused"];
     assert_eq!(events_until(&db, id, "paused").await, paused);
 
     // A restarted service carries on with the open job, and knows it has recorded the error.
-    printer.report.lock().unwrap()["print"]["gcode_state"] = json!("RUNNING");
+    printer.set_print([("gcode_state", json!("RUNNING"))]).await;
     let uuid = id.parse().unwrap();
     app.state.sessions.stop(uuid);
     let restarted = prism3d::Sessions::new(std::time::Duration::from_millis(50));
@@ -437,21 +477,17 @@ async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() {
         [paused.as_slice(), &["resumed"]].concat()
     );
     restarted.stop(uuid);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_door_opened_during_a_print_is_a_check_with_its_time_and_act_once_the_print_pauses() {
+async fn a_door_opened_during_a_print_is_a_check_with_its_time_and_act_once_the_print_pauses()
+-> TestResult {
     let printer = Printer::printing(true);
-    printer.report.lock().unwrap()["print"]["hms"] = json!([]);
+    printer.set_print([("hms", json!([]))]).await;
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
-        .await
-        .json()
-        .await
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
+    let (db, app, id) = start_saved(&address, None).await?;
+    let id = id.as_str();
 
     // A door already open when the job opens is timed from the job's start, so the time is read
     // once the job has opened and recorded the door.
@@ -467,7 +503,7 @@ async fn a_door_opened_during_a_print_is_a_check_with_its_time_and_act_once_the_
             &json!("Door is open")
         )
     );
-    assert_eq!(control(&app, id, "pause").await.status(), 204);
+    assert_eq!(control(&app, id, "pause").await?.status(), 204);
     let paused = listed_when(&app, |printer| printer["job_state"] == "paused").await;
     assert_eq!(paused["errors"][0]["level"], "act");
     assert_eq!(paused["door_opened_at"], open["door_opened_at"]);
@@ -477,7 +513,7 @@ async fn a_door_opened_during_a_print_is_a_check_with_its_time_and_act_once_the_
     );
 
     // The fake sends a full report only when a session connects, so a new one sees the door shut.
-    printer.report.lock().unwrap()["print"]["home_flag"] = json!(0);
+    printer.set_print([("home_flag", json!(0))]).await;
     let uuid = id.parse().unwrap();
     app.state.sessions.stop(uuid);
     let restarted = prism3d::Sessions::new(std::time::Duration::from_millis(50));
@@ -488,21 +524,17 @@ async fn a_door_opened_during_a_print_is_a_check_with_its_time_and_act_once_the_
     assert_eq!(closed["errors"], json!([]));
     assert_eq!(closed["details"]["door_open"], false);
     restarted.stop(uuid);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_model_without_a_door_sensor_stops_raising_the_door_and_keeps_what_was_read() {
+async fn a_model_without_a_door_sensor_stops_raising_the_door_and_keeps_what_was_read() -> TestResult
+{
     let printer = Printer::printing(true);
-    printer.report.lock().unwrap()["print"]["hms"] = json!([]);
+    printer.set_print([("hms", json!([]))]).await;
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
-        .await
-        .json()
-        .await
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
+    let (_db, app, id) = start_saved(&address, None).await?;
+    let id = id.as_str();
     listed_when(&app, |printer| printer["door_opened_at"].is_number()).await;
     let bed = |app: &App| {
         let url = format!("{}/api/printers/{id}/history?series=bed&range=24h", app.url);
@@ -519,33 +551,24 @@ async fn a_model_without_a_door_sensor_stops_raising_the_door_and_keeps_what_was
 
     // The restarted session reads 70°. History keeps the samples taken before the edit, so its
     // first point is still the 55° read then.
-    printer.report.lock().unwrap()["print"]["bed_temper"] = json!(70.0);
-    let edited = reqwest::Client::new()
-        .post(format!("{}/api/printers/{id}", app.url))
-        .json(&json!({"name": "P1S", "address": address, "model": "bambu-p1s"}))
-        .send()
-        .await
-        .unwrap();
+    printer.set_print([("bed_temper", json!(70.0))]).await;
+    let body = json!({"name": "P1S", "address": address, "model": "bambu-p1s"});
+    let edited = post(&app, &format!("/{id}"), body).await?;
     assert_eq!(edited.status(), 204);
     let edited = listed_when(&app, |printer| printer["bed_temp"] == 70.0).await;
     assert_eq!(edited["errors"], json!([]));
     assert!(edited["door_opened_at"].is_null());
     assert_eq!(bed(&app).await["points"][0]["value"], 55.0);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_new_job_does_not_take_the_door_time_of_the_job_before() {
+async fn a_new_job_does_not_take_the_door_time_of_the_job_before() -> TestResult {
     let printer = Printer::printing(true);
-    printer.report.lock().unwrap()["print"]["hms"] = json!([]);
+    printer.set_print([("hms", json!([]))]).await;
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
-        .await
-        .json()
-        .await
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
+    let (db, app, id) = start_saved(&address, None).await?;
+    let id = id.as_str();
     // Once the job has opened, so its start does not time the door after this sets it.
     let noted = ["started", "error enclosure.door_open check"];
     assert_eq!(events_until(&db, id, noted[1]).await, noted);
@@ -555,20 +578,20 @@ async fn a_new_job_does_not_take_the_door_time_of_the_job_before() {
         .await
         .unwrap();
     let hour_ago = listed_when(&app, |_| true).await["door_opened_at"].clone();
-    let restart = |name: &'static str, percent: u32| {
-        let print = &mut printer.report.lock().unwrap()["print"];
-        print["subtask_name"] = json!(name);
-        print["mc_percent"] = json!(percent);
+    let restart = async |name: &'static str, percent: u32| {
+        printer
+            .set_print([
+                ("subtask_name", json!(name)),
+                ("mc_percent", json!(percent)),
+            ])
+            .await;
         let uuid = id.parse().unwrap();
         app.state.sessions.stop(uuid);
         let restarted = prism3d::Sessions::new(std::time::Duration::from_millis(50));
-        let pool = db.pool.clone();
-        async move {
-            prism3d::resume(&pool, &reqwest::Client::new(), &restarted)
-                .await
-                .unwrap();
-            restarted
-        }
+        prism3d::resume(&db.pool, &reqwest::Client::new(), &restarted)
+            .await
+            .unwrap();
+        restarted
     };
 
     // The same job, seen again after a restart, keeps its time.
@@ -586,21 +609,21 @@ async fn a_new_job_does_not_take_the_door_time_of_the_job_before() {
     };
     listed_when(&app, recent).await;
     next.stop(id.parse().unwrap());
+    Ok(())
 }
 
 #[tokio::test]
-async fn an_ams_runout_pauses_the_card_and_names_the_slot_it_came_from() {
+async fn an_ams_runout_pauses_the_card_and_names_the_slot_it_came_from() -> TestResult {
     let printer = Printer::printing(true);
-    {
-        let print = &mut printer.report.lock().unwrap()["print"];
-        print["gcode_state"] = json!("PAUSE");
-        print["home_flag"] = json!(0);
-        print["hms"] = json!([{"attr": 0x0700_2100, "code": 0x0002_0001}]);
-    }
+    printer
+        .set_print([
+            ("gcode_state", json!("PAUSE")),
+            ("home_flag", json!(0)),
+            ("hms", json!([{"attr": 0x0700_2100, "code": 0x0002_0001}])),
+        ])
+        .await;
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    add(&app, &address, Some(SERIAL), Some(CODE)).await;
+    let (_db, app, _) = start_saved(&address, None).await?;
     let paused = listed_when(&app, |printer| printer["errors"][0].is_object()).await;
     let error = &paused["errors"][0];
     assert_eq!(
@@ -610,6 +633,7 @@ async fn an_ams_runout_pauses_the_card_and_names_the_slot_it_came_from() {
     assert_eq!(error["slot"], json!({"unit": 0, "index": 2}));
     assert_eq!(paused["slots"][1]["unit"], 0);
     assert_eq!(paused["slots"][1]["index"], 2);
+    Ok(())
 }
 
 /// The job's events once the last is `last`, waiting a poll at a time.
@@ -625,18 +649,18 @@ async fn events_until(db: &common::Database, printer: &str, last: &str) -> Vec<S
 }
 
 #[tokio::test]
-async fn a_saved_x1cs_spool_is_described_from_the_filament_catalog() {
+async fn a_saved_x1cs_spool_is_described_from_the_filament_catalog() -> TestResult {
     let catalog = r##"{"version": "test", "attribution": "", "filaments": [{"brand": "Bambu Lab",
         "name": "PLA Basic", "material": "PLA", "bambu": "GFA00", "density": 1.24, "nozzle": [190, 230],
         "bed": [35, 45], "colors": [["Orange", "#FF8A00"], ["Bambu Green", "#00AE42"]]}]}"##;
     let printer = Printer::printing(true);
-    printer.report.lock().unwrap()["print"]["device"] = json!({
+    printer.set_print([("device", json!({
         "extruder": {"info": [{"id": 0, "temp": 219}]},
         "nozzle": {"tar_id": 255, "info": [
             {"id": 0, "addr_id": 0, "type": "HS01", "diameter": 0.4, "fila_id": "GFA00", "tray_type": "PLA"},
             {"id": 17, "type": "HS01", "diameter": 0.4, "fila_id": "GFX01", "tray_type": "PETG"}
         ]}
-    });
+    }))]).await;
     let address = broker(&printer);
     let db = database().await;
     let options = common::Options {
@@ -644,7 +668,7 @@ async fn a_saved_x1cs_spool_is_described_from_the_filament_catalog() {
         ..common::Options::default()
     };
     let app = common::serve_with(&db.pool, options).await;
-    add(&app, &address, Some(SERIAL), Some(CODE)).await;
+    assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
     let listed = listed_when(&app, |printer| printer["slots"].is_array()).await;
     let filament = &listed["slots"][0]["filament"];
     assert_eq!(filament["cataloged"], true);
@@ -658,20 +682,16 @@ async fn a_saved_x1cs_spool_is_described_from_the_filament_catalog() {
         (filament["bed_min"].clone(), filament["density"].clone()),
         (json!(35.0), json!(1.24))
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn an_idle_x1c_takes_a_nozzle_temperature_as_a_gcode_line_but_not_while_running() {
+async fn an_idle_x1c_takes_a_nozzle_temperature_as_a_gcode_line_but_not_while_running() -> TestResult
+{
     let printer = Printer::printing(true);
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
-        .await
-        .json()
-        .await
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
+    let (_db, app, id) = start_saved(&address, None).await?;
+    let id = id.as_str();
     let set = |target: f64| {
         reqwest::Client::new()
             .post(format!("{}/api/printers/{id}/controls", app.url))
@@ -681,65 +701,49 @@ async fn an_idle_x1c_takes_a_nozzle_temperature_as_a_gcode_line_but_not_while_ru
     listed_when(&app, |printer| printer["job_state"] == "printing").await;
     assert_eq!(set(220.0).await.unwrap().status(), 409);
     // Stopping ends the job: the fake reports it failed, so the printer is no longer printing.
-    assert_eq!(control(&app, id, "stop").await.status(), 204);
+    assert_eq!(control(&app, id, "stop").await?.status(), 204);
     listed_when(&app, |printer| printer["job_state"] == "error").await;
     assert_eq!(set(220.0).await.unwrap().status(), 204);
     assert_eq!(received(&printer, 2).await, ["stop", "M104 S220"]);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_bed_the_printer_reports_a_heater_fault_on_can_only_be_turned_off() {
+async fn a_bed_the_printer_reports_a_heater_fault_on_can_only_be_turned_off() -> TestResult {
     // The fake's HMS entry 0300-0100-0001-0001 is a fault on the bed heater.
     let printer = Printer::printing(true);
-    printer.report.lock().unwrap()["print"]["gcode_state"] = json!("IDLE");
+    printer.set_print([("gcode_state", json!("IDLE"))]).await;
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
-        .await
-        .json()
-        .await
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
+    let (_db, app, id) = start_saved(&address, None).await?;
+    let id = id.as_str();
     listed_when(&app, |printer| printer["errors"][0]["place"] == "heater").await;
     let set = |target: f64| {
-        post(
+        post_control(
             &app,
             id,
             json!({ "control": "set_temperature", "heater": "bed", "target": target }),
         )
     };
-    let refused = set(60.0).await;
+    let refused = set(60.0).await?;
     assert_eq!(refused.status(), 422);
     assert_eq!(
         refused.json::<Value>().await.unwrap()["error"],
         "heater_fault"
     );
-    assert_eq!(set(0.0).await.status(), 204);
+    assert_eq!(set(0.0).await?.status(), 204);
     assert_eq!(received(&printer, 1).await, ["M140 S0"]);
+    Ok(())
 }
 
-async fn post(app: &App, id: &str, body: Value) -> reqwest::Response {
-    reqwest::Client::new()
-        .post(format!("{}/api/printers/{id}/controls", app.url))
-        .json(&body)
-        .send()
-        .await
-        .unwrap()
+async fn post_control(app: &App, id: &str, body: Value) -> reqwest::Result<reqwest::Response> {
+    post(app, &format!("/{id}/controls"), body).await
 }
 
 #[tokio::test]
-async fn an_x1c_fan_is_set_while_printing_with_m106() {
+async fn an_x1c_fan_is_set_while_printing_with_m106() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
-        .await
-        .json()
-        .await
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
+    let (_db, app, id) = start_saved(&address, None).await?;
     let listed = listed_when(&app, |printer| printer["details"]["fans"][0]["id"] == "1").await;
     assert_eq!(
         listed["details"]["fans"],
@@ -749,22 +753,17 @@ async fn an_x1c_fan_is_set_while_printing_with_m106() {
         ])
     );
     let set = json!({"control": "set_fan", "fan": "2", "percent": 50});
-    assert_eq!(post(&app, id, set).await.status(), 204);
+    assert_eq!(post_control(&app, &id, set).await?.status(), 204);
     assert_eq!(received(&printer, 1).await, ["M106 P2 S128"]);
+    Ok(())
 }
 
 #[tokio::test]
-async fn an_h2_sets_fans_with_set_fan_and_switches_its_air_duct_only_when_idle() {
-    let printer = Printer::printing(true).with_air_duct();
+async fn an_h2_sets_fans_with_set_fan_and_switches_its_air_duct_only_when_idle() -> TestResult {
+    let printer = Printer::printing(true).with_air_duct().await;
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
-        .await
-        .json()
-        .await
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
+    let (_db, app, id) = start_saved(&address, None).await?;
+    let id = id.as_str();
     let listed = listed_when(&app, |printer| {
         printer["job_state"] == "printing" && printer["details"]["air_duct"].is_object()
     })
@@ -774,22 +773,23 @@ async fn an_h2_sets_fans_with_set_fan_and_switches_its_air_duct_only_when_idle()
         json!({"mode": 0, "modes": [0, 1]})
     );
     let fan = json!({"control": "set_fan", "fan": "1", "percent": 70});
-    assert_eq!(post(&app, id, fan).await.status(), 204);
+    assert_eq!(post_control(&app, id, fan).await?.status(), 204);
     let heating = json!({"control": "set_air_duct", "mode": 1});
-    let busy = post(&app, id, heating.clone()).await;
+    let busy = post_control(&app, id, heating.clone()).await?;
     assert_eq!(busy.status(), 409);
     assert_eq!(busy.text().await.unwrap(), r#"{"error":"printing"}"#);
-    assert_eq!(control(&app, id, "stop").await.status(), 204);
+    assert_eq!(control(&app, id, "stop").await?.status(), 204);
     listed_when(&app, |printer| printer["job_state"] == "error").await;
-    assert_eq!(post(&app, id, heating).await.status(), 204);
+    assert_eq!(post_control(&app, id, heating).await?.status(), 204);
     assert_eq!(
         received(&printer, 3).await,
         ["set_fan 1 70", "stop", "set_airduct 1"]
     );
+    Ok(())
 }
 
-async fn jog(app: &App, id: &str, axis: &str, distance: f64) -> reqwest::Response {
-    post(
+async fn jog(app: &App, id: &str, axis: &str, distance: f64) -> reqwest::Result<reqwest::Response> {
+    post_control(
         app,
         id,
         json!({"control": "jog", "axis": axis, "distance": distance}),
@@ -798,20 +798,14 @@ async fn jog(app: &App, id: &str, axis: &str, distance: f64) -> reqwest::Respons
 }
 
 #[tokio::test]
-async fn an_x1c_homes_with_g28_and_then_jogs_by_gcode_with_its_soft_limits_on() {
+async fn an_x1c_homes_with_g28_and_then_jogs_by_gcode_with_its_soft_limits_on() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
-        .await
-        .json()
-        .await
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
+    let (_db, app, id) = start_saved(&address, None).await?;
+    let id = id.as_str();
     listed_when(&app, |printer| printer["job_state"] == "printing").await;
-    assert_eq!(jog(&app, id, "x", 10.0).await.status(), 409);
-    assert_eq!(control(&app, id, "stop").await.status(), 204);
+    assert_eq!(jog(&app, id, "x", 10.0).await?.status(), 409);
+    assert_eq!(control(&app, id, "stop").await?.status(), 204);
     let listed = listed_when(&app, |printer| printer["job_state"] == "error").await;
     assert_eq!(listed["details"]["motion"]["homed"], "");
     assert_eq!(
@@ -819,15 +813,15 @@ async fn an_x1c_homes_with_g28_and_then_jogs_by_gcode_with_its_soft_limits_on() 
         json!([1.0, 10.0, 50.0])
     );
     assert_eq!(listed["details"]["motion"]["can_extrude"], true);
-    let not_homed = jog(&app, id, "x", 10.0).await;
+    let not_homed = jog(&app, id, "x", 10.0).await?;
     assert_eq!(not_homed.text().await.unwrap(), r#"{"error":"not_homed"}"#);
-    assert_eq!(control(&app, id, "home").await.status(), 204);
+    assert_eq!(control(&app, id, "home").await?.status(), 204);
     listed_when(&app, |printer| {
         printer["details"]["motion"]["homed"] == "xyz"
     })
     .await;
-    assert_eq!(jog(&app, id, "x", 50.0).await.status(), 204);
-    assert_eq!(jog(&app, id, "e", 10.0).await.status(), 204);
+    assert_eq!(jog(&app, id, "x", 50.0).await?.status(), 204);
+    assert_eq!(jog(&app, id, "e", 10.0).await?.status(), 204);
     assert_eq!(
         received(&printer, 4).await,
         [
@@ -837,33 +831,28 @@ async fn an_x1c_homes_with_g28_and_then_jogs_by_gcode_with_its_soft_limits_on() 
             "M83 \nG0 E10.0 F900"
         ]
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn an_h2_homes_and_jogs_by_command_in_1_and_10_mm_steps() {
-    let printer = Printer::printing(true).with_air_duct();
+async fn an_h2_homes_and_jogs_by_command_in_1_and_10_mm_steps() -> TestResult {
+    let printer = Printer::printing(true).with_air_duct().await;
     let address = broker(&printer);
-    let db = database().await;
-    let app = common::serve(&db.pool).await;
-    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
-        .await
-        .json()
-        .await
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
+    let (_db, app, id) = start_saved(&address, None).await?;
+    let id = id.as_str();
     listed_when(&app, |printer| printer["job_state"] == "printing").await;
-    assert_eq!(control(&app, id, "home").await.status(), 409);
-    assert_eq!(control(&app, id, "stop").await.status(), 204);
+    assert_eq!(control(&app, id, "home").await?.status(), 409);
+    assert_eq!(control(&app, id, "stop").await?.status(), 204);
     let listed = listed_when(&app, |printer| printer["job_state"] == "error").await;
     assert_eq!(listed["details"]["motion"]["steps"], json!([1.0, 10.0]));
-    assert_eq!(control(&app, id, "home").await.status(), 204);
+    assert_eq!(control(&app, id, "home").await?.status(), 204);
     listed_when(&app, |printer| {
         printer["details"]["motion"]["homed"] == "xyz"
     })
     .await;
-    assert_eq!(jog(&app, id, "y", -10.0).await.status(), 204);
-    assert_eq!(jog(&app, id, "z", 50.0).await.status(), 422);
-    assert_eq!(jog(&app, id, "e", -1.0).await.status(), 204);
+    assert_eq!(jog(&app, id, "y", -10.0).await?.status(), 204);
+    assert_eq!(jog(&app, id, "z", 50.0).await?.status(), 422);
+    assert_eq!(jog(&app, id, "e", -1.0).await?.status(), 204);
     assert_eq!(
         received(&printer, 4).await,
         [
@@ -873,6 +862,7 @@ async fn an_h2_homes_and_jogs_by_command_in_1_and_10_mm_steps() {
             "set_extrusion_length 0 -1"
         ]
     );
+    Ok(())
 }
 
 /// The fake printer's FTPS server: implicit TLS, `bblp` with `CODE`, and passive transfers that
@@ -1041,9 +1031,12 @@ fn three_mf(files: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn the_plate_being_printed_is_read_from_the_jobs_3mf_over_ftps_without_the_rest() {
+async fn the_plate_being_printed_is_read_from_the_jobs_3mf_over_ftps_without_the_rest() -> TestResult
+{
     let printer = Printer::printing(true);
-    printer.report.lock().unwrap()["print"]["gcode_file"] = json!("/data/Metadata/plate_2.gcode");
+    printer
+        .set_print([("gcode_file", json!("/data/Metadata/plate_2.gcode"))])
+        .await;
     let address = broker(&printer);
     let (first, second) = (b"\x89PNG\r\n\x1a\nfirst", b"\x89PNG\r\n\x1a\nsecond");
     let model = vec![b'm'; 2 * 1024 * 1024];
@@ -1067,7 +1060,7 @@ async fn the_plate_being_printed_is_read_from_the_jobs_3mf_over_ftps_without_the
         ..common::Options::default()
     };
     let app = common::serve_with(&db.pool, options).await;
-    add(&app, &address, Some(SERIAL), Some(CODE)).await;
+    assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
 
     let listed = listed_when(&app, |printer| printer["plate_image"].is_string()).await;
     let url = format!(
@@ -1084,17 +1077,20 @@ async fn the_plate_being_printed_is_read_from_the_jobs_3mf_over_ftps_without_the
     assert_eq!(transfers.len(), 2, "{transfers:?}");
     assert_eq!(transfers[0], (size - 65_557, true));
     assert!(transfers[1].0 > model.len() as u64 && transfers[1].1);
+    Ok(())
 }
 
 #[tokio::test]
-async fn what_the_slicer_planned_is_recorded_for_the_ams_position_the_printer_maps_it_to() {
+async fn what_the_slicer_planned_is_recorded_for_the_ams_position_the_printer_maps_it_to()
+-> TestResult {
     let printer = Printer::printing(true);
-    {
-        let mut report = printer.report.lock().unwrap();
-        report["print"]["gcode_file"] = json!("/data/Metadata/plate_2.gcode");
-        // Project filament 1 unused; filament 2 from AMS 0, tray 0.
-        report["print"]["mapping"] = json!([65535, 0]);
-    }
+    // Project filament 1 unused; filament 2 from AMS 0, tray 0.
+    printer
+        .set_print([
+            ("gcode_file", json!("/data/Metadata/plate_2.gcode")),
+            ("mapping", json!([65535, 0])),
+        ])
+        .await;
     let address = broker(&printer);
     let slice_info = br##"<?xml version="1.0" encoding="UTF-8"?>
 <config><plate><metadata key="index" value="2"/>
@@ -1119,7 +1115,7 @@ async fn what_the_slicer_planned_is_recorded_for_the_ams_position_the_printer_ma
         ..common::Options::default()
     };
     let app = common::serve_with(&db.pool, options).await;
-    add(&app, &address, Some(SERIAL), Some(CODE)).await;
+    assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
 
     tokio::time::timeout(std::time::Duration::from_secs(20), written.recv())
         .await
@@ -1137,4 +1133,5 @@ async fn what_the_slicer_planned_is_recorded_for_the_ams_position_the_printer_ma
         [("ams:0 1".to_string(), true, Some(12.34), None)],
         "an untagged spool has no percent, only the slicer's grams"
     );
+    Ok(())
 }

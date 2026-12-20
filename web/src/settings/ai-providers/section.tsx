@@ -57,7 +57,13 @@ function ProviderSettings({ initial }: { initial: Providers }) {
   const list = () => show({ at: "list" });
   switch (view.at) {
     case "choose":
-      return <ChooseKind onChoose={(kind) => show({ at: "form", kind })} onCancel={list} />;
+      return (
+        <ChooseKind
+          connected={editor.saved.providers}
+          onChoose={(kind) => show({ at: "form", kind })}
+          onCancel={list}
+        />
+      );
     case "form":
       return (
         <ConnectForm
@@ -172,17 +178,27 @@ const kinds: { kind: Kind; detail: string }[] = [
   { kind: "openai_compatible", detail: "Ollama, LM Studio, vLLM or OpenRouter · Address and optional key" },
 ];
 
-function ChooseKind({ onChoose, onCancel }: { onChoose: (kind: Kind) => void; onCancel: () => void }) {
+/** Whether `kind` is a native provider already connected: one has no address, so it is connected only once. */
+function taken(kind: Kind, connected: Provider[]) {
+  return kind !== "openai_compatible" && connected.some((provider) => provider.kind === kind);
+}
+
+function ChooseKind({
+  connected,
+  onChoose,
+  onCancel,
+}: {
+  connected: Provider[];
+  onChoose: (kind: Kind) => void;
+  onCancel: () => void;
+}) {
   return (
     <div className="ai-panel">
       <h3>Choose a provider</h3>
       <ul className="ai-list" aria-label="Provider kinds">
         {kinds.map(({ kind, detail }) => (
           <li key={kind}>
-            <button type="button" className="ai-row" onClick={() => onChoose(kind)}>
-              <span>{kindLabel[kind]}</span>
-              <span className="quiet">{detail}</span>
-            </button>
+            <KindRow kind={kind} detail={detail} taken={taken(kind, connected)} onChoose={onChoose} />
           </li>
         ))}
       </ul>
@@ -192,5 +208,24 @@ function ChooseKind({ onChoose, onCancel }: { onChoose: (kind: Kind) => void; on
         </Button>
       </div>
     </div>
+  );
+}
+
+function KindRow({
+  kind,
+  detail,
+  taken,
+  onChoose,
+}: {
+  kind: Kind;
+  detail: string;
+  taken: boolean;
+  onChoose: (kind: Kind) => void;
+}) {
+  return (
+    <button type="button" className="ai-row" disabled={taken} onClick={() => onChoose(kind)}>
+      <span>{kindLabel[kind]}</span>
+      <span className="quiet">{taken ? "Already connected" : detail}</span>
+    </button>
   );
 }

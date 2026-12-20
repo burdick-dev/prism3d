@@ -200,6 +200,56 @@ test("one local design needs neither an initial file choice nor a listing", asyn
   await expectOriginal(page, { ...file, region: "Model 1", initial: true });
 });
 
+test("an earlier save starts an independent project with its original bytes, credit and source", async ({ page }) => {
+  const writes = await openChooser(page);
+  const original = { name: "handle.step", mimeType: "application/octet-stream", buffer: Buffer.from("original model") };
+  await page.getByLabel("Choose files", { exact: true }).setInputFiles(original);
+  await editCredit(page, original.name, {
+    Creator: "Original maker",
+    License: "CC BY",
+    "Original listing URL": "https://models.example.test/handle",
+  });
+  const [initial] = await saveGroup(page, writes, "Handle source", 1);
+  const source = new URL(page.url()).pathname;
+  const projectId = source.split("/").at(-1) as string;
+  const later = await page.request.post(`/api/projects/library/${projectId}/files`, {
+    headers: { "X-Prism3D-Upload": "1" },
+    multipart: {
+      save_id: crypto.randomUUID(),
+      parent_revision_id: initial.revision_id,
+      file: { ...original, buffer: Buffer.from("later model") },
+    },
+  });
+  expect(later.status()).toBe(201);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(chooser);
+  await page.getByRole("button", { name: "From a saved revision" }).click();
+  await page.getByLabel("Source project").selectOption(projectId);
+  await page.getByRole("combobox", { name: "Saved revision", exact: true }).selectOption(initial.revision_id);
+  await page.getByLabel("Project name", { exact: true }).fill("Handle variant");
+  await expect(page.getByRole("button", { name: "Save to Library" })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const pending = page.waitForResponse((res) => res.url().endsWith("/library/from-revision"));
+  await page.getByRole("button", { name: "Save to Library" }).click();
+  const response = await pending;
+  expect(response.status()).toBe(201);
+  expect(response.request().postDataJSON().source.revision_id).toBe(initial.revision_id);
+  const receipt = await response.json();
+  expect(receipt.project_id).not.toBe(projectId);
+  await expect(page.getByRole("heading", { name: "Handle variant", exact: true })).toBeVisible();
+  const link = page.getByRole("link", { name: "View source revision" });
+  await expect(link).toHaveAttribute("href", `${source}#revision-${initial.revision_id}`);
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download original", exact: true }).click();
+  expect(await buffer(await (await download).createReadStream())).toEqual(original.buffer);
+  await page.getByLabel("Attribution for handle.step, revision 1", { exact: true }).click();
+  await page.getByText("Source credits (1)", { exact: true }).click();
+  await expect(page.getByRole("cell", { name: "Original maker", exact: true })).toHaveCount(2);
+  await link.click();
+  await expect(page).toHaveURL(`${source}#revision-${initial.revision_id}`);
+  await expect(page.getByRole("group", { name: "handle.step, revision 1", exact: true })).toBeVisible();
+});
+
 test("a lost grouped response opens the committed project from its receipt without resending", async ({ page }) => {
   const writes = await openChooser(page);
   let project = "";

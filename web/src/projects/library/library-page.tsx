@@ -131,6 +131,7 @@ function SavedProject({ project }: { project: Project }) {
           </ProjectLink>
         </h3>
         <p>{[source.name, project.creator].filter(Boolean).join(" · ")}</p>
+        <p className="library-file-meta">Initial file license: {project.license || "Unknown"}</p>
         {description ? <p className="library-excerpt">{description}</p> : null}
       </div>
       <div className="library-file-facts">

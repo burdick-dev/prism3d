@@ -26,7 +26,8 @@ const pathAt = () => window.location.pathname.replace(/\/+$/, "");
 const navigation = new EventTarget();
 
 /** Carried only through in-app navigation, never in the address or history. */
-export type ImportContext = { results: SearchResult[] };
+export type Bookmark = Pick<SearchResult, "title" | "url">;
+export type ImportContext = { results?: SearchResult[]; bookmark?: Bookmark };
 
 export type ReturnPoint = { trigger: string; top: number; filter: string };
 type Visit = {
@@ -106,7 +107,7 @@ export function useProjectsLocation() {
   const [filter, setFilter] = useState("");
   const reset = useCallback(() => {
     positions.current.clear();
-    setLocation((current) => ({ ...current, point: undefined }));
+    setLocation((current) => ({ ...current, point: undefined, importContext: undefined }));
     setFilter("");
   }, []);
   const onScope = useProfileChange(reset);

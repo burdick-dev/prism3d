@@ -43,6 +43,15 @@ You can add up to 32 designs to one project at a time, including the contents of
 
 If confirmation is interrupted, check the original receipt before sending the same selection again. Do not start a second import just because the response was lost. A confirmed save opens the project; it does not create a My Designs item or send anything to a printer.
 
+### Start from a saved revision
+
+In **Add to Library**, choose **From a saved revision**. Select a private project you can edit and the exact save you want, including an older revision. If the original was never retained, Library won't substitute a rebuilt file.
+
+- **New project:** give the project a name and check **Save to**.
+- **New model:** choose an existing private project (including the source project) and give the model a name. It uses that project's storage.
+
+**Save to Library** copies the original on the server and starts an independent history. It neither changes the old file nor follows its later edits. Use **View source revision** to return to the original while you still have access. **Attribution → Source credits** keeps the public credit with the copy even if the link is no longer available.
+
 ## Work on a design
 
 1. In **Workspace**, choose **Add a design**. Choose **Write an idea** for a title and optional private note, **Save a link** to include a web address, or **Choose from Library** to work on a saved project. No file is required for an idea or a link. Saving a link stores text only: Prism3D does not open the site or download a model.
@@ -73,10 +82,11 @@ Choose **Resume → Open project** to return to the selected work. If the select
 ## Import a model
 
 1. To browse without importing, choose **Open on site**. To keep the listing ready for a download, choose **Import this model**. The listing opens in a separate window or tab. If it doesn't open, use the site link in the import dialog.
-2. Sign in on the original site if needed. On MakerWorld, choose a print profile. On Printables, check the model's files for a `.3mf`. Download it using the site's own controls and wait for it to finish.
-3. Return to Discover. Check **Save to**, then drop the completed file into the dashed box or use **Choose file**. If your browser's Downloads panel supplies a link instead of a file, drag from your file manager instead.
+2. Sign in on the original site if needed. On MakerWorld, choose a print profile or design files. On Printables, check the model's files. Download using the site's own controls and wait for the download to finish.
+3. Return to Discover. Drop completed files or a ZIP into the dashed box or use **Choose files**. If your browser's Downloads panel supplies a link instead of a file, drag from your file manager instead.
+4. Review the files, placement and destination. The listing is filled in for each file in the initial selection. Use **Edit details** to change or clear it for an individual file. Check any files added later separately. Choose **Save to Library** to transfer the files. Your local copies stay on your device.
 
-Choosing or dropping one 3MF sends it and the listing details to the workshop immediately. Your local copy stays on your device. To bookmark it instead, choose **Copy source link** on the result and use **Workspace → My Designs → Add a design → Save a link**. This stores a private address, not a file or preview.
+To bookmark a result instead, choose **Save a link only** on its card or in model details. Check the title and address in My Designs, then choose **Save link**. This stores a private reference without opening the site, fetching a preview or creating a Library project.
 
 Library doesn't reject a file based on its download size. Large transfers still need enough time and temporary storage. A ZIP or 3MF can expand to many times its original size, so Projects limits how much it unpacks. If you reach that limit, try a smaller bundle, add the files separately or re-export the 3MF.
 
@@ -84,7 +94,7 @@ If Projects reports a temporary storage problem, check free space on the **Proje
 
 When a MakerWorld result links to a specific profile, Discover shows its number beside the title. This identifies the link, not the file. If you download a different profile, use **Import 3MF** with the correct listing address for a new project, or [save it in an existing project](#compare-an-updated-download). Projects doesn't read the other tab or track your downloads.
 
-If the connection drops, **Retry import** first checks whether the save succeeded. If it did, Projects opens the saved project without uploading again or reopening the Inbox. If the service confirms there's no receipt for your profile, the same attempt can be sent again. If you dismiss the error, **Resume import** on that search result brings the attempt back. After leaving the results or switching profiles, check Library before starting over.
+If the connection drops, Projects checks the receipt without uploading again or reopening the Inbox. **Check receipt** repeats just that check. **Retry import** is available only after the service confirms there's no receipt for the same profile. If you dismiss an error, **Resume import** on that search result brings the attempt back. After leaving the results or switching profiles, check Library before starting over.
 
 For files you already have, use [Add to Library](#add-files-to-library). **Discover → Import 3MF** still accepts one completed 3MF with a listing URL. Choose the file, paste the address, check **Save to** and select **Save project**. Leave the name, creator or license blank to use information in the 3MF when available.
 
@@ -331,7 +341,7 @@ services:
 
 `PROJECT_INBOXES` accepts multiple named entries. Each needs its own absolute path inside the service and an access setting. Recreate Projects with `docker compose up -d --no-deps projects` after configuration changes. Leave the setting unset to disable the feature.
 
-1. In a Discover import, check **Save to**, then **Choose from Inbox**. Choose the folder if there are several. Use **Import** on the file you want. Discover supplies the original listing.
+1. In a Discover import, use **Choose from Inbox**. Choose the folder if there are several. Use **Select** on the file you want. Check the original listing and destination, then choose **Save to Library**.
 2. Alternatively, in **Library → Projects → Add to Library**, use **Choose from Inbox** and select a file. Review the destination and optional credit, then choose **Save to Library**. The server copies the selected version; your browser doesn't upload a copy.
 
 Use **Refresh Inbox** after a transfer completes. Only files directly in the folder are eligible. Hidden files, links, empty files and files modified in the last two seconds are excluded. If the folder's clock is ahead of the server, Projects waits two seconds and lists only future-dated files that stayed unchanged. For reliable handoff, transfer under a temporary name, then rename to `.3mf` when complete. The server checks that the selection hasn't changed and validates the 3MF before saving.

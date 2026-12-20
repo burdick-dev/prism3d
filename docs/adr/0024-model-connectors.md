@@ -86,7 +86,7 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 
 ~~A browser extension sends the file they download with the site's own button, and the page's URL, to the project.~~
 
-The first handoff needs only a browser. Discover keeps the chosen listing in a [Projects dialog](../design/projects.md#first-drop-one-3mf-from-discover) and opens the original site separately. The person uses the site's own sign-in, profile picker and download. Only dropping or choosing a completed file sends it to Projects. The listing is attribution, not a request for the server to fetch it. The dialog neither monitors downloads nor removes the local file. A browser extension remains an optional future import method, not a requirement.
+The handoff needs only a browser. Discover keeps the chosen listing in a [Projects dialog](../design/projects.md#review-a-discover-download) and opens the original site separately. The person uses the site's own sign-in, profile picker and download. The listing is attribution, not a request for the server to fetch it. The dialog neither monitors downloads nor removes the local file. A browser extension remains an optional future import method, not a requirement.
 
 ### Listing links are not download requests
 

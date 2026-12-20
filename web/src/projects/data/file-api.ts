@@ -13,16 +13,19 @@ export type Claims = {
   source_url?: string | null;
 };
 
-export type Attribution = {
+type CreditRecord = {
   method: string;
   acquired_at: string;
   user: Claims;
   embedded: Claims & { profile_title?: string | null };
 };
 
+export type Attribution = CreditRecord & { source_credits?: CreditRecord[] };
+
 export type FileRevision = {
   id: string;
   attribution?: Attribution;
+  source_revision?: { project_id: string; revision_id: string };
   parent_revision_id: string | null;
   derivation: Derivation | null;
   file_name: string;

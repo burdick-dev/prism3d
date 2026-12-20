@@ -30,7 +30,11 @@ export function ProjectsApp({ standalone = false }: { standalone?: boolean }) {
     <Shell current={destination} standaloneProjects={standalone}>
       <Visit key={destination}>
         <div className="projects">
-          {workspace ? <Workspace point={location.point} onScope={location.onScope} /> : <LibraryRoute {...location} />}
+          {workspace ? (
+            <Workspace point={location.point} bookmark={location.importContext?.bookmark} onScope={location.onScope} />
+          ) : (
+            <LibraryRoute {...location} />
+          )}
         </div>
       </Visit>
     </Shell>

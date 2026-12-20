@@ -55,7 +55,7 @@ export function ProviderDetails({ view: { provider, checked }, editor }: Props) 
           busyConfirm="Removing…"
           notice={error}
           busy={pending}
-          onCancel={() => setRemoving(false)}
+          onCancel={() => pending || setRemoving(false)}
           onConfirm={() => void remove(provider)}
         >
           Every profile stops using this connection, and its saved key is deleted. Model choices that use it are kept

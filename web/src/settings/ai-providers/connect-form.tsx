@@ -18,13 +18,18 @@ type Props = {
   pending: boolean;
   error: string | null;
   onConnect: (draft: Draft) => void;
+  onEdit: () => void;
   onStop: () => void;
   onBack: () => void;
 };
 
 /** Connecting a provider, or changing one: Prism3D checks it and saves it only if the check works. */
-export function ConnectForm({ kind, editing, initial, pending, error, onConnect, onStop, onBack }: Props) {
+export function ConnectForm({ kind, editing, initial, pending, error, onConnect, onEdit, onStop, onBack }: Props) {
   const [draft, setDraft] = useState<Draft>(initial ?? { address: editing?.address ?? "", key: "" });
+  const change = (next: Partial<Draft>) => {
+    setDraft({ ...draft, ...next });
+    onEdit();
+  };
   const label = kindLabel[kind];
   const compatible = kind === "openai_compatible";
   if (pending) return <Connecting label={label} editing={editing !== undefined} onStop={onStop} />;
@@ -52,7 +57,7 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
           <fieldset className="ai-examples">
             <legend>Common servers</legend>
             {examples.map(({ name, address }) => (
-              <button key={name} type="button" className="ai-row" onClick={() => setDraft({ ...draft, address })}>
+              <button key={name} type="button" className="ai-row" onClick={() => change({ address })}>
                 <span>{name}</span>
                 <span className="quiet">{address}</span>
               </button>
@@ -64,7 +69,7 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
             value={draft.address}
             placeholder="http://ollama:11434/v1"
             autoComplete="off"
-            onChange={(event) => setDraft({ ...draft, address: event.target.value })}
+            onChange={(event) => change({ address: event.target.value })}
           />
         </>
       ) : null}
@@ -74,7 +79,7 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
         value={draft.key}
         autoComplete="new-password"
         hint={keyHint(compatible, editing)}
-        onChange={(event) => setDraft({ ...draft, key: event.target.value })}
+        onChange={(event) => change({ key: event.target.value })}
       />
       {error ? <Banner>{error}</Banner> : null}
       <div className="actions">
@@ -92,7 +97,7 @@ function keyHint(compatible: boolean, editing?: Provider) {
   return compatible ? "Leave empty if this server has no key." : undefined;
 }
 
-function Connecting({ label, editing, onStop }: { label: string; editing: boolean; onStop: () => void }) {
+export function Connecting({ label, editing, onStop }: { label: string; editing: boolean; onStop: () => void }) {
   return (
     <div className="ai-panel">
       <h3>{`Connecting to ${label}…`}</h3>

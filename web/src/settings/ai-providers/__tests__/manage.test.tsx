@@ -101,3 +101,26 @@ test("a failed removal stays in the dialog and says why", async () => {
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
+
+test("a removal in progress cannot be dismissed, so its result cannot replace a later choice", async () => {
+  const api = providersApi([anthropic]);
+  let finish = () => {};
+  api.route(
+    `DELETE ${path}/${anthropic.id}`,
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ status: 204 });
+      }),
+  );
+  const user = await open(/^Anthropic/);
+  await user.click(screen.getByRole("button", { name: "Remove provider" }));
+  const dialog = screen.getByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Remove provider" }));
+  await within(dialog).findByRole("button", { name: "Removing…" });
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+
+  finish();
+  expect((await screen.findByText(/No AI provider is connected/)).textContent).toBeTruthy();
+});

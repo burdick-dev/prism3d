@@ -95,5 +95,10 @@ export function useProviders(initial: Providers) {
     show({ at: "list" });
   }
 
-  return { saved, view, pending, error, show, connect, stop, remove };
+  /** Clears a refusal once the person changes what was refused. */
+  function edited() {
+    setError(null);
+  }
+
+  return { saved, view, pending, error, show, connect, stop, remove, edited };
 }

@@ -29,17 +29,25 @@ pub fn url(
     address: Option<(&str, bool)>,
     model: &str,
 ) -> Result<(String, bool), Failure> {
-    let native = |base: &str, path: &str| Ok((format!("{base}{path}"), true));
     match kind {
-        Kind::Anthropic => native(&endpoints.anthropic, "/messages"),
-        Kind::Openai | Kind::Chatgpt => native(&endpoints.openai, "/responses"),
-        Kind::Xai => native(&endpoints.xai, "/chat/completions"),
+        Kind::Anthropic => Ok((format!("{}/messages", endpoints.anthropic), true)),
+        Kind::Openai | Kind::Chatgpt => Ok((format!("{}/responses", endpoints.openai), true)),
         Kind::Gemini => Ok((gemini_url(&endpoints.gemini, model)?, true)),
-        Kind::OpenaiCompatible => {
-            let (address, confirmed) = address.ok_or(Failure::Unreachable)?;
-            Ok((format!("{address}/chat/completions"), confirmed))
-        }
+        Kind::Xai | Kind::OpenaiCompatible => completions_url(endpoints, kind, address),
     }
+}
+
+/// xAI's chat completions, or an OpenAI-compatible server's at its address.
+fn completions_url(
+    endpoints: &Endpoints,
+    kind: Kind,
+    address: Option<(&str, bool)>,
+) -> Result<(String, bool), Failure> {
+    if kind.native() {
+        return Ok((format!("{}/chat/completions", endpoints.xai), true));
+    }
+    let (address, confirmed) = address.ok_or(Failure::Unreachable)?;
+    Ok((format!("{address}/chat/completions"), confirmed))
 }
 
 /// `{base}/models/{model}:generateContent`, the model's id kept to one path segment.
@@ -56,12 +64,7 @@ fn gemini_url(base: &str, model: &str) -> Result<String, Failure> {
 pub fn body(kind: Kind, model: &str, content: &Content) -> Result<Value, Failure> {
     Ok(match kind {
         Kind::Anthropic => anthropic(model, content),
-        Kind::Openai => responses(model, content),
-        Kind::Chatgpt => {
-            let mut body = responses(model, content);
-            body["stream"] = json!(true);
-            body
-        }
+        Kind::Openai | Kind::Chatgpt => responses(model, content, kind.signs_in()),
         Kind::Gemini => gemini(content),
         Kind::Xai | Kind::OpenaiCompatible => completions(model, content)?,
     })
@@ -92,7 +95,8 @@ fn anthropic(model: &str, content: &Content) -> Value {
     })
 }
 
-fn responses(model: &str, content: &Content) -> Value {
+/// OpenAI's Responses; a ChatGPT plan's must be streamed.
+fn responses(model: &str, content: &Content, streamed: bool) -> Value {
     let file = match content {
         Content::Text(text) => json!({ "type": "input_text", "text": text }),
         Content::Image { media_type, data } => {
@@ -108,6 +112,7 @@ fn responses(model: &str, content: &Content) -> Value {
         "text": { "format": { "type": "json_schema", "name": "invoice", "strict": true,
                               "schema": schema() } },
         "store": false,
+        "stream": streamed,
     })
 }
 
@@ -148,35 +153,44 @@ fn completions(model: &str, content: &Content) -> Result<Value, Failure> {
 /// The text a successful answer gives, if it finished: Anthropic's text blocks, the Responses'
 /// output text, Gemini's first candidate's parts, or the first chat completion's message.
 pub fn text(kind: Kind, answer: &Value) -> Option<String> {
-    let joined = |parts: Vec<&str>| (!parts.is_empty()).then(|| parts.concat());
-    match kind {
-        Kind::Anthropic => {
-            (answer.get("stop_reason")? != "refusal").then_some(())?;
-            joined(typed(answer.get("content")?, "text", "text"))
-        }
-        Kind::Openai | Kind::Chatgpt => {
-            let output = answer.get("output")?.as_array()?;
-            let parts = output
-                .iter()
-                .filter_map(|item| item.get("content"))
-                .flat_map(|content| typed(content, "output_text", "text"))
-                .collect();
-            joined(parts)
-        }
-        Kind::Gemini => {
-            let parts = answer.pointer("/candidates/0/content/parts")?.as_array()?;
-            joined(
-                parts
-                    .iter()
-                    .filter_map(|part| part.get("text")?.as_str())
-                    .collect(),
-            )
-        }
+    let parts = match kind {
+        Kind::Anthropic => anthropic_text(answer),
+        Kind::Openai | Kind::Chatgpt => responses_text(answer),
+        Kind::Gemini => gemini_text(answer),
         Kind::Xai | Kind::OpenaiCompatible => {
-            let content = answer.pointer("/choices/0/message/content")?.as_str()?;
-            Some(content.to_string())
+            vec![answer.pointer("/choices/0/message/content")?.as_str()?]
         }
+    };
+    (!parts.is_empty()).then(|| parts.concat())
+}
+
+/// Anthropic's text blocks, none when it refused.
+fn anthropic_text(answer: &Value) -> Vec<&str> {
+    match answer.get("stop_reason").and_then(Value::as_str) {
+        Some("refusal") | None => Vec::new(),
+        Some(_) => typed(&answer["content"], "text", "text"),
     }
+}
+
+fn responses_text(answer: &Value) -> Vec<&str> {
+    let output = answer.get("output").and_then(Value::as_array);
+    output
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.get("content"))
+        .flat_map(|content| typed(content, "output_text", "text"))
+        .collect()
+}
+
+fn gemini_text(answer: &Value) -> Vec<&str> {
+    let parts = answer
+        .pointer("/candidates/0/content/parts")
+        .and_then(Value::as_array);
+    parts
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part.get("text")?.as_str())
+        .collect()
 }
 
 /// The `field` of each entry of `list` whose `type` is `kind`.

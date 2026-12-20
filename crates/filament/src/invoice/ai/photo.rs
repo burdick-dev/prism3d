@@ -67,17 +67,17 @@ fn shrunk(photo: DynamicImage) -> Option<Vec<u8>> {
     Some(data)
 }
 
-/// The photo's media type, by its first bytes, as [`super::document::is_image`] knows them.
+/// The photo's media type, by its first bytes, as [`super::super::document::is_image`] knows
+/// them; anything else it takes is HEIC.
 fn media_type(file: &[u8]) -> &'static str {
-    if file.starts_with(b"\x89PNG") {
-        "image/png"
-    } else if file.starts_with(b"\xFF\xD8\xFF") {
-        "image/jpeg"
-    } else if file.starts_with(b"GIF8") {
-        "image/gif"
-    } else if file.starts_with(b"RIFF") {
-        "image/webp"
-    } else {
-        "image/heic"
-    }
+    const KINDS: [(&[u8], &str); 4] = [
+        (b"\x89PNG", "image/png"),
+        (b"\xFF\xD8\xFF", "image/jpeg"),
+        (b"GIF8", "image/gif"),
+        (b"RIFF", "image/webp"),
+    ];
+    KINDS
+        .iter()
+        .find(|(start, _)| file.starts_with(start))
+        .map_or("image/heic", |(_, media_type)| media_type)
 }

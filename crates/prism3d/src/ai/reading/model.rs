@@ -130,8 +130,15 @@ pub fn refused(kind: Kind, content: &Content, answer: &Answer) -> Result<(), Fai
     match answer.status {
         status if status.is_success() => Ok(()),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Failure::Key),
-        status if file_refused(status, content, &answer.body) => Err(Failure::FileRefused),
-        _ => Err(Failure::Status),
+        status => Err(failed(status, content, &answer.body)),
+    }
+}
+
+/// A file the model did not take, or another failure.
+fn failed(status: StatusCode, content: &Content, body: &Value) -> Failure {
+    match file_refused(status, content, body) {
+        true => Failure::FileRefused,
+        false => Failure::Status,
     }
 }
 

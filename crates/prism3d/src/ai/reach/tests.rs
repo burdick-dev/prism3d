@@ -87,6 +87,7 @@ fn the_native_providers_are_reached_over_https_within_limits() {
         reach.endpoints.anthropic,
         reach.endpoints.openai,
         reach.endpoints.gemini,
+        reach.endpoints.xai,
     ];
     assert!(
         endpoints

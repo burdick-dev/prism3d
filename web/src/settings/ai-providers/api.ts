@@ -2,7 +2,7 @@ import { requestEmpty, requestJson } from "../home-assistant/api";
 
 const path = "/api/ai/providers";
 
-export type Kind = "anthropic" | "openai" | "gemini" | "openai_compatible";
+export type Kind = "anthropic" | "openai" | "gemini" | "xai" | "openai_compatible";
 
 /** A connected provider as Settings sees it: never its key, only whether one is saved. */
 export type Provider = {
@@ -26,6 +26,7 @@ export const kindLabel: Record<Kind, string> = {
   anthropic: "Anthropic",
   openai: "OpenAI",
   gemini: "Google Gemini",
+  xai: "xAI",
   openai_compatible: "OpenAI-compatible",
 };
 

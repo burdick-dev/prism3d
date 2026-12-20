@@ -161,3 +161,14 @@ test("a failed read can be retried", async () => {
   await user.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByRole("button", { name: /^Anthropic/ })).toBeTruthy();
 });
+
+test("xAI connects with a key, like the other native providers", async () => {
+  const xai = { ...anthropic, id: "8f0c7c56-0f47-4c3a-9f61-3a3f7f4fd003", kind: "xai" as const };
+  const api = providersApi();
+  api.route(`POST ${path}`, { status: 201, body: xai });
+  const user = await choose("xAI");
+  await user.type(screen.getByLabelText("API key"), key);
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByRole("heading", { name: "xAI" })).toBeTruthy();
+  expect(api.sent("POST", path).map(({ body }) => body)).toEqual([{ kind: "xai", key }]);
+});

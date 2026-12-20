@@ -50,10 +50,8 @@ pub struct FoundLine {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FoundFilament {
-    #[serde(default)]
-    pub brand: String,
-    #[serde(default)]
-    pub product: String,
+    pub brand: Option<String>,
+    pub product: Option<String>,
     pub color: Option<String>,
     pub code: Option<String>,
     pub bought_as: Option<BoughtAs>,
@@ -114,8 +112,8 @@ impl FoundLine {
 impl FoundFilament {
     fn filament(&self) -> Option<Filament> {
         Some(Filament {
-            brand: text(Some(&self.brand))?,
-            product: text(Some(&self.product))?,
+            brand: text(self.brand.as_deref())?,
+            product: text(self.product.as_deref())?,
             color: text(self.color.as_deref()),
             code: text(self.code.as_deref()),
             bought_as: self.bought_as.unwrap_or(BoughtAs::Spool),

@@ -178,6 +178,59 @@ fn a_heavy_photo_of_few_pixels_is_sent_again_as_a_jpeg_at_its_size() {
 }
 
 #[test]
+fn a_transparent_photo_is_shrunk_onto_a_white_page() {
+    let clear = image::RgbaImage::from_pixel(2400, 100, [0, 0, 0, 0].into());
+    let mut file = Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(clear)
+        .write_to(&mut file, ImageFormat::Png)
+        .expect("png");
+    let (_, sent) = image_of(content(&file.into_inner()).expect("content"));
+    let image::Rgb([red, green, blue]) = sent.to_rgb8().get_pixel(10, 10).to_owned();
+    assert!(
+        red > 245 && green > 245 && blue > 245,
+        "{red} {green} {blue}"
+    );
+}
+
+/// A PNG's signature and header, declaring `width` by `height` pixels it does not hold.
+fn declared_png(width: u32, height: u32) -> Vec<u8> {
+    fn crc(bytes: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for byte in bytes {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+            }
+        }
+        !crc
+    }
+    let mut header = b"IHDR".to_vec();
+    header.extend(width.to_be_bytes());
+    header.extend(height.to_be_bytes());
+    header.extend([8, 6, 0, 0, 0]);
+    let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
+    file.extend(13u32.to_be_bytes());
+    file.extend(&header);
+    file.extend(crc(&header).to_be_bytes());
+    file
+}
+
+#[test]
+fn a_photo_that_would_decode_too_large_is_sent_as_it_is_without_decoding() {
+    for (width, height) in [(60_000, 60_000), (12_000, 12_000)] {
+        let file = declared_png(width, height);
+        assert_eq!(
+            content(&file),
+            Ok(Content::Image {
+                media_type: "image/png",
+                data: file.clone(),
+            }),
+            "{width}x{height}"
+        );
+    }
+}
+
+#[test]
 fn a_file_no_reader_takes_is_refused() {
     assert_eq!(content(b"plain words"), Err(Refusal::NotSupported));
     assert_eq!(content(b"%PDF-1.7 broken"), Err(Refusal::Unreadable));

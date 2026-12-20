@@ -7,6 +7,10 @@ use std::io::Cursor;
 use image::DynamicImage;
 use image::ImageDecoder;
 use image::ImageReader;
+use image::Limits;
+use image::Rgb;
+use image::RgbImage;
+use image::Rgba;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 
@@ -19,6 +23,12 @@ pub const LONGEST_SIDE: u32 = 2000;
 pub const MOST_BYTES: usize = 4 * 1024 * 1024;
 
 const JPEG_QUALITY: u8 = 85;
+
+/// The widest or tallest photo decoded here: a phone's largest is about 8000 pixels.
+const MOST_PIXELS: u32 = 12_000;
+
+/// The most memory a decoded photo may take.
+const MOST_DECODED: u64 = 512 * 1024 * 1024;
 
 /// `file`, a photo, as it is sent.
 pub fn sent(file: &[u8]) -> Content {
@@ -39,12 +49,19 @@ pub fn sent(file: &[u8]) -> Content {
     })
 }
 
-/// The photo, turned as its camera recorded, or none when it cannot be decoded here.
+/// The photo, turned as its camera recorded, or none when it cannot be decoded here or would
+/// decode larger than [`MOST_PIXELS`] or [`MOST_DECODED`].
 fn decoded(file: &[u8]) -> Option<DynamicImage> {
-    let reader = ImageReader::new(Cursor::new(file))
+    let mut reader = ImageReader::new(Cursor::new(file))
         .with_guessed_format()
         .ok()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MOST_PIXELS);
+    limits.max_image_height = Some(MOST_PIXELS);
+    limits.max_alloc = Some(MOST_DECODED);
+    reader.limits(limits);
     let mut decoder = reader.into_decoder().ok()?;
+    (decoder.total_bytes() <= MOST_DECODED).then_some(())?;
     let orientation = decoder.orientation().ok()?;
     let mut photo = DynamicImage::from_decoder(decoder).ok()?;
     photo.apply_orientation(orientation);
@@ -63,8 +80,22 @@ fn shrunk(photo: DynamicImage) -> Option<Vec<u8>> {
     };
     let mut data = Vec::new();
     let encoder = JpegEncoder::new_with_quality(&mut data, JPEG_QUALITY);
-    scaled.to_rgb8().write_with_encoder(encoder).ok()?;
+    on_white(&scaled).write_with_encoder(encoder).ok()?;
     Some(data)
+}
+
+/// The photo on a white page: a JPEG has no transparency, and a transparent pixel's own color,
+/// often black, would hide dark text.
+fn on_white(photo: &DynamicImage) -> RgbImage {
+    let rgba = photo.to_rgba8();
+    RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+        let Rgba([red, green, blue, alpha]) = *rgba.get_pixel(x, y);
+        let blend = |channel: u8| {
+            let shown = u16::from(channel) * u16::from(alpha) + 255 * (255 - u16::from(alpha));
+            u8::try_from(shown / 255).unwrap_or(u8::MAX)
+        };
+        Rgb([blend(red), blend(green), blend(blue)])
+    })
 }
 
 /// The photo's media type, by its first bytes, as [`super::super::document::is_image`] knows

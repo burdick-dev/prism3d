@@ -96,7 +96,22 @@ After sign-in Prism3D looks for printers on that connection. Choose **Review pri
 
 Select the printers you want and test them. Retry failures or continue with only the printers that passed. Check the names, locations and count before you confirm. Nothing is added automatically. Each printer is added for your profile, not everyone in the workshop.
 
-On **Printers**, your Prusa Connect section shows the last checked state. Choose **Refresh** to check again. It does not continuously monitor jobs or offer cloud controls. Removing a printer from this section does not delete it at Prusa. Removing a connection removes its printers from your profile without changing anyone else's connections or the shared PrusaLink setup.
+On **Printers**, Prusa Connect printers appear alongside local printers in the same counts, filters, search and groups. Progress, time left and estimated finish are from the **Last checked** time, not a live feed. Choose **Refresh** to check again.
+
+In **Cards** or **Compact**, expand the details to see the connection and location, plus nozzle and bed temperatures, targets, nozzle diameter and firmware when Prusa reports them. These readings are for reference only. Cloud controls are not available.
+
+Use the printer’s **…** menu to edit its name or location or remove it from your profile. These changes do not affect Prusa Connect, other profiles or shared PrusaLink printers. Removing a connected account removes its printers from your profile.
+
+### Buddy3D camera
+
+First [pair the camera with Wi-Fi using Prusa’s instructions](https://help.prusa3d.com/article/buddy3d-camera_821264). Find the **camera’s own IP address** in your router’s device list, not the printer’s address. Prism3D reads the camera directly over the local network, not through Prusa Connect. The camera must be reachable from the Prism3D server. Use a trusted network: local RTSP video is unencrypted.
+
+On **Printers → … → Edit printer**:
+
+- **Prusa Connect:** On the admin profile that owns the printer, enter the camera’s private IPv4 address in **Buddy3D camera IP** and save. Only that profile can view the feed. Leave the field blank to keep it, or choose **Forget camera** and save to disconnect it.
+- **PrusaLink:** Enter `rtsp://192.168.1.72/live` in **Camera URL**, substituting the camera’s address. This camera is shared with workshop viewers.
+
+Use the camera button on the card or switch to **Cameras**. Live video does not refresh the printer’s cloud status. If no video appears, check that local RTSP is enabled, the camera is sending H.264 and the address has not changed. Do not forward the camera’s port to the Internet.
 
 **Snapmaker Space** is a built-in **Search in** filter for `space.snapmaker.com`. If your operator has replaced the default sites, you can add that domain under **Discover communities**. Use **Open on site** to sign in with your [existing Snapmaker account](https://wiki.snapmaker.com/en/snapmaker_space/FAQ_for_Snapmaker_Space), choose a print profile and download the 3MF. Return to Discover to import the file. Prism3D doesn't link the account or sync your saved models.
 

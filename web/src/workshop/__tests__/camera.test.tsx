@@ -6,7 +6,7 @@ import type { PrinterError } from "../data/errors";
 import type { Camera, Printer } from "../data/printers";
 import { notices } from "../data/requests";
 import { WorkshopScreen } from "../screen";
-import { printer, u1Model, x1cModel } from "./fixtures";
+import { coreOneModel, printer, u1Model, x1cModel } from "./fixtures";
 
 const mjpeg: Camera = { kind: "mjpeg", shown: "http://u1.local/webcam/" };
 const rtsp: Camera = { kind: "rtsp", shown: "rtsp://192.168.1.20/stream" };
@@ -262,6 +262,16 @@ describe("a printer's camera address", () => {
     expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({
       camera: "rtsp://maker:pw@192.168.1.20/stream",
     });
+  });
+
+  test("PrusaLink explains the Buddy3D camera's separate address and workshop visibility", async () => {
+    const { api, user } = await edit({ model: coreOneModel, camera: null });
+    const url = "rtsp://192.168.1.72/live";
+    expect(screen.getByText(/For Buddy3D/).textContent).toContain("shared with the workshop");
+    await user.type(screen.getByLabelText("Camera URL (optional)"), url);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ camera: url });
   });
 
   test("once saved, shows without its password, is kept when left empty, and can be forgotten", async () => {

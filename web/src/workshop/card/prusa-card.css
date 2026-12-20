@@ -1,58 +1,56 @@
-.prusa-card {
+.prusa-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.prusa-estimate,
+.job-state:has(.prusa-source) {
+  flex-wrap: wrap;
   overflow-wrap: anywhere;
 }
 
-.card.prusa-card > header {
-  grid-template-columns: auto 1fr;
+.prusa-details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.4rem 1rem;
+  font: var(--type-body);
+  margin: 0 0 0.6rem;
 }
 
-.prusa-card h3 {
-  color: var(--ink);
-  font: var(--type-card-title);
-  text-transform: none;
-  letter-spacing: normal;
-}
-
-.prusa-card > header p,
-.prusa-check p {
-  font: var(--type-secondary);
+.prusa-details dt {
   color: var(--muted);
 }
 
-.prusa-card > header span + span::before {
-  content: " · ";
+.prusa-details dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
 }
 
 .prusa-check {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 0.35rem 1rem;
+  justify-content: space-between;
+  gap: 0.5rem;
   margin-top: 1rem;
-  font: var(--type-body-strong);
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
 }
 
-.prusa-check .state {
-  --tone: var(--status-offline);
-}
-
-.prusa-check [data-online="true"] {
-  --tone: var(--status-finished);
-}
-
-.prusa-check p {
-  width: 100%;
+.prusa-check .job-detail {
+  flex: 1 1 9rem;
   font-variant-numeric: tabular-nums;
 }
 
-.prusa-card .actions {
-  flex-wrap: wrap;
-  gap: 1.25rem;
+.prusa-check .banner {
+  width: 100%;
 }
 
-.prusa-card .actions button {
-  min-height: 2.75rem;
-}
-
-.prusa-card > .banner {
-  margin-top: 1rem;
+.prusa-edit form {
+  display: grid;
+  gap: 1rem;
 }

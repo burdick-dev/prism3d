@@ -614,3 +614,46 @@ test("an order email dropped on Add from invoice comes back as a review, and not
   await expect(page.getByRole("article")).toHaveCount(4);
   expect(await counts()).toEqual(before);
 });
+
+// A photo no parser reads goes, through the proxy, to prism3d's reader (#361, ADR 0027). With no
+// model chosen it reaches no provider, and the page says to choose one in Settings → Filament.
+test("a photo with no model chosen asks for one, and nothing is sent", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/filament/invoice");
+  await expect(page.getByText("No model chosen for reading invoices yet.")).toBeVisible();
+  const photo = Buffer.from("\x89PNG\r\n\x1a\n an invented receipt", "binary");
+  await page.getByLabel("Choose file").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: photo });
+
+  await expect(page.getByRole("heading", { level: 1, name: "Choose a model to read this invoice" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Choose a model" })).toHaveAttribute(
+    "href",
+    "/settings?category=filament",
+  );
+});
+
+// On order (#361): each row opens its spool, and nothing else on the page does. Two spools are added
+// on order through the import, with an invented order and filaments to be chosen.
+test("on order, a row opens its spool and the rest of the page still works", async ({ page }) => {
+  await signIn(page);
+  const tag = `e2e-order-${Date.now()}`;
+  const spool = { candidates: [] };
+  const purchase = {
+    order: { seller: "Invented Store", order_number: tag, bought_on: "2026-12-01", currency: "USD" },
+    lines: [{ name: `${tag} PLA`, total: 40, net_grams: 1000, spools: [spool, spool] }],
+    on_order: true,
+  };
+  const added = await page.request.post("/api/filament/invoices/import", { data: purchase });
+  expect(added.status()).toBe(201);
+  const [first] = ((await added.json()).spools as { code: string }[]).map((one) => one.code);
+
+  await page.goto(`/filament/spools?ordered=true&q=${tag}`);
+  const list = page.getByRole("region", { name: "On order" });
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await list.getByRole("link", { name: `Receive ${first}` }).click();
+  await expect(page).toHaveURL(new RegExp(`/filament/receive\\?.*${first}`));
+
+  await page.goto(`/filament/spools?ordered=true&q=${tag}`);
+  await expect(page.getByRole("region", { name: "On order" }).getByRole("listitem")).toHaveCount(2);
+  await page.getByRole("navigation", { name: "Filament" }).getByRole("link", { name: "Catalog" }).click();
+  await expect(page).toHaveURL(/\/filament\/catalog/);
+});

@@ -1,3 +1,4 @@
+import type { FleetPrinter } from "./fleet-printer";
 import { type FleetStatus, fleetStatus, type Printer, secondsLeft } from "./printers";
 
 export type StatusFilter = "all" | FleetStatus;
@@ -25,18 +26,18 @@ export const initialFleetView: FleetView = {
 };
 
 type Group = GroupChoice & { missing?: boolean };
-type Bucket = Group & { printers: Printer[] };
+type Bucket = Group & { printers: FleetPrinter[] };
 const statusRank: Record<FleetStatus, number> = { attention: 0, printing: 1, idle: 2, offline: 3 };
 const byName = new Intl.Collator(undefined, { sensitivity: "base" });
 
-function groupOf(printer: Printer, by: Exclude<GroupBy, "none">): Group {
+function groupOf(printer: FleetPrinter, by: Exclude<GroupBy, "none">): Group {
   if (by === "model") return { key: printer.model.id, label: printer.model.name };
   const label = by === "brand" ? printer.model.brand : printer.location;
   if (label) return { key: `named:${label}`, label };
   return { key: "missing", label: by === "brand" ? "Unknown brand" : "No location", missing: true };
 }
 
-function buckets(printers: readonly Printer[], by: Exclude<GroupBy, "none">): Bucket[] {
+function buckets(printers: readonly FleetPrinter[], by: Exclude<GroupBy, "none">): Bucket[] {
   const grouped = new Map<string, Bucket>();
   for (const printer of printers) {
     const group = groupOf(printer, by);
@@ -55,7 +56,7 @@ function buckets(printers: readonly Printer[], by: Exclude<GroupBy, "none">): Bu
   );
 }
 
-function compareNames(a: Printer, b: Printer) {
+function compareNames(a: FleetPrinter, b: FleetPrinter) {
   return byName.compare(a.name, b.name) || a.id.localeCompare(b.id);
 }
 
@@ -73,13 +74,14 @@ export function estimatedPrintTotal(printer: Printer) {
   return knownTime(remaining) && knownTime(elapsed) ? elapsed + remaining : null;
 }
 
-function sortTime(printer: Printer, order: PrintOrder) {
+function sortTime(printer: FleetPrinter, order: PrintOrder) {
+  if ("snapshot" in printer) return isTotalOrder(order) ? null : printer.remaining;
   if (isTotalOrder(order)) return estimatedPrintTotal(printer);
   const remaining = secondsLeft(printer);
   return knownTime(remaining) ? remaining : null;
 }
 
-function comparePrints(a: Printer, b: Printer, order: PrintOrder) {
+function comparePrints(a: FleetPrinter, b: FleetPrinter, order: PrintOrder) {
   const first = sortTime(a, order);
   const second = sortTime(b, order);
   const direction = order === "latest" || order === "longest" ? -1 : 1;
@@ -87,30 +89,38 @@ function comparePrints(a: Printer, b: Printer, order: PrintOrder) {
   return direction * (first - second);
 }
 
+function rank(printer: FleetPrinter) {
+  const status = fleetStatus(printer);
+  return status === null ? 4 : statusRank[status];
+}
+
 /** Search suspends, rather than replaces, the fleet's current status, group and sort choices. */
-export function fleetResults(printers: readonly Printer[], view: FleetView) {
+export function fleetResults(printers: readonly FleetPrinter[], view: FleetView) {
   const needle = view.query.trim().toLowerCase();
   const searching = needle !== "";
   const status = searching ? "all" : view.status;
   const by = searching ? "none" : view.groupBy;
   // A group may become empty after an edit or removal. Keep the restriction until it is cleared.
   const choices = by === "none" ? [] : buckets(printers, by);
-  const only = by === "none" ? null : view.only;
-  const selected = only && choices.find((group) => group.key === only.key);
+  const requested = by === "none" ? null : view.only;
+  const selected = requested && choices.find((group) => group.key === requested.key);
+  // Preserve the filter while checking access, but only use a private label from the current list.
+  const only = selected ? { key: selected.key, label: selected.label } : requested;
   const hideOffline = !searching && status === "all" && view.hideOffline;
   const scope = only ? (selected?.printers ?? []) : printers;
   const shown = scope.filter((printer) => {
     if (searching) {
-      return printer.name.toLowerCase().includes(needle) || printer.model.name.toLowerCase().includes(needle);
+      return (
+        printer.name.toLowerCase().includes(needle) ||
+        printer.model.name.toLowerCase().includes(needle) ||
+        ("snapshot" in printer && printer.snapshot.model?.toLowerCase().includes(needle))
+      );
     }
     const state = fleetStatus(printer);
     return status === "all" ? !(hideOffline && state === "offline") : status === state;
   });
   shown.sort((a, b) => {
-    const order =
-      status === "printing"
-        ? comparePrints(a, b, view.printOrder)
-        : statusRank[fleetStatus(a)] - statusRank[fleetStatus(b)];
+    const order = status === "printing" ? comparePrints(a, b, view.printOrder) : rank(a) - rank(b);
     return order || compareNames(a, b);
   });
   return { searching, shown, choices, only, groups: by === "none" ? [] : buckets(shown, by) };

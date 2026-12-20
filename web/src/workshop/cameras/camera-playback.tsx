@@ -1,5 +1,5 @@
 import type { CameraPlayback } from "../data/camera-fleet";
-import type { Printer } from "../data/printers";
+import type { FleetPrinter } from "../data/fleet-printer";
 import { CameraSnapshot } from "./camera-snapshot";
 
 type StaticPlayback = Exclude<CameraPlayback, "live">;
@@ -16,13 +16,15 @@ export function CameraPlaybackView({
   interval,
   play,
 }: {
-  printer: Printer;
+  printer: FleetPrinter;
   playback: StaticPlayback;
   interval: number;
   play: () => void;
 }) {
   if (playback === "snapshot") {
-    return <CameraSnapshot printerId={printer.id} name={printer.name} interval={interval} />;
+    return (
+      <CameraSnapshot printerId={printer.id} name={printer.name} interval={interval} buddy={printer.camera?.buddy} />
+    );
   }
   if (playback === "pause") {
     return (

@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use axum::extract::{DefaultBodyLimit, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -14,13 +14,15 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{AppState, Profile, accounts, check};
-use crate::error::{ApiError, ApiResult};
+use crate::error::{ApiError, ApiResult, internal};
 use crate::prusa::discovery::printers::{Key, MAX_PRINTERS, Printer, PrinterPage};
 use crate::prusa::store::{self, Accounts, Action, STALE, fleet};
+use crate::sign_in::permissions::{self, Access};
 
 pub(super) fn routes(base: &str) -> Router<AppState> {
     Router::new()
         .route("/api/printers/prusa-connect", get(list))
+        .route("/api/printers/prusa-connect/edit", post(edit))
         .route("/api/printers/prusa-connect/refresh", post(refresh))
         .route("/api/printers/prusa-connect/remove", post(remove))
         .route(&format!("{base}/test-printers"), post(test))
@@ -53,34 +55,29 @@ impl Draft {
             organization_id: self.organization_id.clone(),
         }
     }
+}
 
-    fn normalize(&mut self) -> ApiResult<()> {
-        self.name = self.name.trim().to_owned();
-        self.location = self
-            .location
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
-        if self.name.is_empty()
-            || self.name.chars().count() > 256
-            || self.name.chars().any(char::is_control)
-        {
-            return Err(ApiError::Refused(
-                "Choose a printer name of 1 to 256 characters.",
-            ));
-        }
-        if self
-            .location
-            .as_ref()
-            .is_some_and(|s| s.chars().count() > 80 || s.chars().any(char::is_control))
-        {
-            return Err(ApiError::Refused(
-                "Choose a location of at most 80 characters.",
-            ));
-        }
-        Ok(())
+fn normalize(name: &mut String, location: &mut Option<String>) -> ApiResult<()> {
+    *name = name.trim().to_owned();
+    *location = location
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if name.is_empty() || name.chars().count() > 256 || name.chars().any(char::is_control) {
+        return Err(ApiError::Refused(
+            "Choose a printer name of 1 to 256 characters.",
+        ));
     }
+    if location
+        .as_ref()
+        .is_some_and(|s| s.chars().count() > 80 || s.chars().any(char::is_control))
+    {
+        return Err(ApiError::Refused(
+            "Choose a location of at most 80 characters.",
+        ));
+    }
+    Ok(())
 }
 
 fn validate(keys: &[Key]) -> ApiResult<()> {
@@ -118,7 +115,7 @@ async fn enroll(
         revision: batch.revision,
     };
     for draft in &mut batch.printers {
-        draft.normalize()?;
+        normalize(&mut draft.name, &mut draft.location)?;
     }
     let request = Request::Enroll(batch.printers);
     validate(&request.selection())?;
@@ -142,7 +139,19 @@ impl Target {
     }
 }
 
-async fn list(State(state): State<AppState>, Profile(profile): Profile) -> ApiResult<Json<Value>> {
+async fn personal_access(state: &AppState, headers: &HeaderMap) -> ApiResult<(Uuid, bool)> {
+    match permissions::current(state, headers)
+        .await
+        .map_err(internal("read Prusa camera permissions"))?
+    {
+        Some(Access::Admin { profile, .. }) => Ok((profile, true)),
+        Some(Access::Member { profile, .. }) => Ok((profile, false)),
+        Some(Access::Guest) | None => Err(ApiError::Status(StatusCode::UNAUTHORIZED)),
+    }
+}
+
+async fn list(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    let (profile, can_manage_camera) = personal_access(&state, &headers).await?;
     let rows = store::list(&state.pool, profile).await?;
     if rows.is_empty() || !super::enabled(&state).await? {
         return Ok(Json(json!({"printers":[]})));
@@ -153,8 +162,50 @@ async fn list(State(state): State<AppState>, Profile(profile): Profile) -> ApiRe
         .filter(|row| access.connected(row))
         .map(|row| row.revision)
         .collect();
-    let printers = fleet::list(&state.pool, profile, &revisions).await?;
+    let printers = fleet::list(&state.pool, profile, &revisions, can_manage_camera).await?;
     Ok(Json(json!({"printers":printers})))
+}
+
+/// Resolve the target afresh for every media authorization, including
+/// ongoing streams. A camera UUID alone never grants access.
+pub(crate) async fn buddy_camera(
+    state: &AppState,
+    headers: &HeaderMap,
+    printer: Uuid,
+    camera: Uuid,
+) -> ApiResult<url::Url> {
+    let (profile, admin) = personal_access(state, headers).await?;
+    if !admin {
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
+    }
+    let access = match accounts(state, profile, false).await {
+        Err(ApiError::Unavailable(_)) => return Err(ApiError::Status(StatusCode::NOT_FOUND)),
+        result => result?,
+    };
+    access
+        .camera_target(printer, camera)
+        .await?
+        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
+}
+
+async fn edit(
+    State(state): State<AppState>,
+    Profile(profile): Profile,
+    headers: HeaderMap,
+    Json(mut edit): Json<store::Edit>,
+) -> ApiResult<StatusCode> {
+    normalize(&mut edit.name, &mut edit.location)?;
+    let access = accounts(&state, profile, false).await?;
+    let mut tx = access.write().await?;
+    if edit.buddy_camera.is_some()
+        && !permissions::hold_admin(&state, &headers, &mut tx)
+            .await
+            .map_err(internal("authorize Prusa camera edit"))?
+    {
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
+    }
+    access.edit_printer(tx, edit).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn refresh(

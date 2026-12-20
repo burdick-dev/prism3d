@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { cameraCertificateMessage, failedAs } from "../data/camera-stream";
+import { cameraCertificateMessage, cameraPath, failedAs } from "../data/camera-stream";
+import type { Camera } from "../data/printers";
 
 type Picture = { url: string; receivedAt: number };
 
@@ -13,13 +14,12 @@ async function fetchPicture(path: string, signal: AbortSignal) {
   return null;
 }
 
-function useSnapshot(printerId: string, interval: number) {
+function useSnapshot(path: string, interval: number, personal: boolean) {
   const [picture, setPicture] = useState<Picture | null>(null);
   const [failure, setFailure] = useState<"unavailable" | "certificate" | null>(null);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const controller = new AbortController();
-    const path = `/api/printers/${encodeURIComponent(printerId)}/camera/snapshot`;
     let current: string | undefined;
     let next: ReturnType<typeof setTimeout> | undefined;
 
@@ -47,6 +47,10 @@ function useSnapshot(printerId: string, interval: number) {
       } else if (image) {
         show(image);
       } else {
+        if (personal) {
+          discard();
+          setPicture(null);
+        }
         setFailure("unavailable");
       }
       next = setTimeout(() => void refresh(), interval * 1000);
@@ -60,7 +64,7 @@ function useSnapshot(printerId: string, interval: number) {
       clearInterval(clock);
       discard();
     };
-  }, [printerId, interval]);
+  }, [path, interval, personal]);
   return { picture, age: picture ? Math.max(0, Math.floor((now - picture.receivedAt) / 1000)) : 0, failure };
 }
 
@@ -69,8 +73,18 @@ const snapshotPlaceholder = {
   unavailable: "Snapshot unavailable",
 };
 
-export function CameraSnapshot({ printerId, name, interval }: { printerId: string; name: string; interval: number }) {
-  const { picture, age, failure } = useSnapshot(printerId, interval);
+export function CameraSnapshot({
+  printerId,
+  name,
+  interval,
+  buddy,
+}: {
+  printerId: string;
+  name: string;
+  interval: number;
+  buddy?: Camera["buddy"];
+}) {
+  const { picture, age, failure } = useSnapshot(`${cameraPath(printerId, buddy)}/snapshot`, interval, !!buddy);
   return (
     <figure className="camera-snapshot" aria-label={`Camera snapshot, ${name}`}>
       {picture ? (

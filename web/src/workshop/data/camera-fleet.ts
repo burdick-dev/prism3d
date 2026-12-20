@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { CameraPreferences } from "./camera-preferences";
 import type { FleetResults } from "./fleet";
-import { type Printer, reach } from "./printers";
+import type { FleetPrinter } from "./fleet-printer";
+import { reach } from "./printers";
 
 export type CameraCardMode = "tile" | "row" | "card";
 export type CameraPlayback = "live" | "pause" | "snapshot" | "floating" | "offline" | "loading" | "unavailable";
@@ -77,7 +78,7 @@ export function cameraPlayback(options: PlaybackOptions) {
 }
 
 /** A null result asks the fleet to allocate a slot in limited mode. */
-function scheduledPlayback(printer: Printer, options: PlaybackOptions): CameraPlayback | null {
+function scheduledPlayback(printer: FleetPrinter, options: PlaybackOptions): CameraPlayback | null {
   const fixed = fixedPlayback(printer, options.floating, options.loading, options.unavailable);
   if (fixed) return fixed;
   switch (options.preferences.liveFeeds) {
@@ -90,8 +91,13 @@ function scheduledPlayback(printer: Printer, options: PlaybackOptions): CameraPl
   }
 }
 
-function fixedPlayback(printer: Printer, floating: string | null, loading: boolean, unavailable?: boolean) {
-  if (reach(printer) === "offline") return "offline";
+export function cameraOffline(printer: FleetPrinter) {
+  // A Buddy3D is a separate LAN device, independent of the last cloud check.
+  return !("snapshot" in printer) && reach(printer) === "offline";
+}
+
+function fixedPlayback(printer: FleetPrinter, floating: string | null, loading: boolean, unavailable?: boolean) {
+  if (cameraOffline(printer)) return "offline";
   if (printer.id === floating) return "floating";
   if (unavailable) return "unavailable";
   if (loading) return "loading";

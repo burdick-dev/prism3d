@@ -40,7 +40,8 @@ async fn discovery_reads_only_the_selected_grant_and_never_adds_a_printer() {
     let grace = common::add_profile(&db.pool, "Grace").await;
     workshop.prusa.offer_printers(json!({"structuredContent":{
         "items":[
-            {"id":"first","name":"Desk","model":"XL","online":true,"state":"IDLE","serial_number":fake::PRIVATE},
+            {"id":"first","name":"Desk","model":"XL","online":true,"state":"IDLE","serial_number":fake::PRIVATE,
+             "firmware":fake::PRIVATE,"bed_temperature_c":21.5,"progress_percent":42},
             {"id":7,"name":"Lab","organization_id":42,"online":false,"job":{"name":fake::PRIVATE}}
         ],
         "total":3, "owner":fake::PRIVATE

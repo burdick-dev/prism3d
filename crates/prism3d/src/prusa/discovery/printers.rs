@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 use super::{Failure, Grant, PRINTERS_TOOL, post, result, tool_data, unavailable, unwrapped};
 use crate::printers::reported_hardware as hardware;
 
+mod telemetry;
+pub(in crate::prusa) use telemetry::Telemetry;
+
 pub(in crate::prusa) const MAX_PRINTERS: usize = 100;
 
 #[derive(PartialEq, Serialize)]
@@ -60,6 +63,8 @@ pub(in crate::prusa) struct Printer {
     pub state: Option<String>,
     #[serde(skip)]
     pub hardware: Option<[u8; 32]>,
+    #[serde(skip)]
+    pub telemetry: Option<Telemetry>,
     #[serde(skip)]
     pub tested: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -180,13 +185,12 @@ impl Printer {
             if Key::read(data)? != self.key {
                 return None;
             }
-            Some((
-                data["online"].as_bool()?,
-                label(&data["state"]),
-                hardware(data),
-            ))
+            let online = data["online"].as_bool()?;
+            let state = label(&data["state"]);
+            let telemetry = Telemetry::read(data, online, state.as_deref());
+            Some((online, state, hardware(data), telemetry))
         });
-        let Some((online, state, serial)) = detail else {
+        let Some((online, state, serial, telemetry)) = detail else {
             return;
         };
         if self.hardware.is_some() && self.hardware != serial {
@@ -195,6 +199,7 @@ impl Printer {
         self.hardware = serial;
         self.online = Some(online);
         self.state = state;
+        self.telemetry = telemetry;
         self.tested = true;
     }
 }
@@ -216,6 +221,7 @@ fn page(value: &Value) -> Option<PrinterPage> {
             online: item["online"].as_bool(),
             state: label(&item["state"]),
             hardware: hardware(item),
+            telemetry: None,
             tested: false,
             already_added: false,
         });
@@ -283,6 +289,30 @@ mod tests {
             printer.verify(&json!({"structuredContent":result}));
             assert!(!printer.tested);
         }
+    }
+
+    #[test]
+    fn only_the_detail_state_indicates_an_active_job_and_no_job_id_is_needed() {
+        let data = json!({"items":[
+            {"id":1,"name":"Desk","state":"PRINTING","firmware":"from-list"}
+        ]});
+        let mut list = page(&data).unwrap();
+        let printer = &mut list.printers[0];
+        let mut detail = json!({
+            "id":1,"online":true,"progress_percent":0,"time_remaining_seconds":123,
+            "estimated_end":"2030-02-03 04:05:06Z"
+        });
+        printer.verify(&json!({"structuredContent":detail}));
+        assert!(printer.tested);
+        assert!(printer.telemetry.is_none());
+
+        detail["state"] = json!("printing");
+        printer.verify(&json!({"structuredContent":detail}));
+        let telemetry = json!(printer.telemetry);
+        assert_eq!(telemetry["progress_percent"], 0.0);
+        assert_eq!(telemetry["time_remaining_seconds"], 123);
+        assert!(telemetry["estimated_end"].is_null());
+        assert!(json!(printer).get("telemetry").is_none());
     }
 
     #[test]

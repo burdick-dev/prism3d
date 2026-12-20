@@ -88,4 +88,10 @@ Chosen option: "Prism3D's own messages and levels, with the maker's code beside 
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+### Bambu print-error guidance (#112)
+
+Original: ~~**Codes:** the card always shows the maker's code, linked to the maker's page for it where there is one. Bambu's HMS help page is linked without the printer's serial.~~
+
+Replacement: **Codes:** show the maker's code beside Prism3D's own explanation and next step. Bambu HMS codes keep their existing help links. Eight-digit Bambu `print_error` codes get a separately labeled link to a relevant troubleshooting guide where verified, or to the [Bambu error-code reference](https://wiki.bambulab.com/en/hms/error-code). A reference does not imply that every code has an entry. An undocumented code keeps the general job message. `link_label`, when present, describes the destination without replacing the raw code. These links carry no printer identifier; Prism3D does not fetch the maker's catalog at runtime.

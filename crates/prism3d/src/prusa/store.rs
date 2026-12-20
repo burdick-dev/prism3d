@@ -11,9 +11,12 @@ use crate::SettingsKey;
 use crate::ai::key_check;
 use crate::error::{ApiError, ApiResult, internal};
 
+mod camera;
 mod consent;
+mod edit;
 pub(super) mod fleet;
 pub(super) use consent::{Destination, cancel, require_target};
+pub(super) use edit::Edit;
 
 pub(super) const STALE: ApiError = ApiError::Conflict("Prusa connection changed. Check again.");
 pub(super) const NO_KEY: ApiError = ApiError::Unavailable("Restore the workshop settings key.");

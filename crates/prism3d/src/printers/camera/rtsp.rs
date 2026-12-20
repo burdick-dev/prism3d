@@ -51,6 +51,14 @@ pub(super) async fn read(url: &Url, feed: &Feed, bambu: Option<BambuLogin<'_>>) 
     }
 }
 
+/// A profile's LAN address and the camera's replies don't belong in workshop logs.
+pub(super) async fn buddy(url: &Url, feed: &Feed) -> Failure {
+    match stream(url, feed, None).await {
+        Ok(()) => Failure::Unreachable,
+        Err(problem) => problem.failure,
+    }
+}
+
 /// `step`, named `what` for the log, which must answer within `WAIT`.
 async fn waited<T, E: std::fmt::Display>(
     what: &str,

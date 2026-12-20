@@ -160,6 +160,18 @@
   color: var(--muted);
   font: var(--type-secondary);
   text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.camera-row[data-snapshot] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0.25rem;
+}
+
+.camera-row[data-snapshot] p {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 
 .camera-row .camera-tile-actions {

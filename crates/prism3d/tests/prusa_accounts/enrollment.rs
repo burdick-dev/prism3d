@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::{API, Account, Workshop, common, fake};
 
-const SERIAL: &str = "CZPX0422X003XC01234";
+pub(super) const SERIAL: &str = "CZPX0422X003XC01234";
 
 impl Workshop {
     pub(super) async fn tested(
@@ -31,7 +31,7 @@ impl Workshop {
         batch(account, printers)
     }
 
-    fn fleet_url(&self) -> String {
+    pub(super) fn fleet_url(&self) -> String {
         format!(
             "{}/api/printers/prusa-connect",
             self.url.strip_suffix(API).unwrap()
@@ -62,7 +62,7 @@ impl Workshop {
         json["printers"].as_array().unwrap().clone()
     }
 
-    async fn update(&self, profile: Uuid, action: &str, printer: &Value) -> StatusCode {
+    pub(super) async fn update(&self, profile: Uuid, action: &str, printer: &Value) -> StatusCode {
         common::client().post(format!("{}/{action}", self.fleet_url()))
             .header(header::COOKIE, self.cookie(profile).await)
             .header(header::ORIGIN, &self.origin)
@@ -81,7 +81,7 @@ impl Workshop {
         self.prusa.detail(
             "a",
             json!({"id":"a","organization_id":42,"online":true,"state":"IDLE",
-            "serial_number":SERIAL,"job":fake::PRIVATE}),
+            "serial_number":SERIAL,"job":fake::PRIVATE,"firmware":"fixture-build","bed_temperature_c":26.5}),
         );
         self.prusa.detail("b", json!({"id":"b","online":false}));
         self.prusa.detail(
@@ -529,6 +529,7 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
         StatusCode::NO_CONTENT
     );
     let printer = &w.fleet(ada).await[0];
+    assert_eq!(printer["telemetry"]["firmware"], "fixture-build");
     let id = printer["id"].as_str().unwrap();
     let public: Value = client.get(&url).send().await.unwrap().json().await.unwrap();
     assert_eq!(public, json!([]));
@@ -566,6 +567,7 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
     let event = std::str::from_utf8(&next).unwrap();
     assert!(event.contains("Public"), "{event}");
     assert!(!event.contains("Studio private") && !event.contains(id));
+    assert!(!event.contains("fixture-build"));
 }
 
 async fn assert_no_accounting(pool: &sqlx::PgPool) {

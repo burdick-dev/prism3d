@@ -1,6 +1,10 @@
 //! The workshop shares a Prusa client registration, not grants or pending consent.
 
+#[path = "prusa_accounts/camera.rs"]
+mod camera;
 mod common;
+#[path = "prusa_accounts/edit.rs"]
+mod edit;
 #[path = "prusa_accounts/enrollment.rs"]
 mod enrollment;
 #[path = "prusa_accounts/fake.rs"]
@@ -9,6 +13,8 @@ mod fake;
 mod printers;
 #[path = "prusa_accounts/races.rs"]
 mod races;
+#[path = "prusa_accounts/telemetry.rs"]
+mod telemetry;
 
 use std::collections::HashMap;
 

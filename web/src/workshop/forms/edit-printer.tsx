@@ -134,7 +134,9 @@ function EditFields({ printer, models }: { printer: Printer; models: PrinterMode
       {/* A printer that requires its key cannot work without one, so it is not offered. */}
       {printer.has_token && !key.required ? <ForgetKey forget={forget} onChange={setForget} /> : null}
       {/* Bambu uses the built-in camera, not a configurable URL. */}
-      {printer.model.protocol === "bambu" ? null : <CameraField saved={printer.camera} />}
+      {printer.model.protocol === "bambu" ? null : (
+        <CameraField saved={printer.camera} prusa={printer.model.protocol === "prusalink"} />
+      )}
       {models?.length ? (
         <ModelPicker models={models} initial={printer.model.id} />
       ) : (

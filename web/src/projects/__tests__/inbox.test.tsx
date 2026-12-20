@@ -93,7 +93,7 @@ test("Discover only imports on request and recovers the receipt without reopenin
   expect(api.sent("GET", inbox)).toHaveLength(2);
 });
 
-const manual = "/projects/library/import";
+const manual = "/projects/library/import?source=listing";
 
 test("the Discover Inbox replaces the drop target and can switch back without saving", async () => {
   const { api, user } = open("/projects/", [downloads]);

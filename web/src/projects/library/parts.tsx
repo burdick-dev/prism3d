@@ -35,8 +35,12 @@ export function LibraryHeading({
 
 export function ImportLink({ context }: { context?: ImportContext }) {
   return (
-    <ProjectLink className="project-open" href={IMPORT_PROJECT} importContext={context}>
-      Import 3MF
+    <ProjectLink
+      className="project-open"
+      href={context ? `${IMPORT_PROJECT}?source=listing` : IMPORT_PROJECT}
+      importContext={context}
+    >
+      {context ? "Import 3MF" : "Add to Library"}
     </ProjectLink>
   );
 }
@@ -44,7 +48,7 @@ export function ImportLink({ context }: { context?: ImportContext }) {
 export function NoStorageLocation() {
   return (
     <Banner>
-      Add a storage location in Settings → Library to enable 3MF imports.{" "}
+      Add a storage location in Settings → Library to enable imports.{" "}
       <a
         href="https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md"
         target="_blank"

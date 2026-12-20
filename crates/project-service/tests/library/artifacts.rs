@@ -1,5 +1,7 @@
 #[path = "artifacts/attachment.rs"]
 mod attachment;
+#[path = "artifacts/protection.rs"]
+mod protection;
 #[path = "artifacts/recovery.rs"]
 mod recovery;
 

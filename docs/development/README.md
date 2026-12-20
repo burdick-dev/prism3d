@@ -239,6 +239,20 @@ Example rule: `{"capture":"session","minutes":30,"retention":"last","amount":10,
 
 History adds `automatic`, `pinned`, `session` (first revision number or null) and `retention` (`kept`, `protected`, `outside`). Writers send `PUT /api/projects/library/{id}/revisions/{revision}/pin` with `{"pinned":true}` or `{"pinned":false}`. Pinning does not publish a new working copy.
 
+### Production reference protection
+
+Only the submitting profile can `GET /api/projects/artifacts/{id}/pin` for `{"pinned":false,"protected":true}` or `PUT` the same path with `{"pinned":true}` or `{"pinned":false}`. The write returns the pin value. A pin, an attachment to a revision or an outstanding production reference protects the artifact. The response never identifies another project, job or submitter. Unpinning does not cancel work.
+
+`project_service::retention::Reference` is the storage-side Rust interface inside Projects. It is not a browser endpoint or a grant to write Projects tables from another service. No queue consumer or printer integration is enabled here. A future authenticated workflow adapter must check workshop permissions separately, keep the reference ID with the request or job and act on the returned state. Nothing in this interface authorizes a start or verifies machine compatibility.
+
+- **Acquire:** Give each pending request and each independent execution a distinct stable UUID. Bind it to the submitting profile and an exact project/revision pair with a retained original, or a private artifact ID. Acquiring checks write access or ownership. A retry returns the current state, not a new hold. A changed target conflicts. Never identify a target by hash, name, location or “latest”.
+- **Handoff:** Acquire the next hold before releasing the previous one. `Start` rechecks access and marks a pending hold live before dispatch. `Uncertain` keeps a live hold through a timeout, disconnect or restart. Neither a network error nor membership revocation releases storage.
+- **Release:** `Cancel` releases only the named pending hold. After a live or uncertain attempt, use `Reconciled` only when its outcome is known and no history protection is required. `PrintRecorded` makes protection permanent even if delivered late or twice. Reconciliation can finish after revocation without restoring download rights. Released IDs cannot be reused.
+
+The Library preview follows holds, pins and recorded inputs through edit parents and input dependencies. Snapshots retain their frozen selections and dependencies independently. A move preserves revision IDs. These are logical references, not a count of reclaimable blobs. Identical bytes do not share permissions or pins.
+
+Incomplete uploads publish no artifact. Committed standalone uploads, including abandoned ones, do not expire automatically. There is no discard or physical cleanup operation yet. A released reference, a false `protected` value or an `outside` preview must never be treated as permission to delete bytes. See [ADR 0023](../adr/0023-project-app.md#standalone-artifacts-and-print-retention).
+
 ### Project snapshots
 
 Under `/api/projects/library/{id}/snapshots`, members can `GET` the list (`snapshots`, newest first), `GET /{snapshot}` for the frozen project, `models`, selected `files` and historical `dependencies`, and `GET /{snapshot}/download` for an attachment. Each entry has a logical file `id` and a distinct `revision_id`. Compare two details, or a detail and `/files`, by logical ID. Downloads use the current location, not a stored drive path.

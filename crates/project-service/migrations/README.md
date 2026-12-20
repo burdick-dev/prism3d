@@ -156,3 +156,9 @@ Migration 23 adds an optional, profile-checked artifact source to the root
 of a local upload history. Only explicit attachments set this pointer; no
 links are inferred from existing matching hashes. Upgrade all Projects
 writers together so snapshot restores preserve the private source link.
+
+Migration 24 adds private artifact pins and independent storage holds for
+exact revisions and artifacts. Existing artifacts start unpinned. No job,
+print record or hold is inferred from an upload. Upgrade Projects instances
+together so all retention previews include holds. The migration does not
+delete, copy or relocate bytes. Keep released rows for retry detection.

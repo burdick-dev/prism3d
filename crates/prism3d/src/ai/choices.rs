@@ -129,6 +129,9 @@ async fn merged(
     profile: Uuid,
     picks: Picks,
 ) -> ApiResult<(Option<Chosen>, Option<Chosen>)> {
+    store::hold(change, profile, Feature::Invoice)
+        .await
+        .map_err(error::internal("read model choices"))?;
     let (kept_preferred, kept_backup) = store::read(change, profile, Feature::Invoice)
         .await
         .map_err(error::internal("read model choices"))?;

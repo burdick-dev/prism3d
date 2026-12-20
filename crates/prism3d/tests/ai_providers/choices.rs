@@ -289,3 +289,45 @@ async fn changes_to_different_roles_at_once_keep_both() {
         assert_eq!(chosen["backup"], shown(&local, &model));
     }
 }
+
+#[tokio::test]
+async fn a_change_waits_for_a_move_running_at_the_same_time_and_keeps_none_of_its_choices() {
+    let db = common::database().await;
+    let (workshop, ada, _, claude, local) = connected(&db.pool).await;
+    let picks = json!({
+        "preferred": pick(&local, "qwen3-vl"),
+        "backup": pick(&claude, "claude-sonnet-5-5"),
+    });
+    workshop.invoice_models(&ada, Some(picks)).await;
+    let id: uuid::Uuid = local["id"]
+        .as_str()
+        .and_then(|id| id.parse().ok())
+        .expect("an id");
+    // A move of the local service holds its row and has removed the choices on it, not yet committed.
+    let mut moving = db.pool.begin().await.expect("begin a move");
+    for step in [
+        "select 1 from ai_providers where id = $1 for update",
+        "delete from ai_model_choices where provider_id = $1",
+    ] {
+        sqlx::query(step)
+            .bind(id)
+            .execute(&mut *moving)
+            .await
+            .expect("move");
+    }
+    let finish = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        moving.commit().await.expect("finish the move");
+    };
+    let backup = json!({ "backup": pick(&claude, "claude-haiku-5-5") });
+    let ((status, chosen), ()) = tokio::join!(workshop.invoice_models(&ada, Some(backup)), finish);
+    assert_eq!(status, StatusCode::OK);
+    // The move took the preferred model, so the kept backup is the preferred one now.
+    assert_eq!(
+        chosen,
+        json!({
+            "preferred": shown(&claude, "claude-sonnet-5-5"),
+            "backup": shown(&claude, "claude-haiku-5-5"),
+        })
+    );
+}

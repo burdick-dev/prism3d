@@ -2,9 +2,9 @@
 //! each on a connection, replaced together. A connection's removal takes its choices with it.
 //!
 //! A change runs in one transaction that first takes the profile's lock for the feature, so two
-//! changes to different roles never undo each other, and holds a share lock on each connection it
-//! keeps or chooses, so a connection moved or removed meanwhile waits and then takes the choices
-//! on it, rather than having them put back.
+//! changes to different roles never undo each other. It then holds a share lock on each connection
+//! it keeps or chooses before reading the choices, so a move or removal running meanwhile finishes
+//! first and the read sees the choices it took, and one that starts later waits for the change.
 
 use sqlx::PgConnection;
 use sqlx::PgPool;
@@ -71,8 +71,8 @@ pub async fn begin(
     Ok(change)
 }
 
-/// The preferred and backup models `profile` chose for `feature`, each connection held until the
-/// transaction ends. A backup whose preferred model went with its connection is the preferred one.
+/// The preferred and backup models `profile` chose for `feature`. A backup whose preferred model
+/// went with its connection is the preferred one now.
 pub async fn read(
     connection: &mut PgConnection,
     profile: Uuid,
@@ -82,7 +82,7 @@ pub async fn read(
         "select c.role, c.provider_id as provider, p.kind, p.address, \
          p.owner_id is null as shared, c.model \
          from ai_model_choices c join ai_providers p on p.id = c.provider_id \
-         where c.profile_id = $1 and c.feature = $2 and p.kind = any($3) for share of p",
+         where c.profile_id = $1 and c.feature = $2 and p.kind = any($3)",
     )
     .bind(profile)
     .bind(feature.name())
@@ -91,6 +91,25 @@ pub async fn read(
     .await?;
     let take = |wanted: &str| held.iter().find(|held| held.role == wanted).cloned();
     Ok(promoted(take("preferred"), take("backup")))
+}
+
+/// Holds the connections `profile`'s choices for `feature` are on until the change ends. A move or
+/// removal that was running has finished by then, so a read after this sees the choices it took.
+pub async fn hold(
+    change: &mut PgConnection,
+    profile: Uuid,
+    feature: Feature,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "select 1 from ai_providers where id in \
+         (select provider_id from ai_model_choices where profile_id = $1 and feature = $2) \
+         for share",
+    )
+    .bind(profile)
+    .bind(feature.name())
+    .execute(change)
+    .await
+    .map(drop)
 }
 
 /// Which of `ids` are connections `profile` may use, each held until the transaction ends.
@@ -118,7 +137,8 @@ pub fn promoted<T>(preferred: Option<T>, backup: Option<T>) -> (Option<T>, Optio
     }
 }
 
-/// Replaces `profile`'s choices for `feature` with `preferred` and `backup`.
+/// Replaces `profile`'s choices for `feature` with `preferred` and `backup`. A choice on a kind a
+/// newer version added stays unless its role is given a choice here.
 pub async fn save(
     change: &mut PgConnection,
     profile: Uuid,
@@ -126,17 +146,23 @@ pub async fn save(
     preferred: Option<Chosen>,
     backup: Option<Chosen>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("delete from ai_model_choices where profile_id = $1 and feature = $2")
-        .bind(profile)
-        .bind(feature.name())
-        .execute(&mut *change)
-        .await?;
+    sqlx::query(
+        "delete from ai_model_choices c using ai_providers p \
+         where p.id = c.provider_id and c.profile_id = $1 and c.feature = $2 and p.kind = any($3)",
+    )
+    .bind(profile)
+    .bind(feature.name())
+    .bind(Kind::KNOWN)
+    .execute(&mut *change)
+    .await?;
     let chosen = [("preferred", preferred), ("backup", backup)];
     let (roles, providers, models) = columns(chosen);
     sqlx::query(
         "insert into ai_model_choices (profile_id, feature, role, provider_id, model) \
          select $1, $2, role, provider_id, model \
-         from unnest($3::text[], $4::uuid[], $5::text[]) as chosen (role, provider_id, model)",
+         from unnest($3::text[], $4::uuid[], $5::text[]) as chosen (role, provider_id, model) \
+         on conflict (profile_id, feature, role) do update \
+         set provider_id = excluded.provider_id, model = excluded.model, updated_at = now()",
     )
     .bind(profile)
     .bind(feature.name())

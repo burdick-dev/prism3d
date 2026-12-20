@@ -42,6 +42,17 @@ async fn a_kind_a_newer_version_added_is_passed_over() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(chosen["preferred"]["model"], "claude-sonnet-5-5");
     assert_eq!(chosen["backup"], json!(null));
+    // A change to the preferred model leaves the backup on the newer kind alone.
+    let other = json!({ "provider": claude["id"], "model": "claude-haiku-5-5" });
+    let (status, _) = workshop
+        .invoice_models(&ada, Some(json!({ "preferred": other })))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let kept: Vec<String> = sqlx::query_scalar("select model from ai_model_choices order by role")
+        .fetch_all(&db.pool)
+        .await
+        .expect("read choices");
+    assert_eq!(kept, ["later-1", "claude-haiku-5-5"]);
     let later = json!("00000000-0000-0000-0000-00000000beef");
     assert_eq!(
         workshop.offered(&ada, &later).await.0,

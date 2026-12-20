@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { DropZone } from "../../drop-zone";
-import type { FileKind, InvoiceProblem } from "../data/invoice";
-import { catalogAddress, mySpoolsAddress } from "../data/remembered-search";
+import type { InvoiceProblem } from "../data/invoice";
+import { useInvoiceModelChosen } from "../data/invoice-models";
+import { mySpoolsAddress } from "../data/remembered-search";
 import { useNarrow } from "../data/use-narrow";
 import { Link } from "../link";
+import { INVOICE_READING } from "./ai-screens";
 
 /** A step's main card and its context card, side by side on a desk and stacked on a phone. */
 export function Columns({ main, context }: { main: ReactNode; context: ReactNode }) {
@@ -35,6 +37,7 @@ function notOneFile(files: ArrayLike<File>, hasFolder: boolean): string | null {
 /** 01 Document (Figma 729:202, 729:203): one purchase document. */
 export function Choose({ onFile }: { onFile: (file: File) => void }) {
   const narrow = useNarrow();
+  const chosen = useInvoiceModelChosen();
   return (
     <Columns
       main={
@@ -51,24 +54,37 @@ export function Choose({ onFile }: { onFile: (file: File) => void }) {
             onSelect={onFile}
           />
           <p className="invoice-note">
-            Prism3D reads the file for review. The invoice itself is never saved or logged.
+            Photos and documents Prism3D doesn’t recognize are read with AI,{" "}
+            {chosen === false
+              ? "once you choose a model in Settings → Filament."
+              : "using the models you chose in Settings → Filament."}{" "}
+            The invoice itself is never saved or logged.
           </p>
           <div className="invoice-actions">
             <Cancel />
           </div>
         </section>
       }
-      context={<HowItsRead />}
+      context={<HowItsRead chosen={chosen} />}
     />
   );
 }
 
-function HowItsRead() {
+/** How a file is read, and whether a model is chosen for the files no parser reads (Figma 729:202, 1037:37387). */
+function HowItsRead({ chosen }: { chosen: boolean | null }) {
   return (
     <section className="invoice-card" aria-labelledby="invoice-how">
       <h2 id="invoice-how">How it’s read</h2>
-      <p>Bambu Lab invoices and order emails, and Prusa receipts, are read by Prism3D itself, without AI.</p>
-      <p className="invoice-note">A photo, or another vendor’s document, needs an AI provider.</p>
+      <p>
+        Bambu Lab and Prusa invoices use vendor parsers first, without AI. Photos and unrecognized documents are read
+        with AI.
+      </p>
+      {chosen === null ? null : (
+        <p>{chosen ? "A model is chosen for reading invoices." : "No model chosen for reading invoices yet."}</p>
+      )}
+      <a className="text-link" href={INVOICE_READING}>
+        {chosen === false ? "Choose a model" : "Invoice reading settings"}
+      </a>
     </section>
   );
 }
@@ -141,40 +157,5 @@ function NothingSaved() {
       <h2 id="invoice-nothing">Nothing saved</h2>
       <p>Prism3D does not keep or log the invoice.</p>
     </section>
-  );
-}
-
-const kinds: Record<FileKind, string> = { pdf: "PDF", email: "email", image: "photo" };
-
-/** A provider is needed (Figma 729:221, 729:222): no parser reads it, and no file went to AI. */
-export function NoParser({ kind, onAgain }: { kind: FileKind; onAgain: () => void }) {
-  return (
-    <Columns
-      main={
-        <section className="invoice-card" aria-labelledby="invoice-provider">
-          <p className="invoice-eyebrow">No file sent to AI</p>
-          <h2 id="invoice-provider">A provider is needed</h2>
-          <p role="alert">
-            Prism3D reads Bambu Lab invoices and order emails, and Prusa receipts, by itself. This {kinds[kind]} needs
-            an AI provider{kind === "image" ? " whose model reads images" : ""}.
-          </p>
-          <div className="invoice-actions">
-            <button type="button" className="pill primary" onClick={onAgain}>
-              Choose another file
-            </button>
-            <Cancel />
-          </div>
-        </section>
-      }
-      context={
-        <section className="invoice-card" aria-labelledby="invoice-optional">
-          <h2 id="invoice-optional">Optional</h2>
-          <p>You can always add the spools by hand.</p>
-          <Link className="pill secondary" href={catalogAddress()}>
-            Add a spool
-          </Link>
-        </section>
-      }
-    />
   );
 }

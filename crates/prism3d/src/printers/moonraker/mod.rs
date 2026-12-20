@@ -6,14 +6,17 @@ mod details;
 mod feed_channels;
 mod job_id;
 mod readings;
+mod snapmaker_u1;
 mod thumbnail;
 
 pub use control::control;
 pub use thumbnail::thumbnail;
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::errors::Raised;
+use super::models::Model;
 use super::nozzle_cache::NozzleCache;
 use super::protocol::ProbeError;
 use super::status::PrinterStatus;
@@ -112,8 +115,9 @@ impl Live {
         http: &reqwest::Client,
         address: &str,
         token: Option<&str>,
+        model: &Model,
     ) -> Result<PrinterStatus, ()> {
-        let Ok(mut status) = status(http, address, token).await else {
+        let Ok(mut status) = status(http, address, token, model).await else {
             // Klipper may have restarted with a new configuration by the time it answers again.
             self.nozzles.forget();
             self.jobs.forget();
@@ -127,10 +131,11 @@ impl Live {
     }
 }
 
-pub async fn status(
+async fn status(
     http: &reqwest::Client,
     address: &str,
     token: Option<&str>,
+    model: &Model,
 ) -> Result<PrinterStatus, ()> {
     let response = request(
         http,
@@ -152,7 +157,10 @@ pub async fn status(
         .and_then(|card| card.progress);
     Ok(PrinterStatus {
         state: "connected".to_string(),
-        errors: stats.as_ref().map(errors).unwrap_or_default(),
+        errors: stats
+            .as_ref()
+            .map(|stats| errors(stats, model))
+            .unwrap_or_default(),
         job_state: stats.as_ref().and_then(|stats| stats.state.clone()),
         job_name: stats.as_ref().and_then(|stats| stats.filename.clone()),
         job_id: None,
@@ -204,14 +212,22 @@ struct PrintStats {
     print_duration: Option<f64>,
     /// Klipper's words for why a print ended on an error.
     message: Option<String>,
+    /// A Snapmaker extension. Unexpected shapes must not break the ordinary Moonraker poll.
+    exception: Option<Value>,
 }
 
-/// Klipper gives text rather than a code: a job it ended on an error is a failed print, with
-/// Klipper's own words beside it. A NUL, which Postgres cannot store, is left out of them.
-fn errors(stats: &PrintStats) -> Vec<Raised> {
+fn errors(stats: &PrintStats, model: &Model) -> Vec<Raised> {
+    if model.is_snapmaker_u1()
+        && let Some(raised) =
+            snapmaker_u1::job_fault(stats.state.as_deref(), stats.exception.as_ref())
+    {
+        return vec![raised];
+    }
     if stats.state.as_deref() != Some("error") {
         return Vec::new();
     }
+    // Preserve ordinary Klipper's failure text when there is no supported structured fault.
+    // Postgres cannot store a NUL.
     let said = stats.message.as_deref().map(|text| text.replace('\0', ""));
     let failed = Raised::new("printer.failed");
     vec![match said
@@ -238,16 +254,18 @@ mod tests {
             filename: None,
             print_duration: None,
             message: Some(message.to_string()),
+            exception: None,
         };
-        let failed = super::errors(&stats("error", " Heater extruder\0 not heating "));
+        let generic = crate::printers::models::resolve(None);
+        let failed = super::errors(&stats("error", " Heater extruder\0 not heating "), generic);
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].message, "printer.failed");
         assert_eq!(
             failed[0].said.as_deref(),
             Some("Heater extruder not heating")
         );
-        assert_eq!(super::errors(&stats("error", "  "))[0].said, None);
-        assert!(super::errors(&stats("printing", "")).is_empty());
+        assert_eq!(super::errors(&stats("error", "  "), generic)[0].said, None);
+        assert!(super::errors(&stats("printing", ""), generic).is_empty());
     }
 
     use super::*;

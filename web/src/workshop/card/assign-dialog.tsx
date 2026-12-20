@@ -2,10 +2,11 @@ import { materialName } from "../../material";
 import "./assign-dialog.css";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { searched } from "../../spool-search";
 import { Button } from "../../ui";
 import type { Slot } from "../data/printers";
 import { type Candidate, useCandidates } from "../data/slot-assign";
-import { matches, searched } from "../data/slot-match";
+import { matches } from "../data/slot-match";
 import type { SlotPlace } from "../data/slot-spool";
 import { useAssign } from "../data/use-assign";
 

@@ -32,13 +32,3 @@ export const matches = ({ sameMaterial, distance }: Match) => sameMaterial && (d
 /** Matches first, the closest color first among them, then by name. */
 export const bestFirst = (a: Match & { name: string }, b: Match & { name: string }) =>
   Number(matches(b)) - Number(matches(a)) || (a.distance ?? 2) - (b.distance ?? 2) || a.name.localeCompare(b.name);
-
-/** Whether every word typed is somewhere in the spool's name, code or material. */
-export function searched(query: string, ...fields: (string | null)[]): boolean {
-  const text = fields.join(" ").toLowerCase();
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((word) => text.includes(word));
-}

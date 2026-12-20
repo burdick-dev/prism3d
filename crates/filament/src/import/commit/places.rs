@@ -28,7 +28,7 @@ pub(super) struct Places {
 }
 
 impl Places {
-    /// Where `spool` goes; `None` for not placed.
+    /// Where `spool` goes; `None` for Holding.
     pub fn of(&self, spool: &ImportedSpool) -> Option<Target> {
         let location = squashed(spool.location.as_deref());
         self.by_location.get(&location).copied().flatten()
@@ -43,7 +43,7 @@ pub(super) fn chosen(preview: &Preview, choices: &Choices, yours: &Yours) -> Res
     known(choices.places.keys(), named, |text| {
         format!("The file names no place {text}.")
     })?;
-    let printer = printer(preview, choices.on_printer.as_ref(), yours)?;
+    let printer = printer(choices.on_printer.as_ref(), yours)?;
     let mut places = Places::default();
     for location in locations {
         let choice = choices.places.get(&location.text);
@@ -96,22 +96,16 @@ impl Places {
     }
 }
 
-/// Where spools of locations on a printer go: the person's choice, else the preview's.
-fn printer(
-    preview: &Preview,
-    choice: Option<&PrinterChoice>,
-    yours: &Yours,
-) -> Result<Option<Target>, Error> {
-    let preset = preview.places.printer_destination.as_ref();
+/// Where spools of locations on a printer go: the person's choice, else Holding.
+fn printer(choice: Option<&PrinterChoice>, yours: &Yours) -> Result<Option<Target>, Error> {
     match choice {
         Some(PrinterChoice::Yours { place }) => storage(yours, place).map(Some),
-        Some(PrinterChoice::NotPlaced { .. }) => Ok(None),
-        None => Ok(preset.map(|place| Target::Yours(place.id))),
+        Some(PrinterChoice::NotPlaced { .. }) | None => Ok(None),
     }
 }
 
 /// A location the person left as the preview has it: yours goes there, a printer's goes with
-/// the printer's spools, and any other comes in not placed.
+/// the printer's spools, and any other goes to Holding.
 fn preset(placing: &Placing, printer: Option<Target>) -> Option<Target> {
     match placing {
         Placing::Yours { place } => Some(Target::Yours(place.id)),

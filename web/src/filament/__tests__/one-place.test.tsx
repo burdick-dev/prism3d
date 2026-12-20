@@ -69,6 +69,24 @@ afterEach(() => {
 const view = () => screen.getByRole("group", { name: "Show" });
 const spots = () => screen.getByRole("region", { name: /^Columns and rows$|^Column \d+$/ });
 
+test("a shelf without a grid ignores an old spot link instead of hiding spools", async () => {
+  await open("?view=every&spot=1-1", {
+    place: { ...rack.place, columns: 1, rows: 1 },
+    shelf: {
+      ...shelf,
+      groups: groups.map((group) => ({
+        ...group,
+        spools: group.spools.map((spool) => ({ ...spool, place: inRack(null, null) })),
+      })),
+    },
+  });
+
+  expect(screen.getByText("Shelf · 3 spools")).toBeTruthy();
+  expect(within(view()).queryByRole("button", { name: "Columns and rows" })).toBeNull();
+  expect(screen.queryByRole("group", { name: "Only" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Black" })).toBeTruthy();
+});
+
 describe("One place", () => {
   test("a shelf opens on one row per filament, with Columns and rows to choose", async () => {
     const user = await open();

@@ -104,10 +104,7 @@ function HowItComesIn({ preview, draft, change }: { preview: Preview; draft: Dra
         ) : null}
         <div>
           <dt>Locations</dt>
-          <dd>
-            Each location is matched to one of your places. You pick when it isn’t clear, and OK each new place, on step
-            3.
-          </dd>
+          <dd>Spools without a matching place go to Holding. You can choose or create places on step 3.</dd>
         </div>
         {prices.without_currency > 0 ? (
           <Prices without={prices.without_currency} priced={prices.priced} draft={draft} change={change} />

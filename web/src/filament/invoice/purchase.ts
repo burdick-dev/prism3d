@@ -2,7 +2,7 @@
 // spools, sent to the filament service, which adds them all or none. Nothing here renders.
 
 import type { InvoiceColor, InvoiceLine, InvoiceReview } from "../data/invoice";
-import type { SpotChoice } from "../data/places";
+import type { Destination } from "../data/on-order";
 import { keys, refresh } from "../data/query";
 import { type Changed, send } from "../data/spool-changes";
 import { colorAt, type Edits, isBundle, isFilament } from "./edits";
@@ -20,7 +20,7 @@ export type PurchaseLine = {
 };
 
 /** Where the spools go: a place, at a spot when it has spots; or nowhere yet, on order. */
-export type Arrival = { on_order: true } | { to: { place: string } & SpotChoice };
+export type Arrival = { on_order: true } | { to: Destination };
 
 export type Purchase = { order: InvoiceReview["order"]; lines: PurchaseLine[] } & Arrival;
 

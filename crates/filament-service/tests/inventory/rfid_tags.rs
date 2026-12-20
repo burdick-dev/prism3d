@@ -86,12 +86,16 @@ async fn a_new_spool_takes_a_tag_only_while_the_printer_reads_it_in_that_slot() 
     }
     assert_eq!(count(&service).await, 0, "a refused tag adds no spool");
 
-    service
+    let ams = service
         .add(new_spool(in_ams(&TAG.to_ascii_lowercase(), 3)))
         .await;
     let on_holder =
         json!({ "kind": "bambu_rfid", "value": OTHER, "printer": H2D, "holder": "external:255" });
-    service.add(new_spool(on_holder)).await;
+    let holder = service.add(new_spool(on_holder)).await;
+    let page = service.get(&format!("/api/filament/spools/{ams}")).await;
+    assert_eq!(page["place"]["path"], "H2D A, position 3");
+    let page = service.get(&format!("/api/filament/spools/{holder}")).await;
+    assert_eq!(page["place"]["path"], "H2D External right");
 
     // An AMS unplugged keeps what it last read, but no longer reads it.
     sqlx::query("update printer_positions set attached = false, tag = $1 where position = 3")
@@ -107,21 +111,50 @@ async fn a_new_spool_takes_a_tag_only_while_the_printer_reads_it_in_that_slot() 
 }
 
 #[tokio::test]
-async fn a_report_from_before_a_link_does_not_move_the_spool_but_a_later_one_does() {
+async fn linking_a_tag_places_the_spool_even_after_the_report_was_processed() {
     let service = service().await;
-    let code = spool(&service, BASIC_RED).await;
-    // The printer reads the tag in position 3 before anyone links it; no spool has it, so the
-    // report is not applied yet.
+    let (_, rack) = service
+        .post(
+            "/api/filament/places",
+            json!({"kind":"shelf","name":"Rack"}),
+        )
+        .await;
+    let code = service.add(json!({
+        "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool", "place":rack["code"]
+    })).await;
     service.reads(H2D, "ams:0", 3, Some(TAG)).await;
+    let places = service.get("/api/filament/places").await;
+    let ams = places["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["kind"] == "ams")
+        .unwrap();
+    assert_eq!(ams["reported"][0]["rfid_tag"], in_ams(TAG, 3));
+    let prior = service
+        .add(json!({
+            "color_id": JADE_WHITE, "starting_weight_grams": 1000, "bought_as":"spool",
+            "place": ams["code"], "position": 3
+        }))
+        .await;
 
-    let (status, linked) = link(&service, &code, in_ams(TAG, 3)).await;
+    let mut tag = in_ams(TAG, 3);
+    let unlinked = service.get("/api/filament/rfid-tags/unlinked").await;
+    assert_eq!(unlinked["slots"][0]["placed"], prior);
+    tag["expected"] = json!({ "place": ams["code"], "occupants": [] });
+    let (status, refused) = link(&service, &code, tag.clone()).await;
+    assert_eq!(status, 409, "{refused}");
+    tag["expected"]["occupants"] = json!([prior]);
+    let (status, linked) = link(&service, &code, tag).await;
     assert_eq!(status, 200, "{linked}");
 
-    let page = service.get(&format!("/api/filament/spools/{code}")).await;
+    assert_eq!(linked["place"]["path"], "H2D A, position 3");
+    assert_eq!(linked["home"]["path"], "Rack");
+    let places = service.get("/api/filament/places").await;
+    assert_eq!(codes(&places, "not_placed"), [json!(prior)]);
     assert_eq!(
-        page["place"],
-        Value::Null,
-        "the report came before the link"
+        places["not_placed"][0]["taken_out"]["from"],
+        "H2D A, position 3"
     );
 
     sqlx::query("update printer_positions set seen_at = now() where position = 3")
@@ -131,6 +164,124 @@ async fn a_report_from_before_a_link_does_not_move_the_spool_but_a_later_one_doe
     let page = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(page["place"]["name"], "H2D A", "{page}");
     assert_eq!(page["place"]["position"], 3);
+    assert_eq!(kinds(&page), ["added", "tag_added", "moved"]);
+}
+
+#[tokio::test]
+async fn a_changed_tag_sends_the_old_spool_to_holding_without_guessing_its_replacement() {
+    let service = service().await;
+    service.reads(H2D, "external:255", 1, Some(TAG)).await;
+    let tag = |value: &str| {
+        json!({
+            "kind":"bambu_rfid", "value":value, "printer":H2D, "holder":"external:255"
+        })
+    };
+    let old = service.add(new_spool(tag(TAG))).await;
+    service.reads(H2D, "external:255", 1, Some(OTHER)).await;
+    let places = service.get("/api/filament/places").await;
+    assert_eq!(codes(&places, "not_placed"), [json!(old)]);
+    let holder = &places["places"][0];
+    assert_eq!(holder["reported"][0]["rfid_tag"], tag(OTHER));
+    assert_eq!(holder["spools"], json!([]));
+
+    let (status, linked) = link(&service, &old, tag(OTHER)).await;
+    assert_eq!(status, 409, "{linked}");
+    let next = spool(&service, BASIC_RED).await;
+    let (status, linked) = link(&service, &next, tag(OTHER)).await;
+    assert_eq!(status, 200, "{linked}");
+    assert_eq!(linked["place"]["path"], "H2D External right");
+}
+
+#[tokio::test]
+async fn a_tag_without_filament_details_is_still_available_to_link() {
+    let service = service().await;
+    service.reads(H2D, "ams:0", 1, Some(TAG)).await;
+    service.reads(H2D, "ams:0", 2, None).await;
+    sqlx::query("update printer_positions set material = null, color = null, product = null")
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    let places = service.get("/api/filament/places").await;
+    assert_eq!(
+        places["places"][0]["reported"],
+        json!([{
+            "position": 1, "filament": "an unknown RFID tag", "rfid_tag": in_ams(TAG, 1)
+        }]),
+        "a loaded slot without either a tag or a description has nothing to report"
+    );
+}
+
+#[tokio::test]
+async fn a_confirmed_move_cannot_displace_a_spool_the_person_did_not_see() {
+    let service = service().await;
+    service.reads(H2D, "ams:0", 3, None).await;
+    let places = service.get("/api/filament/places").await;
+    let ams = &places["places"][0]["code"];
+    let first = spool(&service, BASIC_RED).await;
+    let second = spool(&service, JADE_WHITE).await;
+    let to = json!({ "place": ams, "position": 3, "expected": { "place": ams, "occupants": [] } });
+    for (code, expected) in [(&first, 200), (&second, 409)] {
+        let (status, answer) = service
+            .send(
+                Method::PUT,
+                &format!("/api/filament/spools/{code}/place"),
+                Some(to.clone()),
+            )
+            .await;
+        assert_eq!(status, expected, "{answer}");
+    }
+    let places = service.get("/api/filament/places").await;
+    assert_eq!(codes(&places["places"][0], "spools"), [json!(first)]);
+    assert_eq!(codes(&places, "not_placed"), [json!(second)]);
+}
+
+#[tokio::test]
+async fn linking_the_current_occupant_resolves_legacy_duplicate_placements() {
+    let service = service().await;
+    service.reads(H2D, "ams:0", 3, Some(TAG)).await;
+    let places = service.get("/api/filament/places").await;
+    let ams = &places["places"][0]["code"];
+    let first = spool(&service, BASIC_RED).await;
+    let second = spool(&service, JADE_WHITE).await;
+    sqlx::query("update spools set place_id = (select id from places where code=$1), position=3")
+        .bind(ams.as_str())
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    let (status, linked) = link(&service, &first, in_ams(TAG, 3)).await;
+    assert_eq!(status, 200, "{linked}");
+    assert_eq!(kinds(&linked), ["added", "tag_added"]);
+    let places = service.get("/api/filament/places").await;
+    assert_eq!(codes(&places["places"][0], "spools"), [json!(first)]);
+    assert_eq!(codes(&places, "not_placed"), [json!(second)]);
+    assert_eq!(places["places"][0]["spools"][0]["has_rfid"], true);
+}
+
+#[tokio::test]
+async fn adding_from_a_slot_displaces_only_on_a_valid_single_spool_add() {
+    let service = service().await;
+    service.reads(H2D, "ams:0", 3, Some(TAG)).await;
+    let places = service.get("/api/filament/places").await;
+    let ams = &places["places"][0]["code"];
+    let mut form = json!({
+        "color_id": BASIC_RED, "starting_weight_grams":1000, "bought_as":"spool",
+        "place":ams, "position":3
+    });
+    let first = service.add(form.clone()).await;
+    form["count"] = json!(2);
+    let (status, _) = service.post("/api/filament/spools", form.clone()).await;
+    assert_eq!(status, 422);
+    form["count"] = json!(1);
+    form["rfid_tag"] = in_ams(TAG, 3);
+    form["position"] = json!(2);
+    let (status, _) = service.post("/api/filament/spools", form.clone()).await;
+    assert_eq!(status, 409);
+    assert_eq!(count(&service).await, 1);
+    form["position"] = json!(3);
+    let second = service.add(form).await;
+    let places = service.get("/api/filament/places").await;
+    assert_eq!(codes(&places, "not_placed"), [json!(first)]);
+    assert_eq!(codes(&places["places"][0], "spools"), [json!(second)]);
 }
 
 #[tokio::test]
@@ -236,7 +387,7 @@ async fn a_slots_tag_links_to_a_spool_you_have_and_finds_it() {
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["tags"][0]["kind"], "bambu_rfid");
     assert_eq!(answer["tags"][0]["value"], TAG);
-    assert_eq!(kinds(&answer), ["added", "tag_added"]);
+    assert_eq!(kinds(&answer), ["added", "tag_added", "moved"]);
     assert_eq!(
         answer["history"][1]["detail"],
         json!({ "kind": "bambu_rfid", "value": TAG })
@@ -305,9 +456,12 @@ async fn a_wrong_rfid_tag_is_removed_and_linked_to_the_right_spool() {
 
     assert_eq!(status, 200, "{removed}");
     assert_eq!(removed["tags"], json!([]));
-    assert_eq!(kinds(&removed), ["added", "tag_added", "tag_removed"]);
     assert_eq!(
-        removed["history"][2]["detail"],
+        kinds(&removed),
+        ["added", "tag_added", "moved", "tag_removed"]
+    );
+    assert_eq!(
+        removed["history"][3]["detail"],
         json!({ "kind": "bambu_rfid", "value": TAG })
     );
     let unlinked = service.get("/api/filament/rfid-tags/unlinked").await;

@@ -194,7 +194,31 @@ async fn receiving_puts_the_spools_in_a_place_and_into_stock() {
 }
 
 #[tokio::test]
-async fn receiving_needs_spools_and_a_place_and_gives_one_spool_a_position() {
+async fn receiving_into_holding_needs_no_shelf() {
+    let service = service().await;
+    let first = service.add(on_order()).await;
+    let second = service.add(on_order()).await;
+    let (status, body) = receive(&service, &[&first], json!({ "place": null })).await;
+    assert_eq!(status, 200, "{body}");
+    let places = service.get("/api/filament/places").await;
+    assert_eq!(places["not_placed"][0]["code"], first);
+    assert_eq!(places["not_placed"].as_array().map(Vec::len), Some(1));
+
+    let (status, _) = service
+        .post(
+            "/api/filament/spools/receive",
+            json!({ "spools": [second] }),
+        )
+        .await;
+    assert_eq!(status, 422);
+    let shelf = service.get("/api/filament/spools").await;
+    assert_eq!(shelf["counts"]["on_order"], 1);
+    assert_eq!(shelf["counts"]["spools"], 1);
+    assert_eq!(places["places"], json!([]));
+}
+
+#[tokio::test]
+async fn receiving_needs_spools_and_gives_only_one_spool_a_position() {
     let service = service().await;
     let first = service.add(on_order()).await;
     let second = service.add(on_order()).await;
@@ -215,8 +239,8 @@ async fn receiving_needs_spools_and_a_place_and_gives_one_spool_a_position() {
         ),
         (
             vec![first.as_str()],
-            json!({}),
-            "Choose a place to put them in.",
+            json!({ "place": null, "position": 1 }),
+            "Only an AMS has positions.",
         ),
         (
             vec![first.as_str(), second.as_str()],

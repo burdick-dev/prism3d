@@ -85,8 +85,6 @@ impl Purchase {
         let placed = self.to.is_some();
         // Checked before it is shared, as a share of a total just below 0 rounds to 0.
         let below_zero = self.lines.iter().any(|line| line.total < Decimal::ZERO);
-        let several_positioned =
-            spools > 1 && self.to.as_ref().is_some_and(|to| to.position.is_some());
         [
             (
                 spools == 0,
@@ -101,25 +99,18 @@ impl Purchase {
                 "Spools on order have no place until they are received.".to_string(),
             ),
             (
-                !self.on_order && self.place().is_none(),
+                !self.on_order && !placed,
                 "Choose a place to put them in.".to_string(),
             ),
             (below_zero, "The price cannot be below 0.".to_string()),
-            (
-                several_positioned,
-                "Only one spool can take an AMS position.".to_string(),
-            ),
         ]
         .into_iter()
         .find_map(|(broken, text)| broken.then_some(text))
+        .or_else(|| self.to.as_ref()?.arrival_refusal(spools))
     }
 
     fn spool_count(&self) -> usize {
         self.lines.iter().map(|line| line.spools.len()).sum()
-    }
-
-    fn place(&self) -> Option<&str> {
-        self.to.as_ref().and_then(|to| to.place.as_deref())
     }
 
     /// Each spool as Add a spool takes it, in line order, on order or with no place yet: a

@@ -17,6 +17,8 @@ use axum::routing::get;
 use axum::routing::post;
 use filament::catalog::Catalog;
 use filament::catalog::Family;
+use filament::place::Destination;
+use filament::spool::Checked;
 use filament::spool::CheckedTag;
 use filament::spool::RfidTag;
 use filament::spool_code::SpoolCode;
@@ -27,9 +29,11 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::Failure;
 use crate::details::entry;
+use crate::displace::Confirmed;
 use crate::finishing;
 use crate::history;
 use crate::history::Change;
+use crate::moving;
 use crate::my_spools;
 use crate::printer_moves;
 use crate::printer_moves::report_place;
@@ -43,26 +47,52 @@ pub fn routes() -> Router<AppState> {
         .route("/api/filament/rfid-tags/unlinked", get(unlinked))
 }
 
-/// Refuses `tag` unless its printer reports it in its slot now: in that position of that AMS
-/// unit, or on that external holder, attached and loaded.
-pub async fn reported(change: &mut Change<'_>, tag: &CheckedTag) -> Result<(), Failure> {
+/// A new spool can take its place from its tag. An explicit destination must still agree.
+pub async fn locate_new(change: &mut Change<'_>, spools: &mut Checked) -> Result<(), Failure> {
+    let Some(tag) = &spools.rfid_tag else {
+        return Ok(());
+    };
+    let slot = reported(change, tag).await?;
+    let requested = spools.place.as_deref().map(crate::places::normal);
+    if (requested.is_some() && requested != slot.place)
+        || (spools.position.is_some() && spools.position != slot.position)
+    {
+        return Err(Failure::Conflict(
+            "The RFID tag is in a different slot. Choose its current slot.".to_string(),
+        ));
+    }
+    spools.place = slot.place;
+    spools.position = slot.position;
+    Ok(())
+}
+
+/// Resolve the physical place from the same report that authorizes the link. Keep the report
+/// stable until the tag and placement commit together.
+async fn reported(change: &mut Change<'_>, tag: &CheckedTag) -> Result<Destination, Failure> {
     let slot = &tag.slot;
-    let reported: bool = sqlx::query_scalar(
-        "select exists (select 1 from printer_positions where printer_id = $1 and attached \
-         and loaded and tag_kind = $2 and upper(btrim(tag)) = $3 and case \
-             when $4::integer is not null then unit_id = $4 and position = $5 \
-             else unit_id is null and holder = coalesce($6, 'external') end)",
-    )
+    let place: Option<String> = sqlx::query_scalar(concat!(
+        "select p.code from printer_positions pp ",
+        report_place!(),
+        " where pp.printer_id = $1 and pp.attached and pp.loaded \
+         and pp.tag_kind = $2 and upper(btrim(pp.tag)) = $3 and case \
+             when $4::integer is not null then pp.unit_id = $4 and pp.position = $5 \
+             else pp.unit_id is null and pp.holder = coalesce($6, 'external') end \
+         for share of pp, p",
+    ))
     .bind(slot.printer)
     .bind(tag.kind.as_str())
     .bind(&tag.value)
     .bind(slot.unit_id)
     .bind(slot.slot)
     .bind(slot.holder.as_deref())
-    .fetch_one(&mut **change)
+    .fetch_optional(&mut **change)
     .await?;
-    if reported {
-        return Ok(());
+    if place.is_some() {
+        return Ok(Destination {
+            place,
+            position: slot.unit_id.and(slot.slot),
+            ..Destination::default()
+        });
     }
     Err(Failure::Conflict(
         "The printer does not read that RFID tag in that slot now. Load the spool there and try \
@@ -76,13 +106,18 @@ pub async fn reported(change: &mut Change<'_>, tag: &CheckedTag) -> Result<(), F
 async fn link(
     State(state): State<AppState>,
     Path(code): Path<SpoolCode>,
-    form: Result<Json<RfidTag>, JsonRejection>,
+    form: Result<Json<Confirmed<RfidTag>>, JsonRejection>,
 ) -> Result<Response, Failure> {
-    let Json(form) = form?;
+    let Json(Confirmed { form, expected }) = form?;
     let tag = form
         .checked()
         .ok_or_else(|| Failure::Refused("Choose the slot whose tag to link.".to_string()))?;
+    printer_places::sync(&state.pool).await?;
     let mut change = state.pool.begin().await?;
+    let destination = reported(&mut change, &tag).await?;
+    if let Some(expected) = expected {
+        expected.check(&mut change, &destination).await?;
+    }
     let spool = history::current(&mut change, &code).await?;
     spool.in_use()?;
     let tagged: bool = sqlx::query_scalar(
@@ -97,16 +132,11 @@ async fn link(
             "This spool already has an RFID tag. Remove it first.".to_string(),
         ));
     }
-    reported(&mut change, &tag).await?;
     link_tag(&mut change, spool.id, tag.kind.as_str(), &tag.value).await?;
-    // A report the printer made before the link does not move the spool: as with a person's move,
-    // only what a printer sees afterwards does (`printer_moves`).
-    sqlx::query("update spools set placed_at = now() where id = $1")
-        .bind(spool.id)
-        .execute(&mut *change)
-        .await?;
     let detail = json!({ "kind": tag.kind.as_str(), "value": tag.value });
     history::record(&mut change, spool.id, "tag_added", detail).await?;
+    // This is a person's placement, not a replay of a possibly already consumed report.
+    moving::place_it(&mut change, spool.id, &destination).await?;
     change.commit().await?;
     finishing::answer(&state, &code).await
 }
@@ -127,14 +157,9 @@ struct Untagged {
 /// Your spools in use without an RFID tag, in the order they were added.
 async fn untagged(State(state): State<AppState>) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
-    let tagged: Vec<Uuid> = sqlx::query_scalar(
-        "select spool_id from spool_tags where kind <> 'nfc' and released_at is null",
-    )
-    .fetch_all(&state.pool)
-    .await?;
     let mut spools = Vec::new();
     for row in my_spools::rows(&state.pool).await? {
-        if tagged.contains(&row.id) {
+        if row.has_rfid {
             continue;
         }
         let entry = entry(&row.details);
@@ -158,6 +183,7 @@ struct Row {
     kind: String,
     value: String,
     place: String,
+    placed: Option<String>,
     material: Option<String>,
     color: Option<String>,
     brand: Option<String>,
@@ -177,6 +203,8 @@ struct Unlinked {
     value: String,
     /// The AMS or external holder: "H2D A", or "H2D External left".
     place: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    placed: Option<String>,
     /// The position in that AMS; `null` on an external holder.
     position: Option<i32>,
     /// What the printer reports, as a person reads it: "Orange PLA Basic".
@@ -191,6 +219,9 @@ async fn unlinked(State(state): State<AppState>) -> Result<Response, Failure> {
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "select pp.printer_id as printer, pp.unit_id, pp.position, pp.holder, pp.tag_kind as kind, \
          upper(btrim(pp.tag)) as value, place_name(p.name, p.label, pr.name) as place, \
+         (select s.code from spools s where s.place_id = p.id and s.archived_at is null \
+             and s.position is not distinct from (case when p.kind = 'ams' then pp.position end) \
+             order by s.placed_at desc, s.number limit 1) as placed, \
          pp.material, pp.color, pp.brand, pp.product \
          from printer_positions pp join printers pr on pr.id = pp.printer_id ",
         report_place!(),
@@ -213,6 +244,7 @@ async fn unlinked(State(state): State<AppState>) -> Result<Response, Failure> {
             kind: row.kind,
             value: row.value,
             place: row.place,
+            placed: row.placed,
             position: in_ams.then_some(row.position),
             brand: row.brand,
         });

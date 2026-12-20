@@ -5,8 +5,8 @@
 //! - A spool whose RFID tag the printer reads in a spot is moved there, and any other spool this
 //!   service had in that spot becomes not placed.
 //! - A spot reported empty: the spools this service had there become not placed.
-//! - A spool reported without a tag this service knows moves nothing; Places shows a mismatch
-//!   (`reported`).
+//! - An unclaimed RFID tag can rule out a differently tagged spool, but cannot identify its
+//!   replacement. Places offers to link it. A color or material alone never moves a spool.
 //!
 //! A report is applied only when every spool it would move was placed before the printer saw it,
 //! so a move a person records after that wins and the report is skipped. Each spot keeps the time
@@ -155,6 +155,7 @@ async fn apply_one(
     report: &Report,
 ) -> Result<u64, sqlx::Error> {
     let here = report.spool_position();
+    crate::displace::lock(tx, report.place_id).await?;
     let mut occupants: Vec<Placed> = sqlx::query_as(
         "select id, placed_at, place_id, position from spools \
          where place_id = $1 and position is not distinct from $2 and archived_at is null \
@@ -169,8 +170,23 @@ async fn apply_one(
         _ => None,
     };
     if report.loaded && tagged.is_none() {
-        // A spool without a tag this service knows: nothing moves.
-        return Ok(0);
+        if report.tag_kind.is_none()
+            || report
+                .tag
+                .as_deref()
+                .is_none_or(|tag| tag.trim().is_empty())
+        {
+            return Ok(0);
+        }
+        let known: Vec<Uuid> = sqlx::query_scalar(
+            "select spool_id from spool_tags where spool_id = any($1) \
+             and released_at is null and kind = $2",
+        )
+        .bind(occupants.iter().map(|s| s.id).collect::<Vec<_>>())
+        .bind(&report.tag_kind)
+        .fetch_all(&mut **tx)
+        .await?;
+        occupants.retain(|spool| known.contains(&spool.id));
     }
     if let Some(spool) = &tagged {
         occupants.retain(|occupant| occupant.id != spool.id);

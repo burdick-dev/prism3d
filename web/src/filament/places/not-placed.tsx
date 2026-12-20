@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Banner } from "../../ui";
 import { counted } from "../data/format";
 import { type Chip, notPlacedDetail, returnSpool } from "../data/places";
+import { HOLDING } from "../data/spools";
 import { Head } from "./place-card";
 import { SpoolChip } from "./place-grid";
 
@@ -44,8 +45,9 @@ function NotPlacedSpool({ chip, onReturned }: { chip: Chip; onReturned: () => vo
 /** Spools in no place (Figma 230:2545); Return puts one back on its home's spot. */
 export function NotPlacedCard({ spools, onReturned }: { spools: Chip[]; onReturned: () => void }) {
   return (
-    <section className="place-card" aria-label="Not placed">
-      <Head name="Not placed" summary={spools.length ? counted(spools.length, "spool", "spools") : "No spools"} />
+    <section className="place-card" aria-label={HOLDING}>
+      <Head name={HOLDING} summary={spools.length ? counted(spools.length, "spool", "spools") : "No spools"} />
+      <p className="place-note">New, imported, unloaded and displaced spools wait here until you give them a place.</p>
       {spools.map((chip) => (
         <NotPlacedSpool key={chip.id} chip={chip} onReturned={onReturned} />
       ))}

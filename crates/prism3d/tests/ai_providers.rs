@@ -8,6 +8,8 @@ mod choices;
 mod common;
 #[path = "ai_providers/fake.rs"]
 mod fake;
+#[path = "ai_providers/revisions.rs"]
+mod revisions;
 
 use std::time::Duration;
 
@@ -17,6 +19,8 @@ use reqwest::header;
 use serde_json::Value;
 use serde_json::json;
 use sqlx::PgPool;
+use sqlx::types::chrono::DateTime;
+use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
 const KEY: &str = "sk-test-0123456789";
@@ -90,9 +94,26 @@ impl Workshop {
         self.edit(cookie, id, form).await
     }
 
-    async fn edit(&self, cookie: &str, id: &Value, form: Value) -> (StatusCode, Value) {
+    /// Sends `form` as an edit, with the provider's current revision unless `form` names one.
+    async fn edit(&self, cookie: &str, id: &Value, mut form: Value) -> (StatusCode, Value) {
+        let fields = form.as_object_mut().expect("a form");
+        if !fields.contains_key("revision") {
+            fields.insert("revision".into(), self.revision(id).await);
+        }
         let path = format!("/{}", id.as_str().expect("an id"));
         self.send(cookie, Method::PUT, &path, Some(form)).await
+    }
+
+    /// The provider's `updated_at`, read from the table, or a time no provider has.
+    async fn revision(&self, id: &Value) -> Value {
+        let id: Option<Uuid> = id.as_str().and_then(|id| id.parse().ok());
+        let at: Option<DateTime<Utc>> =
+            sqlx::query_scalar("select updated_at from ai_providers where id = $1")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await
+                .expect("read a revision");
+        json!(at.unwrap_or_default())
     }
 
     /// The models the connected provider `id` offers.
@@ -513,7 +534,7 @@ async fn a_change_checked_with_the_saved_key_is_refused_once_another_moves_the_p
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(
         refused["error"],
-        "This provider was changed while it was being checked. Try again."
+        "This provider was changed while you were editing it. Check it and save again."
     );
     assert_eq!(
         workshop.listed(&ada).await[0]["address"],

@@ -5,6 +5,8 @@ use std::net::IpAddr;
 
 use serde::Deserialize;
 use serde::Serialize;
+use sqlx::types::chrono::DateTime;
+use sqlx::types::chrono::Utc;
 use url::Host;
 use url::Url;
 
@@ -56,6 +58,9 @@ pub struct Edit {
     /// A new key. The saved one is never sent back, so the form sends one only to replace it.
     #[serde(default)]
     pub key: Option<String>,
+    /// The provider's `updated_at` as the form read it. An edit made from an older read is
+    /// refused, so it never undoes a change it did not see.
+    pub revision: DateTime<Utc>,
 }
 
 /// An address that met the rules: where requests go, and the host confirmed for it, if it is on

@@ -35,23 +35,35 @@ function comparisonKey(segment: string) {
   return key;
 }
 
-function registerPath(paths: Map<string, string>, path: string) {
+// Implicit parent directories must agree in both spelling and type.
+function register(paths: Map<string, string>, key: string, exact: string) {
+  if (paths.has(key) && paths.get(key) !== exact) throw new Error(unsafeZip);
+  paths.set(key, exact);
+}
+
+function components(path: string) {
   const directory = path.endsWith("/");
   const parts = (directory ? path.slice(0, -1) : path).split("/");
   if (parts.length > 8) throw new Error(unsafeZip);
+  const leaf = directory ? undefined : parts.pop();
+  return { folders: parts, leaf };
+}
+
+function registerPath(paths: Map<string, string>, path: string) {
+  const { folders, leaf } = components(path);
   let exact = "";
   let key = "";
-  for (const [index, segment] of parts.entries()) {
-    const folder = directory || index < parts.length - 1;
+  for (const segment of folders) {
     key += comparisonKey(segment);
-    exact += segment + (folder ? "/" : "");
-    if (!folder && key.endsWith(".ZIP")) throw new Error("Nested ZIP bundles are not supported.");
-    // Implicit parent directories must agree in both spelling and type.
-    if (paths.has(key) && paths.get(key) !== exact) throw new Error(unsafeZip);
-    paths.set(key, exact);
+    exact += `${segment}/`;
+    register(paths, key, exact);
     key += "/";
   }
-  return directory ? undefined : parts.at(-1);
+  if (leaf === undefined) return;
+  key += comparisonKey(leaf);
+  if (key.endsWith(".ZIP")) throw new Error("Nested ZIP bundles are not supported.");
+  register(paths, key, path);
+  return leaf;
 }
 
 async function bundleDesigns(file: File) {

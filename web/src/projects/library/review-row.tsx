@@ -22,9 +22,9 @@ function choices(item: Entry, history?: ProjectHistory) {
     options.unshift({ label: "First model", target: { type: "initial_model" } });
     return options;
   }
-  for (const model of history.models ?? []) {
+  history.models?.forEach((model) => {
     options.push({ label: `Model · ${model.name}`, target: { type: "model", model_id: model.id } });
-  }
+  });
   const compatible = new Set(
     history.files.flatMap(({ revisions }) =>
       revisions.filter((rev) => extension(rev.file_name) === extension(item.name)).map((rev) => rev.id),
@@ -96,11 +96,15 @@ function action({ item, initial, target }: RowProps) {
   return extension(item.name) === ".3mf" ? "Separate print profile" : "New file";
 }
 
-export function ReviewRow(props: RowProps) {
-  const { item, label, initial, invalid, remove } = props;
-  const credit = Object.values(item.credit)
+function creditSummary(details: Credit) {
+  const credit = Object.values(details)
     .map((value) => value.trim())
     .filter(Boolean);
+  return credit.length ? `Entered by you: ${credit.join(" · ")}` : "Credit unknown";
+}
+
+export function ReviewRow(props: RowProps) {
+  const { item, label, initial, invalid, remove } = props;
   return (
     <fieldset className="intake-row" aria-label={label}>
       <div className="intake-row-heading">
@@ -116,7 +120,7 @@ export function ReviewRow(props: RowProps) {
         </Button>
       </div>
       {!initial && <Placement {...props} />}
-      <p>{credit.length ? `Entered by you: ${credit.join(" · ")}` : "Credit unknown"}</p>
+      <p>{creditSummary(item.credit)}</p>
       <CreditEditor {...props} />
       {invalid && (
         <p className="banner" role="alert">

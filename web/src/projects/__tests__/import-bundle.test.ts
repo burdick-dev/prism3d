@@ -12,11 +12,24 @@ type Entry = {
   declared?: number;
 };
 
+function payload(entry: Entry) {
+  const { path, stored } = entry;
+  const defaults = path.endsWith("/")
+    ? { content: "", attributes: 0x41ed0010 }
+    : { content: "cube([3, 2, 1]);", attributes: 0x81a40000 };
+  const { content: value = defaults.content, attributes = defaults.attributes } = entry;
+  const content = Buffer.from(value);
+  return {
+    content,
+    data: stored ? content : deflateRawSync(content),
+    attributes,
+  };
+}
+
 function zipEntry(entry: Entry, offset: number) {
   const { path, extra = Buffer.alloc(0), descriptor, stored } = entry;
   const name = Buffer.from(path);
-  const content = Buffer.from(entry.content ?? (path.endsWith("/") ? "" : "cube([3, 2, 1]);"));
-  const data = stored ? content : deflateRawSync(content);
+  const { content, data, attributes } = payload(entry);
   const local = Buffer.alloc(30);
   local.writeUInt32LE(0x04034b50);
   local.writeUInt16LE(20, 4);
@@ -24,14 +37,15 @@ function zipEntry(entry: Entry, offset: number) {
   local.writeUInt16LE(stored ? 0 : 8, 8);
   local.writeUInt32LE(crc32(content), 14);
   local.writeUInt32LE(data.length, 18);
-  local.writeUInt32LE(entry.declared ?? content.length, 22);
+  const { declared = content.length } = entry;
+  local.writeUInt32LE(declared, 22);
   local.writeUInt16LE(name.length, 26);
   local.writeUInt16LE(extra.length, 28);
   const central = Buffer.alloc(46);
   central.writeUInt32LE(0x02014b50);
   central.writeUInt16LE(0x314, 4);
   local.copy(central, 6, 4);
-  central.writeUInt32LE(entry.attributes ?? (path.endsWith("/") ? 0x41ed0010 : 0x81a40000), 38);
+  central.writeUInt32LE(attributes, 38);
   central.writeUInt32LE(offset, 42);
   const parts = [local, name, extra, data];
   if (descriptor) {

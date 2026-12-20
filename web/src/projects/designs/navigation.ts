@@ -11,24 +11,32 @@ export type ItemScreen = {
 export type WorkScreen = { kind: "choose" | "idea" | "link" } | { kind: "pick"; projectId?: string } | ItemScreen;
 type Screen = { kind: "list" } | WorkScreen;
 
-type Visit = { screen: Screen; focus?: string; top?: number; bookmarkHandoff?: boolean };
+type Visit = { screen: Screen; focus?: string; top?: number; handoff?: "detail" | "linked" };
 const list: Visit = { screen: { kind: "list" } };
 
 function arrival(items: Design[], point?: ReturnPoint): Visit {
   const params = new URLSearchParams(window.location.search);
-  if (params.get("new") === "link") return { screen: { kind: "link" }, bookmarkHandoff: true };
+  if (params.get("new") === "link") return { screen: { kind: "link" }, handoff: "detail" };
   const projectId = params.get("add");
-  if (projectId) return { screen: { kind: "pick", projectId } };
+  if (projectId) return { screen: { kind: "pick", projectId }, handoff: "linked" };
   if (!window.history.state?.design) return list;
+  return restoreItem(items, point);
+}
+
+function restoreItem(items: Design[], point?: ReturnPoint): Visit {
   const item = items.find((row) => `design:${row.id}` === point?.trigger);
   if (!item) return list;
   return { screen: { kind: "detail", id: item.id }, top: point?.top };
 }
 
-function leavePicker(setVisit: (page: Visit) => void) {
-  if (window.history.state?.projectEntry) return window.history.back();
+function leavePicker(setVisit: (page: Visit) => void, entry: string | null) {
+  if (entry || window.history.state?.projectEntry) return window.history.back();
   window.history.replaceState(window.history.state, "", WORKSPACE);
   setVisit(list);
+}
+
+function cancelsBookmark(visit: Visit, screen: Screen) {
+  return visit.handoff === "detail" && screen.kind === "choose";
 }
 
 function focusPoint() {
@@ -51,7 +59,7 @@ export function useDesignNavigation(items: Design[], checking: boolean, point?: 
   const editor = useRef<Pick<Visit, "focus" | "top">>({});
   const entry = useRef<string | null>(window.history.state?.design ?? null);
   const section = useRef<HTMLDivElement>(null);
-  const arrived = useRef(visit.screen.kind === "pick" || visit.screen.kind === "link");
+  const arrived = useRef(!!visit.handoff);
 
   useEffect(() => {
     function pop() {
@@ -86,8 +94,7 @@ export function useDesignNavigation(items: Design[], checking: boolean, point?: 
 
   function entering(screen: WorkScreen) {
     if (visit.screen.kind === "list") return open();
-    const linked = "projectId" in visit.screen && screen.kind === "linked";
-    if (linked || (visit.bookmarkHandoff && screen.kind === "detail")) {
+    if (visit.handoff === screen.kind) {
       window.history.replaceState(window.history.state, "", WORKSPACE);
       open();
     }
@@ -95,11 +102,8 @@ export function useDesignNavigation(items: Design[], checking: boolean, point?: 
 
   function show(screen: Screen, focus?: string) {
     arrived.current = true;
-    if (visit.bookmarkHandoff && screen.kind === "choose") return leavePicker(setVisit);
-    if (screen.kind === "list") {
-      if (entry.current) return window.history.back();
-      return leavePicker(setVisit);
-    }
+    if (screen.kind === "list") return leavePicker(setVisit, entry.current);
+    if (cancelsBookmark(visit, screen)) return leavePicker(setVisit, entry.current);
     entering(screen);
     if (screen.kind === "edit") editor.current = focusPoint();
     forward.current = forwardVisit(screen);

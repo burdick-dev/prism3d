@@ -48,16 +48,18 @@ function useSelection(review: Review | undefined, update: (next: Review) => void
     }
   }
 
+  const instructions = review
+    ? { prompt: "Drop more files here", buttonLabel: "Add more files" }
+    : { prompt: "Drop files here", buttonLabel: "Choose files" };
   const picker = (
     <>
       <DropZone
         multiple
         label="Design files"
         accept={designAccept}
-        prompt={review ? "Drop more files here" : "Drop files here"}
+        {...instructions}
         detail="One file, several files or a ZIP"
         release={["Release to review", "Nothing will be uploaded yet."]}
-        buttonLabel={review ? "Add more files" : "Choose files"}
         disabled={reading}
         check={check}
         onSelect={select}

@@ -317,21 +317,25 @@ test("a storage error remains visible after a scoped miss without an automatic r
   expect(api.sent("POST", grouped)).toHaveLength(1);
 });
 
-test("a positive receipt after a malformed response opens the project without resending", async () => {
-  const { api, user } = open();
-  api.route(`POST ${grouped}`, ({ body }) => {
-    const plan = JSON.parse(String((body as FormData).get("plan")));
-    api.route(`GET ${apiPath}/receipts/${plan.import_id}`, {
-      body: { project_id: "saved", entries: [{ id: plan.entries[0].id, file_id: "f", revision_id: "r" }] },
+test.each(["malformed", "lost"])(
+  "a positive receipt after a %s response opens the project without resending",
+  async (failure) => {
+    const { api, user } = open();
+    api.route(`POST ${grouped}`, ({ body }) => {
+      const plan = JSON.parse(String((body as FormData).get("plan")));
+      api.route(`GET ${apiPath}/receipts/${plan.import_id}`, {
+        body: { project_id: "saved", entries: [{ id: plan.entries[0].id, file_id: "f", revision_id: "r" }] },
+      });
+      if (failure === "lost") throw new TypeError("The connection was interrupted");
+      return { status: 201, body: { project_id: "wrong", entries: [] } };
     });
-    return { status: 201, body: { project_id: "wrong", entries: [] } };
-  });
-  await user.upload(await choose(), file("clip.stl"));
-  await screen.findByLabelText("Save to");
-  await user.click(save());
-  await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
-  expect(api.sent("POST", grouped)).toHaveLength(1);
-});
+    await user.upload(await choose(), file("clip.stl"));
+    await screen.findByLabelText("Save to");
+    await user.click(save());
+    await waitFor(() => expect(window.location.pathname).toBe("/projects/library/saved"));
+    expect(api.sent("POST", grouped)).toHaveLength(1);
+  },
+);
 
 test("an oversized review plan keeps all files editable without sending a partial import", async () => {
   const { api, user } = open();

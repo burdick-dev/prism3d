@@ -77,21 +77,30 @@ function placements({ entries, project, initial }: Review) {
   return targets;
 }
 
-export function reviewPlan(review: Review, location: string | undefined, history?: ProjectHistory) {
-  const { entries, project } = review;
-  const current = project && history ? { ...project, history } : undefined;
-  const dest = destination(review, history);
-  const targets = placements(review);
-  const preview = dest && previewIntake(entries.map(selection), dest, targets, current);
-  const location_id = project?.location_id ?? location;
-  const group = preview?.plan && location_id ? { ...preview.plan, location_id } : null;
-  const credits = new Map(entries.map((item) => [item.id, claim(item)]));
+function deviceFiles(entries: Entry[]) {
   const files = new Map<string, File>();
   for (const { id, source } of entries) if (!("kind" in source)) files.set(id, source.file);
+  return files;
+}
+
+function preview(review: Review, targets: Map<string, IntakeTarget>, history?: ProjectHistory) {
+  const dest = destination(review, history);
+  if (!dest) return null;
+  const current = review.project && history ? { ...review.project, history } : undefined;
+  return previewIntake(review.entries.map(selection), dest, targets, current);
+}
+
+export function reviewPlan(review: Review, location: string | undefined, history?: ProjectHistory) {
+  const { entries, project } = review;
+  const targets = placements(review);
+  const result = preview(review, targets, history);
+  const location_id = project?.location_id ?? location;
+  const group = result?.plan && location_id ? { ...result.plan, location_id } : null;
+  const credits = new Map(entries.map((item) => [item.id, claim(item)]));
   return {
     ...creditPlan(group, credits),
     targets,
-    files,
-    invalidPlacement: !!preview && !preview.plan,
+    files: deviceFiles(entries),
+    invalidPlacement: result?.plan === null,
   };
 }

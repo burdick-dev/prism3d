@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { unzipSync, zipSync } from "fflate";
 import { signIn } from "./sign-in";
 
@@ -96,25 +96,24 @@ async function expectOriginal(page: Page, file: Original) {
     .getByRole("group", { name: label, exact: true })
     .filter({ has: download });
   await row.getByLabel(`Attribution for ${label}`, { exact: true }).click();
-  for (const field of fields) {
-    const name = field === "Original listing URL" ? "Source" : field;
-    const claim = row.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
-    // Compare the user-supplied column, not a matching value embedded in a 3MF.
-    await expect(claim.getByRole("cell").first()).toHaveText(file.credit?.[field] ?? "Unknown");
-  }
-  if (file.credit) {
-    await expect(row.getByRole("link", { name: /Open listing on/ })).toHaveAttribute(
-      "href",
-      file.credit["Original listing URL"],
-    );
-  } else {
-    await expect(row.getByRole("link", { name: /Open listing on/ })).toHaveCount(0);
-  }
+  await expectCredit(row, file.credit);
+  const link = row.getByRole("link", { name: /Open listing on/ });
+  if (file.credit) await expect(link).toHaveAttribute("href", file.credit["Original listing URL"]);
+  else await expect(link).toHaveCount(0);
   const pending = page.waitForEvent("download");
   await row.locator(download).click();
   const original = await pending;
   expect(original.suggestedFilename()).toBe(file.name);
   expect(await buffer(await original.createReadStream())).toEqual(file.buffer);
+}
+
+async function expectCredit(row: Locator, credit?: Credit) {
+  for (const field of fields) {
+    const name = field === "Original listing URL" ? "Source" : field;
+    const claim = row.getByRole("row").filter({ has: row.page().getByRole("rowheader", { name, exact: true }) });
+    // Compare the user-supplied column, not a matching value embedded in a 3MF.
+    await expect(claim.getByRole("cell").first()).toHaveText(credit?.[field] ?? "Unknown");
+  }
 }
 
 test("a phone reviews device files together and chooses the initial design without uploading", async ({ page }) => {

@@ -14,28 +14,37 @@ import { LibraryHeading, LibraryReadFeedback, NoStorageLocation } from "./parts"
 
 export function ImportPage({ focus, context }: { focus: boolean; context?: ImportContext }) {
   const library = useLibrary();
-  const canImport = library.data?.storage_configured;
   // Discover's listing handoff keeps its own metadata and retry contract.
   const listing = new URLSearchParams(window.location.search).get("source") === "listing";
-  if (library.data?.storage_configured && !listing) return <Intake library={library.data} focus={focus} />;
+  if (!library.data?.storage_configured) {
+    return (
+      <>
+        <LibraryHeading title={listing ? "Import 3MF" : "Add to Library"} focus={focus} />
+        <StorageFeedback library={library} />
+      </>
+    );
+  }
+  if (!listing) return <Intake library={library.data} focus={focus} />;
   return (
     <>
-      <LibraryHeading title={listing ? "Import 3MF" : "Add to Library"} focus={focus} />
-      {canImport ? (
-        <ImportForm context={context} />
-      ) : (
-        <>
-          <LibraryReadFeedback
-            query={library}
-            loading="Checking storage locations…"
-            failure="Could not check if storage is configured."
-          />
-          {canImport === false ? <NoStorageLocation /> : null}
-          <div>
-            <Cancel />
-          </div>
-        </>
-      )}
+      <LibraryHeading title="Import 3MF" focus={focus} />
+      <ImportForm context={context} />
+    </>
+  );
+}
+
+function StorageFeedback({ library }: { library: ReturnType<typeof useLibrary> }) {
+  return (
+    <>
+      <LibraryReadFeedback
+        query={library}
+        loading="Checking storage locations…"
+        failure="Could not check if storage is configured."
+      />
+      {library.data?.storage_configured === false && <NoStorageLocation />}
+      <div>
+        <Cancel />
+      </div>
     </>
   );
 }

@@ -27,43 +27,55 @@ function uint64(view: DataView, at: number) {
   return value;
 }
 
-async function directory(file: File) {
+async function endRecord(file: File) {
   // A 22-byte end record can be followed by up to 65535 comment bytes.
   const length = Math.min(file.size, 22 + 0xffff);
   const tail = await read(file, file.size - length, length);
   for (let i = length - 22; i >= 0; --i) {
     if (tail.getUint32(i, true) !== 0x06054b50 || i + 22 + tail.getUint16(i + 20, true) !== length) continue;
-    const end = file.size - length + i;
-    const count = tail.getUint16(i + 10, true);
-    const size = tail.getUint32(i + 12, true);
-    const start = tail.getUint32(i + 16, true);
-    requireZip(tail.getUint32(i + 4, true) === 0 && tail.getUint16(i + 8, true) === count);
-    if (start + size === end) return { count, start, end };
-    return zip64Directory(file, end - 20, count, start, size);
+    return { tail, i, end: file.size - length + i };
   }
   throw new Error(invalidZip);
 }
 
-async function zip64Directory(file: File, at: number, count32: number, start32: number, size32: number) {
+type Directory = { count: number; start: number; size: number };
+
+async function directory(file: File) {
+  const { tail, i, end } = await endRecord(file);
+  const count = tail.getUint16(i + 10, true);
+  const size = tail.getUint32(i + 12, true);
+  const start = tail.getUint32(i + 16, true);
+  requireZip(tail.getUint32(i + 4, true) === 0 && tail.getUint16(i + 8, true) === count);
+  if (start + size === end) return { count, start, end };
+  return zip64Directory(file, end - 20, { count, start, size });
+}
+
+function checkLegacyFields(legacy: Directory, full: Directory) {
+  requireZip(legacy.count === 0xffff || legacy.count === full.count);
+  requireZip(legacy.size === sentinel || legacy.size === full.size);
+  requireZip(legacy.start === sentinel || legacy.start === full.start);
+}
+
+async function zip64Directory(file: File, at: number, legacy: Directory) {
   const locator = await read(file, at, 20);
   requireZip(locator.getUint32(0, true) === 0x07064b50);
-  requireZip(locator.getUint32(4, true) === 0 && locator.getUint32(16, true) === 1);
+  requireZip(locator.getUint32(4, true) === 0);
+  requireZip(locator.getUint32(16, true) === 1);
   const end = uint64(locator, 8);
   const record = await read(file, end, 56);
-  requireZip(record.getUint32(0, true) === 0x06064b50 && end + 12 + uint64(record, 4) === at);
+  requireZip(record.getUint32(0, true) === 0x06064b50);
+  requireZip(end + 12 + uint64(record, 4) === at);
   const count = uint64(record, 32);
   const size = uint64(record, 40);
   const start = uint64(record, 48);
-  requireZip(uint64(record, 16) === 0 && uint64(record, 24) === count && start + size === end);
-  requireZip(count32 === 0xffff || count32 === count);
-  requireZip(size32 === sentinel || size32 === size);
-  requireZip(start32 === sentinel || start32 === start);
+  requireZip(uint64(record, 16) === 0);
+  requireZip(uint64(record, 24) === count);
+  requireZip(start + size === end);
+  checkLegacyFields(legacy, { count, start, size });
   return { count, start, end };
 }
 
-// ZIP64 supplies only the fields whose ordinary values are sentinels, in
-// uncompressed-size, compressed-size, local-header-offset order.
-function extraFields(fields: DataView) {
+function zip64Field(fields: DataView) {
   let zip64: DataView | undefined;
   for (let at = 0; at < fields.byteLength; ) {
     requireZip(at + 4 <= fields.byteLength);
@@ -79,6 +91,13 @@ function extraFields(fields: DataView) {
     }
     at += length;
   }
+  return zip64;
+}
+
+// ZIP64 supplies only the fields whose ordinary values are sentinels, in
+// uncompressed-size, compressed-size, local-header-offset order.
+function extraFields(fields: DataView) {
+  const zip64 = zip64Field(fields);
   let offset = 0;
   return (value: number) => {
     if (value !== sentinel) return value;
@@ -101,20 +120,23 @@ function pathOf(fields: DataView, length: number) {
 
 function checkType(attributes: number, directory: boolean) {
   const unixType = (attributes >>> 16) & 0o170000;
-  const mismatch = unixType !== 0 && unixType !== (directory ? 0o040000 : 0o100000);
-  const dosSpecial = attributes & (0x08 | 0x40 | 0x400);
-  if (mismatch || dosSpecial || (!directory && attributes & 0x10)) throw new Error(unsafeZip);
+  const type = directory ? { unix: 0o040000, forbidden: 0 } : { unix: 0o100000, forbidden: 0x10 };
+  if (![0, type.unix].includes(unixType)) throw new Error(unsafeZip);
+  if (attributes & (0x08 | 0x40 | 0x400 | type.forbidden)) throw new Error(unsafeZip);
 }
 
-async function header(file: File, at: number, central: boolean) {
-  const length = central ? 46 : 30;
+const centralHeader = { length: 46, signature: 0x02014b50, base: 6 };
+const localHeader = { length: 30, signature: 0x04034b50, base: 4 };
+
+// Offset `base` is the version-needed field, shared by both layouts.
+async function header(file: File, at: number, { length, signature, base }: typeof centralHeader) {
   const fixed = await read(file, at, length);
-  requireZip(fixed.getUint32(0, true) === (central ? 0x02014b50 : 0x04034b50));
-  const base = central ? 6 : 4; // shared fields begin at "version needed"
+  requireZip(fixed.getUint32(0, true) === signature);
   const flags = fixed.getUint16(base + 2, true);
   const method = fixed.getUint16(base + 4, true);
   // Stored or deflated; only deflate options, data descriptor and UTF-8 flags.
-  requireZip((flags & ~0x080e) === 0 && (method === 0 || method === 8));
+  requireZip((flags & ~0x080e) === 0);
+  requireZip([0, 8].includes(method));
   const nameLength = fixed.getUint16(base + 22, true);
   const extraLength = fixed.getUint16(base + 24, true);
   const fields = await read(file, at + length, nameLength + extraLength);
@@ -123,28 +145,38 @@ async function header(file: File, at: number, central: boolean) {
   const crc = fixed.getUint32(base + 10, true);
   const size = resolve(fixed.getUint32(base + 18, true));
   const packed = resolve(fixed.getUint32(base + 14, true));
-  const local = central ? resolve(fixed.getUint32(42, true)) : at;
-  const next = at + length + fields.byteLength + (central ? fixed.getUint16(32, true) : 0);
-  if (central) {
-    requireZip(fixed.getUint16(34, true) === 0);
-    checkType(fixed.getUint32(38, true), path.endsWith("/"));
-    if (path.endsWith("/")) requireZip(size === 0 && crc === 0);
-  }
-  return { path, flags, method, crc, size, packed, local, next };
+  const next = at + length + fields.byteLength;
+  return { path, flags, method, crc, size, packed, next, fixed, resolve };
 }
 
-type Header = Awaited<ReturnType<typeof header>>;
+async function directoryEntry(file: File, at: number) {
+  const { fixed, resolve, next, ...item } = await header(file, at, centralHeader);
+  requireZip(fixed.getUint16(34, true) === 0);
+  const folder = item.path.endsWith("/");
+  checkType(fixed.getUint32(38, true), folder);
+  if (folder) requireZip(item.size === 0 && item.crc === 0);
+  const local = resolve(fixed.getUint32(42, true));
+  return { ...item, local, next: next + fixed.getUint16(32, true) };
+}
 
-async function checkLocal(file: File, central: Header, end: number) {
-  const local = await header(file, central.local, false);
-  requireZip(local.path === central.path && local.method === central.method && local.flags === central.flags);
+type Header = Awaited<ReturnType<typeof directoryEntry>>;
+
+function checkSizes(local: Awaited<ReturnType<typeof header>>, central: Header, deferred: boolean) {
   // Writers streaming to a non-seekable destination can defer these values
   // to a data descriptor after the compressed payload (flag bit 3).
-  const deferred = (local.flags & 8) !== 0;
   for (const key of ["crc", "size", "packed"] as const) {
     requireZip(local[key] === central[key] || (deferred && local[key] === 0));
   }
-  requireZip(central.method !== 0 || central.size === central.packed);
+}
+
+async function checkLocal(file: File, central: Header, end: number) {
+  const local = await header(file, central.local, localHeader);
+  requireZip(local.path === central.path);
+  requireZip(local.method === central.method);
+  requireZip(local.flags === central.flags);
+  const deferred = (local.flags & 8) !== 0;
+  checkSizes(local, central, deferred);
+  if (central.method === 0) requireZip(central.size === central.packed);
   // Don't scan potentially huge gaps looking for unlisted local headers:
   // require a contiguous bundle, allowing only a standard data descriptor.
   const dataEnd = local.next + central.packed;
@@ -155,16 +187,16 @@ async function checkLocal(file: File, central: Header, end: number) {
 async function checkDescriptor(file: File, entry: Header, at: number, length: number) {
   requireZip([12, 16, 20, 24].includes(length));
   const descriptor = await read(file, at, length);
-  const crcOffset = length === 16 || length === 24 ? 4 : 0;
+  const crcOffset = [16, 24].includes(length) ? 4 : 0;
   if (crcOffset) requireZip(descriptor.getUint32(0, true) === 0x08074b50);
   requireZip(descriptor.getUint32(crcOffset, true) === entry.crc);
   const sizes = crcOffset + 4;
   if (length >= 20) {
-    requireZip(uint64(descriptor, sizes) === entry.packed && uint64(descriptor, sizes + 8) === entry.size);
+    requireZip(uint64(descriptor, sizes) === entry.packed);
+    requireZip(uint64(descriptor, sizes + 8) === entry.size);
   } else {
-    requireZip(
-      descriptor.getUint32(sizes, true) === entry.packed && descriptor.getUint32(sizes + 4, true) === entry.size,
-    );
+    requireZip(descriptor.getUint32(sizes, true) === entry.packed);
+    requireZip(descriptor.getUint32(sizes + 4, true) === entry.size);
   }
 }
 
@@ -176,7 +208,7 @@ export async function zipDirectory(file: File) {
   let expanded = 0;
   let at = start;
   for (let i = 0; i < count; ++i) {
-    const item = await header(file, at, true);
+    const item = await directoryEntry(file, at);
     at = item.next;
     requireZip(at <= end);
     expanded += item.size;
@@ -187,10 +219,14 @@ export async function zipDirectory(file: File) {
     entries.push({ path: item.path, size: item.size });
   }
   requireZip(at === end);
+  await checkLayout(file, headers, start);
+  return entries;
+}
+
+async function checkLayout(file: File, headers: Header[], start: number) {
   headers.sort((a, b) => a.local - b.local);
   requireZip((headers[0]?.local ?? start) === 0);
   for (const [index, item] of headers.entries()) {
     await checkLocal(file, item, headers[index + 1]?.local ?? start);
   }
-  return entries;
 }

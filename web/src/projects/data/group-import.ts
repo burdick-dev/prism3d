@@ -15,22 +15,28 @@ const uncertain = "Could not confirm the save. Check the receipt before starting
 // Receive and review each allow 120 seconds; storage allows up to four 180-second windows.
 const groupTimeout = (120 + 120 + 4 * 180 + 30) * 1000;
 
-function prepare({ plan, files }: Attempt) {
+function encodePlan(plan: Attempt["plan"]) {
   const json = JSON.stringify(plan);
   if (new TextEncoder().encode(json).length > 64 * 1024) {
     throw new Error("Shorten the project name or credit details, or save fewer files together.");
   }
+  return json;
+}
+
+function prepare({ plan, files }: Attempt) {
   const body = new FormData();
-  body.set("plan", json);
+  body.set("plan", encodePlan(plan));
   for (const item of plan.entries) {
     if ("inbox" in item) continue;
-    const file = files.get(item.id);
-    if (!file) throw new Error("Choose the missing file again.");
-    if ("member" in item) {
-      if (!body.has("bundle")) body.set("bundle", file);
-    } else body.set(item.id, file);
+    // All members reference the same original. `set` keeps a single bundle part.
+    attach(body, "member" in item ? "bundle" : item.id, files.get(item.id));
   }
   return body;
+}
+
+function attach(body: FormData, part: string, file?: File) {
+  if (!file) throw new Error("Choose the missing file again.");
+  body.set(part, file);
 }
 
 class Unconfirmed extends Error {
@@ -51,15 +57,7 @@ async function check({ plan, scope }: Attempt, reason = "") {
   return receipt;
 }
 
-async function send({ attempt, action }: Request) {
-  if (action === "check") return check(attempt);
-  const { plan, scope } = attempt;
-  const body = prepare(attempt);
-  const response = await upload(`${libraryApi}/grouped`, body, uncertain, scope, groupTimeout).catch(() => null);
-  if (response?.status === 200 || response?.status === 201) {
-    return groupReceipt(response, plan).catch(() => check(attempt));
-  }
-  if (!response) return check(attempt);
+async function rejected(response: Response, { attempt, action }: Request) {
   const reply = await response.json().catch(() => null);
   const reason = errorMessage(reply?.error, "");
   if (![400, 401, 403, 404, 409, 412, 413, 422].includes(response.status)) return check(attempt, reason);
@@ -67,6 +65,18 @@ async function send({ attempt, action }: Request) {
   // A rejected resend cannot rule out a concurrent commit of the first request.
   if (action === "resend") throw new Unconfirmed(`${message} ${uncertain}`, "check");
   throw new Error(message);
+}
+
+async function send(request: Request) {
+  const { attempt, action } = request;
+  if (action === "check") return check(attempt);
+  const body = prepare(attempt);
+  const response = await upload(`${libraryApi}/grouped`, body, uncertain, attempt.scope, groupTimeout).catch(
+    () => null,
+  );
+  if (!response) return check(attempt);
+  if (![200, 201].includes(response.status)) return rejected(response, request);
+  return groupReceipt(response, attempt.plan).catch(() => check(attempt));
 }
 
 export function useGroupImport(onSaved: (projectId: string) => void) {

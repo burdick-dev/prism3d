@@ -39,9 +39,13 @@ pub async fn connects(state: &AppState, target: &Target<'_>, key: Option<&str>) 
     listed(state, target, key).await.map(|_| ())
 }
 
-/// The models a connected provider offers, listed with its saved key.
+/// The models a connected provider offers, listed with its saved key or ChatGPT's sign-in.
 pub async fn saved(state: &AppState, saved: &Saved) -> ApiResult<Vec<Model>> {
-    let key = saved_key(state, saved)?;
+    let key = if saved.kind.signs_in() {
+        Some(super::chatgpt::access_token(state, saved).await?)
+    } else {
+        saved_key(state, saved)?
+    };
     listed(state, &Target::of(saved), key.as_deref()).await
 }
 

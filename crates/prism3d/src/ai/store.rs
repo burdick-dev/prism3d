@@ -108,6 +108,42 @@ pub async fn add(pool: &PgPool, id: Uuid, writing: &Writing<'_>) -> Result<Outco
     Ok(added.map_or(Outcome::Duplicate, Outcome::Saved))
 }
 
+/// Saves ChatGPT's sign-in as `id`: connects it, or replaces the sign-in the provider `id` has.
+/// Another ChatGPT provider connected meanwhile is a duplicate, since it is connected once.
+pub async fn sign_in(
+    pool: &PgPool,
+    id: Uuid,
+    writing: &Writing<'_>,
+) -> Result<Outcome, sqlx::Error> {
+    let mut change = pool.begin().await?;
+    if let Some(refused) = refusal(&mut change, writing).await? {
+        return Ok(refused);
+    }
+    let saved = sqlx::query_as(concat!(
+        "insert into ai_providers (id, kind, sealed_key) values ($1, $2, $3) ",
+        "on conflict (id) do update set sealed_key = excluded.sealed_key, updated_at = now() ",
+        "returning ",
+        columns!()
+    ))
+    .bind(id)
+    .bind(writing.kind)
+    .bind(writing.sealed_key)
+    .fetch_one(&mut *change)
+    .await;
+    let outcome = written(saved)?;
+    change.commit().await?;
+    Ok(outcome)
+}
+
+/// A write's outcome: saved, or a duplicate of a provider connected once.
+fn written(saved: Result<Saved, sqlx::Error>) -> Result<Outcome, sqlx::Error> {
+    match saved {
+        Ok(saved) => Ok(Outcome::Saved(saved)),
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Ok(Outcome::Duplicate),
+        Err(error) => Err(error),
+    }
+}
+
 /// Changes a provider. Without a new key, the one it has stays while its address does. The row is
 /// locked first, so a key another change puts in meanwhile is never undone.
 pub async fn change(
@@ -173,11 +209,7 @@ async fn update(
     .bind(sealed)
     .fetch_one(change)
     .await;
-    match updated {
-        Ok(saved) => Ok(Outcome::Saved(saved)),
-        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Ok(Outcome::Duplicate),
-        Err(error) => Err(error),
-    }
+    written(updated)
 }
 
 /// Why a save that would keep `sealed` is refused, if it is.

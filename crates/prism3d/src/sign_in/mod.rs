@@ -20,8 +20,13 @@ mod rules;
 mod session;
 mod settings_api;
 
+pub(crate) use cookie::code_challenge;
+pub(crate) use cookie::random_token;
 pub use cookie::session_cookie;
 pub use devices::routes as device_routes;
+pub(crate) use jwks::Jwks;
+pub(crate) use jwks::decoding_key;
+pub(crate) use jwks::select_key;
 pub use login::routes as login_routes;
 pub use passkeys::routes as passkey_routes;
 pub use people::routes as people_routes;

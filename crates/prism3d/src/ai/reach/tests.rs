@@ -74,6 +74,9 @@ fn each_failure_has_its_own_code_and_a_message() {
         Failure::Key,
         Failure::Status,
         Failure::Answer,
+        Failure::PlanNotShared,
+        Failure::UsageLimit,
+        Failure::SignInAgain,
     ];
     let codes: HashSet<_> = all.iter().map(|failure| failure.code()).collect();
     assert_eq!(codes.len(), all.len());
@@ -88,6 +91,7 @@ fn the_native_providers_are_reached_over_https_within_limits() {
         reach.endpoints.openai,
         reach.endpoints.gemini,
         reach.endpoints.xai,
+        reach.endpoints.chatgpt_auth,
     ];
     assert!(
         endpoints

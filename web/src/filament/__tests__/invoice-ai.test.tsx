@@ -70,8 +70,9 @@ test("while the preferred model reads, the page says AI is reading and Stop read
 
   expect(await screen.findByRole("heading", { level: 1, name: "Reading your invoice" })).toBeTruthy();
   expect(screen.getByText("Receipt photo · receipt.jpg")).toBeTruthy();
+  expect(screen.getByRole("progressbar", { name: "Reading with AI" }).getAttribute("aria-valuenow")).toBeNull();
   expect(screen.getByRole("status").textContent).toBe(
-    "Reading your invoice with AI. No spools are saved while it reads.",
+    "Reading your invoice with AI. This can take a minute or two. No spools are saved while it reads.",
   );
   screen.getByRole("button", { name: "Stop reading" }).click();
   answer({ body: { found } });
@@ -82,15 +83,20 @@ test("while the preferred model reads, the page says AI is reading and Stop read
 
 test("when the preferred model fails, the backup reads it and the review says why", async () => {
   let answer: (reply: Reply) => void = () => {};
+  let fail: (reply: Reply) => void = () => {};
   const backup = new Promise<Reply>((resolve) => (answer = resolve));
-  const timeout = failed("timeout", "The provider did not answer in time.", true);
-  const { api } = await readPhoto((sent: Sent) => (sent.query === "?model=backup" ? backup : timeout));
+  const preferred = new Promise<Reply>((resolve) => (fail = resolve));
+  const { api } = await readPhoto((sent: Sent) => (sent.query === "?model=backup" ? backup : preferred));
+  const mark = await screen.findByRole("progressbar", { name: "Reading with AI" });
+  fail(failed("timeout", "The provider did not answer in time.", true));
 
   expect(
     await screen.findByText(
-      "Your preferred model did not answer in time, so your backup model is reading this file. No spools are saved while it reads.",
+      "Your preferred model did not answer in time, so your backup model is reading this file. This can take a minute or two. No spools are saved while it reads.",
     ),
   ).toBeTruthy();
+  // The same mark runs on: the backup taking over does not start it again.
+  expect(screen.getByRole("progressbar", { name: "Reading with AI" })).toBe(mark);
   answer({ body: { found } });
 
   expect(await screen.findByRole("heading", { level: 1, name: "Review purchase" })).toBeTruthy();

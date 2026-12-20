@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { type Fragment, FragmentFeedback, projectFragment, useProjectFragment } from "../browser/fragment";
 import type { ProjectHistory } from "../data/file-api";
-import { LibraryReadError, type Project } from "../data/library-api";
+import { LibraryReadError, needsSignIn, type Project } from "../data/library-api";
 import { fileCount, projectDescription, projectKind, projectSource } from "../data/project-presentation";
 import { useProject, useProjectFiles } from "../data/use-library";
 import { type Directory, useWorkingDirectory } from "../data/working-directory";
@@ -13,7 +13,7 @@ import { FileHistory, ImportedFile } from "./file-history";
 import { ModelFiles } from "./model-files";
 import { ModelName } from "./model-name";
 import { MoveProject } from "./move-project";
-import { BackToLibrary, LibraryHeading, LibraryReadFeedback, ProjectMissing } from "./parts";
+import { BackToLibrary, LibraryHeading, LibraryReadFeedback, LibrarySignIn, ProjectMissing } from "./parts";
 import { ProjectCover } from "./project-cover";
 import { InitialCredit } from "./revision-credit";
 import { FileAction } from "./save-file";
@@ -27,6 +27,7 @@ function handoffPoint(point?: ReturnPoint) {
 export function ProjectDetail({ id, focus, point }: { id: string; focus: boolean; point?: ReturnPoint }) {
   const project = useProject(id);
   useReturnFocus(handoffPoint(point), project.isSuccess);
+  if (needsSignIn(project.error)) return <LibrarySignIn />;
   if (isMissingProject(project)) return <ProjectMissing focus={focus} />;
   return (
     <>

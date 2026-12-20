@@ -2,6 +2,8 @@
 //! sign-in and sends a real H.264 clip as interleaved RTP; `fixtures/camera.h264` is ten frames of
 //! ffmpeg's test pattern, 64 by 48, baseline profile, a key frame every five, with SPS and PPS.
 
+#[path = "camera/bambu_identity.rs"]
+mod bambu_identity;
 mod common;
 
 use std::sync::Arc;
@@ -31,6 +33,7 @@ const SIGN_IN: &str = "maker:s3cret";
 /// A Bambu printer's LAN access code, and how its camera is signed in to with it.
 const ACCESS_CODE: &str = "1234abcd";
 const BAMBU_SIGN_IN: &str = "bblp:1234abcd";
+const SERIAL: &str = "0938AC5B0600334";
 
 /// The clip's NAL units, grouped into frames: each frame ends at its slice.
 fn frames() -> Vec<Vec<Vec<u8>>> {
@@ -90,14 +93,22 @@ async fn camera_sending(order: Order) -> (String, Camera) {
     camera_serving(order, None).await
 }
 
-/// A fake RTSP camera behind TLS with a self-signed certificate, as a Bambu printer serves it.
+/// A fake Bambu RTSP camera with a certificate for the saved printer.
 async fn camera_over_tls() -> (String, Camera) {
-    camera_serving(Order::Shown, Some(self_signed())).await
+    camera_serving(Order::Shown, Some(bambu_tls())).await
 }
 
-/// TLS with a self-signed certificate, as a Bambu printer serves its cameras.
-fn self_signed() -> tokio_rustls::TlsAcceptor {
-    let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()]).unwrap();
+fn bambu_tls() -> tokio_rustls::TlsAcceptor {
+    tls_acceptor(test_support::bambu_ca().issue(SERIAL), &[])
+}
+
+fn tls_acceptor(
+    certificate: rcgen::CertifiedKey<rcgen::KeyPair>,
+    intermediates: &[Vec<u8>],
+) -> tokio_rustls::TlsAcceptor {
+    let chain = std::iter::once(certificate.cert.der().clone())
+        .chain(intermediates.iter().cloned().map(Into::into))
+        .collect();
     let key =
         rustls::pki_types::PrivateKeyDer::Pkcs8(certificate.signing_key.serialize_der().into());
     #[allow(deprecated)]
@@ -106,7 +117,7 @@ fn self_signed() -> tokio_rustls::TlsAcceptor {
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_no_client_auth()
-        .with_single_cert(vec![certificate.cert.der().clone()], key)
+        .with_single_cert(chain, key)
         .unwrap();
     tokio_rustls::TlsAcceptor::from(Arc::new(config))
 }
@@ -134,13 +145,13 @@ async fn answer(
     tls: Option<tokio_rustls::TlsAcceptor>,
     address: String,
     order: Order,
-    open: Open,
+    _open: Open,
 ) {
     match tls {
-        None => connection(stream, address, order, false, open).await,
+        None => connection(stream, address, order, false).await,
         Some(tls) => {
             if let Ok(stream) = tls.accept(stream).await {
-                connection(stream, address, order, true, open).await;
+                connection(stream, address, order, true).await;
             }
         }
     }
@@ -248,7 +259,7 @@ fn packets(frame: &[Vec<u8>], sequence: &mut u16, timestamp: u32) -> Vec<u8> {
 
 /// Answers one client: Basic sign-in for DESCRIBE, then the clip on a loop at ten frames a second.
 /// Over TLS, a request whose address says `rtsp://` is redirected, as a Bambu printer does.
-async fn connection<S>(stream: S, address: String, order: Order, tls: bool, _open: Open)
+async fn connection<S>(stream: S, address: String, order: Order, tls: bool)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'static,
 {
@@ -425,6 +436,7 @@ async fn the_card_sees_the_camera_kind_and_address_but_never_its_password() {
         204
     );
     assert_eq!(listed(&app).await["camera"], Value::Null);
+    assert_eq!(snapshot(&app, id).await.status(), 404);
 }
 
 #[tokio::test]
@@ -573,14 +585,18 @@ async fn image(app: &App, id: Uuid) -> (u16, Value) {
         .unwrap();
     let status = response.status().as_u16();
     drop(response);
-    let failure = reqwest::get(format!("{}/api/printers/{id}/camera/failure", app.url))
+    (status, camera_failure(app, id).await)
+}
+
+async fn camera_failure(app: &App, id: Uuid) -> Value {
+    let response = reqwest::get(format!("{}/api/printers/{id}/camera/failure", app.url))
         .await
         .unwrap();
-    let why = match failure.status().as_u16() {
+    match response.status().as_u16() {
         204 => Value::Null,
-        _ => failure.json().await.unwrap(),
-    };
-    (status, why)
+        200 => response.json().await.unwrap(),
+        other => panic!("unexpected camera failure status {other}"),
+    }
 }
 
 #[tokio::test]
@@ -792,11 +808,12 @@ async fn bambu_printer(db: &common::Database, model: &str, camera_port: u16) -> 
     let id = Uuid::new_v4();
     sqlx::query(
         "insert into printers (id, name, protocol, address, access_token, status, model, access_user, serial)
-         values ($1, 'H3C', 'bambu', '127.0.0.1:9', $2, 'connected', $3, 'bblp', '0938AC5B0600334')",
+         values ($1, 'H3C', 'bambu', '127.0.0.1:9', $2, 'connected', $3, 'bblp', $4)",
     )
     .bind(id)
     .bind(ACCESS_CODE)
     .bind(model)
+    .bind(SERIAL)
     .execute(&db.pool)
     .await
     .unwrap();
@@ -839,7 +856,7 @@ async fn a_bambu_camera_that_turns_prism3d_away_asks_for_liveview() {
 async fn chamber_camera(access_code: &'static str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
-    let tls = self_signed();
+    let tls = bambu_tls();
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             tokio::spawn(chamber_connection(tls.clone(), stream, access_code));
@@ -849,9 +866,16 @@ async fn chamber_camera(access_code: &'static str) -> String {
 }
 
 async fn chamber_connection(tls: tokio_rustls::TlsAcceptor, stream: TcpStream, access_code: &str) {
-    let Ok(mut stream) = tls.accept(stream).await else {
+    let Ok(stream) = tls.accept(stream).await else {
         return;
     };
+    chamber_frames(stream, access_code).await;
+}
+
+async fn chamber_frames(
+    mut stream: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    access_code: &str,
+) {
     let mut sign_in = [0; 80];
     if stream.read_exact(&mut sign_in).await.is_err() {
         return;
@@ -987,6 +1011,18 @@ async fn a_camera_that_cannot_give_a_snapshot_says_why() {
     assert_eq!(
         response.json::<Value>().await.unwrap(),
         json!({"error": "unreachable"})
+    );
+}
+
+#[tokio::test]
+async fn a_manually_entered_rtsps_camera_reports_an_unsupported_snapshot() {
+    let db = common::database().await;
+    let (app, id) = workshop(&db, "rtsps://127.0.0.1:9/stream").await;
+    let response = snapshot(&app, id).await;
+    assert_eq!(response.status(), 502);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"error": "unsupported"})
     );
 }
 

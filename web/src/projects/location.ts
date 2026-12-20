@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { SearchResult } from "./data/api";
 import { newId } from "./data/id";
-import { LIBRARY, WORKSPACE } from "./paths";
+import { DISCOVER, LIBRARY, projectPath, WORKSPACE } from "./paths";
 
-export { LIBRARY, WORKSPACE };
+export { DISCOVER, LIBRARY, WORKSPACE };
 export const IMPORT_PROJECT = `${LIBRARY}/import`;
-export const DISCOVER = "/projects/";
 export const ADD_DESIGN = "add-design";
 
 export function projectAddress(id: string) {
@@ -13,7 +12,7 @@ export function projectAddress(id: string) {
 }
 
 export function projectId(path: string) {
-  const segment = /^\/projects\/library\/([^/]+)$/.exec(path)?.[1];
+  const segment = /^\/library\/([^/]+)$/.exec(path)?.[1];
   if (!segment) return null;
   try {
     return decodeURIComponent(segment);
@@ -22,7 +21,7 @@ export function projectId(path: string) {
   }
 }
 
-const pathAt = () => window.location.pathname.replace(/\/+$/, "");
+const pathAt = () => projectPath(window.location.pathname);
 const navigation = new EventTarget();
 
 /** Carried only through in-app navigation, never in the address or history. */

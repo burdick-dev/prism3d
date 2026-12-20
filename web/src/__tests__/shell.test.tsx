@@ -23,8 +23,8 @@ describe("the shell's navigation", () => {
         <p>Page</p>
       </Shell>,
     );
-    expect(screen.getByRole("link", { name: "Library" }).getAttribute("href")).toBe("/projects/library");
-    expect(screen.getByRole("link", { name: "Workspace" }).getAttribute("href")).toBe("/projects/workspace");
+    expect(screen.getByRole("link", { name: "Library" }).getAttribute("href")).toBe("/library");
+    expect(screen.getByRole("link", { name: "Workspace" }).getAttribute("href")).toBe("/workspace");
     expect(screen.queryByRole("link", { name: "Projects" })).toBeNull();
   });
 
@@ -44,8 +44,8 @@ describe("the shell's navigation", () => {
     expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "/",
       "/filament",
-      "/projects/library",
-      "/projects/workspace",
+      "/library",
+      "/workspace",
     ]);
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Expand sidebar" }));
@@ -99,10 +99,7 @@ describe("the shell's navigation", () => {
       </Shell>,
     );
     const nav = within(screen.getByRole("navigation", { name: "Main" }));
-    expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "/projects/library",
-      "/projects/workspace",
-    ]);
+    expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/library", "/workspace"]);
     expect(nav.getByRole("link", { name: "Workspace", current: "page" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   });

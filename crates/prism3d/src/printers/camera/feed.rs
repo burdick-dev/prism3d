@@ -3,30 +3,25 @@
 //! frame, or an MJPEG camera's last frame). A camera is closed a while after its last viewer leaves.
 
 use std::collections::HashMap;
-use std::hash::DefaultHasher;
-use std::hash::Hash;
-use std::hash::Hasher;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::task::AbortHandle;
-use url::Url;
+use uuid::Uuid;
 
-use super::Kind;
 use super::WAIT;
-use super::chamber;
 use super::failure::Failure;
-use super::kind;
-use super::mjpeg;
 use super::pieces::Feed;
 use super::pieces::Keep;
 use super::pieces::Piece;
 use super::queue::Read;
 use super::queue::Reader;
-use super::rtsp;
+use super::source::Key;
+use super::source::Source;
 use super::still::Still;
+use crate::BambuTrust;
 
 /// One person watching a camera.
 pub struct Viewer {
@@ -86,20 +81,21 @@ impl Viewer {
     }
 }
 
-/// The cameras open now, by address.
+/// The cameras open now, by connection target.
 #[derive(Clone)]
 pub struct Cameras(Arc<Inner>);
 
 struct Inner {
-    open: Mutex<HashMap<String, Open>>,
+    open: Mutex<HashMap<Key, Open>>,
     linger: Duration,
     /// Without an overall timeout, which would cut an MJPEG stream short.
     http: reqwest::Client,
     /// The port every Bambu printer's camera is reached on, in place of its model's own.
     bambu_port: Option<u16>,
-    /// Why each camera last failed, for an image that cannot say, by a digest of its address so
-    /// the address's secrets are not kept.
-    failures: Mutex<HashMap<u64, Failure>>,
+    bambu_trust: BambuTrust,
+    salt: Uuid,
+    /// Why each camera last failed, for an image that cannot say.
+    failures: Mutex<HashMap<Key, Failure>>,
 }
 
 struct Open {
@@ -114,16 +110,23 @@ impl Cameras {
     /// Cameras that stay open for `linger` after their last viewer leaves, so a person who
     /// closes and reopens the camera does not wait for it to connect again.
     pub fn new(linger: Duration) -> Self {
-        Self::reaching(linger, None)
+        Self::reaching(linger, None, BambuTrust::default())
     }
 
     /// Cameras as `new` gives them, but reaching every Bambu printer's camera, of either kind, on
     /// `bambu_port`, as a test's fake printer serves it.
     pub fn with_bambu_port(linger: Duration, bambu_port: u16) -> Self {
-        Self::reaching(linger, Some(bambu_port))
+        Self::reaching(linger, Some(bambu_port), BambuTrust::default())
     }
 
-    fn reaching(linger: Duration, bambu_port: Option<u16>) -> Self {
+    /// A camera registry sharing `trust` with the printer sessions. It starts without any
+    /// feeds or failures from the previous trust policy.
+    #[must_use]
+    pub fn trusting_bambu(self, trust: BambuTrust) -> Self {
+        Self::reaching(self.0.linger, self.0.bambu_port, trust)
+    }
+
+    fn reaching(linger: Duration, bambu_port: Option<u16>, bambu_trust: BambuTrust) -> Self {
         let http = reqwest::Client::builder()
             .connect_timeout(WAIT)
             .build()
@@ -132,24 +135,26 @@ impl Cameras {
             open: Mutex::new(HashMap::new()),
             linger,
             bambu_port,
+            bambu_trust,
             http,
+            salt: Uuid::new_v4(),
             failures: Mutex::new(HashMap::new()),
         }))
     }
 
     /// The port every Bambu printer's camera is reached on, in place of its model's own.
-    pub fn bambu_port(&self) -> Option<u16> {
+    pub(super) fn bambu_port(&self) -> Option<u16> {
         self.0.bambu_port
     }
 
-    /// Starts watching the camera at `url`, opening it if nobody is watching it yet.
-    pub fn watch(&self, url: &Url) -> Viewer {
-        let key = url.as_str().to_string();
+    /// Starts watching `source`, opening it if nobody is watching it yet.
+    pub(super) fn watch(&self, source: &Source) -> Viewer {
+        let key = source.key(self.0.salt);
         let feed = {
             let mut open = self.0.open.lock().expect("open cameras");
             let entry = open
-                .entry(key.clone())
-                .or_insert_with(|| self.open(key.clone(), url.clone()));
+                .entry(key)
+                .or_insert_with(|| self.open(key, source.clone()));
             entry.viewers += 1;
             entry.feed.clone()
         };
@@ -172,8 +177,8 @@ impl Cameras {
 
     /// The camera's newest picture as a JPEG, opening the camera for a moment if nobody is
     /// watching it. An H.264 camera's newest key frame is decoded.
-    pub async fn snapshot(&self, url: &Url) -> Result<Bytes, Failure> {
-        let mut viewer = self.watch(url);
+    pub(in crate::printers) async fn snapshot(&self, source: &Source) -> Result<Bytes, Failure> {
+        let mut viewer = self.watch(source);
         let still = tokio::time::timeout(WAIT, viewer.still())
             .await
             .map_err(|_| Failure::Unreachable)??;
@@ -184,39 +189,32 @@ impl Cameras {
             .ok_or(Failure::Unsupported)
     }
 
-    /// Why the camera at `url` last failed, unless it is showing frames now. Opening it again
+    /// Why `source` last failed, unless it is showing frames now. Opening it again
     /// does not forget why, so a viewer whose image failed still learns why after another opens it.
-    pub fn failure(&self, url: &Url) -> Option<Failure> {
+    pub(super) fn failure(&self, source: &Source) -> Option<Failure> {
+        let key = source.key(self.0.salt);
         let open = self.0.open.lock().expect("open cameras");
-        if open
-            .get(url.as_str())
-            .is_some_and(|entry| entry.feed.showing())
-        {
+        if open.get(&key).is_some_and(|entry| entry.feed.showing()) {
             return None;
         }
         drop(open);
         let failures = self.0.failures.lock().expect("camera failures");
-        failures.get(&digest(url)).copied()
+        failures.get(&key).copied()
     }
 
-    fn open(&self, key: String, url: Url) -> Open {
+    fn open(&self, key: Key, source: Source) -> Open {
         let feed = Arc::new(Feed::new());
         let cameras = self.clone();
         let reading = feed.clone();
         let task = tokio::spawn(async move {
-            let failure = match kind(&url) {
-                Kind::Rtsp => rtsp::read(&url, &reading).await,
-                Kind::Mjpeg if url.scheme() == super::bambu::CHAMBER_SCHEME => {
-                    chamber::read(&url, &reading).await
-                }
-                Kind::Mjpeg => mjpeg::read(&cameras.0.http, &url, &reading).await,
-                Kind::Unsupported => Failure::Unsupported,
-            };
+            let failure = source
+                .read(&cameras.0.http, &cameras.0.bambu_trust, &reading)
+                .await;
             let failures = &cameras.0.failures;
             failures
                 .lock()
                 .expect("camera failures")
-                .insert(digest(&url), failure);
+                .insert(key, failure);
             reading.send(Piece::Failed(failure), Keep::After(0));
             cameras.close(&key, &reading, |_| true);
         });
@@ -229,7 +227,7 @@ impl Cameras {
     }
 
     /// Forgets the camera at `key` if it is still `feed` and `ready` agrees, and stops reading it.
-    fn close(&self, key: &str, feed: &Arc<Feed>, ready: impl FnOnce(&Open) -> bool) {
+    fn close(&self, key: &Key, feed: &Arc<Feed>, ready: impl FnOnce(&Open) -> bool) {
         let mut open = self.0.open.lock().expect("open cameras");
         let current = open
             .get(key)
@@ -240,17 +238,10 @@ impl Cameras {
     }
 }
 
-/// What a camera's failure is kept by.
-fn digest(url: &Url) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    url.as_str().hash(&mut hasher);
-    hasher.finish()
-}
-
 /// Counts a viewer while it lives, and starts the linger when the last one leaves.
 struct Watch {
     cameras: Cameras,
-    key: String,
+    key: Key,
     feed: Arc<Feed>,
 }
 
@@ -270,7 +261,7 @@ impl Drop for Watch {
         entry.lingers += 1;
         let armed = entry.lingers;
         let cameras = self.cameras.clone();
-        let key = self.key.clone();
+        let key = self.key;
         let feed = self.feed.clone();
         tokio::spawn(async move {
             tokio::time::sleep(cameras.0.linger).await;
@@ -284,11 +275,16 @@ impl Drop for Watch {
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
+    use url::Url;
 
     use super::*;
 
-    /// Cameras with one open at `url` that reads nothing, so only viewers decide when it closes.
-    fn open_camera(linger: Duration, url: &Url) -> (Cameras, Arc<Feed>) {
+    fn entered(address: &str) -> Source {
+        Source::Entered(Url::parse(address).unwrap())
+    }
+
+    /// Cameras with one open `source` that reads nothing, so only viewers decide when it closes.
+    fn open_camera(linger: Duration, source: &Source) -> (Cameras, Arc<Feed>) {
         let cameras = Cameras::new(linger);
         let feed = Arc::new(Feed::new());
         let task = tokio::spawn(std::future::pending::<()>()).abort_handle();
@@ -303,64 +299,69 @@ mod tests {
             .open
             .lock()
             .unwrap()
-            .insert(url.to_string(), entry);
+            .insert(source.key(cameras.0.salt), entry);
         (cameras, feed)
     }
 
-    fn is_open(cameras: &Cameras, url: &Url) -> bool {
-        cameras.0.open.lock().unwrap().contains_key(url.as_str())
+    fn is_open(cameras: &Cameras, source: &Source) -> bool {
+        cameras
+            .0
+            .open
+            .lock()
+            .unwrap()
+            .contains_key(&source.key(cameras.0.salt))
     }
 
-    fn failed(cameras: &Cameras, url: &Url, failure: Failure) {
+    fn failed(cameras: &Cameras, source: &Source, failure: Failure) {
         let mut failures = cameras.0.failures.lock().unwrap();
-        failures.insert(digest(url), failure);
+        failures.insert(source.key(cameras.0.salt), failure);
     }
 
     #[tokio::test]
     async fn why_a_camera_failed_outlasts_opening_it_again() {
-        let url = Url::parse("http://maker:s3cret@127.0.0.1:9/webcam/webrtc").unwrap();
+        let source = entered("http://maker:s3cret@127.0.0.1:9/webcam/webrtc");
         let cameras = Cameras::new(Duration::from_secs(10));
-        failed(&cameras, &url, Failure::Page);
+        failed(&cameras, &source, Failure::Page);
         // Another viewer opens it; this test does not yield, so the camera is not read yet.
-        let _viewer = cameras.watch(&url);
-        assert_eq!(cameras.failure(&url), Some(Failure::Page));
+        let _viewer = cameras.watch(&source);
+        assert_eq!(cameras.failure(&source), Some(Failure::Page));
     }
 
     #[tokio::test]
     async fn a_camera_showing_frames_has_not_failed() {
-        let url = Url::parse("http://maker:s3cret@camera/webcam/webrtc").unwrap();
-        let (cameras, feed) = open_camera(Duration::from_secs(10), &url);
-        failed(&cameras, &url, Failure::Page);
-        assert_eq!(cameras.failure(&url), Some(Failure::Page));
+        let source = entered("http://maker:s3cret@camera/webcam/webrtc");
+        let (cameras, feed) = open_camera(Duration::from_secs(10), &source);
+        failed(&cameras, &source, Failure::Page);
+        assert_eq!(cameras.failure(&source), Some(Failure::Page));
         let frame = Piece::Frame {
             bytes: Bytes::from_static(b"jpeg"),
             key: true,
         };
         feed.send(frame, Keep::After(0));
-        assert_eq!(cameras.failure(&url), None);
+        assert_eq!(cameras.failure(&source), None);
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_snapshot_gives_the_picture_a_camera_holds_without_waiting_for_its_next_frame() {
-        let url = Url::parse("rtsp://camera/stream").unwrap();
-        let (cameras, feed) = open_camera(Duration::from_secs(10), &url);
+        let source = entered("rtsp://camera/stream");
+        let (cameras, feed) = open_camera(Duration::from_secs(10), &source);
         let jpeg = Bytes::from_static(b"\xff\xd8 held");
         // Held, though no frame a new viewer could start from has been sent.
         feed.keep_still(Still::Jpeg(jpeg.clone()));
-        assert_eq!(cameras.snapshot(&url).await, Ok(jpeg));
+        assert_eq!(cameras.snapshot(&source).await, Ok(jpeg));
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_camera_stays_open_for_the_whole_linger_after_its_latest_viewer_leaves() {
-        let url = Url::parse("rtsp://camera/stream").unwrap();
-        let (cameras, _feed) = open_camera(Duration::from_secs(10), &url);
-        drop(cameras.watch(&url));
+        let source = entered("rtsp://camera/stream");
+        let (cameras, _feed) = open_camera(Duration::from_secs(10), &source);
+        drop(cameras.watch(&source));
         tokio::time::sleep(Duration::from_secs(5)).await;
-        drop(cameras.watch(&url));
+        drop(cameras.watch(&source));
         // The first leave's linger ends here; the second one's does not.
         tokio::time::sleep(Duration::from_secs(6)).await;
-        assert!(is_open(&cameras, &url));
+        assert!(is_open(&cameras, &source));
         tokio::time::sleep(Duration::from_secs(5)).await;
-        assert!(!is_open(&cameras, &url));
+        assert!(!is_open(&cameras, &source));
     }
 }

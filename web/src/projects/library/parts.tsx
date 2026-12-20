@@ -1,5 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
+import { loginPath } from "../../sign-in/flow";
 import { Banner, Button } from "../../ui";
 import { IMPORT_PROJECT, type ImportContext, LIBRARY } from "../location";
 import { ProjectLink } from "../project-link";
@@ -57,6 +58,18 @@ export function NoStorageLocation() {
         Set up Library
       </a>
     </Banner>
+  );
+}
+
+export function LibrarySignIn() {
+  const { pathname, search, hash } = window.location;
+  return (
+    <section className="card project-panel">
+      <Banner>Library requires sign-in. Sign in again to continue.</Banner>
+      <a className="project-open" href={loginPath(pathname + search + hash)}>
+        Sign in
+      </a>
+    </section>
   );
 }
 

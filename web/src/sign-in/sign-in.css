@@ -1,3 +1,8 @@
+.gate-card a:not(.continue) {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+
 .join summary {
   cursor: pointer;
   color: var(--accent);

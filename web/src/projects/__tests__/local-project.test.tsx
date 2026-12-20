@@ -7,7 +7,7 @@ import type { Project } from "../data/library-api";
 import { detail, endpoint, history, mesh, project, ready } from "./directory-fixtures";
 import { archive, storagePath, workshop } from "./fixtures";
 
-const library = "/projects/library";
+const library = "/library";
 const path = `${library}/bracket`;
 const original = { file_name: "bracket.step", size: mesh.size, sha256: mesh.sha256 };
 const local = {

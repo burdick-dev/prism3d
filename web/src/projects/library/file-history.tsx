@@ -93,10 +93,14 @@ function FileTitle({ name }: { name: string }) {
   return <Heading className="library-subtitle">{name}</Heading>;
 }
 
+const originLabels: Partial<Record<FileRevision["origin"], string>> = {
+  attributed_import: "Imported file",
+  own_design: "Imported file",
+  local_upload: "Local upload",
+};
+
 function revisionSummary(number: number, parent?: number, origin?: FileRevision["origin"]) {
-  const imported = origin === "attributed_import" || origin === "own_design";
-  const local = imported ? "Imported file" : origin === "local_upload" && "Local upload";
-  const ancestry = parent ? `From revision ${parent}` : local;
+  const ancestry = parent ? `From revision ${parent}` : origin && originLabels[origin];
   return [`Revision ${number}`, ancestry].filter(Boolean).join(" · ");
 }
 

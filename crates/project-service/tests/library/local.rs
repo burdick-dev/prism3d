@@ -378,6 +378,40 @@ async fn the_import_scope_is_a_precondition_not_authentication_or_an_upload_head
 }
 
 #[tokio::test]
+async fn too_many_3mf_parts_reports_an_unpacking_limit_without_committing_the_import() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let profile = Uuid::new_v4();
+    let id = Uuid::new_v4();
+    let destination = location(&api, profile).await;
+    // Cross the 2,048-entry boundary with a small archive, not a large upload.
+    let mut zip = ZipWriter::new_append(Cursor::new(fixture())).unwrap();
+    for index in PARTS.len()..2049 {
+        zip.start_file(
+            format!("Metadata/{index}.txt"),
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+    }
+    let archive = zip.finish().unwrap().into_inner();
+    let request = upload(id, destination, FILE_NAME, &archive);
+    let rejected = response_json(send(&api, profile, request).await, 413).await;
+    assert_eq!(
+        rejected["error"],
+        "This 3MF exceeds the unpacking limit for expanded data or parts. Try re-exporting the model."
+    );
+    response_json(
+        api.get(&format!("/receipts/{id}"), Some(profile)).await,
+        404,
+    )
+    .await;
+    assert_eq!(
+        response_json(api.get("", Some(profile)).await, 200).await["projects"],
+        json!([])
+    );
+}
+
+#[tokio::test]
 async fn a_large_3mf_round_trips_without_a_compressed_file_cutoff() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;

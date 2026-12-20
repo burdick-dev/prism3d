@@ -33,6 +33,13 @@ test("a destination and grouping are required but credit is optional", () => {
   expect(creditPlan(plan && { ...plan, location_id: "" }, new Map()).plan).toBeNull();
 });
 
+test("clearing an optional credit field does not block or discard the remaining attribution", () => {
+  const attribution = { creator: "Designer", license: undefined, source_url: undefined };
+  const result = creditPlan(plan, new Map([["profile", { attribution }]]));
+  expect(result.blocked).toEqual([]);
+  expect(JSON.parse(JSON.stringify(result.plan)).entries[1].attribution).toEqual({ creator: "Designer" });
+});
+
 test("credit stays with its exact entry without forwarding old declarations", () => {
   const attribution = { creator: "Designer", profile_author: "Author", license: "Personal use" };
   const legacy = { attribution, permission: { basis: "permission", evidence: { reference: "Private letter" } } };

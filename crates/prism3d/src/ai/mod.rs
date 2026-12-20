@@ -2,6 +2,7 @@
 //! profile uses and any signed-in profile sets. A saved key is sealed with the deployment's
 //! settings key and never sent back to the browser.
 
+mod chatgpt;
 mod check;
 mod choices;
 mod http;
@@ -21,6 +22,7 @@ pub use vault::SettingsKey;
 /// reply is cached.
 pub(crate) fn routes() -> axum::Router<crate::app::AppState> {
     http::routes()
+        .merge(chatgpt::routes())
         .merge(choices::routes())
         .layer(axum::middleware::map_response(http::no_store))
 }

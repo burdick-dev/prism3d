@@ -108,6 +108,15 @@ pub async fn add(pool: &PgPool, id: Uuid, writing: &Writing<'_>) -> Result<Outco
     Ok(added.map_or(Outcome::Duplicate, Outcome::Saved))
 }
 
+/// A write's outcome: saved, or a duplicate of a provider connected once.
+fn written(saved: Result<Saved, sqlx::Error>) -> Result<Outcome, sqlx::Error> {
+    match saved {
+        Ok(saved) => Ok(Outcome::Saved(saved)),
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Ok(Outcome::Duplicate),
+        Err(error) => Err(error),
+    }
+}
+
 /// Changes a provider. Without a new key, the one it has stays while its address does. The row is
 /// locked first, so a key another change puts in meanwhile is never undone.
 pub async fn change(
@@ -173,17 +182,13 @@ async fn update(
     .bind(sealed)
     .fetch_one(change)
     .await;
-    match updated {
-        Ok(saved) => Ok(Outcome::Saved(saved)),
-        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Ok(Outcome::Duplicate),
-        Err(error) => Err(error),
-    }
+    written(updated)
 }
 
 /// Why a save that would keep `sealed` is refused, if it is.
 /// A save that seals a key first holds the settings key's check value, before any provider row,
 /// in the order the start-up check takes them, so the two never wait on each other.
-async fn refusal(
+pub(super) async fn refusal(
     change: &mut PgConnection,
     writing: &Writing<'_>,
 ) -> Result<Option<Outcome>, sqlx::Error> {
@@ -198,10 +203,14 @@ fn key_needed(writing: &Writing<'_>, sealed: Option<&[u8]>) -> Option<Outcome> {
     (writing.kind.native() && sealed.is_none()).then_some(Outcome::KeyNeeded)
 }
 
-pub async fn remove(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
-    let removed = sqlx::query("delete from ai_providers where id = $1")
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(removed.rows_affected() > 0)
+/// Removes the provider `id`; answers what it was, or none when it was not connected.
+pub async fn remove(pool: &PgPool, id: Uuid) -> Result<Option<Saved>, sqlx::Error> {
+    sqlx::query_as(concat!(
+        "delete from ai_providers where id = $1 and kind = any($2) returning ",
+        columns!()
+    ))
+    .bind(id)
+    .bind(Kind::KNOWN)
+    .fetch_optional(pool)
+    .await
 }

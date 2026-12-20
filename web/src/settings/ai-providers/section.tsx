@@ -3,7 +3,9 @@ import { Banner, Button } from "../../ui";
 import { SettingsHeading } from "../heading";
 import { useResource } from "../home-assistant/use-resource";
 import { signInToSettings } from "../paths";
-import { type Kind, kindLabel, type Provider, type Providers, providerName, readProviders } from "./api";
+import { kindLabel, type Provider, type Providers, providerName, readProviders } from "./api";
+import { ChatgptSignIn } from "./chatgpt";
+import { ChooseKind } from "./choose-kind";
 import { ConfirmHost, ConnectForm, Connecting } from "./connect-form";
 import { ProviderDetails } from "./provider";
 import { useProviders } from "./use-providers";
@@ -60,7 +62,7 @@ function ProviderSettings({ initial }: { initial: Providers }) {
       return (
         <ChooseKind
           connected={editor.saved.providers}
-          onChoose={(kind) => show({ at: "form", kind })}
+          onChoose={(kind) => show(kind === "chatgpt" ? { at: "chatgpt" } : { at: "form", kind })}
           onCancel={list}
         />
       );
@@ -89,6 +91,18 @@ function ProviderSettings({ initial }: { initial: Providers }) {
           address={view.draft.address.trim()}
           onConfirm={() => void connect(view.kind, view.draft, view.editing, true)}
           onCancel={() => show({ at: "form", kind: view.kind, editing: view.editing, draft: view.draft })}
+        />
+      );
+    case "chatgpt":
+      return (
+        <ChatgptSignIn
+          replacing={view.replacing}
+          error={error}
+          onSignedIn={(provider) => editor.signedIn(provider, view.replacing)}
+          onSettled={(why) => editor.settledSignIn(view.replacing, why)}
+          onBack={() =>
+            view.replacing ? show({ at: "provider", provider: view.replacing, checked: false }) : show({ at: "choose" })
+          }
         />
       );
     case "provider":
@@ -170,7 +184,7 @@ function Connections({
         <li key={provider.id}>
           <button type="button" className="ai-row" disabled={busy} onClick={() => onOpen(provider)}>
             <span>{providerName(provider)}</span>
-            <span className="quiet">{provider.has_key ? "Key saved" : "No key"}</span>
+            <span className="quiet">{saved(provider)}</span>
           </button>
         </li>
       ))}
@@ -178,62 +192,8 @@ function Connections({
   );
 }
 
-const kinds: { kind: Kind; detail: string }[] = [
-  { kind: "anthropic", detail: "Native API · HTTPS · API key" },
-  { kind: "openai", detail: "Native API · HTTPS · API key" },
-  { kind: "gemini", detail: "Native API · HTTPS · API key" },
-  { kind: "xai", detail: "Native API · HTTPS · API key" },
-  { kind: "openai_compatible", detail: "Ollama, LM Studio, vLLM or OpenRouter · Address and optional key" },
-];
-
-/** Whether `kind` is a native provider already connected: one has no address, so it is connected only once. */
-function taken(kind: Kind, connected: Provider[]) {
-  return kind !== "openai_compatible" && connected.some((provider) => provider.kind === kind);
-}
-
-function ChooseKind({
-  connected,
-  onChoose,
-  onCancel,
-}: {
-  connected: Provider[];
-  onChoose: (kind: Kind) => void;
-  onCancel: () => void;
-}) {
-  return (
-    <div className="ai-panel">
-      <h3>Choose a provider</h3>
-      <ul className="ai-list" aria-label="Provider kinds">
-        {kinds.map(({ kind, detail }) => (
-          <li key={kind}>
-            <KindRow kind={kind} detail={detail} taken={taken(kind, connected)} onChoose={onChoose} />
-          </li>
-        ))}
-      </ul>
-      <div className="actions">
-        <Button type="button" variant="secondary" onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function KindRow({
-  kind,
-  detail,
-  taken,
-  onChoose,
-}: {
-  kind: Kind;
-  detail: string;
-  taken: boolean;
-  onChoose: (kind: Kind) => void;
-}) {
-  return (
-    <button type="button" className="ai-row" disabled={taken} onClick={() => onChoose(kind)}>
-      <span>{kindLabel[kind]}</span>
-      <span className="quiet">{taken ? "Already connected" : detail}</span>
-    </button>
-  );
+/** What a list row says is saved: ChatGPT's sign-in, or a key. */
+function saved(provider: Provider) {
+  if (provider.kind === "chatgpt") return "Signed in";
+  return provider.has_key ? "Key saved" : "No key";
 }

@@ -29,7 +29,7 @@ test("a spool's badge says it is finished with, or where it is when that is wort
   expect(badge({ ...spool12, place: at("ams") })).toBe("In a printer");
   expect(badge({ ...spool12, place: at("external") })).toBe("In a printer");
   expect(badge({ ...spool12, place: at("dryer") })).toBe("Drying");
-  expect(badge({ ...spool12, place: null })).toBe("Not placed");
+  expect(badge({ ...spool12, place: null })).toBe("Holding");
   expect(badge({ ...spool12, place: at("shelf") })).toBeNull();
 });
 

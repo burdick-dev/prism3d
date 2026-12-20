@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::displace::Confirmed;
 use crate::finishing;
 use crate::history;
 use crate::history::Change;
@@ -64,8 +65,8 @@ pub(crate) async fn spot_text(
     position: Option<i32>,
 ) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(
-        "select spot_text(place_name(p.name, p.label, pr.name), p.column_count, $2::int, \
-         $3::int, $4::int) from places p left join printers pr on pr.id = p.printer_id \
+        "select spot_text(place_name(p.name, p.label, pr.name), p.column_count, p.row_count, \
+         $2::int, $3::int, $4::int) from places p left join printers pr on pr.id = p.printer_id \
          where p.id = $1",
     )
     .bind(place)
@@ -194,6 +195,11 @@ pub(crate) async fn place_it(
         None => (None, None, None),
     };
     let target = place.as_ref().map(|place| place.id);
+    // A previous version could put multiple spools in one position on add. A confirmed
+    // placement must also settle that position when the chosen spool is already there.
+    if let Some(place) = &place {
+        crate::displace::displace(change, place.id, &place.kind, position, spool).await?;
+    }
     if from.place_id == target && from.spot() == spot && from.position == position {
         return Ok(());
     }
@@ -250,9 +256,6 @@ async fn store(
     .bind(position)
     .execute(&mut **change)
     .await?;
-    if let (Some(id), Some(place)) = (*target, place.as_ref()) {
-        crate::displace::displace(change, id, &place.kind, position, spool).await?;
-    }
     let from_text = from_text(change, from).await?;
     let to_text = match target {
         Some(id) => spot_text(change, *id, spot, position).await?,
@@ -271,10 +274,15 @@ async fn store(
 pub async fn put(
     State(state): State<AppState>,
     Path(code): Path<SpoolCode>,
-    form: Result<Json<Destination>, JsonRejection>,
+    form: Result<Json<Confirmed<Destination>>, JsonRejection>,
 ) -> Result<Response, Failure> {
-    let Json(form) = form?;
-    move_spool(&state, &code, &form).await?;
+    let Json(Confirmed { form, expected }) = form?;
+    let mut change = state.pool.begin().await?;
+    if let Some(expected) = expected {
+        expected.check(&mut change, &form).await?;
+    }
+    move_to(&mut change, &code, &form).await?;
+    change.commit().await?;
     finishing::answer(&state, &code).await
 }
 

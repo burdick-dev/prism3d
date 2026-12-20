@@ -20,6 +20,8 @@ export type Form = {
   remaining: string;
   /** The RFID tag a printer read, for a spool added from its slot. */
   rfid: RfidTag | null;
+  /** The slot name displayed after choosing a tag. The service locates it by the RFID tag. */
+  pickedSlot?: string;
   /** The code of the AMS or external holder the slot is, for a spool added from its slot. */
   place: string | null;
   /** The slot's position in that AMS. */

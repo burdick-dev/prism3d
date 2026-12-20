@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { useMasonry } from "../../masonry";
 import { materialName } from "../../material";
 import { counted, grams, weight } from "../data/format";
-import { type Group, groupKey, type ListedSpool } from "../data/spools";
+import { type Group, groupKey, HOLDING, type ListedSpool } from "../data/spools";
 import { Link } from "../link";
 import { ListedCode } from "../listed-code";
 import { Meter } from "../meter";
@@ -73,7 +73,7 @@ export function SpoolRow({ spool }: { spool: ListedSpool }) {
           <Link href={`/filament/spools/${spool.code}`}>{color}</Link>
           <ListedCode code={spool.code} />
         </p>
-        {spool.place ? <p>{spool.place.path}</p> : null}
+        <p>{spool.place?.path ?? HOLDING}</p>
         {spool.to_choose ? (
           <p>
             {weight(spool.starting_grams)} ·{" "}

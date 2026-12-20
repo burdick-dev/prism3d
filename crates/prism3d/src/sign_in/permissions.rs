@@ -144,10 +144,55 @@ pub(super) async fn hold(
     caller: &Session,
     action: Action,
 ) -> Result<bool, sqlx::Error> {
+    if caller.expired() {
+        return Ok(false);
+    }
     let Some(actor) = access(db, caller.profile_id, caller.version).await? else {
         return Ok(false);
     };
-    Ok(actor.allows(action) && passkey_store::hold_way(db, caller.way, caller.profile_id).await?)
+    Ok(actor.allows(action)
+        && passkey_store::hold_way(db, caller.way, caller.profile_id).await?
+        && !caller.expired())
+}
+
+pub(crate) async fn hold_observed_print(
+    db: &mut PgConnection,
+    caller: &Session,
+    printer: Uuid,
+) -> Result<bool, sqlx::Error> {
+    hold(db, caller, observed_print(printer)).await
+}
+
+/// The first check rejects unauthorized operators before their request can reach a printer
+/// session. A write also holds this same operation's authorization through enqueue.
+pub(crate) async fn observed_print_caller(
+    state: &AppState,
+    headers: &HeaderMap,
+    printer: Uuid,
+) -> Result<Session, ApiError> {
+    let caller = session::current_session(state, headers)
+        .await
+        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let mut db = state
+        .pool
+        .acquire()
+        .await
+        .map_err(internal("recovery permission"))?;
+    let actor = access(&mut db, caller.profile_id, caller.version)
+        .await
+        .map_err(internal("recovery permission"))?;
+    if actor.is_some_and(|actor| actor.allows(observed_print(printer))) {
+        Ok(caller)
+    } else {
+        Err(ApiError::Status(StatusCode::FORBIDDEN))
+    }
+}
+
+fn observed_print(printer: Uuid) -> Action {
+    Action::Operate {
+        printer,
+        job: Job::Observed,
+    }
 }
 
 async fn access(
@@ -179,3 +224,6 @@ pub(super) async fn version(pool: &PgPool, profile: Uuid) -> Result<Option<i64>,
         .fetch_optional(pool)
         .await
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { fakeApi, resetFakeApi } from "../../../__tests__/fake-api";
+import { searched } from "../../../spool-search";
 import { assignSpool, candidatesOf } from "../slot-assign";
-import { colorDistance, matches, searched } from "../slot-match";
+import { colorDistance, matches } from "../slot-match";
 
 const spool = (code: string, kind: string | null, hex: string | null, grams = 800) => ({
   code,

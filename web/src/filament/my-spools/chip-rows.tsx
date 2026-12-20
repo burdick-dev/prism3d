@@ -1,7 +1,7 @@
 import { materialName } from "../../material";
 import { Chip } from "../catalog/filters";
 import { brandsOf, sameBrand } from "../data/spool-brands";
-import { materialsOf, type SpoolFilters } from "../data/spool-filters";
+import { materialsOf, outOfStock, placeOptions, type SpoolFilters } from "../data/spool-filters";
 import type { Shelf } from "../data/spools";
 import { Menu } from "../menu";
 import type { Change } from "./counts";
@@ -11,13 +11,40 @@ const SHOWN_BRANDS = 5;
 
 type RowProps = { shelf: Shelf; filters: SpoolFilters; change: Change };
 
-/** The materials row, and the brands row under it; a phone has neither. */
-export function ChipRows(props: RowProps) {
+/** Phones keep the place picker but leave out the material and brand rows. */
+export function ChipRows({ narrow, ...props }: RowProps & { narrow: boolean }) {
   return (
     <>
-      <Materials {...props} />
-      <Brands {...props} />
+      {outOfStock(props.filters) ? null : <PlaceFilter {...props} />}
+      {narrow ? null : <Materials {...props} />}
+      {narrow ? null : <Brands {...props} />}
     </>
+  );
+}
+
+/** Keep all occupied places available even when another filter hides their spools. */
+function PlaceFilter({ shelf, filters, change }: RowProps) {
+  const places = placeOptions(shelf.groups);
+  const { place } = filters;
+  const missing = place && !places.some(({ code }) => code === place);
+  function pick(code: string) {
+    const group = places.find((option) => option.code === code)?.group;
+    change({ place: code || null, in: code && group !== filters.in ? null : filters.in });
+  }
+  return (
+    <select
+      className={place ? "chip on" : "chip"}
+      aria-label="Place"
+      value={place ?? ""}
+      onChange={(event) => pick(event.target.value)}
+    >
+      {places.map(({ code, label }) => (
+        <option key={code} value={code}>
+          {label}
+        </option>
+      ))}
+      {missing ? <option value={place}>No spools at {place}</option> : null}
+    </select>
   );
 }
 

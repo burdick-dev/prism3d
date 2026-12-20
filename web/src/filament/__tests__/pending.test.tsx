@@ -150,7 +150,7 @@ describe("a place saving", () => {
     expect(screen.getByRole("dialog")).toBe(dialog);
 
     saving.send({ status: 201, body: { code: "NW2" } });
-    await screen.findByRole("region", { name: "Not placed" });
+    await screen.findByRole("region", { name: "Holding" });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

@@ -7,14 +7,17 @@ use super::{SendError, Session, Sessions, Tasks};
 use crate::printers::protocol::{Control, ControlError, Live};
 use crate::printers::store;
 
-pub(super) struct Command {
-    control: Control,
-    automatic: bool,
-    reply: oneshot::Sender<Result<(), ControlError>>,
+pub(super) enum Command {
+    Control {
+        control: Control,
+        automatic: bool,
+        reply: oneshot::Sender<Result<(), ControlError>>,
+    },
+    Recovery(super::recovery::Command),
 }
 
 impl Sessions {
-    fn commands(&self, id: Uuid) -> Result<mpsc::Sender<Command>, SendError> {
+    pub(super) fn commands(&self, id: Uuid) -> Result<mpsc::Sender<Command>, SendError> {
         let tasks = self
             .tasks
             .lock()
@@ -47,7 +50,7 @@ impl Sessions {
         let commands = self.commands(id)?;
         let (reply, answer) = oneshot::channel();
         commands
-            .send(Command {
+            .send(Command::Control {
                 control,
                 automatic,
                 reply,
@@ -62,19 +65,21 @@ impl Sessions {
 }
 
 impl Session {
-    pub(super) async fn obey(
-        &mut self,
-        Command {
-            control,
-            automatic,
-            reply,
-        }: Command,
-    ) {
-        let result = self.send_control(control.clone(), automatic).await;
-        if let Err(error) = result {
-            tracing::warn!(printer = %self.id, ?control, ?error, "control failed");
+    pub(super) async fn obey(&mut self, command: Command) {
+        match command {
+            Command::Recovery(command) => self.obey_recovery(command).await,
+            Command::Control {
+                control,
+                automatic,
+                reply,
+            } => {
+                let result = self.send_control(control.clone(), automatic).await;
+                if let Err(error) = result {
+                    tracing::warn!(printer = %self.id, ?control, ?error, "control failed");
+                }
+                let _ = reply.send(result);
+            }
         }
-        let _ = reply.send(result);
     }
 
     async fn send_control(
@@ -95,7 +100,7 @@ impl Session {
                 ControlError::Unreachable
             })?
             .ok_or(ControlError::Unreachable)?;
-        publish_if_current(&self.tasks, self.id, || {
+        publish_if_current(&self.tasks, self.id, ControlError::Unreachable, || {
             live.control(control, automatic, manual)
         })
     }
@@ -103,16 +108,19 @@ impl Session {
 
 /// Keep the registration locked through the publish; stopping or replacing a session must win or
 /// lose the race with the publish, not happen between the registration check and the publish.
-fn publish_if_current(
+pub(super) fn publish_if_current<T, E>(
     tasks: &Tasks,
     id: Uuid,
-    publish: impl FnOnce() -> Result<(), ControlError>,
-) -> Result<(), ControlError> {
-    let tasks = tasks.lock().map_err(|_| ControlError::Unreachable)?;
+    failure: E,
+    publish: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let Ok(tasks) = tasks.lock() else {
+        return Err(failure);
+    };
     if Session::is_current(&tasks, id) {
         publish()
     } else {
-        Err(ControlError::Unreachable)
+        Err(failure)
     }
 }
 
@@ -120,6 +128,10 @@ fn publish_if_current(
 mod tests {
     use super::*;
     use crate::printers::session::Handle;
+
+    fn unexpected_publish() -> Result<(), ControlError> {
+        panic!("a retired session published a command")
+    }
 
     #[tokio::test]
     async fn a_replaced_session_cannot_publish() {
@@ -135,7 +147,7 @@ mod tests {
         );
         let tasks = sessions.tasks.clone();
         let result = tokio::spawn(async move {
-            publish_if_current(&tasks, id, || panic!("replaced session published"))
+            publish_if_current(&tasks, id, ControlError::Unreachable, unexpected_publish)
         })
         .await
         .expect("session fails closed without calling publish");
@@ -158,9 +170,12 @@ mod tests {
             Err(SendError::Control(ControlError::Unreachable))
         );
         assert_eq!(
-            publish_if_current(&sessions.tasks, Uuid::new_v4(), || panic!(
-                "registry poisoned"
-            )),
+            publish_if_current(
+                &sessions.tasks,
+                Uuid::new_v4(),
+                ControlError::Unreachable,
+                unexpected_publish
+            ),
             Err(ControlError::Unreachable)
         );
     }

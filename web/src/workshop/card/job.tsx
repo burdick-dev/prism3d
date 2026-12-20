@@ -4,8 +4,8 @@ import { noDetails, plateAndLayer } from "../data/details";
 import { errorDetail, levelLabel, panelError, RAN_OUT } from "../data/errors";
 import { formatLeft, type Printer, progressPercent, type Reach, secondsLeft } from "../data/printers";
 import type { Outcome } from "../data/requests";
-import { ErrorPanel } from "./error-panel";
 import { EndedHeadline, endedDetail, isEnded, PlatePrompt } from "./job-end";
+import { JobFault } from "./job-fault";
 import { heldLine, pausedHeadline } from "./job-paused";
 import { JobBar, StateLine } from "./job-state";
 import { PlateImage } from "./plate-image";
@@ -24,11 +24,13 @@ export function CardJob({
   printer,
   state,
   onPlateCleared,
+  offerRecovery,
   printTotal,
 }: {
   printer: Printer;
   state: Reach;
   printTotal?: string;
+  offerRecovery?: boolean;
   /** Says the plate is clear; without it the prompt is not offered. */
   onPlateCleared?: () => Promise<Outcome>;
 }) {
@@ -43,11 +45,14 @@ export function CardJob({
       <JobLine printer={printer} state={state} name={name} preparing={!!preparing} />
       {printTotal ? <p className="job-detail">{printTotal}</p> : null}
       <JobBar progress={progress} preparing={!!preparing} />
-      {error ? <ErrorPanel error={{ ...error, detail: errorDetail(printer, error) }} /> : null}
+      <JobFault
+        printer={printer}
+        state={state}
+        error={error && { ...error, detail: errorDetail(printer, error) }}
+        offerRecovery={offerRecovery}
+        announcement={announced(printer, state)}
+      />
       {isEnded(state) && onPlateCleared ? <PlatePrompt onPlateCleared={onPlateCleared} /> : null}
-      <p className="visually-hidden" role="status">
-        {announced(printer, state)}
-      </p>
     </section>
   );
 }

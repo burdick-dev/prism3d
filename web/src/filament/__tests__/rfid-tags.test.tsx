@@ -22,6 +22,7 @@ const slots: UnlinkedSlot[] = [
     kind: "bambu_rfid",
     value: TAG,
     place: "h3c A",
+    placed: "G7QXA",
     position: 3,
     filament: "Orange PLA Basic",
     brand: "Bambu Lab",
@@ -94,7 +95,7 @@ describe("a spool's RFID tag", () => {
     const dialog = screen.getByRole("dialog", { name: "Link an RFID tag" });
     const choices = await within(dialog).findAllByRole("listitem");
     expect(choices.map((choice) => choice.textContent)).toEqual([
-      "h3c A · Position 3Orange PLA Basic · Bambu LabLink",
+      "h3c A · Position 3Orange PLA Basic · Bambu LabPlacing a different spool moves G7QXA to Holding.Link",
       "h3c External rightJade White PLA Basic · Bambu LabLink",
     ]);
 
@@ -139,6 +140,7 @@ const SLOT = new URLSearchParams({
 });
 const MATCHED: PrinterSlot = {
   spool: null,
+  placed: { code: "G7QXA" },
   color: { filament_id: "polymaker-polyterra-pla", color_id: "polyterra-black" },
   place: { code: "place-h2d", name: "h3c A", position: 3 },
 };
@@ -182,14 +184,15 @@ describe("Add this spool, when you have spools without an RFID tag", () => {
   test("asks which of your spools of the slot's color it is, and shows all on request", async () => {
     const { user } = await openSlot(untagged);
     const dialog = await which();
+    expect(within(dialog).getByText("Picking a different spool moves G7QXA to Holding.")).toBeTruthy();
     expect(
       within(dialog).getByText(
-        "h3c A · Position 3 reads an RFID tag none of your spools has. Pick the spool it is, and the tag is linked to it.",
+        "h3c A · Position 3 reads an unlinked RFID tag. Picking a spool links the tag and places it here.",
       ),
     ).toBeTruthy();
     expect(listed(dialog)).toEqual([
       "Charcoal Black PolyTerra PLA · G7QXAShelf A · about 820 g leftThis one",
-      "Charcoal Black PolyTerra PLA · J9KDSNot placed · about 1000 g leftThis one",
+      "Charcoal Black PolyTerra PLA · J9KDSHolding · about 1000 g leftThis one",
       "Show all untagged spoolsWhen the slot's color was matched wrongly",
     ]);
 
@@ -234,6 +237,7 @@ describe("Add this spool, when you have spools without an RFID tag", () => {
   test("Add as a new spool goes on to the form", async () => {
     const { api, user } = await openSlot(untagged);
     await user.click(within(await which()).getByRole("button", { name: "Add as a new spool" }));
+    expect(screen.getByText("Saving moves spool G7QXA to Holding.")).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "Which of your spools is this?" })).toBeNull();
     expect((screen.getByRole("textbox", { name: "RFID tag" }) as HTMLInputElement).value).toBe(TAG);
     expect(api.navigations()).toEqual([]);
@@ -274,6 +278,7 @@ describe("Add a spool's RFID tag", () => {
     await user.clear(await screen.findByRole("textbox", { name: "How many" }));
     await user.type(count(), "3");
     expect(count().value).toBe("3");
+    expect(screen.getByRole("textbox", { name: "Place" })).toHaveProperty("value", "Holding");
     await user.click(await screen.findByRole("button", { name: "Use a tag from an AMS…" }));
     expect(field().value).toBe("None");
 
@@ -282,6 +287,7 @@ describe("Add a spool's RFID tag", () => {
 
     expect(screen.queryByRole("dialog", { name: "Link an RFID tag" })).toBeNull();
     expect(field().value).toBe("0718293A4B5C6D7E");
+    expect(screen.getByRole("textbox", { name: "Place" })).toHaveProperty("value", "h3c External right");
     // A tag is for one spool, so How many reads 1 and stays 1.
     expect(count().value).toBe("1");
     await user.type(count(), "2");

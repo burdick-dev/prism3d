@@ -173,7 +173,7 @@ async fn the_preview_compares_the_file_with_what_you_have_and_stores_nothing() {
         ]
     );
     assert_eq!(places["locations"][0]["place"]["code"], rack.as_str());
-    assert_eq!(places["printer_destination"]["code"], rack.as_str());
+    assert_eq!(places["printer_destination"], Value::Null);
     assert_eq!(preview["summary"]["already_here"], 2);
     assert_eq!(preview["summary"]["places_to_create"], 1);
 }

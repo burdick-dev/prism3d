@@ -15,6 +15,7 @@ mod motion;
 mod nozzle;
 mod plate_image;
 mod positions;
+mod recovery;
 mod report;
 mod requests;
 mod slicer;
@@ -30,12 +31,14 @@ use std::time::Duration;
 
 use self::link::Link;
 use self::link::LinkError;
+pub(super) use self::recovery::Attempt as RecoveryAttempt;
 use self::requests::request;
 use super::protocol::{
     BambuControls, Control, ControlError, DeveloperMode, ProbeError, RecordBambuMode, StatusError,
     Target,
 };
 use super::status::PrinterStatus;
+use super::{models::Model, recovery as actions};
 use crate::BambuTrust;
 use crate::printers::pictures::Image;
 
@@ -101,6 +104,8 @@ pub struct Live {
     files_port: u16,
     /// What the slicer planned the last job read from its 3MF to use.
     planned: Option<slicer::Planned>,
+    /// An uncertain attempt still blocks the same prompt after reconnecting.
+    interrupted_recovery: Option<recovery::Attempt>,
 }
 
 impl Live {
@@ -112,6 +117,7 @@ impl Live {
             conclusive_on_previous_link: false,
             files_port: ftps::PORT,
             planned: None,
+            interrupted_recovery: None,
         }
     }
 
@@ -150,6 +156,7 @@ impl Live {
                 ProbeError::BambuCertificate => StatusError::BambuCertificate,
                 _ => StatusError::Unreachable,
             })?;
+            link.restore_recovery(self.interrupted_recovery.take());
             self.link = Some(link);
         }
         self.link.as_ref().ok_or(StatusError::Unreachable)
@@ -180,6 +187,7 @@ impl Live {
     fn reset_link(&mut self) {
         if let Some(link) = self.link.take() {
             self.conclusive_on_previous_link |= link.observation().conclusive_seen;
+            self.interrupted_recovery = link.take_recovery();
         }
     }
 
@@ -213,6 +221,39 @@ impl Live {
             BambuControls::effective(observed.mode, manual).allow(automatic)?;
             request(report, control)
         })
+    }
+
+    pub(super) async fn refresh_recovery(&self) -> Result<(), actions::Error> {
+        let link = self.link.as_ref().ok_or(actions::Error::Unreachable)?;
+        tokio::time::timeout(
+            FIRST_REPORT,
+            link.refresh_if_stale(Duration::ZERO, FIRST_REPORT),
+        )
+        .await
+        .map_err(|_| actions::Error::Unreachable)?
+        .map_err(|()| actions::Error::Unreachable)
+    }
+
+    pub(super) fn recovery(&self, model: &Model) -> actions::View {
+        self.link.as_ref().map_or_else(
+            || recovery::Recovery::disconnected(self.interrupted_recovery.as_ref()),
+            |link| link.recovery(model, REFRESH_REPORT),
+        )
+    }
+
+    pub(super) fn recover(
+        &self,
+        model: &Model,
+        request: actions::Request,
+    ) -> Result<(actions::View, RecoveryAttempt), actions::Error> {
+        self.link
+            .as_ref()
+            .ok_or(actions::Error::Unreachable)?
+            .recover(model, request)
+    }
+
+    pub(super) fn continue_recovery(&mut self, attempt: RecoveryAttempt) {
+        self.interrupted_recovery = Some(attempt.interrupt());
     }
 }
 

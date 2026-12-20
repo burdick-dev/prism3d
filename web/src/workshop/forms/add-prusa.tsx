@@ -11,9 +11,11 @@ import { Button, PageHeader } from "../../ui";
 type Props = { onCancel: () => void; localTarget?: LocalTarget };
 type Flow = Props & { state: Prusa };
 
-export function AddPrusa(props: Props) {
+export function AddPrusa({ onCancel, localTarget }: Props) {
   const visit = useAccountVisit();
-  return visit === null ? null : <PersonalPrusa key={`${visit}:${props.localTarget?.id}`} {...props} />;
+  return visit === null ? null : (
+    <PersonalPrusa key={`${visit}:${localTarget?.id}`} onCancel={onCancel} localTarget={localTarget} />
+  );
 }
 
 function PersonalPrusa({ onCancel, localTarget }: Props) {

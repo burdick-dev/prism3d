@@ -29,6 +29,7 @@ mod positions;
 mod profile_preferences;
 mod protocol;
 mod prusalink;
+mod recovery;
 mod session;
 mod status;
 mod store;

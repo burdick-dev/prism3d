@@ -77,12 +77,14 @@ describe("a filament's page", () => {
     );
   });
 
-  test("the data sheet carries its results and the links to the data and safety sheets", async () => {
+  test("the data sheet follows Colors, with results and links to the data and safety sheets", async () => {
     window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
     fakeApi({ [DETAIL]: { body: polyterra }, [SHELF]: { body: shelf } });
     render(<FilamentApp />);
 
     const datasheet = await screen.findByRole("region", { name: "Datasheet" });
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    expect(headings.slice(0, 3)).toEqual(["Colors", "Datasheet", "Print settings"]);
     expect(within(datasheet).getByText("From Polymaker's technical data sheet · Open Filament DB")).toBeTruthy();
     expect(within(datasheet).getByRole("link", { name: "Data sheet" }).getAttribute("href")).toBe(
       "https://example.com/polyterra.pdf",

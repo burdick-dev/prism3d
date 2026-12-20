@@ -8,8 +8,12 @@ mod choices;
 mod common;
 #[path = "ai_providers/fake.rs"]
 mod fake;
+#[path = "ai_providers/fake_reading.rs"]
+mod fake_reading;
 #[path = "ai_providers/newer_kinds.rs"]
 mod newer_kinds;
+#[path = "ai_providers/reading.rs"]
+mod reading;
 #[path = "ai_providers/revisions.rs"]
 mod revisions;
 

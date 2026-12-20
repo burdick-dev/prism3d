@@ -32,7 +32,8 @@ pub async fn provider() -> String {
         .route(
             "/broken/models",
             get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
-        );
+        )
+        .merge(crate::fake_reading::routes());
     common::serve_fake(router).await
 }
 

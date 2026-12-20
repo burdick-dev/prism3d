@@ -24,6 +24,12 @@ pub struct Model {
     pub chamber_limit: Option<u16>,
 }
 
+impl Model {
+    pub(super) fn is_snapmaker_u1(&self) -> bool {
+        self.id == "snapmaker-u1"
+    }
+}
+
 pub const OTHER: &str = "other-moonraker";
 
 const PRUSA: &str = "Prusa";

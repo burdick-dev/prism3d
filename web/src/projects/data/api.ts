@@ -5,17 +5,24 @@ const root = "/api/projects/discover";
 
 export type Community = { domain: string; name: string };
 export type SearchProviderInfo = { id: string; name: string; key_url: string; terms_url: string };
+export type DiscoverConnectionStatus = {
+  state: "connected" | "not_connected" | "checking";
+  checked_at?: string;
+  reason?: string;
+};
 export type DiscoverSettings = {
   providers: SearchProviderInfo[];
   provider: string | null;
+  provider_revision: string;
   has_api_key: boolean;
   key_needs_replacement: boolean;
   credentials_available: boolean;
+  status?: DiscoverConnectionStatus;
   communities: (Community & { custom: boolean })[];
 };
 export type SettingsAction =
   | { action: "save_provider"; provider: string; api_key: string }
-  | { action: "remove_provider" }
+  | { action: "remove_provider"; provider_revision: string }
   | { action: "add_community"; community: Community }
   | { action: "remove_community"; domain: string };
 export type SearchScope = { query: string; domains: string[] };
@@ -61,9 +68,11 @@ export async function putDiscoverSettings(update: SettingsAction): Promise<"save
   }
 }
 
-export async function testDiscoverConnection(provider: string, api_key?: string): Promise<void> {
-  const response = await request("/test", json("POST", { provider, api_key }));
-  if (response.status !== 204) throw new Error("Unexpected Discover connection test response");
+export async function testDiscoverConnection(provider: string) {
+  const response = await request("/test", json("POST", { provider }));
+  if (response.status === 429) return "rate-limited";
+  if (response.status === 204) return "passed";
+  return "failed";
 }
 
 export async function searchDiscover(scope: SearchScope): Promise<SearchReply> {

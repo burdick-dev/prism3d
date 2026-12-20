@@ -1,153 +1,169 @@
-import { type FormEvent, useId, useState } from "react";
-import type { DiscoverSettings, SearchProviderInfo, SettingsAction } from "../../projects/data/api";
-import { Banner, Button, Field, Select } from "../../ui";
+import { useEffect, useId, useRef, useState } from "react";
+import { ConfirmDialog } from "../../confirm-dialog";
+import type { DiscoverSettings } from "../../projects/data/api";
+import { Banner } from "../../ui";
 import { ScopeBadge } from "../heading";
-import { providerDraft } from "./provider-draft";
+import { ConnectionSummary, type SavedConnectionStatus } from "../saved-connection";
+import type { ProviderSubmission } from "./provider-draft";
+import { ProviderForm } from "./provider-form";
 import type { useEditor } from "./use-editor";
+import "./provider.css";
 
-export function SearchProvider({
-  settings,
-  editor,
-}: {
-  settings: DiscoverSettings;
-  editor: ReturnType<typeof useEditor>;
-}) {
-  const [selected, setSelected] = useState<string>();
-  const [key, setKey] = useState("");
-  const draft = providerDraft(settings, selected, key);
+type Editor = ReturnType<typeof useEditor>;
+type Props = { settings: DiscoverSettings; editor: Editor };
 
-  async function apply(action: SettingsAction) {
-    if (!(await editor.save(action))) return;
-    setSelected(undefined);
-    setKey("");
+const viewCopy = {
+  title: "Discover search",
+  description: "Choose how Discover searches the web for your profile.",
+};
+const editCopy = {
+  title: "Edit Discover search",
+  description: "Change the provider or replace the key. Changing the provider needs a key for the new provider.",
+};
+
+export function SearchProvider({ settings, editor }: Props) {
+  const [editing, setEditing] = useState(false);
+  const [removingRevision, setRemovingRevision] = useState<string>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [focusRequest, focusHeading] = useState(0);
+  const headingId = useId();
+  const statusId = settings.has_api_key && !editing ? `${headingId}-status` : undefined;
+  const copy = editing ? editCopy : viewCopy;
+
+  useEffect(() => {
+    if (focusRequest) heading.current?.focus();
+  }, [focusRequest]);
+
+  function returnFocus() {
+    focusHeading((request) => request + 1);
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (draft.save) void apply(draft.save);
+  function closeForm() {
+    setEditing(false);
+    returnFocus();
+  }
+
+  async function submit(draft: ProviderSubmission) {
+    const done =
+      draft.action === "test_saved" ? (await editor.test(draft.provider)) === "success" : await editor.save(draft);
+    if (done) closeForm();
+  }
+
+  async function remove(revision: string) {
+    if (!(await editor.save({ action: "remove_provider", provider_revision: revision }))) return;
+    setRemovingRevision(undefined);
+    returnFocus();
+  }
+
+  function edit() {
+    editor.clear();
+    setEditing(true);
   }
 
   return (
-    <form className="discover-settings-form" onSubmit={submit}>
+    <section className="settings-card discover-provider" aria-labelledby={headingId}>
       <header>
         <div className="settings-heading-row">
-          <h3>Discover search</h3>
+          <h3 id={headingId} ref={heading} tabIndex={-1} aria-describedby={statusId}>
+            {copy.title}
+          </h3>
           <ScopeBadge scope="Your profile" />
         </div>
-        <p>Choose how Discover searches the web for your profile.</p>
+        <p>{copy.description}</p>
       </header>
-      <CredentialNotice settings={settings} />
-      <ProviderPicker
-        choice={draft.choice}
-        providers={settings.providers}
-        busy={editor.busy}
-        choose={(provider) => {
-          setSelected(provider);
-          setKey("");
-          editor.clear();
-        }}
-      />
-      <ProviderControls
-        draft={draft}
-        busy={editor.busy}
-        keyEditable={settings.credentials_available && !editor.busy}
-        keyValue={key}
-        change={(value) => {
-          setKey(value);
-          editor.clear();
-        }}
-        testConnection={editor.test}
-      />
-      {settings.has_api_key ? (
-        <RemoveKey busy={editor.busy} remove={() => void apply({ action: "remove_provider" })} />
-      ) : null}
-    </form>
-  );
-}
-
-function ProviderPicker({
-  choice,
-  providers,
-  busy,
-  choose,
-}: {
-  choice?: SearchProviderInfo;
-  providers: SearchProviderInfo[];
-  busy: boolean;
-  choose: (provider: string) => void;
-}) {
-  const value = choice ? choice.id : "";
-  return (
-    <Select
-      label="Provider"
-      value={value}
-      disabled={busy || providers.length === 0}
-      onChange={(event) => choose(event.target.value)}
-    >
-      {!value ? (
-        <option value="" disabled>
-          Disabled
-        </option>
-      ) : null}
-      {providers.map(({ id, name }) => (
-        <option key={id} value={id}>
-          {name}
-        </option>
-      ))}
-    </Select>
-  );
-}
-
-function ProviderControls({
-  draft,
-  busy,
-  keyEditable,
-  keyValue,
-  change,
-  testConnection,
-}: {
-  draft: ReturnType<typeof providerDraft>;
-  busy: boolean;
-  keyEditable: boolean;
-  keyValue: string;
-  change: (value: string) => void;
-  testConnection: ReturnType<typeof useEditor>["test"];
-}) {
-  const { choice, reuse } = draft;
-  if (!choice) {
-    return (
-      <div className="discover-settings-actions">
-        <Button type="submit" disabled>
-          Save settings
-        </Button>
-      </div>
-    );
-  }
-  const { save, test } = busy ? {} : draft;
-  return (
-    <>
-      <ProviderKey choice={choice} reuse={reuse} disabled={!keyEditable} value={keyValue} change={change} />
-      <div className="discover-settings-actions">
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={!test}
-          onClick={() => {
-            if (test) void testConnection(test.provider, test.key);
+      <CredentialNotice settings={settings} editing={editing} />
+      {statusId ? (
+        <ProviderSummary
+          statusId={statusId}
+          settings={settings}
+          editor={editor}
+          edit={edit}
+          remove={() => {
+            editor.clear();
+            setRemovingRevision(settings.provider_revision);
           }}
-        >
-          Test connection
-        </Button>
-        <Button type="submit" disabled={!save}>
-          Save settings
-        </Button>
-      </div>
-    </>
+        />
+      ) : (
+        <ProviderForm
+          settings={settings}
+          editor={editor}
+          editing={editing}
+          submit={submit}
+          cancel={() => {
+            editor.clear();
+            closeForm();
+          }}
+        />
+      )}
+      {removingRevision !== undefined ? (
+        <RemoveKeyDialog
+          editor={editor}
+          remove={() => void remove(removingRevision)}
+          cancel={() => setRemovingRevision(undefined)}
+        />
+      ) : null}
+    </section>
   );
 }
 
-function CredentialNotice({ settings }: { settings: DiscoverSettings }) {
-  if (settings.key_needs_replacement) return <Banner>Your saved API key needs to be replaced.</Banner>;
+function providerStatus(settings: DiscoverSettings): SavedConnectionStatus {
+  if (settings.status) return settings.status;
+  return settings.key_needs_replacement
+    ? { state: "not_connected", reason: replacementRequired }
+    : { state: "unchecked" };
+}
+
+function ProviderSummary({
+  statusId,
+  settings,
+  editor,
+  edit,
+  remove,
+}: Props & {
+  statusId: string;
+  edit: () => void;
+  remove: () => void;
+}) {
+  const { provider } = settings;
+  const name = settings.providers.find(({ id }) => id === provider)?.name ?? provider ?? "Unavailable";
+
+  return (
+    <ConnectionSummary
+      statusId={statusId}
+      status={providerStatus(settings)}
+      testing={editor.operation === "test_provider"}
+      busy={editor.busy}
+      notice={<ProviderTestNotice feedback={editor.feedback} />}
+      identity={
+        <>
+          <span className="saved-connection-label">Provider</span>
+          <div>{name}</div>
+        </>
+      }
+      details={
+        <>
+          <span className="saved-connection-label">API key</span>
+          <div>Saved · never shown again</div>
+        </>
+      }
+      onTest={() => {
+        if (provider) void editor.test(provider);
+      }}
+      onEdit={edit}
+      onRemove={settings.provider_revision ? remove : undefined}
+      removeLabel="Remove key"
+    />
+  );
+}
+
+function ProviderTestNotice({ feedback }: Pick<Editor, "feedback">) {
+  if (feedback?.action !== "test_provider") return null;
+  return feedback.kind === "success" ? <p role="status">{feedback.message}</p> : <Banner>{feedback.message}</Banner>;
+}
+
+const replacementRequired = "Your saved API key needs to be replaced.";
+
+function CredentialNotice({ settings, editing }: { settings: DiscoverSettings; editing: boolean }) {
   if (!settings.providers.length) return <p>No web search providers are available.</p>;
   if (!settings.credentials_available) {
     return (
@@ -159,57 +175,24 @@ function CredentialNotice({ settings }: { settings: DiscoverSettings }) {
       </p>
     );
   }
-  return null;
+  return editing && settings.key_needs_replacement ? <Banner>{replacementRequired}</Banner> : null;
 }
 
-function RemoveKey({ busy, remove }: { busy: boolean; remove: () => void }) {
-  const warning = useId();
+function RemoveKeyDialog({ editor, remove, cancel }: { editor: Editor; remove: () => void; cancel: () => void }) {
+  const { feedback, busy } = editor;
   return (
-    <div className="discover-key-removal">
-      <p id={warning}>Removing the key disables Discover search.</p>
-      <Button type="button" variant="secondary" disabled={busy} aria-describedby={warning} onClick={remove}>
-        Remove key
-      </Button>
-    </div>
-  );
-}
-
-function ProviderKey({
-  choice,
-  reuse,
-  disabled,
-  value,
-  change,
-}: {
-  choice: SearchProviderInfo;
-  reuse: boolean;
-  disabled: boolean;
-  value: string;
-  change: (value: string) => void;
-}) {
-  return (
-    <>
-      <div className="discover-provider-help">
-        <p>If saved, Discover sends your search queries to {choice.name}.</p>
-        <div className="discover-settings-actions">
-          <a href={choice.key_url} target="_blank" rel="noreferrer">
-            Get an API key
-          </a>
-          <a href={choice.terms_url} target="_blank" rel="noreferrer">
-            Terms
-          </a>
-        </div>
-      </div>
-      <Field
-        label="Web search API key"
-        type="password"
-        autoComplete="off"
-        hint={reuse ? "Leave blank to keep your saved key." : "Use a key issued for the selected provider."}
-        disabled={disabled}
-        value={value}
-        onChange={(event) => change(event.target.value)}
-      />
-      {reuse ? <p>Key saved</p> : null}
-    </>
+    <ConfirmDialog
+      title="Remove Discover search key?"
+      confirm="Remove key"
+      busyConfirm="Removing…"
+      notice={feedback?.action === "remove_provider" && feedback.kind === "error" ? feedback.message : null}
+      busy={busy}
+      onCancel={() => {
+        if (!busy) cancel();
+      }}
+      onConfirm={remove}
+    >
+      Removing the key disables Discover search. Your communities stay as they are.
+    </ConfirmDialog>
   );
 }

@@ -146,7 +146,7 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
             username: target.username.map(str::to_string),
             token: target.secret.map(str::to_string),
             serial: target.serial.map(str::to_string),
-            door_sensor: model.door_sensor,
+            model,
         },
     );
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response())
@@ -211,7 +211,7 @@ async fn edit(
         address,
         token,
         serial,
-        door_sensor: model.door_sensor,
+        model,
         ..existing.clone()
     };
     let reconnect = connection.address != existing.address
@@ -225,8 +225,7 @@ async fn edit(
         body.connection_revision,
     )
     .await?;
-    let restart =
-        reconnect || permission.is_some() || connection.door_sensor != existing.door_sensor;
+    let restart = reconnect || permission.is_some() || connection.polling_changed(&existing);
     let camera = camera
         .as_ref()
         .map(|camera| camera.as_ref().map(url::Url::as_str));

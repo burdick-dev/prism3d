@@ -20,11 +20,14 @@ use uuid::Uuid;
 mod common;
 #[path = "moonraker/fleet.rs"]
 mod fleet;
+#[path = "moonraker/print_faults.rs"]
+mod print_faults;
 
 #[derive(Clone)]
 struct Moonraker {
     probes: Arc<AtomicUsize>,
     printing: bool,
+    print_stats: Arc<tokio::sync::RwLock<Option<Value>>>,
     heaters: Arc<AtomicBool>,
     auth: Arc<AtomicBool>,
     trusted: Arc<AtomicBool>,
@@ -87,7 +90,11 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
                     {
                         return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
                     }
-                    axum::Json(query_status(state.printing)).into_response()
+                    let mut status = query_status(state.printing);
+                    if let Some(stats) = state.print_stats.read().await.as_ref() {
+                        status["result"]["status"]["print_stats"] = stats.clone();
+                    }
+                    axum::Json(status).into_response()
                 },
             ),
         )
@@ -131,6 +138,7 @@ fn query_status(printing: bool) -> serde_json::Value {
 struct FakeMoonraker {
     address: String,
     probes: Arc<AtomicUsize>,
+    print_stats: Arc<tokio::sync::RwLock<Option<Value>>>,
     heaters: Arc<AtomicBool>,
     auth: Arc<AtomicBool>,
     trusted: Arc<AtomicBool>,
@@ -141,12 +149,14 @@ async fn fake_moonraker(printing: bool) -> FakeMoonraker {
     let state = Moonraker {
         probes: Arc::new(AtomicUsize::new(0)),
         printing,
+        print_stats: Arc::default(),
         heaters: Arc::new(AtomicBool::new(true)),
         auth: Arc::new(AtomicBool::new(true)),
         trusted: Arc::new(AtomicBool::new(false)),
     };
     FakeMoonraker {
         probes: state.probes.clone(),
+        print_stats: state.print_stats.clone(),
         heaters: state.heaters.clone(),
         auth: state.auth.clone(),
         trusted: state.trusted.clone(),

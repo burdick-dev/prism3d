@@ -18,8 +18,7 @@ pub struct Connection {
     pub username: Option<String>,
     pub token: Option<String>,
     pub serial: Option<String>,
-    /// Whether the model's door sensor means something, so an open door is raised as an error.
-    pub door_sensor: bool,
+    pub model: &'static models::Model,
 }
 
 impl Connection {
@@ -30,6 +29,12 @@ impl Connection {
             secret: self.token.as_deref(),
             serial: self.serial.as_deref(),
         }
+    }
+
+    /// Only model changes that affect a running session's interpretation need a new session.
+    pub fn polling_changed(&self, previous: &Self) -> bool {
+        self.model.door_sensor != previous.model.door_sensor
+            || self.model.is_snapmaker_u1() != previous.model.is_snapmaker_u1()
     }
 }
 
@@ -62,7 +67,7 @@ fn to_connection(
         username,
         token,
         serial,
-        door_sensor: models::resolve(model.as_deref()).door_sensor,
+        model: models::resolve(model.as_deref()),
     })
 }
 
@@ -141,6 +146,7 @@ mod tests {
         let sensor = |model| {
             to_connection(row("bambu", None, model))
                 .unwrap()
+                .model
                 .door_sensor
         };
         assert!(!sensor(None));

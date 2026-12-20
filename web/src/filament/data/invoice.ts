@@ -43,7 +43,8 @@ export type InvoiceLine = {
 };
 
 export type InvoiceReview = {
-  vendor: "bambu_lab" | "prusa";
+  /** The parser that read the file; null when the person's model read it. */
+  vendor: "bambu_lab" | "prusa" | null;
   order: { seller: string; order_number: string | null; bought_on: string | null; currency: string | null };
   lines: InvoiceLine[];
   spools: number;

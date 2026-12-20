@@ -270,3 +270,17 @@ a.invoice-option {
     gap: 14px;
   }
 }
+
+/* What an AI reading came to, said in the card (Figma 1034:36823–1034:36991). */
+.invoice-warning {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--sunken);
+  color: var(--status-paused);
+}
+
+.invoice-read-note {
+  margin: 0;
+  color: var(--muted);
+}

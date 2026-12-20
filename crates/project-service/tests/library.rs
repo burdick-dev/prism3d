@@ -31,6 +31,8 @@ mod moves;
 mod originals;
 #[path = "library/presentation.rs"]
 mod presentation;
+#[path = "library/protection.rs"]
+mod protection;
 #[path = "library/revisions.rs"]
 mod revisions;
 #[path = "library/settings.rs"]

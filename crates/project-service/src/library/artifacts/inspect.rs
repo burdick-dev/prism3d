@@ -154,12 +154,10 @@ fn scan(input: impl Read, number: Option<u32>) -> Result<Plate, ApiError> {
 fn deposits_material(line: &str) -> bool {
     let command = line.split_once(';').map_or(line, |(code, _)| code);
     let mut words = command.split_ascii_whitespace();
+    let command = words.next().and_then(|word| word.strip_prefix('G'));
     if !matches!(
-        words
-            .next()
-            .and_then(|w| w.strip_prefix('G'))
-            .and_then(|n| n.parse::<u8>().ok()),
-        Some(1..=3)
+        command.map(|n| n.trim_start_matches('0')),
+        Some("1" | "2" | "3")
     ) {
         return false;
     }
@@ -207,6 +205,16 @@ mod tests {
             ));
         }
         Ok(())
+    }
+
+    #[test]
+    fn only_linear_and_arc_moves_accept_leading_zeroes() {
+        for command in ["G1", "G01", "G02", "G03", "G0001"] {
+            assert!(deposits_material(&format!("{command} X1 E1")), "{command}");
+        }
+        for command in ["G", "G00", "G04", "G010", "G+1", "G01.0", "M01"] {
+            assert!(!deposits_material(&format!("{command} X1 E1")), "{command}");
+        }
     }
 
     #[test]

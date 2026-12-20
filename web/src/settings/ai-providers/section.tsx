@@ -128,7 +128,7 @@ function ProviderList({
   return (
     <div className="ai-panel">
       {stale ? <StaleList why={stale} busy={busy} onRetry={onRetry} /> : null}
-      <Connections providers={providers} onOpen={onOpen} />
+      <Connections providers={providers} busy={busy} onOpen={onOpen} />
       {keeps_keys ? null : (
         <p className="ai-warning">
           This server has no settings key, so it cannot keep a provider key. Its log says how to set one.
@@ -154,13 +154,21 @@ function StaleList({ why, busy, onRetry }: { why: string; busy: boolean; onRetry
   );
 }
 
-function Connections({ providers, onOpen }: { providers: Provider[]; onOpen: (provider: Provider) => void }) {
+function Connections({
+  providers,
+  busy,
+  onOpen,
+}: {
+  providers: Provider[];
+  busy: boolean;
+  onOpen: (provider: Provider) => void;
+}) {
   if (providers.length === 0) return <p>No AI provider is connected. Invoice import can read with one once it is.</p>;
   return (
     <ul className="ai-list" aria-label="Connected providers">
       {providers.map((provider) => (
         <li key={provider.id}>
-          <button type="button" className="ai-row" onClick={() => onOpen(provider)}>
+          <button type="button" className="ai-row" disabled={busy} onClick={() => onOpen(provider)}>
             <span>{providerName(provider)}</span>
             <span className="quiet">{provider.has_key ? "Key saved" : "No key"}</span>
           </button>

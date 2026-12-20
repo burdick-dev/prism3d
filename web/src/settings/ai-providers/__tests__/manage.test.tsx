@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AiProviders } from "../section";
 import { anthropic, key, ollama, path, providersApi } from "./fixtures";
@@ -173,4 +173,18 @@ test("Choose a provider reads the list again, so a provider removed elsewhere ca
   expect(anthropicRow.disabled).toBe(false);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("button", { name: /^Anthropic/ })).toBeNull();
+});
+
+test("While the list is read again, a provider can't be opened from under the chooser", async () => {
+  const api = providersApi([anthropic]);
+  const user = userEvent.setup();
+  render(<AiProviders />);
+  const row = (await screen.findByRole("button", { name: /^Anthropic/ })) as HTMLButtonElement;
+  let answer: (reply: { body: unknown }) => void = () => {};
+  api.route(`GET ${path}`, () => new Promise((resolve) => (answer = resolve)));
+  await user.click(screen.getByRole("button", { name: "Add a provider" }));
+
+  await waitFor(() => expect(row.disabled).toBe(true));
+  answer({ body: { providers: [anthropic], keeps_keys: true } });
+  expect(await screen.findByRole("list", { name: "Provider kinds" })).toBeTruthy();
 });

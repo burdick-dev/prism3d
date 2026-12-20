@@ -82,7 +82,7 @@ fn each_provider_is_sent_its_key_its_own_way_and_marked_sensitive() {
     assert!(!sent["anthropic-version"].is_sensitive());
     let sent = headers(Kind::Gemini, Some("k")).expect("headers");
     assert_eq!(sent["x-goog-api-key"], "k");
-    for kind in [Kind::Openai, Kind::OpenaiCompatible] {
+    for kind in [Kind::Openai, Kind::Xai, Kind::OpenaiCompatible] {
         let sent = headers(kind, Some("k")).expect("headers");
         assert_eq!(sent["authorization"], "Bearer k");
         assert!(sent["authorization"].is_sensitive());

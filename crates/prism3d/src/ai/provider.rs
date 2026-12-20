@@ -21,6 +21,7 @@ pub enum Kind {
     Anthropic,
     Openai,
     Gemini,
+    Xai,
     OpenaiCompatible,
 }
 

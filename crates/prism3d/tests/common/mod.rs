@@ -67,6 +67,7 @@ impl Default for Options {
                     anthropic: "http://127.0.0.1:9/v1".to_string(),
                     openai: "http://127.0.0.1:9/v1".to_string(),
                     gemini: "http://127.0.0.1:9/v1beta".to_string(),
+                    xai: "http://127.0.0.1:9/v1".to_string(),
                 },
                 timeout: Duration::from_secs(5),
                 most_bytes: 64 * 1024,

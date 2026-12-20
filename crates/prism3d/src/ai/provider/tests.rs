@@ -66,10 +66,12 @@ fn an_address_is_a_scheme_a_host_a_port_and_a_path() {
 fn only_an_openai_compatible_provider_takes_an_address() {
     assert_eq!(address_for(Kind::Anthropic, None, None), Ok(None));
     assert_eq!(address_for(Kind::Openai, Some("  "), None), Ok(None));
-    assert_eq!(
-        address_for(Kind::Gemini, Some("https://example.com"), None),
-        Err(Refusal::NoAddress)
-    );
+    for native in [Kind::Gemini, Kind::Xai] {
+        assert_eq!(
+            address_for(native, Some("https://example.com"), None),
+            Err(Refusal::NoAddress)
+        );
+    }
     assert_eq!(
         address_for(Kind::OpenaiCompatible, None, None),
         Err(Refusal::AddressNeeded)

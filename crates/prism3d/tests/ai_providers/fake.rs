@@ -1,4 +1,4 @@
-//! A provider answering as Anthropic, OpenAI, Gemini or an OpenAI-compatible server does, in their
+//! A provider answering as Anthropic, OpenAI, Gemini, xAI or an OpenAI-compatible server does, in their
 //! recorded shapes, so no test reaches a live provider (ADR 0027). It takes only `KEY`.
 
 use std::time::Duration;

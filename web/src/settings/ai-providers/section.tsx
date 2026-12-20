@@ -168,6 +168,7 @@ const kinds: { kind: Kind; detail: string }[] = [
   { kind: "anthropic", detail: "Native API · HTTPS · API key" },
   { kind: "openai", detail: "Native API · HTTPS · API key" },
   { kind: "gemini", detail: "Native API · HTTPS · API key" },
+  { kind: "xai", detail: "Native API · HTTPS · API key" },
   { kind: "openai_compatible", detail: "Ollama, LM Studio, vLLM or OpenRouter · Address and optional key" },
 ];
 

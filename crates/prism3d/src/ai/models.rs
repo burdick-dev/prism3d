@@ -47,7 +47,7 @@ pub async fn list(reach: &Reach, asking: &Asking<'_>) -> Result<Vec<Model>, Fail
     let models = match asking.kind {
         Kind::Anthropic => anthropic(&answer),
         Kind::Gemini => gemini(&answer),
-        Kind::Openai | Kind::OpenaiCompatible => openai(&answer),
+        Kind::Openai | Kind::Xai | Kind::OpenaiCompatible => openai(&answer),
     };
     models.ok_or(Failure::Answer)
 }
@@ -64,6 +64,7 @@ fn native_list(endpoints: &Endpoints, kind: Kind) -> String {
     match kind {
         Kind::Anthropic => format!("{}/models?limit=1000", endpoints.anthropic),
         Kind::Gemini => format!("{}/models?pageSize=1000", endpoints.gemini),
+        Kind::Xai => format!("{}/models", endpoints.xai),
         Kind::Openai | Kind::OpenaiCompatible => format!("{}/models", endpoints.openai),
     }
 }
@@ -86,7 +87,9 @@ fn key_headers(kind: Kind, key: &str) -> Vec<(&'static str, String)> {
             ("anthropic-version", ANTHROPIC_VERSION.to_string()),
         ],
         Kind::Gemini => vec![("x-goog-api-key", key.to_string())],
-        Kind::Openai | Kind::OpenaiCompatible => vec![("authorization", format!("Bearer {key}"))],
+        Kind::Openai | Kind::Xai | Kind::OpenaiCompatible => {
+            vec![("authorization", format!("Bearer {key}"))]
+        }
     }
 }
 
@@ -98,7 +101,7 @@ fn anthropic(answer: &Value) -> Option<Vec<Model>> {
     })
 }
 
-/// `{"data": [{"id"}]}`, from OpenAI and every OpenAI-compatible server.
+/// `{"data": [{"id"}]}`, from OpenAI, xAI and every OpenAI-compatible server.
 fn openai(answer: &Value) -> Option<Vec<Model>> {
     entries(answer, "data", |entry| {
         let id = entry.get("id")?.as_str()?;

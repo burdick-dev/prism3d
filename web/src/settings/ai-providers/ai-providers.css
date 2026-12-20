@@ -58,8 +58,14 @@
   cursor: pointer;
 }
 
-.ai-row:hover {
+.ai-row:hover:not(:disabled) {
   border-color: var(--field);
+}
+
+.ai-row:disabled {
+  background: transparent;
+  color: var(--muted);
+  cursor: default;
 }
 
 .ai-row span:first-child {

@@ -40,12 +40,19 @@ pub(super) async fn history(
                 'age_us', (extract(epoch from now()-r.saved_at)*1000000)::bigint,
                 'day', to_char(r.saved_at at time zone 'UTC','YYYYMMDD')::integer,
                 'saved_at', r.saved_at, 'saved_by', r.saved_by, 'origin', r.origin
-            ) order by r.revision_number) as revisions
+            ) || case when source_member.profile_id is null then '{}'::jsonb else
+                jsonb_build_object('source_revision', jsonb_build_object(
+                    'project_id', source_member.project_id, 'revision_id', r.source_revision_id))
+                end order by r.revision_number) as revisions
          from project_members member
          join project_files f on f.project_id = member.project_id
          join project_file_revisions r on r.file_id = f.id
          left join project_revision_lineage lineage on lineage.revision_id = r.id
          left join project_revision_attribution a on a.revision_id=r.id
+         left join project_file_revisions source on source.id=r.source_revision_id
+         left join project_files source_file on source_file.id=source.file_id
+         left join project_members source_member
+            on source_member.project_id=source_file.project_id and source_member.profile_id=$1
          where member.profile_id = $1 and member.project_id = $2
          group by f.id order by min(r.saved_at), f.id",
     )
@@ -65,6 +72,9 @@ pub(super) async fn history(
     let rules = Layers::project(&mut tx, project).await?;
     let protected = sqlx::query_scalar(
         "select input_revision_id from project_revision_inputs where project_id=$1
+         union select r.id from project_files f join project_file_revisions r on r.file_id=f.id
+            where f.project_id=$1 and exists (
+                select from project_file_revisions copy where copy.source_revision_id=r.id)
          union select revision_id from project_snapshot_entries where project_id=$1",
     )
     .bind(project)

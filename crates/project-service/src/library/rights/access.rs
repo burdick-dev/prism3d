@@ -105,6 +105,24 @@ pub(in crate::library) async fn snapshot(
     assess(db, project, profile, &[], Some(snapshot)).await
 }
 
+pub(in crate::library) async fn copy_access(
+    db: &mut PgConnection,
+    project: Uuid,
+    profile: Uuid,
+    revision: Uuid,
+) -> Result<Access, ApiError> {
+    let access = assess(db, project, profile, &[revision], None).await?;
+    // Starting another history is a new operation. The compatibility
+    // exception for entirely unreviewed edits does not authorize a copy.
+    if access.remix != "allowed" {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "Review remix permission for the source revision and all its inputs.",
+        ));
+    }
+    Ok(access)
+}
+
 pub(in crate::library) async fn check_remix(
     db: &mut PgConnection,
     project: Uuid,

@@ -31,7 +31,7 @@ The printer service stores notification providers and templates, the Home Assist
 
 The workflow stores its queue rules. The slicer stores its address. Projects stores model-site credentials. Those sections appear when the service is configured. They are not a second settings screen.
 
-The AI provider is the exception: one setting more than one service uses. `prism3d` stores it and runs model requests for the others, and the standalone filament service stores its own ([ADR 0027](0027-one-ai-provider.md)).
+The AI providers are the exception: one setting more than one service uses. `prism3d` stores the connections and runs model requests for the others, and the standalone filament service stores its own ([ADR 0027](0027-one-ai-provider.md)).
 
 Helm and Compose hold the database, object storage, OpenTelemetry, and the identity providers ([ADR 0004](0004-oidc-sign-in.md)). The app stores no passwords.
 

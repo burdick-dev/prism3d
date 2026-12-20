@@ -1,3 +1,7 @@
+mod creation;
+
+pub(super) use creation::{anchor, create_private, initial_file};
+
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
@@ -11,7 +15,7 @@ use crate::three_mf::Manifest;
 
 const SELECT: &str = "select library.id, library.title, library.source_url, library.creator,
     library.license, library.file_name, file.kind, library.revision_id, embedded, discovery,
-    case when revision.origin in ('own_design','attributed_import') then revision.file_id end as file_id,
+    case when revision.origin in ('own_design','attributed_import','revision') then revision.file_id end as file_id,
     library.location_id, library.location_name, library.location_revision, library.can_move,
     revision.original, exists(select from project_snapshot_restores where project_id=library.id) as restored,
     (select count(*) from project_files f where f.project_id = library.id) as file_count
@@ -186,8 +190,8 @@ pub(super) async fn receipt<'a>(
     .map(|project| project.map(Project::with_presentation))
 }
 
-pub(super) async fn revision(
-    pool: &PgPool,
+pub(super) async fn revision<'a>(
+    db: impl PgExecutor<'a>,
     profile: Uuid,
     id: Uuid,
     revision: Uuid,
@@ -203,7 +207,7 @@ pub(super) async fn revision(
     .bind(profile)
     .bind(id)
     .bind(revision)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await
 }
 
@@ -235,25 +239,25 @@ pub(super) async fn insert(
             .await?;
     let Import {
         mode,
-        method: _,
         import_id,
-        location_id: _,
         title,
         source_url,
         creator,
         license,
         file_name,
         discovery,
+        ..
     } = upload;
     let title = title
         .or_else(|| embedded.as_ref().and_then(|info| info.title.clone()))
         .or_else(|| discovery.as_ref().and_then(|result| result.title.clone()))
         .unwrap_or_else(|| filename_title(&file_name));
-    let file = Uuid::new_v4();
+    let (id, location_revision) = create_private(tx, profile, &title, location_id).await?;
+    let (_, file) = initial_file(tx, id, "Model 1", &file_name).await?;
     let project = Project {
-        id: Uuid::new_v4(),
+        id,
         location_id,
-        location_revision: Uuid::new_v4(),
+        location_revision,
         location_name,
         can_move: true,
         restored: false,
@@ -272,72 +276,21 @@ pub(super) async fn insert(
         details: None,
         details_pending: false,
     };
-    insert_project(tx, profile, &project, file).await?;
     insert_revision(tx, profile, &project, file, manifest, mode.origin()).await?;
-    sqlx::query(
-        "insert into project_imports (profile_id, import_id, revision_id, intent_sha256)
-         values ($1, $2, $3, $4)",
+    let presentation = project
+        .embedded
+        .as_deref()
+        .map(|info| (info, project.discovery.as_deref()));
+    anchor(
+        tx,
+        profile,
+        import_id,
+        project.revision_id,
+        intent,
+        presentation,
     )
-    .bind(profile)
-    .bind(import_id)
-    .bind(project.revision_id)
-    .bind(intent)
-    .execute(&mut **tx)
     .await?;
-    if project.embedded.is_some() {
-        sqlx::query(
-            "insert into project_revision_presentations (revision_id, embedded, discovery)
-             values ($1, $2, $3)",
-        )
-        .bind(project.revision_id)
-        .bind(&project.embedded)
-        .bind(&project.discovery)
-        .execute(&mut **tx)
-        .await?;
-    }
     Ok(project.with_presentation())
-}
-
-async fn insert_project(
-    tx: &mut PgTransaction<'_>,
-    profile: Uuid,
-    project: &Project,
-    file: Uuid,
-) -> Result<(), sqlx::Error> {
-    let model = Uuid::new_v4();
-    sqlx::query(
-        "insert into projects (id, title, location_id, location_revision) values ($1, $2, $3, $4)",
-    )
-    .bind(project.id)
-    .bind(&project.title)
-    .bind(project.location_id)
-    .bind(project.location_revision)
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query(
-        "insert into project_members (project_id, profile_id, access) values ($1, $2, 'write')",
-    )
-    .bind(project.id)
-    .bind(profile)
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query("insert into project_models (id, project_id, name) values ($1, $2, 'Model 1')")
-        .bind(model)
-        .bind(project.id)
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query(
-        "insert into project_files (id, model_id, kind, file_name, project_id)
-         values ($1, $2, $3, $4, $5)",
-    )
-    .bind(file)
-    .bind(model)
-    .bind(&project.kind)
-    .bind(&project.file_name)
-    .bind(project.id)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
 }
 
 async fn insert_revision(

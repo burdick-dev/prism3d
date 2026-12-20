@@ -19,13 +19,12 @@ const ANTHROPIC_VERSION: &str = "2026-10-21";
 /// The most models kept from one list.
 const MOST_MODELS: usize = 2000;
 
-/// A model as Settings offers it. Only Anthropic says whether a model reads images; elsewhere it is
-/// not reported.
+/// A model as Settings offers it, as the provider lists it. Models are not sorted by what they
+/// read: one that cannot read an invoice says so when it is used (ADR 0027).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Model {
     pub id: String,
     pub name: String,
-    pub reads_images: Option<bool>,
 }
 
 /// Where a list is asked for: a native provider, or an OpenAI-compatible address.
@@ -91,13 +90,11 @@ fn key_headers(kind: Kind, key: &str) -> Vec<(&'static str, String)> {
     }
 }
 
-/// `{"data": [{"id", "display_name", "capabilities": {"image_input": {"supported"}}}]}`
+/// `{"data": [{"id", "display_name"}]}`
 fn anthropic(answer: &Value) -> Option<Vec<Model>> {
     entries(answer, "data", |entry| {
         let id = entry.get("id")?.as_str()?;
-        let name = entry.get("display_name").and_then(Value::as_str);
-        let images = entry.pointer("/capabilities/image_input/supported");
-        Some(model(id, name, images.and_then(Value::as_bool)))
+        Some(model(id, entry.get("display_name").and_then(Value::as_str)))
     })
 }
 
@@ -105,8 +102,7 @@ fn anthropic(answer: &Value) -> Option<Vec<Model>> {
 fn openai(answer: &Value) -> Option<Vec<Model>> {
     entries(answer, "data", |entry| {
         let id = entry.get("id")?.as_str()?;
-        let name = entry.get("name").and_then(Value::as_str);
-        Some(model(id, name, None))
+        Some(model(id, entry.get("name").and_then(Value::as_str)))
     })
 }
 
@@ -121,7 +117,7 @@ fn gemini(answer: &Value) -> Option<Vec<Model>> {
             .then_some(())?;
         let id = entry.get("name")?.as_str()?;
         let name = entry.get("displayName").and_then(Value::as_str);
-        Some(model(id.strip_prefix("models/").unwrap_or(id), name, None))
+        Some(model(id.strip_prefix("models/").unwrap_or(id), name))
     })
 }
 
@@ -135,12 +131,11 @@ fn entries(
     Some(list.iter().filter_map(read).take(MOST_MODELS).collect())
 }
 
-fn model(id: &str, name: Option<&str>, reads_images: Option<bool>) -> Model {
+fn model(id: &str, name: Option<&str>) -> Model {
     let name = name.filter(|name| !name.trim().is_empty()).unwrap_or(id);
     Model {
         id: id.to_string(),
         name: name.to_string(),
-        reads_images,
     }
 }
 

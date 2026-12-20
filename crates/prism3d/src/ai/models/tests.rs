@@ -7,16 +7,15 @@ use super::gemini;
 use super::headers;
 use super::openai;
 
-fn model(id: &str, name: &str, reads_images: Option<bool>) -> Model {
+fn model(id: &str, name: &str) -> Model {
     Model {
         id: id.to_string(),
         name: name.to_string(),
-        reads_images,
     }
 }
 
 #[test]
-fn anthropic_says_which_models_read_images() {
+fn anthropic_names_each_model_by_its_display_name_or_id() {
     let answer = json!({ "data": [
         { "id": "claude-opus-5-5", "display_name": "Claude Opus 5.5",
           "capabilities": { "image_input": { "supported": true } } },
@@ -28,9 +27,9 @@ fn anthropic_says_which_models_read_images() {
     assert_eq!(
         anthropic(&answer),
         Some(vec![
-            model("claude-opus-5-5", "Claude Opus 5.5", Some(true)),
-            model("text-only", "text-only", Some(false)),
-            model("older", "older", None),
+            model("claude-opus-5-5", "Claude Opus 5.5"),
+            model("text-only", "text-only"),
+            model("older", "older"),
         ])
     );
 }
@@ -44,8 +43,8 @@ fn an_openai_list_names_each_model_by_its_id_or_name() {
     assert_eq!(
         openai(&answer),
         Some(vec![
-            model("gpt-5", "gpt-5", None),
-            model("qwen/qwen3-vl", "Qwen: Qwen3 VL", None),
+            model("gpt-5", "gpt-5"),
+            model("qwen/qwen3-vl", "Qwen: Qwen3 VL"),
         ])
     );
 }
@@ -61,7 +60,7 @@ fn gemini_lists_only_models_that_generate_content() {
     ] });
     assert_eq!(
         gemini(&answer),
-        Some(vec![model("gemini-3-pro", "Gemini 3 Pro", None)])
+        Some(vec![model("gemini-3-pro", "Gemini 3 Pro")])
     );
 }
 

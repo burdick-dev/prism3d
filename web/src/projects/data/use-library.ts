@@ -10,7 +10,17 @@ import {
   recordInputs,
   saveFile,
 } from "./file-api";
-import { getInbox, getLibrary, getProject, type Library, moveProject, type Project, saveProject } from "./library-api";
+import { recoverImport } from "./import-receipt";
+import {
+  getInbox,
+  getLibrary,
+  getProject,
+  type Library,
+  moveProject,
+  type Project,
+  type ProjectImport,
+  saveProject,
+} from "./library-api";
 import { refreshWorkingDirectory } from "./working-directory";
 
 const libraryKey = ["library"] as const;
@@ -153,8 +163,14 @@ export function useRecordInputs() {
 
 export function useSaveProject() {
   const client = useQueryClient();
+  const attempt = useRef<{ id: string; scope?: string } | null>(null);
   return useMutation({
-    mutationFn: saveProject,
+    mutationFn: (project: ProjectImport) => {
+      if (attempt.current?.id === project.import_id) return recoverImport(project, attempt.current.scope);
+      const scope = client.getQueryData<Library>(libraryKey)?.importScope;
+      attempt.current = { id: project.import_id, scope };
+      return saveProject(project, scope);
+    },
     // Fail offline uploads promptly instead of leaving a modal waiting for a reconnect.
     networkMode: "always",
     // Don't retain the uploaded File in the mutation cache after leaving the form.

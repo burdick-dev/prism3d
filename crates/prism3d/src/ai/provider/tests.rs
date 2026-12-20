@@ -85,12 +85,7 @@ fn only_an_openai_compatible_provider_takes_an_address() {
 }
 
 #[test]
-fn a_model_and_a_key_are_trimmed_and_bounded() {
-    assert_eq!(model("  claude-x  "), Ok("claude-x".to_string()));
-    assert_eq!(model(" "), Err(Refusal::Model));
-    assert_eq!(model(&"m".repeat(201)), Err(Refusal::Model));
-    assert_eq!(model("a\nb"), Err(Refusal::Model));
-    assert!(model(&"m".repeat(200)).is_ok());
+fn a_key_is_trimmed_and_bounded() {
     assert_eq!(key(" sk-123 "), Ok("sk-123".to_string()));
     assert_eq!(key("sk 123"), Err(Refusal::Key));
     assert_eq!(key(""), Err(Refusal::Key));
@@ -146,4 +141,22 @@ fn a_fully_qualified_local_name_is_still_local() {
         let saved = address(sent, Some(host)).expect("a confirmed local host");
         assert_eq!(saved.confirmed.as_deref(), Some(host));
     }
+}
+
+#[test]
+fn every_refusal_is_a_sentence_the_page_shows() {
+    let refusals = [
+        Refusal::Key,
+        Refusal::KeyNeeded,
+        Refusal::AddressNeeded,
+        Refusal::NoAddress,
+        Refusal::Address,
+        Refusal::Parts,
+        Refusal::PlainHttp,
+        Refusal::ConfirmHost,
+    ];
+    let messages: std::collections::HashSet<_> =
+        refusals.iter().map(|refusal| refusal.message()).collect();
+    assert_eq!(messages.len(), refusals.len());
+    assert!(messages.iter().all(|message| message.ends_with('.')));
 }

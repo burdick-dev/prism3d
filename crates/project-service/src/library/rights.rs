@@ -11,7 +11,7 @@ use sqlx::{PgTransaction, types::Json};
 use uuid::Uuid;
 
 use super::{ApiError, credential_free_http_url, presentation::Embedded};
-pub(super) use access::{Access, check_remix, remixable_parents, snapshot};
+pub(super) use access::{Access, check_remix, copy_access, remixable_parents, snapshot};
 
 pub(super) const REVIEW_BYTES: usize = 64 * 1024;
 
@@ -143,7 +143,11 @@ impl Permission {
         }
     }
 
-    async fn save(&self, tx: &mut PgTransaction<'_>, revision: Uuid) -> Result<Uuid, ApiError> {
+    pub(super) async fn save(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        revision: Uuid,
+    ) -> Result<Uuid, ApiError> {
         self.validate()?;
         Ok(sqlx::query_scalar(
             "insert into project_usage_reviews (profile_id,location_id,basis,uses,evidence)
@@ -161,6 +165,23 @@ impl Permission {
         .bind(self.evidence.as_ref().map(Json))
         .fetch_one(&mut **tx)
         .await?)
+    }
+}
+
+impl Permission {
+    // A new declaration can be narrower, but cannot shed a restriction
+    // or turn a missing source grant into permission by starting over.
+    pub(super) fn limit_to(&mut self, source: &Access) {
+        fn intersect(requested: &mut Option<Decision>, inherited: &str) {
+            match inherited {
+                "allowed" => {}
+                "restricted" => *requested = Some(Decision::Restricted),
+                _ if *requested == Some(Decision::Restricted) => {}
+                _ => *requested = None,
+            }
+        }
+        intersect(&mut self.uses.zip_export, &source.zip_export);
+        intersect(&mut self.uses.restore, &source.restore);
     }
 }
 

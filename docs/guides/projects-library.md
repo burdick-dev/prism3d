@@ -12,7 +12,9 @@ Compose creates a private RustFS bucket for the Library and manages its local cr
 
 ## Upgrading to local designs
 
-Projects applies migrations 14 (local designs), 15 (grouped import receipts) and 16 (revision credit and permissions) before it starts listening. **Do not run old and new Projects instances together.** Older instances may expect every project to have a listing URL, miss a grouped retry or bypass permission checks.
+Projects applies migrations 14 (local designs), 15 (grouped import receipts), 16 (revision credit and permissions) and 17 (starting from a saved revision) before it starts listening. **Do not run old and new Projects instances together.** Older instances may expect every project to have a listing URL, miss a grouped retry or bypass permission checks.
+
+An instance older than migration 17 cannot restore a snapshot containing a revision copied from another history. It omits the required source reference. If this happens, the snapshot is intact. Stop the old instances and retry the restore on the upgraded service. Disabling new copies does not fix restores of existing snapshots.
 
 1. Pause imports and edits, including edits to working files. Drain requests and stop all old Projects instances. Capture a consistent, restorable backup of Postgres, every managed bucket and folder, working directories, storage keys and the configuration that binds them. Coordinate other writers to the shared database when taking or restoring a backup.
 2. Start the upgraded service with the same database, keys and storage bindings. Upgrade the other Projects instances and web assets together. Before reopening writes, check the configured locations, open an existing project and verify a known download.
@@ -67,7 +69,7 @@ Choose **Resume → Open project** to return to the selected work. If the select
 
 When a MakerWorld result links to a specific profile, Discover shows its number beside the title. This identifies the link, not the file. If you download a different profile, use **Import 3MF** with the correct listing address for a new project, or [save it in an existing project](#compare-an-updated-download). Projects doesn't read the other tab or track your downloads.
 
-If the connection drops, use **Retry import** so the server can recognize a save that already succeeded. If you dismiss the error, **Resume import** on that search result brings the attempt back. After leaving the results, check Library before starting over.
+If the connection drops, **Retry import** first checks whether the save succeeded. If it did, Projects opens the saved project without uploading again or reopening the Inbox. If the service confirms there's no receipt for your profile, the same attempt can be sent again. If you dismiss the error, **Resume import** on that search result brings the attempt back. After leaving the results or switching profiles, check Library before starting over.
 
 For a file you already have or to enter your own attribution, open **Library → Projects → Import 3MF**. Choose the file, paste the listing URL, check **Save to** and select **Save project**. Leave the name, creator or license blank to use information in the 3MF when available.
 
@@ -162,6 +164,8 @@ For example, to document a two-part print made in external tools:
 4. Follow **Made from** back from the G-code to the plate and its parts. **Used in** takes you the other way. A later bracket edit doesn't change the existing print's inputs.
 
 Inputs are optional. Leave them blank if you don't know what was used. You can record up to 32 inputs from other files in the same project. Once recorded, they stay with that revision. To change them, save a new revision. The parent selected by **Save revision** describes an edit to the same file, not the files used to produce it.
+
+Record known inputs **before** starting a project or model from a saved revision. The copy keeps the credit and restrictions of the source, its parents and its inputs. You can't add inputs later to those source revisions. Save a new revision to record a different set of inputs.
 
 ## Save a project snapshot
 

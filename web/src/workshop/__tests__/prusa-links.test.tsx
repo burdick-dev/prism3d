@@ -154,7 +154,13 @@ test("expired automatic check clears the private list without touching the works
   });
   await act(async () => stream.send("printer", { ...local, status: "unavailable" }));
   expect(screen.getByText(cloud.connection)).toBeTruthy();
-  await waitFor(() => expect(screen.queryByText(cloud.connection)).toBeNull(), { timeout: 2200 });
+  await waitFor(
+    () => {
+      expect(api.sent("POST", `${path}/poll`)).toHaveLength(1);
+      expect(screen.queryAllByText(cloud.connection).length).toBe(0);
+    },
+    { timeout: 2200 },
+  );
   expect(screen.getByRole("heading", { name: local.name })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Camera on/ })).toBeNull();
 });

@@ -1,4 +1,6 @@
 use super::*;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::time::{advance, pause, resume, sleep, timeout};
 
@@ -190,6 +192,91 @@ async fn removing_a_saved_connection_keeps_place_climate_bindings() {
         .await
         .unwrap();
     assert_eq!(bindings, 1);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_failed_connection_write_preserves_the_saved_connection_and_redacts_the_database_error() {
+    let (db, app) = common::serve_with_database().await;
+    let ha = home_assistant().await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let http = common::client();
+    save_connection(&http, &settings, &ha, TOKEN).await;
+    let before = read_json(&http, &settings).await;
+    // Reject the longer replacement token; PostgreSQL includes the rejected row in the error detail.
+    sqlx::query(
+        "alter table home_assistant_connection add constraint test_token_length_limit
+         check (length(access_token) <= 30)",
+    )
+    .execute(&db.pool)
+    .await
+    .expect("install the fixture constraint that rejects the longer replacement token");
+
+    let log = DatabaseErrorLog::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::ERROR)
+        .with_writer(move || writer.clone())
+        .finish();
+    // The test and the app's spawned save run on this current-thread runtime.
+    let response = {
+        let _subscriber = tracing::subscriber::set_default(subscriber);
+        http.put(&settings)
+            .json(&json!({"url": ha, "token": ROTATED_TOKEN}))
+            .send()
+            .await
+            .expect("submit the replacement connection")
+    };
+    assert_empty_internal_error(response).await;
+    let logged = String::from_utf8_lossy(&log.0.lock().unwrap()).into_owned();
+    assert!(logged.contains("save Home Assistant settings failed"));
+    assert!(logged.contains("error=23514"), "{logged}");
+    assert!(!logged.contains("test_token_length_limit"));
+    assert!(!logged.contains(ROTATED_TOKEN));
+    assert_eq!(read_json(&http, &settings).await, before);
+}
+
+#[derive(Clone, Default)]
+struct DatabaseErrorLog(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for DatabaseErrorLog {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn connection_save_returns_an_internal_error_if_the_pool_closes_during_validation() {
+    let (db, app) = common::serve_with_database().await;
+    let mut remote = MonitorRemote::start().await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let http = common::client();
+    let request = http
+        .put(&settings)
+        .json(&json!({"url": remote.url, "token": TOKEN}))
+        .send();
+    let ((), response) = tokio::join!(
+        async {
+            let mut socket = remote.connect().await;
+            remote.authenticate(&mut socket, TOKEN, true).await;
+            let id = ping(&mut socket).await;
+            // Admission and the settings read have finished; lose storage before the write.
+            db.pool.close().await;
+            assert!(send(&mut socket, json!({"type": "pong", "id": id})).await);
+        },
+        request,
+    );
+    assert_empty_internal_error(response.expect("save after losing database access")).await;
+}
+
+async fn assert_empty_internal_error(response: Response) {
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(response.bytes().await.unwrap().is_empty());
 }
 
 fn timestamp(value: &Value) -> sqlx::types::chrono::DateTime<sqlx::types::chrono::FixedOffset> {
@@ -387,6 +474,7 @@ async fn checks_close_each_socket_and_retry_without_flapping_after_one_miss() {
     remote.authenticate(&mut socket, TOKEN, true).await;
 
     let id = ping(&mut socket).await;
+    assert_websocket_ping_is_answered(&mut socket).await;
     assert!(send(&mut socket, json!({"type": "pong", "id": id + 1})).await);
     for _ in 0..3 {
         assert_eq!(
@@ -403,7 +491,10 @@ async fn checks_close_each_socket_and_retry_without_flapping_after_one_miss() {
     wait_for_close(&mut socket).await;
     assert!(remote.incoming.try_recv().is_err(), "no idle socket");
 
-    advance_clock(Duration::from_secs(31)).await;
+    close_next_check(&mut remote, 31).await;
+    assert_eq!(read_json(&http, &settings).await["status"], connected);
+
+    advance_clock(Duration::from_secs(6)).await;
     let mut missed = remote.connect().await;
     remote.authenticate(&mut missed, TOKEN, true).await;
     ping(&mut missed).await;
@@ -414,15 +505,14 @@ async fn checks_close_each_socket_and_retry_without_flapping_after_one_miss() {
         .unwrap();
     advance_clock(Duration::from_secs(6)).await;
     wait_for_close(&mut missed).await;
-    assert_eq!(read_json(&http, &settings).await["status"], connected);
 
-    advance_clock(Duration::from_secs(6)).await;
-    let mut second_miss = remote.connect().await;
-    second_miss.send(Message::Close(None)).await.unwrap();
     let disconnected = wait_for_state(&http, &settings, "disconnected").await;
     timestamp(&disconnected["disconnected_at"]);
     timestamp(&disconnected["checked_at"]);
-    assert!(disconnected["reason"].as_str().is_some());
+    assert_eq!(
+        disconnected["reason"],
+        "Home Assistant did not answer the heartbeat."
+    );
     assert!(
         remote.incoming.try_recv().is_err(),
         "reconnect must back off"
@@ -438,6 +528,145 @@ async fn checks_close_each_socket_and_retry_without_flapping_after_one_miss() {
 
     close_next_check(&mut remote, 31).await;
     assert_eq!(read_json(&http, &settings).await["status"], recovered);
+}
+
+async fn assert_websocket_ping_is_answered(socket: &mut WebSocket) {
+    let payload = b"transport ping".to_vec();
+    socket
+        .send(Message::Ping(payload.clone().into()))
+        .await
+        .unwrap();
+    let frame = timeout(Duration::from_secs(2), socket.recv())
+        .await
+        .expect("the transport pong must arrive without a JSON heartbeat response");
+    assert!(matches!(frame, Some(Ok(Message::Pong(data))) if data.as_ref() == payload));
+}
+
+#[tokio::test]
+async fn connection_test_distinguishes_revoked_auth_from_an_unexpected_heartbeat_reply() {
+    let (_db, app) = common::serve_with_database().await;
+    let mut remote = MonitorRemote::start().await;
+    let http = common::client();
+    let url = format!("{}{SETTINGS}/test", app.url);
+
+    for (kind, status, reason) in [
+        (
+            "auth_invalid",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Home Assistant rejected the access token.",
+        ),
+        (
+            "result",
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Home Assistant could not provide the requested data.",
+        ),
+    ] {
+        let request = http
+            .post(&url)
+            .json(&json!({"url": remote.url, "token": TOKEN}));
+        let ((), response) = tokio::join!(
+            async {
+                let mut socket = remote.connect().await;
+                remote.authenticate(&mut socket, TOKEN, true).await;
+                let id = ping(&mut socket).await;
+                let reply = if kind == "auth_invalid" {
+                    json!({"type": kind, "message": TOKEN})
+                } else {
+                    json!({"type": kind, "id": id})
+                };
+                assert!(send(&mut socket, reply).await);
+                wait_for_close(&mut socket).await;
+            },
+            request.send(),
+        );
+        let response = response.expect("check the response to the fixture heartbeat");
+        assert_eq!(response.status(), status, "{kind}");
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"error": reason})
+        );
+    }
+}
+
+#[tokio::test]
+async fn connection_test_reports_temporary_http_upgrade_failures_as_unreachable() {
+    let (_db, app) = common::serve_with_database().await;
+    let http = common::client();
+    let test = format!("{}{SETTINGS}/test", app.url);
+
+    for status in [
+        StatusCode::REQUEST_TIMEOUT,
+        StatusCode::TOO_MANY_REQUESTS,
+        StatusCode::BAD_GATEWAY,
+    ] {
+        let router = Router::new().route(
+            "/api/websocket",
+            get(move || async move { (status, TOKEN) }),
+        );
+        let url = format!("http://{}", common::serve_fake(router).await);
+        let response = http
+            .post(&test)
+            .json(&json!({"url": url, "token": TOKEN}))
+            .send()
+            .await
+            .unwrap();
+        assert_unreachable(response, status.as_str()).await;
+    }
+}
+
+#[tokio::test]
+async fn connection_test_reports_missing_upgrade_replies_as_unreachable() {
+    let (_db, app) = common::serve_with_database().await;
+    let http = common::client();
+    let test = format!("{}{SETTINGS}/test", app.url);
+    let request_for = |address| {
+        http.post(&test)
+            .json(&json!({"url": format!("http://{address}"), "token": TOKEN}))
+            .timeout(Duration::from_secs(5))
+            .send()
+    };
+
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let unused_address = unused.local_addr().unwrap();
+    drop(unused);
+    let response = request_for(unused_address).await.unwrap();
+    assert_unreachable(response, "TCP connect error").await;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ((), response) = tokio::join!(
+        close_without_upgrade_reply(&listener),
+        request_for(listener.local_addr().unwrap()),
+    );
+    assert_unreachable(response.unwrap(), "EOF during upgrade").await;
+}
+
+async fn close_without_upgrade_reply(listener: &TcpListener) {
+    timeout(Duration::from_secs(2), async {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut reader = BufReader::new(tcp);
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        assert_eq!(line, "GET /api/websocket HTTP/1.1\r\n");
+        // Drain the headers so the peer sees EOF rather than a TCP reset.
+        loop {
+            line.clear();
+            assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+            if line == "\r\n" {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("receive the WebSocket upgrade before closing");
+}
+
+async fn assert_unreachable(response: Response, case: &str) {
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{case}");
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"error": "Home Assistant could not be reached."}),
+        "{case}"
+    );
 }
 
 #[tokio::test]

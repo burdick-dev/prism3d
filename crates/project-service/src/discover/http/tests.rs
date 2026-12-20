@@ -21,10 +21,12 @@ use super::*;
 const PROFILE: &str = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
 const SEARCH_KEY: &str = "fixture-only-key";
 const MOJEEK_KEY: &str = "mojeek-fixture-key";
+const MALFORMED_KEY: &str = "fixture key with spaces";
 
 struct ApiClient {
     client: Client,
     url: String,
+    profile: &'static str,
 }
 
 impl ApiClient {
@@ -32,13 +34,22 @@ impl ApiClient {
         Self {
             client: Client::new(),
             url,
+            profile: PROFILE,
+        }
+    }
+
+    fn for_profile(&self, profile: &'static str) -> Self {
+        Self {
+            client: self.client.clone(),
+            url: self.url.clone(),
+            profile,
         }
     }
 
     fn request(&self, method: Method, path: &str) -> RequestBuilder {
         self.client
             .request(method, format!("{}/{path}", self.url))
-            .header("X-Prism3D-Profile", PROFILE)
+            .header("X-Prism3D-Profile", self.profile)
     }
 
     async fn read(&self) -> Value {
@@ -50,7 +61,7 @@ impl ApiClient {
             .unwrap()
             .json()
             .await
-            .unwrap()
+            .expect("settings response is JSON")
     }
 
     async fn update(&self, body: Value) -> StatusCode {
@@ -62,7 +73,7 @@ impl ApiClient {
             .json(&body)
             .send()
             .await
-            .unwrap()
+            .expect("send Discover write request")
             .status()
     }
 
@@ -96,10 +107,14 @@ async fn provider_fixture() -> String {
     fixture(Router::new()
         .route("/brave", get(|headers: HeaderMap, Query(query): Query<HashMap<String, String>>| async move {
             match headers.get("X-Subscription-Token").and_then(|v| v.to_str().ok()) {
-                Some(SEARCH_KEY) => {}
+                // Accept the malformed draft here so only local validation can reject it.
+                Some(SEARCH_KEY | MALFORMED_KEY) => {}
                 Some("quota-exhausted") => return (StatusCode::TOO_MANY_REQUESTS, Json(json!({}))),
                 Some("provider-unavailable") => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({}))),
                 Some("unrecognized-reply") => return (StatusCode::OK, Json(json!({"error":"upstream error"}))),
+                Some("oversized-reply") => return (StatusCode::OK, Json(json!({
+                    "type":"search", "padding":" ".repeat(512 * 1024)
+                }))),
                 Some("valid-empty-reply") => return (StatusCode::OK, Json(json!({"type":"search"}))),
                 _ => return (StatusCode::UNAUTHORIZED, Json(json!({}))),
             }
@@ -136,15 +151,15 @@ fn fixture_vault() -> Arc<Vault> {
 }
 
 async fn discover_with(pool: &PgPool, providers: &str) -> String {
-    discover_with_vault(pool, providers, fixture_vault()).await
+    discover_with_vault(pool, providers, Some(fixture_vault())).await
 }
 
-async fn discover_with_vault(pool: &PgPool, providers: &str, vault: Arc<Vault>) -> String {
+async fn discover_with_vault(pool: &PgPool, providers: &str, vault: Option<Arc<Vault>>) -> String {
     crate::migrate(pool).await.unwrap();
     let url = fixture(router(Discover {
         pool: pool.clone(),
         builtin: Arc::new(communities::defaults()),
-        vault: Some(vault),
+        vault,
         web: provider::WebSearch::fixture(providers),
     }))
     .await;
@@ -152,37 +167,23 @@ async fn discover_with_vault(pool: &PgPool, providers: &str, vault: Arc<Vault>) 
 }
 
 #[tokio::test]
-async fn tests_a_draft_key_without_changing_the_saved_provider() {
+async fn draft_checks_validate_the_key_without_saving_a_provider() {
     let database = test_support::postgres().await;
-    let url = discover_fixture(&database.pool).await;
-    let client = Client::new();
+    let api = ApiClient::new(discover_fixture(&database.pool).await);
     for (key, status) in [
         (SEARCH_KEY, StatusCode::NO_CONTENT),
+        (MALFORMED_KEY, StatusCode::UNPROCESSABLE_ENTITY),
         ("not-the-key", StatusCode::UNPROCESSABLE_ENTITY),
         ("quota-exhausted", StatusCode::TOO_MANY_REQUESTS),
         ("provider-unavailable", StatusCode::BAD_GATEWAY),
     ] {
         assert_eq!(
-            client
-                .post(format!("{url}/test"))
-                .header("X-Prism3D-Profile", PROFILE)
-                .json(&json!({"provider":"brave","api_key":key}))
-                .send()
-                .await
-                .unwrap()
-                .status(),
+            api.test(json!({"provider":"brave","api_key":key})).await,
             status,
+            "draft case: {key}",
         );
     }
-    let settings: Value = client
-        .get(format!("{url}/settings"))
-        .header("X-Prism3D-Profile", PROFILE)
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let settings = api.read().await;
     assert_eq!(settings["provider"], Value::Null);
     assert_eq!(settings["has_api_key"], false);
 }

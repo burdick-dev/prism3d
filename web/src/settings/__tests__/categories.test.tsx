@@ -105,5 +105,6 @@ test("returns focus to General when the focused Library category disappears", as
   finish();
   await screen.findByText("Library settings are not available here.");
   const general = categories().getByRole("link", { name: "General", current: "page" });
-  expect(document.activeElement === general).toBe(true);
+  // The notice renders before the effect that restores keyboard focus.
+  await waitFor(() => expect(document.activeElement === general).toBe(true));
 });

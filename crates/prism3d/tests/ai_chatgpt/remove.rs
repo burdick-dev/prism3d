@@ -42,9 +42,7 @@ async fn a_revocation_that_fails_still_removes_chatgpt() {
 
 #[tokio::test]
 async fn a_sign_in_this_server_cannot_open_is_removed_without_revoking() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person().await;
+    let (db, workshop, ada) = crate::signed_in().await;
     let connected = workshop.connected(&ada, "first").await;
     let keyless = Workshop::new(&db.pool, None).await;
     let path = format!("/providers/{}", connected["id"].as_str().expect("an id"));

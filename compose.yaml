@@ -134,7 +134,7 @@ services:
         - -c
         - |
           import http.client, os, socket
-          client = http.client.HTTPConnection("searxng")
+          client = http.client.HTTPConnection("localhost")
           client.sock = socket.socket(socket.AF_UNIX)
           client.sock.connect(os.environ["GRANIAN_UDS"])
           client.request("GET", "/healthz")

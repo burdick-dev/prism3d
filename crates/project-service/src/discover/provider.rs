@@ -96,7 +96,8 @@ impl WebSearch {
         Ok(Self {
             http: client().build()?,
             local,
-            searxng: "http://searxng/search".into(),
+            // HTTP needs a Host even over a Unix socket. No DNS or TCP is involved.
+            searxng: "http://localhost/search".into(),
             brave: "https://api.search.brave.com/res/v1/web/search".into(),
             tavily: "https://api.tavily.com/search".into(),
             serper: "https://google.serper.dev/search".into(),

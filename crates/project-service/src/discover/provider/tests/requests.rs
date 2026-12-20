@@ -18,7 +18,15 @@ async fn bundled_search_reaches_the_private_socket_without_a_tcp_listener() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("search.sock");
     let socket = tokio::net::UnixListener::bind(&path).unwrap();
-    let app = Router::new().route("/search", post(searxng));
+    let app = Router::new().route(
+        "/search",
+        post(
+            |uri: Uri, headers: HeaderMap, form: Form<Fields>| async move {
+                assert_eq!(headers["host"], "localhost");
+                searxng(uri, headers, form).await
+            },
+        ),
+    );
     tokio::spawn(async move { axum::serve(socket, app).await });
     let web = super::WebSearch::with_socket(&path).unwrap();
     let result = web

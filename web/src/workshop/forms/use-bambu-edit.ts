@@ -121,13 +121,18 @@ function useControlsDraft(fleetMode?: DeveloperMode) {
 }
 
 function afterFleetTransition(draft: ControlsDraft, fleetMode?: DeveloperMode): ControlsDraft {
-  const conclusive = fleetMode === "on" || fleetMode === "off";
-  const next = { ...draft, fleetMode, fleetVersion: draft.fleetVersion + Number(conclusive) };
-  if (!conclusive || draft.fallback !== "saved") return next;
+  const next = { ...draft, fleetMode };
+  if (fleetMode === "on" || fleetMode === "off") return afterConclusiveFleetReport(next, fleetMode);
+  return next;
+}
+
+function afterConclusiveFleetReport(draft: ControlsDraft, mode: "on" | "off"): ControlsDraft {
+  const next = { ...draft, fleetVersion: draft.fleetVersion + 1 };
+  if (draft.fallback !== "saved") return next;
   return {
     ...next,
     mode: undefined,
-    choice: draft.choice && choiceAfterCheck[fleetMode][draft.choice],
+    choice: draft.choice && choiceAfterCheck[mode][draft.choice],
     confirming: false,
   };
 }

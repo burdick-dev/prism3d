@@ -39,10 +39,7 @@ impl Stream {
     /// Looks for one matching event under the caller's timeout.
     pub(super) async fn find(&mut self, kind: &str, matches: impl Fn(&Value) -> bool) -> Value {
         loop {
-            if let Some((name, data)) = parsed(&self.next_block().await)
-                && name == kind
-                && matches(&data)
-            {
+            if let Some(data) = event_data(&self.next_block().await, kind).filter(&matches) {
                 return data;
             }
         }
@@ -65,16 +62,14 @@ impl Stream {
     }
 }
 
-/// An event block's name and data; `None` for a comment.
-fn parsed(block: &str) -> Option<(String, Value)> {
-    let mut name = None;
-    let mut data = None;
-    for line in block.lines() {
-        if let Some(value) = line.strip_prefix("event: ") {
-            name = Some(value.to_string());
-        } else if let Some(value) = line.strip_prefix("data: ") {
-            data = Some(serde_json::from_str(value).expect("json"));
-        }
+/// Only decode the payload of the requested event; other events and comments are irrelevant.
+fn event_data(block: &str, kind: &str) -> Option<Value> {
+    let name = block
+        .lines()
+        .find_map(|line| line.strip_prefix("event: "))?;
+    if name != kind {
+        return None;
     }
-    Some((name?, data?))
+    let data = block.lines().find_map(|line| line.strip_prefix("data: "))?;
+    Some(serde_json::from_str(data).expect("event payload JSON"))
 }

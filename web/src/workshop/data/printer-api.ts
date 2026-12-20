@@ -44,17 +44,24 @@ export async function controlPrinter(
 
 /** A queued camera command must still match the latest known binding when it is sent. */
 export async function controlCameraLight(printer: Printer, control: "light_on" | "light_off", keepalive: boolean) {
-  const current = workshopClient.getQueryData<Printer[]>(keys.printers)?.find(({ id }) => id === printer.id);
-  if (!current || current.model.protocol !== printer.model.protocol) return null;
+  const current = currentCameraPrinter(printer);
+  return current && availableControls(current).automatic
+    ? controlPrinter(current, control, { automatic: true, keepalive })
+    : null;
+}
+
+function currentCameraPrinter(printer: Printer) {
+  const binding = cameraLightBinding(printer);
+  if (!binding) return;
+  const fleet = workshopClient.getQueryData<Printer[]>(keys.printers);
+  return fleet?.find((each) => each.id === printer.id && cameraLightBinding(each) === binding);
+}
+
+function cameraLightBinding(printer: Printer) {
+  const { protocol } = printer.model;
   // The controls endpoint takes only an ID. This check can reject observed replacements, not unseen ones.
-  if (
-    printer.model.protocol === "bambu" &&
-    (!printer.connection_revision || current.connection_revision !== printer.connection_revision)
-  ) {
-    return null;
-  }
-  if (!availableControls(current).automatic) return null;
-  return controlPrinter(printer, control, { automatic: true, keepalive });
+  if (protocol !== "bambu") return protocol;
+  return printer.connection_revision && `bambu:${printer.connection_revision}`;
 }
 
 /** Sets a heater's target: a toolhead's label, `bed`, or `chamber`; 0 turns it off. */

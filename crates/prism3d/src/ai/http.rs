@@ -199,10 +199,7 @@ async fn change(
     let checked = Checked::of(&sent)?;
     let sealed = sealed(&state, current.bound(), &sent)?;
     let keeps_key = sealed.is_none() && current.address.as_deref() == checked.url();
-    let keyed = sealed.is_some() || (keeps_key && current.sealed_key.is_some());
-    if checked.owner(profile, keyed).is_some() != current.owner.is_some() {
-        return Err(SCOPE);
-    }
+    same_scope(&checked, &current, sealed.is_some(), keeps_key)?;
     let key = edit_key(&state, &current, &sent, keeps_key)?;
     check::connects(&state, &checked.target(), key.as_deref()).await?;
     let writing = Writing {
@@ -213,6 +210,16 @@ async fn change(
         .await
         .map_err(error::internal("change an AI provider"))?;
     Ok(Json(saved(outcome)?).into_response())
+}
+
+/// An edit leaves a connection with whoever could use it: the workshop's stays a local service with
+/// no key, and a profile's own never becomes one.
+fn same_scope(checked: &Checked, current: &Saved, new_key: bool, keeps_key: bool) -> ApiResult<()> {
+    let keyed = new_key || (keeps_key && current.sealed_key.is_some());
+    match checked.shared(keyed) == current.owner.is_none() {
+        true => Ok(()),
+        false => Err(SCOPE),
+    }
 }
 
 /// The provider an edit changes, if the form was read from it as it is now.
@@ -307,11 +314,16 @@ impl Checked {
     /// Whom the connection belongs to: the workshop, for a confirmed local service with no key,
     /// else `profile`.
     fn owner(&self, profile: Uuid, keyed: bool) -> Option<Uuid> {
+        (!self.shared(keyed)).then_some(profile)
+    }
+
+    /// Whether the connection would be the workshop's: a confirmed local service with no key.
+    fn shared(&self, keyed: bool) -> bool {
         let confirmed = self
             .address
             .as_ref()
             .and_then(|address| address.confirmed.as_deref());
-        (!store::for_workshop(self.kind, confirmed, keyed)).then_some(profile)
+        store::for_workshop(self.kind, confirmed, keyed)
     }
 
     fn url(&self) -> Option<&str> {

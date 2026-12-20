@@ -5,9 +5,7 @@
 -- sign-ins started for them and the model choices made from them are cleared. A shipped migration
 -- is never edited.
 
-delete from ai_model_choices;
-delete from ai_chatgpt_sign_ins;
-delete from ai_providers;
+truncate table ai_model_choices, ai_chatgpt_sign_ins, ai_providers;
 
 alter table ai_providers
     add column owner_id uuid references profiles (id) on delete cascade,

@@ -630,3 +630,29 @@ test("a photo with no model chosen asks for one, and nothing is sent", async ({ 
     "/settings?category=filament",
   );
 });
+
+// On order (#361): each row opens its spool, and nothing else on the page does. Two spools are added
+// on order through the import, with an invented order and filaments to be chosen.
+test("on order, a row opens its spool and the rest of the page still works", async ({ page }) => {
+  await signIn(page);
+  const tag = `e2e-order-${Date.now()}`;
+  const spool = { candidates: [] };
+  const purchase = {
+    order: { seller: "Invented Store", order_number: tag, bought_on: "2026-12-01", currency: "USD" },
+    lines: [{ name: `${tag} PLA`, total: 40, net_grams: 1000, spools: [spool, spool] }],
+    on_order: true,
+  };
+  const added = await page.request.post("/api/filament/invoices/import", { data: purchase });
+  expect(added.status()).toBe(201);
+  const [first] = ((await added.json()).spools as { code: string }[]).map((one) => one.code);
+
+  await page.goto(`/filament/spools?ordered=true&q=${tag}`);
+  const list = page.getByRole("region", { name: "On order" });
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await list.getByRole("link", { name: `Receive ${first}` }).click();
+  await expect(page).toHaveURL(new RegExp(`/filament/receive\\?.*${first}`));
+
+  await page.goto(`/filament/spools?ordered=true&q=${tag}`);
+  await page.getByRole("navigation", { name: "Filament" }).getByRole("link", { name: "Catalog" }).click();
+  await expect(page).toHaveURL(/\/filament\/catalog/);
+});

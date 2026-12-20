@@ -148,3 +148,11 @@ retry receipt. Original bytes and 3MF parts use the existing managed store;
 no projects, queue entries or jobs are backfilled. Upgrade all Projects
 instances together: older writers do not check artifact references when
 removing or rebinding locations. Back up both the database and the blobs.
+
+Migration 22 accepts verified binary G-code as `bgcode`. Existing artifact
+identities, receipts and stored bytes remain unchanged.
+
+Migration 23 adds an optional, profile-checked artifact source to the root
+of a local upload history. Only explicit attachments set this pointer; no
+links are inferred from existing matching hashes. Upgrade all Projects
+writers together so snapshot restores preserve the private source link.

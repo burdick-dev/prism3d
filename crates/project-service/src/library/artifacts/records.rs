@@ -74,11 +74,7 @@ impl Receipt {
             .map(store::manifest_digest)
             .transpose()
             .map_err(|_| ApiError::internal("hash artifact manifest"))?;
-        let kind = if manifest.is_some() {
-            "sliced_3mf"
-        } else {
-            "gcode"
-        };
+        let kind = super::inspect::kind(file);
         Ok(sqlx::query_as(
             "insert into project_artifacts
              (profile_id,upload_id,location_id,kind,original,plates,manifest,manifest_sha256)

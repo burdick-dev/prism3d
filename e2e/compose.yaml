@@ -20,6 +20,7 @@ services:
       - "127.0.0.1:9090:9090"
     environment:
       PRISM3D_PROVIDERS_FILE: /etc/prism3d/providers.toml
+      PRISM3D_PRUSA_MCP_ENABLED: "false"
       SANDBOX_CLIENT_SECRET: sandbox-secret
     configs:
       - source: providers

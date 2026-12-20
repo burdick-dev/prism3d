@@ -293,6 +293,52 @@ The Library handoff opens `/workspace?add={project_id}`. This preselects a proje
 
 **Open project** uses `/library/{project_id}` with `#model-{id}`, `#revision-{id}` or `#snapshot-{id}` when applicable. Resolve the exact ID against fresh Library data, not a name or list position. The linked revision number comes from save order, while a snapshot's selection comes from its captured entries, not its dependencies. Unavailable references must not expose previous labels or fall back to another save.
 
+## Prusa account (experimental)
+
+The [#55](https://github.com/burdick-dev/prism3d/issues/55) backend is off by default. `PRISM3D_PRUSA_MCP_ENABLED=true` enables an operator-approved trial with a stable `PRISM3D_SETTINGS_KEY_FILE` and the exact browser origin in `PRISM3D_PUBLIC_URL`. Neither startup nor loading Settings contacts Prusa. Do not publish callback query strings, request bodies or authorization headers in logs. The callback is a browser redirect, not a reason to expose the workshop to the Internet.
+
+Named Prusa connections are **private to your profile**. Only the signed-in owner can list, use, test, replace or disconnect them. An open workshop does not extend that access to guests. Two people may independently connect the same Prusa account or use the same nickname. Each completes a separate consent flow; only the public OAuth client registration is shared. Removing a profile deletes its pending sign-in and grants, not another person's connections or shared local printers.
+
+The [Prusa MCP issuer](https://mcp.prusa3d.com/.well-known/oauth-authorization-server) supports public client registration, S256 PKCE and refresh. A grant is for the [MCP resource](https://mcp.prusa3d.com/.well-known/oauth-protected-resource/mcp), not workshop sign-in or direct access to the Connect or Printables APIs. The backend checks the tool catalogue and calls `auth_me` before discovery. It uses a profile-specific digest of the stable Prusa ID to prevent duplicate connections and detect identity changes during renewal. It does not store the returned name or email. A verified identity neither enrolls a printer nor verifies personal Printables access. PrusaLink is independent.
+
+Under `/api/connected-accounts/prusa`, every request requires a signed-in profile even when the workshop is open. POSTs require same-origin JSON. Use the `revision` from the latest GET; a conflict requires a fresh read.
+
+| Request | Behaviour |
+| --- | --- |
+| `GET` | Returns `enabled` and the current profile's `connections`, with connection ID, display name, status, revision, last successful check and independent verification flags for each. No provider identity, digest or credential is returned. |
+| `POST /connect` | Send `{name, return_to}` with `general`, `library` or `printers`. Include both `id` and `revision` to replace one of your connections. Use a name of 1–60 characters, distinct within your profile regardless of case. Register once per callback address, then navigate to `authorization_url`. |
+| `GET /callback` | The provider returns here with `state`, `iss` and `code` or an error. Only the initiating profile's latest attempt can finish, once, within ten minutes. A stale, duplicate or failed replacement leaves the saved connection intact. Success returns the opaque Prism3D connection ID as `prusa_id` so Settings can discover printers on just that connection. |
+| `POST /cancel` | Send `{state}` from the pending authorization URL. Cancel only that attempt, including an exchange in flight. |
+| `POST /test` | Send `{id, revision}`. Renew expired access if possible and check that the Prusa identity still matches. A provider outage or throttle is not a revocation. |
+| `POST /printers` | Send `{id, revision}` after sign-in or on an explicit check. Verify the current account, then call `printer_list` with default arguments. Return up to 100 printers from the first page, mark known matches, flag known truncation and omit serial numbers, files and job details. Discovery never adds a printer. |
+| `POST /test-printers` | Include `printers`, a nonempty list of distinct `{id, organization_id}` pairs. Look them up on a fresh list and call `printer_get` only for listed selections. Each result is `passed`, `offline`, `unavailable` or `already_added`. Only an online, identity-matched detail passes. |
+| `POST /enroll` | Include `printers` as above, each with a `name` and optional `location`. Recheck every selection using the current grant, then save the entire confirmed set or none. A conflict requires another review, not an automatic retry. |
+| `POST /disconnect` | Send `{id, revision}`. Remove only your selected grant and cancel its pending replacement, even when linking is disabled. This removes local access; manage provider-side access at Prusa. |
+
+The workshop settings key seals pending consent to the initiating profile and attempt. It separately seals each grant to its owning profile, connection ID, revision, provider identity digest and client registration. Back up the key outside Postgres. Replacing a lost key with `PRISM3D_SETTINGS_KEY_REPLACE=true` removes all profiles' Prusa connections as well as unreadable AI provider keys. No token is shared with Projects or a search provider.
+
+An isolated live check confirmed public registration with an HTTP loopback callback, issuer verification and issuance of access and refresh tokens. With `basic_info` alone, `initialize` returned HTTP 401. With `basic_info openid` in both registration and consent, matching Prusa's `WWW-Authenticate` challenge, MCP negotiated `2025-11-25` and `tools/list` returned 57 names.
+
+A separate, authorized read-only check used one grant for all five calls below. Each returned data. These are selected nonempty fields from one sample, not a required schema. The check retained no credentials or response values. The Printables calls were confined to this check.
+
+| Tool | What the check established |
+| --- | --- |
+| `auth_me` | Account ID, full name and email were available. This is a Prusa identity, not proof of a personal Printables library. |
+| `printer_list` | Returned selectable items with printer and organization IDs, name, model, online flag and state. |
+| `printer_get` | A listed printer ID resolved to basic status, firmware and serial number. The sample did not verify temperatures, job progress or continuous monitoring. |
+| `printables_search_models` | A keyword search returned a total and selectable models with IDs, titles, authors, categories, ratings, likes and download counts. |
+| `printables_get_model` | A search result ID resolved to a summary, description, tags, image URL, license and file metadata. No image or model file was fetched. |
+
+**Personal printer snapshots.** `GET /api/printers/prusa-connect` reads only the current profile's saved snapshots from Postgres, never Prusa. Each opaque `id` identifies a binding, not a shared printer. POST `{id, account_id, revision}` to `/api/printers/prusa-connect/refresh` to perform a manual check or `/api/printers/prusa-connect/remove` to forget the binding. A fresh complete list retires missing bindings on that connection; a truncated list, timeout or throttle is not evidence of removal. A different Prusa identity must select its own printers. Disconnect and profile deletion cascade to that owner's bindings.
+
+The shared printer service still owns all local sessions. Provider IDs include the organization; a recognized serial reported by the provider and PrusaLink can also identify a local match. Compare only hardware digests, not names or caller-entered serials. A match suppresses the duplicate card, never conveys permission or changes a local session. Personal snapshots never enter shared events, controls, media, job history or filament accounting.
+
+Run `cargo test -p prism3d --lib prusa::`, `cargo test -p prism3d --test prusa_accounts` and `cargo test -p prism3d --test prusalink` against loopback fixtures and disposable Postgres. Private hostname callbacks, live token renewal and the enrollment flow against live accounts remain unverified.
+
+Continuous provider polling is off. The [MCP terms](https://www.prusa3d.com/p/prusa-mcp/prusa-mcp-terms-and-conditions-2026-11-01/) §5.4 say not to rely on the service for monitoring dangerous states. §§6.1–6.2 prohibit artificial query volume, overloading the service, bypassing rate limits and building competing or derivative services. They do not specify a polling interval. Confirm permitted use before a rollout and obtain a supported cadence before considering background checks. A snapshot is not an alarm or a safety signal.
+
+For discovery failures, enable `prism3d::prusa::discovery=debug` in `RUST_LOG` to identify the request stage, HTTP status, negotiated version and empty stream primers. Do not log provider responses or session headers.
+
 ## Workshop screen
 
 From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/join`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` lists printers but cannot add one, `/login` is a plain page, and `/settings` is only a placeholder. The printer API accepts JSON only, so a form on another site cannot add or change a printer.

@@ -181,6 +181,7 @@ pub(super) fn parse_readings(status: &Value) -> Readings {
         .and_then(|toolhead| toolhead.temperature);
     let slots = status.get("print_task_config").map(parse_slots);
     let mut readings = Readings {
+        hardware: None,
         nozzle,
         bed: temperature(status, "heater_bed"),
         chamber: CHAMBER_SENSORS

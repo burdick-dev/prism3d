@@ -9,7 +9,10 @@ export const categories = [
 
 export type Category = (typeof categories)[number]["key"];
 
-export function settingsPath(category: Category) {
+export type SettingsView = Category | "accounts";
+
+export function settingsPath(category: SettingsView) {
+  if (category === "accounts") return "/settings?category=general#connected-accounts";
   return category === "workshop" ? "/settings" : `/settings?category=${category}`;
 }
 

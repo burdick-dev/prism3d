@@ -1,0 +1,501 @@
+use reqwest::{StatusCode, header};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{API, Account, Workshop, common, fake};
+
+const SERIAL: &str = "CZPX0422X003XC01234";
+
+impl Workshop {
+    fn fleet_url(&self) -> String {
+        format!(
+            "{}/api/printers/prusa-connect",
+            self.url.strip_suffix(API).unwrap()
+        )
+    }
+
+    pub(super) async fn fleet(&self, profile: Uuid) -> Vec<Value> {
+        let before = self.prusa.calls();
+        let response = common::client()
+            .get(self.fleet_url())
+            .header(header::COOKIE, self.cookie(profile))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let json: Value = response.json().await.unwrap();
+        for secret in [
+            fake::PRIVATE,
+            SERIAL,
+            "provider_id",
+            "hardware",
+            "organization_id",
+        ] {
+            assert!(!json.to_string().contains(secret));
+        }
+        assert_eq!(self.prusa.calls(), before);
+        json["printers"].as_array().unwrap().clone()
+    }
+
+    async fn update(&self, profile: Uuid, action: &str, printer: &Value) -> StatusCode {
+        common::client().post(format!("{}/{action}", self.fleet_url()))
+            .header(header::COOKIE, self.cookie(profile))
+            .header(header::ORIGIN, &self.origin)
+            .json(&json!({"id":printer["id"],"account_id":printer["account_id"],"revision":printer["revision"]}))
+            .send().await.unwrap().status()
+    }
+
+    pub(super) fn offer(&self) {
+        self.prusa
+            .offer_printers(json!({"structuredContent":{"items":[
+                {"id":"a","name":"A","model":"XL","organization_id":42},
+                {"id":"b","name":"B","online":true},
+                {"id":"c","name":"C"},
+                {"id":"d","name":"D"}
+            ]}}));
+        self.prusa.detail(
+            "a",
+            json!({"id":"a","organization_id":42,"online":true,"state":"IDLE",
+            "serial_number":SERIAL,"job":fake::PRIVATE}),
+        );
+        self.prusa.detail("b", json!({"id":"b","online":false}));
+        self.prusa.detail(
+            "c",
+            json!({"id":"c","online":true,"organization_id":"wrong"}),
+        );
+    }
+}
+
+pub(super) fn batch(account: &Account, printers: Value) -> Value {
+    let mut body = account.target();
+    body["printers"] = printers;
+    body
+}
+
+pub(super) fn draft(name: &str) -> Value {
+    json!({"id":"a","organization_id":"42","name":name,"location":" Room "})
+}
+
+#[tokio::test]
+async fn test_only_listed_printers_confirm_passing_ones_and_reject_replay() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let account = w.connect(ada, "Home", "home").await;
+    w.offer();
+    let keys = json!([{"id":"a","organization_id":"42"},{"id":"b"},{"id":"c"},{"id":"d"},{"id":"unlisted"}]);
+    let reply = w.post(ada, "test-printers", batch(&account, keys)).await;
+    assert_eq!(reply.status(), StatusCode::OK);
+    assert_eq!(
+        reply.json::<Value>().await.unwrap()["results"],
+        json!([
+            {"id":"a","organization_id":"42","status":"passed"},
+            {"id":"b","organization_id":null,"status":"offline"},
+            {"id":"c","organization_id":null,"status":"unavailable"},
+            {"id":"d","organization_id":null,"status":"unavailable"},
+            {"id":"unlisted","organization_id":null,"status":"unavailable"}
+        ])
+    );
+    let details = w.prusa.calls().details;
+    assert_eq!(details.len(), 4);
+    assert_eq!(details[0], json!({"printer_id":"a","organization_id":42}));
+    assert!(w.fleet(ada).await.is_empty());
+    let both = batch(&account, json!([draft("A"),{"id":"b","name":"B"}]));
+    assert_eq!(
+        w.post(ada, "enroll", both.clone()).await.status(),
+        StatusCode::CONFLICT
+    );
+    assert!(w.fleet(ada).await.is_empty(), "no partial write");
+    w.prusa.detail("b", json!({"id":"b","online":true}));
+    assert_eq!(
+        w.post(ada, "enroll", both.clone()).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(w.fleet(ada).await.len(), 2);
+    assert_eq!(
+        w.post(ada, "enroll", both).await.status(),
+        StatusCode::CONFLICT
+    );
+    let discovery = w
+        .post(ada, "printers", account.target())
+        .await
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(discovery["printers"][0]["already_added"], true);
+    assert!(w.only_account(ada).await.prusa_connect_verified);
+}
+
+#[tokio::test]
+async fn two_profiles_must_enroll_independently_and_cannot_target_each_others_binding() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let bob = common::add_profile(&db.pool, "Bob").await;
+    let home = w.connect(ada, "Home", "one.ada").await;
+    let lab = w.connect(bob, "Lab", "one.bob").await;
+    w.offer();
+    let body = batch(&home, json!([draft(" Ada private ")]));
+    assert_eq!(
+        w.post(bob, "enroll", body.clone()).await.status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        w.post(ada, "enroll", body).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let private = &w.fleet(ada).await[0];
+    assert_eq!(private["name"], "Ada private");
+    assert_eq!(private["location"], "Room");
+    assert_eq!(private["connection"], "Home");
+    assert_eq!(private["model"], "XL");
+    assert_eq!(private["state"], "IDLE");
+    assert!(w.fleet(bob).await.is_empty());
+    let before = w.prusa.calls();
+    assert_eq!(
+        common::client()
+            .get(w.fleet_url())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    for action in ["refresh", "remove"] {
+        assert_eq!(w.update(bob, action, private).await, StatusCode::CONFLICT);
+    }
+    assert_eq!(w.prusa.calls(), before);
+    let discovery = w
+        .post(bob, "printers", lab.target())
+        .await
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert!(discovery["printers"][0].get("already_added").is_none());
+    let body = batch(&lab, json!([draft("Bob private")]));
+    assert_eq!(
+        w.post(bob, "enroll", body).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let other = &w.fleet(bob).await[0];
+    assert_ne!(private["id"], other["id"]);
+    assert_eq!(other["name"], "Bob private");
+    w.action(ada, "disconnect", &home, StatusCode::NO_CONTENT)
+        .await;
+    assert!(w.fleet(ada).await.is_empty());
+    assert_eq!(w.fleet(bob).await, std::slice::from_ref(other));
+    assert_eq!(w.update(bob, "remove", other).await, StatusCode::NO_CONTENT);
+    assert!(w.fleet(bob).await.is_empty());
+}
+
+#[tokio::test]
+async fn refresh_reports_offline_preserves_throttled_or_partial_results_and_retires_lost_access() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let home = w.connect(ada, "Home", "home").await;
+    w.offer();
+    let body = batch(&home, json!([draft("Desk")]));
+    assert_eq!(
+        w.post(ada, "enroll", body).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let printer = &w.fleet(ada).await[0];
+    w.prusa.detail(
+        "a",
+        json!({"id":"a","organization_id":42,"serial":SERIAL,"online":false}),
+    );
+    assert_eq!(
+        w.update(ada, "refresh", printer).await,
+        StatusCode::NO_CONTENT
+    );
+    let refreshed = w.fleet(ada).await;
+    assert_eq!(refreshed[0]["online"], false);
+    assert!(refreshed[0]["state"].is_null());
+    w.prusa.reject_listing(StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        w.update(ada, "refresh", printer).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    w.prusa
+        .offer_printers(json!({"structuredContent":{"items":[],"total":1}}));
+    assert_eq!(
+        w.update(ada, "refresh", printer).await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(w.fleet(ada).await, refreshed);
+    w.prusa
+        .offer_printers(json!({"structuredContent":{"items":[]}}));
+    assert_eq!(
+        w.update(ada, "refresh", printer).await,
+        StatusCode::CONFLICT
+    );
+    assert!(w.fleet(ada).await.is_empty());
+}
+
+#[tokio::test]
+async fn multiple_owned_connections_share_one_card_without_sharing_a_grant() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let home = w.connect(ada, "Home", "home").await;
+    let shop = w.connect(ada, "Shop", "shop").await;
+    w.offer();
+    for account in [&home, &shop] {
+        let body = batch(account, json!([draft(&account.name)]));
+        let result = w.post(ada, "enroll", body).await;
+        assert_eq!(result.status(), StatusCode::NO_CONTENT);
+        assert_eq!(w.fleet(ada).await.len(), 1);
+    }
+    let latest = &w.fleet(ada).await[0];
+    assert_eq!(latest["name"], "Shop");
+    assert_eq!(latest["account_id"], shop.id.to_string());
+    assert_eq!(
+        w.update(ada, "refresh", latest).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        w.prusa.calls().listed.last(),
+        Some(&format!("Bearer {}shop", fake::PRIVATE))
+    );
+    w.action(ada, "disconnect", &shop, StatusCode::NO_CONTENT)
+        .await;
+    let remaining = &w.fleet(ada).await[0];
+    assert_eq!(remaining["account_id"], home.id.to_string());
+    assert_eq!(remaining["name"], "Home");
+    assert_eq!(w.update(ada, "refresh", latest).await, StatusCode::CONFLICT);
+    sqlx::query("delete from profiles where id = $1")
+        .bind(ada)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let count: i64 = sqlx::query_scalar("select count(*) from prusa_printers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn invalid_or_forged_selections_are_rejected_before_provider_calls() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let account = w.connect(ada, "Home", "home").await;
+    let before = w.prusa.calls();
+    for printers in [
+        json!([]),
+        json!([draft(""), draft("B")]),
+        json!([draft("A"), draft("B")]),
+        json!([{"id":"a","name":"A","location":"x".repeat(81)}]),
+        json!([{"id":"a","name":"A","online":true}]),
+        json!([{"id":"a","name":"A","organization_id":""}]),
+    ] {
+        let res = w.post(ada, "enroll", batch(&account, printers)).await;
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert_eq!(w.prusa.calls(), before);
+}
+
+#[tokio::test]
+async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_accounting() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let account = w.connect(ada, "Studio", "home").await;
+    let client = common::client();
+    let url = format!("{}/api/printers", w.url.strip_suffix(API).unwrap());
+    let mut stream = client.get(format!("{url}/events")).send().await.unwrap();
+    assert_eq!(stream.status(), StatusCode::OK);
+    assert!(stream.chunk().await.unwrap().is_some());
+    w.offer();
+    let body = batch(&account, json!([draft("Studio private")]));
+    assert_eq!(
+        w.post(ada, "enroll", body).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let printer = &w.fleet(ada).await[0];
+    let id = printer["id"].as_str().unwrap();
+    let public: Value = client.get(&url).send().await.unwrap().json().await.unwrap();
+    assert_eq!(public, json!([]));
+    let history = client
+        .get(format!("{url}/{id}/history?series=bed&range=24h"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(history.status(), StatusCode::NOT_FOUND);
+    let controls = client
+        .post(format!("{url}/{id}/controls"))
+        .json(&json!({"control":"pause"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(controls.status(), StatusCode::NOT_FOUND);
+    assert_no_accounting(&db.pool).await;
+    // A real shared change fences the listener without a sleep or a
+    // negative timeout assertion. No private event may precede it.
+    let shared = Uuid::new_v4();
+    sqlx::query("insert into printers (id,name,address) values ($1,'Public','http://127.0.0.1')")
+        .bind(shared)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let next = tokio::time::timeout(std::time::Duration::from_secs(4), stream.chunk())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let event = std::str::from_utf8(&next).unwrap();
+    assert!(event.contains("Public"), "{event}");
+    assert!(!event.contains("Studio private") && !event.contains(id));
+}
+
+async fn assert_no_accounting(pool: &sqlx::PgPool) {
+    let counts: (i64, i64) =
+        sqlx::query_as("select (select count(*) from jobs), (select count(*) from job_events)")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(counts, (0, 0));
+}
+
+#[tokio::test]
+async fn detail_throttling_stops_the_batch_and_an_outage_does_not_erase_a_binding() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let home = w.connect(ada, "Home", "home").await;
+    w.offer();
+    let keys = json!([{"id":"a","organization_id":"42"},{"id":"b"}]);
+    for (failure, expected) in [
+        (StatusCode::TOO_MANY_REQUESTS, StatusCode::TOO_MANY_REQUESTS),
+        (StatusCode::UNAUTHORIZED, StatusCode::BAD_GATEWAY),
+    ] {
+        let before = w.prusa.calls().details.len();
+        w.prusa.reject_detail(failure);
+        let reply = w
+            .post(ada, "test-printers", batch(&home, keys.clone()))
+            .await;
+        assert_eq!(reply.status(), expected);
+        assert_eq!(w.prusa.calls().details.len(), before + 1);
+        assert!(!reply.text().await.unwrap().contains(fake::PRIVATE));
+    }
+    let body = batch(&home, json!([draft("Desk")]));
+    assert_eq!(
+        w.post(ada, "enroll", body).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let saved = w.fleet(ada).await;
+    w.prusa.reject_detail(StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        w.update(ada, "refresh", &saved[0]).await,
+        StatusCode::BAD_GATEWAY
+    );
+    assert_eq!(w.fleet(ada).await, saved);
+    // A different verified serial at a reused provider ID is a new machine.
+    w.prusa.detail(
+        "a",
+        json!({"id":"a","organization_id":42,"online":true,"serial":"CZPX0422X003XC01235"}),
+    );
+    assert_eq!(
+        w.update(ada, "refresh", &saved[0]).await,
+        StatusCode::CONFLICT
+    );
+    assert!(w.fleet(ada).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_verified_local_match_takes_precedence_but_a_name_or_entered_serial_is_not_a_match() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let account = w.connect(ada, "Studio", "home").await;
+    w.offer();
+    let local = Uuid::new_v4();
+    sqlx::query(
+        "insert into printers (id,name,address,protocol,serial)
+        values ($1,'Desk','http://127.0.0.1','prusalink',$2)",
+    )
+    .bind(local)
+    .bind(SERIAL)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let body = batch(&account, json!([draft("Desk")]));
+    assert_eq!(
+        w.post(ada, "enroll", body.clone()).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(w.fleet(ada).await.len(), 1);
+    sqlx::query("update printers set prusa_hardware = (select hardware from prusa_printers where profile_id = $1)
+        where id = $2").bind(ada).bind(local).execute(&db.pool).await.unwrap();
+    assert!(w.fleet(ada).await.is_empty());
+    w.action(ada, "disconnect", &account, StatusCode::NO_CONTENT)
+        .await;
+    let new = w.connect(ada, "New", "other").await;
+    let test = batch(&new, json!([{"id":"a","organization_id":"42"}]));
+    let result: Value = w
+        .post(ada, "test-printers", test)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(result["results"][0]["status"], "already_added");
+    let body = batch(&new, json!([draft("Other name")]));
+    assert_eq!(
+        w.post(ada, "enroll", body).await.status(),
+        StatusCode::CONFLICT
+    );
+    let row: (Uuid, String, String) = sqlx::query_as("select id,name,protocol from printers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(row, (local, "Desk".into(), "prusalink".into()));
+    assert_no_accounting(&db.pool).await;
+}
+
+#[tokio::test]
+async fn replacement_and_revocation_cannot_inherit_a_snapshot_or_restore_an_inflight_enrollment() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let account = w.connect(ada, "Home", "one").await;
+    w.offer();
+    let body = batch(&account, json!([draft("Old")]));
+    assert_eq!(
+        w.post(ada, "enroll", body).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let state = w.begin(ada, account.replacement("Another")).await;
+    w.callback(ada, &state, ("code", "two"), "connected").await;
+    assert!(w.fleet(ada).await.is_empty());
+    let other = w.only_account(ada).await;
+    let body = batch(&other, json!([draft("New")]));
+    assert_eq!(
+        w.post(ada, "enroll", body).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    w.prusa.change_identity("unexpected");
+    w.action(ada, "test", &other, StatusCode::CONFLICT).await;
+    assert!(w.fleet(ada).await.is_empty());
+    let current = w.connect(ada, "Fresh", "another").await;
+    let before = w.prusa.calls().details;
+    w.prusa.pause_next_listing();
+    let saving = w.post(ada, "enroll", batch(&current, json!([draft("Late")])));
+    let remove = async {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            w.prusa.waiting.notified(),
+        )
+        .await
+        .unwrap();
+        w.action(ada, "disconnect", &current, StatusCode::NO_CONTENT)
+            .await;
+        w.prusa.resume.notify_one();
+    };
+    let (reply, ()) = tokio::join!(saving, remove);
+    assert_eq!(reply.status(), StatusCode::CONFLICT);
+    assert_eq!(w.prusa.calls().details, before);
+    assert!(w.fleet(ada).await.is_empty());
+}

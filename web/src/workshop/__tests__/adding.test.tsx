@@ -78,7 +78,7 @@ describe("adding a Prusa", () => {
     });
     const user = await openAdd();
     await user.click(await screen.findByRole("combobox", { name: "Printer type" }));
-    await user.click(screen.getByRole("option", { name: /Prusa/ }));
+    await user.click(screen.getByRole("option", { name: /PrusaLink/ }));
     await user.type(screen.getByLabelText("Printer name"), "Core");
     await user.type(screen.getByLabelText("Address"), "core-one.local");
     await user.type(screen.getByLabelText("API key"), "prusa-key");

@@ -1,0 +1,58 @@
+.prusa-card {
+  overflow-wrap: anywhere;
+}
+
+.card.prusa-card > header {
+  grid-template-columns: auto 1fr;
+}
+
+.prusa-card h3 {
+  color: var(--ink);
+  font: var(--type-card-title);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.prusa-card > header p,
+.prusa-check p {
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+.prusa-card > header span + span::before {
+  content: " · ";
+}
+
+.prusa-check {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin-top: 1rem;
+  font: var(--type-body-strong);
+}
+
+.prusa-check .state {
+  --tone: var(--status-offline);
+}
+
+.prusa-check [data-online="true"] {
+  --tone: var(--status-finished);
+}
+
+.prusa-check p {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.prusa-card .actions {
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+
+.prusa-card .actions button {
+  min-height: 2.75rem;
+}
+
+.prusa-card > .banner {
+  margin-top: 1rem;
+}

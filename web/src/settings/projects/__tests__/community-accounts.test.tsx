@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { fakeApi } from "../../../__tests__/fake-api";
 import { settings, settingsPath } from "../../../projects/__tests__/fixtures";
-import { ProjectsSettings } from "../section";
+import { homeAssistantApi } from "../../__tests__/home-assistant-fixtures";
+import { Settings } from "../../settings";
 
 const path = "/api/projects/community-accounts/myminifactory";
 const read = `GET ${path}`;
@@ -15,13 +15,13 @@ const authorize = "https://auth.myminifactory.com/web/authorize?response_type=co
 type Reply = { status?: number; body?: unknown };
 
 async function open(reply: Reply, discover: Reply = { body: settings }) {
-  const api = fakeApi({
-    [`GET ${settingsPath}`]: discover,
-    [read]: reply,
-  });
-  render(<ProjectsSettings />);
+  const api = homeAssistantApi();
+  api.route(`GET ${settingsPath}`, discover);
+  api.route(read, reply);
+  if (!window.location.hash) window.history.replaceState(null, "", "/settings?category=general#connected-accounts");
+  render(<Settings />);
   const user = userEvent.setup();
-  const accounts = within(await screen.findByRole("region", { name: "Community accounts" }));
+  const accounts = within(await screen.findByRole("region", { name: "Connected accounts" }));
   const account = within(accounts.getByRole("group", { name: "MyMiniFactory" }));
   async function dialog(name: string) {
     await user.click(await account.findByRole("button", { name }));
@@ -34,10 +34,17 @@ test.each([{ status: 404 }, { body: { ...empty, enabled: false } }])(
   "an installation without integrations explains the fallback without asking for credentials (%j)",
   async (reply) => {
     const { accounts, account } = await open(reply);
-    expect(await account.findByText(/not available/i)).toBeTruthy();
+    if (reply.status === 404) {
+      expect(await account.findByText(/not available/i)).toBeTruthy();
+    } else {
+      expect(await account.findByText(/Setup required on the workshop server/)).toBeTruthy();
+      expect(account.getByRole("link", { name: "Open the setup guide" }).getAttribute("href")).toContain(
+        "#enable-myminifactory-as-an-operator",
+      );
+    }
     expect(accounts.getByText("Your profile")).toBeTruthy();
     expect(accounts.getByText("Bambu Cloud (MakerWorld)")).toBeTruthy();
-    expect(accounts.getByText("Printables (Prusa account)")).toBeTruthy();
+    expect(accounts.getByText("Prusa account")).toBeTruthy();
     expect(accounts.getByText("Thingiverse")).toBeTruthy();
     expect(accounts.getByText("Snapmaker Space")).toBeTruthy();
     expect(accounts.getByText(/use your Snapmaker account/i)).toBeTruthy();
@@ -52,7 +59,7 @@ test("only MyMiniFactory offers verification, even when search and storage setti
   const { accounts, account, dialog, user, api } = await open({ body: empty }, { status: 503 });
   expect(await account.findByText("Not connected")).toBeTruthy();
   expect(accounts.getAllByRole("button").map((button) => button.textContent)).toEqual(["Connect"]);
-  expect(accounts.getAllByText(/not available/i)).toHaveLength(4);
+  expect(accounts.getAllByText(/not available yet/i)).toHaveLength(3);
   const consent = await dialog("Connect");
   expect(consent.getByText(/account verification only/i)).toBeTruthy();
   expect(consent.getByText(/basic.*private data.*on your behalf/i)).toBeTruthy();
@@ -68,12 +75,12 @@ test("only MyMiniFactory offers verification, even when search and storage setti
 test("account load errors leave provider actions available and retry only the account", async () => {
   const { account, api, user } = await open({ status: 503 });
   const retry = await account.findByRole("button", { name: /retry/i });
-  const brave = within(screen.getByRole("group", { name: "Brave Search" }));
-  expect(brave.getByRole("button", { name: "Manage" })).toBeTruthy();
   api.route(read, { body: connected });
   await user.click(retry);
   expect(await account.findByText("Connected")).toBeTruthy();
   expect(account.getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:00:00.000Z");
+  await user.click(screen.getByRole("link", { name: "Library" }));
+  const brave = within(screen.getByRole("group", { name: "Brave Search" }));
   expect(brave.getByRole("button", { name: "Manage" })).toBeTruthy();
 });
 
@@ -168,11 +175,12 @@ test.each([
 );
 
 test("a lost workshop session during a write starts workshop sign-in, not provider sign-in", async () => {
-  window.history.replaceState(null, "", "/settings?category=projects");
   const { account, api, user } = await open({ body: connected });
   api.route(`POST ${path}/test`, { status: 401 });
   await user.click(await account.findByRole("button", { name: "Test connection" }));
-  await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dprojects"]));
+  await waitFor(() =>
+    expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dgeneral%23connected-accounts"]),
+  );
 });
 
 test.each([204, 410])(
@@ -202,7 +210,8 @@ test.each([connected, expired])("a disabled integration allows only confirmed lo
   api.route(`POST ${path}/disconnect`, { status: 204 });
   api.route(read, { body: { ...empty, enabled: false } });
   await user.click(again.getByRole("button", { name: "Disconnect" }));
-  expect(await account.findByText(/not available/i)).toBeTruthy();
+  expect(await account.findByText(/Setup required on the workshop server/)).toBeTruthy();
+  expect(account.getByText(/Disconnected in Prism3D/)).toBeTruthy();
   expect(account.queryByRole("button")).toBeNull();
   expect(api.sent("POST", `${path}/disconnect`)[0].body).toEqual({ revision: saved.revision });
 });
@@ -269,6 +278,8 @@ test.each([
   const { account, api } = await open({ body: connected });
   expect(await account.findByText("Connected")).toBeTruthy();
   expect(account.getByText(message)).toBeTruthy();
+  expect(window.location.search + window.location.hash).toBe("?category=general#connected-accounts");
+  expect(document.activeElement).toBe(account.getByText("MyMiniFactory"));
   expect(api.navigations()).toEqual([]);
 });
 

@@ -15,7 +15,7 @@ aes-gcm = "0.11"
 axum = { version = "0.8", features = ["ws"] }
 base64 = "0.23"
 bytes = "1"
-digest_auth = "=0.3.1"
+digest_auth = "=0.4.0"
 filament = { path = "../filament" }
 futures = "0.3"
 getrandom = "0.4"

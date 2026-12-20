@@ -10,19 +10,11 @@ use uuid::Uuid;
 use super::provider::Kind;
 use super::vault::SettingsKey;
 
-/// How the settings key stands against the database.
-enum Standing {
-    /// It opens the stored check value.
-    Current,
-    /// Keys are saved under another settings key.
-    Other,
-    /// No key is saved, or no check value yet: it may become the key.
-    Free,
-}
-
 /// The settings key to seal with, if any. One that is not the key saved keys were sealed with is
 /// refused, and logged, unless `replace` says to adopt it: the operator has lost the old key for
-/// good, so the keys it sealed are forgotten and each is entered again.
+/// good, so the providers it sealed keys for are removed and connected again. The decision and the
+/// adoption hold the check value's row, which every save that seals a key reads with a share lock,
+/// so no key is saved between them.
 pub async fn checked(
     pool: &PgPool,
     key: Option<SettingsKey>,
@@ -31,49 +23,54 @@ pub async fn checked(
     let Some(key) = key else {
         return Ok(None);
     };
-    match standing(pool, &key).await? {
-        Standing::Current => Ok(Some(key)),
-        Standing::Other if !replace => {
-            tracing::error!(
-                "PRISM3D_SETTINGS_KEY_FILE holds a key other than the one saved AI provider keys \
-                 were sealed with. Restore that file, or set PRISM3D_SETTINGS_KEY_REPLACE=true to \
-                 remove the providers with those keys. Until then no new key is saved."
-            );
-            Ok(None)
-        }
-        Standing::Other | Standing::Free => adopt(pool, &key).await.map(|()| Some(key)),
+    let mut change = pool.begin().await?;
+    if claim(&mut change, &key).await? {
+        change.commit().await?;
+        return Ok(Some(key));
     }
+    if !replace && keys_saved(&mut change).await? {
+        tracing::error!(
+            "PRISM3D_SETTINGS_KEY_FILE holds a key other than the one saved AI provider keys \
+             were sealed with. Restore that file, or set PRISM3D_SETTINGS_KEY_REPLACE=true to \
+             remove the providers with those keys. Until then no new key is saved."
+        );
+        return Ok(None);
+    }
+    adopt(&mut change, &key).await?;
+    change.commit().await?;
+    Ok(Some(key))
 }
 
-async fn standing(pool: &PgPool, key: &SettingsKey) -> Result<Standing, sqlx::Error> {
-    let stored: Option<Vec<u8>> = sqlx::query_scalar("select sealed from ai_settings_key_check")
-        .fetch_optional(pool)
-        .await?;
-    if stored
-        .as_deref()
-        .is_some_and(|stored| key.opens_check(stored))
-    {
-        return Ok(Standing::Current);
-    }
-    let saved: bool = sqlx::query_scalar(
-        "select exists (select 1 from ai_providers where sealed_key is not null)",
-    )
-    .fetch_one(pool)
-    .await?;
-    Ok(if stored.is_some() && saved {
-        Standing::Other
-    } else {
-        Standing::Free
-    })
-}
-
-/// Makes `key` the one the database names, removing every provider whose key it does not open.
-async fn adopt(pool: &PgPool, key: &SettingsKey) -> Result<(), sqlx::Error> {
+/// Locks the check value's row, putting in `key`'s when there is none, and answers whether `key`
+/// opens it.
+async fn claim(change: &mut PgConnection, key: &SettingsKey) -> Result<bool, sqlx::Error> {
     let sealed = key
         .seal_check()
         .ok_or_else(|| sqlx::Error::Protocol("sealing the settings key check failed".into()))?;
-    let mut change = pool.begin().await?;
-    let lost = unopened(&mut change, key).await?;
+    sqlx::query(
+        "insert into ai_settings_key_check (sealed) values ($1) on conflict (only_row) do nothing",
+    )
+    .bind(sealed)
+    .execute(&mut *change)
+    .await?;
+    let stored: Vec<u8> = sqlx::query_scalar("select sealed from ai_settings_key_check for update")
+        .fetch_one(&mut *change)
+        .await?;
+    Ok(key.opens_check(&stored))
+}
+
+async fn keys_saved(change: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("select exists (select 1 from ai_providers where sealed_key is not null)")
+        .fetch_one(change)
+        .await
+}
+
+/// Makes `key` the one the database names, removing every provider whose key it does not open.
+async fn adopt(change: &mut PgConnection, key: &SettingsKey) -> Result<(), sqlx::Error> {
+    let sealed = key
+        .seal_check()
+        .ok_or_else(|| sqlx::Error::Protocol("sealing the settings key check failed".into()))?;
+    let lost = unopened(change, key).await?;
     if !lost.is_empty() {
         tracing::warn!(
             "removing {} AI providers whose keys were sealed with another settings key",
@@ -84,14 +81,11 @@ async fn adopt(pool: &PgPool, key: &SettingsKey) -> Result<(), sqlx::Error> {
         .bind(&lost)
         .execute(&mut *change)
         .await?;
-    sqlx::query(
-        "insert into ai_settings_key_check (sealed) values ($1) \
-         on conflict (only_row) do update set sealed = excluded.sealed",
-    )
-    .bind(sealed)
-    .execute(&mut *change)
-    .await?;
-    change.commit().await
+    sqlx::query("update ai_settings_key_check set sealed = $1")
+        .bind(sealed)
+        .execute(change)
+        .await?;
+    Ok(())
 }
 
 /// The saved providers whose key `key` does not open.
@@ -106,6 +100,14 @@ async fn unopened(change: &mut PgConnection, key: &SettingsKey) -> Result<Vec<Uu
         .filter(|(id, kind, sealed)| key.open(*id, *kind, sealed).is_none())
         .map(|(id, ..)| id)
         .collect())
+}
+
+/// Whether `key` may seal a key now: it is the one the database names, or none is named yet.
+pub async fn keeps_keys(pool: &PgPool, key: &SettingsKey) -> Result<bool, sqlx::Error> {
+    let stored: Option<Vec<u8>> = sqlx::query_scalar("select sealed from ai_settings_key_check")
+        .fetch_optional(pool)
+        .await?;
+    Ok(stored.is_none_or(|stored| key.opens_check(&stored)))
 }
 
 /// Whether `key` is still the one the database names, checked inside a save. The first save on a

@@ -151,6 +151,8 @@ async fn a_saved_key_is_sealed_and_never_sent_back() {
     let db = common::database().await;
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let ada = workshop.person("Ada").await;
+    let (_, before) = workshop.send(&ada, Method::GET, "", None).await;
+    assert_eq!(before["keeps_keys"], true);
     let (status, added) = workshop.add(&ada, anthropic(Some(KEY))).await;
     assert_eq!(status, StatusCode::CREATED);
     assert!(added["id"].is_string());
@@ -365,6 +367,8 @@ async fn a_second_server_with_another_settings_key_seals_nothing() {
     let second = Workshop::new(&db.pool, other_settings_key()).await;
     let ada = first.person("Ada").await;
     let (_, shared) = first.add(&ada, anthropic(Some(KEY))).await;
+    let (_, read) = second.send(&ada, Method::GET, "", None).await;
+    assert_eq!(read["keeps_keys"], false);
     let (status, refused) = second.add(&ada, anthropic(Some(KEY))).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(refused["error"].as_str().unwrap().contains("settings key"));
@@ -437,11 +441,47 @@ async fn a_change_without_a_key_keeps_one_another_change_puts_in_meanwhile() {
     assert_eq!(workshop.sealed_keys().await, vec![vec![1]]);
 }
 
-/// Returns once some session waits on a lock; fails if none does within five seconds.
+#[tokio::test]
+async fn a_server_starting_with_another_settings_key_waits_for_a_save_and_keeps_it() {
+    let db = common::database().await;
+    let checked = |key| prism3d::checked_settings_key(&db.pool, key, false);
+    assert!(checked(settings_key()).await.expect("checked").is_some());
+    // A save sealing a key with the current settings key, still under way, as `still_current`
+    // leaves it: holding the check value's row with a share lock.
+    let mut saving = db.pool.begin().await.expect("begin");
+    sqlx::query("select sealed from ai_settings_key_check for share")
+        .execute(&mut *saving)
+        .await
+        .expect("hold the check value");
+    let starting = checked(other_settings_key());
+    let saved = async {
+        waits_for_a_lock(&db.pool).await;
+        sqlx::query(
+            "insert into ai_providers (id, kind, sealed_key) values ($1, 'anthropic', '\\x01')",
+        )
+        .bind(Uuid::new_v4())
+        .execute(&mut *saving)
+        .await
+        .expect("save a key meanwhile");
+        saving.commit().await.expect("commit");
+    };
+    let (started, ()) = tokio::join!(starting, saved);
+    assert!(started.expect("checked").is_none());
+    let kept: i64 = sqlx::query_scalar("select count(*) from ai_providers")
+        .fetch_one(&db.pool)
+        .await
+        .expect("count providers");
+    assert_eq!(kept, 1);
+    assert!(checked(settings_key()).await.expect("checked").is_some());
+}
+
+/// Returns once a session on this test's database waits on a lock; fails if none does within five
+/// seconds.
 async fn waits_for_a_lock(pool: &PgPool) {
     for _ in 0..500 {
         let waiting: bool = sqlx::query_scalar(
-            "select exists (select 1 from pg_stat_activity where wait_event_type = 'Lock')",
+            "select exists (select 1 from pg_stat_activity \
+             where datname = current_database() and wait_event_type = 'Lock')",
         )
         .fetch_one(pool)
         .await

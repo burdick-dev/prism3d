@@ -18,7 +18,7 @@ fn pair(address: &url::Url, name: &str) -> Option<String> {
 }
 
 #[tokio::test]
-async fn a_finished_sign_in_connects_chatgpt_for_every_profile() {
+async fn a_finished_sign_in_connects_chatgpt_for_that_profile_alone() {
     let (_db, workshop, ada) = crate::signed_in().await;
     let first = workshop.start(&ada).await;
     assert_eq!(first.path(), "/api/accounts/authorize");
@@ -32,12 +32,12 @@ async fn a_finished_sign_in_connects_chatgpt_for_every_profile() {
     assert_eq!(connected["kind"], "chatgpt");
     assert_eq!(connected["address"], json!(null));
     assert_eq!(connected["has_key"], true);
-    let grace = workshop.person().await;
-    assert_eq!(workshop.listed(&grace).await, vec![connected.clone()]);
+    assert_eq!(connected["shared"], false);
+    assert_eq!(workshop.listed(&ada).await, vec![connected.clone()]);
     let sealed = workshop.sealed().await;
     assert!(!String::from_utf8_lossy(&sealed).contains("access-first"));
 
-    let (status, offered) = workshop.models(&grace, &connected["id"]).await;
+    let (status, offered) = workshop.models(&ada, &connected["id"]).await;
     assert_eq!(status, StatusCode::OK);
     let ids: Vec<_> = offered["models"]
         .as_array()
@@ -285,4 +285,35 @@ async fn of_two_first_sign_ins_only_the_client_id_kept_connects() {
     assert!(workshop.listed(&ada).await.is_empty());
     let later = workshop.start(&ada).await;
     assert_eq!(pair(&later, "client_id").as_deref(), Some(CLIENT_ID));
+}
+
+#[tokio::test]
+async fn another_profile_neither_sees_nor_uses_nor_finishes_a_sign_in() {
+    let (_db, workshop, ada) = crate::signed_in().await;
+    let grace = workshop.person().await;
+    let connected = workshop.connected(&ada, "first").await;
+    assert!(workshop.listed(&grace).await.is_empty());
+    assert_eq!(
+        workshop.models(&grace, &connected["id"]).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let path = format!("/providers/{}", connected["id"].as_str().expect("an id"));
+    let edit = json!({ "key": "sk-test", "revision": connected["updated_at"] });
+    for (method, body) in [(Method::PUT, Some(edit)), (Method::DELETE, None)] {
+        let (status, _) = workshop.send(&grace, method, &path, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    let (status, _) = workshop.replaced(&grace, "stolen", &connected).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(workshop.listed(&ada).await, vec![connected.clone()]);
+
+    let adas = workshop.approved(&ada, "again").await;
+    let (status, refused) = workshop.finish(&grace, &adas).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(refused["code"], "sign_in_expired");
+
+    let own = workshop.connected(&grace, "grace").await;
+    assert_ne!(own["id"], connected["id"]);
+    assert_eq!(workshop.listed(&grace).await, vec![own]);
+    assert_eq!(workshop.listed(&ada).await, vec![connected]);
 }

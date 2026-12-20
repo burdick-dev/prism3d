@@ -16,8 +16,8 @@ export function AiProviders() {
   const { result, retry } = useResource(read);
   return (
     <section className="settings-card ai-settings" aria-label="AI providers">
-      <SettingsHeading title="AI providers" scope="Workshop">
-        Set up for the whole server · every profile uses these connections.
+      <SettingsHeading title="AI providers" scope="Your profile">
+        Private to your profile · only you use these. A shared local service is marked.
       </SettingsHeading>
       {result === null ? (
         <p className="quiet" role="status">
@@ -43,7 +43,7 @@ export function AiProviders() {
 function SignedOut() {
   return (
     <div className="ai-panel">
-      <p>Sign in with your profile to connect AI providers for the workshop.</p>
+      <p>Sign in with your profile to connect your AI providers.</p>
       <div className="actions">
         <Button type="button" variant="secondary" onClick={signInToSettings}>
           Sign in
@@ -89,6 +89,7 @@ function ProviderSettings({ initial }: { initial: Providers }) {
       return (
         <ConfirmHost
           address={view.draft.address.trim()}
+          shared={!view.draft.key.trim() && (view.editing?.shared ?? true)}
           onConfirm={() => void connect(view.kind, view.draft, view.editing, true)}
           onCancel={() => show({ at: "form", kind: view.kind, editing: view.editing, draft: view.draft })}
         />
@@ -192,8 +193,9 @@ function Connections({
   );
 }
 
-/** What a list row says is saved: ChatGPT's sign-in, or a key. */
+/** What a list row says is saved: ChatGPT's sign-in, or a key; and a shared local service is marked. */
 function saved(provider: Provider) {
+  if (provider.shared) return "Shared local service · No key · Everyone can use it";
   if (provider.kind === "chatgpt") return "Signed in";
   return provider.has_key ? "Key saved" : "No key";
 }

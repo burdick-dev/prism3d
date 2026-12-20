@@ -72,14 +72,14 @@ impl SettingsKey {
         bytes.try_into().ok().map(Self)
     }
 
-    /// `key` sealed for the provider `id` of `kind`.
-    pub fn seal(&self, id: Uuid, kind: Kind, key: &str) -> Option<Vec<u8>> {
-        self.seal_bytes(&context(id, kind), key.as_bytes())
+    /// `key` sealed for the connection `bound`.
+    pub fn seal(&self, bound: Bound, key: &str) -> Option<Vec<u8>> {
+        self.seal_bytes(&bound.context(), key.as_bytes())
     }
 
-    /// The key sealed for the provider `id` of `kind`, or none when it was sealed for another.
-    pub fn open(&self, id: Uuid, kind: Kind, stored: &[u8]) -> Option<String> {
-        String::from_utf8(self.open_bytes(&context(id, kind), stored)?).ok()
+    /// The key sealed for the connection `bound`, or none when it was sealed for another.
+    pub fn open(&self, bound: Bound, stored: &[u8]) -> Option<String> {
+        String::from_utf8(self.open_bytes(&bound.context(), stored)?).ok()
     }
 
     /// A value only this settings key opens, kept to tell, at a later start, whether the key is
@@ -109,10 +109,22 @@ impl SettingsKey {
     }
 }
 
-/// What a sealed key is bound to, so a sealed value copied to another provider does not open.
-fn context(id: Uuid, kind: Kind) -> Vec<u8> {
-    let kind = serde_json::to_string(&kind).unwrap_or_default();
-    format!("{DOMAIN}|provider:{id}|{kind}").into_bytes()
+/// What a sealed key is bound to: the connection `id` of `kind`, and the profile that owns it, so
+/// a sealed value copied to another connection or another profile's does not open.
+#[derive(Debug, Clone, Copy)]
+pub struct Bound {
+    pub id: Uuid,
+    pub owner: Option<Uuid>,
+    pub kind: Kind,
+}
+
+impl Bound {
+    fn context(self) -> Vec<u8> {
+        let Self { id, owner, kind } = self;
+        let kind = serde_json::to_string(&kind).unwrap_or_default();
+        let owner = owner.map_or_else(|| "workshop".to_string(), |owner| owner.to_string());
+        format!("{DOMAIN}|provider:{id}|owner:{owner}|{kind}").into_bytes()
+    }
 }
 
 #[cfg(test)]
@@ -123,23 +135,31 @@ mod tests {
         SettingsKey::from_hex(&"ab".repeat(32)).expect("a key")
     }
 
+    fn bound(id: u128, owner: Option<u128>, kind: Kind) -> Bound {
+        Bound {
+            id: Uuid::from_u128(id),
+            owner: owner.map(Uuid::from_u128),
+            kind,
+        }
+    }
+
     #[test]
     fn a_sealed_key_opens_only_where_it_was_sealed() {
-        let ada = Uuid::from_u128(1);
-        let sealed = key()
-            .seal(ada, Kind::Anthropic, "sk-ant-1")
-            .expect("sealed");
+        let ada = bound(1, Some(10), Kind::Anthropic);
+        let sealed = key().seal(ada, "sk-ant-1").expect("sealed");
         assert!(!String::from_utf8_lossy(&sealed).contains("sk-ant-1"));
-        assert_eq!(
-            key().open(ada, Kind::Anthropic, &sealed).as_deref(),
-            Some("sk-ant-1")
-        );
-        let others = [(Uuid::from_u128(2), Kind::Anthropic), (ada, Kind::Openai)];
-        for (id, kind) in others {
-            assert_eq!(key().open(id, kind, &sealed), None);
+        assert_eq!(key().open(ada, &sealed).as_deref(), Some("sk-ant-1"));
+        let others = [
+            bound(2, Some(10), Kind::Anthropic),
+            bound(1, Some(10), Kind::Openai),
+            bound(1, Some(11), Kind::Anthropic),
+            bound(1, None, Kind::Anthropic),
+        ];
+        for other in others {
+            assert_eq!(key().open(other, &sealed), None);
         }
         let other = SettingsKey::from_hex(&"cd".repeat(32)).expect("a key");
-        assert_eq!(other.open(ada, Kind::Anthropic, &sealed), None);
+        assert_eq!(other.open(ada, &sealed), None);
     }
 
     #[test]
@@ -154,7 +174,7 @@ mod tests {
         let other = SettingsKey::from_hex(&"cd".repeat(32)).expect("a key");
         assert!(!other.opens_check(&check));
         let sealed = key()
-            .seal(Uuid::from_u128(1), Kind::Openai, "k")
+            .seal(bound(1, Some(10), Kind::Openai), "k")
             .expect("sealed");
         assert!(!key().opens_check(&sealed));
         assert!(!key().opens_check(b"short"));

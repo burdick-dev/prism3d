@@ -23,6 +23,26 @@ type Props = {
   onBack: () => void;
 };
 
+/** The form's words: connecting a provider, or changing one. */
+function wording(kind: Kind, editing?: Provider) {
+  const label = kindLabel[kind];
+  if (editing) {
+    return {
+      heading: `Edit ${label} connection`,
+      intro: "The provider kind cannot be changed. Leave the key empty to keep the saved key. A new address drops it.",
+      submit: "Check and save",
+      back: "Cancel",
+    };
+  }
+  return {
+    heading: kind === "openai_compatible" ? "Connect to a compatible server" : `Connect to ${label}`,
+    intro:
+      "Prism3D checks the connection and saves the provider only if the check works. The key is never shown again.",
+    submit: "Connect",
+    back: "Change provider",
+  };
+}
+
 /** Connecting a provider, or changing one: Prism3D checks it and saves it only if the check works. */
 export function ConnectForm({ kind, editing, initial, pending, error, onConnect, onEdit, onStop, onBack }: Props) {
   const [draft, setDraft] = useState<Draft>(initial ?? { address: editing?.address ?? "", key: "" });
@@ -30,9 +50,8 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
     setDraft({ ...draft, ...next });
     onEdit();
   };
-  const label = kindLabel[kind];
-  const compatible = kind === "openai_compatible";
-  if (pending) return <Connecting label={label} editing={editing !== undefined} onStop={onStop} />;
+  if (pending) return <Connecting label={kindLabel[kind]} editing={editing !== undefined} onStop={onStop} />;
+  const words = wording(kind, editing);
 
   return (
     <form
@@ -43,36 +62,29 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
         onConnect(draft);
       }}
     >
-      <h3>
-        {editing ? `Edit ${label} connection` : compatible ? "Connect to a compatible server" : `Connect to ${label}`}
-      </h3>
+      <h3>{words.heading}</h3>
       <p className="quiet">Server connection · every profile can use it</p>
-      <p>
-        {editing
-          ? "The provider kind cannot be changed. Leave the key empty to keep the saved key. A new address drops it."
-          : "Prism3D checks the connection and saves the provider only if the check works. The key is never shown again."}
-      </p>
-      {compatible ? (
-        <>
-          <fieldset className="ai-examples">
-            <legend>Common servers</legend>
-            {examples.map(({ name, address }) => (
-              <button key={name} type="button" className="ai-row" onClick={() => change({ address })}>
-                <span>{name}</span>
-                <span className="quiet">{address}</span>
-              </button>
-            ))}
-          </fieldset>
-          <Field
-            label="Address"
-            type="url"
-            value={draft.address}
-            placeholder="http://ollama:11434/v1"
-            autoComplete="off"
-            onChange={(event) => change({ address: event.target.value })}
-          />
-        </>
-      ) : null}
+      <p>{words.intro}</p>
+      <ConnectionFields kind={kind} editing={editing} draft={draft} change={change} />
+      {error ? <Banner>{error}</Banner> : null}
+      <div className="actions">
+        <Button type="submit">{words.submit}</Button>
+        <Button type="button" variant="secondary" onClick={onBack}>
+          {words.back}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+type Fields = { kind: Kind; editing?: Provider; draft: Draft; change: (next: Partial<Draft>) => void };
+
+/** The address, for an OpenAI-compatible server, and the key. */
+function ConnectionFields({ kind, editing, draft, change }: Fields) {
+  const compatible = kind === "openai_compatible";
+  return (
+    <>
+      {compatible ? <AddressFields address={draft.address} change={change} /> : null}
       <Field
         label={compatible ? "API key (optional)" : "API key"}
         type="password"
@@ -81,14 +93,36 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
         hint={keyHint(compatible, editing)}
         onChange={(event) => change({ key: event.target.value })}
       />
-      {error ? <Banner>{error}</Banner> : null}
-      <div className="actions">
-        <Button type="submit">{editing ? "Check and save" : "Connect"}</Button>
-        <Button type="button" variant="secondary" onClick={onBack}>
-          {editing ? "Cancel" : "Change provider"}
-        </Button>
-      </div>
-    </form>
+    </>
+  );
+}
+
+function AddressFields({ address, change }: { address: string; change: Fields["change"] }) {
+  return (
+    <>
+      <fieldset className="ai-examples">
+        <legend>Common servers</legend>
+        {examples.map((example) => (
+          <button
+            key={example.name}
+            type="button"
+            className="ai-row"
+            onClick={() => change({ address: example.address })}
+          >
+            <span>{example.name}</span>
+            <span className="quiet">{example.address}</span>
+          </button>
+        ))}
+      </fieldset>
+      <Field
+        label="Address"
+        type="url"
+        value={address}
+        placeholder="http://ollama:11434/v1"
+        autoComplete="off"
+        onChange={(event) => change({ address: event.target.value })}
+      />
+    </>
   );
 }
 

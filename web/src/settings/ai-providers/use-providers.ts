@@ -31,13 +31,16 @@ export function hostOf(address: string) {
 
 /** The form as the server takes it; a confirmed host goes with the address it was confirmed for. */
 function form(kind: Kind, draft: Draft, editing: Provider | undefined, confirming: boolean): ProviderForm {
-  const key = draft.key.trim() || undefined;
-  const revision = editing?.updated_at;
-  if (kind !== "openai_compatible") return { key, revision };
+  const sent = { key: draft.key.trim() || undefined, revision: editing?.updated_at };
+  if (kind !== "openai_compatible") return sent;
   const address = draft.address.trim();
-  const kept = editing?.address === address ? editing.confirmed_host : null;
-  const confirmed = confirming ? hostOf(address) : kept;
-  return { address, confirmed_host: confirmed ?? undefined, key, revision };
+  return { ...sent, address, confirmed_host: confirmedHost(address, editing, confirming) };
+}
+
+/** The host just confirmed, or the one the provider keeps while its address stays. */
+function confirmedHost(address: string, editing: Provider | undefined, confirming: boolean) {
+  if (confirming) return hostOf(address) ?? undefined;
+  return editing?.address === address ? (editing.confirmed_host ?? undefined) : undefined;
 }
 
 /** The provider being edited as the list now has it; null once it is gone. */
@@ -77,10 +80,12 @@ export function useProviders(initial: Providers) {
 
   async function settle(kind: Kind, draft: Draft, editing: Provider | undefined, aborted: boolean, result: Saving) {
     if (aborted) return reconcile(kind, draft, editing, null);
-    if (result.ok) {
-      keep(result.data);
-      return show({ at: "provider", provider: result.data, checked: true });
-    }
+    if (!result.ok) return refused(kind, draft, editing, result);
+    keep(result.data);
+    show({ at: "provider", provider: result.data, checked: true });
+  }
+
+  async function refused(kind: Kind, draft: Draft, editing: Provider | undefined, result: Refused) {
     if (result.code === "confirm_host") return show({ at: "confirm", kind, editing, draft });
     if (result.code === "provider_changed") return reconcile(kind, draft, editing, result.error);
     setView({ at: "form", kind, editing, draft });
@@ -137,3 +142,4 @@ export function useProviders(initial: Providers) {
 }
 
 type Saving = Awaited<ReturnType<typeof addProvider>>;
+type Refused = Extract<Saving, { ok: false }>;

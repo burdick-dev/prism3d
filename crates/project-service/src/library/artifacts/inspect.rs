@@ -154,7 +154,13 @@ fn scan(input: impl Read, number: Option<u32>) -> Result<Plate, ApiError> {
 fn deposits_material(line: &str) -> bool {
     let command = line.split_once(';').map_or(line, |(code, _)| code);
     let mut words = command.split_ascii_whitespace();
-    if !matches!(words.next().and_then(|w| w.strip_prefix('G')).and_then(|n| n.parse::<u8>().ok()), Some(1..=3)) {
+    if !matches!(
+        words
+            .next()
+            .and_then(|w| w.strip_prefix('G'))
+            .and_then(|n| n.parse::<u8>().ok()),
+        Some(1..=3)
+    ) {
         return false;
     }
     let mut axis = false;

@@ -1,21 +1,46 @@
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type { DiscoverSettings, SearchProviderInfo } from "../../projects/data/api";
-import { Banner, Button } from "../../ui";
+import { Button } from "../../ui";
 import { ScopeBadge } from "../heading";
 import { CheckedTime } from "./checked-time";
 import { ProviderDialog } from "./provider-dialog";
-import { requestLimit, type useEditor } from "./use-editor";
-import { useBuiltInCheck, useProviderCheck } from "./use-provider-check";
+import { BuiltInSearch, discoverGuide } from "./searxng";
+import type { useEditor } from "./use-editor";
+import { useProviderCheck } from "./use-provider-check";
 import "./providers.css";
 
-const guide = "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/discover.md";
 type Editor = ReturnType<typeof useEditor>;
 
 export function SearchProviders({ settings, editor }: { settings: DiscoverSettings; editor: Editor }) {
-  const title = useId();
   const { providers, credentials_available: vault } = settings;
   const installed = providers.some(({ id }) => id === "searxng");
   const hosted = providers.filter(({ id }) => id !== "searxng");
+  return (
+    <BuiltInSearch
+      installed={installed}
+      list={(builtIn, available) => (
+        <ProviderList installed={available} builtIn={builtIn}>
+          {!available && !hosted.length && <p>No web search providers are available.</p>}
+          <HostedSetup available={vault} count={hosted.length} />
+          {hosted.map((provider) => (
+            <HostedProvider key={provider.id} provider={provider} vault={vault} editor={editor} />
+          ))}
+        </ProviderList>
+      )}
+    />
+  );
+}
+
+function ProviderList({
+  installed,
+  builtIn,
+  children,
+}: {
+  installed: boolean;
+  builtIn: ReactNode;
+  children: ReactNode;
+}) {
+  const title = useId();
   return (
     <section className="settings-card connection-list" aria-labelledby={title}>
       <div className="settings-heading-row">
@@ -27,12 +52,8 @@ export function SearchProviders({ settings, editor }: { settings: DiscoverSettin
           ? "Discover searches with one provider at a time. Only you can use your hosted connections."
           : "Without built-in search, Discover needs at least one hosted provider."}
       </p>
-      <BuiltInSearch installed={installed} />
-      {!providers.length && <p>No web search providers are available.</p>}
-      <HostedSetup available={vault} count={hosted.length} />
-      {hosted.map((provider) => (
-        <HostedProvider key={provider.id} provider={provider} vault={vault} editor={editor} />
-      ))}
+      {builtIn}
+      {children}
     </section>
   );
 }
@@ -42,54 +63,11 @@ function HostedSetup({ available, count }: { available: boolean; count: number }
   return (
     <p className="quiet">
       To use hosted search, ask the workshop operator to set <code>PROJECT_DISCOVER_KEY</code>.{" "}
-      <a href={guide} target="_blank" rel="noreferrer">
+      <a href={discoverGuide} target="_blank" rel="noreferrer">
         Set up Discover →
       </a>
     </p>
   );
-}
-
-function BuiltInSearch({ installed }: { installed: boolean }) {
-  return (
-    <fieldset className="connection-row" aria-label="SearXNG">
-      {installed ? (
-        <InstalledSearch />
-      ) : (
-        <>
-          <div>
-            <strong>SearXNG</strong>
-            <p>Not installed on this server</p>
-          </div>
-          <a href={guide} target="_blank" rel="noreferrer">
-            Setup guide ↗
-          </a>
-        </>
-      )}
-    </fieldset>
-  );
-}
-
-function InstalledSearch() {
-  const { busy, passed, limited, test } = useBuiltInCheck();
-  return (
-    <>
-      <div>
-        <strong>SearXNG</strong>
-        <p>Built-in default · No key · Sends your query to upstream search engines.</p>
-        <p role="status">{builtInStatus(busy, passed)}</p>
-        {limited && !busy && <Banner>{requestLimit}</Banner>}
-      </div>
-      <Button type="button" variant="secondary" disabled={busy} onClick={test}>
-        {passed === false ? "Retry" : "Test connection"}
-      </Button>
-    </>
-  );
-}
-
-function builtInStatus(busy: boolean, passed?: boolean) {
-  if (busy) return "Checking…";
-  if (passed === undefined) return null;
-  return passed ? "Connected" : "Installed · Not responding";
 }
 
 function HostedProvider({ provider, vault, editor }: { provider: SearchProviderInfo; vault: boolean; editor: Editor }) {

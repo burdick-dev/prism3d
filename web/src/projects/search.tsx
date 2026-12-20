@@ -1,8 +1,10 @@
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "../ui";
-import type { Community, SearchProviderInfo, SearchScope } from "./data/api";
-import type { useDiscoverSearch } from "./data/use-discover";
+import type { Community, SearchProviderInfo, SearchScope, SearxngEngines } from "./data/api";
+import { engineSetupIssue, type SearxngSetupIssue } from "./data/searxng";
+import { type useDiscoverSearch, useSearxngCatalog } from "./data/use-discover";
 import { SearchResults } from "./search-results";
+import { SearxngSetup } from "./searxng-search-status";
 
 export function Search({
   communities,
@@ -21,10 +23,12 @@ export function Search({
   const field = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLSelectElement>(null);
   const provider = providers.find(({ id }) => id === selected) ?? providers[0];
+  const { catalog, setup, notice } = useBuiltInStatus(provider.id === "searxng", search.engineIssue);
   const domains = communities.filter(({ domain }) => !excluded.includes(domain)).map(({ domain }) => domain);
   const query = input.trim();
   const submitted = search.scope;
-  const ready = canSearch(search, query, domains);
+  const ready = canSearch(search, query, domains, setup);
+  const switchProvider = providers.length > 1 ? () => picker.current?.focus() : undefined;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,9 +76,10 @@ export function Search({
             Search
           </Button>
         </div>
-        <p>{providerHint(provider)}</p>
+        <p>{providerHint(provider, catalog)}</p>
         <SiteChips communities={communities} domains={domains} onToggle={toggleSite} />
       </form>
+      {notice && <SearxngSetup issue={notice} switchProvider={switchProvider} />}
       {submitted ? (
         <SearchResults
           search={search}
@@ -84,7 +89,7 @@ export function Search({
           communities={communities}
           canImport={canImport}
           edit={() => field.current?.focus()}
-          switchProvider={providers.length > 1 ? () => picker.current?.focus() : undefined}
+          switchProvider={switchProvider}
           searchAll={searchAll}
         />
       ) : null}
@@ -92,16 +97,34 @@ export function Search({
   );
 }
 
-function canSearch(search: ReturnType<typeof useDiscoverSearch>, query: string, domains: string[]) {
-  // A new search can replace a pending continuation, but not another first page.
-  const waitingForFirstPage = search.isPending && !search.matches;
-  return query.length > 0 && domains.length > 0 && !waitingForFirstPage;
+function useBuiltInStatus(builtin: boolean, issue: ReturnType<typeof useDiscoverSearch>["engineIssue"]) {
+  const { data: catalog, refetch } = useSearxngCatalog(builtin);
+  useEffect(() => {
+    if (builtin && issue) void refetch();
+  }, [builtin, issue, refetch]);
+  const setup = builtin ? engineSetupIssue(catalog) : undefined;
+  // A submitted search with an engine issue already shows its own recovery.
+  return { catalog, setup, notice: issue ? undefined : setup };
 }
 
-function providerHint(provider: SearchProviderInfo) {
-  return provider.id === "searxng"
-    ? "Built in · No key · Your query is sent to upstream search engines."
-    : `Uses your ${provider.name} key.`;
+function canSearch(
+  search: ReturnType<typeof useDiscoverSearch>,
+  query: string,
+  domains: string[],
+  setup: SearxngSetupIssue | undefined,
+) {
+  // A new search can replace a pending continuation, but not another first page.
+  const waitingForFirstPage = search.isPending && !search.matches;
+  return !setup && query.length > 0 && domains.length > 0 && !waitingForFirstPage;
+}
+
+function providerHint(provider: SearchProviderInfo, catalog?: SearxngEngines | null) {
+  if (provider.id !== "searxng") return `Uses your ${provider.name} key.`;
+  if (!catalog) return "Built in · No key · Your query is sent to upstream search engines.";
+  const { selected } = catalog;
+  return selected.length
+    ? `Built in · No key · Your query is sent to ${selected.join(", ")}.`
+    : "Built in · No key · No search engines chosen yet.";
 }
 
 function SiteChips({

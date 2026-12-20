@@ -47,7 +47,7 @@ pub struct Options {
     pub providers: Vec<prism3d::Provider>,
     /// The deployment's settings key, which AI provider keys need.
     pub settings_key: Option<prism3d::SettingsKey>,
-    pub prusa: Option<prism3d::prusa::Connector>,
+    pub prusa: prism3d::prusa::Connector,
     /// Where the native AI providers are: fakes in tests, never the real APIs.
     pub ai_reach: prism3d::AiReach,
 }
@@ -63,7 +63,7 @@ impl Default for Options {
             bare_address: false,
             providers: Vec::new(),
             settings_key: prism3d::SettingsKey::from_hex(&"ab".repeat(32)),
-            prusa: None,
+            prusa: prism3d::prusa::Connector::default(),
             ai_reach: prism3d::AiReach {
                 endpoints: prism3d::AiEndpoints {
                     anthropic: "http://127.0.0.1:9/v1".to_string(),

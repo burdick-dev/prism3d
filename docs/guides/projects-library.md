@@ -14,6 +14,8 @@ Compose creates a private RustFS bucket for the Library and manages its local cr
 
 Projects applies migrations 14 (local designs), 15 (grouped import receipts), 16 (revision credit and legacy reviews) and 17 (starting from a saved revision) before it starts listening. **Do not run old and new Projects instances together.** Older instances may expect a listing URL, miss a grouped retry, require a declaration or reject large originals. Existing private reviews stay in the database but are no longer collected or enforced.
 
+**Do not roll back just the binary.** After a save above 64 MiB, a version with the former file limit cannot download or move that original, even with the same database and storage. The revision, receipt and bytes are still there. Restart a compatible version to regain access without losing later saves.
+
 An instance older than migration 17 cannot restore a snapshot containing a revision copied from another history. It omits the required source reference. If this happens, the snapshot is intact. Stop the old instances and retry the restore on the upgraded service. Disabling new copies does not fix restores of existing snapshots.
 
 1. Pause imports and edits, including edits to working files. Drain requests and stop all old Projects instances. Capture a consistent, restorable backup of Postgres, every managed bucket and folder, working directories, storage keys and the configuration that binds them. Coordinate other writers to the shared database when taking or restoring a backup.
@@ -68,6 +70,8 @@ Choose **Resume → Open project** to return to the selected work. If the select
 Choosing or dropping one 3MF sends it and the listing details to the workshop immediately. Your local copy stays on your device. To bookmark it instead, choose **Copy source link** on the result and use **Workspace → My Designs → Add a design → Save a link**. This stores a private address, not a file or preview.
 
 Library doesn't reject a file based on its download size. Large transfers still need enough time and temporary storage. A ZIP or 3MF can expand to many times its original size, so Projects limits how much it unpacks. If you reach that limit, try a smaller bundle, add the files separately or re-export the 3MF.
+
+If Projects reports a temporary storage problem, check free space on the **Projects server**, not just the Library destination. An upload and its staged copy can exist at the same time. Free up space or provide a larger temporary volume and retry.
 
 When a MakerWorld result links to a specific profile, Discover shows its number beside the title. This identifies the link, not the file. If you download a different profile, use **Import 3MF** with the correct listing address for a new project, or [save it in an existing project](#compare-an-updated-download). Projects doesn't read the other tab or track your downloads.
 

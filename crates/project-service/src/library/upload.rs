@@ -1,3 +1,6 @@
+mod scratch;
+
+pub(super) use scratch::Scratch;
 use std::collections::HashMap;
 use std::fs::File as StdFile;
 use std::time::Duration;
@@ -7,8 +10,6 @@ use axum::extract::Multipart;
 use axum::extract::multipart::{Field, MultipartError};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use tokio::fs::File;
-use tokio::io::AsyncWriteExt;
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -104,7 +105,7 @@ async fn read_form(mut multipart: Multipart, mode: Mode) -> Result<Form, Failure
         match field.name() {
             Some("file") if file.is_none() => {
                 let name = file_name(&field, mode).map_err(Failure::File)?;
-                file = Some((name, spool(field).await?));
+                file = Some((name, Scratch::default().spool(field).await?));
             }
             Some(name) if allowed_text(&fields, name, &field, mode) => {
                 let name = name.to_owned();
@@ -293,23 +294,6 @@ pub(super) fn has_3mf_extension(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(stem, extension)| {
         !stem.trim().is_empty() && extension.eq_ignore_ascii_case("3mf")
     })
-}
-
-pub(super) async fn spool(mut field: Field<'_>) -> Result<StdFile, ApiError> {
-    let file = tokio::task::spawn_blocking(tempfile::tempfile)
-        .await
-        .map_err(|_| ApiError::local("create upload temp file"))?
-        .map_err(|_| ApiError::local("create upload temp file"))?;
-    let mut file = File::from_std(file);
-    while let Some(chunk) = field.chunk().await.map_err(multipart_failed)? {
-        file.write_all(&chunk)
-            .await
-            .map_err(|_| ApiError::local("spool upload"))?;
-    }
-    file.flush()
-        .await
-        .map_err(|_| ApiError::local("flush upload"))?;
-    Ok(file.into_std().await)
 }
 
 pub(super) async fn read_text(mut field: Field<'_>) -> Result<String, ApiError> {

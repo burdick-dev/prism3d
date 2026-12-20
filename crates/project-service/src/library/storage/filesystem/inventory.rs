@@ -5,6 +5,7 @@ use rustix::fs::{self, AtFlags, Dir, FileType, Mode, Stat};
 
 use super::{ApiError, Filesystem, Root, directory_flags};
 use crate::library::storage::{Observed, inventory, publication::MANIFEST, read_only};
+use crate::library::worker::Reader;
 use crate::three_mf;
 
 impl Filesystem {
@@ -167,7 +168,7 @@ impl Root {
         unchanged(before, &fs::fstat(&file)?)?;
         let quiet = inventory::quiet_seconds(file.metadata()?.modified()?);
         let size = before.st_size as u64;
-        let digest = three_mf::copy_and_hash(&mut (&file).take(size + 1), out, name, size)
+        let digest = three_mf::copy_and_hash(&mut Reader(&file).take(size + 1), out, name, size)
             .map_err(|error| match error {
                 three_mf::Error::Io(error) => error,
                 _ => ErrorKind::InvalidData.into(),
@@ -237,5 +238,40 @@ impl Scan<'_> {
         }
         self.files.push(file);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::storage::run;
+
+    #[tokio::test]
+    async fn cancelled_scan_stops_hashing_and_releases_its_worker() {
+        static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("model.step"), [1; 4096]).unwrap();
+        let root = Root::open(&dir.path().canonicalize().unwrap()).unwrap();
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (release, stalled) = std::sync::mpsc::channel();
+        let (finished, result) = tokio::sync::oneshot::channel();
+        let scan = tokio::spawn(run(&WORKERS, "scan", move || {
+            let before = root.stat("model.step")?;
+            started.send(()).unwrap();
+            stalled.recv().unwrap();
+            let mut output = Vec::new();
+            let read = root.copy("model.step", &before, &mut output);
+            finished
+                .send((read.err().map(|e| e.kind()), output.len()))
+                .unwrap();
+            Ok(())
+        }));
+        ready.await.unwrap();
+        scan.abort();
+        assert!(matches!(scan.await, Err(err) if err.is_cancelled()));
+        release.send(()).unwrap();
+        assert_eq!(result.await.unwrap(), (Some(ErrorKind::TimedOut), 0));
+        drop(WORKERS.acquire().await.unwrap());
+        assert!(run(&WORKERS, "next", || Ok(())).await.is_ok());
     }
 }

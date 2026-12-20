@@ -12,7 +12,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::{Json, Router, routing::post};
 use serde::{Deserialize, Serialize};
 use sqlx::PgTransaction;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 use uuid::Uuid;
 
 use super::original::StagedFile;
@@ -86,10 +86,14 @@ pub(super) async fn import(
     let (plan, sources) = timeout(upload::UPLOAD_TIMEOUT, input::receive(body))
         .await
         .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out."))??;
-    let (plan, input) = with_codec(lease.clone(), move || {
-        let input = sources.identify(&plan)?;
-        Ok((plan, input))
-    })
+    let deadline = Instant::now() + upload::UPLOAD_TIMEOUT;
+    let (plan, input) = process(
+        deadline,
+        with_codec(lease.clone(), move || {
+            let input = sources.identify(&plan)?;
+            Ok((plan, input))
+        }),
+    )
     .await?;
     let request = Request {
         profile: profile.0,
@@ -103,7 +107,7 @@ pub(super) async fn import(
     }
     let backend = settings::backend(&mut tx, &state, request.plan.location_id).await?;
     let mut sources = input.sources;
-    let (request, staged) = process(async {
+    let (request, staged) = process(deadline, async {
         sources
             .resolve_inboxes(&state, profile, &request.plan.entries)
             .await?;
@@ -123,8 +127,11 @@ pub(super) async fn import(
     request.commit(&state, tx, lease, staged).await
 }
 
-async fn process<T>(job: impl Future<Output = Result<T, ApiError>>) -> Result<T, ApiError> {
-    timeout(upload::UPLOAD_TIMEOUT, job).await.map_err(|_| {
+async fn process<T>(
+    deadline: Instant,
+    job: impl Future<Output = Result<T, ApiError>>,
+) -> Result<T, ApiError> {
+    timeout_at(deadline, job).await.map_err(|_| {
         ApiError(
             StatusCode::SERVICE_UNAVAILABLE,
             "Processing the selected files timed out.",
@@ -247,13 +254,27 @@ async fn private_project(
 mod tests {
     use super::*;
     use std::time::Duration;
-    use tokio::time::{Instant, sleep};
+    use tokio::time::sleep;
+
+    #[tokio::test(start_paused = true)]
+    async fn fingerprinting_and_staging_share_one_processing_window() {
+        let start = Instant::now();
+        let deadline = start + upload::UPLOAD_TIMEOUT;
+        assert!(process(deadline, store(&90)).await.is_ok());
+        let staged = process(deadline, store(&40)).await;
+        assert_eq!(staged.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(start.elapsed(), upload::UPLOAD_TIMEOUT);
+    }
 
     #[tokio::test(start_paused = true)]
     async fn processing_timeout_is_not_a_size_rejection() {
-        let elapsed = process(std::future::pending::<Result<(), ApiError>>()).await;
+        let deadline = Instant::now() + upload::UPLOAD_TIMEOUT;
+        let elapsed = process(deadline, std::future::pending::<Result<(), ApiError>>()).await;
         assert_eq!(elapsed.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
-        let rejected = process(async { Err::<(), _>(ApiError::size_limit()) }).await;
+        let rejected = process(Instant::now() + upload::UPLOAD_TIMEOUT, async {
+            Err::<(), _>(ApiError::size_limit())
+        })
+        .await;
         assert_eq!(rejected.unwrap_err().0, StatusCode::PAYLOAD_TOO_LARGE);
     }
 

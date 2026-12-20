@@ -58,6 +58,22 @@ async fn working_files_are_plain_and_neither_retries_nor_collisions_replace_them
 }
 
 #[tokio::test]
+async fn native_working_copy_can_exceed_the_archive_spool_budget() {
+    let dir = root().await;
+    let backend = register(&dir).await;
+    let file = tempfile::tempfile().unwrap();
+    let size = 600 * 1024 * 1024;
+    file.set_len(size).unwrap();
+    // SHA-256 of 600 MiB of zeros.
+    let digest = "987523e7780392e283b404990c4e84e580bc75c451138b0c86c4f81c296eeebe";
+    success(backend.publish_working(PATH, file, size, digest).await);
+    assert_eq!(
+        fs::metadata(dir.path().join(PATH)).await.unwrap().len(),
+        size
+    );
+}
+
+#[tokio::test]
 async fn racing_working_files_leave_one_complete_winner() {
     let dir = root().await;
     let backend = register(&dir).await;

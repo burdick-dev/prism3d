@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::plan::{Entry, MAX_FILES, Plan};
 use super::{ApiError, Library, Limits, Profile, StagedFile, upload};
-use crate::library::{bundle, files, inbox};
+use crate::library::{bundle, files, inbox, worker::Reader};
 
 struct Source {
     name: String,
@@ -36,6 +36,7 @@ async fn read_plan(mut field: Field<'_>) -> Result<Plan, ApiError> {
 pub(super) async fn receive(mut body: Multipart) -> Result<(Plan, Sources), ApiError> {
     let mut plan = None;
     let mut sources = Sources::default();
+    let mut scratch = upload::Scratch::default();
     while let Some(field) = body.next_field().await.map_err(upload::multipart_failed)? {
         if (field.name(), field.file_name()) == (Some("plan"), None) && plan.is_none() {
             plan = Some(read_plan(field).await?);
@@ -43,7 +44,7 @@ pub(super) async fn receive(mut body: Multipart) -> Result<(Plan, Sources), ApiE
         }
         let name = files::file_name(field.file_name().unwrap_or_default())?;
         let key = field.name().unwrap_or_default().to_owned();
-        let file = upload::spool(field).await?;
+        let file = scratch.spool(field).await?;
         sources.add(&key, Source { name, file })?;
     }
     Ok((
@@ -67,7 +68,7 @@ impl Source {
         let mut hash = Sha256::new();
         self.file
             .rewind()
-            .and_then(|()| io::copy(&mut self.file, &mut hash))
+            .and_then(|()| io::copy(&mut Reader(&mut self.file), &mut hash))
             .and_then(|_| self.file.rewind())
             .map_err(|_| ApiError::local("fingerprint grouped upload"))?;
         Ok((&self.name, hex::encode(hash.finalize())))

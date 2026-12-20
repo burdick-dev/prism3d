@@ -8,6 +8,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::super::communities::contains_host;
+use super::searxng::EngineSelection;
 use super::{Failure, PAGE_SIZE, Provider, SearchResults, images, text};
 use crate::MAX_IMPORT_TEXT_BYTES;
 use crate::library::credential_free_http_url;
@@ -34,13 +35,13 @@ pub(super) fn normalize(
     bytes: &[u8],
     domains: &[String],
     page: u8,
+    engines: Option<&EngineSelection<'_>>,
 ) -> Result<SearchResults, Failure> {
     let body: Value = serde_json::from_slice(bytes).map_err(|_| Failure::UnexpectedReply)?;
     if !body["error"].is_null() {
         return Err(Failure::UnexpectedReply);
     }
     let hits = hits(provider, &body)?;
-    let partial = partial_results(provider, &body, hits)?;
     let mut seen = HashSet::new();
     let limit = match provider {
         Provider::Brave | Provider::Tavily => PAGE_SIZE,
@@ -52,25 +53,35 @@ pub(super) fn normalize(
         .filter(|item| seen.insert(item.url.clone()))
         .take(limit)
         .collect();
+    let (partial, failed_engines) = partial_results(provider, &body, results.is_empty(), engines)?;
     Ok(SearchResults {
         contacted: true,
         next_page: next_page(provider, page, &body, hits),
         results,
         partial,
+        failed_engines,
     })
 }
 
-fn partial_results(provider: Provider, body: &Value, hits: &[Value]) -> Result<bool, Failure> {
-    let partial = provider == Provider::Searxng
-        && body["unresponsive_engines"]
-            .as_array()
-            .is_some_and(|failed| !failed.is_empty());
-    // SearXNG doesn't report which remaining engines succeeded. Do not
-    // present an empty response with engine failures as "no matches".
-    if hits.is_empty() && partial {
+fn partial_results(
+    provider: Provider,
+    body: &Value,
+    no_usable_matches: bool,
+    engines: Option<&EngineSelection<'_>>,
+) -> Result<(bool, Vec<String>), Failure> {
+    let Some(reports) = body["unresponsive_engines"]
+        .as_array()
+        .filter(|reports| provider == Provider::Searxng && !reports.is_empty())
+    else {
+        return Ok((false, Vec::new()));
+    };
+    // Off-site hits don't make a partial reply usable. Let the person retry
+    // or switch providers instead of presenting an empty page of matches.
+    if no_usable_matches {
         return Err(Failure::Unavailable);
     }
-    Ok(partial)
+    let failed = engines.map_or_else(Vec::new, |engines| engines.reported_failures(reports));
+    Ok((true, failed))
 }
 
 fn next_page(provider: Provider, page: u8, body: &Value, hits: &[Value]) -> Option<u8> {

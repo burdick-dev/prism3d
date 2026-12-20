@@ -24,6 +24,17 @@ export const ollama: Provider = {
   updated_at: "2026-12-19T10:00:00Z",
 };
 
+/** A local server with a key: the person's own, never the workshop's. */
+export const router: Provider = {
+  id: "8f0c7c56-0f47-4c3a-9f61-3a3f7f4fd004",
+  kind: "openai_compatible",
+  address: "http://router.local:4000/v1",
+  confirmed_host: "router.local:4000",
+  has_key: true,
+  shared: false,
+  updated_at: "2026-12-19T10:00:00Z",
+};
+
 export function providersApi(providers: Provider[] = [], keeps_keys = true) {
   return fakeApi({ [`GET ${path}`]: { body: { providers, keeps_keys } } });
 }

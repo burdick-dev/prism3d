@@ -46,8 +46,8 @@ struct Pick {
     model: String,
 }
 
-/// A change to the choices: a role left out keeps what was chosen, so a choice that is unavailable
-/// now stays while the other one changes; null clears it.
+/// A change to the choices: a role left out keeps what was chosen, so one role changes without
+/// the other being sent again; null clears it.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Picks {

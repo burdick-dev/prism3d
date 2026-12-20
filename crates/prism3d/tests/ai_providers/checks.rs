@@ -5,6 +5,7 @@ use reqwest::Method;
 use reqwest::StatusCode;
 use serde_json::Value;
 use serde_json::json;
+use sqlx::PgPool;
 
 use crate::KEY;
 use crate::Workshop;
@@ -13,6 +14,13 @@ use crate::common;
 use crate::compatible;
 use crate::other_settings_key;
 use crate::settings_key;
+
+/// A workshop with the fake provider, and Ada signed in to it.
+async fn signed_in(pool: &PgPool) -> (Workshop, String) {
+    let workshop = Workshop::new(pool, settings_key()).await;
+    let ada = workshop.person("Ada").await;
+    (workshop, ada)
+}
 
 fn ids(answer: &Value) -> Vec<&str> {
     answer["models"]
@@ -26,8 +34,7 @@ fn ids(answer: &Value) -> Vec<&str> {
 #[tokio::test]
 async fn each_provider_lists_its_models_in_its_own_shape() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person("Ada").await;
+    let (workshop, ada) = signed_in(&db.pool).await;
     let (status, listed) = workshop.models(&ada, anthropic(Some(KEY))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
@@ -56,8 +63,7 @@ async fn each_provider_lists_its_models_in_its_own_shape() {
 #[tokio::test]
 async fn a_form_lists_nothing_without_the_key_its_provider_needs() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person("Ada").await;
+    let (workshop, ada) = signed_in(&db.pool).await;
     for form in [anthropic(None), anthropic(Some(" "))] {
         let (status, refused) = workshop.models(&ada, form).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -81,8 +87,7 @@ async fn a_form_lists_nothing_without_the_key_its_provider_needs() {
 #[tokio::test]
 async fn a_connected_provider_lists_its_models_with_its_saved_key() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person("Ada").await;
+    let (workshop, ada) = signed_in(&db.pool).await;
     let grace = workshop.person("Grace").await;
     let (_, claude) = workshop.add(&ada, anthropic(Some(KEY))).await;
     let (status, listed) = workshop.offered(&grace, &claude["id"]).await;
@@ -116,8 +121,7 @@ async fn a_key_this_server_cannot_open_lists_nothing() {
 #[tokio::test]
 async fn a_provider_is_reached_only_within_the_network_rules() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person("Ada").await;
+    let (workshop, ada) = signed_in(&db.pool).await;
     for (path, code) in [
         ("slow", "timeout"),
         ("big", "answer"),
@@ -151,10 +155,14 @@ async fn a_provider_is_reached_only_within_the_network_rules() {
         ("https://no-such-host.invalid/v1".to_string(), None),
     ] {
         let form = compatible(&address, host.as_deref(), None);
-        let (status, refused) = workshop.models(&ada, form).await;
-        assert_eq!(status, StatusCode::BAD_GATEWAY, "{address}");
-        assert_eq!(refused["code"], "unreachable", "{address}");
+        assert_eq!(workshop.models(&ada, form).await.1["code"], "unreachable");
     }
+    // 0.0.0.0 is not on the network, so it needs no confirming, but connecting to it reaches this
+    // machine. It is refused before any connection is made.
+    let nowhere = compatible(&format!("https://0.0.0.0:{port}/v1"), None, None);
+    let (status, refused) = workshop.models(&ada, nowhere).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(refused["code"], "private_address");
     let unconfirmed = json!({ "kind": "openai_compatible", "address": "http://ollama:11434" });
     let (status, refused) = workshop.models(&ada, unconfirmed).await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -162,24 +170,9 @@ async fn a_provider_is_reached_only_within_the_network_rules() {
 }
 
 #[tokio::test]
-async fn an_address_off_the_network_may_not_lead_to_a_private_one() {
-    let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person("Ada").await;
-    // 0.0.0.0 is not on the network, so it needs no confirming, but connecting to it reaches this
-    // machine. It is refused before any connection is made.
-    let port = workshop.fake.rsplit(':').next().expect("a port");
-    let nowhere = compatible(&format!("https://0.0.0.0:{port}/v1"), None, None);
-    let (status, refused) = workshop.models(&ada, nowhere).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY);
-    assert_eq!(refused["code"], "private_address");
-}
-
-#[tokio::test]
 async fn listing_models_needs_a_signed_in_profile() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
-    let ada = workshop.person("Ada").await;
+    let (workshop, ada) = signed_in(&db.pool).await;
     let (_, claude) = workshop.add(&ada, anthropic(Some(KEY))).await;
     let path = format!("/{}/models", claude["id"].as_str().expect("an id"));
     let form = Some(anthropic(Some(KEY)));

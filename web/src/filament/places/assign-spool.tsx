@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { useAccess } from "../../access";
 import { Banner } from "../../ui";
 import { assignSpool, type Choice, changed, choices, destination, type Target } from "../data/assignment";
@@ -9,7 +9,12 @@ import { ChipLabel } from "./place-grid";
 import "./assign-spool.css";
 
 /** One dialog for all positions, holders and dryers, using the inventory already on Places. */
-export const Assign = createContext<((target: Target) => void) | null>(null);
+const Assign = createContext<((target: Target) => void) | null>(null);
+
+export function useAssign(place: Target["place"] | undefined, position: number | null) {
+  const assign = useContext(Assign);
+  return place && assign ? () => assign({ place, position }) : undefined;
+}
 
 export function Assignments({ places, children }: { places: Places; children: ReactNode }) {
   const [target, setTarget] = useState<Target | null>(null);

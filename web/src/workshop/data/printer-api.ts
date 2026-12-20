@@ -1,4 +1,5 @@
-import type { Control, Printer } from "./printers";
+import { availableControls, type Control, type Printer } from "./printers";
+import { successfulPrinterList } from "./query";
 import {
   airDuctOutcome,
   controlOutcome,
@@ -32,27 +33,52 @@ export async function removePrinter(printer: Printer): Promise<Outcome> {
 }
 
 /** `keepalive` lets the request finish while the page is closing. */
-export async function controlPrinter(printer: Printer, control: Control, keepalive = false): Promise<Outcome> {
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body: { control }, keepalive });
+export async function controlPrinter(
+  printer: Printer,
+  control: Control,
+  { keepalive = false, automatic = false } = {},
+): Promise<Outcome> {
+  const sent = await sendControl(printer, { control }, { automatic, keepalive });
   return sent ? controlOutcome(sent.status, sent.error, printer.name) : lost;
+}
+
+/** A queued camera command must still match the latest known binding when it is sent. */
+export async function controlCameraLight(printer: Printer, control: "light_on" | "light_off", keepalive: boolean) {
+  const current = currentCameraPrinter(printer);
+  return current && availableControls(current).automatic
+    ? controlPrinter(current, control, { automatic: true, keepalive })
+    : null;
+}
+
+function currentCameraPrinter(printer: Printer) {
+  const binding = cameraLightBinding(printer);
+  if (!binding) return;
+  return successfulPrinterList()?.find((each) => each.id === printer.id && cameraLightBinding(each) === binding);
+}
+
+function cameraLightBinding(printer: Printer) {
+  const { protocol } = printer.model;
+  // The controls endpoint takes only an ID. This check can reject observed replacements, not unseen ones.
+  if (protocol !== "bambu") return protocol;
+  return printer.connection_revision && `bambu:${printer.connection_revision}`;
 }
 
 /** Sets a heater's target: a toolhead's label, `bed`, or `chamber`; 0 turns it off. */
 export async function setTemperature(printer: Printer, heater: string, target: number): Promise<Outcome> {
   const body = { control: "set_temperature", heater, target };
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  const sent = await sendControl(printer, body);
   return sent ? temperatureOutcome(sent.status, sent.error, printer.name) : lost;
 }
 
 export async function setFan(printer: Printer, fan: string, percent: number): Promise<Outcome> {
   const body = { control: "set_fan", fan, percent };
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  const sent = await sendControl(printer, body);
   return sent ? fanOutcome(sent.status, sent.error, printer.name) : lost;
 }
 
 export async function setAirDuct(printer: Printer, mode: number): Promise<Outcome> {
   const body = { control: "set_air_duct", mode };
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  const sent = await sendControl(printer, body);
   return sent ? airDuctOutcome(sent.status, sent.error, printer.name) : lost;
 }
 
@@ -69,11 +95,19 @@ export type Axis = "x" | "y" | "z" | "e";
 /** Moves one axis by `distance` millimeters; on E, positive extrudes. */
 export async function jog(printer: Printer, axis: Axis, distance: number): Promise<Outcome> {
   const body = { control: "jog", axis, distance };
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  const sent = await sendControl(printer, body);
   return sent ? jogOutcome(sent.status, sent.error, printer.name) : lost;
 }
 
 export async function home(printer: Printer): Promise<Outcome> {
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body: { control: "home" } });
+  const sent = await sendControl(printer, { control: "home" });
   return sent ? jogOutcome(sent.status, sent.error, printer.name) : lost;
+}
+
+function sendControl(printer: Printer, body: object, { automatic = false, keepalive = false } = {}) {
+  return send(`/api/printers/${printer.id}/controls`, {
+    method: "POST",
+    keepalive,
+    body: printer.model.protocol === "bambu" ? { ...body, automatic } : body,
+  });
 }

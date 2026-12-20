@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
-import { printer } from "../../__tests__/fixtures";
+import { printer, x1cModel } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
-import type { Slot } from "../../data/printers";
+import type { Printer, Slot } from "../../data/printers";
 import { PrinterCard } from "../printer-card";
 
 const TAG = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
@@ -29,7 +29,10 @@ const orange: Slot = {
   tag: { kind: "bambu_rfid", value: TAG },
 };
 
-async function open(slot: Slot, unitId?: number) {
+const place = { code: "place-a", name: "H2D Workshop A", position: 3 };
+const monitoring = { model: x1cModel, bambu_controls: "monitoring_only", developer_mode: "unverified" } as const;
+
+async function open(slot: Slot, unitId?: number, overrides: Partial<Printer> = {}) {
   const user = userEvent.setup();
   render(
     <PrinterCard
@@ -37,6 +40,7 @@ async function open(slot: Slot, unitId?: number) {
         id: "printer-1",
         slots: [slot],
         details: { ...noDetails, units: [{ name: "AMS 1", humidity: null, temperature: null, id: unitId }] },
+        ...overrides,
       })}
     />,
   );
@@ -51,17 +55,42 @@ describe("the spool in a slot", () => {
         body: {
           spool: { code: "K7Q2M", color_name: "Orange", remaining_weight_grams: 799.6 },
           color: null,
-          place: null,
+          placed: null,
+          place,
         },
       },
     });
-    const shown = await open(orange);
+    const shown = await open(orange, 0);
     expect((await shown.findByText(/800 g left/)).textContent).toBe("Orange · K7Q2M · 800 g left");
     expect(shown.getByRole("link", { name: "Open spool →" }).getAttribute("href")).toBe("/filament/spools/K7Q2M");
+    expect(shown.queryAllByRole("button", { name: /Assign/ }).length).toBe(0);
     const [asked] = api.sent("GET", "/api/filament/printer-slot");
     expect(new URLSearchParams(asked?.query).get("tag")).toBe(TAG);
   });
+});
 
+describe("the spool in a monitoring-only slot", () => {
+  test("monitoring keeps the link to a placed spool without offering to replace it", async () => {
+    fakeApi({
+      "GET /api/filament/printer-slot": {
+        body: { spool: null, placed: { code: "K7Q2M", color_name: null, remaining_weight_grams: 800 }, place },
+      },
+    });
+    const shown = await open({ ...orange, tag: undefined }, 0, monitoring);
+    expect((await shown.findByText(/800 g left/)).textContent).toBe("PLA · K7Q2M · 800 g left");
+    expect(shown.getByRole("link", { name: "Open spool →" }).getAttribute("href")).toBe("/filament/spools/K7Q2M");
+    expect(shown.queryAllByRole("button", { name: /Assign/ }).length).toBe(0);
+  });
+
+  test("monitoring identifies an unknown RFID tag without offering to add the spool", async () => {
+    fakeApi({ "GET /api/filament/printer-slot": { body: { spool: null, placed: null, place } } });
+    const shown = await open(orange, 0, monitoring);
+    expect(await shown.findByText(/No spool has this slot's RFID tag/)).toBeTruthy();
+    expect(shown.queryAllByRole("link", { name: /Add.*spool/ }).length).toBe(0);
+  });
+});
+
+describe("when no spool is matched to the slot", () => {
   test("offers to add a tagged spool none of your spools has, filled in from the slot", async () => {
     fakeApi({ "GET /api/filament/printer-slot": { body: { spool: null, color: null, place: null } } });
     const shown = await open(orange);
@@ -97,7 +126,7 @@ describe("the spool in a slot", () => {
           spool: null,
           placed: null,
           color: null,
-          place: { code: "place-a", name: "H2D Workshop A", position: 3 },
+          place,
         },
       },
     });

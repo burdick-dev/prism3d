@@ -62,7 +62,8 @@ struct Which {
 /// 200 with `found`, what the model found. 422 with `code` `no_purchase` or `no_items` when it
 /// found no invoice, which the backup is not asked to read again. 409 with `code` `no_model` when
 /// the person has no such model to use. 502 with the failure's `code`, and `backup`, whether the
-/// person has a backup to try. 413, 415 and 422 refuse the file as the review does.
+/// person has a backup to try. 415 and 422 refuse the file as the review does: 422 with `code`
+/// `too_large`, `not_supported` or `unreadable`.
 async fn read(
     State(state): State<AppState>,
     SignedIn(profile): SignedIn,

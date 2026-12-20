@@ -55,7 +55,7 @@ fn stopped_short(kind: &str) -> Option<Result<Answer, Failure>> {
 
 /// Each event's data, as JSON; data that is not JSON is passed over.
 fn events(text: &str) -> Vec<Value> {
-    let text = text.replace("\r\n", "\n");
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
     text.split("\n\n")
         .filter_map(|block| {
             let data: Vec<&str> = block
@@ -104,6 +104,8 @@ data: [DONE]\n\n";
 
     #[test]
     fn a_stream_that_stops_short_is_no_answer() {
+        let bare = "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r\"}}\r\r";
+        assert_eq!(ended(bare).expect("answer").body, json!({ "id": "r" }));
         let incomplete = "data: {\"type\":\"response.incomplete\",\"response\":{}}\n\n";
         for body in ["", "data: {\"type\":\"response.created\"}\n\n", incomplete] {
             assert_eq!(ended(body).err(), Some(Failure::Reply), "{body}");

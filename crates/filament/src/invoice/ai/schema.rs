@@ -44,8 +44,8 @@ fn line() -> Value {
             "name": { "type": "string" },
             "detail": nullable("string"),
             "sku": nullable("string"),
-            "quantity": { "type": "integer" },
-            "total": { "type": "number" },
+            "quantity": nullable("integer"),
+            "total": nullable("number"),
             "gift": { "type": "boolean" },
             "filament": {
                 "anyOf": [filament(), { "type": "null" }],
@@ -61,8 +61,8 @@ fn filament() -> Value {
         "required": ["brand", "product", "color", "code", "bought_as", "net_grams", "pack",
                      "bundle"],
         "properties": {
-            "brand": { "type": "string" },
-            "product": { "type": "string" },
+            "brand": nullable("string"),
+            "product": nullable("string"),
             "color": nullable("string"),
             "code": nullable("string"),
             "bought_as": {

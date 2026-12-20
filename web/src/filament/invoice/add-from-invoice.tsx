@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { AiFailure } from "../data/ai-reading";
 import {
+  type FileKind,
   type InvoiceProblem,
   type InvoiceReading,
   type InvoiceReview,
@@ -7,7 +9,10 @@ import {
   readInvoice,
 } from "../data/invoice";
 import { useArrivalFocus } from "../data/location";
-import { Choose, NoParser, Problem, Reading } from "./intake";
+import { AiFailed, failedScreen } from "./ai-failed";
+import { type AiOutcome, type AiResult, readWithModels } from "./ai-flow";
+import { AiReading } from "./ai-screens";
+import { Choose, Problem, Reading } from "./intake";
 import { Review } from "./review";
 import "./invoice.css";
 
@@ -17,36 +22,47 @@ type Step =
   | { kind: "choose" }
   | { kind: "reading"; name: string }
   | { kind: "problem"; problem: InvoiceProblem }
-  | { kind: "review"; name: string; review: InvoiceReview };
+  | { kind: "review"; name: string; review: InvoiceReview; note: string | null }
+  | { kind: "ai-reading"; name: string; file: FileKind; backup: AiFailure | null }
+  | { kind: "ai-failed"; file: FileKind; outcome: AiOutcome };
 
 type Actions = {
   onFile: (file: File) => void;
   onCancel: () => void;
   onAgain: () => void;
+  onRetry: () => void;
   onTitle: (title: string | null) => void;
 };
 
 const tooLarge: InvoiceProblem = { code: "too_large", error: "The file is larger than 16 MB." };
 
-function answerStep(answer: InvoiceReading, name: string): Step {
-  return answer.ok ? { kind: "review", name, review: answer.review } : { kind: "problem", problem: answer.problem };
+/** The step a parser's reading leads to; a file no parser reads goes on to the person's models. */
+function parsedStep(answer: InvoiceReading, name: string): Step {
+  if (answer.ok) return { kind: "review", name, review: answer.review, note: null };
+  const { problem } = answer;
+  return problem.code === "no_parser"
+    ? { kind: "ai-reading", name, file: problem.kind, backup: null }
+    : { kind: "problem", problem };
 }
 
-/** What reading the file comes to, or null when it was cancelled or sent to sign-in. */
-async function stepFor(file: File, signal: AbortSignal): Promise<Step | null> {
-  try {
-    return answerStep(await readInvoice(file, signal), file.name);
-  } catch {
-    return null;
+function aiStep(result: AiResult, name: string, file: FileKind): Step {
+  switch (result.kind) {
+    case "review":
+      return { kind: "review", name, review: result.review, note: result.note };
+    case "failed":
+      return { kind: "ai-failed", file, outcome: result.outcome };
+    default:
+      return { kind: "problem", problem: result.problem };
   }
 }
 
-function ProblemView({ problem, onAgain }: { problem: InvoiceProblem; onAgain: () => void }) {
-  return problem.code === "no_parser" ? (
-    <NoParser kind={problem.kind} onAgain={onAgain} />
-  ) : (
-    <Problem problem={problem} onAgain={onAgain} />
-  );
+/** `run`'s answer, or null when it was cancelled or sent to sign-in. */
+async function settled<T>(run: () => Promise<T>): Promise<T | null> {
+  try {
+    return await run();
+  } catch {
+    return null;
+  }
 }
 
 type Views = { [K in Step["kind"]]: (step: Extract<Step, { kind: K }>, actions: Actions) => ReactNode };
@@ -54,10 +70,12 @@ type Views = { [K in Step["kind"]]: (step: Extract<Step, { kind: K }>, actions: 
 const views: Views = {
   choose: (_, { onFile }) => <Choose onFile={onFile} />,
   reading: (step, { onCancel }) => <Reading name={step.name} onCancel={onCancel} />,
-  problem: (step, { onAgain }) => <ProblemView problem={step.problem} onAgain={onAgain} />,
+  problem: (step, { onAgain }) => <Problem problem={step.problem} onAgain={onAgain} />,
   review: (step, { onAgain, onTitle }) => (
-    <Review name={step.name} review={step.review} onAgain={onAgain} onTitle={onTitle} />
+    <Review name={step.name} review={step.review} note={step.note} onAgain={onAgain} onTitle={onTitle} />
   ),
+  "ai-reading": (step, { onCancel }) => <AiReading {...step} onStop={onCancel} />,
+  "ai-failed": (step, actions) => <AiFailed screen={failedScreen(step.file, step.outcome, actions)} />,
 };
 
 function StepView({ step, actions }: { step: Step; actions: Actions }) {
@@ -65,12 +83,19 @@ function StepView({ step, actions }: { step: Step; actions: Actions }) {
   return view(step, actions);
 }
 
-const stepTitle = (step: Step) => (step.kind === "review" ? "Review purchase" : "Add from invoice");
+const noActions = { onAgain: () => {}, onRetry: () => {} };
+
+function stepTitle(step: Step) {
+  if (step.kind === "review") return "Review purchase";
+  if (step.kind === "ai-reading") return "Reading your invoice";
+  if (step.kind === "ai-failed") return failedScreen(step.file, step.outcome, noActions).heading;
+  return "Add from invoice";
+}
 
 /**
- * Add from invoice (#361, Figma 729:202–729:241): one purchase document is read by the filament
- * service and reviewed. Nothing is stored: the file is sent once and never kept, and the review
- * only shows what an import would add.
+ * Add from invoice (#361, Figma 729:202–729:241 and the AI reader's frames): one purchase document
+ * is read by the filament service's parsers, or else by the person's own models, and reviewed.
+ * Nothing is stored: the file is never kept, and the review only shows what an import would add.
  */
 export function AddFromInvoice() {
   const [step, setStep] = useState<Step>({ kind: "choose" });
@@ -78,6 +103,8 @@ export function AddFromInvoice() {
   const [title, setTitle] = useState<string | null>(null);
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const reading = useRef<AbortController | null>(null);
+  // The file being read, kept only while this page is open, to try its model again.
+  const file = useRef<{ blob: File; kind: FileKind } | null>(null);
   useEffect(() => () => reading.current?.abort(), []);
 
   function show(next: Step) {
@@ -90,27 +117,48 @@ export function AddFromInvoice() {
     heading.current?.focus();
   }
 
+  /** Back to choosing a file; the one being read is let go. */
+  function again() {
+    file.current = null;
+    show({ kind: "choose" });
+  }
+
   function restart() {
     reading.current?.abort();
     reading.current = new AbortController();
     return reading.current.signal;
   }
 
-  async function read(file: File) {
+  async function read(blob: File) {
     const signal = restart();
-    if (file.size > MAX_INVOICE_BYTES) return show({ kind: "problem", problem: tooLarge });
-    show({ kind: "reading", name: file.name });
-    const next = await stepFor(file, signal);
-    if (next && !signal.aborted) show(next);
+    if (blob.size > MAX_INVOICE_BYTES) return show({ kind: "problem", problem: tooLarge });
+    show({ kind: "reading", name: blob.name });
+    const next = await settled(async () => parsedStep(await readInvoice(blob, signal), blob.name));
+    if (!next || signal.aborted) return;
+    if (next.kind !== "ai-reading") return show(next);
+    file.current = { blob, kind: next.file };
+    await readWithAi(signal);
+  }
+
+  async function readWithAi(signal: AbortSignal) {
+    if (!file.current) return;
+    const { blob, kind } = file.current;
+    show({ kind: "ai-reading", name: blob.name, file: kind, backup: null });
+    const onBackup = (backup: AiFailure) => {
+      if (!signal.aborted) show({ kind: "ai-reading", name: blob.name, file: kind, backup });
+    };
+    const result = await settled(() => readWithModels(blob, signal, onBackup));
+    if (result && !signal.aborted) show(aiStep(result, blob.name, kind));
   }
 
   const actions: Actions = {
-    onFile: (file) => void read(file),
+    onFile: (blob) => void read(blob),
     onCancel: () => {
       reading.current?.abort();
-      show({ kind: "choose" });
+      again();
     },
-    onAgain: () => show({ kind: "choose" }),
+    onAgain: () => again(),
+    onRetry: () => void readWithAi(restart()),
     onTitle: retitle,
   };
   return (

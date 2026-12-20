@@ -10,14 +10,19 @@ import { Columns } from "./intake";
 import { LineCard } from "./line-card";
 import { type ScreenContext, ScreenView, titles } from "./review-screens";
 
-const readers: Record<InvoiceReview["vendor"], string> = {
+const readers: Record<NonNullable<InvoiceReview["vendor"]>, string> = {
   bambu_lab: "Bambu Lab parser · No AI",
   prusa: "Prusa parser · No AI",
 };
 
+/** Who read the file: a vendor's parser, or the person's model. */
+const readerOf = (vendor: InvoiceReview["vendor"]) => (vendor ? readers[vendor] : "Read with AI");
+
 type Props = {
   name: string;
   review: InvoiceReview;
+  /** Said above the review, such as that the backup model read the file. */
+  note?: string | null;
   onAgain: () => void;
   /** Names the page for a screen the review opens, or back to the review with null. */
   onTitle: (title: string | null) => void;
@@ -29,7 +34,7 @@ type Props = {
  * and each bundle spool's color, are changed on a screen of their own. A repeat of an order already
  * added is said once. Choose arrival goes on to import the spools; nothing is stored until then.
  */
-export function Review({ name, review, onAgain, onTitle }: Props) {
+export function Review({ name, review, note = null, onAgain, onTitle }: Props) {
   const [edits, setEdits] = useState<Edits>({});
   const [screen, setScreen] = useState<Screen | null>(null);
   // The bundle shown open; it stays open while its screens come and go.
@@ -60,7 +65,7 @@ export function Review({ name, review, onAgain, onTitle }: Props) {
   if (screen) return <ScreenView screen={screen} context={context} />;
   return (
     <Lines
-      {...{ name, review, lines, edits, open, onAgain }}
+      {...{ name, review, note, lines, edits, open, onAgain }}
       onOpen={setOpen}
       onScreen={go}
       onImport={() => {
@@ -74,6 +79,7 @@ export function Review({ name, review, onAgain, onTitle }: Props) {
 type LinesProps = {
   name: string;
   review: InvoiceReview;
+  note: string | null;
   lines: InvoiceLine[];
   edits: Edits;
   open: number;
@@ -83,7 +89,7 @@ type LinesProps = {
   onImport: () => void;
 };
 
-function Lines({ name, review, lines, edits, open, onAgain, onOpen, onScreen, onImport }: LinesProps) {
+function Lines({ name, review, note, lines, edits, open, onAgain, onOpen, onScreen, onImport }: LinesProps) {
   const currency = review.order.currency;
   const card = (line: InvoiceLine, at: number) =>
     isBundle(line) ? (
@@ -99,12 +105,13 @@ function Lines({ name, review, lines, edits, open, onAgain, onOpen, onScreen, on
     );
   return (
     <>
+      {note ? <p className="invoice-read-note">{note}</p> : null}
       {review.repeat ? <Repeat added={review.repeat.added_on} /> : null}
       <Columns
         main={
           <section className="invoice-lines" aria-labelledby="invoice-lines">
             <h2 id="invoice-lines" className="invoice-eyebrow">
-              {readers[review.vendor]} · {name}
+              {readerOf(review.vendor)} · {name}
             </h2>
             {/* The file's lines never change while shown, so their place identifies them. */}
             {lines.map(card)}

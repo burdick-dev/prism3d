@@ -88,7 +88,9 @@ Tavily Basic returns at most 20 candidates in one request. Brave supports up to 
 
 Open **Settings → General → Connected accounts** or follow the shortcut from **Settings → Library**. Connections are optional and private to your Prism3D profile. They do not change public search, model previews, **Open on site** or the file handoff. A search key isn't a community login. Never enter a community password, verification code, cookie or access token in Prism3D.
 
-**Prusa account (experimental).** When [Prusa account linking is enabled](../development/README.md#prusa-account-experimental), choose a connection name, then continue to Prusa to sign in. No cloud API key is needed. Return in the same browser and Prism3D profile within ten minutes. You can connect more than one account under different names.
+**Prusa Connect (experimental).** Sign in to your Prism3D profile and choose **Connect** next to **Prusa Connect** in the **Connected accounts** card. No cloud API key or extra Compose configuration is needed.
+
+Choose a connection name, then continue to Prusa to sign in. Return in the same browser and Prism3D profile within ten minutes. You can connect more than one account under different names.
 
 After sign-in Prism3D looks for printers on that connection. Choose **Review printers** or **Not now**. You can also choose **Check for new printers** later, or start from **Add printer → Prusa Connect**. A failed lookup does not undo sign-in or affect Printables.
 

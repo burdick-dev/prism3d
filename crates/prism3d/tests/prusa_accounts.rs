@@ -69,19 +69,17 @@ struct Workshop {
 
 impl Workshop {
     async fn new(pool: &PgPool) -> Self {
-        Self::serve(pool, Some(fake::Prusa::default())).await
+        Self::serve(pool, common::Options::default()).await
     }
 
-    async fn serve(pool: &PgPool, fake: Option<fake::Prusa>) -> Self {
+    async fn serve(pool: &PgPool, defaults: common::Options) -> Self {
+        let prusa = fake::Prusa::default();
         let provider = common::test_provider();
         let id = provider.id;
         let options = common::Options {
             providers: vec![provider],
-            prusa: match &fake {
-                Some(prusa) => Some(prusa.serve().await),
-                None => None,
-            },
-            ..Default::default()
+            prusa: prusa.serve().await,
+            ..defaults
         };
         let app = common::serve_with(pool, options).await;
         Self {
@@ -90,7 +88,7 @@ impl Workshop {
             provider: id,
             pool: pool.clone(),
             cookies: Default::default(),
-            prusa: fake.unwrap_or_default(),
+            prusa,
         }
     }
 
@@ -248,9 +246,33 @@ async fn sealed(pool: &PgPool, id: Uuid) -> Option<Vec<u8>> {
 }
 
 #[tokio::test]
-async fn a_disabled_workshop_offers_no_authorization() {
+async fn sign_in_is_available_before_registration_and_reading_settings_never_contacts_prusa() {
     let db = common::database().await;
-    let workshop = Workshop::serve(&db.pool, None).await;
+    let workshop = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let accounts = workshop.status(ada).await;
+    assert!(accounts.enabled);
+    assert!(accounts.connections.is_empty());
+    assert_eq!(workshop.prusa.calls(), fake::Calls::default());
+
+    workshop
+        .begin(ada, new_connection("Studio", "general"))
+        .await;
+    assert_eq!(workshop.prusa.calls().registrations, 1);
+    assert_eq!(workshop.status(ada).await, accounts);
+}
+
+#[tokio::test]
+async fn a_workshop_without_a_settings_key_cannot_begin_authorization() {
+    let db = common::database().await;
+    let workshop = Workshop::serve(
+        &db.pool,
+        common::Options {
+            settings_key: None,
+            ..Default::default()
+        },
+    )
+    .await;
     let ada = common::add_profile(&db.pool, "Ada").await;
     let accounts = workshop.status(ada).await;
     assert!(!accounts.enabled);
@@ -259,6 +281,7 @@ async fn a_disabled_workshop_offers_no_authorization() {
     let response = workshop.post(ada, "connect", form).await;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(workshop.status(ada).await, accounts);
+    assert_eq!(workshop.prusa.calls().registrations, 0);
 }
 
 #[tokio::test]

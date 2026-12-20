@@ -22,11 +22,13 @@ async fn pending_sign_in_and_saved_grant_survive_restarting_with_the_same_origin
         },
     )
     .await;
-    let restart = |enabled: bool| {
+    let restart = |has_settings_key: bool| {
         let mut state = app.state.clone();
         let prusa = prusa.clone();
-        state.prusa =
-            enabled.then(|| prism3d::prusa::Connector::loopback(addr, certificate.clone()));
+        state.prusa = prism3d::prusa::Connector::loopback(addr, certificate.clone());
+        if !has_settings_key {
+            state.settings_key = None;
+        }
         async move {
             let origin = state.public_url.clone();
             let pool = state.pool.clone();
@@ -60,10 +62,10 @@ async fn pending_sign_in_and_saved_grant_survive_restarting_with_the_same_origin
     let after_restart = restart(true).await;
     assert_eq!(after_restart.fleet(ada).await[0]["name"], "Studio XL");
     assert_eq!(prusa.calls().registrations, 1);
-    let disabled = restart(false).await;
-    assert_eq!(disabled.only_account(ada).await.status, "unavailable");
-    assert!(disabled.fleet(ada).await.is_empty());
-    disabled
+    let without_key = restart(false).await;
+    assert_eq!(without_key.only_account(ada).await.status, "unavailable");
+    assert!(without_key.fleet(ada).await.is_empty());
+    without_key
         .action(ada, "disconnect", &saved, StatusCode::NO_CONTENT)
         .await;
     assert!(third.status(ada).await.connections.is_empty());

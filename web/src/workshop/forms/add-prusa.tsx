@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Accounts, Connection } from "../../settings/connected-accounts/api";
 import { PrinterReview } from "../../settings/connected-accounts/printer-results";
-import { Feedback, Loading, setupRequired } from "../../settings/connected-accounts/prusa";
+import { Feedback, Loading } from "../../settings/connected-accounts/prusa";
 import { ConnectForm, statusLabel } from "../../settings/connected-accounts/prusa-panels";
 import { useAccountVisit } from "../../settings/connected-accounts/use-account-visit";
 import { type Prusa, usePrusa } from "../../settings/connected-accounts/use-prusa";
@@ -67,7 +67,7 @@ function AccountStep({ state, onCancel }: Flow) {
           open workshop.
         </p>
       ) : accounts ? (
-        <p>{setupRequired}</p>
+        <p>{accounts.unavailable}</p>
       ) : (
         <Loading state={state} />
       )}

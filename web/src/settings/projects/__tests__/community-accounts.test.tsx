@@ -44,7 +44,7 @@ test.each([{ status: 404 }, { body: { ...empty, enabled: false } }])(
     }
     expect(accounts.getByText("Your profile")).toBeTruthy();
     expect(accounts.getByText("Bambu Cloud (MakerWorld)")).toBeTruthy();
-    expect(accounts.getByText("Prusa account")).toBeTruthy();
+    expect(accounts.getByText("Prusa Connect")).toBeTruthy();
     expect(accounts.getByText("Thingiverse")).toBeTruthy();
     expect(accounts.getByText("Snapmaker Space")).toBeTruthy();
     expect(accounts.getByText(/use your Snapmaker account/i)).toBeTruthy();

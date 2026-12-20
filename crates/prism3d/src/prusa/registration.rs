@@ -47,20 +47,13 @@ impl Transport {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Connector {
     fixture: Option<(SocketAddr, Certificate)>,
     app: Arc<OnceCell<Registration>>,
 }
 
 impl Connector {
-    pub fn enabled() -> Self {
-        Self {
-            fixture: None,
-            app: Arc::default(),
-        }
-    }
-
     /// In-process protocol fixtures. There is no runtime endpoint override.
     pub fn loopback(address: SocketAddr, certificate: Certificate) -> Self {
         assert!(address.ip().is_loopback());
@@ -148,7 +141,7 @@ mod tests {
     async fn both_transports_reject_plain_http_before_connecting() {
         let (address, certificate) = tls::serve(axum::Router::new()).await;
         let local = Connector::loopback(address, certificate);
-        for connector in [Connector::enabled(), local] {
+        for connector in [Connector::default(), local] {
             let transport = connector.transport().unwrap();
             let error = transport
                 .client

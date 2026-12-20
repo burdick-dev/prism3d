@@ -16,7 +16,8 @@ function hiddenPage(location: string) {
   expect(window.location.search + window.location.hash).toBe("?category=general#connected-accounts");
   expect(window.history.state).toBeNull();
   expect(sessionStorage.length).toBe(0);
-  expect(screen.queryByRole("region", { name: "Connected accounts" })).toBeNull();
+  expect(screen.queryByRole("group", { name: "MyMiniFactory" })).toBeNull();
+  expect(screen.queryByText(garage.name)).toBeNull();
   expect(api.sent("GET", path)).toEqual([]);
   return { api, visit: (value: number) => rerender(<AccountsPage visit={value} />) };
 }

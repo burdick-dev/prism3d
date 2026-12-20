@@ -7,7 +7,7 @@ import { Appearance } from "./appearance";
 import { SettingsAvailability, useSettingsAvailability } from "./availability";
 import { CameraSettings } from "./camera-settings";
 import { SettingsColumns } from "./columns";
-import { AccountsShortcut, ConnectedAccounts } from "./connected-accounts/section";
+import { ConnectedAccounts } from "./connected-accounts/section";
 import { useAccountVisit } from "./connected-accounts/use-account-visit";
 import { SettingsHeading } from "./heading";
 import { HomeAssistant } from "./home-assistant/section";
@@ -24,29 +24,20 @@ import { TrustedProxies } from "./trusted-proxies/section";
 import "./settings-page.css";
 
 function resolveView(requested: SettingsView, missing: Record<Category, boolean>) {
-  const active = requested !== "accounts" && missing[requested] ? "workshop" : requested;
-  const selected = active === "accounts" ? "workshop" : active;
-  const unavailable = active !== requested ? categories.find(({ key }) => key === requested) : undefined;
-  return { active, selected, unavailable };
+  const category = requested === "accounts" ? "workshop" : requested;
+  const active = missing[category] ? "workshop" : category;
+  const unavailable = active !== category ? categories.find(({ key }) => key === category) : undefined;
+  return { active, unavailable };
 }
 
 export function Settings() {
   const { requested, navigation, follow, trackCategoryLink } = useSettingsLocation();
   const visit = useAccountVisit();
   const { report, missing, omitted } = useSettingsAvailability();
-  const { active, selected, unavailable } = resolveView(requested, missing);
+  const { active, unavailable } = resolveView(requested, missing);
   return (
     <div className="settings-page">
-      <PageHeader
-        title="Settings"
-        action={
-          active === "accounts" && (
-            <a href={settingsPath("workshop")} onClick={(event) => follow(event, "workshop")}>
-              ‹ General
-            </a>
-          )
-        }
-      />
+      <PageHeader title="Settings" />
       <nav ref={navigation} className="settings-categories" aria-label="Settings categories">
         {categories
           .filter(({ key }) => !missing[key])
@@ -55,7 +46,7 @@ export function Settings() {
               key={key}
               ref={trackCategoryLink}
               href={settingsPath(key)}
-              aria-current={selected === key ? "page" : undefined}
+              aria-current={active === key ? "page" : undefined}
               onClick={(event) => follow(event, key)}
             >
               {label}
@@ -68,9 +59,6 @@ export function Settings() {
         </p>
       )}
       <SettingsAvailability value={report}>
-        <CategoryPane active={active} category="accounts">
-          <ConnectedAccounts visit={visit} />
-        </CategoryPane>
         <CategoryPane active={active} category="workshop">
           <SettingsColumns>
             <SignInSettings />
@@ -78,7 +66,7 @@ export function Settings() {
             <People />
             <HomeAssistant />
             <AiProviders />
-            <AccountsShortcut onOpen={(event) => follow(event, "accounts")} />
+            <ConnectedAccounts visit={visit} targeted={requested === "accounts"} />
             <section
               className="settings-card settings-network"
               aria-label="Network"
@@ -111,7 +99,7 @@ export function Settings() {
   );
 }
 
-type Pane = { category: SettingsView; active: SettingsView; children: ReactNode };
+type Pane = { category: Category; active: Category; children: ReactNode };
 
 function CategoryPane({ category, active, children }: Pane) {
   const visible = category === active;

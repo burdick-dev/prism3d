@@ -90,7 +90,7 @@ pub(super) fn provider_error(failure: Failure) -> ApiError {
 }
 
 async fn enabled(state: &AppState) -> ApiResult<bool> {
-    let (Some(_), Some(key)) = (&state.prusa, &state.settings_key) else {
+    let Some(key) = &state.settings_key else {
         return Ok(false);
     };
     key_check::keeps_keys(&state.pool, key)
@@ -99,10 +99,6 @@ async fn enabled(state: &AppState) -> ApiResult<bool> {
 }
 
 async fn accounts(state: &AppState, profile: Uuid, register: bool) -> ApiResult<Accounts<'_>> {
-    let connector = state
-        .prusa
-        .as_ref()
-        .ok_or(ApiError::Unavailable("Prusa sign-in is disabled."))?;
     if !enabled(state).await? {
         return Err(NO_KEY);
     }
@@ -110,7 +106,8 @@ async fn accounts(state: &AppState, profile: Uuid, register: bool) -> ApiResult<
         profile,
         pool: &state.pool,
         key: state.settings_key.as_deref().ok_or(NO_KEY)?,
-        app: connector
+        app: state
+            .prusa
             .registration(&state.pool, &state.public_url, register)
             .await?,
     })

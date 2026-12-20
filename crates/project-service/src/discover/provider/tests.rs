@@ -52,6 +52,13 @@ fn cards(provider: Provider, hits: Value, domains: &[&str]) -> Vec<Value> {
 }
 
 #[test]
+fn saved_credential_ids_match_the_provider_names_on_the_wire() {
+    for provider in PROVIDERS {
+        assert_eq!(serde_json::to_value(provider).unwrap(), provider.id());
+    }
+}
+
+#[test]
 fn every_adapter_keeps_only_selected_web_links_in_order() {
     let hits = json!([
         {"title":"Clip","url":"https://www.printables.com/model/1"},
@@ -104,6 +111,14 @@ fn searxng_distinguishes_empty_outage_and_partial_results() {
     assert_eq!(page["partial"], true);
     assert_eq!(page["results"][0]["title"], "Clip");
     assert_eq!(page["results"][0]["engine_count"], 2);
+    assert_eq!(page["next_page"], 2);
+}
+
+#[test]
+fn searxng_keeps_paging_when_every_hit_is_outside_the_selected_sites() {
+    let body = json!({"results":[{"title":"Wrong site","url":"https://example.com/clip"}]});
+    let page = response(Provider::Searxng, body, &["printables.com"]).unwrap();
+    assert_eq!(page["results"], json!([]));
     assert_eq!(page["next_page"], 2);
 }
 

@@ -30,10 +30,7 @@ export function ResultCard({ result, canImport, provider, community }: ResultPro
     <article className="card project-result" aria-labelledby={title}>
       <div className="project-result-main">
         <ResultThumbnail src={result.thumbnail_url} />
-        <p className="project-label">
-          {result.domain}
-          {result.engine_count && result.engine_count > 1 ? ` · Found by ${result.engine_count} engines` : null}
-        </p>
+        <p className="project-label">{sourceLabel(result)}</p>
         <h3 id={title}>
           <button type="button" ref={trigger} aria-haspopup="dialog" onClick={() => setOpen(true)}>
             {listingTitle(result)}
@@ -54,15 +51,23 @@ export function ResultCard({ result, canImport, provider, community }: ResultPro
   );
 }
 
+function sourceLabel({ domain, engine_count = 1 }: SearchResult) {
+  return engine_count > 1 ? `${domain} · Found by ${engine_count} engines` : domain;
+}
+
+export async function copySourceStatus(copy: () => Promise<void>) {
+  try {
+    await copy();
+    return "Source link copied.";
+  } catch {
+    return "Could not copy the source link.";
+  }
+}
+
 function ResultActions({ url, importAction }: { url: string; importAction: ReactNode }) {
   const [copyStatus, setCopyStatus] = useState("");
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopyStatus("Source link copied.");
-    } catch {
-      setCopyStatus("Could not copy the source link.");
-    }
+    setCopyStatus(await copySourceStatus(() => navigator.clipboard.writeText(url)));
   }
   return (
     <div className="project-result-actions">

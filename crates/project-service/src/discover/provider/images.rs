@@ -47,27 +47,31 @@ fn logo(item: &Value) -> bool {
     })
 }
 
-fn preview(src: &str) -> Option<Url> {
+pub(super) fn preview(src: &str) -> Option<Url> {
     let mut url = credential_free_http_url(src)?;
     url.set_fragment(None);
-    if url.scheme() != "https"
-        || url.host_str() != Some("imgs.search.brave.com")
-        || url.port().is_some()
+    if !from_brave_proxy(&url)
         || url.as_str().len() > MAX_IMPORT_TEXT_BYTES
-        || url.path().split(['/', '-', '_', '.']).any(|word| {
-            matches!(
-                word.to_ascii_lowercase().as_str(),
-                "logo" | "logos" | "favicon"
-            )
-        })
+        || logo_path(url.path())
     {
         return None;
     }
     Some(url)
 }
 
-pub(crate) fn brave_preview_url(src: &str) -> Option<String> {
-    preview(src).map(Into::into)
+fn from_brave_proxy(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("imgs.search.brave.com")
+        && url.port().is_none()
+}
+
+fn logo_path(path: &str) -> bool {
+    path.split(['/', '-', '_', '.']).any(|word| {
+        matches!(
+            word.to_ascii_lowercase().as_str(),
+            "logo" | "logos" | "favicon"
+        )
+    })
 }
 
 // Ignore resize suffixes and parameters for identity only. Other parameters may select

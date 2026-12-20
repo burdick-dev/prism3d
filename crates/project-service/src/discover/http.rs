@@ -81,10 +81,12 @@ async fn test_connection(
         state
             .check(provider, saved.as_ref().map(|key| key.plain.as_str()))
             .await?;
-        if let Some(key) = saved {
-            store::checked(&state.pool, profile.0, provider.id(), &key.sealed)
+        if let Some(key) = saved
+            && !store::checked(&state.pool, profile.0, provider.id(), &key.sealed)
                 .await
-                .map_err(database_failed)?;
+                .map_err(database_failed)?
+        {
+            return Err(StatusCode::CONFLICT);
         }
     }
     Ok(StatusCode::NO_CONTENT)

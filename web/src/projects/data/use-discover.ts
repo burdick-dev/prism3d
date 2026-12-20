@@ -42,9 +42,9 @@ async function searchPage({ scope, previous }: SearchRequest) {
 }
 
 function continuation(current: number, next: number | null, received: number, added: number) {
-  if (next === null || next <= current) return null;
   // A filtered-out page with a continuation is not a repeat of earlier listings.
-  return received > 0 && added === 0 ? null : next;
+  if (received > 0 && added === 0) return null;
+  return (next ?? current) > current ? next : null;
 }
 
 // The full listing URL includes the MakerWorld profile fragment. Keep the

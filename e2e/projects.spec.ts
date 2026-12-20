@@ -125,6 +125,10 @@ test("Discover shows a served thumbnail and keeps the original listing if it fai
   await expect(image).toBeVisible();
   await expect(image).toHaveJSProperty("naturalWidth", 64);
   await expect(globe.getByRole("link", { name: /open on site/i })).toHaveAttribute("href", listing);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await globe.getByRole("button", { name: "Copy source link" }).click();
+  await expect(globe.getByText("Source link copied.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(listing);
 
   await failedImageRequested;
   const stand = page.getByRole("article", { name: "Globe stand" });

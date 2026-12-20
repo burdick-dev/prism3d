@@ -17,6 +17,10 @@ type DialogProps = {
 };
 
 type Mode = "Manage" | "Edit" | "Add" | "Remove";
+type PanelProps = DialogProps & { mode: Mode; change: (mode: Mode) => void; cancel: () => void };
+type FormProps = Pick<PanelProps, "provider" | "saved" | "editor" | "cancel"> & {
+  submit: (action: SettingsAction) => void;
+};
 
 export function ProviderDialog(props: DialogProps) {
   const { provider, saved, editor, check, close, fallbackFocus } = props;
@@ -28,13 +32,6 @@ export function ProviderDialog(props: DialogProps) {
     close();
   }
 
-  async function submit(action: SettingsAction) {
-    if (await editor.save(action)) {
-      check.reset();
-      close();
-    }
-  }
-
   return (
     <SettingsDialog
       className="provider-dialog"
@@ -43,39 +40,49 @@ export function ProviderDialog(props: DialogProps) {
       onCancel={cancel}
       fallbackFocus={fallbackFocus}
     >
-      {mode === "Manage" ? (
-        <Summary {...props} change={setMode} />
-      ) : mode === "Remove" ? (
-        <>
-          <p>
-            Remove the {provider.name} key from your profile? Discover won’t use this provider until you add it again.
-            Other connections and communities won’t change.
-          </p>
-          <div className="discover-settings-actions">
-            <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              className="danger"
-              disabled={busy}
-              onClick={() => void submit({ action: "remove_provider", provider: provider.id })}
-            >
-              Remove
-            </Button>
-          </div>
-        </>
-      ) : (
-        <KeyForm provider={provider} saved={saved} editor={editor} cancel={cancel} submit={submit} />
-      )}
+      <ProviderPanel {...props} mode={mode} change={setMode} cancel={cancel} />
       {feedback?.kind === "provider-error" && <Banner>{feedback.message}</Banner>}
     </SettingsDialog>
   );
 }
 
-function Summary({ provider, vault, check, close, change, children }: DialogProps & { change: (mode: Mode) => void }) {
-  const { busy } = check;
-  const reason = failureReason(provider, vault, check.result?.passed === false);
+function ProviderPanel(props: PanelProps) {
+  async function submit(action: SettingsAction) {
+    if (await props.editor.save(action)) props.close();
+  }
+
+  if (props.mode === "Manage") return <Summary {...props} />;
+  if (props.mode === "Remove") return <RemoveKey {...props} submit={submit} />;
+  return <KeyForm {...props} submit={submit} />;
+}
+
+function RemoveKey({ provider, editor, cancel, submit }: FormProps) {
+  return (
+    <>
+      <p>
+        Remove the {provider.name} key from your profile? Discover won’t use this provider until you add it again. Other
+        connections and communities won’t change.
+      </p>
+      <div className="discover-settings-actions">
+        <Button type="button" variant="secondary" disabled={editor.busy} onClick={cancel}>
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          className="danger"
+          disabled={editor.busy}
+          onClick={() => submit({ action: "remove_provider", provider: provider.id })}
+        >
+          Remove
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function Summary(props: PanelProps) {
+  const { provider, vault, check, children } = props;
+  const reason = failureReason(provider, vault, check.failedAt !== undefined);
   return (
     <>
       <p>
@@ -87,20 +94,30 @@ function Summary({ provider, vault, check, close, change, children }: DialogProp
         <dt>Provider</dt>
         <dd>{provider.name}</dd>
       </dl>
-      {!busy && reason && <Banner>{reason}</Banner>}
+      {!check.busy && reason && <Banner>{reason}</Banner>}
+      <ConnectionActions {...props} needsEdit={!!reason} />
+    </>
+  );
+}
+
+function ConnectionActions({ provider, check, vault, close, change, needsEdit }: PanelProps & { needsEdit: boolean }) {
+  const { busy } = check;
+  const disabled = busy || !vault;
+  return (
+    <>
       <div className="discover-settings-actions">
         <Button
           type="button"
           variant="secondary"
-          disabled={busy || !vault || provider.key_needs_replacement}
+          disabled={disabled || provider.key_needs_replacement}
           onClick={check.test}
         >
           Test connection
         </Button>
         <Button
           type="button"
-          variant={reason ? "primary" : "secondary"}
-          disabled={busy || !vault}
+          variant={needsEdit ? "primary" : "secondary"}
+          disabled={disabled}
           onClick={() => change("Edit")}
         >
           Edit connection
@@ -122,32 +139,38 @@ function failureReason(provider: SearchProviderInfo, vault: boolean, failed: boo
   if (failed) return `Could not verify the saved key with ${provider.name}. Try again or edit the connection.`;
 }
 
-type FormProps = Pick<DialogProps, "provider" | "saved" | "editor"> & {
-  cancel: () => void;
-  submit: (action: SettingsAction) => void;
-};
-
-function KeyForm({ provider, saved, editor, cancel, submit }: FormProps) {
-  const [replace, setReplace] = useState(!saved);
-  const [key, setKey] = useState("");
-  const { busy, clear } = editor;
+function useKeyDraft({ provider, saved, editor, submit }: FormProps) {
+  const [key, setKey] = useState<string | null>(saved ? null : "");
+  const replace = key !== null;
   const form = useRef<HTMLFormElement>(null);
+  const api_key = key?.trim();
+  const disabled = editor.busy || !api_key;
 
   useEffect(() => {
-    if (replace) form.current?.querySelector("input")?.focus();
+    form.current?.querySelector("input")?.focus();
   }, [replace]);
+
+  function update(next: string | null) {
+    editor.clear();
+    setKey(next);
+  }
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!busy && replace && key.trim()) {
-      submit({ action: "save_provider", provider: provider.id, api_key: key.trim() });
-    }
+    if (!disabled) submit({ action: "save_provider", provider: provider.id, api_key });
   }
 
+  return { key, form, update, save, disabled };
+}
+
+function KeyForm(props: FormProps) {
+  const { provider, saved, editor, cancel } = props;
+  const { busy } = editor;
+  const { key, form, update, save, disabled } = useKeyDraft(props);
   return (
     <form ref={form} className="discover-settings-form" onSubmit={save}>
       <p>Discover sends your search queries to {provider.name} only when you choose it. Usage charges may apply.</p>
-      {replace ? (
+      {key !== null ? (
         <>
           <Field
             label="API key"
@@ -156,10 +179,7 @@ function KeyForm({ provider, saved, editor, cancel, submit }: FormProps) {
             required
             disabled={busy}
             value={key}
-            onChange={(event) => {
-              clear();
-              setKey(event.target.value);
-            }}
+            onChange={(event) => update(event.target.value)}
             hint="Prism3D tests the key before saving it. Keys are encrypted on the server and never shown again."
           />
           <ProviderLinks provider={provider} />
@@ -167,29 +187,32 @@ function KeyForm({ provider, saved, editor, cancel, submit }: FormProps) {
       ) : (
         <p>Your saved key will be kept unless a replacement passes the test.</p>
       )}
-      {saved && (
-        <Button
-          type="button"
-          className="link"
-          disabled={busy}
-          onClick={() => {
-            setKey("");
-            clear();
-            setReplace(!replace);
-          }}
-        >
-          {replace ? "Keep saved key" : "Replace key"}
-        </Button>
-      )}
+      {saved && <ReplaceKey busy={busy} replacing={key !== null} update={update} />}
       <div className="discover-settings-actions">
         <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={busy || !key.trim()}>
+        <Button type="submit" disabled={disabled}>
           {busy ? "Checking…" : "Test and save"}
         </Button>
       </div>
     </form>
+  );
+}
+
+function ReplaceKey({
+  busy,
+  replacing,
+  update,
+}: {
+  busy: boolean;
+  replacing: boolean;
+  update: (value: string | null) => void;
+}) {
+  return (
+    <Button type="button" className="link" disabled={busy} onClick={() => update(replacing ? null : "")}>
+      {replacing ? "Keep saved key" : "Replace key"}
+    </Button>
   );
 }
 

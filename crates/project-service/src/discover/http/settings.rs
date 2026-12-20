@@ -5,6 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 use super::Api;
 use super::Discover;
@@ -30,6 +31,7 @@ struct Choice {
     terms_url: Option<&'static str>,
     has_api_key: bool,
     key_needs_replacement: bool,
+    connection_revision: Option<String>,
     checked_at: Option<i64>,
 }
 
@@ -82,6 +84,9 @@ fn choice(
         terms_url,
         has_api_key: saved.is_some(),
         key_needs_replacement,
+        // Each save uses fresh randomness, even if the same key is entered twice.
+        // Identify the envelope, never the plaintext key or the last check time.
+        connection_revision: saved.map(|row| hex::encode(Sha256::digest(&row.credential))),
         checked_at: saved.and_then(|row| row.checked_at),
     }
 }

@@ -17,6 +17,16 @@ fn keep_a_whole_brave_page_in_rank_order() {
 }
 
 #[test]
+fn brave_extras_without_a_description_stay_in_preview_paragraphs_only() {
+    let cards = brave_cards(json!([{
+        "title":"Clip", "url":"https://printables.com/clip",
+        "extra_snippets":[" ", null, "Snap <b>fit</b>", "Snap fit", "No supports", "PLA", "Sixth"]
+    }]));
+    assert_eq!(cards[0]["snippet"], Value::Null);
+    assert_eq!(cards[0]["details"], "Snap fit\n\nNo supports\n\nPLA");
+}
+
+#[test]
 fn only_brave_served_preview_urls_are_exposed_as_thumbnails() {
     let preview = "https://imgs.search.brave.com/model-preview";
     let thumbnails = [

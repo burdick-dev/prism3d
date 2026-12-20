@@ -1,7 +1,13 @@
 //! Settings → AI providers (ADR 0027): the server's connected providers, which every profile uses,
 //! and keys that are sealed and never sent back.
 
+#[path = "ai_providers/checks.rs"]
+mod checks;
 mod common;
+#[path = "ai_providers/fake.rs"]
+mod fake;
+
+use std::time::Duration;
 
 use reqwest::Method;
 use reqwest::StatusCode;
@@ -17,17 +23,30 @@ struct Workshop {
     url: String,
     pool: PgPool,
     provider: Uuid,
+    /// The fake provider's `host:port`.
+    fake: String,
 }
 
 impl Workshop {
     async fn new(pool: &PgPool, settings_key: Option<prism3d::SettingsKey>) -> Self {
         let provider = common::test_provider();
         let id = provider.id;
+        let fake = fake::provider().await;
+        let ai_reach = prism3d::AiReach {
+            endpoints: prism3d::AiEndpoints {
+                anthropic: format!("http://{fake}/v1"),
+                openai: format!("http://{fake}/v1"),
+                gemini: format!("http://{fake}/v1beta"),
+            },
+            timeout: Duration::from_secs(1),
+            most_bytes: 64 * 1024,
+        };
         let app = common::serve_with(
             pool,
             common::Options {
                 providers: vec![provider],
                 settings_key,
+                ai_reach,
                 ..common::Options::default()
             },
         )
@@ -36,6 +55,7 @@ impl Workshop {
             url: format!("{}/api/ai/providers", app.url),
             pool: pool.clone(),
             provider: id,
+            fake,
         }
     }
 
@@ -73,6 +93,18 @@ impl Workshop {
         self.send(cookie, Method::PUT, &path, Some(form)).await
     }
 
+    /// The models the connected provider `id` offers.
+    async fn offered(&self, cookie: &str, id: &Value) -> (StatusCode, Value) {
+        let path = format!("/{}/models", id.as_str().expect("an id"));
+        self.send(cookie, Method::GET, &path, None).await
+    }
+
+    /// The fake provider at `path`, confirmed on the network, with no key or `key`.
+    fn local(&self, path: &str, key: Option<&str>) -> Value {
+        let address = format!("http://{}/{path}", self.fake);
+        compatible(&address, Some(&self.fake), key)
+    }
+
     async fn remove(&self, cookie: &str, id: &Value) -> StatusCode {
         let path = format!("/{}", id.as_str().expect("an id"));
         self.send(cookie, Method::DELETE, &path, None).await.0
@@ -98,6 +130,38 @@ impl Workshop {
         let text = response.text().await.expect("a reply");
         assert!(!text.contains(KEY), "a reply carried the key: {text}");
         (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    /// Changes `provider` with `form` while another transaction holds its row, runs `meanwhile`
+    /// on it once the change waits, and commits.
+    async fn change_while(
+        &self,
+        cookie: &str,
+        provider: &Value,
+        form: Value,
+        meanwhile: &'static str,
+    ) -> (StatusCode, Value) {
+        let id: Uuid = provider["id"]
+            .as_str()
+            .and_then(|id| id.parse().ok())
+            .expect("an id");
+        let mut other = self.pool.begin().await.expect("begin");
+        sqlx::query("select 1 from ai_providers where id = $1 for update")
+            .bind(id)
+            .execute(&mut *other)
+            .await
+            .expect("hold the provider's row");
+        let waiting = self.change(cookie, &provider["id"], form);
+        let held = async {
+            waits_for_a_lock(&self.pool).await;
+            sqlx::query(meanwhile)
+                .bind(id)
+                .execute(&mut *other)
+                .await
+                .expect("change the provider meanwhile");
+            other.commit().await.expect("commit");
+        };
+        tokio::join!(waiting, held).0
     }
 
     async fn sealed_keys(&self) -> Vec<Vec<u8>> {
@@ -180,10 +244,9 @@ async fn several_providers_serve_every_profile() {
     let grace = workshop.person("Grace").await;
     assert!(workshop.listed(&ada).await.is_empty());
     let (_, hosted) = workshop.add(&ada, anthropic(Some(KEY))).await;
-    let local = compatible("http://ollama:11434/v1/", Some("ollama:11434"), None);
-    let (_, ollama) = workshop.add(&grace, local).await;
-    assert_eq!(ollama["address"], "http://ollama:11434/v1");
-    assert_eq!(ollama["confirmed_host"], "ollama:11434");
+    let (_, ollama) = workshop.add(&grace, workshop.local("v1/", None)).await;
+    assert_eq!(ollama["address"], format!("http://{}/v1", workshop.fake));
+    assert_eq!(ollama["confirmed_host"], workshop.fake);
     let listed = vec![hosted.clone(), ollama.clone()];
     assert_eq!(workshop.listed(&ada).await, listed);
     assert_eq!(workshop.listed(&grace).await, listed);
@@ -215,9 +278,9 @@ async fn a_provider_is_connected_once_at_each_address() {
         refused["error"],
         "This provider is already connected at this address."
     );
-    let first = compatible("https://one.example.com/v1", None, None);
+    let first = workshop.local("one/v1", None);
     workshop.add(&ada, first.clone()).await;
-    let second = compatible("https://two.example.com/v1", None, None);
+    let second = workshop.local("two/v1", None);
     let (status, second) = workshop.add(&ada, second).await;
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(
@@ -246,10 +309,8 @@ async fn a_host_on_your_network_is_saved_only_once_confirmed() {
         "Plain HTTP is only for a host on your network. Use HTTPS."
     );
     assert!(workshop.listed(&ada).await.is_empty());
-    let secure = compatible("https://openrouter.ai/api/v1", None, Some(KEY));
-    let (status, saved) = workshop.add(&ada, secure).await;
+    let (status, saved) = workshop.add(&ada, workshop.local("v1", Some(KEY))).await;
     assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(saved["confirmed_host"], Value::Null);
     assert_eq!(saved["has_key"], true);
 }
 
@@ -258,17 +319,14 @@ async fn a_key_is_kept_while_the_address_stays() {
     let db = common::database().await;
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let ada = workshop.person("Ada").await;
-    let address = "https://openrouter.ai/api/v1";
-    let (_, router) = workshop
-        .add(&ada, compatible(address, None, Some(KEY)))
-        .await;
+    let (_, router) = workshop.add(&ada, workshop.local("keyed", Some(KEY))).await;
     let id = &router["id"];
     let (status, same) = workshop
-        .change(&ada, id, compatible(address, None, None))
+        .change(&ada, id, workshop.local("keyed", None))
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(same["has_key"], true);
-    let moved = compatible("https://vllm.example.com/v1", None, None);
+    let moved = workshop.local("moved/v1", None);
     let (_, elsewhere) = workshop.change(&ada, id, moved).await;
     assert_eq!(elsewhere["has_key"], false);
     assert!(workshop.sealed_keys().await.is_empty());
@@ -324,7 +382,7 @@ async fn without_a_settings_key_no_key_is_saved() {
     let (status, refused) = workshop.add(&ada, anthropic(Some(KEY))).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(refused["error"].as_str().unwrap().contains("settings key"));
-    let local = compatible("http://ollama:11434", Some("ollama:11434"), None);
+    let local = workshop.local("v1", None);
     assert_eq!(workshop.add(&ada, local).await.0, StatusCode::CREATED);
 }
 
@@ -379,7 +437,7 @@ async fn a_second_server_with_another_settings_key_seals_nothing() {
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(first.sealed_keys().await, kept);
     // A save that seals nothing needs no settings key.
-    let local = compatible("http://ollama:11434", Some("ollama:11434"), None);
+    let local = second.local("v1", None);
     assert_eq!(second.add(&ada, local).await.0, StatusCode::CREATED);
 }
 
@@ -389,10 +447,8 @@ async fn replacing_a_lost_settings_key_forgets_the_keys_it_sealed() {
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let ada = workshop.person("Ada").await;
     workshop.add(&ada, anthropic(Some(KEY))).await;
-    let local = compatible("http://ollama:11434", Some("ollama:11434"), Some(KEY));
-    workshop.add(&ada, local).await;
-    let keyless = compatible("http://studio:1234", Some("studio:1234"), None);
-    let (_, keyless) = workshop.add(&ada, keyless).await;
+    workshop.add(&ada, workshop.local("keyed", Some(KEY))).await;
+    let (_, keyless) = workshop.add(&ada, workshop.local("v1", None)).await;
 
     let checked = |replace| prism3d::checked_settings_key(&db.pool, other_settings_key(), replace);
     assert!(checked(false).await.expect("checked").is_none());
@@ -416,30 +472,33 @@ async fn a_change_without_a_key_keeps_one_another_change_puts_in_meanwhile() {
     let workshop = Workshop::new(&db.pool, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let (_, hosted) = workshop.add(&ada, anthropic(Some(KEY))).await;
-    let id: Uuid = hosted["id"]
-        .as_str()
-        .expect("an id")
-        .parse()
-        .expect("a uuid");
-    let mut other = db.pool.begin().await.expect("begin");
-    sqlx::query("select 1 from ai_providers where id = $1 for update")
-        .bind(id)
-        .execute(&mut *other)
-        .await
-        .expect("hold the provider's row");
-    let waiting = workshop.change(&ada, &hosted["id"], anthropic(None));
-    let held = async {
-        waits_for_a_lock(&db.pool).await;
-        sqlx::query("update ai_providers set sealed_key = '\\x01' where id = $1")
-            .bind(id)
-            .execute(&mut *other)
-            .await
-            .expect("put a key in meanwhile");
-        other.commit().await.expect("commit");
-    };
-    let ((status, _), ()) = tokio::join!(waiting, held);
+    let meanwhile = "update ai_providers set sealed_key = '\\x01' where id = $1";
+    let (status, _) = workshop
+        .change_while(&ada, &hosted, anthropic(None), meanwhile)
+        .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(workshop.sealed_keys().await, vec![vec![1]]);
+}
+
+#[tokio::test]
+async fn a_change_checked_with_the_saved_key_is_refused_once_another_moves_the_provider() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let ada = workshop.person("Ada").await;
+    let (_, keyed) = workshop.add(&ada, workshop.local("keyed", Some(KEY))).await;
+    let meanwhile = "update ai_providers set address = 'http://elsewhere:1234' where id = $1";
+    let (status, refused) = workshop
+        .change_while(&ada, &keyed, workshop.local("keyed", None), meanwhile)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        refused["error"],
+        "This provider was changed while it was being checked. Try again."
+    );
+    assert_eq!(
+        workshop.listed(&ada).await[0]["address"],
+        "http://elsewhere:1234"
+    );
 }
 
 #[tokio::test]

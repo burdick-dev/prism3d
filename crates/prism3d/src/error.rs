@@ -22,6 +22,12 @@ pub enum ApiError {
     },
     /// 503 with `{"error": reason}`: something this request depends on did not answer.
     Unavailable(&'static str),
+    /// 502 with `{"code", "error"}`: a service this request reached failed, for a reason the
+    /// screen can show.
+    Upstream {
+        code: &'static str,
+        reason: &'static str,
+    },
     /// 500. The cause was logged when this was created.
     Internal,
 }
@@ -53,6 +59,11 @@ impl IntoResponse for ApiError {
             )
                 .into_response(),
             Self::Unavailable(why) => reason(StatusCode::SERVICE_UNAVAILABLE, why),
+            Self::Upstream { code, reason } => (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({ "code": code, "error": reason })),
+            )
+                .into_response(),
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         }
     }

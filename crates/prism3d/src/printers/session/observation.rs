@@ -34,3 +34,33 @@ async fn accept_mode(pool: &PgPool, printer: &Connection, observed: BambuObserva
             false
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::printers::protocol::{DeveloperMode, Protocol};
+    use uuid::Uuid;
+
+    #[tokio::test]
+    async fn a_closed_store_cannot_accept_a_live_observation() -> Result<(), sqlx::Error> {
+        let pool = PgPool::connect_lazy("postgres://127.0.0.1/prism3d_test")?;
+        pool.close().await;
+        let printer = Connection {
+            id: Uuid::new_v4(),
+            revision: Uuid::new_v4(),
+            bambu_observation_version: 0,
+            protocol: Protocol::Bambu,
+            address: "printer.test".into(),
+            username: None,
+            token: None,
+            serial: None,
+            door_sensor: false,
+        };
+        let observed = BambuObservation {
+            mode: DeveloperMode::Off,
+            conclusive_seen: true,
+        };
+        assert!(!accept_mode(&pool, &printer, observed).await);
+        Ok(())
+    }
+}

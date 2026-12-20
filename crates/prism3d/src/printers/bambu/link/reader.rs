@@ -101,7 +101,9 @@ pub(super) async fn read(
         // Waiting for the store to accept the evidence does not make the packet newer.
         let received = Instant::now();
         let (full, observation, saving_mode) = {
-            let mut reports = report.lock().expect("bambu report");
+            let Ok(mut reports) = report.lock() else {
+                break;
+            };
             let Some((full, observation)) = reports.prepare(&update, record.is_some()) else {
                 continue;
             };
@@ -114,10 +116,10 @@ pub(super) async fn read(
             // to a command refresh or publish from the previous report.
             break;
         }
-        report
-            .lock()
-            .expect("bambu report")
-            .keep(update, full, observation, received);
+        let Ok(mut reports) = report.lock() else {
+            break;
+        };
+        reports.keep(update, full, observation, received);
         heard.notify_waiters();
     }
     alive.store(false, Ordering::Relaxed);

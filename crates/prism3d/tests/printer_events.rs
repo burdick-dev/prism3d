@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use axum::routing::get;
 use common::database;
+use common::sse::Stream;
 use serde_json::Value;
 use serde_json::json;
 
@@ -35,88 +36,6 @@ fn moonraker() -> axum::Router {
                 }}}))
             }),
         )
-}
-
-/// An open `GET /api/printers/events`, read an event at a time.
-struct Stream {
-    response: reqwest::Response,
-    buffered: String,
-}
-
-impl Stream {
-    async fn open(app: &common::App) -> Self {
-        let response = reqwest::get(format!("{}/api/printers/events", app.url))
-            .await
-            .expect("stream");
-        assert_eq!(response.status(), 200);
-        assert_eq!(
-            response.headers()["content-type"].to_str().expect("type"),
-            "text/event-stream"
-        );
-        Self {
-            response,
-            buffered: String::new(),
-        }
-    }
-
-    /// The next event's name and data, skipping comments.
-    async fn next(&mut self) -> (String, Value) {
-        loop {
-            let Some(block) = self.take_block() else {
-                self.read_more().await;
-                continue;
-            };
-            if let Some(event) = parsed(&block) {
-                return event;
-            }
-        }
-    }
-
-    fn take_block(&mut self) -> Option<String> {
-        let end = self.buffered.find("\n\n")?;
-        Some(self.buffered.drain(..end + 2).collect())
-    }
-
-    async fn read_more(&mut self) {
-        let chunk = tokio::time::timeout(Duration::from_secs(10), self.response.chunk())
-            .await
-            .expect("an event within 10 seconds")
-            .expect("chunk")
-            .expect("the stream stays open");
-        self.buffered
-            .push_str(std::str::from_utf8(&chunk).expect("text"));
-    }
-
-    /// The next event of `kind` whose data `matches`, skipping any other, within 10 seconds: a
-    /// polled printer's events keep coming, so waiting for one event alone would never end.
-    async fn next_where(&mut self, kind: &str, matches: impl Fn(&Value) -> bool) -> Value {
-        tokio::time::timeout(Duration::from_secs(10), self.find(kind, matches))
-            .await
-            .unwrap_or_else(|_| panic!("a {kind} event within 10 seconds"))
-    }
-
-    async fn find(&mut self, kind: &str, matches: impl Fn(&Value) -> bool) -> Value {
-        loop {
-            let (name, data) = self.next().await;
-            if name == kind && matches(&data) {
-                return data;
-            }
-        }
-    }
-}
-
-/// An event block's name and data; `None` for a comment.
-fn parsed(block: &str) -> Option<(String, Value)> {
-    let mut name = None;
-    let mut data = None;
-    for line in block.lines() {
-        if let Some(value) = line.strip_prefix("event: ") {
-            name = Some(value.to_string());
-        } else if let Some(value) = line.strip_prefix("data: ") {
-            data = Some(serde_json::from_str(value).expect("json"));
-        }
-    }
-    Some((name?, data?))
 }
 
 async fn add(app: &common::App, address: &str) -> String {
@@ -148,6 +67,31 @@ async fn a_printer_added_is_sent_as_the_list_shows_it() {
     let printer = stream.next_where("printer", names(&id)).await;
     assert_eq!(printer["name"], "Voron");
     assert_eq!(printer["address"], format!("http://{address}"));
+}
+
+#[tokio::test]
+async fn a_printer_wait_can_follow_a_change_after_the_snapshot() {
+    let (db, app) = common::serve_with_database().await;
+    let address = common::serve_fake(moonraker()).await;
+    let id = add(&app, &address).await;
+    let snapshot_seen = tokio::sync::Notify::new();
+
+    let listed = common::listed_when(&app, Duration::from_secs(3), |printer| {
+        if printer["name"] == "Voron" {
+            snapshot_seen.notify_one();
+        }
+        printer["name"] == "Renamed"
+    });
+    let rename = async {
+        snapshot_seen.notified().await;
+        sqlx::query("update printers set name = 'Renamed' where id = $1::uuid")
+            .bind(&id)
+            .execute(&db.pool)
+            .await
+            .expect("rename");
+    };
+    let (printer, ()) = tokio::join!(listed, rename);
+    assert_eq!(printer["id"], id);
 }
 
 // The card shows some fields for a minute only, such as how long a printer was gone once it

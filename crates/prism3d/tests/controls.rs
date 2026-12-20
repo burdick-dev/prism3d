@@ -161,7 +161,7 @@ async fn control(app: &App, id: Uuid, control: &str) -> reqwest::Response {
 }
 
 async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
-    common::listed_when(app, 40, ready).await
+    common::listed_when(app, std::time::Duration::from_secs(2), ready).await
 }
 
 #[tokio::test]

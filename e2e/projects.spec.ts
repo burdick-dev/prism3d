@@ -53,14 +53,13 @@ test("Discover and its settings use the existing Prism3D sign-in", async ({ page
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(page).toHaveURL("/projects/library");
   await page.getByRole("link", { name: "Discover", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Set up Discover" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Discover needs a search provider" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Library", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open Discover settings" })).toHaveCount(0);
-
-  await page.goto("/settings?category=projects");
-  await expect(page.getByRole("heading", { name: "Discover search" })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Brave Search" })).toHaveCount(1);
-  await expect(page.getByRole("option", { name: "Mojeek" })).toHaveCount(1);
+  await page.getByRole("link", { name: "Open Library settings" }).click();
+  await expect(page).toHaveURL("/settings?category=projects");
+  await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
+  await expect(page.getByText("Brave Search", { exact: true })).toBeVisible();
+  await expect(page.getByText("Tavily", { exact: true })).toBeVisible();
 
   const add = page.getByRole("button", { name: "Add community", exact: true });
   const form = page.locator("form").filter({ has: add });
@@ -79,10 +78,10 @@ test("Discover shows a served thumbnail and keeps the original listing if it fai
   await page.route("**/api/projects/discover/settings", (route) =>
     route.fulfill({
       json: {
-        provider: "brave",
-        providers: [{ id: "brave", name: "Brave Search" }],
-        has_api_key: true,
-        key_needs_replacement: false,
+        providers: [
+          { id: "searxng", name: "SearXNG", has_api_key: false, key_needs_replacement: false },
+          { id: "brave", name: "Brave Search", has_api_key: true, key_needs_replacement: false },
+        ],
         credentials_available: true,
         communities: [{ domain: "printables.com", name: "Printables", custom: false }],
       },
@@ -102,6 +101,8 @@ test("Discover shows a served thumbnail and keeps the original listing if it fai
   await page.route("**/api/projects/discover/search", (route) =>
     route.fulfill({
       json: {
+        partial: false,
+        next_page: null,
         results: [
           { title: "Globe", url: listing, domain: "printables.com", snippet: null, thumbnail_url: preview },
           {
@@ -124,9 +125,21 @@ test("Discover shows a served thumbnail and keeps the original listing if it fai
   await expect(image).toBeVisible();
   await expect(image).toHaveJSProperty("naturalWidth", 64);
   await expect(globe.getByRole("link", { name: /open on site/i })).toHaveAttribute("href", listing);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await globe.getByRole("button", { name: "Copy source link" }).click();
+  await expect(globe.getByText("Source link copied.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(listing);
 
   await failedImageRequested;
   const stand = page.getByRole("article", { name: "Globe stand" });
   await expect(stand.getByAltText("")).toHaveCount(0);
   await expect(stand.getByRole("link", { name: /open on site/i })).toBeVisible();
+  await page.getByRole("combobox", { name: "Search with" }).selectOption("brave");
+  const trigger = globe.getByRole("button", { name: "Globe", exact: true });
+  await trigger.click();
+  const details = page.getByRole("dialog", { name: "Model details" });
+  await expect(details.getByText(/Preview from SearXNG/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await expect(trigger).toBeFocused();
 });

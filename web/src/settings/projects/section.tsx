@@ -4,9 +4,9 @@ import { useDiscoverSettings } from "../../projects/data/use-discover";
 import { Banner, Button } from "../../ui";
 import { useSectionAvailability } from "../availability";
 import { SettingsColumns } from "../columns";
-import { SettingsHeading } from "../heading";
+import { ScopeBadge, SettingsHeading } from "../heading";
 import { Communities } from "./communities";
-import { SearchProvider } from "./provider";
+import { SearchProviders } from "./providers";
 import { RevisionPolicies } from "./revision-policies";
 import { StoragePanel } from "./storage/panel";
 import { useStorageSettings } from "./storage/requests";
@@ -76,9 +76,38 @@ function DiscoverSettingsContent({ settings, editor }: DiscoverPanelProps) {
   return (
     <>
       <EditorStatus busy={editor.busy} feedback={editor.feedback} />
-      <SearchProvider settings={settings.data} editor={editor} />
+      <SearchProviders settings={settings.data} editor={editor} />
       <Communities settings={settings.data} editor={editor} />
+      <CommunityAccounts />
     </>
+  );
+}
+
+// A public search result never authorizes an account connection. Offer sign-in
+// only once a community supports a permitted integration for this application.
+function CommunityAccounts() {
+  const heading = useId();
+  return (
+    <section className="card discover-community-panel" aria-labelledby={heading}>
+      <header>
+        <div className="settings-heading-row">
+          <h3 id={heading}>Community accounts</h3>
+          <ScopeBadge scope="Your profile" />
+        </div>
+        <p>
+          Community connections aren’t available yet. Search, model details and Open on site work without an account.
+          You can still import a file you downloaded yourself.
+        </p>
+      </header>
+      <ul className="discover-communities">
+        {["Bambu Cloud (MakerWorld)", "Printables (Prusa account)", "Thingiverse", "MyMiniFactory"].map((name) => (
+          <li key={name}>
+            <strong>{name}</strong>
+            <p>Not available yet</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -1,17 +1,19 @@
-import { Banner, Button, Field } from "../../ui";
+import type { ReactNode } from "react";
+import { Button, Field } from "../../ui";
+import { SavedSecret } from "../saved-connection";
 import type { useConnection } from "./use-connection";
 
 type Editor = ReturnType<typeof useConnection>;
 
-export function ConnectionForm({ draft, editor }: { draft: NonNullable<Editor["draft"]>; editor: Editor }) {
-  const { address, pending, reuseToken, feedback, change, cancel, run } = editor;
+export function ConnectionForm({ editor, notice }: { editor: Editor; notice: ReactNode }) {
+  const { address, draft, editing, pending, change, cancel, save } = editor;
   const busy = pending !== null;
   return (
     <form
-      className="ha-panel"
+      className="ha-connection-form"
       onSubmit={(event) => {
         event.preventDefault();
-        void run("save");
+        save();
       }}
       noValidate
     >
@@ -21,43 +23,62 @@ export function ConnectionForm({ draft, editor }: { draft: NonNullable<Editor["d
         value={draft.url}
         placeholder="https://homeassistant.example"
         autoComplete="off"
+        autoFocus={editing}
         disabled={busy}
         onChange={(event) => change({ ...draft, url: event.target.value })}
       />
-      <HttpConnectionWarning address={address} />
-      <Field
-        label="Access token"
-        type="password"
-        value={draft.token}
-        autoComplete="new-password"
-        disabled={busy}
-        onChange={(event) => change({ ...draft, token: event.target.value })}
-        hint={
-          reuseToken
-            ? "Leave blank to keep the saved token. It is not shown again."
-            : "Enter a long-lived access token from Home Assistant. It is not shown again after saving."
-        }
-      />
-      {feedback.error ? <Banner>{feedback.error}</Banner> : null}
-      {feedback.success ? <p role="status">{feedback.success}</p> : null}
+      {address?.startsWith("http://") ? <HttpConnectionWarning /> : null}
+      <TokenField editor={editor} />
+      {notice}
       <div className="actions">
-        <Button type="button" variant="secondary" disabled={busy} onClick={() => void run("test")}>
-          {pending === "test" ? "Testing…" : "Test connection"}
-        </Button>
-        <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>
-          Cancel
-        </Button>
+        {editing ? (
+          <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>
+            Cancel
+          </Button>
+        ) : null}
         <Button type="submit" disabled={busy}>
-          {pending === "save" ? "Saving…" : "Save connection"}
+          {busy ? "Checking…" : "Test and save"}
         </Button>
       </div>
     </form>
   );
 }
 
-export function HttpConnectionWarning({ address }: { address: string | null }) {
-  if (!address?.startsWith("http://")) return null;
+function TokenField({ editor: { canKeep, draft, pending, change } }: { editor: Editor }) {
+  const disabled = pending !== null;
+  return (
+    <div className="ha-token-row">
+      {!canKeep || draft.replacing ? (
+        <Field
+          label={canKeep ? "New access token" : "Access token"}
+          type="password"
+          value={draft.token}
+          autoComplete="new-password"
+          placeholder={canKeep ? "Paste the new long-lived token" : undefined}
+          disabled={disabled}
+          onChange={(event) => change({ ...draft, token: event.target.value })}
+          hint={
+            canKeep
+              ? undefined
+              : "Enter a long-lived access token from Home Assistant. It is not shown again after saving."
+          }
+        />
+      ) : (
+        <span className="ha-secret-label">Access token</span>
+      )}
+      {canKeep ? (
+        <SavedSecret
+          kind="token"
+          replacing={draft.replacing}
+          disabled={disabled}
+          onToggle={() => change({ ...draft, token: "", replacing: !draft.replacing })}
+        />
+      ) : null}
+    </div>
+  );
+}
 
+function HttpConnectionWarning() {
   return (
     <p className="ha-connection-warning" role="alert">
       Warning: The Home Assistant access token travels unencrypted over HTTP. Use HTTP only on a trusted LAN. HTTPS is

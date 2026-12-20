@@ -15,27 +15,52 @@ export const archive = { id: "nas", name: "Design Archive", kind: "filesystem", 
 export const offline = { id: "remote", name: "Offsite Storage", kind: "external", is_default: false, available: false };
 export const oneLocation = { [`GET ${storagePath}`]: { body: { locations: [workshop] } } };
 
-export const settings = {
-  providers: [
-    {
-      id: "brave",
-      name: "Brave Search",
-      key_url: "https://brave.example/key",
-      terms_url: "https://brave.example/terms",
-    },
-    {
-      id: "another",
-      name: "Other supported search",
-      key_url: "https://search.example/key",
-      terms_url: "https://search.example/terms",
-    },
-  ],
-  provider: "brave",
+export const searxng = {
+  id: "searxng",
+  name: "SearXNG",
+  key_url: null,
+  terms_url: null,
+  has_api_key: false,
+  key_needs_replacement: false,
+  connection_revision: "0",
+  connection_error: null,
+  checked_at: null,
+};
+export const brave = {
+  id: "brave",
+  name: "Brave Search",
+  key_url: "https://brave.example/key",
+  terms_url: "https://brave.example/terms",
   has_api_key: true,
   key_needs_replacement: false,
+  connection_revision: "1",
+  connection_error: null,
+  checked_at: 1_700_000_000,
+};
+export const tavily = {
+  id: "tavily",
+  name: "Tavily",
+  key_url: "https://tavily.example/key",
+  terms_url: "https://tavily.example/terms",
+  has_api_key: false,
+  key_needs_replacement: false,
+  connection_revision: "0",
+  connection_error: null,
+  checked_at: null,
+};
+
+export const settings = {
+  providers: [searxng, brave, tavily],
   credentials_available: true,
   communities: [
     { domain: "printables.com", name: "Printables", custom: false },
     { domain: "models.example", name: "Model Club", custom: true },
   ],
 } satisfies DiscoverSettings;
+
+export const withMakerWorld = {
+  ...settings,
+  communities: [...settings.communities, { name: "MakerWorld", domain: "makerworld.com", custom: false }],
+};
+
+export const emptyPage = { results: [], partial: false, next_page: null };

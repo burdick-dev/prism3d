@@ -2,11 +2,11 @@ import { type ChangeEvent, type DragEvent, type MouseEvent, type ReactNode, useI
 import { Banner, Button } from "./ui";
 import "./drop-zone.css";
 
-/**
- * One file, dropped or chosen (Projects' 3MF import, the filament app's Add from invoice). The
- * whole zone and its button open the picker. `check` says what is wrong with what was dropped or
- * chosen, in words to show, or null for a file to take.
- */
+type Selection =
+  | { multiple?: false; onSelect: (file: File) => void }
+  | { multiple: true; onSelect: (files: File[]) => void };
+
+/** Both input methods use the same checks. Copy a multi-selection before clearing the input. */
 export function DropZone({
   label,
   accept,
@@ -16,9 +16,11 @@ export function DropZone({
   art,
   disabled = false,
   check,
+  multiple,
   onSelect,
+  buttonLabel = multiple ? "Choose files" : "Choose file",
   rejection,
-}: {
+}: Selection & {
   /** The zone's name for assistive technology, such as "3MF file". */
   label: string;
   /** The picker's file types, such as ".3mf". */
@@ -30,7 +32,7 @@ export function DropZone({
   art?: ReactNode;
   disabled?: boolean;
   check: (files: ArrayLike<File>, hasFolder: boolean) => string | null;
-  onSelect: (file: File) => void;
+  buttonLabel?: string;
   rejection?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -43,7 +45,9 @@ export function DropZone({
     if (disabled) return;
     const problem = check(files, hasFolder);
     setError(problem);
-    if (!problem) onSelect(files[0]);
+    if (problem) return;
+    if (multiple) onSelect(Array.from(files));
+    else onSelect(files[0]);
   }
 
   function choose({ currentTarget }: ChangeEvent<HTMLInputElement>) {
@@ -91,11 +95,12 @@ export function DropZone({
           ref={input}
           type="file"
           accept={accept}
-          aria-label="Choose file"
+          multiple={multiple}
+          aria-label={buttonLabel}
           onChange={choose}
         />
         <Button type="button" disabled={disabled} aria-describedby={hint} onClick={() => input.current?.click()}>
-          Choose file
+          {buttonLabel}
         </Button>
       </fieldset>
       {error ? <Banner>{error}</Banner> : null}

@@ -26,13 +26,22 @@ If reverting is unavoidable, first back up the current state separately. Restore
 
 ## Find your projects
 
-The [grouped import API](../development/README.md#import-a-reviewed-group-of-local-designs) can save related files together. A CAD original, its STEP and mesh exports, and two print profiles can share one project without sharing a file history. This is an API capability, not a new file chooser. **Import 3MF**, Discover and Inbox still take one completed 3MF at a time. Do not drop a ZIP into those controls.
-
 The former **Projects** menu entry is now two destinations. Choose **Library → Projects** (`/projects/library`) to browse saved projects or **Library → Discover** to search model sites. Existing `/projects`, `/projects/` and `/projects/discover` bookmarks still open Discover. Import and individual project links keep their destinations.
 
 **Workspace → My Designs** (`/projects/workspace`) is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
 
 Both destinations use your Prism3D profile. Even in an open workshop, sign in if prompted to return to the requested page. On a phone, open **Menu** to switch destinations.
+
+## Add files to Library
+
+1. Open **Library → Projects → Add to Library**. Drop files or use **Choose files**. A CAD original, its STEP and mesh exports, and two 3MF print profiles can share a project without sharing a revision history. No listing or community account is required. For a bookmark without files, choose **Save a link only** instead.
+2. Review the selection on your device. To start a project, choose the **Initial file** that represents it in Library. Files with matching names but different extensions can start in the same model. Check **Placement** on each other file: keep it in the first model or under **Project files**. Duplicate names stay separate.
+3. To add to an existing private project, choose it under **Project**. Pick a model, leave a file at project level or choose **Update** with the exact earlier revision. Only a matching extension is eligible. Two selected files cannot update the same history. To keep an alternate print profile, add it as a new file instead.
+4. Use **Edit details** on any file to add its creator, profile author, listing or license. All are optional. Check the storage location, then choose **Save to Library**. Only this step transfers files. An existing project keeps its storage location.
+
+You can add up to 32 designs to one project at a time, including the contents of one ZIP. Review includes every design in the ZIP. To omit a member, remove the ZIP and add the files separately or make a new archive. Library saves each member's original bytes, not the enclosing ZIP. The server validates the entire selection before committing it.
+
+If confirmation is interrupted, check the original receipt before sending the same selection again. Do not start a second import just because the response was lost. A confirmed save opens the project; it does not create a My Designs item or send anything to a printer.
 
 ## Work on a design
 
@@ -77,7 +86,7 @@ When a MakerWorld result links to a specific profile, Discover shows its number 
 
 If the connection drops, **Retry import** first checks whether the save succeeded. If it did, Projects opens the saved project without uploading again or reopening the Inbox. If the service confirms there's no receipt for your profile, the same attempt can be sent again. If you dismiss the error, **Resume import** on that search result brings the attempt back. After leaving the results or switching profiles, check Library before starting over.
 
-For a file you already have or to enter your own attribution, open **Library → Projects → Import 3MF**. Choose the file, paste the listing URL, check **Save to** and select **Save project**. Leave the name, creator or license blank to use information in the 3MF when available.
+For files you already have, use [Add to Library](#add-files-to-library). **Discover → Import 3MF** still accepts one completed 3MF with a listing URL. Choose the file, paste the address, check **Save to** and select **Save project**. Leave the name, creator or license blank to use information in the 3MF when available.
 
 Both paths open the saved project. Under **Files**, choose:
 
@@ -98,7 +107,7 @@ The `projects_blobs` Compose volume holds the files and Postgres holds the Libra
 
 ### Projects without a listing
 
-The Projects API can also start a project from a CAD, exchange, mesh or 3MF file. The **Import 3MF** screen still expects a listing. Projects created without one have no external listing link. A STEP file, for example, has **Download original**, not a rebuilt 3MF. You can add representations, save revisions, capture a snapshot or link the project to My Designs just as you can for an imported 3MF.
+Projects created without a listing have no external listing link. A STEP file, for example, has **Download original**, not a rebuilt 3MF. You can add representations, save revisions, capture a snapshot or link the project to My Designs just as you can for an imported 3MF.
 
 ## Browse a project's files
 
@@ -323,7 +332,7 @@ services:
 `PROJECT_INBOXES` accepts multiple named entries. Each needs its own absolute path inside the service and an access setting. Recreate Projects with `docker compose up -d --no-deps projects` after configuration changes. Leave the setting unset to disable the feature.
 
 1. In a Discover import, check **Save to**, then **Choose from Inbox**. Choose the folder if there are several. Use **Import** on the file you want. Discover supplies the original listing.
-2. Alternatively, in **Library → Import 3MF**, use **Choose from Inbox** and select the file. Enter the original listing URL, check the destination and choose **Save project**.
+2. Alternatively, in **Library → Projects → Add to Library**, use **Choose from Inbox** and select a file. Review the destination and optional credit, then choose **Save to Library**. The server copies the selected version; your browser doesn't upload a copy.
 
 Use **Refresh Inbox** after a transfer completes. Only files directly in the folder are eligible. Hidden files, links, empty files and files modified in the last two seconds are excluded. If the folder's clock is ahead of the server, Projects waits two seconds and lists only future-dated files that stayed unchanged. For reliable handoff, transfer under a temporary name, then rename to `.3mf` when complete. The server checks that the selection hasn't changed and validates the 3MF before saving.
 

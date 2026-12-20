@@ -1,0 +1,33 @@
+use_default_settings:
+  engines:
+    keep_only: [brave, google]
+
+# Both web engines are disabled by default in the pinned image.
+engines:
+  - name: brave
+    disabled: false
+  - name: google
+    disabled: false
+
+general:
+  debug: false
+  enable_metrics: false
+
+search:
+  formats: [json]
+  safe_search: 2
+  autocomplete: ""
+
+preferences:
+  lock: [safesearch]
+
+server:
+  # The image replaces this exact placeholder and refuses to serve it unchanged.
+  secret_key: "ultrasecretkey"
+  method: POST
+  public_instance: false
+  limiter: false
+  image_proxy: false
+
+valkey:
+  url: false

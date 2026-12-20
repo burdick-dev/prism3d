@@ -456,6 +456,21 @@ fn escaped_description_preserves_a_bare_ampersand_and_decodes_spacing() {
 }
 
 #[test]
+fn escaped_attribute_values_do_not_leak_into_descriptions_with_bare_ampersands() {
+    let staged = package(
+        "",
+        &[(
+            MODEL,
+            br#"<model><metadata name="Description"><![CDATA[&lt;p title=&quot;a &gt; b&quot; alt=&apos;c &gt; d&apos;&gt;A & B &unknown;&lt;/p&gt;]]></metadata></model>"#,
+        )],
+    );
+    assert_eq!(
+        read(&staged).description.as_deref(),
+        Some("A & B &unknown;")
+    );
+}
+
+#[test]
 fn drops_overlong_fields_and_keeps_metadata_precedence() {
     let long_label = "é".repeat(1024);
     let description = "x".repeat(32 * 1024);

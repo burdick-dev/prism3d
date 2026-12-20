@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
+import { type MouseEvent, type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Banner, Button } from "../../ui";
 import { listingTitle, type SearchResult } from "../data/api";
@@ -14,14 +14,15 @@ import { InboxPicker } from "./inbox-picker";
 import "../../confirm-dialog.css";
 import "./import-download.css";
 
-export function ImportDownload({ result }: { result: SearchResult }) {
+export function useImportDownload(result: SearchResult) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   // Keep an unconfirmed attempt with its result, even if the dialog is dismissed.
   const save = useSaveProject();
   const resumable = save.isError && !(save.error instanceof InvalidFile);
 
-  function start() {
+  function start(event: MouseEvent<HTMLButtonElement>) {
+    trigger.current = event.currentTarget;
     setOpen(true);
     if (resumable) return;
     // Ask synchronously, in the click gesture. A separate link remains usable
@@ -41,14 +42,14 @@ export function ImportDownload({ result }: { result: SearchResult }) {
     trigger.current?.focus({ preventScroll: true });
   }
 
-  return (
-    <>
-      <button type="button" className="project-open" ref={trigger} aria-haspopup="dialog" onClick={start}>
+  return {
+    action: (
+      <button type="button" className="project-open" aria-haspopup="dialog" onClick={start}>
         {resumable ? "Resume import" : "Import this model"}
       </button>
-      {open ? createPortal(<ImportDialog result={result} save={save} dismiss={dismiss} />, document.body) : null}
-    </>
-  );
+    ),
+    dialog: open ? createPortal(<ImportDialog result={result} save={save} dismiss={dismiss} />, document.body) : null,
+  };
 }
 
 function useDropDialog() {

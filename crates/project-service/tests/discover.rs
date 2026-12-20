@@ -1,257 +1,195 @@
-use std::net::SocketAddr;
+//! Exercise the deployment switches and upgrades through the real Projects server.
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-use project_service::Config;
-use project_service::start_configured;
-use reqwest::Client;
-use reqwest::StatusCode;
-use serde_json::Value;
-use serde_json::json;
+use project_service::{Config, start_configured};
+use reqwest::{Client, StatusCode};
+use serde_json::{Value, json};
 
 const ADA: &str = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
 const GRACE: &str = "2abb7249-545c-4439-ac38-707b6a932f1c";
 
-fn deployment(key: u8) -> Config {
-    Config::from_lookup(|name| (name == "PROJECT_DISCOVER_KEY").then(|| STANDARD.encode([key; 32])))
-        .unwrap()
+struct Discover {
+    client: Client,
+    url: String,
 }
 
-async fn update(client: &Client, url: &str, body: Value) -> StatusCode {
-    client
-        .put(format!("{url}/settings"))
-        .header("X-Prism3D-Profile", ADA)
-        .json(&body)
-        .send()
-        .await
-        .unwrap()
-        .status()
-}
-
-async fn read(client: &Client, url: &str) -> Value {
-    client
-        .get(format!("{url}/settings"))
-        .header("X-Prism3D-Profile", ADA)
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap()
-}
-
-async fn serve(url: &str, config: Config) -> (Client, String) {
-    let bind: SocketAddr = "127.0.0.1:0".parse().unwrap();
-    let (listener, router) = start_configured(url, bind, config).await.expect("start");
-    let address = listener.local_addr().expect("address");
-    tokio::spawn(async move { axum::serve(listener, router).await });
-    (
-        Client::new(),
-        format!("http://{address}/api/projects/discover"),
-    )
-}
-
-#[tokio::test]
-async fn settings_are_private_to_a_profile_and_never_return_the_key() {
-    let postgres = test_support::postgres().await;
-    let (client, url) = serve(&postgres.url, deployment(1)).await;
-    let settings = format!("{url}/settings");
-    let anonymous = client.get(&settings).send().await.unwrap();
-    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
-    let key = "test-only-search-key";
-    assert_eq!(
-        update(
-            &client,
-            &url,
-            json!({"action":"save_provider","provider":"mojeek","api_key":key})
-        )
-        .await,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(
-        update(
-            &client,
-            &url,
-            json!({
-                "action":"add_community","community":{"domain":"Models.Example","name":"Model Club"}
-            })
-        )
-        .await,
-        StatusCode::NO_CONTENT
-    );
-    let read = |profile| {
-        client
-            .get(&settings)
-            .header("X-Prism3D-Profile", profile)
-            .send()
-    };
-    let body = read(ADA).await.unwrap().text().await.unwrap();
-    assert!(!body.contains(key));
-    let ada: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(ada["provider"], "mojeek");
-    assert_eq!(ada["has_api_key"], true);
-    assert!(
-        ada["communities"]
-            .as_array()
-            .unwrap()
-            .contains(&json!({"domain":"models.example", "name":"Model Club", "custom":true}))
-    );
-    let grace: Value = read(GRACE).await.unwrap().json().await.unwrap();
-    assert_eq!(grace["provider"], Value::Null);
-    assert_eq!(grace["has_api_key"], false);
-    assert!(
-        !grace["communities"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["custom"] == true)
-    );
-    let bytes: Vec<u8> = sqlx::query_scalar("select credential from discover_settings")
-        .fetch_one(&postgres.pool)
-        .await
-        .unwrap();
-    assert!(
-        !bytes
-            .windows(key.len())
-            .any(|chunk| chunk == key.as_bytes())
-    );
-}
-
-#[tokio::test]
-async fn invalid_or_unselected_communities_do_not_start_a_provider_request() {
-    let postgres = test_support::postgres().await;
-    let (client, url) = serve(&postgres.url, Config::default()).await;
-    let invalid = client
-        .put(format!("{url}/settings"))
-        .header("X-Prism3D-Profile", ADA)
-        .json(&json!({"action":"add_community","community":{"domain":"http://127.0.0.1","name":"Local"}}))
-        .send().await.unwrap();
-    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    for domains in [vec![], vec!["not-configured.example"]] {
-        let invalid = client
-            .post(format!("{url}/search"))
-            .header("X-Prism3D-Profile", ADA)
-            .json(&json!({"query":"cable clip","domains":domains}))
-            .send()
+impl Discover {
+    async fn start(url: &str, enabled: &str) -> Self {
+        let config = Config::from_lookup(|name| (name == enabled).then(|| "true".into())).unwrap();
+        let (listener, router) = start_configured(url, "127.0.0.1:0".parse().unwrap(), config)
             .await
             .unwrap();
-        assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        Self {
+            client: Client::new(),
+            url: format!("http://{address}/api/projects/discover"),
+        }
+    }
+
+    async fn update(&self, body: Value) -> StatusCode {
+        self.client
+            .put(format!("{}/settings", self.url))
+            .header("X-Prism3D-Profile", ADA)
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status()
+    }
+
+    async fn read(&self, profile: &str) -> Value {
+        self.client
+            .get(format!("{}/settings", self.url))
+            .header("X-Prism3D-Profile", profile)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
     }
 }
 
 #[tokio::test]
-async fn independent_settings_edits_do_not_overwrite_each_other() {
+async fn a_bundled_instance_offers_keyless_search_without_exposing_disabled_services() {
     let postgres = test_support::postgres().await;
-    let (client, url) = serve(&postgres.url, deployment(1)).await;
-    let add = |name, domain| {
-        update(
-            &client,
-            &url,
-            json!({
-                "action":"add_community","community":{"name":name,"domain":domain}
-            }),
+    let api = Discover::start(&postgres.url, "PROJECT_SEARXNG_ENABLED").await;
+    let settings = api.read(ADA).await;
+    assert_eq!(settings["credentials_available"], false);
+    let providers = settings["providers"].as_array().unwrap();
+    assert_eq!(
+        providers.iter().map(|p| &p["id"]).collect::<Vec<_>>(),
+        ["searxng", "brave", "tavily"]
+    );
+    assert!(providers[0]["key_url"].is_null());
+    for provider in ["searxng", "serper", "mojeek"] {
+        let save = json!({"action":"save_provider","provider":provider,"api_key":"invalid"});
+        assert_eq!(api.update(save).await, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let save = json!({"action":"save_provider","provider":"brave","api_key":"invalid"});
+    assert_eq!(api.update(save).await, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn missing_installation_and_invalid_scopes_never_start_a_search() {
+    let postgres = test_support::postgres().await;
+    let api = Discover::start(&postgres.url, "PROJECT_SERPER_ENABLED").await;
+    let anonymous = api
+        .client
+        .get(format!("{}/settings", api.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    let settings = api.read(ADA).await;
+    let providers = settings["providers"].as_array().unwrap();
+    assert_eq!(
+        providers.iter().map(|p| &p["id"]).collect::<Vec<_>>(),
+        ["brave", "tavily", "serper"]
+    );
+    let invalid =
+        json!({"action":"add_community","community":{"name":"Local","domain":"http://127.0.0.1"}});
+    assert_eq!(api.update(invalid).await, StatusCode::UNPROCESSABLE_ENTITY);
+    for request in [
+        json!({"query":"clip","domains":["printables.com"]}),
+        json!({"provider":"searxng","query":"clip","domains":["printables.com"]}),
+        json!({"provider":"mojeek","query":"clip","domains":["printables.com"]}),
+        json!({"provider":"brave","query":"clip","domains":[]}),
+        json!({"provider":"brave","query":"clip","domains":["not-configured.example"]}),
+        json!({"provider":"brave","query":" ","domains":["printables.com"]}),
+    ] {
+        let response = api
+            .client
+            .post(format!("{}/search", api.url))
+            .header("X-Prism3D-Profile", ADA)
+            .json(&request)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+}
+
+#[tokio::test]
+async fn upgrade_preserves_brave_ciphertext_and_both_profiles_communities_but_drops_mojeek() {
+    let postgres = test_support::postgres().await;
+    let mut migrations = sqlx::migrate!("./migrations");
+    migrations.dangerous_set_table_name("_project_migrations");
+    migrations.run_to(17, &postgres.pool).await.unwrap();
+    for (profile, provider, name) in [(ADA, "brave", "Ada"), (GRACE, "mojeek", "Grace")] {
+        sqlx::query(
+            "insert into discover_settings (profile_id,provider,credential,communities)
+                     values ($1::text::uuid,$2,$3,$4)",
         )
-    };
-    let save = update(
-        &client,
-        &url,
-        json!({
-            "action":"save_provider","provider":"brave","api_key":"test-only-search-key"
-        }),
+        .bind(profile)
+        .bind(provider)
+        .bind(vec![42u8; 32])
+        .bind(json!([{"domain":"models.example","name":name}]))
+        .execute(&postgres.pool)
+        .await
+        .unwrap();
+    }
+    let api = Discover::start(&postgres.url, "").await;
+    let ada = api.read(ADA).await;
+    assert_eq!(ada["providers"][0]["id"], "brave");
+    assert_eq!(ada["providers"][0]["has_api_key"], true);
+    assert!(ada["providers"][0]["checked_at"].is_null());
+    assert_eq!(ada["communities"][3]["name"], "Ada");
+    let grace = api.read(GRACE).await;
+    assert_eq!(grace["communities"][3]["name"], "Grace");
+    assert!(
+        grace["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["has_api_key"] == false)
     );
-    let (a, b, provider) = tokio::join!(
-        add("Site A", "models.example"),
-        add("Site B", "prints.example"),
-        save,
-    );
-    assert_eq!([a, b, provider], [StatusCode::NO_CONTENT; 3]);
+    let credentials: Vec<(String, String, Vec<u8>)> =
+        sqlx::query_as("select profile_id::text,provider,credential from discover_credentials")
+            .fetch_all(&postgres.pool)
+            .await
+            .unwrap();
     assert_eq!(
-        add("Duplicate", "MODELS.EXAMPLE").await,
-        StatusCode::CONFLICT
-    );
-    let settings = read(&client, &url).await;
-    assert_eq!(settings["provider"], "brave");
-    assert_eq!(settings["has_api_key"], true);
-    assert_eq!(settings["communities"].as_array().unwrap().len(), 5);
-
-    let (remove, add) = tokio::join!(
-        update(
-            &client,
-            &url,
-            json!({"action":"remove_community","domain":"models.example"})
-        ),
-        add("Site C", "another.example"),
-    );
-    assert_eq!([remove, add], [StatusCode::NO_CONTENT; 2]);
-    let settings = read(&client, &url).await;
-    assert_eq!(settings["has_api_key"], true);
-    let communities = settings["communities"].as_array().unwrap();
-    assert_eq!(communities.len(), 5);
-    assert!(
-        !communities
-            .iter()
-            .any(|community| community["domain"] == "models.example")
-    );
-    assert!(
-        communities
-            .iter()
-            .any(|community| community["domain"] == "another.example")
+        credentials,
+        [(ADA.to_owned(), "brave".to_owned(), vec![42u8; 32])]
     );
 }
 
 #[tokio::test]
-async fn replacing_the_deployment_secret_reports_that_the_saved_key_needs_replacement() {
+async fn upgrading_a_checked_brave_key_keeps_its_revision_and_health() {
     let postgres = test_support::postgres().await;
-    let (client, original) = serve(&postgres.url, deployment(1)).await;
-    let save = json!({"action":"save_provider","provider":"brave","api_key":"fixture-only-key"});
+    let mut migrations = sqlx::migrate!("./migrations");
+    migrations.dangerous_set_table_name("_project_migrations");
+    migrations.run_to(18, &postgres.pool).await.unwrap();
+    sqlx::query(
+        "insert into discover_settings (profile_id, provider, credential, provider_revision,
+             last_check_attempt, checked_at, connection_error)
+         values ($1::text::uuid, 'brave', $2, 8, nextval('discover_check_attempt'),
+                 to_timestamp(1735732800), 'The provider rejected the saved API key.')",
+    )
+    .bind(ADA)
+    .bind(vec![42u8; 32])
+    .execute(&postgres.pool)
+    .await
+    .unwrap();
+    let api = Discover::start(&postgres.url, "").await;
+    let settings = api.read(ADA).await;
+    let brave = &settings["providers"][0];
+    assert_eq!(brave["connection_revision"], "8");
+    assert!(brave["checked_at"].is_null(), "no vault is installed");
+    let row: (i64, i64, String) = sqlx::query_as(
+        "select last_check_attempt, extract(epoch from checked_at)::bigint, connection_error
+         from discover_credentials where provider = 'brave'",
+    )
+    .fetch_one(&postgres.pool)
+    .await
+    .unwrap();
     assert_eq!(
-        update(&client, &original, save.clone()).await,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(
-        read(&client, &original).await["key_needs_replacement"],
-        false
-    );
-
-    let (_, rotated) = serve(&postgres.url, deployment(2)).await;
-    let settings = read(&client, &rotated).await;
-    assert_eq!(settings["provider"], "brave");
-    assert_eq!(settings["has_api_key"], true);
-    assert_eq!(settings["key_needs_replacement"], true);
-    let search = client
-        .post(format!("{rotated}/search"))
-        .header("X-Prism3D-Profile", ADA)
-        .json(&json!({"query":"clip","domains":["printables.com"]}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(search.status(), StatusCode::CONFLICT);
-    assert_eq!(
-        update(&client, &rotated, save).await,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(
-        read(&client, &rotated).await["key_needs_replacement"],
-        false
-    );
-}
-
-#[tokio::test]
-async fn brave_reports_its_query_and_scope_limit_without_contacting_the_provider() {
-    let postgres = test_support::postgres().await;
-    let (client, url) = serve(&postgres.url, deployment(1)).await;
-    let save = json!({"action":"save_provider","provider":"brave","api_key":"fixture-only-key"});
-    assert_eq!(update(&client, &url, save).await, StatusCode::NO_CONTENT);
-    let response = client
-        .post(format!("{url}/search"))
-        .header("X-Prism3D-Profile", ADA)
-        .json(&json!({"query":"a ".repeat(80),"domains":["printables.com"]}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(
-        response.json::<Value>().await.unwrap(),
-        json!({"code":"scope_too_long"})
+        row,
+        (
+            1,
+            1735732800,
+            "The provider rejected the saved API key.".into()
+        )
     );
 }

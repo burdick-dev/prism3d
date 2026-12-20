@@ -1,7 +1,10 @@
 # Playwright only. `docker compose up` does not use this file.
 services:
+  # Discover starts with no provider; browser fixtures must never search the web.
+  searxng: !reset null
   projects:
     environment:
+      PROJECT_SEARXNG_ENABLED: "false"
       PROJECT_STORAGE_ROOTS: '{"Test drive":"/mnt/archive"}'
       PROJECT_INBOXES: '{"Downloads":{"path":"/mnt/inbox","access":"workshop"}}'
     volumes:

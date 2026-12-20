@@ -7,7 +7,7 @@ const workspace = "/projects/workspace";
 async function importHook(page: Page) {
   const original = await readFile(new URL("./fixtures/inbox/hook.3mf", import.meta.url));
   await signIn(page);
-  await page.goto("/projects/library/import");
+  await page.goto("/projects/library/import?source=listing");
   await page.getByLabel("3MF file", { exact: true }).setInputFiles({
     name: "reference.3mf",
     mimeType: "model/3mf",

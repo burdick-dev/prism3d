@@ -28,13 +28,15 @@ jobs:
       - name: Lint shell scripts
         run: |
           command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
-          shellcheck .agents/prepare .agents/setup docker/entrypoint.sh docker/fetch-catalog.sh docker/provision-project-storage.sh e2e/run.sh scripts/size-budget.sh scripts/check-catalog-override.sh scripts/check-project-storage.sh
+          shellcheck .agents/prepare .agents/setup docker/entrypoint.sh docker/fetch-catalog.sh docker/provision-project-storage.sh e2e/run.sh scripts/size-budget.sh scripts/check-catalog-override.sh scripts/check-project-storage.sh scripts/check-project-search.sh
       - name: Keep source files within their size budget
         run: scripts/size-budget.sh
       - name: Build the catalog stage with FILAMENT_CATALOG_REFERENCE naming another catalog
         run: scripts/check-catalog-override.sh
       - name: Check bundled Projects storage provisioning
         run: sh scripts/check-project-storage.sh
+      - name: Check private SearXNG transport
+        run: sh scripts/check-project-search.sh
 
   lint:
     runs-on: ubuntu-latest

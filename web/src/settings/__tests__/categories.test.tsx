@@ -33,7 +33,7 @@ test("opens Library from an existing Projects bookmark without exposing other ca
   expect(categories().getByRole("link", { name: "Library", current: "page" }).getAttribute("href")).toBe(
     "/settings?category=projects",
   );
-  expect(await screen.findByRole("region", { name: "Discover search" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Search providers" })).toBeTruthy();
   expect(screen.queryByRole("switch", { name: "Require sign-in" })).toBeNull();
 });
 

@@ -1,6 +1,9 @@
 import type { DiscoverSettings } from "./api";
 
-export function activeProvider(settings: DiscoverSettings) {
-  if (!settings.credentials_available || !settings.has_api_key || settings.key_needs_replacement) return undefined;
-  return settings.providers.find(({ id }) => id === settings.provider);
+/** The service puts the built-in provider first when the deployment includes it. */
+export function availableProviders({ providers, credentials_available }: DiscoverSettings) {
+  return providers.filter(
+    (provider) =>
+      provider.id === "searxng" || (credentials_available && provider.has_api_key && !provider.key_needs_replacement),
+  );
 }

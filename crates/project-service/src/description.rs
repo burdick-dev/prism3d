@@ -1,4 +1,4 @@
-//! Extract only text and structural separators from the slicer's description.
+//! Keep only text and structural separators from untrusted descriptions.
 
 use std::cell::RefCell;
 
@@ -11,21 +11,24 @@ use html5ever::{
 };
 use quick_xml::escape::unescape;
 
-pub(super) fn plain_text(raw: &str) -> String {
+pub(crate) fn slicer_text(raw: &str) -> String {
     // MakerWorld descriptions can have one HTML-escape layer in addition to
     // XML escaping. Interpret it only if the text has escaped tag syntax and
     // isn't already HTML (which may use &lt; to show literal angle brackets).
-    let input: StrTendril = if !looks_like_markup(raw, "<") && looks_like_markup(raw, "&lt;") {
-        unwrap_markup(raw)
+    if !looks_like_markup(raw, "<") && looks_like_markup(raw, "&lt;") {
+        plain_text(&unwrap_markup(raw))
     } else {
-        raw.into()
-    };
+        plain_text(raw)
+    }
+}
+
+pub(crate) fn plain_text(input: &str) -> String {
     let sink = Sink(RefCell::new(Text {
-        markup: looks_like_markup(&input, "<"),
+        markup: looks_like_markup(input, "<"),
         ..Text::default()
     }));
     let queue = BufferQueue::default();
-    queue.push_back(input);
+    queue.push_back(input.into());
     let tokenizer = Tokenizer::new(sink, Default::default());
     let _ = tokenizer.feed(&queue);
     tokenizer.end();
@@ -40,6 +43,8 @@ fn unwrap_markup(raw: &str) -> StrTendril {
         Err(_) => raw
             .replace("&lt;", "<")
             .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
             .replace("&amp;", "&")
             .into(),
     }

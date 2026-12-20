@@ -55,11 +55,6 @@
   color: var(--muted);
 }
 
-.discover-provider-help a {
-  color: var(--ink);
-  font: var(--type-body-strong);
-}
-
 .discover-settings-actions,
 .discover-community-fields {
   display: flex;

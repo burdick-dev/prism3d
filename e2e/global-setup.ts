@@ -29,9 +29,9 @@ export default async function globalSetup(config: FullConfig) {
     await page.getByRole("link", { name: "Library", exact: true }).click();
     await expect(page.getByRole("heading", { name: "No saved projects yet" })).toBeVisible();
     await page.getByRole("link", { name: "Discover", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Set up Discover" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Discover needs a search provider" })).toBeVisible();
     await page.goto("/settings?category=projects");
-    await expect(page.getByRole("heading", { name: "Discover search" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
 
     // Visiting optional settings anonymously must not force sign-in or show profile controls.
     const guest = await browser.newPage({ baseURL });

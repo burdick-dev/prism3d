@@ -121,8 +121,7 @@ test.each([
   const { user, projects, storage } = await openSettings();
   expect(await storage.findByText("Could not load storage settings.")).toBeTruthy();
   expect(storage.queryByRole("button", { name: "Add location" })).toBeNull();
-  const search = within(await projects.findByRole("region", { name: "Discover search" }));
-  expect(search.getByText("Brave Search")).toBeTruthy();
+  expect(projects.getByRole("group", { name: "Brave Search" })).toBeTruthy();
   api.route(`GET ${path}`, { body: settings });
   await user.click(storage.getByRole("button", { name: "Retry storage settings" }));
   expect(await storage.findByText(bundled.name)).toBeTruthy();
@@ -247,7 +246,7 @@ test("adds an S3 bucket after imports without keeping credentials in Settings or
     ...destination,
     ...credentials,
   });
-  expect(within(projects.getByRole("region", { name: "Discover search" })).getByText("Brave Search")).toBeTruthy();
+  expect(projects.getByRole("group", { name: "Brave Search" })).toBeTruthy();
   expect(window.location.pathname).toBe("/settings");
   expect(api.navigations()).toEqual([]);
   expect(localStorage.length).toBe(0);

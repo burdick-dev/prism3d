@@ -131,15 +131,15 @@ test("Discover tests the saved key and requires Replace before accepting another
         name: "Brave Search",
         key_url: "https://brave.example/key",
         terms_url: "https://brave.example/terms",
+        connection_revision: "1",
+        has_api_key: true,
+        key_needs_replacement: false,
+        checked_at: Date.parse(checkedAt) / 1000,
+        connection_error: null,
       },
     ],
-    provider: "brave",
-    provider_revision: "1",
-    has_api_key: true,
-    key_needs_replacement: false,
     credentials_available: true,
     communities: [],
-    status: { state: "connected", checked_at: checkedAt },
   };
   const tests: unknown[] = [];
   await page.route("**/api/projects/discover/settings", (route) => route.fulfill({ json: settings }));
@@ -150,19 +150,24 @@ test("Discover tests the saved key and requires Replace before accepting another
 
   await signIn(page);
   await page.goto("/settings?category=projects");
-  await expect(page.getByText("Brave Search", { exact: true })).toBeVisible();
-  const key = page.getByLabel("Web search API key", { exact: true });
+  const brave = page.getByRole("group", { name: "Brave Search" });
+  await expect(brave.getByText("Connected", { exact: true })).toBeVisible();
+  await brave.getByRole("button", { name: "Manage" }).click();
+  const dialog = page.getByRole("dialog", { name: /Brave Search/ });
+  const key = page.getByLabel("API key", { exact: true });
   await expect(key).toHaveCount(0);
-  await page.getByRole("button", { name: "Test connection", exact: true }).click();
+  await dialog.getByRole("button", { name: "Test connection", exact: true }).click();
   await expect.poll(() => tests).toEqual([{ provider: "brave" }]);
 
-  await page.getByRole("button", { name: "Edit connection", exact: true }).click();
+  await dialog.getByRole("button", { name: "Edit connection", exact: true }).click();
   await expect(key).toHaveCount(0);
-  await page.getByRole("button", { name: "Replace key", exact: true }).click();
+  await dialog.getByRole("button", { name: "Replace key", exact: true }).click();
   await expect(key).toHaveValue("");
-  await page.getByRole("button", { name: "Keep saved key", exact: true }).click();
+  await expect(key).toBeFocused();
+  await dialog.getByRole("button", { name: "Keep saved key", exact: true }).click();
   await expect(key).toHaveCount(0);
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByText("Brave Search", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(brave.getByRole("button", { name: "Manage" })).toBeFocused();
+  await expect(brave.getByText("Connected", { exact: true })).toBeVisible();
   await expect(key).toHaveCount(0);
 });

@@ -3,7 +3,19 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
-import { archive, offline, oneLocation, searchPath, settings, settingsPath, storagePath, workshop } from "./fixtures";
+import {
+  archive,
+  emptyPage,
+  offline,
+  oneLocation,
+  searchPath,
+  settings,
+  settingsPath,
+  storagePath,
+  tavily,
+  withMakerWorld,
+  workshop,
+} from "./fixtures";
 
 const libraryApi = "/api/projects/library";
 const libraryPath = "/projects/library";
@@ -78,10 +90,10 @@ test("Discover offers import even when web search is not configured", async () =
   fakeApi({
     ...oneLocation,
     [`GET ${libraryApi}`]: { body: empty },
-    [`GET ${settingsPath}`]: { body: { ...settings, provider: null, has_api_key: false } },
+    [`GET ${settingsPath}`]: { body: { ...settings, providers: [tavily] } },
   });
   const user = openPage("/projects/");
-  expect(await screen.findByRole("heading", { name: "Set up Discover" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Discover needs a search provider" })).toBeTruthy();
   await user.click(await screen.findByRole("link", { name: "Import 3MF" }));
   expect(window.location.pathname).toBe(importPath);
   expect(await screen.findByLabelText("3MF file")).toBeTruthy();
@@ -91,7 +103,7 @@ test("Discover still searches when object storage is not configured", async () =
   fakeApi({
     [`GET ${libraryApi}`]: { body: { ...empty, storage_configured: false } },
     [`GET ${settingsPath}`]: { body: settings },
-    "POST /api/projects/discover/search": { body: { results: [] } },
+    "POST /api/projects/discover/search": { body: emptyPage },
   });
   const user = openPage("/projects/");
   await user.type(await screen.findByRole("searchbox"), "bracket{Enter}");
@@ -850,9 +862,10 @@ test.each([
   const api = fakeApi({
     ...oneLocation,
     [`GET ${libraryApi}`]: { body: empty },
-    [`GET ${settingsPath}`]: { body: settings },
+    [`GET ${settingsPath}`]: { body: withMakerWorld },
     [`POST ${searchPath}`]: {
       body: {
+        ...emptyPage,
         results: [
           { ...richProject.discovery, url: richProject.source_url, domain: "makerworld.com" },
           {

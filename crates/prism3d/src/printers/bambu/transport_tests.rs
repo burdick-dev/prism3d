@@ -196,9 +196,20 @@ struct FtpsWarning(Arc<AtomicBool>);
 impl<S: tracing::Subscriber> Layer<S> for FtpsWarning {
     fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
         let metadata = event.metadata();
-        if *metadata.level() == tracing::Level::WARN && metadata.target().ends_with("bambu::ftps") {
-            self.0.store(true, Ordering::Relaxed);
+        if *metadata.level() != tracing::Level::WARN || !metadata.target().ends_with("bambu::ftps")
+        {
+            return;
         }
+        event.record(
+            &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                let text = format!("{value:?}");
+                assert!(!text.contains(CODE), "FTPS warning exposed the access code");
+                if field.name() == "message" {
+                    assert_eq!(text, "Bambu FTPS certificate could not be verified");
+                    self.0.store(true, Ordering::Relaxed);
+                }
+            },
+        );
     }
 }
 

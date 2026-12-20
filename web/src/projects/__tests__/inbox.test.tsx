@@ -6,6 +6,8 @@ import { ProjectsApp } from "../app";
 import { archive, emptyPage, searchPath, settings, settingsPath, storagePath, workshop } from "./fixtures";
 
 const library = "/api/projects/library";
+const grouped = `${library}/grouped`;
+const scope = "X-Prism3D-Import-Scope";
 const inbox = "/api/projects/inbox";
 const downloads = "Designs & prints";
 const file = { name: "zebra.3mf", size: 2_500_000, version: "v+1=", modified_at: 1_700_000_000 };
@@ -32,7 +34,7 @@ const saved = {
 
 function open(path: string, inboxes: string[]) {
   const api = fakeApi({
-    [`GET ${library}`]: { body: { storage_configured: true, projects: [], inboxes } },
+    [`GET ${library}`]: { body: { storage_configured: true, projects: [], inboxes }, headers: { [scope]: "writer" } },
     [`GET ${storagePath}`]: { body: { locations: [workshop, archive] } },
     [`GET ${settingsPath}`]: { body: settings },
     [`POST ${searchPath}`]: { body: { ...emptyPage, results: [listing] } },
@@ -53,43 +55,44 @@ test("Discover only imports on request and recovers the receipt without reopenin
   await user.type(await screen.findByRole("searchbox"), "zebra{Enter}");
   await user.click(await screen.findByRole("button", { name: "Import this model" }));
   const dialog = within(screen.getByRole("dialog"));
-  await user.selectOptions(await dialog.findByRole("combobox", { name: "Save to" }), archive.id);
   expect(api.sent("GET", inbox)).toHaveLength(0);
   await user.click(dialog.getByRole("button", { name: "Choose from Inbox" }));
   expect(await dialog.findByText(/no 3mf files/i)).toBeTruthy();
   await user.selectOptions(dialog.getByRole("combobox", { name: "Inbox folder" }), downloads);
-  const start = await dialog.findByRole("button", { name: "Import zebra.3mf" });
+  const start = await dialog.findByRole("button", { name: "Select zebra.3mf" });
   expect(dialog.getByText(/2.5 MB/)).toBeTruthy();
   expect(dialog.getByText(/original.*untouched/i)).toBeTruthy();
   expect(api.sent("POST", library)).toHaveLength(0);
 
-  api.route(`POST ${library}`, () => Promise.reject(new TypeError("offline")));
+  api.route(`POST ${grouped}`, () => Promise.reject(new TypeError("offline")));
   await user.click(start);
+  await user.selectOptions(await dialog.findByRole("combobox", { name: "Save to" }), archive.id);
+  expect(api.sent("POST", grouped)).toHaveLength(0);
+  await user.click(dialog.getByRole("button", { name: "Save to Library" }));
   await dialog.findByRole("alert");
   expect(dialog.getByText(listing.title)).toBeTruthy();
-  expect(dialog.getByText(archive.name)).toBeTruthy();
+  expect(dialog.getByLabelText<HTMLSelectElement>("Save to").value).toBe(archive.id);
   expect(dialog.queryByRole("button", { name: "Choose from Inbox" })).toBeNull();
-  const [first] = api.sent("POST", library);
+  const [first] = api.sent("POST", grouped);
   const body = first.body as FormData;
-  const path = `${library}/receipts/${body.get("import_id")}`;
-  api.route(`GET ${path}`, { status: 200, body: saved });
-  await user.click(dialog.getByRole("button", { name: "Retry import" }));
+  const plan = JSON.parse(String(body.get("plan")));
+  const path = `${library}/receipts/${plan.import_id}`;
+  api.route(`GET ${path}`, {
+    status: 200,
+    body: { project_id: saved.id, entries: [{ id: plan.entries[0].id, file_id: "f", revision_id: "r" }] },
+  });
+  api.route(`GET ${library}/${saved.id}`, { body: saved });
+  await user.click(dialog.getByRole("button", { name: "Check receipt" }));
   expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
   expect(first.headers.get("X-Prism3D-Upload")).toBe("1");
-  expect(body.get("import_id")).toBeTruthy();
-  expect(Object.fromEntries(body)).toEqual({
-    import_id: expect.any(String),
-    location_id: archive.id,
-    source_url: listing.url,
-    search_title: listing.title,
-    search_snippet: listing.snippet,
-    search_thumbnail_url: listing.thumbnail_url,
-    inbox: downloads,
-    inbox_file: file.name,
-    inbox_version: file.version,
+  expect([...body.keys()]).toEqual(["plan"]);
+  expect(plan.location_id).toBe(archive.id);
+  expect(plan.entries[0]).toMatchObject({
+    attribution: { source_url: listing.url },
+    inbox: { name: downloads, file_name: file.name, version: file.version },
   });
-  expect(api.sent("POST", library)).toHaveLength(1);
-  expect(api.sent("GET", path)).toHaveLength(1);
+  expect(api.sent("POST", grouped)).toHaveLength(1);
+  expect(api.sent("GET", path)).toHaveLength(2);
   expect(api.sent("GET", inbox)).toHaveLength(2);
 });
 
@@ -100,15 +103,12 @@ test("the Discover Inbox replaces the drop target and can switch back without sa
   await user.type(await screen.findByRole("searchbox"), "zebra{Enter}");
   await user.click(await screen.findByRole("button", { name: "Import this model" }));
   const dialog = within(screen.getByRole("dialog"));
-  const destination = await dialog.findByRole("combobox", { name: "Save to" });
-  await user.selectOptions(destination, archive.id);
   await user.click(dialog.getByRole("button", { name: "Choose from Inbox" }));
-  await dialog.findByRole("button", { name: "Import zebra.3mf" });
-  expect(dialog.queryByRole("group", { name: "3MF file" })).toBeNull();
+  await dialog.findByRole("button", { name: "Select zebra.3mf" });
+  expect(dialog.queryByRole("group", { name: "Design files" })).toBeNull();
   await user.click(dialog.getByRole("button", { name: "Use a local file" }));
-  expect(dialog.getByRole("group", { name: "3MF file" })).toBeTruthy();
-  expect(dialog.getByRole<HTMLSelectElement>("combobox", { name: "Save to" }).value).toBe(archive.id);
-  expect(api.sent("POST", library)).toHaveLength(0);
+  expect(dialog.getByRole("group", { name: "Design files" })).toBeTruthy();
+  expect(api.sent("POST", grouped)).toHaveLength(0);
 });
 
 test("Discover keeps the Inbox version and listing while a rejected destination is corrected", async () => {
@@ -116,11 +116,12 @@ test("Discover keeps the Inbox version and listing while a rejected destination 
   await user.type(await screen.findByRole("searchbox"), "zebra{Enter}");
   await user.click(await screen.findByRole("button", { name: "Import this model" }));
   const dialog = within(screen.getByRole("dialog"));
-  await user.selectOptions(await dialog.findByRole("combobox", { name: "Save to" }), archive.id);
   await user.click(dialog.getByRole("button", { name: "Choose from Inbox" }));
   const error = "Choose a valid storage location.";
-  api.route(`POST ${library}`, { status: 422, body: { error } });
-  await user.click(await dialog.findByRole("button", { name: "Import zebra.3mf" }));
+  api.route(`POST ${grouped}`, { status: 422, body: { error } });
+  await user.click(await dialog.findByRole("button", { name: "Select zebra.3mf" }));
+  await user.selectOptions(await dialog.findByRole("combobox", { name: "Save to" }), archive.id);
+  await user.click(dialog.getByRole("button", { name: "Save to Library" }));
   expect((await dialog.findByRole("alert")).textContent).toBe(error);
   expect(dialog.getByText(file.name)).toBeTruthy();
   expect(dialog.getByRole<HTMLSelectElement>("combobox", { name: "Save to" }).value).toBe(archive.id);
@@ -130,54 +131,55 @@ test("Discover keeps the Inbox version and listing while a rejected destination 
   const destination = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Save to" });
   expect(destination.value).toBe(archive.id);
   await user.selectOptions(destination, workshop.id);
-  api.route(`POST ${library}`, {
-    status: 201,
-    body: { ...saved, location_id: workshop.id, location_name: workshop.name },
+  api.route(`POST ${grouped}`, ({ body }) => {
+    const plan = JSON.parse(String((body as FormData).get("plan")));
+    return {
+      status: 201,
+      body: { project_id: saved.id, entries: [{ id: plan.entries[0].id, file_id: "file", revision_id: "rev" }] },
+    };
   });
-  await user.click(screen.getByRole("button", { name: "Retry import" }));
+  api.route(`GET ${library}/${saved.id}`, { body: saved });
+  await user.click(screen.getByRole("button", { name: "Save to Library" }));
   expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
-  const retry = api.sent("POST", library)[1].body as FormData;
-  expect(Object.fromEntries(retry)).toMatchObject({
-    location_id: workshop.id,
-    source_url: listing.url,
-    search_title: listing.title,
-    search_snippet: listing.snippet,
-    search_thumbnail_url: listing.thumbnail_url,
-    inbox: downloads,
-    inbox_file: file.name,
-    inbox_version: file.version,
+  const retry = api.sent("POST", grouped)[1].body as FormData;
+  const plan = JSON.parse(String(retry.get("plan")));
+  expect(plan.location_id).toBe(workshop.id);
+  expect(plan.entries[0]).toMatchObject({
+    attribution: { source_url: listing.url },
+    inbox: { name: downloads, file_name: file.name, version: file.version },
   });
 });
 
 test.each([
   [{ status: 422, body: { code: "invalid_file", error: "Unsupported 3MF package." } }, /^Unsupported 3MF package\.$/],
-  [{ status: 422, body: { code: "invalid_file" } }, /refresh.*select/i],
-  [{ status: 422 }, /refresh.*select/i],
-  [{ status: 413 }, /size|limit|large/i],
-] as const)("Discover requires fresh selection and remembers the folder (%p)", async (reply, reason) => {
+  [{ status: 422 }, /check your selection/i],
+  [{ status: 413, body: { error: "Unpacking limit exceeded." } }, /limit/i],
+] as const)("Discover can replace a rejected Inbox selection in the same folder (%p)", async (reply, reason) => {
   const { api, user } = open("/projects/", ["Shared", downloads]);
   await user.type(await screen.findByRole("searchbox"), "zebra{Enter}");
   await user.click(await screen.findByRole("button", { name: "Import this model" }));
   const dialog = within(screen.getByRole("dialog"));
-  await dialog.findByRole("combobox", { name: "Save to" });
   await user.click(dialog.getByRole("button", { name: "Choose from Inbox" }));
   await user.selectOptions(dialog.getByRole("combobox", { name: "Inbox folder" }), downloads);
-  api.route(`POST ${library}`, reply);
-  await user.click(await dialog.findByRole("button", { name: "Import zebra.3mf" }));
+  api.route(`POST ${grouped}`, reply);
+  await user.click(await dialog.findByRole("button", { name: "Select zebra.3mf" }));
+  await dialog.findByRole("combobox", { name: "Save to" });
+  await user.click(dialog.getByRole("button", { name: "Save to Library" }));
   expect((await dialog.findByRole("alert")).textContent).toMatch(reason);
   expect(dialog.getByText(listing.title)).toBeTruthy();
   expect(dialog.queryByRole("button", { name: "Retry import" })).toBeNull();
+  await user.click(dialog.getByRole("button", { name: "Remove" }));
   await user.click(dialog.getByRole("button", { name: "Choose from Inbox" }));
   expect(dialog.getByRole<HTMLSelectElement>("combobox", { name: "Inbox folder" }).value).toBe(downloads);
-  expect(await dialog.findByRole("button", { name: "Import zebra.3mf" })).toBeTruthy();
-  expect(api.sent("POST", library)).toHaveLength(1);
+  expect(await dialog.findByRole("button", { name: "Select zebra.3mf" })).toBeTruthy();
+  expect(api.sent("POST", grouped)).toHaveLength(1);
 });
 
 test("no Inbox controls or reads when Discover has no names and Library omits them", async () => {
   const { api, user } = open("/projects/", []);
   await user.type(await screen.findByRole("searchbox"), "zebra{Enter}");
   await user.click(await screen.findByRole("button", { name: "Import this model" }));
-  await screen.findByRole("button", { name: "Choose file" });
+  await screen.findByRole("button", { name: "Choose files" });
   expect(screen.queryAllByText(/inbox/i)).toHaveLength(0);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(api.sent("GET", library)).toHaveLength(1);

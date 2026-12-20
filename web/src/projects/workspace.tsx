@@ -10,11 +10,19 @@ import { type Show, useDesignNavigation } from "./designs/navigation";
 import { DesignPage } from "./designs/page";
 import { LibraryReadFeedback } from "./library/parts";
 import { ProjectCover } from "./library/project-cover";
-import { LIBRARY, projectAddress, type ReturnPoint, useReturnFocus, WORKSPACE } from "./location";
+import { type Bookmark, LIBRARY, projectAddress, type ReturnPoint, useReturnFocus, WORKSPACE } from "./location";
 import { ProjectLink } from "./project-link";
 import "./workspace.css";
 
-export function Workspace({ point, onScope }: { point?: ReturnPoint; onScope: (scope: string) => void }) {
+export function Workspace({
+  point,
+  onScope,
+  bookmark,
+}: {
+  point?: ReturnPoint;
+  onScope: (scope: string) => void;
+  bookmark?: Bookmark;
+}) {
   const { query, check, concealed, refresh } = useDesigns();
   const scope = query.data?.scope;
   useEffect(() => {
@@ -40,6 +48,7 @@ export function Workspace({ point, onScope }: { point?: ReturnPoint; onScope: (s
     <div hidden={concealed}>
       <PersonalWork
         key={query.data.scope}
+        bookmark={bookmark}
         queue={query.data}
         refresh={refresh}
         point={point}
@@ -51,6 +60,7 @@ export function Workspace({ point, onScope }: { point?: ReturnPoint; onScope: (s
 }
 
 type WorkProps = {
+  bookmark?: Bookmark;
   queue: DesignQueue;
   refresh: Refresh;
   point?: ReturnPoint;
@@ -59,7 +69,7 @@ type WorkProps = {
 
 function PersonalWork({ checking, ...props }: WorkProps & { checking: boolean }) {
   const { queue, refresh, point, check } = props;
-  const { screen, show, section } = useDesignNavigation(queue.items, checking, point);
+  const { screen, show, section } = useDesignNavigation(queue.items, checking, point, props.bookmark);
   const list = screen.kind === "list";
   if (checking && screen.kind === "detail") return null;
   return (

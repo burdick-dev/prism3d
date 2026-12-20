@@ -110,6 +110,7 @@ async fn mismatched_or_expired_callbacks_never_exchange_a_code() {
         (profile, "https://elsewhere.example/", "code", true),
         (profile, ISSUER, "code", false),
         (profile, ISSUER, "", true),
+        (profile, ISSUER, "code\n", true),
     ] {
         let (_, attempt) = app.begin(profile);
         let state = attempt.state.clone();
@@ -304,6 +305,7 @@ async fn token_exchange_fails_closed_on_untrusted_or_incomplete_responses() {
         ("expires_in", json!(u64::MAX)),
         ("token_type", json!("Basic")),
         ("refresh_token", json!("")),
+        ("refresh_token", json!("invalid header")),
         ("access_token", json!("invalid\nheader")),
     ] {
         let handler = move || async move {

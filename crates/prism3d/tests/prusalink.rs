@@ -441,7 +441,7 @@ async fn an_idle_prusa_has_no_job() {
 }
 
 #[tokio::test]
-async fn a_printer_that_wants_digest_signs_in_as_maker_with_the_api_key() {
+async fn a_printer_that_wants_sha256_digest_signs_in_as_maker_with_the_api_key() {
     let mut prusa = Prusa::with(Auth::Digest, "PRINTING");
     prusa.info["serial_number"] = json!(SERIAL);
     let (db, app, address) = workshop(&prusa).await;

@@ -197,6 +197,25 @@ fn status(printer: Option<&Printer>) -> &'static str {
     }
 }
 
+async fn save_selection(
+    change: &mut fleet::Change<'_>,
+    page: &PrinterPage,
+    drafts: Vec<Draft>,
+) -> ApiResult {
+    let mut batch = change.enrollment().await?;
+    for draft in drafts {
+        let printer = page
+            .find(&draft.key())
+            .filter(|p| status(Some(p)) == "passed")
+            .ok_or(STALE)?;
+        batch
+            .insert(printer, &draft.name, draft.location.as_deref())
+            .await?;
+    }
+    batch.commit().await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
 impl Request {
     pub(super) fn selection(&self) -> Vec<Key> {
         match self {
@@ -215,37 +234,24 @@ impl Request {
         mut page: PrinterPage,
     ) -> ApiResult {
         let mut change = fleet::Change::begin(access, action, check, &mut page).await?;
-        let find = |key: &Key| page.printers.iter().find(|p| &p.key == key);
+        // Commit loss of access even when enrollment or refresh fails.
         let reply = match self {
             Self::Discover => Ok(Json(&page).into_response()),
             Self::Test(keys) => {
                 let results: Vec<_> = keys.iter().map(|key| {
-                    json!({"id":key.id,"organization_id":key.organization_id,"status":status(find(key))})
+                    json!({"id":key.id,"organization_id":key.organization_id,"status":status(page.find(key))})
                 }).collect();
                 Ok(Json(json!({"results":results})).into_response())
             }
-            Self::Enroll(drafts) => {
-                for draft in drafts {
-                    let printer = find(&draft.key())
-                        .filter(|p| status(Some(p)) == "passed")
-                        .ok_or(STALE)?;
-                    change
-                        .insert(printer, &draft.name, draft.location.as_deref())
-                        .await?;
-                }
-                Ok(StatusCode::NO_CONTENT.into_response())
-            }
-            Self::Refresh(id, key) => {
-                // Commit loss of access even when the refresh itself fails.
-                match find(&key) {
-                    Some(p) if p.tested => change
-                        .refresh(id, p)
-                        .await
-                        .map(|()| StatusCode::NO_CONTENT.into_response()),
-                    Some(_) => Err(super::provider_error(super::Failure::Unavailable)),
-                    None => Err(STALE),
-                }
-            }
+            Self::Enroll(drafts) => save_selection(&mut change, &page, drafts).await,
+            Self::Refresh(id, key) => match page.find(&key) {
+                Some(p) if p.tested => change
+                    .refresh(id, p)
+                    .await
+                    .map(|()| StatusCode::NO_CONTENT.into_response()),
+                Some(_) => Err(super::provider_error(super::Failure::Unavailable)),
+                None => Err(STALE),
+            },
         };
         change.commit().await?;
         reply

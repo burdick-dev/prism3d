@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 use sqlx::types::chrono::{DateTime, Utc};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{Acquire, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{Accounts, Action, STALE, current};
@@ -201,6 +201,19 @@ impl<'a> Change<'a> {
         Ok(())
     }
 
+    /// A failed batch rolls back its inserts, not the preceding reconciliation.
+    pub async fn enrollment(&mut self) -> ApiResult<Change<'_>> {
+        Ok(Change {
+            tx: self
+                .tx
+                .begin()
+                .await
+                .map_err(internal("start Prusa enrollment"))?,
+            profile: self.profile,
+            account: self.account,
+        })
+    }
+
     pub async fn insert(
         &mut self,
         printer: &Printer,
@@ -233,11 +246,19 @@ impl<'a> Change<'a> {
         let updated = sqlx::query(
             "update prusa_printers set online = $4, state = $5, model = $6, checked_at = now(),
              hardware = coalesce(hardware, $7)
-             where profile_id = $1 and account_id = $2 and id = $3 and (hardware is null or hardware = $7)",
+             where profile_id = $1 and account_id = $2 and id = $3
+             and (hardware is null or $7 is null or hardware = $7)",
         )
-        .bind(self.profile).bind(self.account).bind(id).bind(printer.online)
-        .bind(&printer.state).bind(&printer.model).bind(printer.hardware.as_ref().map(|s| s.as_slice()))
-        .execute(&mut *self.tx).await.map_err(internal("refresh Prusa printer"))?;
+        .bind(self.profile)
+        .bind(self.account)
+        .bind(id)
+        .bind(printer.online)
+        .bind(&printer.state)
+        .bind(&printer.model)
+        .bind(printer.hardware.as_ref().map(|s| s.as_slice()))
+        .execute(&mut *self.tx)
+        .await
+        .map_err(internal("refresh Prusa printer"))?;
         current(updated.rows_affected())
     }
 

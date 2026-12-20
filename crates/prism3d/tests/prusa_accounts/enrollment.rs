@@ -128,6 +128,71 @@ async fn test_only_listed_printers_confirm_passing_ones_and_reject_replay() {
 }
 
 #[tokio::test]
+async fn failed_enrollment_retires_lost_access_without_saving_a_partial_batch() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let home = w.connect(ada, "Home", "home").await;
+    for duplicate_hardware in [false, true] {
+        w.offer();
+        let first = batch(&home, json!([draft("Desk")]));
+        assert_eq!(
+            w.post(ada, "enroll", first).await.status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(w.fleet(ada).await.len(), 1);
+        // The old printer is gone. The second selection now fails either
+        // its online check or the database's hardware uniqueness check.
+        w.prusa.offer_printers(json!({"structuredContent":{"items":[
+            {"id":"b","name":"B"},{"id":"c","name":"C"}
+        ]}}));
+        w.prusa
+            .detail("b", json!({"id":"b","online":true,"serial":SERIAL}));
+        w.prusa.detail(
+            "c",
+            json!({"id":"c","online":duplicate_hardware,"serial":SERIAL}),
+        );
+        let both = batch(&home, json!([{"id":"b","name":"B"},{"id":"c","name":"C"}]));
+        assert_eq!(
+            w.post(ada, "enroll", both).await.status(),
+            StatusCode::CONFLICT
+        );
+        assert!(w.fleet(ada).await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn refresh_without_a_serial_updates_status_but_keeps_the_verified_hardware() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let home = w.connect(ada, "Home", "home").await;
+    w.offer();
+    let first = batch(&home, json!([draft("Desk")]));
+    assert_eq!(
+        w.post(ada, "enroll", first).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let printer = &w.fleet(ada).await[0];
+    let hardware = || {
+        sqlx::query_scalar::<_, Vec<u8>>("select hardware from prusa_printers").fetch_one(&db.pool)
+    };
+    let before = hardware().await.unwrap();
+    w.prusa.detail(
+        "a",
+        json!({"id":"a","organization_id":42,"online":true,"state":"PRINTING"}),
+    );
+    assert_eq!(
+        w.update(ada, "refresh", printer).await,
+        StatusCode::NO_CONTENT
+    );
+    let refreshed = &w.fleet(ada).await[0];
+    assert_eq!(refreshed["state"], "PRINTING");
+    assert_ne!(refreshed["checked_at"], printer["checked_at"]);
+    assert_eq!(hardware().await.unwrap(), before);
+}
+
+#[tokio::test]
 async fn two_profiles_must_enroll_independently_and_cannot_target_each_others_binding() {
     let db = common::database().await;
     let w = Workshop::new(&db.pool).await;

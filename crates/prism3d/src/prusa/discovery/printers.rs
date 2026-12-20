@@ -108,6 +108,10 @@ impl Grant {
 }
 
 impl PrinterPage {
+    pub fn find(&self, key: &Key) -> Option<&Printer> {
+        self.printers.iter().find(|p| &p.key == key)
+    }
+
     async fn check<F: Future<Output = Result<(), Failure>>>(
         &mut self,
         session: &reqwest::RequestBuilder,

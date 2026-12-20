@@ -55,7 +55,7 @@ pub(in crate::printers) async fn record(
              slots = CASE WHEN $6 THEN $12 ELSE slots END,
              light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
              details = CASE WHEN $6 THEN $15 ELSE details END,
-             prusa_hardware = CASE WHEN $6 THEN $23 ELSE prusa_hardware END,
+             prusa_hardware = coalesce($23, prusa_hardware),
              errors = CASE WHEN $19 THEN $20 ELSE errors END,
              door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END,
              developer_mode = CASE WHEN NOT $19 THEN 'unverified' ELSE developer_mode END,
@@ -100,6 +100,38 @@ mod tests {
     use crate::printers::store;
     use serde_json::json;
     use uuid::Uuid;
+
+    #[tokio::test]
+    async fn a_recovered_poll_keeps_hardware_until_info_reports_a_new_serial() {
+        let postgres = test_support::postgres().await;
+        let pool = &postgres.pool;
+        crate::migrate(pool).await.unwrap();
+        let id = Uuid::new_v4();
+        sqlx::query("insert into printers (id, name, protocol, address) values ($1, 'XL', 'prusalink', 'http://printer.test')")
+            .bind(id).execute(pool).await.unwrap();
+        let printer = store::connection(pool, id).await.unwrap().unwrap();
+        let mut poll = PrinterStatus::unavailable();
+        poll.state = "connected".into();
+        poll.readings.as_mut().unwrap().hardware = Some([42; 32]);
+        assert!(record(pool, &printer, &poll).await.unwrap());
+        assert!(
+            record(pool, &printer, &PrinterStatus::unavailable())
+                .await
+                .unwrap()
+        );
+        // Status has recovered but the optional info lookup is still backing off.
+        for (reported, expected) in [(None, 42), (Some([43; 32]), 43)] {
+            poll.readings.as_mut().unwrap().hardware = reported;
+            assert!(record(pool, &printer, &poll).await.unwrap());
+            let hardware: Option<Vec<u8>> =
+                sqlx::query_scalar("select prusa_hardware from printers where id = $1")
+                    .bind(id)
+                    .fetch_one(pool)
+                    .await
+                    .unwrap();
+            assert_eq!(hardware, Some(vec![expected; 32]));
+        }
+    }
 
     #[tokio::test]
     async fn a_retired_poll_cannot_identify_the_new_revision_at_the_same_address() {

@@ -21,20 +21,23 @@ impl Claims {
             .into_iter()
             .flatten()
         {
-            if label.trim().is_empty()
-                || label.len() > crate::MAX_IMPORT_TEXT_BYTES
-                || label.contains('\0')
-            {
-                return Err(ApiError::invalid(
-                    "Provide nonempty credit of at most 4096 bytes.",
-                ));
-            }
+            validate_label(label)?;
         }
         for address in [&self.source_url, &self.license_url].into_iter().flatten() {
             validate_address(address)?;
         }
         Ok(())
     }
+}
+
+fn validate_label(label: &str) -> Result<(), ApiError> {
+    if label.trim().is_empty() || label.len() > crate::MAX_IMPORT_TEXT_BYTES || label.contains('\0')
+    {
+        return Err(ApiError::invalid(
+            "Provide nonempty credit of at most 4096 bytes.",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn validate_address(address: &str) -> Result<(), ApiError> {

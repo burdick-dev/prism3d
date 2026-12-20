@@ -1,4 +1,4 @@
-import type { ProjectHistory } from "./file-api";
+import type { FileRevision, ProjectHistory } from "./file-api";
 import { webUrl } from "./web-url";
 
 export function listingProblem(value: string) {
@@ -20,17 +20,30 @@ export function revisionProblem(file: Pick<File, "name" | "size">, parent?: stri
   return expected ? `Choose a ${expected} file for this revision.` : "Choose a file without an extension.";
 }
 
+export function sourceProblem({ history, ids }: { history?: ProjectHistory; ids: string[] }, parentId?: string) {
+  const sources = parentId ? [parentId, ...ids] : ids;
+  if (missingSources(history, sources)) return "Reload the project to check the selected revisions.";
+}
+
+function dependencies({ parent_revision_id, derivation }: FileRevision) {
+  const inputs = derivation?.revision_ids ?? [];
+  return parent_revision_id ? [parent_revision_id, ...inputs] : inputs;
+}
+
 /** A selected revision and its parents and inputs must be in the loaded project. */
 export function missingSources(history: ProjectHistory | undefined, ids: string[]) {
   if (!ids.length) return false;
   if (!history) return true;
   const byId = new Map(history.files.flatMap((file) => file.revisions.map((rev) => [rev.id, rev] as const)));
+  return incompleteHistory(byId, ids);
+}
+
+function incompleteHistory(byId: ReadonlyMap<string, FileRevision>, ids: string[]) {
   const pending = new Set(ids);
   for (const id of pending) {
     const revision = byId.get(id);
     if (!revision) return true;
-    if (revision.parent_revision_id) pending.add(revision.parent_revision_id);
-    for (const input of revision.derivation?.revision_ids ?? []) pending.add(input);
+    for (const input of dependencies(revision)) pending.add(input);
   }
   return false;
 }

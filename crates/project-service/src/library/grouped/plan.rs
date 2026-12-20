@@ -73,11 +73,15 @@ impl Entry {
         }
     }
 
-    fn validate_source(&self) -> Result<(), ApiError> {
+    fn validate(&self, destination: &Destination) -> Result<(), ApiError> {
         if self.inbox.is_some() && self.member.is_some() {
             return Err(ApiError::invalid(
                 "Choose either an Inbox file or a ZIP member.",
             ));
+        }
+        destination.check(self)?;
+        if let Some(claims) = &self.attribution {
+            claims.validate()?;
         }
         Ok(())
     }
@@ -124,11 +128,7 @@ impl Plan {
             if !ids.insert(entry.id) {
                 return Err(ApiError::invalid("Give each entry a distinct ID."));
             }
-            entry.validate_source()?;
-            plan.destination.check(entry)?;
-            if let Some(claims) = &entry.attribution {
-                claims.validate()?;
-            }
+            entry.validate(&plan.destination)?;
         }
         plan.destination.validate_initial(&ids)?;
         Ok(plan)

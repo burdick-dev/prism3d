@@ -5,7 +5,8 @@ import { webUrl } from "./web-url";
 type Group = NonNullable<ReturnType<typeof previewIntake>["plan"]> & { location_id: string };
 type Credit = Partial<Record<keyof Claims, string>>;
 
-function text(value: string) {
+function text(value?: string) {
+  if (value === undefined) return true;
   return value.trim().length > 0 && !value.includes("\0") && new TextEncoder().encode(value).length <= 4096;
 }
 

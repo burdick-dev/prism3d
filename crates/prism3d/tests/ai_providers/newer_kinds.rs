@@ -13,12 +13,12 @@ use crate::settings_key;
 /// Lets the tables hold a kind this version does not know, as a newer migration would.
 const NEWER: &str = "
     alter table ai_providers drop constraint ai_providers_kind_check;
-    alter table ai_model_choices drop constraint ai_model_choices_kind_check;
     insert into ai_providers (id, kind, sealed_key, owner_id)
         select '00000000-0000-0000-0000-00000000beef', 'later', '\\x00', profile_id
         from ai_model_choices;
-    insert into ai_model_choices (profile_id, feature, role, kind, shared, model)
-        select profile_id, feature, 'backup', 'later', false, 'later-1' from ai_model_choices;
+    insert into ai_model_choices (profile_id, feature, role, provider_id, model)
+        select profile_id, feature, 'backup', '00000000-0000-0000-0000-00000000beef', 'later-1'
+        from ai_model_choices;
 ";
 
 #[tokio::test]
@@ -42,6 +42,17 @@ async fn a_kind_a_newer_version_added_is_passed_over() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(chosen["preferred"]["model"], "claude-sonnet-5-5");
     assert_eq!(chosen["backup"], json!(null));
+    // A change to the preferred model leaves the backup on the newer kind alone.
+    let other = json!({ "provider": claude["id"], "model": "claude-haiku-5-5" });
+    let (status, _) = workshop
+        .invoice_models(&ada, Some(json!({ "preferred": other })))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let kept: Vec<String> = sqlx::query_scalar("select model from ai_model_choices order by role")
+        .fetch_all(&db.pool)
+        .await
+        .expect("read choices");
+    assert_eq!(kept, ["later-1", "claude-haiku-5-5"]);
     let later = json!("00000000-0000-0000-0000-00000000beef");
     assert_eq!(
         workshop.offered(&ada, &later).await.0,

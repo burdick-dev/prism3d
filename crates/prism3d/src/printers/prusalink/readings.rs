@@ -50,6 +50,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
         print_duration: number(job, "time_printing"),
         remaining_seconds: number(job, "time_remaining"),
         readings: Some(Readings {
+            hardware: None,
             nozzle,
             bed: number(Some(printer), "temp_bed"),
             chamber: None,
@@ -124,6 +125,21 @@ pub fn job_name(job: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ambiguous_or_missing_serial_is_not_hardware() {
+        use crate::printers::reported_hardware as hardware;
+        let serial = "CZPX0422X003XC01234";
+        let matching = serde_json::json!({"serial": serial, "serial_number": serial});
+        assert!(hardware(&matching).is_some());
+        for info in [
+            serde_json::json!({"serial": serial, "serial_number": "CZPX0422X003XC01235"}),
+            serde_json::json!({"serial_number": 12345678}),
+            serde_json::json!({"hostname": serial}),
+        ] {
+            assert_eq!(hardware(&info), None);
+        }
+    }
 
     #[test]
     fn a_printing_core_one_reports_its_job_and_temperatures() {

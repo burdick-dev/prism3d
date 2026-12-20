@@ -60,13 +60,14 @@ describe("the add printer form", () => {
 });
 
 describe("the printer type decides the fields and the models", () => {
-  test("only types with models are offered, Klipper / Moonraker first", async () => {
+  test("offers local types with models, Klipper / Moonraker first, then the cloud option", async () => {
     const user = userEvent.setup();
     render(<AddPrinter models={[u1Model, coreOneModel]} notice={null} onCancel={noop} onSubmit={noop} />);
     await user.click(screen.getByRole("combobox", { name: "Printer type" }));
     expect(screen.getAllByRole("option").map((option) => option.querySelector("strong")?.textContent)).toEqual([
       "Klipper / Moonraker",
       "Prusa",
+      "Prusa Connect",
     ]);
   });
 
@@ -78,7 +79,7 @@ describe("the printer type decides the fields and the models", () => {
       "Moonraker's address; port 7125 is assumed when left out.",
     );
     await user.click(screen.getByRole("combobox", { name: "Printer type" }));
-    await user.click(screen.getByRole("option", { name: /Prusa/ }));
+    await user.click(screen.getByRole("option", { name: /PrusaLink/ }));
     const key = screen.getByLabelText("API key") as HTMLInputElement;
     expect(key.required).toBe(true);
     expect(description(key)).toBe("The PrusaLink API key shown in the printer's network settings.");

@@ -167,6 +167,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
         print_duration: None,
         remaining_seconds: number("mc_remaining_time").map(|minutes| minutes * 60.0),
         readings: Some(Readings {
+            hardware: None,
             nozzle: heaters.nozzle,
             bed: heaters.bed,
             chamber: heaters.chamber,

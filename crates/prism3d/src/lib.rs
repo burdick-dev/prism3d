@@ -6,6 +6,7 @@ mod error;
 mod home_assistant;
 mod pages;
 mod printers;
+pub mod prusa;
 mod sign_in;
 
 pub use ai::Endpoints as AiEndpoints;

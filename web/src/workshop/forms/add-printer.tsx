@@ -4,6 +4,7 @@ import { Banner, Button, Field, PageHeader } from "../../ui";
 import type { PrinterDraft } from "../data/bambu-setup";
 import type { BambuControls, PrinterModel } from "../data/printers";
 import { formJson, notices } from "../data/requests";
+import { AddPrusa } from "./add-prusa";
 import { AllowBambuControls, BambuResult, CheckingBambu } from "./bambu-panels";
 import { LocationField } from "./location-field";
 import { ModelPicker } from "./model-picker";
@@ -32,6 +33,7 @@ export function AddPrinter({
   const bambu = useBambuCheck();
   const [manual, setManual] = useState(false);
   const { step } = bambu;
+  if (chosen === "prusa-connect") return <AddPrusa onCancel={onCancel} />;
 
   function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -56,18 +58,16 @@ export function AddPrinter({
           detail="Choose the printer type, then how Prism3D reaches it. It is saved only if the printer answers."
         />
         <form onSubmit={connect}>
-          {type ? (
-            <Picker
-              label="Printer type"
-              value={type.protocol}
-              onChange={(value) => {
-                bambu.dismiss();
-                setChosen(value);
-              }}
-              items={types.map((each) => ({ id: each.protocol, title: each.name, detail: each.description }))}
-            />
-          ) : null}
-          {models?.length === 0 ? <p className="hint">{notices.noModels}</p> : null}
+          <TypePicker
+            loading={models === null}
+            types={types}
+            type={type}
+            onChange={(value) => {
+              if (busy) return;
+              bambu.dismiss();
+              setChosen(value);
+            }}
+          />
           <AddFields type={type} models={typeModels} />
           {bambu.notice || notice ? <Banner>{bambu.notice ?? retryNotice(notice, type)}</Banner> : null}
           <div className="actions">
@@ -94,6 +94,30 @@ export function AddPrinter({
             onChoose={save}
           />
         ))}
+    </>
+  );
+}
+
+function TypePicker({
+  loading,
+  types,
+  type,
+  onChange,
+}: {
+  loading: boolean;
+  types: PrinterType[];
+  type?: PrinterType;
+  onChange: (value: string) => void;
+}) {
+  if (loading) return null;
+  const local = types.length
+    ? types.map(({ protocol, name, description }) => ({ id: protocol, title: name, detail: description }))
+    : [{ id: "local", title: "Local printer" }];
+  const cloud = { id: "prusa-connect", title: "Prusa Connect", detail: "Through your own Prusa account" };
+  return (
+    <>
+      <Picker label="Printer type" value={type?.protocol ?? "local"} onChange={onChange} items={[...local, cloud]} />
+      {!types.length && <p className="hint">{notices.noModels}</p>}
     </>
   );
 }

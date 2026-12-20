@@ -53,10 +53,11 @@ pub async fn probe(http: &reqwest::Client, target: Target<'_>) -> Result<(), Pro
     }
 }
 
-/// A session's view of one PrusaLink printer: its nozzle, read once per connection.
+/// The nozzle and hardware digest come from the same once-per-connection lookup.
 #[derive(Default)]
 pub struct Live {
     nozzles: NozzleCache,
+    hardware: Option<[u8; 32]>,
 }
 
 impl Live {
@@ -66,17 +67,26 @@ impl Live {
         target: Target<'_>,
     ) -> Result<PrinterStatus, ()> {
         let Ok(mut status) = status(http, target).await else {
-            self.nozzles.forget();
+            *self = Self::default();
             return Err(());
         };
         let lookup = async {
-            let info = get_json(http, target, "/api/v1/info")
-                .await
-                .ok()
-                .flatten()?;
+            const INFO: &str = "/api/v1/info";
+            let response = digest::send(http, Method::GET, target, INFO).await.ok()?;
+            // An open endpoint or a redirect is not evidence about the saved printer.
+            let expected = url::Url::parse(&format!("{}{INFO}", target.address)).ok();
+            let authenticated =
+                target.secret.is_some() && expected.as_ref() == Some(response.url());
+            let info = read_json(response).await.ok()??;
+            if authenticated {
+                self.hardware = crate::printers::reported_hardware(&info);
+            }
             Some(vec![("T1".to_string(), readings::nozzle(&info))])
         };
         self.nozzles.fit(&mut status, lookup).await;
+        if let Some(readings) = &mut status.readings {
+            readings.hardware = self.hardware;
+        }
         Ok(status)
     }
 }
@@ -121,6 +131,10 @@ async fn get_json(
     let response = digest::send(http, Method::GET, target, path)
         .await
         .map_err(|_| ())?;
+    read_json(response).await
+}
+
+async fn read_json(response: reqwest::Response) -> Result<Option<Value>, ()> {
     match response.status() {
         StatusCode::NO_CONTENT => Ok(None),
         status if status.is_success() => response.json().await.map(Some).map_err(|_| ()),

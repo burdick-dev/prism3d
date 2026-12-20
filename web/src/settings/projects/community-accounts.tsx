@@ -1,6 +1,5 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Banner, Button } from "../../ui";
-import { ScopeBadge } from "../heading";
 import { SettingsDialog } from "../settings-dialog";
 import { CheckedTime } from "./checked-time";
 import { type CommunityAccount, canManage } from "./community-account-api";
@@ -17,28 +16,18 @@ const statusClasses = { connected: "check-passed", expired: "check-failed", not_
 function useConsentReturnFocus(ready: boolean) {
   const title = useRef<HTMLElement>(null);
   useEffect(() => {
-    // The cards above us may still be loading when the browser first resolves the callback fragment.
-    if (!ready || window.location.hash !== "#community-accounts") return;
+    if (!ready) return;
     title.current?.focus();
     title.current?.scrollIntoView({ block: "center" });
   }, [ready]);
   return title;
 }
 
-export function CommunityAccounts({ state, ready }: { state: AccountState; ready: boolean }) {
-  const heading = useId();
-  const title = useConsentReturnFocus(ready);
+export function CommunityAccounts({ state, returning }: { state: AccountState; returning: boolean }) {
+  const title = useConsentReturnFocus(returning && state.query.isFetched);
   const { query } = state;
   return (
-    <section id="community-accounts" className="settings-card connection-list" aria-labelledby={heading}>
-      <div className="settings-heading-row">
-        <h3 id={heading}>Community accounts</h3>
-        <ScopeBadge scope="Your profile" />
-      </div>
-      <p className="quiet">
-        These accounts are optional and separate from search providers. Public search, model details, Open on site and
-        manual import work without an account.
-      </p>
+    <>
       <fieldset className="connection-row community-account" aria-label="MyMiniFactory">
         <div>
           <strong ref={title} tabIndex={-1}>
@@ -51,11 +40,10 @@ export function CommunityAccounts({ state, ready }: { state: AccountState; ready
       {state.dialog && query.data && (
         <AccountDialog state={state} account={query.data} action={state.dialog} fallbackFocus={() => title.current} />
       )}
-      <UnavailableAccount name="Bambu Cloud (MakerWorld)" />
-      <UnavailableAccount name="Printables (Prusa account)" />
       <UnavailableAccount name="Thingiverse" />
+      <UnavailableAccount name="Bambu Cloud (MakerWorld)" />
       <UnavailableAccount name="Snapmaker Space" note="Use your Snapmaker account on the site." />
-    </section>
+    </>
   );
 }
 
@@ -77,7 +65,21 @@ function AccountSummary({ state: { query, busy, dialog } }: { state: AccountStat
 }
 
 function SavedStatus({ data, checking }: { data: CommunityAccount | null; checking: boolean }) {
-  if (!canManage(data)) return <p>Not available yet</p>;
+  if (!data) return <p>Not available yet</p>;
+  if (!canManage(data)) {
+    return (
+      <p>
+        Setup required on the workshop server.{" "}
+        <a
+          href="https://github.com/burdick-dev/prism3d/blob/main/docs/guides/discover.md#enable-myminifactory-as-an-operator"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open the setup guide
+        </a>
+      </p>
+    );
+  }
   return (
     <>
       <p role="status">{checking ? "Checking…" : <AccountStatus account={data} />}</p>

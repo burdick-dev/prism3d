@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import type { AirDuct } from "../data/details";
 import type { PrinterError } from "../data/errors";
 import { heaterSeries } from "../data/history";
@@ -41,34 +42,37 @@ export function HeaterPanel({
   actions: HeaterActions;
   onClose: () => void;
 }) {
-  const heater = reading.heater;
-  const heated = !!heater && (printer.settable ?? []).includes(heater);
-  const chamber = heater === "chamber" || reading.label === "Chamber";
-  const seriesName = chamber ? "Chamber" : heater === "bed" ? "Bed" : "Nozzle";
-  const badge = reading.several && reading.active && reading.activeKnown !== false ? "Active" : undefined;
+  const heater = settableHeater(printer, reading.heater);
+  const heated = Boolean(heater);
+  const series = seriesName(reading);
+  const monitoring = bambuControls(printer) === "monitoring_only";
+  const setters = monitoring ? {} : actions;
+  const rows = heaterRows(printer, reading, series, heated);
+  const duct = chamberDuct(printer, series, monitoring, setters.onSetAirDuct);
   return (
-    <Panel title={panelTitle(reading.label)} badge={badge} onClose={onClose}>
+    <Panel title={panelTitle(reading.label)} badge={activeBadge(reading)} onClose={onClose}>
       {(close) => (
         <>
           <PanelValue value={reading.value} unit="°" reading={panelReading(reading, heated)} />
           {message ? <PlaceMessage error={message} /> : null}
-          <PanelHistory printerId={printer.id} series={heaterSeries(reading)} name={seriesName} unit="°" />
-          {bambuControls(printer) === "monitoring_only" ? (
+          <PanelHistory printerId={printer.id} series={heaterSeries(reading)} name={series} unit="°" />
+          {monitoring ? (
             <MonitoringDetail
               detail="Temperature can’t be set from Prism3D while this printer is monitoring only."
               onEdit={actions.onEdit}
             />
           ) : null}
           <HeaterMore
-            printer={printer}
-            reading={reading}
-            heated={heated}
-            chamber={chamber}
-            idle={idle}
-            blocked={idle ? undefined : notices.idleOnly}
-            faulted={!!message}
-            actions={actions}
-            onDone={close}
+            details={heaterDetails(rows, duct, idle, setters.onSetAirDuct)}
+            setter={temperatureSetter({
+              printer,
+              reading,
+              heater,
+              idle,
+              faulted: Boolean(message),
+              onSet: setters.onSetTemperature,
+              onDone: close,
+            })}
           />
         </>
       )}
@@ -76,54 +80,90 @@ export function HeaterPanel({
   );
 }
 
-/** Folded under the graph: the heater's details, the chamber's air duct, and Set temperature. */
-function HeaterMore({
+function seriesName({ heater, label }: Reading) {
+  if (heater === "chamber" || label === "Chamber") return "Chamber";
+  return heater === "bed" ? "Bed" : "Nozzle";
+}
+
+function activeBadge({ several, active, activeKnown }: Reading) {
+  return several && active && activeKnown !== false ? "Active" : undefined;
+}
+
+/** Hardware support, independent of whether the person can send a command. */
+function settableHeater(printer: Printer, heater: Reading["heater"]) {
+  if (heater && printer.settable?.includes(heater)) return heater;
+}
+
+/** Keep the existing disclosure only when it has details or a temperature setter. */
+function HeaterMore({ details, setter }: { details: ReactElement | null; setter: ReactElement | null }) {
+  if (!details && !setter) return null;
+  return (
+    <PanelMore title={setter ? "Details and Set temperature" : "Details"}>
+      {details}
+      {setter}
+    </PanelMore>
+  );
+}
+
+function heaterDetails(
+  rows: Row[],
+  duct: AirDuct | null | undefined,
+  idle: boolean,
+  onSetAirDuct: HeaterActions["onSetAirDuct"],
+) {
+  if (rows.length === 0 && !duct) return null;
+  return (
+    <>
+      <PanelRows rows={rows} />
+      {duct ? <AirDuctToggle duct={duct} idle={idle} onSet={onSetAirDuct} /> : null}
+    </>
+  );
+}
+
+function heaterRows(printer: Printer, reading: Reading, series: ReturnType<typeof seriesName>, heated: boolean) {
+  if (series === "Chamber") return chamberRows(printer, heated);
+  return nozzleRows(printer, reading.heater ?? reading.label, reading.nozzle);
+}
+
+/** A duct belongs to the chamber. Monitoring keeps its reported mode visible without a setter. */
+function chamberDuct(
+  printer: Printer,
+  series: ReturnType<typeof seriesName>,
+  monitoring: boolean,
+  onSet: HeaterActions["onSetAirDuct"],
+) {
+  if (series === "Chamber" && (monitoring || onSet)) return printer.details?.air_duct;
+}
+
+function temperatureSetter({
   printer,
   reading,
-  heated,
-  chamber,
+  heater,
   idle,
-  blocked,
   faulted,
-  actions,
+  onSet,
   onDone,
 }: {
   printer: Printer;
   reading: Reading;
-  heated: boolean;
-  chamber: boolean;
+  heater: string | undefined;
   idle: boolean;
-  /** Why Set temperature is not offered now, if it isn't. */
-  blocked?: string;
-  /** Whether the printer reports a fault on this heater, so only Off is offered. */
   faulted: boolean;
-  actions: HeaterActions;
+  onSet: HeaterActions["onSetTemperature"];
   onDone: () => void;
 }) {
-  const heater = reading.heater;
-  const setTemperature = heated && heater ? actions.onSetTemperature : undefined;
-  const rows = chamber
-    ? chamberRows(printer, heated)
-    : nozzleRows(printer, reading.heater ?? reading.label, reading.nozzle);
-  const { duct, onSetAirDuct } = chamberDuct(printer, chamber, actions);
-  if (rows.length === 0 && !duct && !setTemperature) return null;
+  if (!heater || !onSet) return null;
   return (
-    <PanelMore title={setTemperature ? "Details and Set temperature" : "Details"}>
-      {rows.length > 0 ? <PanelRows rows={rows} /> : null}
-      {duct ? <AirDuctToggle duct={duct} idle={idle} onSet={onSetAirDuct} /> : null}
-      {setTemperature && heater ? (
-        <SetTarget
-          name="Set temperature"
-          unit="°"
-          reading={reading.value}
-          choices={setChoices(printer, heater, reading.target, faulted)}
-          blocked={blocked}
-          folded
-          onSet={(target) => setTemperature(heater, target)}
-          onDone={onDone}
-        />
-      ) : null}
-    </PanelMore>
+    <SetTarget
+      name="Set temperature"
+      unit="°"
+      reading={reading.value}
+      choices={setChoices(printer, heater, reading.target, faulted)}
+      blocked={idle ? undefined : notices.idleOnly}
+      folded
+      onSet={(target) => onSet(heater, target)}
+      onDone={onDone}
+    />
   );
 }
 
@@ -133,16 +173,9 @@ function setChoices(printer: Printer, heater: string, target: number | null | un
   return faulted ? offOnly(choices, notices.heaterFault) : choices;
 }
 
-/** The chamber's air duct, when the printer has one and Prism3D can switch it. */
-function chamberDuct(printer: Printer, chamber: boolean, actions: HeaterActions) {
-  const onSetAirDuct = chamber ? actions.onSetAirDuct : undefined;
-  const show = chamber && (onSetAirDuct || bambuControls(printer) === "monitoring_only");
-  const duct: AirDuct | null = (show && printer.details?.air_duct) || null;
-  return { duct, onSetAirDuct };
-}
-
 /** A panel's details, a row each: the name on the left, the value and its second line on the right. */
 export function PanelRows({ rows }: { rows: Row[] }) {
+  if (rows.length === 0) return null;
   return (
     <dl className="panel-rows">
       {rows.map((row) => (

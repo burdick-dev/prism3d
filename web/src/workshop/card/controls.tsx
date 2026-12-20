@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Banner, Button } from "../../ui";
-import { noDetails } from "../data/details";
 import { availableControls, type Control, idle, type Printer } from "../data/printers";
 import { notices } from "../data/requests";
 import type { PrinterPowerReading } from "../data/use-power-readings";
@@ -48,6 +47,8 @@ export function CardControls({
   );
 }
 
+const transportLabels = { pause: "Pause", resume: "Resume" } as const;
+
 function JobControls({
   printer,
   can,
@@ -58,50 +59,34 @@ function JobControls({
   actions: CardControlActions;
 }) {
   const { busy, onControl, onStop, onJog, onHome } = actions;
-  const motion = (printer.details ?? noDetails).motion;
-  const off = busy || !can.online || can.monitoring;
-  const move = can.online && idle(printer) && motion && onJog && onHome ? { motion, onJog, onHome } : null;
-  return (
-    <>
-      {move ? (
-        <JogControl motion={move.motion} onJog={move.onJog} onHome={move.onHome} disabled={can.monitoring} />
-      ) : null}
-      {can.pause || can.resume || can.stop ? (
-        <div className="card-job-actions">
-          {can.pause ? <TransportAction action="Pause" disabled={off} run={() => onControl("pause")} /> : null}
-          {can.resume ? <TransportAction action="Resume" disabled={off} run={() => onControl("resume")} /> : null}
-          {can.stop ? (
-            <Button type="button" variant="secondary" className="stop" disabled={off} onClick={onStop}>
-              <TransportIcon action="Stop" />
-              Stop
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-    </>
-  );
-}
+  // A job that can be stopped gets exactly one transport action, even when it is offline.
+  if (can.stop) {
+    const control = can.pause ? "pause" : "resume";
+    const label = transportLabels[control];
+    const disabled = busy || !can.online || can.monitoring;
+    return (
+      <div className="card-job-actions">
+        <IconAction
+          key={control}
+          className="card-icon-button"
+          aria-label={label}
+          hint={`${label} print`}
+          disabled={disabled}
+          onClick={() => onControl(control)}
+        >
+          <TransportIcon action={label} />
+        </IconAction>
+        <Button type="button" variant="secondary" className="stop" disabled={disabled} onClick={onStop}>
+          <TransportIcon action="Stop" />
+          Stop
+        </Button>
+      </div>
+    );
+  }
 
-function TransportAction({
-  action,
-  disabled,
-  run,
-}: {
-  action: "Pause" | "Resume";
-  disabled: boolean;
-  run: () => void;
-}) {
-  return (
-    <IconAction
-      className="card-icon-button"
-      aria-label={action}
-      hint={`${action} print`}
-      disabled={disabled}
-      onClick={run}
-    >
-      <TransportIcon action={action} />
-    </IconAction>
-  );
+  const motion = printer.details?.motion;
+  if (!can.online || !idle(printer) || !motion || !onJog || !onHome) return null;
+  return <JogControl motion={motion} onJog={onJog} onHome={onHome} disabled={can.monitoring} />;
 }
 
 const paths = {
@@ -133,22 +118,25 @@ function DeviceControls({
   refreshPower?: () => void;
 }) {
   const [notice, setNotice] = useState<string | null>(null);
-  const showPower = powerReading?.power || powerReading?.plug_state ? powerReading : undefined;
+  const power =
+    powerReading?.power || powerReading?.plug_state ? (
+      <CardPower printer={printer} reading={powerReading} refresh={refreshPower} onNotice={setNotice} />
+    ) : null;
+  const on = printer.light_on === true;
+  const bulb = light ? (
+    <LightAction
+      on={on}
+      name={`Light on ${printer.name}`}
+      disabled={light.busy || monitoring}
+      onToggle={() => light.onControl(on ? "light_off" : "light_on")}
+    />
+  ) : null;
   return (
     <>
-      {light || showPower ? (
+      {power || bulb ? (
         <fieldset className="card-device-controls" aria-label="Device controls">
-          {showPower ? (
-            <CardPower printer={printer} reading={showPower} refresh={refreshPower} onNotice={setNotice} />
-          ) : null}
-          {light ? (
-            <LightAction
-              on={printer.light_on === true}
-              name={`Light on ${printer.name}`}
-              disabled={light.busy || monitoring}
-              onToggle={() => light.onControl(printer.light_on ? "light_off" : "light_on")}
-            />
-          ) : null}
+          {power}
+          {bulb}
         </fieldset>
       ) : null}
       {notice ? <Banner>{notice}</Banner> : null}

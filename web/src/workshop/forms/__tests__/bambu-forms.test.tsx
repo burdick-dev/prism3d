@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { description } from "../../../__tests__/a11y";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { coreOneModel, genericModel, printer, u1Model, x1cModel } from "../../__tests__/fixtures";
+import type { PrinterDraft } from "../../data/bambu-setup";
+import type { Printer } from "../../data/printers";
 import { notices } from "../../data/requests";
 import { WorkshopScreen } from "../../screen";
 import { AddPrinter } from "../add-printer";
@@ -20,7 +22,10 @@ const newPrinter = {
   token: "12345678",
 };
 const addCheck = "POST /api/printers/bambu-check";
-const editCheck = "POST /api/printers/1/bambu-check";
+const editPath = "/api/printers/1";
+const editCheck = `POST ${editPath}/bambu-check`;
+const revision = "624244d8-6067-4968-bc3b-73afe604dd01";
+const replacementRevision = "624244d8-6067-4968-bc3b-73afe604dd02";
 
 async function chooseBambu() {
   const user = userEvent.setup();
@@ -50,15 +55,23 @@ function setupAdd() {
 
 async function openEdit(developer_mode: "unverified" | "off", bambu_controls = "monitoring_only") {
   const api = fakeApi({
-    "GET /api/printers": { body: [{ ...x1c, has_token: true, developer_mode, bambu_controls }] },
+    "GET /api/printers": {
+      body: [{ ...x1c, has_token: true, developer_mode, bambu_controls, connection_revision: revision }],
+    },
     "GET /api/printer-models": { body: [x1cModel] },
-    "POST /api/printers/1": { status: 204 },
+    [`POST ${editPath}`]: { status: 204 },
   });
   const user = userEvent.setup();
   render(<WorkshopScreen />);
   await user.click(await screen.findByRole("button", { name: "Actions for X1C" }));
   await user.click(screen.getByRole("button", { name: "Edit printer" }));
   return { api, user };
+}
+
+async function confirmManual(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "I checked Developer Mode" }));
+  await user.keyboard(" ");
+  await user.click(screen.getByRole("button", { name: "Allow controls" }));
 }
 
 describe("adding a Bambu Lab printer", () => {
@@ -330,43 +343,23 @@ describe("changing saved Bambu Lab controls", () => {
 });
 
 describe("saving after a Bambu control check", () => {
-  test("an open edit keeps the revision it checked even when the fleet reports another binding", async () => {
-    const original = "624244d8-6067-4968-bc3b-73afe604dd01";
-    const replacement = "624244d8-6067-4968-bc3b-73afe604dd02";
-    const api = fakeApi({ [editCheck]: { body: { developer_mode: "unverified" } } });
-    const submitted: unknown[] = [];
-    const user = userEvent.setup();
-    const form = (revision: string) => (
-      <EditPrinter
-        printer={{ ...x1c, has_token: true, developer_mode: "unverified", connection_revision: revision }}
-        models={[x1cModel]}
-        notice={null}
-        onCancel={noop}
-        onSubmit={(draft) => submitted.push(draft)}
-      />
-    );
-    const { rerender } = render(form(original));
-    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
-    await user.click(await screen.findByRole("button", { name: "I checked Developer Mode" }));
-    await user.keyboard(" ");
-    await user.click(screen.getByRole("button", { name: "Allow controls" }));
-    rerender(form(replacement));
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    expect(api.sent("POST", "/api/printers/1/bambu-check")[0].body).toMatchObject({ connection_revision: original });
-    expect(submitted[0]).toMatchObject({ connection_revision: original, token: "", bambu_controls: "manual" });
-  });
-
-  test("a reliable On supersedes a saved manual label in the edit draft", async () => {
-    const { api, user } = await openEdit("unverified", "manual");
-    api.route(editCheck, { body: { developer_mode: "on" } });
-    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
-    await screen.findByRole("heading", { name: "Developer Mode is on" });
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getByText("Developer Mode is on")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Return to monitoring only" })).toBeNull();
-    expect(api.sent("POST", "/api/printers/1")).toHaveLength(0);
-  });
+  test.each(["saved", "staged"])(
+    "a reliable On supersedes %s manual confirmation in the edit draft",
+    async (source) => {
+      const { api, user } = await openEdit("unverified", source === "saved" ? "manual" : "monitoring_only");
+      if (source === "staged") await confirmManual(user);
+      api.route(editCheck, { body: { developer_mode: "on" } });
+      await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+      await screen.findByRole("heading", { name: "Developer Mode is on" });
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByText("Developer Mode is on")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Return to monitoring only" })).toBeNull();
+      expect(api.sent("POST", editPath)).toHaveLength(0);
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByRole("button", { name: "Add printer" });
+      expect(api.sent("POST", editPath)[0].body).not.toHaveProperty("bambu_controls");
+    },
+  );
 
   test("a reliable Off remains in the draft after a rejected save", async () => {
     const { api, user } = await openEdit("unverified", "manual");
@@ -391,6 +384,146 @@ describe("saving after a Bambu control check", () => {
     expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({
       token: "",
       bambu_controls: "manual",
+    });
+  });
+});
+
+describe("rechecking the Bambu edit draft", () => {
+  test("retries against the changed connection and binds its confirmation to the saved revision", async () => {
+    const { api, user } = await openEdit("unverified", "manual");
+    const address = screen.getByLabelText("Address");
+    await user.clear(address);
+    await user.type(address, "replacement.local");
+    const draft = { address: "replacement.local", serial: x1c.serial, token: "", connection_revision: revision };
+
+    api.route(editCheck, { body: { developer_mode: "off" } });
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    api.route(editCheck, { body: { developer_mode: "unverified" } });
+    await user.click(await screen.findByRole("button", { name: "Check again" }));
+    await confirmManual(user);
+
+    expect(api.sent("POST", `${editPath}/bambu-check`).map(({ body }) => body)).toEqual([
+      expect.objectContaining(draft),
+      expect.objectContaining(draft),
+    ]);
+    expect(api.sent("POST", editPath)).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("button", { name: "Add printer" });
+    expect(api.sent("POST", editPath)[0].body).toMatchObject({ ...draft, bambu_controls: "manual" });
+  });
+
+  test("an Unverified recheck replaces staged verified controls even when dismissed", async () => {
+    const { api, user } = await openEdit("unverified");
+    api.route(editCheck, { body: { developer_mode: "on" } });
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    await user.click(await screen.findByRole("button", { name: "Use verified controls" }));
+
+    api.route(editCheck, { body: { developer_mode: "unverified" } });
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    await screen.findByRole("heading", { name: "Monitoring works" });
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("button", { name: "Add printer" });
+
+    expect(api.sent("POST", editPath)[0].body).toMatchObject({ bambu_controls: "monitoring_only" });
+  });
+
+  test("cancelling a pending recheck leaves the staged choice intact", async () => {
+    const { api, user } = await openEdit("unverified");
+    await confirmManual(user);
+    const pending = Promise.withResolvers<{ body: { developer_mode: "off" } }>();
+    api.route(editCheck, () => pending.promise);
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    await screen.findByRole("heading", { name: "Checking the printer…" });
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => pending.resolve({ body: { developer_mode: "off" } }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("button", { name: "Add printer" });
+
+    expect(api.sent("POST", editPath)[0].body).toMatchObject({ bambu_controls: "manual" });
+  });
+});
+
+describe("recovering from a refused Bambu edit check or save", () => {
+  test("a staged withdrawal can still be saved after the printer fails a recheck", async () => {
+    const { api, user } = await openEdit("unverified", "manual");
+    await user.click(screen.getByRole("button", { name: "Return to monitoring only" }));
+    api.route(editCheck, { status: 422, body: { error: "unreachable" } });
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(notices.unreachable);
+    expect(screen.getByText("Save changes to apply this choice.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("button", { name: "Add printer" });
+
+    expect(api.sent("POST", editPath)[0].body).toMatchObject({
+      address: x1c.address,
+      token: "",
+      connection_revision: revision,
+      bambu_controls: "monitoring_only",
+    });
+  });
+
+  test("a stale save clears staged enabling without restoring the saved confirmation", async () => {
+    const { api, user } = await openEdit("unverified");
+    await confirmManual(user);
+    api.route(`POST ${editPath}`, { status: 409, body: { error: "printer_changed" } });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(notices.printerChanged);
+    expect(screen.getByText("Controls not checked for this connection")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "I checked Developer Mode" })).toBeNull();
+    expect(screen.queryByText("Save changes to apply this choice.")).toBeNull();
+    expect(api.sent("POST", editPath)[0].body).toMatchObject({
+      connection_revision: revision,
+      bambu_controls: "manual",
+    });
+    const address = screen.getByLabelText("Address");
+    await user.clear(address);
+    await user.type(address, x1c.address);
+    expect(screen.getByText("Controls not checked for this connection")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "I checked Developer Mode" })).toBeNull();
+  });
+});
+
+describe("binding an open Bambu edit to its saved connection", () => {
+  function openBoundEdit() {
+    const submitted: PrinterDraft[] = [];
+    const form = (overrides: Partial<Printer>) => (
+      <EditPrinter
+        printer={{ ...x1c, has_token: true, developer_mode: "unverified", connection_revision: revision, ...overrides }}
+        models={[x1cModel]}
+        notice={null}
+        onCancel={noop}
+        onSubmit={(draft) => submitted.push(draft)}
+      />
+    );
+    const { rerender } = render(form({}));
+    return { submitted, refresh: (overrides: Partial<Printer>) => rerender(form(overrides)), user: userEvent.setup() };
+  }
+
+  test("an open edit keeps the revision it checked even when the fleet reports another binding", async () => {
+    const api = fakeApi({ [editCheck]: { body: { developer_mode: "unverified" } } });
+    const { submitted, refresh, user } = openBoundEdit();
+    await user.click(screen.getByRole("button", { name: "Recheck controls" }));
+    await confirmManual(user);
+    refresh({ connection_revision: replacementRevision });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(api.sent("POST", `${editPath}/bambu-check`)[0].body).toMatchObject({ connection_revision: revision });
+    expect(submitted[0]).toMatchObject({ connection_revision: revision, token: "", bambu_controls: "manual" });
+  });
+
+  test("a fleet replacement does not make the changed address the open form's saved connection", async () => {
+    const { submitted, refresh, user } = openBoundEdit();
+    await user.clear(screen.getByLabelText("Address"));
+    await user.type(screen.getByLabelText("Address"), "replacement.local");
+    refresh({ address: "replacement.local", connection_revision: replacementRevision });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(submitted[0]).toMatchObject({
+      address: "replacement.local",
+      connection_revision: revision,
+      bambu_controls: "monitoring_only",
     });
   });
 });

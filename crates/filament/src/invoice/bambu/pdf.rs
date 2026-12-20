@@ -33,7 +33,8 @@ pub fn from_pdf(lines: &[String]) -> Option<Invoice> {
         .map(|(nth, &at)| item(lines, at, item_end(lines, &skus, nth)))
         .collect::<Option<Vec<Line>>>()?;
     Some(Invoice {
-        vendor: Vendor::BambuLab,
+        vendor: Some(Vendor::BambuLab),
+        seller: Vendor::BambuLab.name().to_string(),
         order_number: value(lines, "Order Number:"),
         order_date: None,
         invoice_date: value(lines, "Invoice Date:")

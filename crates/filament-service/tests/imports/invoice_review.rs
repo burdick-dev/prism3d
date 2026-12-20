@@ -127,3 +127,51 @@ async fn a_file_sent_as_a_form_or_text_is_turned_away_and_one_sent_as_bytes_is_r
     let (status, _) = send(&service, EMAIL, "multipart/form-data; boundary=x").await;
     assert_eq!(status, 415);
 }
+
+async fn review_found(service: &Service, found: Value) -> (u16, Value) {
+    let response = reqwest::Client::new()
+        .post(service.url("/api/filament/invoices/review/found"))
+        .json(&found)
+        .send()
+        .await
+        .expect("request");
+    let status = response.status().as_u16();
+    (status, response.json().await.unwrap_or(Value::Null))
+}
+
+fn found(purchase: bool, lines: Value) -> Value {
+    json!({ "purchase": purchase, "seller": "Bambu Lab Store", "order_number": "A-1",
+            "order_date": null, "invoice_date": "2026-12-02", "currency": "usd", "lines": lines })
+}
+
+#[tokio::test]
+async fn what_a_model_found_is_reviewed_as_a_parsed_invoice_is() {
+    let service = service().await;
+    let red = json!({ "name": "PLA Basic", "detail": "Red", "sku": null, "quantity": 2,
+        "total": 39.98, "gift": false, "filament": { "brand": "Bambu Lab",
+        "product": "PLA Basic", "color": "Red", "code": "10200", "bought_as": "spool",
+        "net_grams": 1000, "pack": null, "bundle": false } });
+    let (status, body) = review_found(&service, found(true, json!([red]))).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["vendor"], Value::Null);
+    assert_eq!(
+        body["order"],
+        json!({ "seller": "Bambu Lab Store", "order_number": "A-1",
+                "bought_on": "2026-12-02", "currency": "USD" })
+    );
+    assert_eq!(body["lines"][0]["match"]["color"]["id"], BASIC_RED);
+    assert_eq!(body["lines"][0]["price_each"], json!(19.99));
+    assert_eq!(body["spools"], 2);
+    assert_eq!(spools(&service).await, 0, "a review stores nothing");
+}
+
+#[tokio::test]
+async fn a_model_that_found_no_invoice_is_answered_with_a_code() {
+    let service = service().await;
+    let (status, body) = review_found(&service, found(false, json!([]))).await;
+    assert_eq!((status, &body["code"]), (422, &json!("no_purchase")));
+    let (status, body) = review_found(&service, found(true, json!([]))).await;
+    assert_eq!((status, &body["code"]), (422, &json!("no_items")));
+    let (status, _) = review_found(&service, json!({ "lines": "none" })).await;
+    assert_eq!(status, 422);
+}

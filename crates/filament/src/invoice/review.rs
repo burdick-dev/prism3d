@@ -21,7 +21,8 @@ use crate::spool::BoughtAs;
 /// A purchase as the review shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Review {
-    pub vendor: Vendor,
+    /// The parser that read the invoice; none when a model read it.
+    pub vendor: Option<Vendor>,
     pub order: Order,
     pub lines: Vec<LineReview>,
     /// Spools the filament lines would add, leaving out a bundle that does not say how many.
@@ -99,7 +100,7 @@ pub fn review(invoice: &Invoice, catalog: &Catalog) -> Result<Review, Error> {
     Ok(Review {
         vendor: invoice.vendor,
         order: Order {
-            seller: invoice.vendor.name().to_string(),
+            seller: invoice.seller.clone(),
             order_number: invoice.order_number.clone(),
             bought_on: invoice.order_date.or(invoice.invoice_date),
             currency: invoice.currency.clone(),

@@ -1,7 +1,8 @@
 //! Reviewing a purchase from its invoice or order email (ADR 0026): the person sends the file, and
 //! the service answers what it would add, without storing anything. A vendor's parser reads the
 //! file; one no parser reads is answered with its kind, for the AI reader. The file is read on a
-//! blocking thread and dropped with the request: it is never stored or logged.
+//! blocking thread and dropped with the request: it is never stored or logged. What a person's model
+//! found in a file, read by `prism3d` (ADR 0027), is reviewed the same way.
 
 use axum::Json;
 use axum::Router;
@@ -9,6 +10,7 @@ use axum::body::Bytes;
 use axum::extract::DefaultBodyLimit;
 use axum::extract::State;
 use axum::extract::rejection::BytesRejection;
+use axum::extract::rejection::JsonRejection;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::header;
@@ -24,6 +26,8 @@ use filament::invoice::MAX_FILE;
 use filament::invoice::Reading;
 use filament::invoice::Refusal;
 use filament::invoice::Review;
+use filament::invoice::ai::Found;
+use filament::invoice::ai::Nothing;
 use filament::invoice::read;
 use filament::invoice::review;
 use serde::Serialize;
@@ -34,10 +38,12 @@ use crate::AppState;
 use crate::Failure;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route(
-        "/api/filament/invoices/review",
-        post(answer).layer(DefaultBodyLimit::max(MAX_FILE)),
-    )
+    Router::new()
+        .route(
+            "/api/filament/invoices/review",
+            post(answer).layer(DefaultBodyLimit::max(MAX_FILE)),
+        )
+        .route("/api/filament/invoices/review/found", post(answer_found))
 }
 
 /// The review, and spools already added from the same order.
@@ -69,6 +75,29 @@ async fn answer(
         .unwrap_or_else(|stopped| stopped)
 }
 
+/// 200 with the review of what a model found in a file, as `prism3d` answered it. 422 with `code`
+/// `no_purchase` or `no_items` when it found no invoice.
+async fn answer_found(
+    State(state): State<AppState>,
+    found: Result<Json<Found>, JsonRejection>,
+) -> Response {
+    let invoice = match found {
+        Ok(Json(found)) => found.invoice(),
+        Err(rejection) => {
+            return failed(Failure::Unreadable(
+                rejection.status(),
+                rejection.body_text(),
+            ));
+        }
+    };
+    match invoice {
+        Ok(invoice) => reviewed_invoice(&state, &invoice)
+            .await
+            .unwrap_or_else(|stopped| stopped),
+        Err(nothing) => nothing_found(nothing),
+    }
+}
+
 /// The answer, or the response that stopped it early.
 async fn reviewed(
     state: &AppState,
@@ -77,7 +106,12 @@ async fn reviewed(
 ) -> Result<Response, Response> {
     octet_stream(headers)?;
     let invoice = invoice_in(received(file)?).await?;
-    let review = review(&invoice, &state.catalog).map_err(failed)?;
+    reviewed_invoice(state, &invoice).await
+}
+
+/// The review of `invoice`, and spools already added from the same order.
+async fn reviewed_invoice(state: &AppState, invoice: &Invoice) -> Result<Response, Response> {
+    let review = review(invoice, &state.catalog).map_err(failed)?;
     let mut repeat = None;
     if let Some(number) = &review.order.order_number {
         let mut connection = state.pool.acquire().await.map_err(failed)?;
@@ -134,6 +168,19 @@ fn refused(refusal: Refusal) -> Response {
     (
         StatusCode::UNPROCESSABLE_ENTITY,
         Json(json!({ "error": refusal.message(), "code": code })),
+    )
+        .into_response()
+}
+
+fn nothing_found(nothing: Nothing) -> Response {
+    let error = match nothing {
+        Nothing::NoPurchase => "No purchase was found in this file.",
+        Nothing::NoItems => "No items were found in this purchase.",
+    };
+    let code = serde_json::to_value(nothing).unwrap_or_default();
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({ "error": error, "code": code })),
     )
         .into_response()
 }

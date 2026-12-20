@@ -38,8 +38,6 @@ pub enum Outcome {
     Saved(Saved),
     /// No such provider.
     Missing,
-    /// A provider keeps the kind it was added as.
-    KindChanged,
     /// The same kind at the same address is already connected.
     Duplicate,
     /// A native provider would be left without a key.
@@ -63,6 +61,14 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Saved>, sqlx::Error> {
     ))
     .fetch_all(pool)
     .await
+}
+
+/// The kind a provider was added as, which never changes.
+pub async fn kind(pool: &PgPool, id: Uuid) -> Result<Option<Kind>, sqlx::Error> {
+    sqlx::query_scalar("select kind from ai_providers where id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
 }
 
 /// Connects a new provider as `id`, the id its key was sealed for.
@@ -105,7 +111,6 @@ pub async fn change(
     .await?;
     let sealed = match current {
         None => return Ok(Outcome::Missing),
-        Some(current) if current.kind != writing.kind => return Ok(Outcome::KindChanged),
         Some(current) => kept_key(current, writing),
     };
     if let Some(refused) = refusal(&mut change, writing, sealed.as_deref()).await? {

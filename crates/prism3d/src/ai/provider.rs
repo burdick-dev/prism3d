@@ -29,11 +29,24 @@ impl Kind {
     }
 }
 
-/// The settings form as it is sent. A key left out keeps the saved one, where it still applies.
+/// The form that connects a provider. Its kind is chosen here and never changes.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Form {
     pub kind: Kind,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub confirmed_host: Option<String>,
+    #[serde(default)]
+    pub key: Option<String>,
+}
+
+/// The form that edits a provider: its kind stays. A key left out keeps the saved one while the
+/// address stays.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Edit {
     #[serde(default)]
     pub address: Option<String>,
     /// The host the person confirmed for an address on their network, as the address names it:

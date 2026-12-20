@@ -80,6 +80,7 @@ test("Discover shows a served thumbnail and keeps the original listing if it fai
     route.fulfill({
       json: {
         provider: "brave",
+        provider_revision: "1",
         providers: [{ id: "brave", name: "Brave Search" }],
         has_api_key: true,
         key_needs_replacement: false,

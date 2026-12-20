@@ -38,7 +38,7 @@ export function SavedSettings({
         onRemove={revision ? () => setRemoveRevision(revision) : undefined}
         removeLabel="Remove connection"
       />
-      <SensorBindings canAdd={canBrowse(editor)} testing={pending !== null || checking} />
+      <SensorBindings connection={{ canAdd: canBrowse(editor), testing: pending !== null || checking }} />
       {removeRevision ? (
         <RemoveConnection revision={removeRevision} editor={editor} close={() => setRemoveRevision(undefined)} />
       ) : null}

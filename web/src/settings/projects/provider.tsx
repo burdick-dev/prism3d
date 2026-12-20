@@ -1,17 +1,16 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
-import type { DiscoverConnectionStatus, DiscoverSettings, SettingsAction } from "../../projects/data/api";
+import type { DiscoverSettings } from "../../projects/data/api";
 import { Banner } from "../../ui";
 import { ScopeBadge } from "../heading";
 import { ConnectionSummary, type SavedConnectionStatus } from "../saved-connection";
 import type { ProviderSubmission } from "./provider-draft";
 import { ProviderForm } from "./provider-form";
-import { testFailed, type useEditor } from "./use-editor";
+import type { useEditor } from "./use-editor";
 import "./provider.css";
 
 type Editor = ReturnType<typeof useEditor>;
 type Props = { settings: DiscoverSettings; editor: Editor };
-type Check = { provider: string; previous?: DiscoverConnectionStatus; status: DiscoverConnectionStatus };
 
 const viewCopy = {
   title: "Discover search",
@@ -24,8 +23,7 @@ const editCopy = {
 
 export function SearchProvider({ settings, editor }: Props) {
   const [editing, setEditing] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const connection = useProviderCheck(settings, editor);
+  const [removingRevision, setRemovingRevision] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
   const [focusRequest, focusHeading] = useState(0);
   const headingId = useId();
@@ -45,21 +43,15 @@ export function SearchProvider({ settings, editor }: Props) {
     returnFocus();
   }
 
-  async function saveKeyChange(update: Extract<SettingsAction, { action: "save_provider" | "remove_provider" }>) {
-    const saved = await editor.save(update);
-    if (saved) connection.clearCheck();
-    return saved;
-  }
-
   async function submit(draft: ProviderSubmission) {
     const done =
-      draft.action === "test_saved" ? await connection.test(draft.provider, "form") : await saveKeyChange(draft);
+      draft.action === "test_saved" ? (await editor.test(draft.provider)) === "success" : await editor.save(draft);
     if (done) closeForm();
   }
 
-  async function remove() {
-    if (!(await saveKeyChange({ action: "remove_provider" }))) return;
-    setRemoving(false);
+  async function remove(revision: string) {
+    if (!(await editor.save({ action: "remove_provider", provider_revision: revision }))) return;
+    setRemovingRevision(undefined);
     returnFocus();
   }
 
@@ -85,12 +77,10 @@ export function SearchProvider({ settings, editor }: Props) {
           statusId={statusId}
           settings={settings}
           editor={editor}
-          status={connection.status}
-          test={connection.testFromSummary}
           edit={edit}
           remove={() => {
             editor.clear();
-            setRemoving(true);
+            setRemovingRevision(settings.provider_revision);
           }}
         />
       ) : (
@@ -105,37 +95,18 @@ export function SearchProvider({ settings, editor }: Props) {
           }}
         />
       )}
-      {removing ? <RemoveKeyDialog editor={editor} remove={remove} cancel={() => setRemoving(false)} /> : null}
+      {removingRevision !== undefined ? (
+        <RemoveKeyDialog
+          editor={editor}
+          remove={() => void remove(removingRevision)}
+          cancel={() => setRemovingRevision(undefined)}
+        />
+      ) : null}
     </section>
   );
 }
 
-function useProviderCheck(settings: DiscoverSettings, editor: Editor) {
-  const [check, setCheck] = useState<Check>();
-
-  async function test(provider: string, source: "form" | "summary") {
-    const result = await editor.test(provider);
-    const passed = result === "success";
-    if (passed || (source === "summary" && result === "error")) {
-      const checked_at = new Date().toISOString();
-      const status: DiscoverConnectionStatus = passed
-        ? { state: "connected", checked_at }
-        : { state: "not_connected", checked_at, reason: testFailed };
-      setCheck({ provider, previous: settings.status, status });
-    }
-    return passed;
-  }
-
-  function testFromSummary() {
-    if (settings.provider) void test(settings.provider, "summary");
-  }
-
-  return { status: providerStatus(settings, check), test, testFromSummary, clearCheck: () => setCheck(undefined) };
-}
-
-function providerStatus(settings: DiscoverSettings, check: Check | undefined): SavedConnectionStatus {
-  // Use the attempt only when a refresh did not supply a newer status for the saved provider.
-  if (check && check.provider === settings.provider && check.previous === settings.status) return check.status;
+function providerStatus(settings: DiscoverSettings): SavedConnectionStatus {
   if (settings.status) return settings.status;
   return settings.key_needs_replacement
     ? { state: "not_connected", reason: replacementRequired }
@@ -146,14 +117,10 @@ function ProviderSummary({
   statusId,
   settings,
   editor,
-  status,
-  test,
   edit,
   remove,
 }: Props & {
   statusId: string;
-  status: SavedConnectionStatus;
-  test: () => void;
   edit: () => void;
   remove: () => void;
 }) {
@@ -163,10 +130,10 @@ function ProviderSummary({
   return (
     <ConnectionSummary
       statusId={statusId}
-      status={status}
+      status={providerStatus(settings)}
       testing={editor.operation === "test_provider"}
       busy={editor.busy}
-      notice={editor.feedback?.kind === "rate-limited" ? <Banner>{editor.feedback.message}</Banner> : null}
+      notice={<ProviderTestNotice feedback={editor.feedback} />}
       identity={
         <>
           <span className="saved-connection-label">Provider</span>
@@ -179,12 +146,19 @@ function ProviderSummary({
           <div>Saved · never shown again</div>
         </>
       }
-      onTest={test}
+      onTest={() => {
+        if (provider) void editor.test(provider);
+      }}
       onEdit={edit}
-      onRemove={remove}
+      onRemove={settings.provider_revision ? remove : undefined}
       removeLabel="Remove key"
     />
   );
+}
+
+function ProviderTestNotice({ feedback }: Pick<Editor, "feedback">) {
+  if (feedback?.action !== "test_provider") return null;
+  return feedback.kind === "success" ? <p role="status">{feedback.message}</p> : <Banner>{feedback.message}</Banner>;
 }
 
 const replacementRequired = "Your saved API key needs to be replaced.";

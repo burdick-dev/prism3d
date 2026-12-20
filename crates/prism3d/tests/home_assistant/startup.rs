@@ -5,7 +5,7 @@ use std::process::Stdio;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
-use tokio::process::{ChildStdout, Command};
+use tokio::process::{Child, ChildStdout, Command};
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use super::*;
@@ -33,6 +33,28 @@ async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
     assert_eq!(saved["url"], url);
     assert!(saved.get("token").is_none());
 
+    stop(&mut server).await;
+    output
+        .read_to_string(&mut logs)
+        .await
+        .expect("read startup logs");
+    assert!(!logs.contains(TOKEN), "protocol trace exposed the token");
+}
+
+#[tokio::test]
+async fn the_binary_exits_with_a_printer_event_stream_open() {
+    let db = test_support::postgres().await;
+    let mut server = command(&db.url).spawn().expect("start prism3d");
+    let mut output = BufReader::new(server.stdout.take().expect("startup stdout"));
+    let address = ready_address(&mut output, &mut String::new()).await;
+    let http = common::client();
+    let events = open_printer_events(&http, address).await;
+    stop(&mut server).await;
+    // Keep the response alive until after the process exits; the client doesn't close it.
+    drop(events);
+}
+
+async fn stop(server: &mut Child) {
     let pid = server.id().expect("prism3d process id").to_string();
     let sent = Command::new("kill")
         .args(["-TERM", &pid])
@@ -45,11 +67,6 @@ async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
         .expect("prism3d should exit after SIGTERM")
         .expect("wait for prism3d");
     assert!(status.success(), "prism3d exited with {status}");
-    output
-        .read_to_string(&mut logs)
-        .await
-        .expect("read startup logs");
-    assert!(!logs.contains(TOKEN), "protocol trace exposed the token");
 }
 
 #[tokio::test]
@@ -70,6 +87,26 @@ async fn the_binary_reports_when_home_assistant_settings_cannot_be_loaded() {
     let logs = String::from_utf8_lossy(&result.stdout);
     assert!(logs.contains("Home Assistant settings could not be loaded"));
     assert!(!logs.contains("unavailable_connection"));
+}
+
+async fn open_printer_events(http: &Client, address: SocketAddr) -> Response {
+    let mut stream = timeout(
+        Duration::from_secs(5),
+        http.get(format!("http://{address}/api/printers/events"))
+            .send(),
+    )
+    .await
+    .expect("the printer events stream should open")
+    .expect("request printer events");
+    assert_eq!(stream.status(), StatusCode::OK);
+    assert_eq!(stream.headers()["content-type"], "text/event-stream");
+    let first = timeout(Duration::from_secs(5), stream.chunk())
+        .await
+        .expect("the opening event should arrive")
+        .expect("read the opening event")
+        .expect("event stream should stay open");
+    assert_eq!(&first[..], b": open\n\n");
+    stream
 }
 
 async fn connected_settings(http: &Client, settings: &str) -> Value {

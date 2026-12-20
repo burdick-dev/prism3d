@@ -404,6 +404,46 @@ test("saved sensors are listed and removal is confirmed before deleting the plac
   expect(api.sent("DELETE", removePath)).toHaveLength(1);
 });
 
+test("a dormant climate sensor can be unlinked after removing the newer Home Assistant connection", async () => {
+  const api = setupApi();
+  const disconnected = {
+    state: "disconnected",
+    checked_at: "2026-12-19T15:00:00Z",
+    disconnected_at: "2026-12-19T14:59:00Z",
+    reason: "Home Assistant could not be reached.",
+  };
+  api.route(`GET ${connectionPath}`, { body: { url, token_saved: true, revision, status: disconnected } });
+  api.route(`GET ${climatePath}`, { body: { bindings: [savedClimate] } });
+  api.route(`DELETE ${connectionPath}`, () => {
+    api.route(`GET ${connectionPath}`, { body: { url: null, token_saved: false } });
+    return { status: 204 };
+  });
+  api.route(`DELETE ${climatePath}/${place.id}`, ({ query }) => {
+    if (query !== `?revision=${savedClimate.revision}`) return { status: 400 };
+    api.route(`GET ${climatePath}`, { body: { bindings: [] } });
+    return { status: 204 };
+  });
+
+  const user = userEvent.setup();
+  render(<Settings />);
+  await screen.findByText("Disconnected");
+  await user.click(screen.getByRole("button", { name: "Remove connection" }));
+  const confirmation = within(await screen.findByRole("alertdialog", { name: "Remove connection?" }));
+  await user.click(confirmation.getByRole("button", { name: "Remove connection" }));
+  expect((await screen.findByLabelText<HTMLInputElement>("Home Assistant URL")).value).toBe("");
+  const sensors = within(await screen.findByRole("region", { name: "Sensors" }));
+  const remove = await sensors.findByRole("button", { name: "Remove Climate monitor from Cube shelf" });
+  expect(sensors.queryByRole("button", { name: "Add sensor" })).toBeNull();
+  expect(sensors.queryByRole("button", { name: /Edit/ })).toBeNull();
+
+  await user.click(remove);
+  const unlink = within(await screen.findByRole("alertdialog", { name: "Remove sensor?" }));
+  await user.click(unlink.getByRole("button", { name: "Remove sensor" }));
+  await screen.findByText("Sensor removed.");
+  expect(screen.queryByRole("region", { name: "Sensors" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Test and save" })).toBeTruthy();
+});
+
 test("a stale removal confirmation leaves the replacement linked and requires a new confirmation", async () => {
   const api = setupApi();
   api.route(`GET ${powerPath}`, { body: { bindings: [savedPower] } });

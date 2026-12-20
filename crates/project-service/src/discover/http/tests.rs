@@ -82,6 +82,13 @@ impl ApiClient {
             .await
     }
 
+    async fn remove(&self, settings: &Value) -> StatusCode {
+        self.update(
+            json!({"action":"remove_provider","provider_revision":settings["provider_revision"]}),
+        )
+        .await
+    }
+
     async fn test(&self, body: Value) -> StatusCode {
         self.write(Method::POST, "test", body).await
     }
@@ -254,13 +261,10 @@ async fn saved_credentials_and_selected_domains_drive_transient_search() {
             {"title":"Other clip","url":"https://models.example/items/2","domain":"models.example","snippet":null}
         ]})
     );
-    assert_eq!(
-        save(json!({"action":"remove_provider"}))
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::NO_CONTENT
-    );
+    let api = ApiClient::new(url.clone());
+    let configured = api.read().await;
+    assert_eq!(api.remove(&configured).await, StatusCode::NO_CONTENT);
+    assert_eq!(api.read().await["communities"], configured["communities"]);
     assert_eq!(
         write("search", query).await.unwrap().status(),
         StatusCode::CONFLICT

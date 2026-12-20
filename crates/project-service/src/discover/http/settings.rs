@@ -22,6 +22,7 @@ use communities::Entry;
 #[derive(Serialize)]
 pub(super) struct Settings {
     provider: Option<Provider>,
+    provider_revision: String,
     has_api_key: bool,
     credentials_available: bool,
     key_needs_replacement: bool,
@@ -88,6 +89,7 @@ pub(super) async fn read(State(state): State<Discover>, profile: Profile) -> Api
     };
     Ok(Json(Settings {
         provider,
+        provider_revision: saved.provider_revision.to_string(),
         has_api_key: saved.credential.is_some(),
         credentials_available: state.vault.is_some(),
         key_needs_replacement,
@@ -103,7 +105,7 @@ pub(super) async fn read(State(state): State<Discover>, profile: Profile) -> Api
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Edit {
     SaveProvider { provider: Provider, api_key: String },
-    RemoveProvider {},
+    RemoveProvider { provider_revision: String },
     AddCommunity { community: Entry },
     RemoveCommunity { domain: String },
 }
@@ -117,9 +119,9 @@ pub(super) async fn update(
         Edit::SaveProvider { provider, api_key } => {
             save_provider(&state, profile, provider, &api_key).await?
         }
-        Edit::RemoveProvider {} => store::remove_provider(&state.pool, profile.0)
-            .await
-            .map_err(database_failed)?,
+        Edit::RemoveProvider { provider_revision } => {
+            remove_provider(&state, profile, &provider_revision).await?
+        }
         Edit::AddCommunity { community } => add_community(&state, profile, community).await?,
         Edit::RemoveCommunity { domain } => remove_community(&state, profile, &domain).await?,
     }
@@ -152,6 +154,19 @@ async fn save_provider(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
     let changed = store::save_provider(&state.pool, profile.0, provider.id(), credential, revision)
+        .await
+        .map_err(database_failed)?;
+    if !changed {
+        return Err(StatusCode::CONFLICT);
+    }
+    Ok(())
+}
+
+async fn remove_provider(state: &Discover, profile: Profile, revision: &str) -> Api<()> {
+    let revision = revision
+        .parse::<i64>()
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    let changed = store::remove_provider(&state.pool, profile.0, revision)
         .await
         .map_err(database_failed)?;
     if !changed {

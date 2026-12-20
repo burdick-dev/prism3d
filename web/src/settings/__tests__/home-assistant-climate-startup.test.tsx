@@ -6,10 +6,12 @@ import { climatePath, connectionPath, homeAssistantApi, revision, token, url } f
 
 test("saving the first connection recovers an empty climate list after a brief service failure", async () => {
   const api = homeAssistantApi();
-  api.route(`PUT ${connectionPath}`, { body: { url, token_saved: true, revision } });
-  api.route(`GET ${climatePath}`, () => {
-    api.route(`GET ${climatePath}`, { body: { bindings: [] } });
-    return { status: 503 };
+  api.route(`PUT ${connectionPath}`, () => {
+    api.route(`GET ${climatePath}`, () => {
+      api.route(`GET ${climatePath}`, { body: { bindings: [] } });
+      return { status: 503 };
+    });
+    return { body: { url, token_saved: true, revision } };
   });
 
   const user = userEvent.setup();

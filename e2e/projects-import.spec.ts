@@ -169,6 +169,7 @@ async function findWallHook(page: Page, title: string, site = printables) {
     route.fulfill({
       json: {
         provider: "brave",
+        provider_revision: "1",
         providers: [{ id: "brave", name: "Brave Search" }],
         has_api_key: true,
         key_needs_replacement: false,

@@ -1,5 +1,5 @@
-import { expect, mock, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
+import { expect, jest, mock, test } from "bun:test";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConnectionSummary, SavedSecret } from "../saved-connection";
 
@@ -34,6 +34,57 @@ test("checking hides previous failure diagnostics and success restores the last 
   rerender(<ConnectionSummary {...fields} status={{ state: "connected", checked_at: checkedAt }} />);
   expect(screen.getByText(/checked/i).getAttribute("datetime")).toBe(checkedAt);
   expect(screen.queryByText("Saved secret")).toBeNull();
+});
+
+const statusTime = "2026-01-10T12:00:00Z";
+
+test.each([
+  [{ state: "connected", checked_at: statusTime }, "Checked "],
+  [{ state: "not_connected", checked_at: statusTime }, "Checked "],
+  [{ state: "disconnected", disconnected_at: statusTime }, ""],
+] as const)("a dated %j status ages while the summary remains open", (status, prefix) => {
+  jest.useFakeTimers();
+  try {
+    jest.setSystemTime(new Date("2026-01-10T12:00:30Z"));
+    render(<ConnectionSummary status={status} onTest={noop} onEdit={noop} />);
+    expect(screen.getByText(`${prefix}just now`).getAttribute("datetime")).toBe(statusTime);
+
+    act(() => jest.advanceTimersByTime(30_000));
+    expect(screen.getByText(`${prefix}1 min. ago`).getAttribute("datetime")).toBe(statusTime);
+
+    act(() => jest.advanceTimersByTime(2 * 60_000));
+    expect(screen.getByText(`${prefix}3 min. ago`).getAttribute("datetime")).toBe(statusTime);
+  } finally {
+    cleanup();
+    jest.useRealTimers();
+  }
+});
+
+test("the clock runs only while a valid relative time is displayed", () => {
+  jest.useFakeTimers();
+  try {
+    const idleTimers = jest.getTimerCount();
+    const actions = { onTest: noop, onEdit: noop };
+    const dated = { state: "connected", checked_at: statusTime } as const;
+    const invalid = { state: "connected", checked_at: "not a date" } as const;
+    const { rerender, unmount } = render(<ConnectionSummary {...actions} status={invalid} />);
+    expect(screen.queryByText(/checked/i)).toBeNull();
+    expect(jest.getTimerCount()).toBe(idleTimers);
+
+    rerender(<ConnectionSummary {...actions} status={dated} />);
+    expect(jest.getTimerCount()).toBe(idleTimers + 1);
+    rerender(<ConnectionSummary {...actions} status={dated} testing />);
+    expect(screen.queryByText(/checked/i)).toBeNull();
+    expect(jest.getTimerCount()).toBe(idleTimers);
+
+    rerender(<ConnectionSummary {...actions} status={dated} />);
+    expect(jest.getTimerCount()).toBe(idleTimers + 1);
+    unmount();
+    expect(jest.getTimerCount()).toBe(idleTimers);
+  } finally {
+    cleanup();
+    jest.useRealTimers();
+  }
 });
 
 test("a disconnected summary exposes a reason, diagnostics, and an immediate retry", async () => {

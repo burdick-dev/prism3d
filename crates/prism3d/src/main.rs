@@ -1,7 +1,9 @@
 use std::env;
+use std::future::IntoFuture;
 use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -44,6 +46,7 @@ struct Config {
 
 /// Where the image puts the filament catalog it builds; `PRISM3D_FILAMENTS` overrides it.
 const DEFAULT_FILAMENTS: &str = "/usr/share/prism3d/filaments.json";
+const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 
 fn config() -> Result<Config, String> {
     let database_url = env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
@@ -151,10 +154,22 @@ async fn serve(listener: tokio::net::TcpListener, router: axum::Router) -> Resul
         let _ = tokio::signal::ctrl_c().await;
     };
     tracing::info!(address = ?listener.local_addr(), "prism3d listening");
-    axum::serve(listener, router)
-        .with_graceful_shutdown(shutdown)
-        .await
-        .map_err(|error| format!("server failed: {error}"))
+    let draining = Arc::new(tokio::sync::Notify::new());
+    let shutdown_started = draining.clone();
+    let server = axum::serve(listener, router).with_graceful_shutdown(async move {
+        shutdown.await;
+        shutdown_started.notify_one();
+    });
+    tokio::select! {
+        result = server.into_future() => result.map_err(|error| format!("server failed: {error}")),
+        () = drain_deadline(&draining) => Ok(()),
+    }
+}
+
+async fn drain_deadline(draining: &tokio::sync::Notify) {
+    draining.notified().await;
+    // Long-lived streams may never finish on their own. After this period the runtime drops them.
+    tokio::time::sleep(SHUTDOWN_DRAIN).await;
 }
 
 fn decode_key(value: String) -> Option<Vec<u8>> {

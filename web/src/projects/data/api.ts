@@ -13,6 +13,7 @@ export type DiscoverConnectionStatus = {
 export type DiscoverSettings = {
   providers: SearchProviderInfo[];
   provider: string | null;
+  provider_revision: string;
   has_api_key: boolean;
   key_needs_replacement: boolean;
   credentials_available: boolean;
@@ -21,7 +22,7 @@ export type DiscoverSettings = {
 };
 export type SettingsAction =
   | { action: "save_provider"; provider: string; api_key: string }
-  | { action: "remove_provider" }
+  | { action: "remove_provider"; provider_revision: string }
   | { action: "add_community"; community: Community }
   | { action: "remove_community"; domain: string };
 export type SearchScope = { query: string; domains: string[] };

@@ -70,9 +70,12 @@ pub struct Raised {
     /// The printer's own code for it, as its maker writes it, when it gives one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
-    /// The maker's page for the code, when there is one.
+    /// The maker's troubleshooting page or code reference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// An optional title for the link, shown separately from the raw code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_label: Option<String>,
     /// The printer's own words, for a printer that gives text rather than a code, such as Klipper.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
@@ -100,6 +103,7 @@ impl Raised {
             message: message.to_string(),
             code: None,
             link: None,
+            link_label: None,
             said: None,
             slot: None,
             unit: None,
@@ -111,6 +115,12 @@ impl Raised {
         self.code = Some(code);
         self.link = link;
         self
+    }
+
+    pub fn with_reference(self, code: String, link: &str, label: &str) -> Self {
+        let mut raised = self.with_code(code, Some(link.into()));
+        raised.link_label = Some(label.into());
+        raised
     }
 
     pub fn saying(mut self, said: String) -> Self {
@@ -165,6 +175,8 @@ pub struct Shown {
     pub code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -225,6 +237,7 @@ fn describe(raised: &Raised) -> Shown {
         detail: message.detail,
         code: raised.code.clone(),
         link: raised.link.clone(),
+        link_label: raised.link_label.clone(),
         said: raised.said.clone(),
         slot: raised.slot,
         unit: raised.unit.or(raised.slot.map(|slot| slot.unit)),

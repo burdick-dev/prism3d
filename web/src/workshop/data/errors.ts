@@ -23,8 +23,10 @@ export type PrinterError = {
   detail: string;
   /** The printer's own code, as its maker writes it. */
   code?: string;
-  /** The maker's page for the code, when there is one. */
+  /** The maker's troubleshooting page or code reference. */
   link?: string;
+  /** If present, use this title for the link and show the raw code separately. */
+  link_label?: string;
   /** The printer's own words, from a printer that gives text rather than a code. */
   said?: string;
   /** The slot it is about, such as the one that ran out: its unit by place, and its number from 1. */

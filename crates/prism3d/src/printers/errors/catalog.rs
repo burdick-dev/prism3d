@@ -125,6 +125,14 @@ const MESSAGES: &[Message] = &[
         "Check the plate is on the bed and aligned, then resume.",
     ),
     m(
+        "plate.marker_not_found",
+        "plate",
+        Level::Act,
+        Place::Job,
+        "Build plate marker not found",
+        "Check that the plate is seated correctly and its alignment marker is visible before trying again.",
+    ),
+    m(
         "plate.first_layer",
         "plate",
         Level::Check,
@@ -179,6 +187,14 @@ const MESSAGES: &[Message] = &[
         Place::Printer,
         "Hardware problem",
         "Part of the printer reported a fault. The printer's code says which part.",
+    ),
+    m(
+        "hardware.sd_write_protected",
+        "hardware",
+        Level::Act,
+        Place::Job,
+        "SD card is write-protected",
+        "Check whether the card is writable on a computer. If it stays read-only, replace it with a compatible card.",
     ),
     m(
         "maintenance.firmware",

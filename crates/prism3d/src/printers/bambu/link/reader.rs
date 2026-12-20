@@ -9,8 +9,8 @@ use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-use crate::printers::bambu::report;
-use crate::printers::protocol::{BambuObservation, RecordBambuMode};
+use crate::printers::bambu::{recovery::Recovery, report};
+use crate::printers::protocol::{BambuObservation, DeveloperMode, RecordBambuMode};
 
 #[derive(Default)]
 pub(super) struct Reports {
@@ -20,6 +20,7 @@ pub(super) struct Reports {
     pub(super) full_at: Option<Instant>,
     /// Never publish from the old mode while a newer observation is being saved.
     pub(super) saving_mode: bool,
+    pub(super) recovery: Recovery,
 }
 
 impl Reports {
@@ -76,6 +77,12 @@ impl Reports {
             self.saving_mode = false;
             report::forget_fun(&mut self.data);
         }
+        self.recovery.observe(
+            &update,
+            full,
+            self.observation.mode == DeveloperMode::On,
+            received,
+        );
         report::merge(&mut self.data, update);
     }
 }

@@ -51,6 +51,24 @@ fn documented_card_and_plate_marker_errors_get_distinct_messages() {
 }
 
 #[test]
+fn reviewed_recovery_faults_have_guidance_even_without_an_offer() {
+    for (code, expected) in [
+        (0x0500_8062, "plate.check_setup"),
+        (0x07FF_8007, "extrusion.check_flow"),
+        (0x0700_801D, "filament.not_unloading"),
+        (0x0703_8006, "filament.ams_not_feeding"),
+        (0x1807_8006, "filament.ams_not_feeding"),
+        (0x2A01_8006, "filament.not_feeding_3h"),
+        (0x2A08_8011, "filament.ran_out"),
+        (0x2A09_8011, "printer.needs_person"),
+        (0x2A01_8012, "printer.needs_person"),
+    ] {
+        let raised = errors(&json!({"gcode_state": "PAUSE", "print_error": code}));
+        assert_eq!(raised[0].message, expected);
+    }
+}
+
+#[test]
 fn an_unlisted_print_error_follows_what_the_printer_did() {
     let failed = errors(&json!({"gcode_state": "FAILED", "print_error": 0x0300_9999}));
     assert_eq!(failed[0].message, "printer.failed");

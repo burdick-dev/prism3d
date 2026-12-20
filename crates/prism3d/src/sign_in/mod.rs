@@ -21,6 +21,7 @@ mod rules;
 mod session;
 mod settings_api;
 
+pub(crate) use cookie::Session as AuthenticatedSession;
 pub(crate) use cookie::code_challenge;
 pub(crate) use cookie::random_token;
 pub use cookie::session_cookie;

@@ -17,8 +17,8 @@ use sqlx::PgPool;
 use super::communities;
 use super::communities::Entry;
 use super::credentials::Vault;
-use super::credentials::valid_key;
 use super::provider;
+use super::provider::Failure;
 use super::provider::Provider;
 use super::store;
 use crate::Config;
@@ -52,48 +52,14 @@ fn router(state: Discover) -> Router {
             "/api/projects/discover/settings",
             get(settings::read).put(settings::update),
         )
-        .route("/api/projects/discover/test", post(test_connection))
+        .route(
+            "/api/projects/discover/test",
+            post(settings::test_connection),
+        )
         .route("/api/projects/discover/search", post(search))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn(crate::no_store))
         .with_state(state)
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TestConnection {
-    provider: Provider,
-    api_key: Option<String>,
-}
-
-async fn test_connection(
-    State(state): State<Discover>,
-    profile: Profile,
-    Json(body): Json<TestConnection>,
-) -> Api<StatusCode> {
-    let vault = state
-        .vault
-        .as_deref()
-        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    let key = match body.api_key {
-        Some(key) if valid_key(&key) => key,
-        Some(_) => return Err(StatusCode::UNPROCESSABLE_ENTITY),
-        None => {
-            let saved = store::read(&state.pool, profile.0)
-                .await
-                .map_err(database_failed)?;
-            if saved.provider.as_deref() != Some(body.provider.id()) {
-                return Err(StatusCode::CONFLICT);
-            }
-            open_key(vault, profile, body.provider, saved.credential)?
-        }
-    };
-    state
-        .web
-        .search(body.provider, &key, "example", &["example.com".into()])
-        .await
-        .map_err(provider_failed)?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -117,7 +83,7 @@ async fn search(
     if query.is_empty() || query.chars().count() > 200 || query.chars().any(char::is_control) {
         return Err(StatusCode::UNPROCESSABLE_ENTITY.into());
     }
-    let saved = store::read(&state.pool, profile.0)
+    let saved = store::read_for_check(&state.pool, profile.0)
         .await
         .map_err(database_failed)?;
     if !communities::valid_scope(&body.domains, &state.builtin, &saved.communities.0) {
@@ -132,24 +98,44 @@ async fn search(
         .vault
         .as_deref()
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    let key = open_key(vault, profile, provider, saved.credential)?;
-    let results = state
-        .web
-        .search(provider, &key, query, &body.domains)
-        .await?;
-    Ok(Json(SearchResults { results }))
+    let key = open_key(vault, profile, provider, saved.credential.as_deref())?;
+    let results = state.web.search(provider, &key, query, &body.domains).await;
+    record_check(&state, profile, &saved, &results).await;
+    Ok(Json(SearchResults { results: results? }))
 }
 
 fn open_key(
     vault: &Vault,
     profile: Profile,
     provider: Provider,
-    credential: Option<Vec<u8>>,
+    credential: Option<&[u8]>,
 ) -> Api<String> {
     let bytes = credential.ok_or(StatusCode::CONFLICT)?;
     vault
-        .open(profile.0, provider.id(), &bytes)
+        .open(profile.0, provider.id(), bytes)
         .ok_or(StatusCode::CONFLICT)
+}
+
+async fn record_check<T>(
+    state: &Discover,
+    profile: Profile,
+    saved: &store::Saved,
+    result: &Result<T, Failure>,
+) {
+    let reason = match result {
+        Ok(_) => None,
+        // A query or quota limit says nothing about the saved connection's health.
+        Err(Failure::ScopeTooLong | Failure::Limit) => return,
+        Err(Failure::KeyRejected) => Some("The provider rejected the saved API key."),
+        Err(Failure::Unavailable) => Some("The search provider could not be reached."),
+        Err(Failure::UnexpectedReply) => {
+            Some("The search provider did not return a usable response.")
+        }
+    };
+    // Recording health must not change the outcome of a search or test.
+    if let Err(error) = store::record_check(&state.pool, profile.0, saved, reason).await {
+        database_failed(error);
+    }
 }
 
 fn database_failed(error: sqlx::Error) -> StatusCode {
@@ -168,10 +154,10 @@ impl From<StatusCode> for SearchError {
     }
 }
 
-impl From<provider::Failure> for SearchError {
-    fn from(failure: provider::Failure) -> Self {
+impl From<Failure> for SearchError {
+    fn from(failure: Failure) -> Self {
         match failure {
-            provider::Failure::ScopeTooLong => Self::ScopeTooLong,
+            Failure::ScopeTooLong => Self::ScopeTooLong,
             other => Self::Status(provider_failed(other)),
         }
     }
@@ -196,13 +182,11 @@ impl IntoResponse for SearchError {
     }
 }
 
-fn provider_failed(failure: provider::Failure) -> StatusCode {
+fn provider_failed(failure: Failure) -> StatusCode {
     match failure {
-        provider::Failure::ScopeTooLong | provider::Failure::KeyRejected => {
-            StatusCode::UNPROCESSABLE_ENTITY
-        }
-        provider::Failure::Limit => StatusCode::TOO_MANY_REQUESTS,
-        provider::Failure::Unavailable => StatusCode::BAD_GATEWAY,
+        Failure::ScopeTooLong | Failure::KeyRejected => StatusCode::UNPROCESSABLE_ENTITY,
+        Failure::Limit => StatusCode::TOO_MANY_REQUESTS,
+        Failure::Unavailable | Failure::UnexpectedReply => StatusCode::BAD_GATEWAY,
     }
 }
 

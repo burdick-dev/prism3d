@@ -1,14 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-
+use crate::community::Registration;
 use crate::discover::communities;
-use crate::discover::credentials::Vault;
 use crate::library::{Inboxes, Storage, StorageKey, SupportFolders};
+use crate::vault::Vault;
 
 pub struct Config {
+    pub(crate) community: Option<Registration>,
     pub(crate) builtin: Vec<communities::Entry>,
     pub(crate) vault: Option<Vault>,
     pub(crate) searxng: bool,
@@ -24,6 +23,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            community: None,
             builtin: communities::defaults(),
             vault: None,
             searxng: false,
@@ -41,17 +41,16 @@ impl Default for Config {
 impl Config {
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let mut config = Self {
+            community: Registration::from_lookup(&lookup),
             searxng: lookup("PROJECT_SEARXNG_ENABLED").as_deref() == Some("true"),
             serper: lookup("PROJECT_SERPER_ENABLED").as_deref() == Some("true"),
             ..Self::default()
         };
         if let Some(raw) = lookup("PROJECT_DISCOVER_KEY").filter(|s| !s.is_empty()) {
-            let key = STANDARD
-                .decode(raw)
-                .ok()
-                .and_then(|raw| raw.try_into().ok())
-                .ok_or("PROJECT_DISCOVER_KEY must be 32 bytes in base64")?;
-            config.vault = Some(Vault(key));
+            config.vault = Some(
+                Vault::from_base64(&raw)
+                    .ok_or("PROJECT_DISCOVER_KEY must be 32 bytes in base64")?,
+            );
         }
         if let Some(raw) = lookup("PROJECT_DISCOVER_COMMUNITIES").filter(|s| !s.is_empty()) {
             config.builtin = serde_json::from_str(&raw)

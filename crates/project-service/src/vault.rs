@@ -1,10 +1,12 @@
-//! Encrypt a search key for one profile and one provider.
+//! Encrypt a credential for one profile and one purpose. Community accounts
+//! and hosted search use distinct deployment keys and purpose identifiers.
 
 use aes_gcm::Aes256Gcm;
 use aes_gcm::KeyInit;
 use aes_gcm::Nonce;
 use aes_gcm::aead::Aead;
 use aes_gcm::aead::Payload;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -13,6 +15,10 @@ pub struct Vault(pub [u8; 32]);
 const NONCE_SIZE: usize = 12;
 
 impl Vault {
+    pub fn from_base64(encoded: &str) -> Option<Self> {
+        Some(Self(STANDARD.decode(encoded).ok()?.try_into().ok()?))
+    }
+
     pub fn seal(&self, profile: Uuid, provider: &str, key: &str) -> Option<Vec<u8>> {
         let cipher = Aes256Gcm::new_from_slice(&self.0).ok()?;
         let mut raw = [0; NONCE_SIZE];
@@ -47,8 +53,4 @@ impl Vault {
             .ok()?;
         String::from_utf8(plain).ok()
     }
-}
-
-pub fn valid_key(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 512 && value.bytes().all(|b| b.is_ascii_graphic())
 }

@@ -5,6 +5,8 @@ const siteNames = new Map([
   ["makerworld.com", "MakerWorld"],
   ["printables.com", "Printables"],
   ["thingiverse.com", "Thingiverse"],
+  ["myminifactory.com", "MyMiniFactory"],
+  ["space.snapmaker.com", "Snapmaker Space"],
 ]);
 
 // Older Library responses always described a 3MF and omitted the kind.

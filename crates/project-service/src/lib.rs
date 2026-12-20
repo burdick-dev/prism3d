@@ -1,11 +1,13 @@
 //! Project service startup and routing.
 
+mod community;
 mod config;
 mod description;
 mod designs;
 mod discover;
 mod library;
 pub mod three_mf;
+mod vault;
 
 use std::net::SocketAddr;
 
@@ -67,9 +69,11 @@ pub async fn start_configured(
             )
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
+    let mut config = config;
     let router = router
         .merge(designs::routes(pool.clone()))
         .merge(library::routes(pool.clone(), &config))
+        .merge(community::routes(pool.clone(), config.community.take()))
         .merge(discover::routes(pool, config)?);
     let listener = TcpListener::bind(bind)
         .await

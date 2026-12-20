@@ -6,7 +6,7 @@ use reqwest::{Client, RequestBuilder, Response, header::HeaderValue};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::credentials::valid_key;
+use super::valid_key;
 
 mod images;
 mod response;

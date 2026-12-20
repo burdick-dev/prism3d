@@ -307,10 +307,11 @@ impl Live {
         &mut self,
         http: &reqwest::Client,
         target: Target<'_>,
+        model: &super::models::Model,
     ) -> Result<PrinterStatus, StatusError> {
         match self {
             Live::Moonraker(live) => live
-                .status(http, target.address, target.secret)
+                .status(http, target.address, target.secret, model)
                 .await
                 .map_err(|()| StatusError::Unreachable),
             Live::PrusaLink(live) => live
@@ -327,10 +328,7 @@ impl Live {
         }
     }
 
-    /// The slicer's plate image for the job `status` names. Bambu's comes from the job's 3MF over
-    /// FTPS.
-    /// The longest a plate image fetch may take. Bambu's opens three TLS connections to a printer
-    /// that is slow to shake hands.
+    /// Caps plate-image waits, allowing extra time for Bambu's three FTPS TLS handshakes.
     pub fn plate_image_wait(&self) -> Duration {
         match self {
             Live::Bambu(_) => Duration::from_secs(20),

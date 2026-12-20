@@ -220,6 +220,30 @@ const MESSAGES: &[Message] = &[
         "Printer message",
         "The printer raised something Prism3D doesn't describe yet. The printer's code says what.",
     ),
+    m(
+        "hardware.toolhead_pickup_failed",
+        "hardware",
+        Level::Act,
+        Place::Job,
+        "Toolhead couldn’t attach",
+        "Check that the toolhead is seated squarely in its dock and that nothing is blocking it before retrying.",
+    ),
+    m(
+        "hardware.toolhead_parking_failed",
+        "hardware",
+        Level::Act,
+        Place::Job,
+        "Toolhead couldn’t park",
+        "Check that the destination dock is clear and unobstructed before retrying.",
+    ),
+    m(
+        "motion.homing_failed",
+        "motion",
+        Level::Act,
+        Place::Job,
+        "Homing failed",
+        "Check for anything blocking the printer’s movement. Follow the homing guide before trying again.",
+    ),
 ];
 
 /// The message with this id, or the general printer message for one Prism3D does not know.

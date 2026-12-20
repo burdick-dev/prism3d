@@ -31,7 +31,7 @@ test("project links encode the exact project and never reuse its details after a
     project: saved,
     label: "Project",
     selection: "Desk bracket",
-    href: "/projects/library/desk%2F1",
+    href: "/library/desk%2F1",
   });
   api.route(route, { status: 404 });
   await unavailable(resolveReference(link, signal));
@@ -54,7 +54,7 @@ test("the model link follows its ID, not the first group or a stale name", async
     project,
     label: "Model",
     selection: "Leaf",
-    href: "/projects/library/bracket#model-hinge%232",
+    href: "/library/bracket#model-hinge%232",
   });
   api.route(files, { body: history });
   await unavailable(resolveReference(link, signal));
@@ -69,7 +69,7 @@ test("the linked save keeps its own name, number and size after a newer revision
     project,
     label: "File revision",
     selection: "Clamp · wide.obj, revision 2 · 3.5 kB",
-    href: "/projects/library/bracket#revision-save%2F2",
+    href: "/library/bracket#revision-save%2F2",
   });
   await unavailable(resolveReference({ ...target, revision_id: part.id }, signal));
 });
@@ -141,7 +141,7 @@ test("snapshot links name only frozen selections, not current replacements or de
     project,
     label: "Snapshot",
     selection: "First assembly · clip.obj, revision 1; plate.3mf, revision 2",
-    href: "/projects/library/bracket#snapshot-fit%2F1",
+    href: "/library/bracket#snapshot-fit%2F1",
   });
 });
 

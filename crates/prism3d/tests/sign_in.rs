@@ -674,6 +674,25 @@ async fn a_web_build_serves_its_app_for_login_and_settings() {
     assert!(built_login.contains("id=\"root\""));
     assert!(!built_login.contains("could not be reached"));
     assert!(!built_login.contains(SECRET));
+    assert!(built_login.contains("Sign in to the workshop."));
+    for (path, destination) in [
+        ("/projects/library", "Library"),
+        ("/library/import?source=listing", "Library"),
+        ("/projects/", "Library"),
+        ("/workspace?add=clip", "Workspace"),
+    ] {
+        let url = format!(
+            "{}/login?stay=1&next={}",
+            app.url,
+            urlencoding::encode(path)
+        );
+        let page = fetch(url, None).await.text().await.unwrap();
+        assert!(
+            page.contains(&format!("{destination} requires sign-in")),
+            "{path}"
+        );
+        assert!(page.contains("Back to workshop"));
+    }
     let cookie = common::session_cookie(&db.pool, provider).await;
     let built_settings = fetch(format!("{}/settings", app.url), Some(&cookie)).await;
     assert_eq!(built_settings.status(), 200);

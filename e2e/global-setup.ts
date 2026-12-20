@@ -35,6 +35,15 @@ export default async function globalSetup(config: FullConfig) {
 
     // Visiting optional settings anonymously must not force sign-in or show profile controls.
     const guest = await browser.newPage({ baseURL });
+    await guest.goto("/projects/library");
+    await expect(guest.getByText(/Library requires sign-in/)).toBeVisible();
+    await expect(guest.getByRole("link", { name: "Continue with Sandbox" })).toBeVisible();
+    await guest.getByRole("link", { name: "Back to workshop" }).click();
+    await expect(guest.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+    await guest.getByRole("link", { name: "Library", exact: true }).click();
+    await expect(guest.getByText(/Library requires sign-in/)).toBeVisible();
+    expect(new URL(guest.url()).searchParams.get("next")).toBe("/library");
+    expect((await guest.request.get("/api/projects/library")).status()).toBe(401);
     await guest.goto("/settings?category=projects");
     await expect(guest.getByText("Library settings are not available here.")).toBeVisible();
     await expect(guest.getByRole("heading", { name: "Appearance" })).toBeVisible();

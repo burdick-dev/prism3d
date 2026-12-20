@@ -7,7 +7,7 @@ import { ImportPage } from "./library/import-page";
 import { LibraryPage } from "./library/library-page";
 import { ProjectMissing } from "./library/parts";
 import { ProjectDetail } from "./library/project-detail";
-import { IMPORT_PROJECT, LIBRARY, projectId, useProjectsLocation, WORKSPACE } from "./location";
+import { DISCOVER, IMPORT_PROJECT, LIBRARY, projectId, useProjectsLocation, WORKSPACE } from "./location";
 import { LibrarySections } from "./sections";
 import { Workspace } from "./workspace";
 import "./projects.css";
@@ -42,7 +42,7 @@ export function ProjectsApp({ standalone = false }: { standalone?: boolean }) {
 }
 
 function LibraryRoute(location: ReturnType<typeof useProjectsLocation>) {
-  if (location.path === "/projects" || location.path === "/projects/discover") return <Discover />;
+  if (location.path === DISCOVER) return <Discover />;
   return (
     <>
       <PageHeader title="Library" />

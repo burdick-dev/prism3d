@@ -207,21 +207,24 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router).await });
     let client = reqwest::Client::new();
-    let get = |path| {
-        client
-            .get(format!("http://{address}/projects{path}"))
-            .send()
-    };
+    let get = |path| client.get(format!("http://{address}{path}")).send();
     for path in [
-        "",
-        "/",
+        "/projects",
+        "/projects/",
+        "/projects/discover",
+        "/projects/library",
+        "/projects/library/import",
+        "/projects/library/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+        "/projects/workspace?from=bookmark",
+        "/projects/assets/test.js",
         "/library",
+        "/library/",
+        "/library/discover",
         "/library/import",
         "/library/d4464fe5-f670-41c5-a3a0-becd71e938ff",
-        "/discover",
         "/workspace",
+        "/workspace/",
         "/workspace?from=bookmark",
-        "/assets/test.js",
     ] {
         let response = get(path).await.unwrap();
         assert!(response.status().is_success(), "{path}");
@@ -230,16 +233,17 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
             "{path}"
         );
     }
-    assert_eq!(get("/does-not-exist").await.unwrap().status(), 404);
-    assert_eq!(
-        get("/workspace/does-not-exist").await.unwrap().status(),
-        404
-    );
-    assert_eq!(get("/library/does-not-exist").await.unwrap().status(), 404);
-    assert_eq!(
-        get("/assets/does-not-exist.js").await.unwrap().status(),
-        404
-    );
+    for path in [
+        "/projects/does-not-exist",
+        "/projects/workspace/does-not-exist",
+        "/projects/library/does-not-exist",
+        "/projects/assets/does-not-exist.js",
+        "/library/does-not-exist",
+        "/library/import/extra",
+        "/workspace/does-not-exist",
+    ] {
+        assert_eq!(get(path).await.unwrap().status(), 404, "{path}");
+    }
 }
 
 #[tokio::test]

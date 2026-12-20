@@ -97,9 +97,9 @@ test("a lost import response preserves both the rebuilt 3MF and the exact origin
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await page.getByRole("link", { name: "Discover", exact: true }).click();
   const legacy = page.getByRole("link", { name: "Import 3MF", exact: true });
-  await expect(legacy).toHaveAttribute("href", "/projects/library/import?source=listing");
+  await expect(legacy).toHaveAttribute("href", "/library/import?source=listing");
   await legacy.click();
-  await expect(page).toHaveURL("/projects/library/import?source=listing");
+  await expect(page).toHaveURL("/library/import?source=listing");
 
   const clip = clipFile("workshop-clip.3mf");
   await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
@@ -269,7 +269,7 @@ test("MakerWorld keeps the profile link and only visits the site on a user actio
 });
 
 async function expectImportedWallHook(page: Page, title: string) {
-  await expect(page).toHaveURL(/\/projects\/library\/[^/]+$/);
+  await expect(page).toHaveURL(/\/library\/[^/]+$/);
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: untitled.name, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", listing);

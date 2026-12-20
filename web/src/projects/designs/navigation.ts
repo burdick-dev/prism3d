@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Design } from "../data/designs";
 import { newId } from "../data/id";
 import type { Bookmark, ReturnPoint } from "../location";
-import { WORKSPACE } from "../paths";
+import { projectPath, WORKSPACE } from "../paths";
 
 export type ItemScreen = {
   kind: "detail" | "edit" | "order" | "set_aside" | "complete" | "remove" | "linked" | "relink";
@@ -67,7 +67,7 @@ export function useDesignNavigation(items: Design[], checking: boolean, point?: 
 
   useEffect(() => {
     function pop() {
-      if (window.location.pathname !== WORKSPACE) return;
+      if (projectPath(window.location.pathname) !== WORKSPACE) return;
       arrived.current = true;
       const page = window.history.state?.design === entry.current ? forward.current : null;
       setVisit(page ?? opener.current);

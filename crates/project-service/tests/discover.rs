@@ -87,6 +87,9 @@ async fn missing_installation_and_invalid_scopes_never_start_a_search() {
         providers.iter().map(|p| &p["id"]).collect::<Vec<_>>(),
         ["brave", "tavily", "serper"]
     );
+    let invalid =
+        json!({"action":"add_community","community":{"name":"Local","domain":"http://127.0.0.1"}});
+    assert_eq!(api.update(invalid).await, StatusCode::UNPROCESSABLE_ENTITY);
     for request in [
         json!({"query":"clip","domains":["printables.com"]}),
         json!({"provider":"searxng","query":"clip","domains":["printables.com"]}),
@@ -105,51 +108,6 @@ async fn missing_installation_and_invalid_scopes_never_start_a_search() {
             .unwrap();
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
-}
-
-#[tokio::test]
-async fn independent_community_edits_do_not_overwrite_each_other_or_leak_across_profiles() {
-    let postgres = test_support::postgres().await;
-    let api = Discover::start(&postgres.url, "").await;
-    let add = |name, domain| {
-        api.update(json!({
-            "action":"add_community","community":{"name":name,"domain":domain}
-        }))
-    };
-    assert_eq!(
-        add("Local", "http://127.0.0.1").await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    let (a, b) = tokio::join!(
-        add("Site A", "Models.Example"),
-        add("Site B", "prints.example")
-    );
-    assert_eq!([a, b], [StatusCode::NO_CONTENT; 2]);
-    assert_eq!(
-        add("Duplicate", "MODELS.EXAMPLE").await,
-        StatusCode::CONFLICT
-    );
-    assert_eq!(
-        api.read(ADA).await["communities"].as_array().unwrap().len(),
-        5
-    );
-    let (remove, add) = tokio::join!(
-        api.update(json!({"action":"remove_community","domain":"models.example"})),
-        add("Site C", "another.example"),
-    );
-    assert_eq!([remove, add], [StatusCode::NO_CONTENT; 2]);
-    let settings = api.read(ADA).await;
-    let communities = settings["communities"].as_array().unwrap();
-    assert_eq!(communities.len(), 5);
-    assert!(!communities.iter().any(|s| s["domain"] == "models.example"));
-    assert!(communities.iter().any(|s| s["domain"] == "another.example"));
-    assert!(
-        !api.read(GRACE).await["communities"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["custom"] == true)
-    );
 }
 
 #[tokio::test]

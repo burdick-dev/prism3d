@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use axum::extract::Query;
 use axum::http::HeaderMap;
-use reqwest::{Client, Response as Reply};
+use reqwest::{Client, Method, RequestBuilder, Response as Reply};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -109,6 +109,12 @@ struct ApiClient {
 }
 
 impl ApiClient {
+    async fn with_brave(pool: &PgPool) -> Self {
+        let api = Self::start(pool, Some(fixture_vault())).await;
+        assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
+        api
+    }
+
     async fn start(pool: &PgPool, vault: Option<Arc<Vault>>) -> Self {
         Self::with_providers(
             pool,
@@ -138,20 +144,29 @@ impl ApiClient {
         }
     }
 
-    async fn post(&self, path: &str, body: Value) -> Reply {
+    fn request(&self, method: Method, path: &str, profile: &str) -> RequestBuilder {
         self.http
-            .post(format!("{}/{path}", self.url))
-            .header("X-Prism3D-Profile", PROFILE)
+            .request(method, format!("{}/{path}", self.url))
+            .header("X-Prism3D-Profile", profile)
+    }
+
+    async fn post(&self, path: &str, body: Value) -> Reply {
+        self.request(Method::POST, path, PROFILE)
             .json(&body)
             .send()
             .await
             .unwrap()
     }
 
+    async fn page(&self, body: Value) -> Value {
+        let response = self.post("search", body).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["Cache-Control"], "private, no-store");
+        response.json().await.unwrap()
+    }
+
     async fn edit(&self, body: Value) -> StatusCode {
-        self.http
-            .put(format!("{}/settings", self.url))
-            .header("X-Prism3D-Profile", PROFILE)
+        self.request(Method::PUT, "settings", PROFILE)
             .json(&body)
             .send()
             .await
@@ -190,9 +205,7 @@ impl ApiClient {
 
     async fn settings(&self, profile: &str) -> Value {
         let reply = self
-            .http
-            .get(format!("{}/settings", self.url))
-            .header("X-Prism3D-Profile", profile)
+            .request(Method::GET, "settings", profile)
             .send()
             .await
             .unwrap();
@@ -213,6 +226,14 @@ fn assert_unchecked(choice: &Value) {
     assert_eq!(choice.get("connection_error"), Some(&Value::Null));
 }
 
+fn assert_unconfigured(settings: &Value) {
+    for choice in settings["providers"].as_array().unwrap() {
+        assert_eq!(choice["has_api_key"], false);
+        assert_eq!(choice["connection_revision"], "0");
+        assert_unchecked(choice);
+    }
+}
+
 fn assert_connected(choice: &Value) {
     assert_eq!(choice["has_api_key"], true);
     assert_eq!(choice["key_needs_replacement"], false);
@@ -226,10 +247,7 @@ async fn bundled_search_pages_and_tests_without_a_vault_or_hosted_key() {
     let api = ApiClient::start(&db.pool, None).await;
     assert_eq!(api.test("searxng").await, StatusCode::NO_CONTENT);
     let body = json!({"provider":"searxng","query":"clip","domains":["printables.com"],"page":2});
-    let response = api.post("search", body).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()["Cache-Control"], "private, no-store");
-    let page: Value = response.json().await.unwrap();
+    let page = api.page(body).await;
     assert_eq!(page["results"].as_array().unwrap().len(), 13);
     assert_eq!(page["partial"], true);
     assert_eq!(page["next_page"], 3);
@@ -261,10 +279,5 @@ async fn tests_a_draft_key_without_changing_the_saved_provider() {
             .await;
         assert_eq!(response.status(), status, "draft case: {key}");
     }
-    let settings = api.settings(PROFILE).await;
-    for choice in settings["providers"].as_array().unwrap() {
-        assert_eq!(choice["has_api_key"], false);
-        assert_eq!(choice["connection_revision"], "0");
-        assert_unchecked(choice);
-    }
+    assert_unconfigured(&api.settings(PROFILE).await);
 }

@@ -5,8 +5,7 @@ use super::*;
 #[tokio::test]
 async fn settings_keys_and_checks_are_private_to_a_profile() {
     let db = test_support::postgres().await;
-    let api = ApiClient::start(&db.pool, Some(fixture_vault())).await;
-    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
+    let api = ApiClient::with_brave(&db.pool).await;
     assert_eq!(
         api.edit(json!({
             "action":"add_community","community":{"domain":"Models.Example","name":"Model Club"}
@@ -23,11 +22,7 @@ async fn settings_keys_and_checks_are_private_to_a_profile() {
             .contains(&json!({"domain":"models.example","name":"Model Club","custom":true}))
     );
     let other = api.settings(OTHER).await;
-    for choice in other["providers"].as_array().unwrap() {
-        assert_eq!(choice["has_api_key"], false);
-        assert_eq!(choice["connection_revision"], "0");
-        assert_unchecked(choice);
-    }
+    assert_unconfigured(&other);
     assert!(
         !other["communities"]
             .as_array()
@@ -36,9 +31,7 @@ async fn settings_keys_and_checks_are_private_to_a_profile() {
             .any(|c| c["custom"] == true)
     );
     let foreign = api
-        .http
-        .post(format!("{}/test", api.url))
-        .header("X-Prism3D-Profile", OTHER)
+        .request(Method::POST, "test", OTHER)
         .json(&json!({"provider":"brave"}))
         .send()
         .await
@@ -67,7 +60,7 @@ async fn concurrent_provider_and_community_edits_preserve_each_other() {
         }))
     };
     let (a, b, brave, tavily) = tokio::join!(
-        add("Site A", "models.example"),
+        add("Site A", "Models.Example"),
         add("Site B", "prints.example"),
         api.save("brave", SEARCH_KEY),
         api.save("tavily", TAVILY_KEY),
@@ -101,13 +94,19 @@ async fn concurrent_provider_and_community_edits_preserve_each_other() {
     assert_eq!(communities.len(), 5);
     assert!(!communities.iter().any(|c| c["domain"] == "models.example"));
     assert!(communities.iter().any(|c| c["domain"] == "another.example"));
+    assert_eq!(
+        api.settings(OTHER).await["communities"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
 }
 
 #[tokio::test]
 async fn selected_provider_uses_only_its_own_key_and_community_scope() {
     let db = test_support::postgres().await;
-    let api = ApiClient::start(&db.pool, Some(fixture_vault())).await;
-    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
+    let api = ApiClient::with_brave(&db.pool).await;
     assert_eq!(api.save("tavily", TAVILY_KEY).await, StatusCode::NO_CONTENT);
     let add =
         json!({"action":"add_community","community":{"name":"Models","domain":"models.example"}});
@@ -115,10 +114,7 @@ async fn selected_provider_uses_only_its_own_key_and_community_scope() {
     let saved = api.settings(PROFILE).await;
     let query =
         json!({"provider":"tavily","query":"clip","domains":["printables.com","models.example"]});
-    let response = api.post("search", query.clone()).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()["Cache-Control"], "private, no-store");
-    let page: Value = response.json().await.unwrap();
+    let page = api.page(query.clone()).await;
     assert_eq!(
         page["results"],
         json!([
@@ -148,8 +144,7 @@ async fn selected_provider_uses_only_its_own_key_and_community_scope() {
 #[tokio::test]
 async fn stale_removal_does_not_clear_a_same_provider_replacement() {
     let db = test_support::postgres().await;
-    let api = ApiClient::start(&db.pool, Some(fixture_vault())).await;
-    assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
+    let api = ApiClient::with_brave(&db.pool).await;
     let confirmed = api.brave().await;
     assert_eq!(
         api.save("brave", "valid-empty-reply").await,

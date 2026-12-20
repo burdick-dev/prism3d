@@ -101,7 +101,7 @@ function ProviderSettings({ initial }: { initial: Providers }) {
           busy={pending}
           onRetry={() => void editor.retry()}
           onOpen={(provider) => show({ at: "provider", provider, checked: false })}
-          onAdd={() => show({ at: "choose" })}
+          onAdd={() => void editor.choose()}
         />
       );
   }
@@ -135,7 +135,7 @@ function ProviderList({
         </p>
       )}
       <div className="actions">
-        <Button type="button" onClick={onAdd}>
+        <Button type="button" disabled={busy} onClick={onAdd}>
           Add a provider
         </Button>
       </div>

@@ -131,6 +131,17 @@ export function useProviders(initial: Providers) {
     checking.current?.abort();
   }
 
+  /**
+   * Opens Choose a provider from the list as the server has it now, so one another profile removed meanwhile can
+   * be chosen again. If the list can't be read, the kinds are offered as last read; the server refuses a duplicate.
+   */
+  async function choose() {
+    setPending(true);
+    await reread();
+    setPending(false);
+    show({ at: "choose" });
+  }
+
   /** Reads the list again after a stopped check could not. */
   async function retry() {
     setPending(true);
@@ -154,7 +165,7 @@ export function useProviders(initial: Providers) {
     setError(null);
   }
 
-  return { saved, view, pending, error, stale, show, connect, stop, retry, remove, edited };
+  return { saved, view, pending, error, stale, show, connect, stop, choose, retry, remove, edited };
 }
 
 type Saving = Awaited<ReturnType<typeof addProvider>>;

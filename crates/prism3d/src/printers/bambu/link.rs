@@ -291,6 +291,10 @@ pub(super) fn split_port(address: &str) -> (&str, Option<u16>) {
 }
 
 #[cfg(test)]
+#[path = "link_lifecycle_tests.rs"]
+mod lifecycle_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

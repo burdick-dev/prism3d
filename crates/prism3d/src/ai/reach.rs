@@ -1,6 +1,6 @@
 //! Reaching an AI provider under ADR 0027's network rules. A person's address is resolved once,
 //! checked, and then the only place connected to: a name that is not on the person's network may
-//! not lead to a private address. A redirect is followed only on the same scheme, host and port, so
+//! not lead to a private address, and plain HTTP goes only to private addresses. A redirect is followed only on the same scheme, host and port, so
 //! HTTPS is never given up and no other host is reached. Each answer is capped in size and time.
 
 use std::net::SocketAddr;
@@ -54,6 +54,7 @@ pub enum Failure {
     Timeout,
     Redirect,
     Private,
+    PublicHttp,
     Key,
     Status,
     Answer,
@@ -66,6 +67,7 @@ impl Failure {
             Self::Timeout => "timeout",
             Self::Redirect => "redirect",
             Self::Private => "private_address",
+            Self::PublicHttp => "public_http",
             Self::Key => "key_refused",
             Self::Status => "provider_error",
             Self::Answer => "answer",
@@ -85,6 +87,10 @@ impl Failure {
             Self::Private => {
                 "This address leads to a private network address, so it was not contacted. If the \
                  server is on your network, enter its local address and confirm it."
+            }
+            Self::PublicHttp => {
+                "This address leads to a public network address, so it was not contacted over \
+                 plain HTTP. Use HTTPS."
             }
             Self::Key => "The provider refused this key. Check the key and enter it again.",
             Self::Status => "The provider answered with an error.",
@@ -136,6 +142,7 @@ impl Reach {
 async fn pinned_client(url: &Url, any_address: bool) -> Result<reqwest::Client, Failure> {
     let (name, found) = addresses(url).await?;
     allowed(&found, any_address)?;
+    plain_http_allowed(url, &found)?;
     let builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy();
@@ -176,6 +183,17 @@ pub fn allowed(found: &[SocketAddr], any_address: bool) -> Result<(), Failure> {
         Ok(())
     } else {
         Err(Failure::Private)
+    }
+}
+
+/// Plain HTTP only to private addresses: a confirmed local name that resolves to a public one
+/// sends nothing, a key included, unencrypted across the internet.
+pub fn plain_http_allowed(url: &Url, found: &[SocketAddr]) -> Result<(), Failure> {
+    let private = |at: &SocketAddr| private_ip(at.ip().to_canonical());
+    if url.scheme() != "http" || found.iter().all(private) {
+        Ok(())
+    } else {
+        Err(Failure::PublicHttp)
     }
 }
 

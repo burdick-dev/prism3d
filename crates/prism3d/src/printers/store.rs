@@ -227,9 +227,10 @@ pub(super) async fn update(
 }
 
 /// A saved printer's camera address, if it has one.
-pub async fn camera(pool: &PgPool, id: Uuid) -> Result<Option<CameraSource>, sqlx::Error> {
+pub(super) async fn camera(pool: &PgPool, id: Uuid) -> Result<Option<CameraSource>, sqlx::Error> {
     let source: Option<CameraSource> = sqlx::query_as(
-        "select camera_url as saved, model, address, case when trim(access_token) = '' then null else access_token end as secret
+        "select camera_url as saved, model, address, serial,
+                case when trim(access_token) = '' then null else access_token end as secret
          from printers where id = $1 and address is not null",
     )
     .bind(id)
@@ -239,12 +240,13 @@ pub async fn camera(pool: &PgPool, id: Uuid) -> Result<Option<CameraSource>, sql
 }
 
 /// What a printer's camera is found from: the address saved for it, or for a Bambu printer, its
-/// model, address, and access code.
+/// model, address, serial, and access code.
 #[derive(sqlx::FromRow)]
-pub struct CameraSource {
+pub(super) struct CameraSource {
     pub saved: Option<String>,
     pub model: Option<String>,
     pub address: String,
+    pub serial: Option<String>,
     pub secret: Option<String>,
 }
 

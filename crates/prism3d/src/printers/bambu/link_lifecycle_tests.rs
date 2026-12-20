@@ -184,7 +184,7 @@ async fn an_unanswered_refresh_discards_old_status_but_not_conclusive_history() 
     let (link, _peer) = verified_link().await?;
     let mut live = Live {
         link: Some(link),
-        ..Live::default()
+        ..Live::new(crate::BambuTrust::default())
     };
 
     pause();
@@ -195,7 +195,10 @@ async fn an_unanswered_refresh_discards_old_status_but_not_conclusive_history() 
         secret: None,
         serial: None,
     };
-    assert_eq!(live.ensure_status(target).await, Err(()));
+    assert_eq!(
+        live.ensure_status(target).await,
+        Err(crate::printers::protocol::StatusError::Unreachable)
+    );
     assert!(live.link.is_none());
     assert!(live.conclusive_on_previous_link);
     Ok(())

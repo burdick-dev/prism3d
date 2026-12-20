@@ -35,6 +35,7 @@ mod temperatures;
 mod usage;
 mod view;
 
+pub use bambu::tls::BambuTrust;
 pub use camera::Cameras;
 pub use changes::Changes;
 pub use filaments::Catalog;

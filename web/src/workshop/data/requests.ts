@@ -8,6 +8,8 @@ export const notices = {
   needsKey: "Moonraker authorization is on. Enter the API key.",
   keyRefused: "The printer refused that key. Check it and try again.",
   needsSerial: "Enter the printer's serial number.",
+  bambuCertificate:
+    "Prism3D could not verify the Bambu printer's certificate. Check the printer's address and serial number.",
   newBambuCode: "Enter the LAN access code for the new address. The saved code is only used at the old address.",
   developerMode:
     "The printer is not in Developer Mode. Turn on LAN Only mode and Developer Mode on the printer, then try again.",
@@ -61,6 +63,7 @@ const refusals: Record<string, string> = {
   token_refused: notices.keyRefused,
   new_bambu_access_code: notices.newBambuCode,
   serial: notices.needsSerial,
+  bambu_certificate: notices.bambuCertificate,
   developer_mode: notices.developerMode,
   developer_mode_unverified: notices.developerModeUnverified,
   silent: notices.silent,
@@ -93,6 +96,7 @@ export function controlOutcome(status: number, error: string | undefined, name: 
   if (status === 409 && error === "bambu_automatic") return { ok: false, notice: notices.automaticUnavailable };
   if (status === 409 && error === "unsupported") return { ok: false, notice: notices.noLight(name) };
   if (status === 409) return { ok: false, notice: notices.controlRefused(name) };
+  if (status === 503 && error === "bambu_certificate") return { ok: false, notice: notices.bambuCertificate };
   if (status === 503) return { ok: false, notice: notices.noAnswer(name) };
   return { ok: false, notice: notices.failed };
 }

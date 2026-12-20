@@ -103,8 +103,12 @@ async fn run() -> Result<(), String> {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
     let web_root = prism3d::web_root();
-    let cameras = prism3d::Cameras::new(std::time::Duration::from_secs(10));
-    let sessions = prism3d::Sessions::default().seeing(cameras.clone());
+    let bambu = prism3d::BambuTrust::default();
+    let cameras =
+        prism3d::Cameras::new(std::time::Duration::from_secs(10)).trusting_bambu(bambu.clone());
+    let sessions = prism3d::Sessions::default()
+        .trusting_bambu(bambu)
+        .seeing(cameras.clone());
     let filaments = Arc::new(prism3d::Catalog::load(std::path::Path::new(
         &env::var("PRISM3D_FILAMENTS").unwrap_or_else(|_| DEFAULT_FILAMENTS.to_string()),
     )));

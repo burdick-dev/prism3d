@@ -117,6 +117,14 @@ test("a failed snapshot explains that it is unavailable without opening another 
   expect(tile("Lab").queryByRole("img", { name: "Live camera" })).toBeNull();
 });
 
+test("a snapshot identifies a certificate failure without falling back to a live feed", async () => {
+  const { api, user } = openFleet({ live_feeds: "limited", max_live_feeds: 1 });
+  api.route("GET /api/printers/2/camera/snapshot", { status: 502, body: { error: "certificate" } });
+  await user.click(await screen.findByRole("button", { name: "Cameras" }));
+  expect(await tile("Lab").findByText(/Check the printer's address and serial/)).toBeTruthy();
+  expect(tile("Lab").queryByRole("img")).toBeNull();
+});
+
 test("a new visit can open directly in Cameras without writing that preference", async () => {
   const api = workshop([atlas]);
   api.route("GET /api/printers/display-preference", {

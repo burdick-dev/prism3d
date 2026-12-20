@@ -97,6 +97,18 @@ describe("the feed", () => {
     expect(screen.getByRole("status").textContent).toBe("Connecting to the camera…");
   });
 
+  test("a JPEG camera reports its certificate failure and can retry after a correction", async () => {
+    const api = fakeApi({ "GET /api/printers/1/camera/failure": { body: { error: "certificate" } } });
+    view({ kind: "mjpeg", shown: "bambu-chamber://printer.local:6000/" });
+    fireEvent.error(screen.getByRole("img", { name: "Live camera" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Check the printer's address and serial");
+    api.route("GET /api/printers/1/camera/failure", { status: 204 });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.load(screen.getByRole("img", { name: "Live camera" }));
+    expect(screen.getByText("Live")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   test("a failure reply from before Retry cannot replace the new picture", async () => {
     const reply = Promise.withResolvers<{ body: { error: string } }>();
     fakeApi({ "GET /api/printers/1/camera/failure": () => reply.promise });

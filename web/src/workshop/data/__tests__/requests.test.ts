@@ -50,6 +50,7 @@ describe("what a refused control means", () => {
     expect(controlOutcome(409, "bambu_automatic", "U1")).toEqual({ ok: false, notice: notices.automaticUnavailable });
     expect(controlOutcome(409, "refused", "U1")).toEqual({ ok: false, notice: notices.controlRefused("U1") });
     expect(controlOutcome(409, "unsupported", "U1")).toEqual({ ok: false, notice: notices.noLight("U1") });
+    expect(controlOutcome(503, "bambu_certificate", "X1C")).toEqual({ ok: false, notice: notices.bambuCertificate });
     expect(controlOutcome(503, "unreachable", "U1")).toEqual({ ok: false, notice: notices.noAnswer("U1") });
     expect(controlOutcome(404, undefined, "U1")).toMatchObject({ ok: false, gone: true });
     expect(controlOutcome(401, undefined, "U1")).toEqual({ ok: false, notice: notices.signedOut });

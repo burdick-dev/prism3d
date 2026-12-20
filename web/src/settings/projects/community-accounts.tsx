@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Banner, Button } from "../../ui";
+import { focusSettingsTarget } from "../location";
 import { SettingsDialog } from "../settings-dialog";
 import { CheckedTime } from "./checked-time";
 import { type CommunityAccount, canManage } from "./community-account-api";
@@ -16,9 +17,7 @@ const statusClasses = { connected: "check-passed", expired: "check-failed", not_
 function useConsentReturnFocus(ready: boolean) {
   const title = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!ready) return;
-    title.current?.focus();
-    title.current?.scrollIntoView({ block: "center" });
+    if (ready && title.current) return focusSettingsTarget(title.current, "center");
   }, [ready]);
   return title;
 }

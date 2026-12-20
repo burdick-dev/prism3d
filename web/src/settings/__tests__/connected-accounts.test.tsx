@@ -15,7 +15,8 @@ async function travel(direction: "back" | "forward") {
 }
 
 test("Back suspends the account dialog, Forward restores the draft, and a new visit clears it", async () => {
-  const { api, user } = open({ body: { enabled: true, connections: [] } }, "");
+  const { api, user } = open({ body: { enabled: true, connections: [] } }, "?category=projects");
+  api.route(`GET ${settingsPath}`, { body: settings });
   render(<Settings />);
   expect(api.sent("GET", path)).toEqual([]);
   await user.click(await screen.findByRole("link", { name: "Manage connected accounts" }));
@@ -39,7 +40,22 @@ test("Back suspends the account dialog, Forward restores the draft, and a new vi
   expect(screen.queryByDisplayValue("Studio")).toBeNull();
 });
 
-test.each(["/settings", "/settings?category=projects"])("opens accounts from %s and supports Back", async (path) => {
+test("General shows provider controls alongside other settings without a second page or focus jump", async () => {
+  const { user, show } = open({ body: { enabled: true, connections: [] } }, "");
+  show();
+  const card = await screen.findByRole("region", { name: "Connected accounts" });
+  const prusa = within(await within(card).findByRole("group", { name: "Prusa Connect" }));
+  expect(within(card).getByText("MyMiniFactory")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Manage connected accounts" })).toBeNull();
+  expect(document.activeElement).not.toBe(card);
+  await user.click(prusa.getByRole("button", { name: "Connect" }));
+  expect(screen.getByRole("textbox", { name: "Connection name" })).toBeTruthy();
+  expect(window.location.pathname + window.location.search + window.location.hash).toBe("/settings");
+});
+
+test("Library jumps to the General card and supports Back", async () => {
+  const path = "/settings?category=projects";
   window.history.replaceState(null, "", path);
   const api = homeAssistantApi();
   api.route(`GET ${settingsPath}`, { body: settings });
@@ -51,7 +67,8 @@ test.each(["/settings", "/settings?category=projects"])("opens accounts from %s 
   await user.click(shortcut.getByRole("link", { name: "Manage connected accounts" }));
   expect(window.location.search + window.location.hash).toBe("?category=general#connected-accounts");
   expect(screen.getByRole("link", { name: "General", current: "page" })).toBeTruthy();
-  expect(await screen.findByText(/nobody else in the workshop/i)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Connected accounts" }));
   expect(screen.getByText("MyMiniFactory")).toBeTruthy();
   await travel("back");
   expect(window.location.pathname + window.location.search).toBe(path);
@@ -64,6 +81,7 @@ test("an old Library bookmark opens General accounts even without the Projects s
   render(<Settings />);
   expect(await screen.findByText("MyMiniFactory")).toBeTruthy();
   expect(window.location.search + window.location.hash).toBe("?category=general#connected-accounts");
+  expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
   await userEvent.setup().click(screen.getByRole("link", { name: "General", current: "page" }));
   expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
 });

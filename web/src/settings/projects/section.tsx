@@ -33,7 +33,7 @@ export function ProjectsSettings({ onOpenAccounts }: { onOpenAccounts?: MouseEve
       <SettingsColumns layoutKey={discoverUnavailable ? "unavailable" : settings.status}>
         <StoragePanel storage={storage} />
         <DiscoverSettingsContent settings={settings} editor={editor} />
-        <AccountsShortcut library onOpen={onOpenAccounts} />
+        <AccountsShortcut onOpen={onOpenAccounts} />
         <ProjectPolicySettings storage={storage} />
       </SettingsColumns>
     </section>

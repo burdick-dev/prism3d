@@ -11,13 +11,14 @@ test("a guest can sign in to Prism3D first without any automatic navigation", as
   expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dgeneral%23connected-accounts"]);
 });
 
-test("setup guidance does not prevent confirmed local removal when the trial is off", async () => {
+test("a missing settings key prevents sign-in but not confirmed removal", async () => {
   const { api, user, show, manage } = open({
     body: { enabled: false, connections: [{ ...garage, status: "unavailable" }] },
   });
   show();
-  expect(await screen.findByText(/setup required/i)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+  const row = within(await screen.findByRole("group", { name: "Prusa Connect" }));
+  expect(row.getByText(/settings key/i)).toBeTruthy();
+  expect(row.queryByRole("button", { name: "Connect" })).toBeNull();
   const panel = await manage();
   expect(panel.queryByRole("button", { name: "Test connection" })).toBeNull();
   await user.click(panel.getByRole("button", { name: "Remove connection" }));

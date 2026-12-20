@@ -13,7 +13,8 @@ export function SettingsHeading({
   children,
 }: {
   title: string;
-  scope: Scope;
+  /** Left out where the card has no settings to scope yet, as before sign-in. */
+  scope?: Scope;
   id?: string;
   children?: ReactNode;
 }) {
@@ -21,7 +22,7 @@ export function SettingsHeading({
     <header className="section-head">
       <div className="settings-heading-row">
         <h2 id={id}>{title}</h2>
-        <ScopeBadge scope={scope} />
+        {scope ? <ScopeBadge scope={scope} /> : null}
       </div>
       {children ? <p>{children}</p> : null}
     </header>

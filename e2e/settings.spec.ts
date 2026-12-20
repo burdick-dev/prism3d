@@ -63,7 +63,7 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
 
 for (const [category, names] of [
   ["Printers", ["Fleet display", "Cameras view"]],
-  ["Filament", ["Filament API clients", "Spoolman-compatible API"]],
+  ["Filament", ["Filament API clients", "Spoolman-compatible API", "Model for reading invoices"]],
 ] as const) {
   test(`${category} settings share the desktop columns and stack on a phone`, async ({ page }) => {
     await page.setViewportSize({ width: 1356, height: 844 });

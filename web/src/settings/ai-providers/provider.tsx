@@ -103,11 +103,10 @@ function about(replaces: string) {
 
 /** What removing a connection does: to the person alone, or to everyone for the workshop's local service. */
 function removing(provider: Provider) {
-  const choices = "kept and marked unavailable until it is connected again.";
   if (provider.shared)
-    return `Everyone stops using this shared local service. Model choices that use it are ${choices}`;
+    return "This shared local service is removed for everyone in the workshop. Invoice-model choices on it are removed for everyone who chose one. If that removes someone’s preferred model, their backup becomes the preferred model.";
   const what = provider.kind === "chatgpt" ? "sign-in" : "key";
-  return `You stop using this connection, and its saved ${what} is deleted. Your model choices that use it are ${choices} Nobody else is affected.`;
+  return `You stop using this connection, and its saved ${what} is deleted. Your invoice-model choices on it are removed. If that removes your preferred model, your backup becomes the preferred model. Nobody else is affected.`;
 }
 
 /** How a connection is kept and changed: ChatGPT by its sign-in, any other provider by its key. */

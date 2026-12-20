@@ -1,6 +1,6 @@
 # Find models in Library → Discover
 
-From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Library → Discover** (`/projects/`) and sign in with your [Prism3D profile](first-sign-in.md). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
+From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Library → Discover** (`/library/discover`) and sign in with your [Prism3D profile](first-sign-in.md). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
 
 1. Choose one search provider. **Search in** starts with MakerWorld, Printables, Thingiverse, MyMiniFactory and Snapmaker Space selected unless your operator has replaced the default list. Deselect sites to narrow the search. To include other public model sites, add their domains in **Settings → Library → Discover communities**. These additions are private to your profile.
 2. Enter a query and press **Search**. Changing provider keeps your query and sites without sending anything. The results still identify the provider that returned them. There is no automatic fallback.
@@ -48,7 +48,7 @@ docker compose up --build -d
 
 If Projects is already running and all you changed is the encryption key, load it as above, then run `docker compose up -d --no-deps --wait projects` instead. It applies the new configuration without restarting the printer or filament service.
 
-If `/projects/` returns **404 after an upgrade**, check that `docker compose ps projects` shows the service running. If your bundled Caddy proxy was already running before the upgrade, recreate just the proxy to load the current routes: `docker compose up -d --no-deps --force-recreate proxy`. The workshop address is briefly unavailable while Caddy restarts.
+If `/library/discover` returns **404 after an upgrade**, check that `docker compose ps projects` shows the service running. If your bundled Caddy proxy was already running before the upgrade, recreate just the proxy to load the current routes: `docker compose up -d --no-deps --force-recreate proxy`. The workshop address is briefly unavailable while Caddy restarts.
 
 In **Settings → Library → Search providers**, add a connection with your own [Brave Search](https://api-dashboard.search.brave.com/documentation/quickstart) or [Tavily](https://app.tavily.com/) API key, **not** `PROJECT_DISCOVER_KEY`. **Test and save** checks it before replacing anything. Each provider can be tested, changed and removed separately. Tests, searches and additional pages can consume credits. Check your provider's plan and terms.
 

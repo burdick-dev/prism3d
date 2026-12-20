@@ -185,7 +185,7 @@ test("restore requires a title and confirmation, replays a lost result and opens
   const [attempt, retry] = api.sent("POST", restore);
   expect(attempt.body).toEqual({ request_id: uuid, title: "Desk copy", location_revision: "1" });
   expect(retry.body).toEqual(attempt.body);
-  expect(link.getAttribute("href")).toBe("/projects/library/copy");
+  expect(link.getAttribute("href")).toBe("/library/copy");
   api.route("GET /api/projects/library/copy", { body: { ...project, id: "copy", title: "Desk copy" } });
   await user.click(link);
   expect(await screen.findByRole("heading", { name: "Desk copy" })).toBeTruthy();
@@ -222,7 +222,7 @@ test("collapsing during a restore preserves the success link instead of offering
   await user.click(toggle);
   await user.click(await section.findByRole("button", { name: "View snapshot Baseline" }));
   const link = await section.findByRole("link", { name: "Open restored project" });
-  expect(link.getAttribute("href")).toBe("/projects/library/new");
+  expect(link.getAttribute("href")).toBe("/library/new");
   expect(section.queryByRole("button", { name: "Confirm restore" })).toBeNull();
   await user.click(button("Restore another copy"));
   expect(section.getByRole<HTMLInputElement>("textbox", { name: "New project title" }).value).toBe("");

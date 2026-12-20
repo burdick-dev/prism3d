@@ -1,7 +1,7 @@
 import { type ChangeEvent, type FormEvent, useEffect, useState } from "react";
 import { Banner, Button, Field } from "../../ui";
 import { fileProblem } from "../data/import-file";
-import { discoveryDetails, type ImportSource, InvalidFile, type ProjectImport } from "../data/library-api";
+import { discoveryDetails, type ImportSource, InvalidFile, needsSignIn, type ProjectImport } from "../data/library-api";
 import { projectSize } from "../data/project-presentation";
 import { useImportDestination } from "../data/use-destination";
 import { useLibrary, useSaveProject } from "../data/use-library";
@@ -10,10 +10,11 @@ import { type ImportContext, LIBRARY, navigateProjects, projectAddress } from ".
 import { SaveTo } from "./destination";
 import { InboxPicker } from "./inbox-picker";
 import { Intake } from "./intake";
-import { LibraryHeading, LibraryReadFeedback, NoStorageLocation } from "./parts";
+import { LibraryHeading, LibraryReadFeedback, LibrarySignIn, NoStorageLocation } from "./parts";
 
 export function ImportPage({ focus, context }: { focus: boolean; context?: ImportContext }) {
   const library = useLibrary();
+  if (needsSignIn(library.error)) return <LibrarySignIn />;
   // Discover's listing handoff keeps its own metadata and retry contract.
   const listing = new URLSearchParams(window.location.search).get("source") === "listing";
   if (!library.data?.storage_configured) {

@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { projectDestination } from "../projects/paths";
 import { Banner } from "../ui";
 import { Elsewhere } from "./elsewhere";
 import {
@@ -73,11 +74,22 @@ export function SignInCard({
     <div className="gate">
       <main className="gate-card">
         <Intro setup={setup} passkeys={passkeys} />
+        <DestinationNotice next={next} />
         {error ? <Banner>{error}</Banner> : null}
         {failed ? <Banner>The ways to sign in could not be read.</Banner> : null}
         {choices ? <Choices choices={choices} joining={joining} next={next} /> : null}
       </main>
     </div>
+  );
+}
+
+function DestinationNotice({ next }: { next: string }) {
+  const destination = projectDestination(next);
+  if (!destination) return null;
+  return (
+    <p>
+      {destination} requires sign-in, even when the rest of the workshop is open. <a href="/">Back to workshop</a>
+    </p>
   );
 }
 

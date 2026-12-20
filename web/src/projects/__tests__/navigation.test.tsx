@@ -7,7 +7,7 @@ import { project } from "./directory-fixtures";
 import { settings, settingsPath } from "./fixtures";
 
 const library = "GET /api/projects/library";
-const workspace = "/projects/workspace";
+const workspace = "/workspace";
 const noDesigns = { "GET /api/projects/designs": { body: { scope: "ada", revision: "one", items: [] } } };
 
 function open(path: string, standalone = false) {
@@ -17,17 +17,33 @@ function open(path: string, standalone = false) {
   return user;
 }
 
-test.each(["/projects", "/projects/", "/projects/discover"])("%s still opens Discover in Library", async (path) => {
-  fakeApi({ [`GET ${settingsPath}`]: { body: settings }, [library]: { body: { projects: [] } } });
-  const user = open(path);
-  expect(await screen.findByRole("searchbox", { name: "Search model sites" })).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "Library", level: 1 })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
-  const sections = within(screen.getByRole("navigation", { name: "Library" }));
-  expect(sections.getByRole("link", { name: "Discover", current: "page" })).toBeTruthy();
-  await user.click(sections.getByRole("link", { name: "Projects" }));
-  expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
-  expect(window.location.pathname).toBe("/projects/library");
+test.each(["/library/discover", "/projects", "/projects/", "/projects/discover"])(
+  "%s opens Discover in Library",
+  async (path) => {
+    fakeApi({ [`GET ${settingsPath}`]: { body: settings }, [library]: { body: { projects: [] } } });
+    const user = open(path);
+    expect(await screen.findByRole("searchbox", { name: "Search model sites" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Library", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
+    const sections = within(screen.getByRole("navigation", { name: "Library" }));
+    expect(sections.getByRole("link", { name: "Discover", current: "page" })).toBeTruthy();
+    await user.click(sections.getByRole("link", { name: "Projects" }));
+    expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
+    expect(window.location.pathname).toBe("/library");
+  },
+);
+
+test.each([
+  ["/library?from=menu", library],
+  ["/library/import?source=listing", library],
+  ["/projects/library/bracket#revision-one", `${library}/bracket`],
+])("an expired session on %s offers sign-in with the exact return address", async (path, request) => {
+  fakeApi({ [request]: { status: 401 } });
+  open(path);
+  expect(await screen.findByText(/Library requires sign-in/)).toBeTruthy();
+  const link = screen.getByRole("link", { name: "Sign in" });
+  expect(link.getAttribute("href")).toBe(`/login?next=${encodeURIComponent(path)}`);
+  expect(screen.queryByRole("heading", { name: "No saved projects yet" })).toBeNull();
 });
 
 test("Workspace links to saved projects without treating them as personal designs", async () => {

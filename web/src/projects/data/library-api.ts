@@ -85,6 +85,10 @@ export class LibraryReadError extends Error {
   }
 }
 
+export function needsSignIn(error: unknown) {
+  return error instanceof LibraryReadError && error.status === 401;
+}
+
 export async function getLibrary(signal: AbortSignal): Promise<Library> {
   const response = await fetch(libraryApi, { signal });
   if (!response.ok) throw new LibraryReadError(response.status);

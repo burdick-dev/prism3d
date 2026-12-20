@@ -1,11 +1,11 @@
 import { useRef } from "react";
 import { Button } from "../../ui";
-import type { Library, Project } from "../data/library-api";
+import { type Library, needsSignIn, type Project } from "../data/library-api";
 import { fileCount, projectDescription, projectKind, projectPlates, projectSource } from "../data/project-presentation";
 import { useLibrary } from "../data/use-library";
 import { DISCOVER, projectAddress, type ReturnPoint, useReturnFocus } from "../location";
 import { ProjectLink } from "../project-link";
-import { ImportLink, LibraryHeading, LibraryReadFeedback, NoStorageLocation } from "./parts";
+import { ImportLink, LibraryHeading, LibraryReadFeedback, LibrarySignIn, NoStorageLocation } from "./parts";
 import { ProjectCover } from "./project-cover";
 
 type Filter = { query: string; setQuery: (query: string) => void };
@@ -13,7 +13,8 @@ type Filter = { query: string; setQuery: (query: string) => void };
 export function LibraryPage({ focus, point, ...filter }: Filter & { focus: boolean; point?: ReturnPoint }) {
   const library = useLibrary();
   const data = library.data;
-  useReturnFocus(point, !!data);
+  useReturnFocus(point, library.isSuccess);
+  if (needsSignIn(library.error)) return <LibrarySignIn />;
   return (
     <>
       <LibraryHeading

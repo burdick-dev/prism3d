@@ -56,17 +56,22 @@ pub async fn start_configured(
         .route("/api/projects/health", get(project_health));
     if let Some(root) = &config.web_root {
         let index = ServeFile::new(root.join("index.html"));
+        // Keep existing /projects bookmarks on the same pages. The build's
+        // asset URLs and the API remain namespaced independently of page links.
+        let pages = Router::new()
+            .route_service("/workspace", index.clone())
+            .route_service("/workspace/", index.clone())
+            .route_service("/library", index.clone())
+            .route_service("/library/", index.clone())
+            .route_service("/library/discover", index.clone())
+            .route_service("/library/import", index.clone())
+            .route("/library/{id}", get(project_page).with_state(index.clone()));
         router = router
+            .merge(pages.clone())
+            .nest("/projects", pages)
             .route_service("/projects", index.clone())
             .route_service("/projects/", index.clone())
-            .route_service("/projects/discover", index.clone())
-            .route_service("/projects/workspace", index.clone())
-            .route_service("/projects/library", index.clone())
-            .route_service("/projects/library/import", index.clone())
-            .route(
-                "/projects/library/{id}",
-                get(project_page).with_state(index),
-            )
+            .route_service("/projects/discover", index)
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
     let mut config = config;

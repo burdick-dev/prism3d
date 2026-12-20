@@ -6,6 +6,7 @@ mod description;
 mod designs;
 mod discover;
 mod library;
+pub mod retention;
 pub mod three_mf;
 mod vault;
 

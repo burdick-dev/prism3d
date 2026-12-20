@@ -72,18 +72,12 @@ pub(super) async fn history(
         .fetch_one(&mut *tx)
         .await?;
     let rules = Layers::project(&mut tx, project).await?;
-    let protected = sqlx::query_scalar(
-        "select input_revision_id from project_revision_inputs where project_id=$1
-         union select r.id from project_files f join project_file_revisions r on r.file_id=f.id
-            where f.project_id=$1 and exists (
-                select from project_file_revisions copy where copy.source_revision_id=r.id)
-         union select revision_id from project_snapshot_entries where project_id=$1",
-    )
-    .bind(project)
-    .fetch_all(&mut *tx)
-    .await?
-    .into_iter()
-    .collect();
+    let protected = sqlx::query_scalar(include_str!("protected.sql"))
+        .bind(project)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect();
     for file in &mut files {
         rules
             .rule(&file.kind)

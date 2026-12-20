@@ -119,9 +119,7 @@ pub async fn change(
         None => return Ok(Outcome::Missing),
         Some(current) => kept_key(current, writing),
     };
-    if let Some(refused) = key_needed(writing, sealed.as_deref()) {
-        return Ok(refused);
-    }
+    // A native provider takes no address, so an edit keeps its key; the table refuses one without.
     let outcome = update(&mut change, id, writing, sealed).await?;
     change.commit().await?;
     Ok(outcome)

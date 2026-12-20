@@ -59,8 +59,7 @@ fn config() -> Result<Config, String> {
         env::var("PRISM3D_PROVIDERS_FILE").ok().as_deref(),
         &prism3d::Secrets::deployment(),
     )?;
-    let settings_key =
-        prism3d::SettingsKey::configured(optional("PRISM3D_SETTINGS_KEY_FILE")?.as_deref())?;
+    let settings_key = prism3d::SettingsKey::configured(env::var("PRISM3D_SETTINGS_KEY_FILE"))?;
     Ok(Config {
         database_url,
         session_key,
@@ -128,15 +127,6 @@ async fn run() -> Result<(), String> {
     axum::serve(listener, prism3d::router(state))
         .await
         .map_err(|error| format!("server failed: {error}"))
-}
-
-/// A variable that may be unset; one set to text that is not Unicode is refused, not ignored.
-fn optional(name: &str) -> Result<Option<String>, String> {
-    match env::var(name) {
-        Ok(value) => Ok(Some(value)),
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(env::VarError::NotUnicode(_)) => Err(format!("{name} must be valid Unicode")),
-    }
 }
 
 fn decode_key(value: String) -> Option<Vec<u8>> {

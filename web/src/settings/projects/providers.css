@@ -1,15 +1,15 @@
-.search-providers {
+.connection-list {
   display: grid;
   gap: 0.75rem;
   font: var(--type-body);
   overflow-wrap: anywhere;
 }
 
-.search-providers a {
+.connection-list a {
   color: var(--ink);
 }
 
-.search-provider {
+.connection-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -20,43 +20,43 @@
   border: 0;
 }
 
-.search-provider strong,
-.search-providers button,
-.search-provider > a {
+.connection-row strong,
+.connection-list button,
+.connection-row > a {
   font: var(--type-body-strong);
 }
 
-.search-provider p {
+.connection-row p:not(.banner) {
   margin-top: 0.25rem;
   color: var(--muted);
   font: var(--type-secondary);
 }
 
-.search-provider time::before {
+.connection-row time::before {
   content: " · ";
 }
 
-.search-providers button,
-.search-provider > a {
+.connection-list button,
+.connection-row > a {
   min-height: 2.5rem;
 }
 
-.search-provider > a {
+.connection-row > a {
   padding: 0.55rem 0.9rem;
   border-radius: 999px;
   text-decoration: none;
 }
 
-.search-providers button.secondary:not(:disabled),
-.search-provider > a {
+.connection-list button.secondary:not(:disabled),
+.connection-row > a {
   color: var(--ink);
   cursor: pointer;
   background: transparent;
   border: 1px solid var(--field);
 }
 
-.search-providers button.secondary:not(:disabled):hover,
-.search-provider > a:hover {
+.connection-list button.secondary:not(:disabled):hover,
+.connection-row > a:hover {
   background: var(--sunken);
 }
 
@@ -133,4 +133,19 @@
 
 .provider-summary .check-failed::before {
   background: var(--status-failed);
+}
+
+.provider-summary .check-pending::before {
+  background: var(--muted);
+}
+
+.connection-row.community-account {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  scroll-margin-block-start: 5rem;
+}
+
+.community-account > :is(.banner, .quiet) {
+  flex-basis: 100%;
 }

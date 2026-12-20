@@ -134,3 +134,10 @@ to a row per profile and provider. No personal credential is needed for built-in
 search. The retired provider's key is discarded, not recycled. Stop older writers
 and back up the database and the deployment key separately before upgrading.
 See [Discover setup](../../../docs/guides/discover.md).
+
+Migration 20 keeps community authorization separate from hosted search. Each
+profile and service has at most one sealed access token and one pending
+consent digest. Starting a replacement does not erase the current grant.
+Disconnecting deletes both. Keep `PROJECT_COMMUNITY_KEY` separate from the
+database backup. Restoring an old backup may restore previously disconnected
+grants; revoke those authorizations at the provider as well.

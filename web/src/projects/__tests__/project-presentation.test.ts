@@ -1,5 +1,16 @@
 import { expect, test } from "bun:test";
-import { projectSize } from "../data/project-presentation";
+import { projectSize, projectSource } from "../data/project-presentation";
+
+test("a saved MyMiniFactory listing keeps its original web link", () => {
+  const href = "https://www.myminifactory.com/object/42";
+  expect(projectSource(href)).toEqual({ name: "MyMiniFactory", href });
+});
+
+test("a saved Snapmaker Space listing keeps its source URL without relabeling other Snapmaker sites", () => {
+  const href = "https://space.snapmaker.com/en/models/42";
+  expect(projectSource(href)).toEqual({ name: "Snapmaker Space", href });
+  expect(projectSource("https://shop.snapmaker.com/products/42").name).toBe("shop.snapmaker.com");
+});
 
 test.each([
   [999, "999 B"],

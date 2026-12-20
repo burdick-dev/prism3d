@@ -4,22 +4,25 @@ import { useDiscoverSettings } from "../../projects/data/use-discover";
 import { Banner, Button } from "../../ui";
 import { useSectionAvailability } from "../availability";
 import { SettingsColumns } from "../columns";
-import { ScopeBadge, SettingsHeading } from "../heading";
+import { SettingsHeading } from "../heading";
 import { Communities } from "./communities";
+import { CommunityAccounts } from "./community-accounts";
 import { SearchProviders } from "./providers";
 import { RevisionPolicies } from "./revision-policies";
 import { StoragePanel } from "./storage/panel";
 import { useStorageSettings } from "./storage/requests";
+import { useCommunityAccount } from "./use-community-account";
 import { useEditor } from "./use-editor";
 import "./settings.css";
 
 export function ProjectsSettings() {
   const settings = useDiscoverSettings({ optional: true });
   const storage = useStorageSettings();
+  const account = useCommunityAccount();
   const editor = useEditor(settings.refetch);
   const title = useId();
-  const discoverUnavailable = isDiscoverUnavailable(settings);
-  const unavailable = discoverUnavailable && storage.isError && !storage.data;
+  const unavailable = isDiscoverUnavailable(settings) && storage.isLoadingError && account.unavailable;
+  const ready = [settings, storage, account.query].every((query) => query.isFetched);
   useSectionAvailability("projects", unavailable);
   if (unavailable) return null;
   return (
@@ -27,9 +30,12 @@ export function ProjectsSettings() {
       <h2 id={title} className="settings-sr-only">
         Library
       </h2>
-      <SettingsColumns layoutKey={String(discoverUnavailable)}>
+      <SettingsColumns>
         <StoragePanel storage={storage} />
-        <DiscoverSettingsPanel settings={settings} editor={editor} unavailable={discoverUnavailable} />
+        <div className="discover-settings-panels">
+          <DiscoverSettingsContent settings={settings} editor={editor} />
+          <CommunityAccounts state={account} ready={ready} />
+        </div>
         <ProjectPolicySettings storage={storage} />
       </SettingsColumns>
     </section>
@@ -59,16 +65,8 @@ type DiscoverPanelProps = {
   editor: ReturnType<typeof useEditor>;
 };
 
-function DiscoverSettingsPanel({ unavailable, ...props }: DiscoverPanelProps & { unavailable: boolean }) {
-  if (unavailable) return null;
-  return (
-    <div className="discover-settings-panels">
-      <DiscoverSettingsContent {...props} />
-    </div>
-  );
-}
-
 function DiscoverSettingsContent({ settings, editor }: DiscoverPanelProps) {
+  if (isDiscoverUnavailable(settings)) return null;
   if (settings.isPending) return <p>Loading Discover settings…</p>;
   if (settings.isError) {
     return <SettingsUnavailable editor={editor} retrying={settings.isFetching} />;
@@ -78,36 +76,7 @@ function DiscoverSettingsContent({ settings, editor }: DiscoverPanelProps) {
       <EditorStatus busy={editor.busy} feedback={editor.feedback} />
       <SearchProviders settings={settings.data} editor={editor} />
       <Communities settings={settings.data} editor={editor} />
-      <CommunityAccounts />
     </>
-  );
-}
-
-// A public search result never authorizes an account connection. Offer sign-in
-// only once a community supports a permitted integration for this application.
-function CommunityAccounts() {
-  const heading = useId();
-  return (
-    <section className="card discover-community-panel" aria-labelledby={heading}>
-      <header>
-        <div className="settings-heading-row">
-          <h3 id={heading}>Community accounts</h3>
-          <ScopeBadge scope="Your profile" />
-        </div>
-        <p>
-          Community connections aren’t available yet. Search, model details and Open on site work without an account.
-          You can still import a file you downloaded yourself.
-        </p>
-      </header>
-      <ul className="discover-communities">
-        {["Bambu Cloud (MakerWorld)", "Printables (Prusa account)", "Thingiverse", "MyMiniFactory"].map((name) => (
-          <li key={name}>
-            <strong>{name}</strong>
-            <p>Not available yet</p>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

@@ -20,11 +20,13 @@ impl Feature {
     }
 }
 
-/// A model chosen on the provider of `kind` at `address`.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+/// A model chosen on the provider of `kind` at `address`: the workshop's when `shared`, else the
+/// person's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chosen {
     pub kind: Kind,
     pub address: Option<String>,
+    pub shared: bool,
     pub model: String,
 }
 
@@ -34,8 +36,8 @@ pub async fn read(
     profile: Uuid,
     feature: Feature,
 ) -> Result<(Option<Chosen>, Option<Chosen>), sqlx::Error> {
-    let rows: Vec<(String, Chosen)> = sqlx::query_as::<_, (String, Kind, Option<String>, String)>(
-        "select role, kind, address, model from ai_model_choices \
+    let rows: Vec<(String, Chosen)> = sqlx::query_as::<_, Row>(
+        "select role, kind, address, shared, model from ai_model_choices \
          where profile_id = $1 and feature = $2 and kind = any($3)",
     )
     .bind(profile)
@@ -44,12 +46,13 @@ pub async fn read(
     .fetch_all(pool)
     .await?
     .into_iter()
-    .map(|(role, kind, address, model)| {
+    .map(|(role, kind, address, shared, model)| {
         (
             role,
             Chosen {
                 kind,
                 address,
+                shared,
                 model,
             },
         )
@@ -78,40 +81,45 @@ pub async fn save(
         .execute(&mut *change)
         .await?;
     let chosen = [("preferred", preferred), ("backup", backup)];
-    let (roles, kinds, addresses, models) = columns(chosen);
+    let columns = columns(chosen);
     sqlx::query(
-        "insert into ai_model_choices (profile_id, feature, role, kind, address, model) \
-         select $1, $2, role, kind, address, model \
-         from unnest($3::text[], $4::text[], $5::text[], $6::text[]) \
-         as chosen (role, kind, address, model)",
+        "insert into ai_model_choices (profile_id, feature, role, kind, address, shared, model) \
+         select $1, $2, role, kind, address, shared, model \
+         from unnest($3::text[], $4::text[], $5::text[], $6::bool[], $7::text[]) \
+         as chosen (role, kind, address, shared, model)",
     )
     .bind(profile)
     .bind(feature.name())
-    .bind(roles)
-    .bind(kinds)
-    .bind(addresses)
-    .bind(models)
+    .bind(columns.roles)
+    .bind(columns.kinds)
+    .bind(columns.addresses)
+    .bind(columns.shared)
+    .bind(columns.models)
     .execute(&mut *change)
     .await?;
     change.commit().await
 }
 
-type Columns = (
-    Vec<&'static str>,
-    Vec<Kind>,
-    Vec<Option<String>>,
-    Vec<String>,
-);
+type Row = (String, Kind, Option<String>, bool, String);
 
 /// The choices made, as one column each for `unnest`.
+#[derive(Default)]
+struct Columns {
+    roles: Vec<&'static str>,
+    kinds: Vec<Kind>,
+    addresses: Vec<Option<String>>,
+    shared: Vec<bool>,
+    models: Vec<String>,
+}
+
 fn columns(chosen: [(&'static str, Option<Chosen>); 2]) -> Columns {
-    let mut columns: Columns = Default::default();
-    for (role, chosen) in chosen {
-        let Some(chosen) = chosen else { continue };
-        columns.0.push(role);
-        columns.1.push(chosen.kind);
-        columns.2.push(chosen.address);
-        columns.3.push(chosen.model);
+    let mut columns = Columns::default();
+    for (role, chosen) in chosen.into_iter().filter_map(|(role, c)| Some((role, c?))) {
+        columns.roles.push(role);
+        columns.kinds.push(chosen.kind);
+        columns.addresses.push(chosen.address);
+        columns.shared.push(chosen.shared);
+        columns.models.push(chosen.model);
     }
     columns
 }

@@ -15,6 +15,7 @@ const chatgpt: Provider = {
   address: null,
   confirmed_host: null,
   has_key: true,
+  shared: false,
   updated_at: "2026-12-19T10:00:00Z",
 };
 

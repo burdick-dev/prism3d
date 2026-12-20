@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Banner, Button, Field } from "../../ui";
-import { type Kind, kindLabel, type Provider } from "./api";
+import { audience, type Kind, kindLabel, type Provider } from "./api";
 import type { Draft } from "./use-providers";
 
 /** Common OpenAI-compatible servers, as a start for the address. */
@@ -63,7 +63,7 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
       }}
     >
       <h3>{words.heading}</h3>
-      <p className="quiet">Server connection · every profile can use it</p>
+      <p className="quiet">{whose(kind, editing)}</p>
       <p>{words.intro}</p>
       <ConnectionFields kind={kind} editing={editing} draft={draft} change={change} />
       {error ? <Banner>{error}</Banner> : null}
@@ -126,9 +126,17 @@ function AddressFields({ address, change }: { address: string; change: Fields["c
   );
 }
 
+/** Who can use the connection: as it is when editing, and for a new compatible server, as its key will decide. */
+function whose(kind: Kind, editing?: Provider) {
+  if (editing) return audience(editing.shared);
+  if (kind !== "openai_compatible") return audience(false);
+  return "Your profile · or the workshop’s, for a local service with no key";
+}
+
 function keyHint(compatible: boolean, editing?: Provider) {
   if (editing?.has_key) return "Leave empty to keep the saved key.";
-  return compatible ? "Leave empty if this server has no key." : undefined;
+  if (!compatible) return undefined;
+  return "Leave empty if this server has no key. A local service with no key is shared with the workshop; you confirm that on the next step.";
 }
 
 export function Connecting({ label, editing, onStop }: { label: string; editing: boolean; onStop: () => void }) {
@@ -152,10 +160,13 @@ export function Connecting({ label, editing, onStop }: { label: string; editing:
 /** A host on the person's network is contacted only once they allow it. */
 export function ConfirmHost({
   address,
+  shared,
   onConfirm,
   onCancel,
 }: {
   address: string;
+  /** Whether confirming adds a local service with no key, which the workshop shares. */
+  shared: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -163,10 +174,16 @@ export function ConfirmHost({
     <div className="ai-panel">
       <h3>Allow this address?</h3>
       <p className="ai-address">{address}</p>
-      <p className="quiet">Server connection · every profile can use it</p>
-      <p className="ai-warning">
-        Only allow a host you control. HTTP is unencrypted and only permitted for a confirmed private address.
-      </p>
+      <p className="quiet">{audience(shared)}</p>
+      <div className="ai-warning">
+        <p>Only allow a host you control. HTTP is unencrypted and only permitted for a confirmed private address.</p>
+        {shared ? (
+          <p>
+            Confirming adds this as a shared local service: everyone in the workshop can choose its models. A service
+            that needs a key is never shared and stays private to your profile.
+          </p>
+        ) : null}
+      </div>
       <div className="actions">
         <Button type="button" onClick={onConfirm}>
           Confirm host & connect

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Banner, Button, Field } from "../../ui";
-import { finishChatgpt, manageUsage, type Provider, startChatgpt } from "./api";
+import { audience, finishChatgpt, manageUsage, type Provider, startChatgpt } from "./api";
 
 type Step = "open" | "paste" | "finishing";
 type Failure = { message: string; code?: string };
@@ -121,10 +121,10 @@ function Open({ signIn, replacing, onBack }: { signIn: SignIn; replacing?: Provi
     <div className="ai-panel">
       <p className="ai-eyebrow">Subscription / Sign in with ChatGPT</p>
       <h3>{words.heading}</h3>
-      <p className="quiet">Server connection · every profile can use it</p>
+      <p className="quiet">{audience(false)}</p>
       <p>
-        Prism3D uses your ChatGPT plan. Every profile’s requests count toward your plan’s usage; you can cap Prism3D’s
-        weekly share in ChatGPT.
+        Prism3D uses your ChatGPT plan for your own requests only. Nobody else in the workshop can use it; you can cap
+        Prism3D’s weekly share in ChatGPT.
       </p>
       <p className="quiet">
         Opening sign-in starts a new tab at ChatGPT. After you approve Prism3D there, the browser is sent to an address
@@ -178,7 +178,7 @@ function Paste({ signIn, error }: { signIn: SignIn; error?: string | null }) {
     >
       <p className="ai-eyebrow">Signing in / Nothing saved yet</p>
       <h3>Finish signing in at ChatGPT</h3>
-      <p className="quiet">Server connection · every profile can use it</p>
+      <p className="quiet">{audience(false)}</p>
       <p>After you approve Prism3D, your browser opens a page that doesn’t load. Copy its address and paste it here.</p>
       {failure ? <Banner>{failure.message}</Banner> : null}
       {signIn.unopened ? <Banner>{signIn.unopened}</Banner> : null}
@@ -218,7 +218,7 @@ function Finishing({ onCancel }: { onCancel: () => void }) {
     <div className="ai-panel">
       <p className="ai-eyebrow">Signing in / Nothing saved yet</p>
       <h3 role="status">Signing in to ChatGPT…</h3>
-      <p className="quiet">Server connection</p>
+      <p className="quiet">Your profile</p>
       <p>Prism3D is finishing the sign-in with the address you pasted. Nothing is saved yet.</p>
       <div className="actions">
         <Button type="button" onClick={onCancel}>

@@ -10,6 +10,7 @@ export const anthropic: Provider = {
   address: null,
   confirmed_host: null,
   has_key: true,
+  shared: false,
   updated_at: "2026-12-19T10:00:00Z",
 };
 
@@ -19,6 +20,18 @@ export const ollama: Provider = {
   address: "http://ollama:11434/v1",
   confirmed_host: "ollama:11434",
   has_key: false,
+  shared: true,
+  updated_at: "2026-12-19T10:00:00Z",
+};
+
+/** A local server with a key: the person's own, never the workshop's. */
+export const router: Provider = {
+  id: "8f0c7c56-0f47-4c3a-9f61-3a3f7f4fd004",
+  kind: "openai_compatible",
+  address: "http://router.local:4000/v1",
+  confirmed_host: "router.local:4000",
+  has_key: true,
+  shared: false,
   updated_at: "2026-12-19T10:00:00Z",
 };
 

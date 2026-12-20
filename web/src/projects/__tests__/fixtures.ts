@@ -52,12 +52,17 @@ export const tavily = {
 
 export const settings = {
   providers: [searxng, brave, tavily],
+  default_provider: null,
   credentials_available: true,
   communities: [
     { domain: "printables.com", name: "Printables", custom: false },
     { domain: "models.example", name: "Model Club", custom: true },
   ],
 } satisfies DiscoverSettings;
+
+export const configuredEngines = {
+  [`GET ${enginesPath}`]: { body: { available: ["Engine one"], selected: ["Engine one"] } },
+};
 
 export const withMakerWorld = {
   ...settings,

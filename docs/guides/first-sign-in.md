@@ -35,4 +35,6 @@ Each start replaces the code, so after a restart only the newest one works. If t
 3. Choose the name people here will see.
 4. Press Set up with a passkey and let the browser make one, or Set up with one of the providers listed and sign in there.
 
-That makes the first profile, and the code stops working. Everyone after you needs an invite code from **Settings → General → People**. When everyone who should have a profile has one, turn on **Require sign-in** in **Settings → General → Sign-in** so the workshop stops being open to anyone who can reach it.
+That makes the first profile an **Admin**, and the code stops working. Admins invite new Members from **Settings → General → People**. Turn on **Require sign-in** in **Settings → General → Sign-in** to close the workshop to signed-out visitors.
+
+Already have profiles? Follow the [upgrade and recovery steps](../development/workshop-permissions.md#bootstrap-and-upgrade). A workshop with several existing profiles needs the deployment maintainer to nominate its first Admin.

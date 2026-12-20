@@ -11,18 +11,21 @@ export type SearchProviderInfo = {
   terms_url: string | null;
   has_api_key: boolean;
   key_needs_replacement: boolean;
+  key_refused?: boolean;
   connection_revision: string;
   checked_at: number | null;
   connection_error: string | null;
 };
 export type DiscoverSettings = {
   providers: SearchProviderInfo[];
+  default_provider?: string | null;
   credentials_available: boolean;
   communities: (Community & { custom: boolean })[];
 };
 export type SettingsAction =
   | { action: "save_provider"; provider: string; api_key: string }
   | { action: "remove_provider"; provider: string; connection_revision: string }
+  | { action: "set_default_provider"; default_provider: string | null }
   | { action: "add_community"; community: Community }
   | { action: "remove_community"; domain: string };
 export type SearchScope = { provider: string; query: string; domains: string[]; page?: number };
@@ -46,7 +49,9 @@ type SearchPage = {
   failed_engines?: string[];
 };
 export type SearxngSearchIssue = "searxng_engines_required" | "searxng_engines_missing" | "searxng_engines_changed";
-type SearchReply = ({ kind: "results" } & SearchPage) | { kind: "scope_too_long" | SearxngSearchIssue };
+type SearchReply =
+  | ({ kind: "results" } & SearchPage)
+  | { kind: "scope_too_long" | "search_provider_setup_required" | SearxngSearchIssue };
 export type SearxngEngines = { available: string[] | null; selected: string[] };
 type SearxngTestResult = { partial: boolean; failed_engines: string[] };
 
@@ -147,11 +152,15 @@ function engineDetails({ searxng_revision, searxng_engines, failed_engines }: Se
 
 async function searchIssue(response: Response, builtin: boolean) {
   const { status } = response;
-  if (status !== 422 && !(builtin && status === 409)) return;
+  if (status !== 422 && status !== 409) return;
   const error: { code?: unknown } | null = await response.json().catch(() => null);
-  const code = error?.code;
+  return knownSearchIssue(status, builtin, error?.code);
+}
+
+function knownSearchIssue(status: number, builtin: boolean, code: unknown) {
   if (status === 422 && code === "scope_too_long") return code;
-  if (status === 409 && isSearxngSearchIssue(code)) return code;
+  if (!builtin && code === "search_provider_setup_required") return code;
+  if (builtin && status === 409 && isSearxngSearchIssue(code)) return code;
 }
 
 export function isSearxngSearchIssue(code: unknown): code is SearxngSearchIssue {

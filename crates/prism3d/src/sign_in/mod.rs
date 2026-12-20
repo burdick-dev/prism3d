@@ -10,6 +10,7 @@ mod passkey_codes;
 mod passkey_store;
 mod passkeys;
 mod people;
+pub mod permissions;
 mod policy;
 mod preset;
 mod profiles;

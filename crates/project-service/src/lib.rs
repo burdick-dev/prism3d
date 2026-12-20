@@ -1,11 +1,13 @@
 //! Project service startup and routing.
 
+mod community;
 mod config;
 mod description;
 mod designs;
 mod discover;
 mod library;
 pub mod three_mf;
+mod vault;
 
 use std::net::SocketAddr;
 
@@ -37,7 +39,7 @@ pub async fn start(database_url: &str, bind: SocketAddr) -> Result<(TcpListener,
 pub async fn start_configured(
     database_url: &str,
     bind: SocketAddr,
-    config: Config,
+    mut config: Config,
 ) -> Result<(TcpListener, Router), String> {
     let pool = PgPool::connect(database_url)
         .await
@@ -70,6 +72,7 @@ pub async fn start_configured(
     let router = router
         .merge(designs::routes(pool.clone()))
         .merge(library::routes(pool.clone(), &config))
+        .merge(community::routes(pool.clone(), config.community.take()))
         .merge(discover::routes(pool, config)?);
     let listener = TcpListener::bind(bind)
         .await

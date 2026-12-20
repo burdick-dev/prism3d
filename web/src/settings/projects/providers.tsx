@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import type { DiscoverSettings, SearchProviderInfo } from "../../projects/data/api";
 import { Banner, Button } from "../../ui";
 import { ScopeBadge } from "../heading";
+import { CheckedTime } from "./checked-time";
 import { ProviderDialog } from "./provider-dialog";
 import { requestLimit, type useEditor } from "./use-editor";
 import { useBuiltInCheck, useProviderCheck } from "./use-provider-check";
@@ -16,7 +17,7 @@ export function SearchProviders({ settings, editor }: { settings: DiscoverSettin
   const installed = providers.some(({ id }) => id === "searxng");
   const hosted = providers.filter(({ id }) => id !== "searxng");
   return (
-    <section className="settings-card search-providers" aria-labelledby={title}>
+    <section className="settings-card connection-list" aria-labelledby={title}>
       <div className="settings-heading-row">
         <h3 id={title}>Search providers</h3>
         <ScopeBadge scope="Your profile" />
@@ -50,7 +51,7 @@ function HostedSetup({ available, count }: { available: boolean; count: number }
 
 function BuiltInSearch({ installed }: { installed: boolean }) {
   return (
-    <fieldset className="search-provider" aria-label="SearXNG">
+    <fieldset className="connection-row" aria-label="SearXNG">
       {installed ? (
         <InstalledSearch />
       ) : (
@@ -102,7 +103,7 @@ function HostedProvider({ provider, vault, editor }: { provider: SearchProviderI
   const status = <ConnectionStatus provider={provider} vault={vault} check={check} />;
   return (
     <>
-      <fieldset className="search-provider" aria-label={name}>
+      <fieldset className="connection-row" aria-label={name}>
         <div>
           <strong ref={heading} tabIndex={-1}>
             {name}
@@ -172,13 +173,10 @@ function ConnectionStatus({
 
 function CheckResult({ checkedAt, failed }: { checkedAt: number | null; failed: boolean }) {
   if (checkedAt === null) return <>Saved · Not checked yet</>;
-  const checked = new Date(checkedAt * 1000);
   return (
     <>
       {failed ? <span className="check-failed">Not connected</span> : <span className="check-passed">Connected</span>}
-      <time dateTime={checked.toISOString()}>
-        Checked {checked.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
-      </time>
+      <CheckedTime seconds={checkedAt} />
     </>
   );
 }

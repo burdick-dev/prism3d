@@ -5,6 +5,9 @@ services:
   projects:
     environment:
       PROJECT_SEARXNG_ENABLED: "false"
+      PROJECT_COMMUNITY_KEY: ""
+      PROJECT_MYMINIFACTORY_CLIENT_ID: ""
+      PROJECT_MYMINIFACTORY_CLIENT_SECRET: ""
       PROJECT_STORAGE_ROOTS: '{"Test drive":"/mnt/archive"}'
       PROJECT_INBOXES: '{"Downloads":{"path":"/mnt/inbox","access":"workshop"}}'
     volumes:

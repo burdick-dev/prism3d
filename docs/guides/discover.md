@@ -2,7 +2,7 @@
 
 From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Library → Discover** (`/projects/`) and sign in with your [Prism3D profile](first-sign-in.md). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
 
-1. Choose one search provider and select one or more model sites. **Settings → Library → Discover communities** lets you add public domains to your own filters.
+1. Choose one search provider. **Search in** starts with MakerWorld, Printables, Thingiverse, MyMiniFactory and Snapmaker Space selected unless your operator has replaced the default list. Deselect sites to narrow the search. To include other public model sites, add their domains in **Settings → Library → Discover communities**. These additions are private to your profile.
 2. Enter a query and press **Search**. Changing provider keeps your query and sites without sending anything. The results still identify the provider that returned them. There is no automatic fallback.
 3. **Load more** requests another page from the original provider where supported. The count is the number of distinct results loaded, not an estimate of all matching models. If a page fails, retry without losing earlier results. To avoid spending credits on repeated pages, Discover stops when every listing on a nonempty page is already displayed. If filtering removes the entire page, you can still continue when the provider offers another page.
 4. Select a model to see the available pictures and longer excerpt. Opening the preview does not read the listing. **Open on site** opens it separately. [Import this model](projects-library.md) lets you choose a completed file after downloading it yourself.
@@ -58,7 +58,23 @@ Tavily Basic returns at most 20 candidates in one request. Brave supports up to 
 
 ## Community accounts
 
-Search keys are not community logins. This version doesn't connect to Bambu Cloud (MakerWorld), Printables, Thingiverse or MyMiniFactory. Sign in on the community site itself. Never supply its password or session cookie to Discover.
+Community accounts are optional and private to your Prism3D profile. They do not change public search, model previews, **Open on site** or the file handoff. A search key isn't a community login. Never enter a community password, verification code, cookie or access token in Prism3D.
+
+**Snapmaker Space** is a built-in **Search in** filter for `space.snapmaker.com`. If your operator has replaced the default sites, you can add that domain under **Discover communities**. Use **Open on site** to sign in with your [existing Snapmaker account](https://wiki.snapmaker.com/en/snapmaker_space/FAQ_for_Snapmaker_Space), choose a print profile and download the 3MF. Return to Discover to import the file. Prism3D doesn't link the account or sync your saved models.
+
+**MyMiniFactory** supports connecting and checking an account when the operator has registered the workshop. In **Settings → Library → Community accounts**, choose **Connect**, then sign in and review consent on MyMiniFactory. Return in the same browser, signed into the same Prism3D profile, within ten minutes. The provider handles any MFA. Only the latest attempt can finish. A failed replacement leaves the existing connection intact.
+
+This first integration verifies the grant only. MyMiniFactory describes its `basic` permission broadly: it can include private data and acting on your behalf. Prism3D does not use it to read your library, change anything on the site, fetch pictures, or download files. Decline if you don't want to grant that permission. **Test connection** checks whether access is still active. A request limit or outage is not a revocation. When access expires, use **Reconnect**. Prism3D doesn't retain refresh tokens.
+
+**Disconnect** removes local access and cancels any pending replacement. Imported models and other connections stay in place. MyMiniFactory's published web flow doesn't document a revocation endpoint. To withdraw the site's authorization as well, manage app access at MyMiniFactory or contact its support.
+
+### Enable MyMiniFactory as an operator
+
+1. [Register a web application](https://www.myminifactory.com/pages/for-developers) for your workshop. Set its exact callback to `<PRISM3D_PUBLIC_URL>/api/projects/community-accounts/myminifactory/callback`. Use your HTTPS workshop origin, or `http://localhost:8080` for local use if accepted by the provider. Use this same origin to open Settings. The callback is a browser redirect, not a reason to expose Projects publicly.
+2. Supply `PROJECT_MYMINIFACTORY_CLIENT_ID` and `PROJECT_MYMINIFACTORY_CLIENT_SECRET` through the Projects server's deployment environment. Generate a **separate** `PROJECT_COMMUNITY_KEY` once (32 random bytes in standard base64, e.g. `openssl rand -base64 32` sent directly to your secret manager). Keep it stable, back it up securely outside the repository and do not reuse `PROJECT_DISCOVER_KEY`. Losing it requires reconnecting.
+3. Recreate Projects with those variables and the same Compose files you normally use. Projects reads `PRISM3D_PUBLIC_URL` (default `http://localhost:8080`). For Tailscale or another HTTPS reverse proxy, set it to the exact public origin used for workshop sign-in. Keep request bodies, authorization headers and OAuth callback query strings out of proxy logs. Don't publish rendered Compose configuration containing secrets.
+
+An incomplete registration disables connection attempts without disabling search. If a workshop removes the integration, people can still disconnect stored grants. For the other communities, sign in on the original site. See the [permission decisions](../development/community-accounts.md).
 
 ## Upgrading
 

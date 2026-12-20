@@ -55,18 +55,23 @@ export async function assignSpool(target: Target, code: string, link: boolean) {
   return result;
 }
 
+/** A linked tag identifies one spool. An unclaimed tag can only be linked to an untagged spool. */
+function eligible(chip: Chip, { reading, report, occupants }: ReturnType<typeof destination>) {
+  if (reading?.linked_code && chip.code !== reading.linked_code) return false;
+  return report?.rfid_tag ? !chip.has_rfid : !occupants.includes(chip.code);
+}
+
 /** Search all in-stock spools, including Holding. A report is a hint, never an automatic choice. */
 export function choices(places: Places, target: Target, query: string): Choice[] {
-  const { report, occupants, reading } = destination(target);
+  const slot = destination(target);
   const found: Choice[] = [];
   const suggested: Choice[] = [];
   function include(chip: Chip, from: string) {
-    if (reading?.linked_code && chip.code !== reading.linked_code) return;
-    if (report?.rfid_tag ? chip.has_rfid : occupants.includes(chip.code)) return;
+    if (!eligible(chip, slot)) return;
     const filament = chip.filament;
     const fields = [filament?.brand, filament?.name, filament && materialName(filament.material), chip.color?.name];
     if (!searched(query, chip.code, from, ...fields)) return;
-    const match = report && searched(report.filament, ...fields);
+    const match = slot.report && searched(slot.report.filament, ...fields);
     (match ? suggested : found).push({ chip, from });
   }
   for (const chip of places.not_placed) include(chip, HOLDING);

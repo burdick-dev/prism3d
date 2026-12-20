@@ -12,6 +12,7 @@ use tempfile::{NamedTempFile, TempDir, TempPath};
 
 use super::presentation::Embedded;
 use super::storage::{self, Backend};
+use super::worker::Reader;
 use super::{ApiError, Lease, STORAGE_TIMEOUT, upload, with_codec};
 use crate::three_mf::{self, BlobKey, Limits, StagedPackage};
 
@@ -44,7 +45,7 @@ fn stage_package(
     limits: Limits,
 ) -> Result<Option<StagedPackage>, ApiError> {
     upload::has_3mf_extension(file_name)
-        .then(|| three_mf::stage(input, limits).map_err(upload::stage_error))
+        .then(|| three_mf::stage(Reader(input), limits).map_err(upload::stage_error))
         .transpose()
 }
 
@@ -156,7 +157,7 @@ fn stage_bytes(input: &mut File, size: u64) -> Result<(BlobKey, TempPath), three
     let archive = NamedTempFile::new()?;
     // Use the same envelope as parts without recompressing opaque uploads.
     let mut gzip = GzEncoder::new(BufWriter::new(archive.as_file()), Compression::none());
-    let digest = three_mf::copy_and_hash(input, &mut gzip, "original", size)?;
+    let digest = three_mf::copy_and_hash(&mut Reader(input), &mut gzip, "original", size)?;
     gzip.finish()?.flush()?;
     Ok((digest, archive.into_temp_path()))
 }
@@ -169,9 +170,9 @@ fn read_verified(
 ) -> Result<(), ApiError> {
     let invalid = || ApiError::storage("verify stored blob");
     let input = storage::open_fetched(spool, key).map_err(|_| invalid())?;
-    let mut gzip = GzDecoder::new(BufReader::new(input));
-    let digest =
-        three_mf::copy_and_hash(&mut gzip, &mut output, "blob", size).map_err(|_| invalid())?;
+    let mut gzip = GzDecoder::new(BufReader::new(Reader(input)));
+    let digest = three_mf::copy_and_hash(&mut Reader(&mut gzip), &mut output, "blob", size)
+        .map_err(|_| invalid())?;
     if digest != key
         || !gzip
             .into_inner()
@@ -253,6 +254,48 @@ pub(super) async fn download(
 mod tests {
     use super::*;
     use zip::{ZipWriter, write::SimpleFileOptions};
+
+    #[tokio::test(start_paused = true)]
+    async fn processing_deadline_cancels_a_stalled_capture() {
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let task = tokio::spawn(with_codec((), move || {
+            started.send(()).unwrap();
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(5));
+            Ok(())
+        }));
+        ready.await.unwrap();
+        tokio::time::advance(upload::UPLOAD_TIMEOUT + std::time::Duration::from_secs(1)).await;
+        let result = task.await.unwrap();
+        drop(release);
+        assert_eq!(
+            result.unwrap_err().0,
+            axum::http::StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+
+    #[tokio::test]
+    async fn abandoned_capture_stops_before_reading_the_next_chunk() {
+        let mut input = tempfile::tempfile().unwrap();
+        input.set_len(1024 * 1024).unwrap();
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let (finished, result) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(with_codec((), move || {
+            started.send(()).unwrap();
+            wait.recv().unwrap();
+            let failed = stage_bytes(&mut input, 1024 * 1024).is_err();
+            finished
+                .send((failed, input.stream_position().unwrap()))
+                .unwrap();
+            Ok(())
+        }));
+        ready.await.unwrap();
+        task.abort();
+        assert!(matches!(task.await, Err(err) if err.is_cancelled()));
+        release.send(()).unwrap();
+        assert_eq!(result.await.unwrap(), (true, 0));
+    }
 
     #[test]
     fn ordinary_saves_capture_profile_authorship_before_publication() {

@@ -236,7 +236,7 @@ async fn receive(mut multipart: Multipart) -> Result<Input, ApiError> {
         match field.name() {
             Some("file") if file.is_none() => {
                 let name = file_name(field.file_name().unwrap_or_default())?;
-                file = Some((name, upload::spool(field).await?));
+                file = Some((name, upload::Scratch::default().spool(field).await?));
             }
             _ => fields.read(field).await?,
         }

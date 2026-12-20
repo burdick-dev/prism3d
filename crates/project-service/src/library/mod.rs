@@ -16,6 +16,7 @@ mod snapshots;
 mod storage;
 mod store;
 mod upload;
+mod worker;
 mod working;
 
 use std::collections::BTreeMap;
@@ -217,13 +218,15 @@ async fn with_codec<T: Send + 'static>(
     lease: impl Send + 'static,
     job: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
-    tokio::task::spawn_blocking(move || {
-        // The blocking task can still be running after a client disconnects.
-        let _lease = lease;
-        job()
-    })
-    .await
-    .map_err(|_| ApiError::internal("process project file"))?
+    let task = worker::run(lease, "process project file", job);
+    tokio::time::timeout(upload::UPLOAD_TIMEOUT, task)
+        .await
+        .map_err(|_| {
+            ApiError(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "File processing timed out.",
+            )
+        })??
 }
 
 pub(crate) fn credential_free_http_url(value: &str) -> Option<Url> {

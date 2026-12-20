@@ -70,12 +70,12 @@ function DiscoverSettingsPanel({ unavailable, ...props }: DiscoverPanelProps & {
 
 function DiscoverSettingsContent({ settings, editor }: DiscoverPanelProps) {
   if (settings.isPending) return <p>Loading Discover settings…</p>;
-  if (settings.isError) {
+  if (!settings.data || (settings.isError && editor.feedback?.kind === "reload-error")) {
     return <SettingsUnavailable editor={editor} retrying={settings.isFetching} />;
   }
   return (
     <>
-      <EditorStatus busy={editor.busy} feedback={editor.feedback} />
+      <EditorStatus operation={editor.operation} feedback={editor.feedback} />
       <SearchProvider settings={settings.data} editor={editor} />
       <Communities settings={settings.data} editor={editor} />
     </>
@@ -98,9 +98,16 @@ function SettingsUnavailable({ editor, retrying }: { editor: ReturnType<typeof u
   );
 }
 
-function EditorStatus({ busy, feedback }: Pick<ReturnType<typeof useEditor>, "busy" | "feedback">) {
-  if (busy) return <p role="status">Updating Discover settings…</p>;
-  if (feedback?.kind === "error") return <Banner>{feedback.message}</Banner>;
-  if (feedback?.kind === "success") return <p role="status">{feedback.message}</p>;
+function EditorStatus({ operation, feedback }: Pick<ReturnType<typeof useEditor>, "operation" | "feedback">) {
+  if (isCommunityChange(operation)) return <p role="status">Updating Discover settings…</p>;
+  if (!feedback) return null;
+  if (feedback.kind === "error" && isCommunityChange(feedback.action)) return <Banner>{feedback.message}</Banner>;
+  if (feedback.kind === "success" && feedback.action !== "test_provider") {
+    return <p role="status">{feedback.message}</p>;
+  }
   return null;
+}
+
+function isCommunityChange(action: ReturnType<typeof useEditor>["operation"]) {
+  return action === "add_community" || action === "remove_community";
 }

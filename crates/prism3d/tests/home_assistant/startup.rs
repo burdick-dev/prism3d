@@ -1,0 +1,159 @@
+//! Exercise the production binary, not the in-process app fixture.
+
+use std::net::SocketAddr;
+use std::process::Stdio;
+
+use base64::{Engine, engine::general_purpose::STANDARD};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::process::{Child, ChildStdout, Command};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
+
+use super::*;
+
+#[tokio::test]
+async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
+    let db = test_support::migrated_by_prism3d().await;
+    let url = home_assistant().await;
+    sqlx::query("insert into home_assistant_connection (url, access_token) values ($1, $2)")
+        .bind(&url)
+        .bind(TOKEN)
+        .execute(&db.pool)
+        .await
+        .expect("seed saved Home Assistant connection");
+
+    let mut server = command(&db.url).spawn().expect("start prism3d");
+    let mut output = BufReader::new(server.stdout.take().expect("startup stdout"));
+    let mut logs = String::new();
+    let address = ready_address(&mut output, &mut logs).await;
+    let http = common::client();
+    let settings = format!("http://{address}{SETTINGS}");
+    let saved = timeout(Duration::from_secs(5), connected_settings(&http, &settings))
+        .await
+        .expect("the saved connection should be checked on startup");
+    assert_eq!(saved["url"], url);
+    assert!(saved.get("token").is_none());
+
+    stop(&mut server).await;
+    output
+        .read_to_string(&mut logs)
+        .await
+        .expect("read startup logs");
+    assert!(!logs.contains(TOKEN), "protocol trace exposed the token");
+}
+
+#[tokio::test]
+async fn the_binary_exits_with_a_printer_event_stream_open() {
+    let db = test_support::postgres().await;
+    let mut server = command(&db.url).spawn().expect("start prism3d");
+    let mut output = BufReader::new(server.stdout.take().expect("startup stdout"));
+    let address = ready_address(&mut output, &mut String::new()).await;
+    let http = common::client();
+    let events = open_printer_events(&http, address).await;
+    stop(&mut server).await;
+    // Keep the response alive until after the process exits; the client doesn't close it.
+    drop(events);
+}
+
+async fn stop(server: &mut Child) {
+    let pid = server.id().expect("prism3d process id").to_string();
+    let sent = Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .await
+        .expect("send SIGTERM");
+    assert!(sent.success());
+    let status = timeout(Duration::from_secs(5), server.wait())
+        .await
+        .expect("prism3d should exit after SIGTERM")
+        .expect("wait for prism3d");
+    assert!(status.success(), "prism3d exited with {status}");
+}
+
+#[tokio::test]
+async fn the_binary_reports_when_home_assistant_settings_cannot_be_loaded() {
+    let db = test_support::migrated_by_prism3d().await;
+    sqlx::query("alter table home_assistant_connection rename to unavailable_connection")
+        .execute(&db.pool)
+        .await
+        .expect("simulate missing Home Assistant settings");
+    let result = timeout(
+        Duration::from_secs(10),
+        command(&db.url).env_remove("RUST_LOG").output(),
+    )
+    .await
+    .expect("prism3d should stop on a startup error")
+    .expect("run prism3d");
+    assert!(!result.status.success());
+    let logs = String::from_utf8_lossy(&result.stdout);
+    assert!(logs.contains("Home Assistant settings could not be loaded"));
+    assert!(!logs.contains("unavailable_connection"));
+}
+
+async fn open_printer_events(http: &Client, address: SocketAddr) -> Response {
+    let mut stream = timeout(
+        Duration::from_secs(5),
+        http.get(format!("http://{address}/api/printers/events"))
+            .send(),
+    )
+    .await
+    .expect("the printer events stream should open")
+    .expect("request printer events");
+    assert_eq!(stream.status(), StatusCode::OK);
+    assert_eq!(stream.headers()["content-type"], "text/event-stream");
+    let first = timeout(Duration::from_secs(5), stream.chunk())
+        .await
+        .expect("the opening event should arrive")
+        .expect("read the opening event")
+        .expect("event stream should stay open");
+    assert_eq!(&first[..], b": open\n\n");
+    stream
+}
+
+async fn connected_settings(http: &Client, settings: &str) -> Value {
+    loop {
+        let saved = read_json(http, settings).await;
+        if saved["status"]["state"] == "connected" {
+            return saved;
+        }
+        sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn command(database: &str) -> Command {
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).expect("generate a disposable session key");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
+    command.env_clear();
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", profile);
+    }
+    command
+        .env("DATABASE_URL", database)
+        .env("PRISM3D_BIND", "127.0.0.1:0")
+        .env("PRISM3D_PUBLIC_URL", "http://localhost")
+        .env("PRISM3D_SESSION_KEY", STANDARD.encode(key))
+        .env("RUST_LOG", "prism3d=info,tungstenite::protocol=trace")
+        .env("NO_COLOR", "1")
+        .stdout(Stdio::piped())
+        .kill_on_drop(true);
+    command
+}
+
+async fn ready_address(output: &mut BufReader<ChildStdout>, logs: &mut String) -> SocketAddr {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let start = logs.len();
+        let bytes = timeout_at(deadline, output.read_line(logs))
+            .await
+            .expect("prism3d should start listening")
+            .expect("read prism3d logs");
+        assert!(bytes > 0, "prism3d exited before listening");
+        if let Some((_, address)) = logs[start..].split_once("address=Ok(") {
+            return address
+                .trim()
+                .trim_end_matches(')')
+                .parse()
+                .expect("bound address");
+        }
+    }
+}

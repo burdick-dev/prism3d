@@ -219,6 +219,7 @@ async fn overlapping_rustfs_fixtures_share_a_server_but_isolate_the_same_key() {
 
 struct Api {
     postgres: Arc<test_support::Postgres>,
+    router: axum::Router,
     server: tokio::task::JoinHandle<Result<(), std::io::Error>>,
     endpoint: String,
     client: Client,
@@ -236,6 +237,7 @@ impl Api {
                 .unwrap();
         Self {
             postgres,
+            router: router.clone(),
             endpoint: format!(
                 "http://{}/api/projects/library",
                 listener.local_addr().unwrap()

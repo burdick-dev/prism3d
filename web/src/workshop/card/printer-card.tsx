@@ -18,6 +18,7 @@ import { FilamentMonitoring } from "./filament-details";
 import { CardJob } from "./job";
 import { Machine } from "./machine";
 import { CardMenu } from "./menu";
+import { useConnectionMenu, useLocalMatch } from "./prusa-connections";
 import { CardNozzles } from "./readings";
 import { LastTemperatures, Temperatures } from "./temperatures";
 
@@ -38,7 +39,7 @@ export type CameraSlot = { feed: ReactNode; open: boolean; onToggle: () => void 
 
 /** Without `actions` the card only shows the printer; with them it offers its menu and controls. */
 export function PrinterCard({
-  printer,
+  printer: source,
   printTotal,
   actions,
   disclosure,
@@ -57,24 +58,29 @@ export function PrinterCard({
   powerReading?: PrinterPowerReading;
   refreshPower?: () => void;
 }) {
+  const link = useLocalMatch(source.id);
+  // Heater graphs, history and controls always use the real workshop ID,
+  // even when the signed-in viewer has a separate Buddy3D camera.
+  const printer = link?.local ?? source;
   const state = reach(printer);
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
   const showDetails = disclosure?.expanded ?? true;
   return (
     <PrinterCardFrame
-      printer={printer}
+      printer={source}
       state={state}
       actions={actions}
       disclosure={disclosure}
-      cameraButton={online && <CameraHeaderButton printer={printer} cameraSlot={cameraSlot} />}
+      cameraButton={online && <CameraHeaderButton printer={source} cameraSlot={cameraSlot} />}
       headerAction={headerAction}
       details={<CardReadings printer={printer} state={state} actions={actions} />}
       footer={
         <CardControls printer={printer} actions={actions} powerReading={powerReading} refreshPower={refreshPower} />
       }
     >
-      {cameraSlot ? cameraSlot.feed : online && <CardCameraFeed printer={printer} onControl={actions?.onControl} />}
+      {cameraSlot ? cameraSlot.feed : online && <CardCameraFeed printer={source} onControl={actions?.onControl} />}
+      {link && <p className="job-detail prusa-route">PrusaLink · Local · Prusa Connect on standby</p>}
       {online ? (
         <CardFacts
           details={details}
@@ -115,6 +121,8 @@ export function PrinterCardFrame({
 }) {
   const readingsId = useId();
   const showDetails = disclosure?.expanded ?? true;
+  const { shared, connection } = useConnectionMenu(printer);
+  const menu = shared ?? actions;
   return (
     <article className={`card ${state}`} aria-label={printer.name}>
       <header>
@@ -129,7 +137,15 @@ export function PrinterCardFrame({
         </div>
         <div className="card-tools">
           {cameraButton}
-          {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
+          {menu ? (
+            <CardMenu
+              name={printer.name}
+              onEdit={menu.onEdit}
+              onRemove={menu.onRemove}
+              shared={!!shared}
+              connection={connection}
+            />
+          ) : null}
           {disclosure ? <DetailsDisclosure name={printer.name} panel={readingsId} {...disclosure} /> : null}
           {headerAction}
         </div>

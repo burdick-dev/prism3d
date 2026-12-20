@@ -43,7 +43,7 @@ pub(super) struct PrinterView {
     developer_mode: Option<DeveloperMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bambu_controls: Option<BambuControls>,
-    /// The binding a Bambu setup draft saw, not a credential.
+    /// Identifies the current local connection, never a cloud binding or credential.
     #[serde(skip_serializing_if = "Option::is_none")]
     connection_revision: Option<Uuid>,
     details: Details,
@@ -152,7 +152,9 @@ impl PrinterView {
             developer_mode,
             bambu_controls: developer_mode
                 .map(|mode| BambuControls::effective(mode, printer.bambu_manual)),
-            connection_revision: developer_mode.map(|_| printer.connection_revision),
+            connection_revision: (developer_mode.is_some()
+                || model.protocol == super::Protocol::PrusaLink)
+                .then_some(printer.connection_revision),
             details,
             errors,
             settable,

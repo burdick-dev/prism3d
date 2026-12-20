@@ -6,17 +6,20 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 mod connection;
+mod creation;
 mod observation;
 mod poll;
 
 pub(super) use connection::manual_for;
 pub use connection::{Connection, connection, connections};
+pub(crate) use creation::NewPrinter;
+pub(super) use creation::prusalink_match;
 pub(super) use observation::{record_mode, reset_modes};
 
 pub(super) use poll::record;
 
 use super::errors::Raised;
-use super::protocol::{BambuControls, DeveloperMode, Target};
+use super::protocol::{DeveloperMode, Target};
 use super::status::Details;
 use super::status::Slot;
 use super::status::Toolhead;
@@ -112,35 +115,6 @@ pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::E
     ))
     .bind(id)
     .fetch_optional(pool)
-    .await
-}
-
-pub(super) async fn insert(
-    pool: &PgPool,
-    name: &str,
-    location: Option<&str>,
-    target: Target<'_>,
-    model: &super::Model,
-    access: Option<(DeveloperMode, BambuControls)>,
-) -> Result<(Uuid, Uuid), sqlx::Error> {
-    let id = Uuid::new_v4();
-    sqlx::query_as(
-        "insert into printers (id, name, protocol, address, access_token, status, model, access_user, serial, location, developer_mode, bambu_manual)
-         values ($1, $2, $6, $3, $4, 'connected', $5, $7, $8, $9, coalesce($10, 'unverified'), $11)
-         returning id, connection_revision",
-    )
-    .bind(id)
-    .bind(name.trim())
-    .bind(target.address)
-    .bind(target.secret)
-    .bind(model.id)
-    .bind(model.protocol.as_str())
-    .bind(target.username)
-    .bind(target.serial)
-    .bind(location)
-    .bind(access.map(|(mode, _)| mode.as_str()))
-    .bind(access.is_some_and(|(_, controls)| controls == BambuControls::Manual))
-    .fetch_one(pool)
     .await
 }
 

@@ -78,7 +78,7 @@ impl Sessions {
 
     /// Serialize binding changes and session replacement with Bambu observations and publishing.
     /// No caller holds this while waiting for a status report over the network.
-    pub(super) fn configuration(&self) -> &tokio::sync::Mutex<()> {
+    pub(crate) fn configuration(&self) -> &tokio::sync::Mutex<()> {
         &self.configuration
     }
 

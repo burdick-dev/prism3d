@@ -11,6 +11,8 @@ export const notices = {
   bambuCertificate:
     "Prism3D could not verify the Bambu printer's certificate. Check the printer's address and serial number.",
   newBambuCode: "Enter the LAN access code for the new address. The saved code is only used at the old address.",
+  newPrusaLinkKey: "Enter the PrusaLink API key for the new address or forget the saved key.",
+  needsPrusaLinkKey: "This printer requires a PrusaLink API key. Enter it and try again.",
   developerMode:
     "The printer is not in Developer Mode. Turn on LAN Only mode and Developer Mode on the printer, then try again.",
   developerModeUnverified:
@@ -62,6 +64,8 @@ const refusals: Record<string, string> = {
   token: notices.needsKey,
   token_refused: notices.keyRefused,
   new_bambu_access_code: notices.newBambuCode,
+  new_prusalink_key: notices.newPrusaLinkKey,
+  prusalink_key_required: notices.needsPrusaLinkKey,
   serial: notices.needsSerial,
   bambu_certificate: notices.bambuCertificate,
   developer_mode: notices.developerMode,

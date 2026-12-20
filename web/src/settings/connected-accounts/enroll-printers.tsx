@@ -1,17 +1,18 @@
 import { useState } from "react";
 import { Button, Field } from "../../ui";
 import { locationMaxLength } from "../../workshop/data/requests";
-import { type Checks, type Connection, type Enrollment, type Passed, printerKey } from "./api";
-import { printerCount, Step } from "./printer-step";
+import { type Connection, type Enrollment, type Passed, printerKey } from "./api";
+import { printerCount, type Reviewed, Step } from "./printer-step";
 import type { Prusa } from "./use-prusa";
 
-type Props = { state: Prusa; account: Connection; passed: Passed[]; checks: Checks; back: () => void };
+type Props = { state: Prusa; account: Connection; passed: Passed[]; reviewed: Reviewed; back: () => void };
 
-function draft({ id, organization_id, name, proof }: Passed): Enrollment {
-  return { id, organization_id, name, proof, location: null };
+function draft({ id, organization_id, name, proof, local }: Passed): Enrollment {
+  return { id, organization_id, name, proof, location: null, ...(local && { local_id: local.id }) };
 }
 
-export function EnrollPrinters({ state, account, passed, checks, back }: Props) {
+export function EnrollPrinters(props: Props) {
+  const { passed, back } = props;
   const [drafts, setDrafts] = useState(() => passed.map(draft));
   const [confirming, setConfirming] = useState(false);
   const invalid = drafts.some(({ name }) => !name.trim());
@@ -24,15 +25,7 @@ export function EnrollPrinters({ state, account, passed, checks, back }: Props) 
       name: item.name.trim(),
       location: item.location?.trim() || null,
     }));
-    return (
-      <Confirmation
-        state={state}
-        account={account}
-        printers={printers}
-        checks={checks}
-        back={() => setConfirming(false)}
-      />
-    );
+    return <Confirmation {...props} printers={printers} back={() => setConfirming(false)} />;
   }
   return (
     <form
@@ -42,13 +35,14 @@ export function EnrollPrinters({ state, account, passed, checks, back }: Props) 
         if (!invalid) setConfirming(true);
       }}
     >
-      <Step>Choose names and locations for {printerCount(passed.length)}.</Step>
+      <Step>Choose private names and locations for {printerCount(passed.length)}.</Step>
       {drafts.map((item, index) => (
         <fieldset key={printerKey(item)} className="prusa-flow">
           <legend>
             {passed[index].name}
             {item.organization_id && ` · Organization · ${item.organization_id}`}
           </legend>
+          {passed[index].local && <strong>Link to {passed[index].local.name}</strong>}
           <Field
             label="Printer name"
             value={item.name}
@@ -76,34 +70,76 @@ export function EnrollPrinters({ state, account, passed, checks, back }: Props) 
   );
 }
 
-type ConfirmationProps = Omit<Props, "passed"> & { printers: Enrollment[] };
+type ConfirmationProps = Props & { printers: Enrollment[] };
 
-function Confirmation({ state, account, printers, checks, back }: ConfirmationProps) {
-  const count = printerCount(printers.length);
-  const skipped = Array.from(checks).filter(([, { status }]) => status !== "passed");
+function confirmation(passed: Passed[]) {
+  const links = passed.flatMap(({ local }) => (local ? [local.name] : []));
+  const count = printerCount(passed.length);
+  if (!links.length) {
+    return {
+      prompt: `Add ${count} to your Printers page?`,
+      action: `Add ${count}`,
+      pending: "Adding…",
+      done: `${count} added for your profile.`,
+    };
+  }
+  const standalone = passed.length - links.length;
+  const action = standalone
+    ? `Add ${printerCount(standalone)} and link ${printerCount(links.length)}`
+    : links.length === 1
+      ? `Link to ${links[0]}`
+      : `Link ${count}`;
+  return { prompt: `${action}?`, action, pending: "Linking…", done: "Prusa Connect changes saved for your profile." };
+}
+
+function skippedReason(status: string) {
+  if (status === "already_added") return "Already added";
+  return status === "not_matched" ? "Not a match" : "Check failed";
+}
+
+type Row = { item: Enrollment; local: Passed["local"]; account: Connection; added?: boolean };
+
+function EnrollmentRow({ item, local, account, added }: Row) {
+  return (
+    <div className="prusa-row">
+      <span>
+        {item.name}
+        {local && (
+          <small>
+            {added ? "Linked to" : "Link to"} {local.name}
+          </small>
+        )}
+        <small>
+          {item.location ?? "No location"} · Through {account.name}
+          {item.organization_id && ` · Organization · ${item.organization_id}`}
+        </small>
+      </span>
+    </div>
+  );
+}
+
+function Confirmation({ state, account, passed, printers, reviewed, back }: ConfirmationProps) {
+  const { prompt, action, pending, done } = confirmation(passed);
+  const skipped = Array.from(reviewed).filter(([, { status }]) => status !== "passed");
   const add = () => state.start({ action: "enroll", account, printers });
   return (
     <div className="prusa-flow">
-      <Step key={state.added ? "done" : "confirm"}>
-        {state.added ? `${count} added for your profile.` : `Add ${count} to your Printers page?`}
-      </Step>
-      {printers.map((item) => (
-        <div className="prusa-row" key={printerKey(item)}>
-          <span>
-            {item.name}
-            <small>
-              {item.location ?? "No location"} · Through {account.name}
-              {item.organization_id && ` · Organization · ${item.organization_id}`}
-            </small>
-          </span>
-        </div>
+      <Step key={state.added ? "done" : "confirm"}>{state.added ? done : prompt}</Step>
+      {printers.map((item, index) => (
+        <EnrollmentRow
+          key={printerKey(item)}
+          item={item}
+          local={passed[index].local}
+          account={account}
+          added={state.added}
+        />
       ))}
       {skipped.length > 0 && <strong>Not added</strong>}
       {skipped.map(([printer, { status }]) => (
         <div className="prusa-row" key={printerKey(printer)}>
           <span>
             {printer.name}
-            <small>{status === "already_added" ? "Already added" : "Check failed"}</small>
+            <small>{skippedReason(status)}</small>
           </span>
         </div>
       ))}
@@ -113,13 +149,22 @@ function Confirmation({ state, account, printers, checks, back }: ConfirmationPr
         </div>
       ) : (
         <>
-          <p>Only you see these printers through your connection. No other printers on {account.name} will be added.</p>
+          {passed.some(({ local }) => local) ? (
+            <p>
+              Each linked printer keeps one card. The existing workshop setup stays unchanged. Your Prusa account and
+              Connect camera stay private. Linking creates no new history.
+            </p>
+          ) : (
+            <p>
+              Only you see these printers through your connection. No other printers on {account.name} will be added.
+            </p>
+          )}
           <div className="prusa-actions">
             <Button type="button" variant="secondary" disabled={!!state.busy} onClick={back}>
               Back
             </Button>
             <Button type="button" disabled={!!state.busy} onClick={add}>
-              {state.busy ? "Adding…" : `Add ${count}`}
+              {state.busy ? pending : action}
             </Button>
           </div>
         </>

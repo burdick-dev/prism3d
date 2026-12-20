@@ -6,7 +6,7 @@ use sqlx::types::chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{Grant, Registration, Tokens};
+use super::{Failure, Grant, Registration, Tokens};
 use crate::SettingsKey;
 use crate::ai::key_check;
 use crate::error::{ApiError, ApiResult, internal};
@@ -15,6 +15,7 @@ mod camera;
 mod consent;
 mod edit;
 pub(super) mod fleet;
+mod local;
 pub(super) use consent::{Destination, cancel, require_target};
 pub(super) use edit::Edit;
 
@@ -40,10 +41,11 @@ pub(super) struct Saved {
     pub has_printers: bool,
 }
 
-pub(super) enum Check {
+pub(super) enum Check<'a> {
     Renewed,
     Verified,
-    Failed,
+    Polled,
+    Failed(&'a Failure),
 }
 
 pub(super) struct Accounts<'a> {
@@ -132,6 +134,15 @@ impl Accounts<'_> {
     }
 
     pub async fn checkout(&self, action: Action, check: Uuid) -> ApiResult<Saved> {
+        self.lease(self.pool, action, check).await
+    }
+
+    async fn lease<'a>(
+        &self,
+        db: impl sqlx::Executor<'a, Database = Postgres>,
+        action: Action,
+        check: Uuid,
+    ) -> ApiResult<Saved> {
         sqlx::query_as(
             "update prusa_accounts set check_id = $3, check_until = now() + interval '90 seconds'
              where profile_id = $4 and id = $1 and revision = $2 and sealed_grant is not null
@@ -142,7 +153,7 @@ impl Accounts<'_> {
         .bind(action.revision)
         .bind(check)
         .bind(self.profile)
-        .fetch_optional(self.pool)
+        .fetch_optional(db)
         .await
         .map_err(internal("start Prusa check"))?
         .ok_or(STALE)
@@ -174,8 +185,8 @@ impl Accounts<'_> {
         saved: &Saved,
         check: Uuid,
         tokens: Option<&Tokens>,
-        outcome: Check,
-    ) -> ApiResult<()> {
+        outcome: Check<'_>,
+    ) -> ApiResult<Transaction<'_, Postgres>> {
         let context = self.grant_context(saved.id, saved.revision, &saved.subject_hash);
         let sealed = tokens.map(|t| self.seal(&context, t)).transpose()?;
         let mut tx = self.write().await?;
@@ -185,21 +196,32 @@ impl Accounts<'_> {
                 check_until = case when $6 then check_until end,
                 checked_at = case when $5 then now() else checked_at end,
                 verified_check = case when $5 then $3 end
-             where profile_id = $7 and id = $1 and revision = $2 and check_id = $3",
+             where profile_id = $7 and id = $1 and revision = $2 and check_id = $3
+               and (not $8 or check_until > now())",
         )
         .bind(saved.id)
         .bind(saved.revision)
         .bind(check)
         .bind(sealed)
-        .bind(matches!(outcome, Check::Verified))
+        .bind(matches!(outcome, Check::Verified | Check::Polled))
         .bind(matches!(outcome, Check::Renewed))
         .bind(self.profile)
+        .bind(matches!(outcome, Check::Polled))
         .execute(&mut *tx)
         .await
         .map_err(internal("save Prusa check"))?;
         current(result.rows_affected())?;
-        tx.commit().await.map_err(internal("commit Prusa check"))
+        if let Check::Failed(failure) = outcome {
+            self.back_off(&mut tx, saved.id, failure).await?;
+        }
+        // Keep the account locked until the corresponding snapshots are
+        // committed. Another viewer must never see a free lease and old due times.
+        Ok(tx)
     }
+}
+
+pub(super) async fn commit(tx: Transaction<'_, Postgres>) -> ApiResult<()> {
+    tx.commit().await.map_err(internal("commit Prusa check"))
 }
 
 pub(super) async fn disconnect(pool: &PgPool, profile: Uuid, action: Action) -> ApiResult<()> {

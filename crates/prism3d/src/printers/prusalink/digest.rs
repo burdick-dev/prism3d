@@ -17,27 +17,32 @@ pub async fn send(
     method: Method,
     target: Target<'_>,
     path: &str,
-) -> Result<Response, reqwest::Error> {
+) -> Result<Response, ()> {
     let url = format!("{}{path}", target.address);
-    let mut request = http.request(method.clone(), &url);
-    if let Some(key) = target.secret {
-        request = request.header("X-Api-Key", key);
-    }
-    let first = request.send().await?;
+    let Some(password) = target.secret else {
+        return http.request(method, url).send().await.map_err(|_| ());
+    };
+    // reqwest does not strip X-Api-Key on redirects. Keep both attempts direct.
+    let direct = super::direct_client().ok_or(())?;
+    let first = direct
+        .request(method.clone(), &url)
+        .header("X-Api-Key", password)
+        .send()
+        .await
+        .map_err(|_| ())?;
     if first.status() != reqwest::StatusCode::UNAUTHORIZED {
         return Ok(first);
     }
-    let Some(password) = target.secret else {
-        return Ok(first);
-    };
     let username = target.username.unwrap_or(DIGEST_USER);
     let Some(answer) = answer(&first, username, password, &method, path) else {
         return Ok(first);
     };
-    http.request(method, &url)
+    direct
+        .request(method, &url)
         .header(AUTHORIZATION, answer)
         .send()
         .await
+        .map_err(|_| ())
 }
 
 fn answer(

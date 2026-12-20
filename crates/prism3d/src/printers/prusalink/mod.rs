@@ -4,6 +4,8 @@
 mod digest;
 mod readings;
 
+use std::sync::LazyLock;
+
 use reqwest::Method;
 use reqwest::StatusCode;
 use serde_json::Value;
@@ -34,10 +36,14 @@ pub fn normalize_address(input: &str) -> Result<String, &'static str> {
     if scheme != "http" && scheme != "https" {
         return Err("address must be http or https");
     }
-    if rest.is_empty() || rest.contains([' ', '@', '#', '?', '\\', '/']) {
+    if rest.is_empty()
+        || rest.contains([' ', '@', '#', '?', '\\', '/'])
+        || rest.chars().any(char::is_control)
+    {
         return Err("address must be the PrusaLink host");
     }
-    Ok(with_scheme)
+    let url = url::Url::parse(&with_scheme).map_err(|_| "address must be the PrusaLink host")?;
+    Ok(url.origin().ascii_serialization())
 }
 
 /// `/api/version` needs the Digest sign-in, so it tests the address and the password at once.
@@ -48,9 +54,24 @@ pub async fn probe(http: &reqwest::Client, target: Target<'_>) -> Result<(), Pro
     match response.status() {
         status if status.is_success() => Ok(()),
         StatusCode::UNAUTHORIZED if target.secret.is_none() => Err(ProbeError::NeedsToken),
-        StatusCode::UNAUTHORIZED => Err(ProbeError::BadToken),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(ProbeError::BadToken),
         _ => Err(ProbeError::Unreachable),
     }
+}
+
+/// A setup probe does not open a session or record a job. Never follow a
+/// redirect with the key, or rely on an anonymous info response for identity.
+pub(super) async fn verify_hardware(target: Target<'_>) -> Result<Option<[u8; 32]>, ProbeError> {
+    let direct = direct_client().ok_or(ProbeError::Unreachable)?;
+    probe(direct, target).await?;
+    let status = Live::default()
+        .status(direct, target)
+        .await
+        .map_err(|()| ProbeError::Unreachable)?;
+    if status.job_state.is_none() {
+        return Err(ProbeError::Silent);
+    }
+    Ok(status.readings.and_then(|r| r.hardware))
 }
 
 /// The nozzle and hardware digest come from the same once-per-connection lookup.
@@ -85,20 +106,29 @@ impl Live {
     }
 }
 
+/// Pool direct connections across polls, without changing the workshop's shared client.
+fn direct_client() -> Option<&'static reqwest::Client> {
+    static DIRECT: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .ok()
+    });
+    DIRECT.as_ref()
+}
+
 /// Only a direct rejection followed by a successful signed read proves that info requires
 /// credentials. Checking the final URL would miss redirects back to the original endpoint.
 async fn printer_info(http: &reqwest::Client, target: Target<'_>) -> Option<(Value, bool)> {
     const INFO: &str = "/api/v1/info";
-    let direct = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .ok()?;
+    let direct = direct_client()?;
     let url = format!("{}{INFO}", target.address);
     let anonymous = direct.get(&url).send().await.ok()?;
     match anonymous.status() {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN if target.secret.is_some() => {
-            Some((get_json(&direct, target, INFO).await.ok()??, true))
+            Some((get_json(direct, target, INFO).await.ok()??, true))
         }
         status if status.is_redirection() => {
             // Let the normal client follow redirects for nozzle data only, without the key.
@@ -146,9 +176,7 @@ async fn get_json(
     target: Target<'_>,
     path: &str,
 ) -> Result<Option<Value>, ()> {
-    let response = digest::send(http, Method::GET, target, path)
-        .await
-        .map_err(|_| ())?;
+    let response = digest::send(http, Method::GET, target, path).await?;
     read_json(response).await
 }
 
@@ -210,10 +238,16 @@ mod tests {
             "http://core-one.local"
         );
         assert_eq!(
+            normalize_address("http://CORE-ONE.local:80/").unwrap(),
+            "http://core-one.local"
+        );
+        assert_eq!(
             normalize_address("http://192.168.1.20:8080/").unwrap(),
             "http://192.168.1.20:8080"
         );
         assert!(normalize_address("http://core-one.local/api").is_err());
+        assert!(normalize_address("core-one.local:invalid").is_err());
+        assert!(normalize_address("core-one.\nlocal").is_err());
         assert!(normalize_address("ftp://core-one.local").is_err());
         assert!(normalize_address(" ").is_err());
     }

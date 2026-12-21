@@ -195,7 +195,7 @@ async fn grouped_receipt_survives_retries_and_restart_without_publishing_file_ac
 }
 
 #[tokio::test]
-async fn invalid_plate_selections_and_forged_or_stale_sessions_never_create_work() {
+async fn invalid_plate_selections_never_create_work() {
     let w = Workshop::new().await;
     let key = Uuid::new_v4();
     let loose = plate(1);
@@ -224,6 +224,13 @@ async fn invalid_plate_selections_and_forged_or_stale_sessions_never_create_work
     ] {
         assert!(matches!(w.group(key, bad).await, Err(Error::Invalid)));
     }
+    assert!(w.queue().await.is_empty());
+}
+
+#[tokio::test]
+async fn forged_or_stale_sessions_cannot_read_or_submit_work() {
+    let w = Workshop::new().await;
+    let key = Uuid::new_v4();
     let mut guest = HeaderMap::new();
     guest.insert("x-prism3d-profile", w.owner.to_string().parse().unwrap());
     guest.insert("x-prism3d-role", "admin".parse().unwrap());
@@ -293,6 +300,7 @@ async fn four_plate_copies_can_be_shared_without_overbooking_the_last_one() {
         results => panic!("expected exactly one claim: {results:?}"),
     };
     w.result(last, Outcome::Accepted).await;
+    assert!(!w.reserve(last).await.unwrap());
     assert!(matches!(w.reserve(job(&p, b)).await, Err(Error::Conflict)));
     let queue = w.queue().await;
     assert_eq!(queue[0]["completed"], 4);

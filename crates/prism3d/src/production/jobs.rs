@@ -60,18 +60,8 @@ pub async fn claim(state: &AppState, headers: &HeaderMap, job: Claim) -> Result<
     {
         return Err(Error::Forbidden);
     }
-    let existing = sqlx::query_as::<_, Claim>(
-        "select id,request_id,printer_id,replaces from production_jobs where id=$1",
-    )
-    .bind(job.id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if let Some(saved) = existing {
-        return if saved == job {
-            Ok(false)
-        } else {
-            Err(Error::Conflict)
-        };
+    if job.replayed(&mut tx).await? {
+        return Ok(false);
     }
     if job.id == job.request_id
         || demand
@@ -102,6 +92,22 @@ pub async fn claim(state: &AppState, headers: &HeaderMap, job: Claim) -> Result<
 }
 
 impl Claim {
+    /// A lost receipt must still be recognizable after the printer becomes
+    /// busy or the job ends. Never reuse an ID for a different decision.
+    async fn replayed(self, db: &mut PgConnection) -> Result<bool, Error> {
+        let existing = sqlx::query_as::<_, Self>(
+            "select id,request_id,printer_id,replaces from production_jobs where id=$1",
+        )
+        .bind(self.id)
+        .fetch_optional(db)
+        .await?;
+        match existing {
+            None => Ok(false),
+            Some(saved) if saved == self => Ok(true),
+            Some(_) => Err(Error::Conflict),
+        }
+    }
+
     async fn has_capacity(self, db: &mut PgConnection, copies: i32) -> sqlx::Result<bool> {
         if let Some(previous) = self.replaces {
             return sqlx::query_scalar(

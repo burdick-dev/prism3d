@@ -56,6 +56,7 @@ pub(in crate::printers) async fn record(
              light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
              details = CASE WHEN $6 THEN $15 ELSE details END,
              prusa_hardware = CASE WHEN $19 THEN $23 ELSE prusa_hardware END,
+             snapmaker_hardware = $24,
              errors = CASE WHEN $19 THEN $20 ELSE errors END,
              door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END,
              developer_mode = CASE WHEN NOT $19 THEN 'unverified' ELSE developer_mode END,
@@ -87,6 +88,7 @@ pub(in crate::printers) async fn record(
     .bind(update.errors.iter().any(|error| error.message == DOOR_OPEN))
     .bind(printer.revision)
     .bind(readings.and_then(|r| r.hardware))
+    .bind(readings.and_then(|r| r.snapmaker_hardware))
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

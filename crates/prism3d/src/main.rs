@@ -14,10 +14,12 @@ use tracing_subscriber::util::SubscriberInitExt;
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::registry()
-        // Tungstenite logs frame payloads (including HA auth) and peer close reasons.
+        // Tungstenite logs frame payloads, close reasons and raw handshake
+        // headers (including Moonraker keys). Keep them out of trace logs.
         // This filter applies even when RUST_LOG requests protocol tracing.
         .with(tracing_subscriber::filter::filter_fn(|metadata| {
             !metadata.target().starts_with("tungstenite::protocol")
+                && !metadata.target().starts_with("tungstenite::handshake")
         }))
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()

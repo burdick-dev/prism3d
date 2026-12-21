@@ -51,6 +51,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
         remaining_seconds: number(job, "time_remaining"),
         readings: Some(Readings {
             hardware: None,
+            snapmaker_hardware: None,
             nozzle,
             bed: number(Some(printer), "temp_bed"),
             chamber: None,

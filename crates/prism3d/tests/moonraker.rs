@@ -24,6 +24,8 @@ use anonymous::equipment as common;
 mod fleet;
 #[path = "moonraker/print_faults.rs"]
 mod print_faults;
+#[path = "moonraker/u1_metadata.rs"]
+mod u1_metadata;
 
 #[derive(Clone)]
 struct Moonraker {

@@ -100,7 +100,7 @@ The local loop runs sequentially. For CI wall time measure from the first shard 
 
 ## Coverage
 
-On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests send the reports from their existing test jobs to both services after tests pass. A Repowise upload failure warns without failing CI.
+On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests publish once scripts, lint and the selected Rust and web checks pass, without waiting for Playwright. An E2E failure still blocks `Repository` but does not prevent coverage feedback. A Repowise upload failure warns without failing CI.
 
 The `coverage` job checks every expected LCOV file before uploading any of them. It waits for Codecov to merge the `rust` and/or `web` uploads for this commit, run and attempt before calling `send-notifications`. `manual_trigger` keeps Codecov from judging an incomplete upload. Codecov must not wait for other CI checks because `Repository` waits for Codecov.
 

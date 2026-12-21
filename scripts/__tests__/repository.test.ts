@@ -36,6 +36,14 @@ test("Repository always evaluates all other jobs, including new ones", () => {
   expect(gate.needs.toSorted()).toEqual(Object.keys(workflow.jobs).filter((name) => name !== "repository").sort());
 });
 
+test("coverage can start before E2E finishes, but Repository still requires both", () => {
+  const jobs = results(true, true);
+  const needs = workflow.jobs.coverage.needs;
+  expect(needs.toSorted()).toEqual(["changes", "lint", "rust", "scripts", "web"]);
+  jobs.e2e.result = "failure";
+  expect(evaluate(jobs).error).toContain("e2e");
+});
+
 test.each([
   [true, true],
   [true, false],

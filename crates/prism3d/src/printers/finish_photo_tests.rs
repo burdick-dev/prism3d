@@ -14,6 +14,7 @@ fn status(state: &str, name: &str) -> PrinterStatus {
         job_id: None,
         job_progress: None,
         print_duration: None,
+        filament_flowed: false,
         remaining_seconds: None,
         readings: None,
     }

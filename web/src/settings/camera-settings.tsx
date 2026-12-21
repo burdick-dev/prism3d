@@ -11,7 +11,7 @@ import {
 import { workshopClient } from "../workshop/data/query";
 import { useSectionAvailability } from "./availability";
 import { SettingsHeading } from "./heading";
-import "./camera-settings.css";
+import "./printer-settings.css";
 
 const modes = {
   all: "All open tiles",
@@ -33,7 +33,7 @@ export function CameraSettings() {
   }
 
   return (
-    <section className="settings-card camera-view-settings" aria-labelledby={heading}>
+    <section className="settings-card printer-settings" aria-labelledby={heading}>
       <SettingsHeading title="Cameras view" scope="Your profile" id={heading} />
       {preference.isError ? (
         <>
@@ -77,7 +77,7 @@ function CameraControls({
   const showWithoutCameraLabel = useId();
   return (
     <>
-      <div className="camera-view-controls">
+      <div className="printer-settings-controls">
         <Select
           label="Live feeds"
           aria-describedby={hint}
@@ -130,7 +130,7 @@ function CameraControls({
           />
         </div>
       </div>
-      <p className="hint camera-view-help" id={hint}>
+      <p className="hint printer-settings-help" id={hint}>
         Live feeds: All open tiles, A set number, or Paused until played. With a set number, tiles over the limit show a
         snapshot. Collapsing a tile always stops its feed.
       </p>

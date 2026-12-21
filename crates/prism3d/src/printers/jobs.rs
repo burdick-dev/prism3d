@@ -93,7 +93,18 @@ impl Jobs {
             self.load(pool).await?;
         }
         let step = step(self.open.as_ref(), update);
+        if (matches!(step, Step::Start | Step::Replace | Step::Close)
+            || self
+                .open
+                .as_ref()
+                .is_some_and(|job| job.printer_job_id.is_none()))
+            && let Some(native) = update.job_id.as_deref().filter(|id| !id.is_empty())
+            && super::job_records::already_ended(pool, self.printer, native).await?
+        {
+            return Ok(());
+        }
         if !matches!(step, Step::Start | Step::Replace | Step::Close) {
+            self.note_flow(pool, update).await?;
             self.try_note_errors(pool, update).await;
         }
         if step != Step::Start {
@@ -108,6 +119,32 @@ impl Jobs {
         if matches!(step, Step::Start | Step::Replace) {
             self.try_note_errors(pool, update).await;
             let _ = self.note_usage(pool, update, step).await;
+        }
+        Ok(())
+    }
+
+    /// A terminal poll may be the first positive reading. After the job is
+    /// closed only a matching native ID can supply late flow evidence.
+    async fn note_flow(&mut self, pool: &PgPool, update: &PrinterStatus) -> sqlx::Result<()> {
+        if !update.filament_flowed || update.state == "unavailable" || !names_a_job(update) {
+            return Ok(());
+        }
+        let job = match &mut self.open {
+            Some(open) => Some(open).filter(|job| same(job, update)),
+            None if matches!(
+                update.job_state.as_deref(),
+                Some("complete" | "cancelled" | "error")
+            ) =>
+            {
+                self.ended.as_mut().filter(|ended| {
+                    update.job_id.is_some() && ended.printer_job_id == update.job_id
+                })
+            }
+            None => None,
+        };
+        if let Some(job) = job.filter(|job| job.awaiting_flow) {
+            super::job_records::first_flow(pool, job.id).await?;
+            job.awaiting_flow = false;
         }
         Ok(())
     }

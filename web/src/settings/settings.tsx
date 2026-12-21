@@ -16,6 +16,7 @@ import { InvoiceModels } from "./invoice-models/section";
 import { useSettingsLocation } from "./location";
 import { type Category, categories, type SettingsView, settingsPath } from "./paths";
 import { People } from "./people/section";
+import { PrintHistorySettings } from "./print-history";
 import { PrinterDisplaySettings } from "./printer-display";
 import { ProjectsSettings } from "./projects/section";
 import { SignInSettings } from "./sign-in/section";
@@ -35,7 +36,7 @@ export function Settings() {
   const admin = useAccess().role === "admin";
   const { requested, navigation, follow, trackCategoryLink } = useSettingsLocation();
   const visit = useAccountVisit();
-  const { report, missing, omitted } = useSettingsAvailability();
+  const { report, missing, omitted } = useSettingsAvailability(admin);
   const { active, unavailable } = resolveView(requested, missing);
   return (
     <div className="settings-page">
@@ -92,9 +93,10 @@ export function Settings() {
           </SettingsColumns>
         </CategoryPane>
         <CategoryPane active={active} category="printers">
-          <SettingsColumns layoutKey={`${omitted.fleetDisplay}:${omitted.camerasView}`}>
+          <SettingsColumns layoutKey={`${omitted.fleetDisplay}:${omitted.camerasView}:${omitted.printHistory}`}>
             <PrinterDisplaySettings />
             <CameraSettings />
+            {admin && <PrintHistorySettings />}
           </SettingsColumns>
         </CategoryPane>
         <CategoryPane active={active} category="filament">

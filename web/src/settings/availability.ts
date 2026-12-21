@@ -11,18 +11,19 @@ const initialOmissions = {
   tailscale: false,
   fleetDisplay: false,
   camerasView: false,
+  printHistory: false,
 };
 
 export const SettingsAvailability = createContext<((section: Section, unavailable: boolean) => void) | null>(null);
 
-export function useSettingsAvailability() {
+export function useSettingsAvailability(admin: boolean) {
   const [omitted, setOmitted] = useState(initialOmissions);
   const report = useCallback((section: Section, unavailable: boolean) => {
     setOmitted((previous) => (previous[section] === unavailable ? previous : { ...previous, [section]: unavailable }));
   }, []);
   const missing = {
     workshop: false,
-    printers: omitted.fleetDisplay && omitted.camerasView,
+    printers: omitted.fleetDisplay && omitted.camerasView && (!admin || omitted.printHistory),
     filament: omitted.clients && omitted.spoolman,
     projects: omitted.projects && omitted.community,
   } satisfies Record<Category, boolean>;

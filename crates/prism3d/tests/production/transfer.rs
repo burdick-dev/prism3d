@@ -133,7 +133,7 @@ async fn query(State(device): State<Arc<Device>>, uri: Uri) -> Json<Value> {
             .extend(report.as_object().unwrap().clone());
     }
     if !probe && let Some(name) = device.active.lock().unwrap().as_ref() {
-        status["print_stats"] = json!({"state":"printing","filename":name});
+        status["print_stats"] = json!({"state":"printing","filename":name,"filament_used":1.5});
         status["virtual_sdcard"] = json!({"is_active":true,"progress":0.2});
     }
     Json(json!({"result":{"status":status}}))

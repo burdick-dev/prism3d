@@ -17,6 +17,7 @@ fn status(job: Option<&str>, printed: Option<f64>, nozzle: f64) -> PrinterStatus
         job_id: None,
         job_progress: None,
         print_duration: printed,
+        filament_flowed: false,
         remaining_seconds: None,
         readings: Some(Readings {
             bed: Some(60.0),

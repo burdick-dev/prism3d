@@ -65,17 +65,16 @@ mod tests {
             serial: None,
         };
         for mode in [DeveloperMode::Off, DeveloperMode::On] {
-            let (id, revision) = store::insert(
-                pool,
-                "Printer",
-                None,
+            let printer = store::NewPrinter {
+                name: "Printer",
+                location: None,
                 target,
                 model,
-                Some((mode, BambuControls::MonitoringOnly)),
-            )
+            }
+            .insert(pool, Some((mode, BambuControls::MonitoringOnly)), None)
             .await
             .unwrap();
-            let printer = store::connection(pool, id).await.unwrap().unwrap();
+            let (id, revision) = (printer.id, printer.revision);
             let manual_edit = Changes {
                 name: "Manual",
                 location: None,

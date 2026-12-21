@@ -1,7 +1,7 @@
 import { type FocusEvent, type KeyboardEvent, useRef, useState } from "react";
 
 /**
- * The ⋯ button on a card: a disclosure with two buttons. Escape, moving focus away, or
+ * The ⋯ button on a card. Escape, moving focus away, or
  * choosing an action closes it, and focus goes back to the ⋯ button so it is never lost.
  */
 export function CardMenu({
@@ -9,11 +9,15 @@ export function CardMenu({
   defaultOpen = false,
   onEdit,
   onRemove,
+  connection,
+  shared,
 }: {
   name: string;
   defaultOpen?: boolean;
   onEdit: () => void;
   onRemove: () => void;
+  connection?: { label: string; open: () => void };
+  shared?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -57,12 +61,19 @@ export function CardMenu({
         <ul aria-label={`Actions for ${name}`}>
           <li>
             <button type="button" onClick={() => choose(onEdit)}>
-              Edit printer
+              {shared ? "Edit PrusaLink" : "Edit printer"}
             </button>
           </li>
+          {connection && (
+            <li>
+              <button type="button" onClick={() => choose(connection.open)}>
+                {connection.label}
+              </button>
+            </li>
+          )}
           <li>
             <button type="button" className="danger-text" onClick={() => choose(onRemove)}>
-              Remove printer
+              {shared ? "Remove PrusaLink" : "Remove printer"}
             </button>
           </li>
         </ul>

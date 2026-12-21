@@ -30,7 +30,7 @@ import { AddPrusa } from "./forms/add-prusa";
 import { EditPrinter } from "./forms/edit-printer";
 import { Workshop } from "./workshop";
 
-type View = { kind: "workshop" } | { kind: "add" } | { kind: "edit"; id: string };
+type View = { kind: "workshop" } | { kind: "add" } | { kind: "edit" | "link"; id: string };
 type Confirming = { kind: "remove" | "stop"; printer: Printer };
 
 export function WorkshopScreen() {
@@ -135,13 +135,14 @@ function FleetScreen() {
     return outcome;
   }
 
-  const editing = view.kind === "edit" ? printers?.find((printer) => printer.id === view.id) : undefined;
-
+  const selected = "id" in view ? printers?.find((printer) => printer.id === view.id) : undefined;
   return (
     <>
       {error ? <Banner>{error}</Banner> : null}
       {flash && view.kind === "workshop" ? <Banner>{flash}</Banner> : null}
-      {view.kind === "add" ? (
+      {view.kind === "link" && selected ? (
+        <AddPrusa localTarget={{ id: selected.id, name: selected.name }} onCancel={() => show({ kind: "workshop" })} />
+      ) : view.kind === "add" ? (
         <AddPrinter
           models={models}
           notice={notice}
@@ -149,15 +150,15 @@ function FleetScreen() {
           onCancel={() => show({ kind: "workshop" })}
           onSubmit={connect}
         />
-      ) : editing ? (
+      ) : selected ? (
         <EditPrinter
-          key={editing.id}
-          printer={editing}
-          models={modelsLike(models, editing)}
+          key={selected.id}
+          printer={selected}
+          models={modelsLike(models, selected)}
           notice={notice}
           busy={busy}
           onCancel={() => show({ kind: "workshop" })}
-          onSubmit={(body, onRefused) => save(editing.id, body, onRefused)}
+          onSubmit={(body, onRefused) => save(selected.id, body, onRefused)}
         />
       ) : (
         <CameraViewsContext.Provider value={cameras}>
@@ -165,6 +166,7 @@ function FleetScreen() {
             printers={printers}
             models={models}
             view={fleet}
+            onLinkCloud={(id) => show({ kind: "link", id })}
             display={display}
             onChange={(change) => setFleet((current) => ({ ...current, ...change }))}
             onAdd={() => show({ kind: "add" })}

@@ -19,6 +19,8 @@ describe("what a refused write means", () => {
     expect(savedOutcome(422, "token")).toEqual({ ok: false, notice: notices.needsKey });
     expect(savedOutcome(422, "token_refused")).toEqual({ ok: false, notice: notices.keyRefused });
     expect(savedOutcome(422, "new_bambu_access_code")).toEqual({ ok: false, notice: notices.newBambuCode });
+    expect(savedOutcome(422, "new_prusalink_key")).toEqual({ ok: false, notice: notices.newPrusaLinkKey });
+    expect(savedOutcome(422, "prusalink_key_required")).toEqual({ ok: false, notice: notices.needsPrusaLinkKey });
     expect(savedOutcome(422, "serial")).toEqual({ ok: false, notice: notices.needsSerial });
     expect(savedOutcome(422, "developer_mode")).toEqual({ ok: false, notice: notices.developerMode });
     expect(savedOutcome(422, "developer_mode_unverified")).toEqual({

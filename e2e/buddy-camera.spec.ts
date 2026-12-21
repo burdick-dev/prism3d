@@ -50,6 +50,7 @@ async function privateFleet(page: Page) {
   await page.route(`**${base}`, (route) =>
     route.fulfill({ json: { printers: [{ ...printer, camera: saved ? camera : null }] } }),
   );
+  await page.route(`**${base}/poll`, (route) => route.fulfill({ status: 204 }));
   await page.route(`**${base}/edit`, (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toEqual({ ...target, ...labels, buddy_camera: ip });

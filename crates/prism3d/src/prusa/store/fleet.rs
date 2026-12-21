@@ -14,13 +14,16 @@ use uuid::Uuid;
 
 use super::{Accounts, Action, STALE, camera, current};
 use crate::error::{ApiResult, internal};
-use crate::prusa::discovery::printers::{Key, Printer, PrinterPage, Telemetry};
+use crate::prusa::discovery::printers::{Key, LocalMatch, Printer, PrinterPage, Telemetry};
+
+pub(in crate::prusa) mod poll;
 
 // A review may span several independent retries. Bind each pass to its
 // own printer, without disclosing a serial or keeping pending drafts.
 impl Accounts<'_> {
     fn review_context(&self, action: Action, printer: &Printer) -> ApiResult<Vec<u8>> {
-        let binding = serde_json::to_vec(&(action, &printer.key, printer.hardware))
+        let local = printer.local.as_ref().map(|m| (m.id, m.revision, &m.name));
+        let binding = serde_json::to_vec(&(action, &printer.key, printer.hardware, local))
             .map_err(internal("encode Prusa printer identity"))?;
         Ok(self.context("printer-review", &binding))
     }
@@ -48,6 +51,10 @@ pub(in crate::prusa) struct Snapshot {
     account_id: Uuid,
     revision: Uuid,
     connection: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_revision: Option<Uuid>,
     name: String,
     location: Option<String>,
     model: Option<String>,
@@ -55,8 +62,12 @@ pub(in crate::prusa) struct Snapshot {
     state: Option<String>,
     telemetry: Option<Json<Telemetry>>,
     checked_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    stale: bool,
     #[sqlx(skip)]
     can_manage_camera: bool,
+    #[sqlx(skip)]
+    can_add_local: bool,
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
     camera: Option<camera::Camera>,
@@ -78,12 +89,15 @@ pub(in crate::prusa) async fn list(
     can_manage_camera: bool,
 ) -> ApiResult<Vec<Snapshot>> {
     let mut rows = sqlx::query_as::<_, Snapshot>(
-        "select p.*, a.revision, a.name as connection from prusa_printers p
+        "select p.*, a.revision, a.name as connection,
+                (coalesce(l.seen_at > p.checked_at and l.status = 'unavailable', false)
+                 or p.poll_retry_at is not null
+                 or exists(select from prusa_poll_due d where d.id = p.id)) as stale,
+                l.id as local_id, l.connection_revision as local_revision from prusa_printers p
          join prusa_accounts a on a.profile_id = p.profile_id and a.id = p.account_id
+         left join prusa_local_matches l on l.prusa_hardware = p.hardware
          where p.profile_id = $1 and a.revision = any($2) and a.sealed_grant is not null
          and p.verified_revision = a.revision
-         and not exists (select 1 from printers l where l.protocol = 'prusalink'
-            and l.address is not null and l.prusa_hardware = p.hardware)
          order by p.checked_at desc, p.id",
     )
     .bind(profile)
@@ -105,6 +119,7 @@ pub(in crate::prusa) async fn list(
     if can_manage_camera {
         for row in &mut rows {
             row.can_manage_camera = true;
+            row.can_add_local = row.local_id.is_none();
             row.camera = row.stored.shown();
         }
     }
@@ -170,8 +185,9 @@ impl<'a> Change<'a> {
         action: Action,
         check: Uuid,
         page: &mut PrinterPage,
+        mut tx: Transaction<'a, Postgres>,
+        polling: bool,
     ) -> ApiResult<Self> {
-        let mut tx = access.write().await?;
         // A newer check, revocation or replacement must win even if it
         // happened between saving a rotated token and applying this read.
         sqlx::query(
@@ -193,24 +209,19 @@ impl<'a> Change<'a> {
             account: action.id,
             revision: action.revision,
         };
-        change.reconcile(page).await?;
+        change.reconcile(page, polling).await?;
         Ok(change)
     }
 
-    async fn reconcile(&mut self, page: &mut PrinterPage) -> ApiResult<()> {
-        let local: Vec<Vec<u8>> = sqlx::query_scalar(
-            "select prusa_hardware from printers where protocol = 'prusalink'
-             and address is not null and prusa_hardware is not null",
-        )
-        .fetch_all(&mut *self.tx)
-        .await
-        .map_err(internal("match PrusaLink hardware"))?;
+    async fn reconcile(&mut self, page: &mut PrinterPage, polling: bool) -> ApiResult<()> {
         let saved: Vec<(Uuid, String, String, Option<Vec<u8>>)> = sqlx::query_as(
             "select id, organization_id, provider_id, hardware from prusa_printers
-             where profile_id = $1 and account_id = $2",
+             where profile_id = $1 and account_id = $2 and (not $3 or verified_revision = $4)",
         )
         .bind(self.profile)
         .bind(self.account)
+        .bind(polling)
+        .bind(self.revision)
         .fetch_all(&mut *self.tx)
         .await
         .map_err(internal("read Prusa bindings"))?;
@@ -237,15 +248,54 @@ impl<'a> Change<'a> {
                 None => {}
             }
         }
-        for printer in &mut page.printers {
-            if printer
-                .hardware
-                .is_some_and(|h| local.iter().any(|l| l.as_slice() == h))
-            {
-                printer.already_added = true;
+        self.match_local(page).await?;
+        self.apply_inventory(confirmed, removed).await
+    }
+
+    // A local match is an offer to link, not a reason to suppress cloud enrollment.
+    // Lock only the tested machines until the selection has been committed.
+    async fn match_local(&mut self, page: &mut PrinterPage) -> ApiResult<()> {
+        let digests: Vec<_> = page
+            .printers
+            .iter()
+            .filter(|p| p.tested && !p.already_added)
+            .filter_map(|p| p.hardware.as_ref().map(|h| h.as_slice()))
+            .collect();
+        if digests.is_empty() {
+            return Ok(());
+        }
+        let local: Vec<(Vec<u8>, Uuid, Uuid, String)> = sqlx::query_as(
+            "select prusa_hardware,id,connection_revision,name from printers
+             where protocol = 'prusalink' and address is not null and prusa_hardware = any($1)
+             order by id for share",
+        )
+        .bind(digests)
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(internal("match PrusaLink hardware"))?;
+        for printer in page
+            .printers
+            .iter_mut()
+            .filter(|p| p.tested && !p.already_added)
+        {
+            let Some(digest) = printer.hardware else {
+                continue;
+            };
+            let mut found = local.iter().filter(|(h, ..)| *h == digest);
+            let Some((_, id, revision, name)) = found.next() else {
+                continue;
+            };
+            if found.next().is_some() {
+                printer.tested = false;
+            } else {
+                printer.local = Some(LocalMatch {
+                    id: *id,
+                    revision: *revision,
+                    name: name.clone(),
+                });
             }
         }
-        self.apply_inventory(confirmed, removed).await
+        Ok(())
     }
 
     async fn apply_inventory(&mut self, confirmed: Vec<Uuid>, removed: Vec<Uuid>) -> ApiResult<()> {
@@ -314,7 +364,7 @@ impl<'a> Change<'a> {
         // serial already in use without aborting the reconciliation.
         let updated = sqlx::query(
             "update prusa_printers set online = $4, state = $5, model = $6, checked_at = now(),
-             hardware = coalesce(hardware, $7), telemetry = $8
+             hardware = coalesce(hardware, $7), telemetry = $8, poll_retry_at = null
              where profile_id = $1 and account_id = $2 and id = $3
              and (hardware is null or $7 is null or hardware = $7)
              and not exists (select 1 from prusa_printers other

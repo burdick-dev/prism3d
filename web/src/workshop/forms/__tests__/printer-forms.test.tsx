@@ -105,7 +105,8 @@ describe("the printer type decides the fields and the models", () => {
     expect(screen.queryByRole("combobox", { name: "Printer type" })).toBeNull();
   });
 
-  test("editing a Prusa keeps its key and never offers to forget it", () => {
+  test("editing a Prusa explains when its key can be kept and lets the user forget it", async () => {
+    const user = userEvent.setup();
     render(
       <EditPrinter
         printer={printer({ model: coreOneModel, has_token: true })}
@@ -115,8 +116,17 @@ describe("the printer type decides the fields and the models", () => {
         onSubmit={noop}
       />,
     );
-    expect(screen.getByLabelText("API key").getAttribute("placeholder")).toBe("A key is saved");
-    expect(screen.queryByRole("button", { name: "Forget the saved key" })).toBeNull();
+    const key = screen.getByLabelText("API key");
+    expect(key.getAttribute("placeholder")).toBe("A key is saved");
+    expect(description(key)).toContain(
+      "If the address changes, enter the PrusaLink API key again or forget the saved key.",
+    );
+    expect(posted().forget_token).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "Forget the saved key" }));
+    expect(posted().forget_token).toBe("1");
+    expect(key.getAttribute("placeholder")).toBe("");
+    await user.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(posted().forget_token).toBeUndefined();
   });
 });
 

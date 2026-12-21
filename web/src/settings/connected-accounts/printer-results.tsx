@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Button } from "../../ui";
-import { type Checks, type Connection, type Discovery, type Printer, printerKey } from "./api";
+import { type Connection, type Discovery, type LocalTarget, type Printer, printerKey } from "./api";
 import { EnrollPrinters } from "./enroll-printers";
-import { printerCount, Step } from "./printer-step";
+import { printerCount, reviewChecks, Step } from "./printer-step";
 import type { Prusa } from "./use-prusa";
 import "./printers.css";
 
@@ -31,19 +31,12 @@ export function DiscoverySummary({ result, dismiss, review }: Summary) {
   );
 }
 
-type Review = { account: Connection; state: Prusa; result: Discovery; onCancel: () => void };
-
-function passingPrinters(chosen: Printer[], checks: Checks) {
-  return chosen.flatMap((printer) => {
-    const result = checks.get(printer);
-    return result?.status === "passed" ? [{ ...printer, proof: result.proof }] : [];
-  });
-}
+type Review = { account: Connection; state: Prusa; result: Discovery; onCancel: () => void; localTarget?: LocalTarget };
 
 export function PrinterReview(props: Review) {
-  const { state, account, result, onCancel } = props;
+  const { state, account, result, onCancel, localTarget } = props;
   const [selected, setSelected] = useState(new Set<Printer>());
-  const [editing, setEditing] = useState(false);
+  if (state.checks) return <TestedPrinters {...props} {...reviewChecks(state.checks, localTarget)} />;
   const available = result.printers.filter((printer) => !printer.already_added);
   const chosen = available.filter((printer) => selected.has(printer));
   const toggle = (printer: Printer) => {
@@ -52,19 +45,15 @@ export function PrinterReview(props: Review) {
     else next.add(printer);
     setSelected(next);
   };
-  if (state.checks) {
-    const checks = state.checks;
-    const passed = passingPrinters(chosen, checks);
-    if (editing) {
-      return <EnrollPrinters {...props} passed={passed} checks={checks} back={() => setEditing(false)} />;
-    }
-    return <TestResults {...props} passed={passed} checks={checks} next={() => setEditing(true)} />;
-  }
   return (
     <div className="prusa-flow">
       <Step>
-        {printerCount(result.printers.length)} found on {account.name}. Choose the ones to add. Nothing is added until
-        you confirm. {result.truncated && "Partial list. Prusa returned more results than Prism3D can show."}
+        {printerCount(result.printers.length)} found on {account.name}.{" "}
+        {localTarget
+          ? `Choose printers to test. Only a verified match for ${localTarget.name} can be linked.`
+          : "Choose the ones to add."}{" "}
+        Nothing changes until you confirm.{" "}
+        {result.truncated && "Partial list. Prusa returned more results than Prism3D can show."}
       </Step>
       <div className="prusa-row">
         <span>
@@ -153,28 +142,50 @@ const outcomes = {
   offline: "Failed · Offline",
   unavailable: "Failed · Unavailable through Prusa Connect",
   already_added: "Already added",
+  not_matched: "Not a match",
 };
 
-type Tested = { account: Connection; state: Prusa; checks: Checks; passed: Printer[]; next: () => void };
+type Tested = Review & ReturnType<typeof reviewChecks>;
 
-function TestResults({ account, state, checks, passed, next }: Tested) {
-  const failed = Array.from(checks).filter(([, { status }]) => status === "offline" || status === "unavailable");
-  const retry = () => state.start({ action: "test-printers", account, printers: failed.map(([printer]) => printer) });
+function TestSummary({ reviewed, passed, ambiguous, localTarget }: Tested) {
   return (
-    <div className="prusa-flow">
+    <>
       <Step>
-        {passed.length} of {printerCount(checks.size)} passed. Only printers that pass can be added.
+        {localTarget
+          ? `${passed.length ? "Verified match" : "No match"} for ${localTarget.name}.`
+          : `${passed.length} of ${printerCount(reviewed.size)} passed. Only printers that pass can be added.`}
       </Step>
-      {Array.from(checks, ([printer, { status }]) => (
+      {Array.from(reviewed, ([printer, check]) => (
         <div className="prusa-row" key={printerKey(printer)}>
           <span>
             {printer.name}
             <small>
-              {outcomes[status]} · {printer.organization_id ? `Organization · ${printer.organization_id}` : "Personal"}
+              {outcomes[check.status]} ·{" "}
+              {printer.organization_id ? `Organization · ${printer.organization_id}` : "Personal"}
             </small>
+            {check.status === "passed" && check.local && <strong>Link to {check.local.name}</strong>}
           </span>
         </div>
       ))}
+      {ambiguous && <p>Multiple printers match the same shared printer. Go back and test one at a time.</p>}
+    </>
+  );
+}
+
+function TestedPrinters(props: Tested) {
+  const [editing, setEditing] = useState(false);
+  const canContinue = props.passed.length > 0 && !props.ambiguous;
+  if (editing && canContinue) return <EnrollPrinters {...props} back={() => setEditing(false)} />;
+  return <TestResults {...props} next={canContinue ? () => setEditing(true) : undefined} />;
+}
+
+function TestResults(props: Tested & { next?: () => void }) {
+  const { account, state, reviewed, passed, next } = props;
+  const failed = Array.from(reviewed).filter(([, { status }]) => status === "offline" || status === "unavailable");
+  const retry = () => state.start({ action: "test-printers", account, printers: failed.map(([printer]) => printer) });
+  return (
+    <div className="prusa-flow">
+      <TestSummary {...props} />
       {failed.length > 0 && (
         <p>Check that the printers are on and online in Prusa Connect, then retry. Nothing has been added yet.</p>
       )}
@@ -187,7 +198,7 @@ function TestResults({ account, state, checks, passed, next }: Tested) {
             {state.busy ? "Testing…" : `Retry failed check${failed.length === 1 ? "" : "s"}`}
           </Button>
         )}
-        {passed.length > 0 && (
+        {next && (
           <Button type="button" disabled={!!state.busy} onClick={next}>
             Continue with {printerCount(passed.length)}
           </Button>

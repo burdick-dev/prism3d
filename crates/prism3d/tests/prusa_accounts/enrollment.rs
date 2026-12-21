@@ -621,7 +621,7 @@ async fn detail_throttling_stops_the_batch_and_an_outage_does_not_erase_a_bindin
 }
 
 #[tokio::test]
-async fn a_verified_local_match_takes_precedence_but_a_name_or_entered_serial_is_not_a_match() {
+async fn verified_hardware_links_both_ways_without_sharing_the_cloud_binding() {
     let db = common::database().await;
     let w = Workshop::new(&db.pool).await;
     let ada = common::add_profile(&db.pool, "Ada").await;
@@ -643,9 +643,15 @@ async fn a_verified_local_match_takes_precedence_but_a_name_or_entered_serial_is
         StatusCode::NO_CONTENT
     );
     assert_eq!(w.fleet(ada).await.len(), 1);
+    assert!(w.fleet(ada).await[0].get("local_id").is_none());
     sqlx::query("update printers set prusa_hardware = (select hardware from prusa_printers where profile_id = $1)
         where id = $2").bind(ada).bind(local).execute(&db.pool).await.unwrap();
-    assert!(w.fleet(ada).await.is_empty());
+    let linked = w.fleet(ada).await;
+    assert_eq!(linked.len(), 1);
+    assert_eq!(linked[0]["local_id"], local.to_string());
+    assert!(linked[0]["local_revision"].is_string());
+    let bob = common::add_profile(&db.pool, "Bob").await;
+    assert!(w.fleet(bob).await.is_empty());
     w.action(ada, "disconnect", &account, StatusCode::NO_CONTENT)
         .await;
     let new = w.connect(ada, "New", "other").await;
@@ -656,17 +662,43 @@ async fn a_verified_local_match_takes_precedence_but_a_name_or_entered_serial_is
         .json()
         .await
         .unwrap();
-    assert_eq!(result["results"][0]["status"], "already_added");
-    let body = batch(&new, json!([draft("Other name")]));
+    let result = &result["results"][0];
+    assert_eq!(result["status"], "passed");
+    assert_eq!(result["local_id"], local.to_string());
+    assert_eq!(result["local_name"], "Desk");
+    let mut selected = draft("Other name");
+    selected["proof"] = result["proof"].clone();
+    // A proof by itself is not consent to associate this workshop printer.
+    for candidate in [Value::Null, json!(Uuid::new_v4())] {
+        selected["local_id"] = candidate;
+        let body = batch(&new, json!([selected]));
+        assert_eq!(
+            w.post(ada, "enroll", body).await.status(),
+            StatusCode::CONFLICT
+        );
+    }
+    selected["local_id"] = json!(local);
+    let body = batch(&new, json!([selected]));
     assert_eq!(
         w.post(ada, "enroll", body).await.status(),
-        StatusCode::CONFLICT
+        StatusCode::NO_CONTENT
     );
+    let linked = w.fleet(ada).await;
+    assert_eq!(linked[0]["local_id"], local.to_string());
+    assert_eq!(linked[0]["name"], "Other name");
     let row: (Uuid, String, String) = sqlx::query_as("select id,name,protocol from printers")
         .fetch_one(&db.pool)
         .await
         .unwrap();
     assert_eq!(row, (local, "Desk".into(), "prusalink".into()));
+    sqlx::query("update printers set prusa_hardware = null where id = $1")
+        .bind(local)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let separate = w.fleet(ada).await;
+    assert_eq!(separate[0]["id"], linked[0]["id"]);
+    assert!(separate[0].get("local_id").is_none());
     assert_no_accounting(&db.pool).await;
 }
 

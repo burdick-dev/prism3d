@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{Failure, Grant, PRINTERS_TOOL, post, result, tool_data, unavailable, unwrapped};
 use crate::printers::reported_hardware as hardware;
@@ -51,6 +52,14 @@ fn valid_id(s: &str) -> bool {
     (1..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_graphic())
 }
 
+/// Server-side evidence captured during review and rechecked on enrollment.
+#[derive(PartialEq, Clone)]
+pub(in crate::prusa) struct LocalMatch {
+    pub id: Uuid,
+    pub revision: Uuid,
+    pub name: String,
+}
+
 // Never forward the provider payload: it can include a serial, job names,
 // organization details or data unrelated to choosing a printer.
 #[derive(PartialEq, Serialize)]
@@ -64,6 +73,8 @@ pub(in crate::prusa) struct Printer {
     #[serde(skip)]
     pub hardware: Option<[u8; 32]>,
     #[serde(skip)]
+    pub local: Option<LocalMatch>,
+    #[serde(skip)]
     pub telemetry: Option<Telemetry>,
     #[serde(skip)]
     pub tested: bool,
@@ -71,12 +82,14 @@ pub(in crate::prusa) struct Printer {
     pub already_added: bool,
 }
 
+pub(in crate::prusa) type DetailTarget = (Key, Option<[u8; 32]>);
+
 impl Grant {
-    pub(in crate::prusa) async fn printers<F: Future<Output = Result<(), Failure>>>(
+    pub(in crate::prusa) async fn printers<F: Future<Output = Result<bool, Failure>>>(
         &mut self,
         expected: &[u8],
         selection: &[Key],
-        active: impl Fn() -> F,
+        active: impl Fn(Option<DetailTarget>) -> F,
     ) -> Result<PrinterPage, Failure> {
         let verified = self.verified_session().await?;
         if verified.subject != expected {
@@ -91,7 +104,7 @@ impl Grant {
         });
         // auth_me succeeded. A tool-specific refusal does not establish
         // that the account itself was revoked.
-        active().await?;
+        active(None).await?;
         let response = post(&verified.session, request)
             .await
             .map_err(|error| match error {
@@ -119,13 +132,13 @@ impl PrinterPage {
         self.printers.iter().find(|p| &p.key == key)
     }
 
-    async fn check<F: Future<Output = Result<(), Failure>>>(
+    async fn check<F: Future<Output = Result<bool, Failure>>>(
         &mut self,
         session: &reqwest::RequestBuilder,
         mut id: usize,
         schema: &Value,
         selection: &[Key],
-        active: impl Fn() -> F,
+        active: impl Fn(Option<DetailTarget>) -> F,
     ) -> Result<(), Failure> {
         for key in selection {
             let Some(printer) = self.printers.iter_mut().find(|p| &p.key == key) else {
@@ -139,10 +152,12 @@ impl PrinterPage {
                 "jsonrpc":"2.0", "method":"tools/call", "id":id,
                 "params":{"name":"printer_get", "arguments":arguments}
             });
-            active().await?;
+            if !active(Some((key.clone(), printer.hardware))).await? {
+                continue;
+            }
             let response = match post(session, call).await {
                 Ok(response) => response,
-                Err(Failure::Limited) => return Err(Failure::Limited),
+                Err(error @ Failure::Limited(_)) => return Err(error),
                 Err(Failure::Reconnect | Failure::Rejected) => return Err(Failure::Rejected),
                 Err(_) => continue,
             };
@@ -221,6 +236,7 @@ fn page(value: &Value) -> Option<PrinterPage> {
             online: item["online"].as_bool(),
             state: label(&item["state"]),
             hardware: hardware(item),
+            local: None,
             telemetry: None,
             tested: false,
             already_added: false,

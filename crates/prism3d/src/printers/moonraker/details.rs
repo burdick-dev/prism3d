@@ -119,7 +119,7 @@ mod tests {
             "fan_generic cavity": {"speed": 0.0},
             "print_stats": {"info": {"current_layer": 12, "total_layer": 240}}
         });
-        let details = parse_readings(&status).details;
+        let details = parse_readings(&status, false).details;
         let fans: Vec<_> = details
             .fans
             .iter()
@@ -129,7 +129,7 @@ mod tests {
         assert_eq!((details.layer, details.total_layers), (Some(12), Some(240)));
         let unsliced =
             serde_json::json!({"print_stats": {"info": {"current_layer": null, "total_layer": 0}}});
-        assert_eq!(parse_readings(&unsliced).details, Details::default());
+        assert_eq!(parse_readings(&unsliced, false).details, Details::default());
     }
 
     #[test]

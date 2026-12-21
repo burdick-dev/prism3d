@@ -7,12 +7,11 @@ mod readings;
 /// Prusa printers show the password for this Digest user as the API key.
 pub(super) const DIGEST_USER: &str = "maker";
 
-use std::sync::LazyLock;
-
 use reqwest::Method;
 use reqwest::StatusCode;
 use serde_json::Value;
 
+use super::direct_client;
 use super::nozzle_cache::NozzleCache;
 use super::pictures;
 use super::pictures::Image;
@@ -112,19 +111,6 @@ impl Live {
         }
         Ok(status)
     }
-}
-
-/// Pool direct connections across polls, without changing the workshop's shared client.
-fn direct_client() -> Option<&'static reqwest::Client> {
-    static DIRECT: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
-        reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(10))
-            .build()
-            .ok()
-    });
-    DIRECT.as_ref()
 }
 
 /// Only a direct rejection followed by a successful signed read proves that info requires

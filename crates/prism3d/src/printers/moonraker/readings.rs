@@ -6,6 +6,8 @@ use super::details;
 use super::feed_channels::parse_slots;
 use super::feed_channels::positions;
 use super::request;
+use super::u1_metadata;
+use crate::printers::status::NozzleInfo;
 use crate::printers::status::Readings;
 use crate::printers::status::Toolhead;
 
@@ -17,11 +19,12 @@ pub(super) async fn readings(
     http: &reqwest::Client,
     address: &str,
     token: Option<&str>,
+    is_u1: bool,
 ) -> Option<Readings> {
     let listed = list_objects(http, address, token).await?;
     let objects: Vec<&str> = listed.iter().filter_map(Value::as_str).collect();
     let status = query_objects(http, address, token, &wanted_objects(&objects)).await?;
-    Some(parse_readings(&status))
+    Some(parse_readings(&status, is_u1))
 }
 
 async fn list_objects(
@@ -155,7 +158,7 @@ fn temperature(status: &Value, object: &str) -> Option<f64> {
     status.get(object)?.get("temperature")?.as_f64()
 }
 
-pub(super) fn parse_readings(status: &Value) -> Readings {
+pub(super) fn parse_readings(status: &Value, is_u1: bool) -> Readings {
     let active = status.pointer("/toolhead/extruder").and_then(Value::as_str);
     let mut extruders: Vec<(u32, &str, &Value)> = status
         .as_object()
@@ -171,7 +174,16 @@ pub(super) fn parse_readings(status: &Value) -> Readings {
             temperature: value.get("temperature").and_then(Value::as_f64),
             target: value.get("target").and_then(Value::as_f64),
             active: extruders.len() > 1 && active == Some(*name),
-            nozzle: None,
+            // The U1 updates its product report from this Klipper field.
+            // A live per-extruder value wins over either cached source.
+            nozzle: if is_u1 {
+                u1_metadata::diameter(&value["nozzle_diameter"]).map(|diameter| NozzleInfo {
+                    diameter: Some(diameter),
+                    ..NozzleInfo::default()
+                })
+            } else {
+                None
+            },
         })
         .collect();
     let nozzle = toolheads
@@ -182,6 +194,7 @@ pub(super) fn parse_readings(status: &Value) -> Readings {
     let slots = status.get("print_task_config").map(parse_slots);
     let mut readings = Readings {
         hardware: None,
+        snapmaker_hardware: None,
         nozzle,
         bed: temperature(status, "heater_bed"),
         chamber: CHAMBER_SENSORS
@@ -213,9 +226,9 @@ mod tests {
         assert_eq!(light_object(&["output_pin e0_heat_sw"]), None);
         let off = serde_json::json!({"led cavity_led": {"color_data": [[0.0, 0.0, 0.0, 0.0]]}});
         let on = serde_json::json!({"led cavity_led": {"color_data": [[0.0, 0.0, 0.0, 0.6]]}});
-        assert_eq!(parse_readings(&off).light, Some(false));
-        assert_eq!(parse_readings(&on).light, Some(true));
-        assert_eq!(parse_readings(&serde_json::json!({})).light, None);
+        assert_eq!(parse_readings(&off, false).light, Some(false));
+        assert_eq!(parse_readings(&on, false).light, Some(true));
+        assert_eq!(parse_readings(&serde_json::json!({}), false).light, None);
     }
 
     #[test]
@@ -259,7 +272,7 @@ mod tests {
                 "filament_color_rgba": ["FF8800FF", "FFFFFFFF", "00FF00FF", "zzzzzzzz"]
             }
         });
-        let readings = parse_readings(&status);
+        let readings = parse_readings(&status, true);
         let labels: Vec<_> = readings
             .toolheads
             .iter()
@@ -288,13 +301,24 @@ mod tests {
     }
 
     #[test]
+    fn live_u1_diameters_do_not_depend_on_temperature_or_change_generic_moonraker() {
+        let status = serde_json::json!({"extruder2":{"nozzle_diameter":0.6}});
+        let readings = parse_readings(&status, true);
+        let head = &readings.toolheads[0];
+        assert_eq!(head.label, "T3");
+        assert_eq!(head.temperature, None);
+        assert_eq!(head.nozzle.as_ref().unwrap().diameter, Some(0.6));
+        assert!(parse_readings(&status, false).toolheads[0].nozzle.is_none());
+    }
+
+    #[test]
     fn a_single_nozzle_is_not_marked_active_and_reports_no_slots() {
         let status = serde_json::json!({
             "extruder": {"temperature": 200.0},
             "toolhead": {"extruder": "extruder"},
             "heater_bed": {"temperature": 55.0}
         });
-        let readings = parse_readings(&status);
+        let readings = parse_readings(&status, false);
         assert_eq!(readings.toolheads.len(), 1);
         assert!(!readings.toolheads[0].active);
         assert_eq!(readings.nozzle, Some(200.0));

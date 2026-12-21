@@ -3,8 +3,8 @@
 #   patch:   at least 95% of the lines a pull request adds or changes must be covered.
 # Rust and web are separate flags. A pull request that skips a job, such as a docs-only change,
 # carries that flag forward from the base commit instead of reporting it as zero.
-# Codecov posts its statuses only when CI's coverage job tells it to, after every test has passed
-# and every report is sent, so it never judges a pull request on part of its coverage.
+# CI requests a verdict only after Codecov has processed every selected Rust and web report.
+# Playwright produces no coverage and is checked separately by Repository.
 codecov:
   # Repository waits for Codecov. Don't make Codecov wait for Repository.
   require_ci_to_pass: false

@@ -127,7 +127,14 @@
   }
 
   .import-spools
-    :is(select, input:not([type="radio"], [type="checkbox"]), .chip, dt, .import-row-name, .import-value > strong) {
+    :is(
+      select,
+      input:not([type="radio"], [type="checkbox"], [type="file"]),
+      .chip,
+      dt,
+      .import-row-name,
+      .import-value > strong
+    ) {
     min-width: 0;
     width: auto;
     max-width: 100%;

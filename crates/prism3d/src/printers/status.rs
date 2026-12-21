@@ -108,8 +108,10 @@ impl PrinterStatus {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Readings {
-    /// Private hardware digest from the authenticated connection, never part of card details.
+    /// Private Prusa hardware digest from the authenticated connection, never part of card details.
     pub hardware: Option<[u8; 32]>,
+    /// Private observation from the U1 product report; not proof of account access.
+    pub snapmaker_hardware: Option<[u8; 32]>,
     /// The active toolhead, or the only one.
     pub nozzle: Option<f64>,
     pub bed: Option<f64>,
@@ -138,6 +140,11 @@ pub struct Readings {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Details {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub firmware_version: Option<String>,
+    /// Printer configuration, not the transport in use or proof of reachability.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub configured_mode: Option<ConfiguredMode>,
     pub layer: Option<u32>,
     pub total_layers: Option<u32>,
     pub plate: Option<u32>,
@@ -161,6 +168,13 @@ pub struct Details {
     /// Which of the planned preparation steps that is, and how many there are, as `[2, 4]` for
     /// "Step 2 of 4", on a printer that lists them.
     pub preparing_step: Option<(u32, u32)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConfiguredMode {
+    Cloud,
+    Lan,
 }
 
 /// Where the toolhead may move, as the printer reports it.

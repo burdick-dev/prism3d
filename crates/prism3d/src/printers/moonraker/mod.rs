@@ -8,6 +8,7 @@ mod job_id;
 mod readings;
 mod snapmaker_u1;
 mod thumbnail;
+mod u1_metadata;
 
 pub use control::control;
 pub use thumbnail::thumbnail;
@@ -107,6 +108,7 @@ pub async fn probe(
 pub struct Live {
     nozzles: NozzleCache,
     jobs: job_id::JobIds,
+    u1: u1_metadata::Cache,
 }
 
 impl Live {
@@ -121,8 +123,12 @@ impl Live {
             // Klipper may have restarted with a new configuration by the time it answers again.
             self.nozzles.forget();
             self.jobs.forget();
+            self.u1 = u1_metadata::Cache::default();
             return Err(());
         };
+        if model.is_snapmaker_u1() {
+            self.u1.fit(&mut status, address, token).await;
+        }
         self.nozzles
             .fit(&mut status, config::nozzles(http, address, token))
             .await;
@@ -167,7 +173,7 @@ async fn status(
         job_progress: progress,
         print_duration: stats.as_ref().and_then(|stats| stats.print_duration),
         remaining_seconds: None,
-        readings: readings::readings(http, address, token).await,
+        readings: readings::readings(http, address, token, model.is_snapmaker_u1()).await,
     })
 }
 

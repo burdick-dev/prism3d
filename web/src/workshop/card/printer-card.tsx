@@ -23,6 +23,7 @@ import { CardMenu } from "./menu";
 import { useConnectionMenu, useLocalMatch } from "./prusa-connections";
 import { PrusaSources } from "./prusa-sources";
 import { CardNozzles } from "./readings";
+import { U1Connection, U1Nozzles } from "./snapmaker-u1";
 import { LastTemperatures, Temperatures } from "./temperatures";
 
 export type CardActions = CardControlActions & {
@@ -94,6 +95,7 @@ export function PrinterCard({
       }
     >
       {link && <PrusaSources link={link} />}
+      <U1Connection printer={printer} expanded={showDetails} />
       {cameraSlot ? cameraSlot.feed : online && <CardCameraFeed printer={source} onControl={actions?.onControl} />}
       {online ? (
         <CardFacts
@@ -205,6 +207,7 @@ function CardReadings({ printer, state, actions, link }: Part & { link?: PrusaLi
         }}
       />
       <CardNozzles details={details} />
+      <U1Nozzles printer={printer} />
       <CardFans
         printerId={printer.id}
         details={details}

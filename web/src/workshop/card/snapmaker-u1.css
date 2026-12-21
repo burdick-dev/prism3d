@@ -1,0 +1,42 @@
+.u1-connection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.u1-nozzles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.u1-nozzles li {
+  display: grid;
+  align-content: start;
+  gap: 0.2rem;
+  padding: 0.55rem;
+  border-radius: 0.625rem;
+  background: var(--sunken);
+  overflow-wrap: anywhere;
+}
+
+.u1-nozzles span {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.u1-nozzles strong {
+  font: var(--type-body-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+@container card (width < 350px) {
+  .u1-nozzles li {
+    padding-inline: 0.3rem;
+  }
+}

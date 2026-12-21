@@ -391,6 +391,17 @@ These are Prism3D scheduling choices, not provider guarantees. The [MCP terms](h
 
 For discovery failures, enable `prism3d::prusa::discovery=debug` in `RUST_LOG` to identify the request stage, HTTP status, negotiated version and empty stream primers. Do not log provider responses or session headers.
 
+## Snapmaker U1 monitoring
+
+The [U1 card](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1077-51522) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1077-52037)) uses the existing Moonraker session, not a Snapmaker account. Select **Moonraker · on your network** for the [connection panel](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1077-58886). **Cloud mode** and **LAN mode** are printer settings, not Prism3D connection states. Neither proves the cloud is reachable. No setting is changed.
+
+On a successful U1 poll with heater readings, the session checks two optional LAN reports on first use and every five minutes. Each has a one-second deadline. A lost connection clears the cache. Missing or unsupported reports do not fail an ordinary poll.
+
+- [Moonraker system info](https://github.com/Snapmaker/u1-moonraker/blob/5c6acec791005d9d845537ae736d7e688fb51224/moonraker/components/machine.py#L1032-L1109): read `product_info` for the U1 only. `details.firmware_version` is optional. Match nozzle diameters by T1–T4 label, preferring live extruder reports, then the product array, then Klipper configuration. These are reported sizes, not physical verification for dispatch. Migration `0053_snapmaker_hardware.sql` keeps a separate private digest of a recognized product serial. It is neither a credential nor sufficient evidence to authorize or link an account.
+- [Client manager](https://github.com/Snapmaker/u1-moonraker/blob/5c6acec791005d9d845537ae736d7e688fb51224/moonraker/components/client_manager.py#L319-L324): the read-only WebSocket method `server.client_manager.info` supplies `details.configured_mode` (`cloud` or `lan`). Discard account and pairing fields. Never log raw replies or the printer API key. Use a trusted local network or HTTPS.
+
+**Cloud access deferred under [#462](https://github.com/burdick-dev/prism3d/issues/462).** [Snapmaker’s OAuth metadata](https://api.snapmaker.com/.well-known/openid-configuration) advertises authorization code, PKCE and refresh, but no public client registration or printer scopes. The [published API description](https://api.snapmaker.com/v3/api-docs) lists only health. Before adding a personal connection, verify supported registration, delegated printer access, discovery, stable identity, renewal, revocation and polling limits. Do not reuse an official client’s session or collect Snapmaker login or pairing codes. Print preflight and confirmed local starts depend on [#31](https://github.com/burdick-dev/prism3d/issues/31), not on cloud access.
+
 ## Workshop screen
 
 From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/join`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` lists printers but cannot add one, `/login` is a plain page, and `/settings` is only a placeholder. The printer API accepts JSON only, so a form on another site cannot add or change a printer.

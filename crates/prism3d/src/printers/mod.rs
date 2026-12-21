@@ -58,3 +58,18 @@ pub(crate) use store::NewPrinter;
 pub use store::Printer;
 pub use store::list;
 pub(crate) use store::lock_idle;
+
+/// A printer identity must come from its configured origin. Never forward
+/// printer credentials to a redirect destination or an environment proxy.
+fn direct_client() -> Option<&'static reqwest::Client> {
+    use std::sync::LazyLock;
+    static DIRECT: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .ok()
+    });
+    DIRECT.as_ref()
+}

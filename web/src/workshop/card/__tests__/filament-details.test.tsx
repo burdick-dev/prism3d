@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { printer } from "../../__tests__/fixtures";
+import { printer, x1cModel } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
 import type { Slot } from "../../data/printers";
 import { PrinterCard } from "../printer-card";
@@ -29,6 +29,7 @@ function card(slots: Slot[]) {
   render(
     <PrinterCard
       printer={printer({
+        model: x1cModel,
         slots,
         details: { ...noDetails, units: [{ name: "AMS 1", humidity: null, temperature: null }] },
       })}

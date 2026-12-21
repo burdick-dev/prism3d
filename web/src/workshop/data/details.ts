@@ -1,5 +1,8 @@
 /** More of what a printer reports, for the card's detail. A part is empty when it is not reported. */
 export type Details = {
+  firmware_version?: string;
+  /** A setting on the printer, never evidence of a cloud session. */
+  configured_mode?: "cloud" | "lan";
   layer: number | null;
   total_layers: number | null;
   plate: number | null;

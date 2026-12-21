@@ -1,8 +1,7 @@
-import { useCallback, useState } from "react";
 import { clockAt } from "../data/card-text";
 import type { PrusaLink } from "../data/prusa-links";
 import { enclosureReadings, toolheadReadings } from "../data/readings";
-import { Panel } from "./panel";
+import { ConnectionPill } from "./connection-pill";
 import { PrinterGlyph } from "./printer-glyph";
 
 function SyncLabel({ link }: { link: PrusaLink }) {
@@ -53,38 +52,28 @@ function cloudFields({ local, extra, fresh }: PrusaLink) {
 
 /** One disclosure for the complete card, including readings that change source during a print. */
 export function PrusaSources({ link }: { link: PrusaLink }) {
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
   const fallback = link.local.status !== "connected" && link.fresh;
   return (
     <div className="prusa-route">
-      <div className="tile-anchor">
-        <button
-          type="button"
-          className="prusa-sync"
-          data-state={fallback ? "fallback" : link.fresh ? "fresh" : "stale"}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          <PrinterGlyph name="cloud" />
-          <span>
-            <SyncLabel link={link} />
-          </span>
-        </button>
-        {open && (
-          <Panel title="Reading sources" onClose={close}>
-            {() => (
-              <dl className="prusa-sources">
-                <dt>PrusaLink</dt>
-                <dd>{localFields(link)}</dd>
-                <dt>Prusa Connect</dt>
-                <dd>{cloudFields(link)}</dd>
-              </dl>
-            )}
-          </Panel>
-        )}
-      </div>
+      <ConnectionPill
+        title="Reading sources"
+        state={fallback ? "fallback" : link.fresh ? "fresh" : "stale"}
+        label={
+          <>
+            <PrinterGlyph name="cloud" />
+            <span>
+              <SyncLabel link={link} />
+            </span>
+          </>
+        }
+      >
+        <dl className="connection-details">
+          <dt>PrusaLink</dt>
+          <dd>{localFields(link)}</dd>
+          <dt>Prusa Connect</dt>
+          <dd>{cloudFields(link)}</dd>
+        </dl>
+      </ConnectionPill>
       {fallback && (
         <p className="job-detail">
           PrusaLink isn't answering on your network. These readings come from Prusa Connect, and controls are off until

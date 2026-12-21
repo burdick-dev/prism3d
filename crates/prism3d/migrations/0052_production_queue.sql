@@ -22,8 +22,9 @@ create table production_requests (
     snapshot_id uuid,
     plate_number bigint check (plate_number between 1 and 4294967295),
     copies integer not null check (copies > 0),
-    requirements jsonb not null check (requirements ? 'format' and
-        requirements->>'format' in ('gcode', 'bgcode', 'sliced_3mf')),
+    requirements jsonb not null check (
+        (requirements->>'format' in ('gcode', 'bgcode', 'sliced_3mf')) is true
+    ),
     priority integer not null default 0,
     assigned_printer uuid,
     check (num_nonnulls(artifact_id, revision_id) = 1),

@@ -3,9 +3,10 @@ import { Picker } from "../../picker";
 import { Banner, Button, Field, PageHeader } from "../../ui";
 import type { PrinterDraft } from "../data/bambu-setup";
 import type { BambuControls, PrinterModel } from "../data/printers";
-import { formJson, notices } from "../data/requests";
+import { notices, printerDraft } from "../data/requests";
 import { AddPrusa } from "./add-prusa";
 import { AllowBambuControls, BambuResult, CheckingBambu } from "./bambu-panels";
+import { LocalCamera } from "./camera-field";
 import { LocationField } from "./location-field";
 import { ModelPicker } from "./model-picker";
 import { MoonrakerCamera } from "./moonraker-camera";
@@ -38,7 +39,7 @@ export function AddPrinter({
 
   function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const draft = formJson(event.currentTarget);
+    const draft = printerDraft(event.currentTarget);
     if (type?.protocol === "bambu") void bambu.check(draft);
     else onSubmit(draft);
   }
@@ -164,6 +165,7 @@ function AddFields({ type, models }: { type: PrinterType | undefined; models: Pr
         placeholder={type?.key.placeholder}
         hint={type?.key.hint}
       />
+      <LocalCamera protocol={type?.protocol} />
       {models.length ? <ModelPicker key={type?.protocol} models={models} /> : null}
       {type?.protocol === "moonraker" && <MoonrakerCamera />}
     </>

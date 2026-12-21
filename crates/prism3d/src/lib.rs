@@ -4,6 +4,7 @@ use sqlx::PgPool;
 mod ai;
 mod app;
 mod home_assistant;
+mod jpeg;
 mod pages;
 #[cfg(test)]
 mod permission_tests;

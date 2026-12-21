@@ -12,9 +12,15 @@ export type PrusaLink = {
   extra?: Supplements;
 };
 
-/** A still is a private, on-demand option. It never occupies a live camera slot. */
+/** A linked printer's own camera replaces Connect stills even when cloud
+ * readings lead. A private Buddy3D override alone isn't a PrusaLink camera. */
 export function snapshotSource(printer: FleetPrinter, links?: ReadonlyMap<string, PrusaLink>) {
-  const source = "snapshot" in printer ? printer.snapshot : links?.get(printer.id)?.cloud.snapshot;
+  const link = links?.get(printer.id);
+  if (link?.local.camera) return;
+  const source = "snapshot" in printer ? printer.snapshot : link?.cloud.snapshot;
+  // Connect can load first. Wait for the matching local revision before
+  // deciding whether this linked printer needs a cloud picture.
+  if (source?.local_id && !link) return;
   return source?.cloud_snapshots === true ? source : undefined;
 }
 

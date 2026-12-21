@@ -19,7 +19,8 @@ const local = {
   light_on: null,
 };
 
-async function setup(page: Page, linked = false) {
+async function setup(page: Page, camera?: "buddy" | "prusalink") {
+  const linked = camera !== undefined;
   const printer = {
     ...target,
     ...labels,
@@ -30,9 +31,8 @@ async function setup(page: Page, linked = false) {
     checked_at: new Date().toISOString(),
     can_manage_camera: linked,
     cloud_snapshots: true,
-    ...(linked && {
-      local_id: local.id,
-      local_revision: local.connection_revision,
+    ...(linked && { local_id: local.id, local_revision: local.connection_revision }),
+    ...(camera === "buddy" && {
       camera: { kind: "rtsp", id: "82ba68df-0ced-4a6d-a172-f2159bc68cc2", shown: "rtsp://192.168.1.72/live" },
     }),
   };
@@ -44,7 +44,9 @@ async function setup(page: Page, linked = false) {
     return canvas.toDataURL("image/jpeg").split(",")[1];
   });
   let requests = 0;
-  await page.route("**/api/printers", (route) => route.fulfill({ json: linked ? [local] : [] }));
+  const shared =
+    camera === "prusalink" ? { ...local, camera: { kind: "mjpeg", shown: "http://camera.local/stream" } } : local;
+  await page.route("**/api/printers", (route) => route.fulfill({ json: linked ? [shared] : [] }));
   await page.route("**/api/printers/events", (route) => route.abort());
   await page.route("**/api/printers/{display-preference,camera-preferences}", (route) =>
     route.fulfill({ status: 404 }),
@@ -77,9 +79,28 @@ async function setup(page: Page, linked = false) {
 }
 
 for (const width of [390, 1356]) {
+  test(`a configured PrusaLink feed replaces the Connect still at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.route(`**/api/printers/${local.id}/camera/mjpeg`, (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"/>',
+      }),
+    );
+    const requests = await setup(page, "prusalink");
+    const card = page.getByRole("article", { name: local.name });
+    await expect(card).toContainText("PrusaLink + Prusa Connect");
+    await expect(card.getByText("Private · Prusa Connect")).toHaveCount(0);
+    await card.getByRole("button", { name: `Camera on ${local.name}` }).click();
+    await expect(card.getByRole("img", { name: "Live camera" })).toBeVisible();
+    await expect(card.getByRole("button", { name: /(?:View|Refresh|Retry) snapshot/ })).toHaveCount(0);
+    await expect(card.getByRole("img", { name: "Prusa Connect snapshot" })).toHaveCount(0);
+    expect(requests()).toBe(0);
+  });
+
   test(`a linked printer keeps private photos separate from live video at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    const requests = await setup(page, true);
+    const requests = await setup(page, "buddy");
     const card = page.getByRole("article", { name: local.name });
     const live = card.getByRole("button", { name: `Camera on ${local.name}` });
     await expect(live).toBeVisible();

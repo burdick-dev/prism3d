@@ -24,7 +24,7 @@ export function CameraPlaybackView({
   if (playback === "snapshot") {
     return (
       <CameraSnapshot
-        key={printer.camera?.orientation?.revision}
+        key={printer.camera?.still_revision ?? printer.camera?.revision ?? printer.camera?.orientation?.revision}
         printerId={printer.id}
         name={printer.name}
         interval={interval}

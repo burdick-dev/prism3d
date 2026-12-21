@@ -21,10 +21,10 @@ use uuid::Uuid;
 use super::camera::Cameras;
 use super::drying::Drying;
 use super::errors;
-use super::finish_photo::{self, Finish};
+use super::finish_photo::{self, Candidate, Finish};
 use super::history::{self, History, unix_now};
 use super::jobs::Jobs;
-use super::pictures::{Image, Pictures};
+use super::pictures::Pictures;
 use super::plate_image::Fetched;
 use super::positions::Positions;
 use super::protocol::{Live, StatusError};
@@ -312,14 +312,17 @@ impl Session {
         &mut self,
         jobs: &mut Jobs,
         update: &PrinterStatus,
-        finished: Option<(String, Image)>,
+        finished: Option<(String, Candidate)>,
         inbox: &mut mpsc::Receiver<Command>,
     ) -> Option<Command> {
         self.track(jobs, update).await;
         self.positions.after_poll(&self.pool, self.id, update).await;
         self.drying.after_poll(&self.pool, self.id, update).await;
-        if let Some((job, image)) = finished {
-            self.keep_picture(&self.finish_photos, job, image);
+        if let Some((job, candidate)) = finished {
+            let _gate = self.configuration.lock().await;
+            if store::still_current(&self.pool, self.id, candidate.revision).await {
+                self.keep_picture(&self.finish_photos, job, candidate.image);
+            }
         }
         self.fetch_plate_image(update, inbox).await
     }

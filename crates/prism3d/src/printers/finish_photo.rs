@@ -61,10 +61,17 @@ impl Job {
     }
 }
 
+/// A candidate waits for job completion. Its source may be withdrawn meanwhile.
+#[derive(Debug, PartialEq)]
+pub(super) struct Candidate {
+    pub revision: Uuid,
+    pub image: Image,
+}
+
 /// A snapshot being taken on its own task, so a slow camera never holds up the printer's polls.
 struct Taking {
     job: Job,
-    task: JoinHandle<Option<Image>>,
+    task: JoinHandle<Option<Candidate>>,
 }
 
 impl Drop for Taking {
@@ -78,7 +85,7 @@ impl Drop for Taking {
 pub(super) struct Finish {
     every: Duration,
     taking: Option<Taking>,
-    taken: Option<(Job, Image)>,
+    taken: Option<(Job, Candidate)>,
     kept: Option<Job>,
     last: Option<Instant>,
 }
@@ -102,14 +109,16 @@ impl Finish {
         printer: Uuid,
         update: &PrinterStatus,
         camera: Option<(&PgPool, &Cameras)>,
-    ) -> Option<(String, Image)> {
+    ) -> Option<(String, Candidate)> {
         let finished = self.settle(photos, printer, update);
         if let (Some(job), Some((pool, cameras))) = (self.due(update, Instant::now()), camera) {
             let (pool, cameras) = (pool.clone(), cameras.clone());
             let task = tokio::spawn(async move {
-                let source = camera::of_printer(&pool, &cameras, printer).await.ok()??;
-                (!source.discovered()).then_some(())?;
-                Image::photo(cameras.snapshot(&source).await.ok()?)
+                let (revision, bytes) = camera::finish_frame(&pool, &cameras, printer).await?;
+                Some(Candidate {
+                    revision,
+                    image: Image::photo(bytes)?,
+                })
             });
             self.taking = Some(Taking { job, task });
         }
@@ -123,7 +132,7 @@ impl Finish {
         photos: &Pictures,
         printer: Uuid,
         update: &PrinterStatus,
-    ) -> Option<(String, Image)> {
+    ) -> Option<(String, Candidate)> {
         if update.state == "unavailable" {
             return None;
         }
@@ -165,7 +174,7 @@ impl Finish {
 
     /// The poll that finished a job was not saved, so its photo was not kept: it waits again for
     /// the next poll that is.
-    pub(super) fn unsaved(&mut self, image: Option<Image>) {
+    pub(super) fn unsaved(&mut self, image: Option<Candidate>) {
         if let (Some(image), Some(job)) = (image, self.kept.take()) {
             self.taken = Some((job, image));
         }

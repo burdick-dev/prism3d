@@ -95,6 +95,8 @@ impl Discovery {
         let (index, camera) = self.selected()?;
         Some(View {
             kind: camera.kind()?,
+            revision: None,
+            still_revision: None,
             mjpeg_fallback: camera.mjpeg_fallback(),
             shown: camera.name.clone(),
             orientation: Some(Orientation {

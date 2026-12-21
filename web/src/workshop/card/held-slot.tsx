@@ -69,35 +69,14 @@ function HeldTile({
     reload,
   } = lookup;
   const spool = answer.spool.state === "found" ? answer.spool.spool : null;
-  const checking = answer.spool.state === "reading";
   if (!answer.place || (failed && !spool)) {
-    return (
-      <>
-        <p className="slot">
-          <span>Ext {holder.index}</span>
-          <strong>{checking ? "Checking…" : "Spool unavailable"}</strong>
-        </p>
-        <p className="holder-status">{checking ? "Reading your inventory." : <Retry reload={reload} />}</p>
-      </>
-    );
+    return <UnreadHolder index={holder.index} checking={answer.spool.state === "reading"} reload={reload} />;
   }
   const shown = heldAs(holder, spool);
-  const material = shown.material ? materialName(shown.material) : null;
   return (
     <>
       <SlotWithDetails slot={shown} printerId={printerId} onAssigned={reload}>
-        <span>
-          {shown.color && <i style={{ background: shown.color }} aria-hidden="true" />}
-          Ext {shown.index}
-        </span>
-        <strong title={filamentTitle(shown)}>{filamentTitle(shown)}</strong>
-        {spool && (
-          <small className="held-spool">
-            {[spool.color_name && material, `${Math.round(spool.remaining_weight_grams)} g`, spool.code]
-              .filter(Boolean)
-              .join(" · ")}
-          </small>
-        )}
+        <HolderContent shown={shown} spool={spool} />
       </SlotWithDetails>
       <p className="holder-status">
         {failed ? (
@@ -108,6 +87,39 @@ function HeldTile({
           `${spool ? "From your inventory." : "Assign a spool in Filament → Places."} This printer does not report its filament.`
         )}
       </p>
+    </>
+  );
+}
+
+function UnreadHolder({ index, checking, reload }: { index: number; checking: boolean; reload: () => void }) {
+  return (
+    <>
+      <p className="slot">
+        <span>Ext {index}</span>
+        <strong>{checking ? "Checking…" : "Spool unavailable"}</strong>
+      </p>
+      <p className="holder-status">{checking ? "Reading your inventory." : <Retry reload={reload} />}</p>
+    </>
+  );
+}
+
+function HolderContent({ shown, spool }: { shown: Slot; spool: TaggedSpool | null }) {
+  const material = shown.material ? materialName(shown.material) : null;
+  const title = filamentTitle(shown);
+  return (
+    <>
+      <span>
+        {shown.color && <i style={{ background: shown.color }} aria-hidden="true" />}
+        Ext {shown.index}
+      </span>
+      <strong title={title}>{title}</strong>
+      {spool && (
+        <small className="held-spool">
+          {[spool.color_name && material, `${Math.round(spool.remaining_weight_grams)} g`, spool.code]
+            .filter(Boolean)
+            .join(" · ")}
+        </small>
+      )}
     </>
   );
 }

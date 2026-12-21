@@ -9,6 +9,24 @@ import { CautionMark, PlaceMessage } from "./place-message";
 import { CardSection } from "./section";
 import { SlotContent } from "./slot-content";
 
+type FilamentProps = {
+  printerId: string;
+  slots: Slot[];
+  units: Unit[];
+  ranOut?: Slot | null;
+  messages?: PrinterError[];
+};
+
+/** A linked cloud view can show inventory but not stale local sensor readings. */
+export function CardFilament({ manualOnly, ...props }: FilamentProps & { manualOnly?: boolean }) {
+  const { slots, units, printerId } = props;
+  if (!units.length && (!slots.length || (slots.length === 1 && manualHolder(slots[0])))) {
+    return <HeldSlot printerId={printerId} slot={slots[0]} standalone />;
+  }
+  if (!slots.length || manualOnly) return null;
+  return <ReportedFilament {...props} />;
+}
+
 /**
  * The loaded filament. A printer with units, such as Bambu AMS units, shows each unit with its
  * humidity and temperature, then any external spools; one without shows its slots as they are.
@@ -16,26 +34,7 @@ import { SlotContent } from "./slot-content";
  * message is about gets a caution mark (Figma, Printer messages): a slot's details say what is
  * wrong, and a unit, which has no details to open, shows the message under its header.
  */
-export function CardFilament({
-  printerId,
-  slots,
-  units,
-  manualOnly,
-  ranOut,
-  messages = [],
-}: {
-  printerId: string;
-  slots: Slot[];
-  units: Unit[];
-  /** A linked cloud view can show inventory but not stale local sensor readings. */
-  manualOnly?: boolean;
-  ranOut?: Slot | null;
-  messages?: PrinterError[];
-}) {
-  if (!units.length && (!slots.length || (slots.length === 1 && manualHolder(slots[0])))) {
-    return <HeldSlot printerId={printerId} slot={slots[0]} standalone />;
-  }
-  if (!slots.length || manualOnly) return null;
+function ReportedFilament({ printerId, slots, units, ranOut, messages = [] }: FilamentProps) {
   const external = slots.filter((slot) => slot.external);
   const loose = slots.filter((slot) => !slot.external && slot.unit == null);
   return (

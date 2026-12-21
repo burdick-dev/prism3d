@@ -77,29 +77,30 @@ export function SlotContents(props: Props) {
   if (manualHolder(place)) return <ManualHolder {...props} />;
   const reading = readingAt(place, position);
   if (reading && slotState(place, position) === "Mismatch") return <Mismatch {...props} reading={reading} />;
-  if (reading?.loaded && !spools.length) {
-    if (!choose)
-      return (
-        <div className="slot-loaded">
-          <ReportTile reading={reading} />
-        </div>
-      );
+  if (!reading?.loaded) return <WithoutLoad {...props} />;
+  if (!spools.length) return <UnassignedLoad reading={reading} choose={choose} />;
+  return (
+    <>
+      <Chips spools={spools} />
+      <Reading reading={reading} assigned />
+    </>
+  );
+}
+
+function UnassignedLoad({ reading, choose }: { reading: PrinterReading; choose?: () => void }) {
+  if (!choose) {
     return (
-      <button type="button" className="slot-loaded" onClick={choose}>
+      <div className="slot-loaded">
         <ReportTile reading={reading} />
-        <span>{reading.linked_code ? `Use RFID spool ${reading.linked_code}` : "Assign spool"} →</span>
-      </button>
+      </div>
     );
   }
-  if (reading?.loaded) {
-    return (
-      <>
-        <Chips spools={spools} />
-        <Reading reading={reading} assigned />
-      </>
-    );
-  }
-  return <WithoutLoad {...props} />;
+  return (
+    <button type="button" className="slot-loaded" onClick={choose}>
+      <ReportTile reading={reading} />
+      <span>{reading.linked_code ? `Use RFID spool ${reading.linked_code}` : "Assign spool"} →</span>
+    </button>
+  );
 }
 
 function ManualHolder({ spools, choose, name }: Props) {

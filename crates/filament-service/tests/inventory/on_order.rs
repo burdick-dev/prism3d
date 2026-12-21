@@ -102,7 +102,8 @@ async fn standalone_receives_and_labels_stock_without_exposing_the_order_or_tag_
     assert!(visible["order_number"].is_null());
     assert!(visible["seller"].is_null());
     assert_eq!(visible["tags"], json!([]));
-    assert_eq!(visible["history"], json!([]));
+    assert_eq!(support::kinds(&visible), ["added", "received", "moved"]);
+    assert_eq!(visible["history"][2]["detail"], json!({}));
 }
 
 #[tokio::test]

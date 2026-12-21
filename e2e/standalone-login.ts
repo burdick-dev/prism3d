@@ -67,6 +67,7 @@ async function addSpool(admin: APIRequestContext): Promise<string> {
       size: { weight: 1000, diameter: 1.75, refill: false },
       seller: "Private merchant",
       order_number: "Private order",
+      lot: "Private lot",
       notes: "Private notes",
     },
   });
@@ -90,6 +91,13 @@ async function monitor(guest: Page, code: string, adminProfile: string) {
     const body = await read.text();
     expect(body).toContain(code);
     expect(body).not.toContain("Private");
+    if (path === spool) {
+      const detail = JSON.parse(body);
+      expect(detail).toMatchObject({ lot: null, bought_as: null });
+      expect(detail.history).toEqual([
+        { kind: "added", at: expect.any(String), detail: { grams: 1000, remaining_grams: 1000 } },
+      ]);
+    }
   }
   const write = await guest.request.post(`${spool}/weight`, { headers, data: { remaining_grams: 500 } });
   expect(write.status()).toBe(403);
@@ -131,9 +139,14 @@ async function joinAndWeigh(member: Page, admin: APIRequestContext, code: string
   await form.getByLabel(/what is left/i).fill("640");
   await form.getByRole("button", { name: "Save" }).click();
   await expect(member.getByRole("region", { name: "Weight" })).toContainText("640 g left");
+  const purchase = member.getByRole("region", { name: "Purchase details" });
+  await expect(purchase.getByText("Private lot")).toBeVisible();
+  await expect(purchase.getByText("Spool", { exact: true })).toBeVisible();
   const saved = await admin.get(`${spools}/${code}`);
   expect(await saved.json()).toMatchObject({
     remaining_grams: 640,
+    bought_as: "spool",
+    lot: "Private lot",
     seller: "Private merchant",
     notes: "Private notes",
   });

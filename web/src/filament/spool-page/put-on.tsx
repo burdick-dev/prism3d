@@ -43,6 +43,7 @@ export function PutOn({
     onChanged(saved.value);
     onClose();
   };
+  if (!spool.bought_as) return null;
   return (
     <SpoolDialog
       title={moving ? `Move spool ${nameOf(spool)} to another spool` : `Put spool ${nameOf(spool)} on a reusable spool`}

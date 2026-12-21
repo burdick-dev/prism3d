@@ -96,6 +96,7 @@ export function EditSpool({
     </label>
   );
   const ownSpool = onOwnSpool(spool);
+  if (!spool.bought_as) return null;
   return (
     <SpoolDialog
       title={`Edit purchase · ${spool.color?.name ?? "Unknown color"}`}

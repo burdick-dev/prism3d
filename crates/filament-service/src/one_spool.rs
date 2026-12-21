@@ -137,7 +137,7 @@ pub struct Spool {
     remaining_grams: f64,
     starting_grams: f64,
     running_low: bool,
-    bought_as: String,
+    bought_as: Option<String>,
     holder: Option<Holder>,
     bought_on: Option<NaiveDate>,
     seller: Option<String>,
@@ -348,7 +348,7 @@ fn spool(row: Row, details: Option<Details>, to_choose: Option<String>, lists: L
         // An archived spool drops out of running low.
         running_low: row.archived_at.is_none()
             && running_low(row.remaining_grams, row.starting_grams),
-        bought_as: row.bought_as,
+        bought_as: Some(row.bought_as),
         holder,
         bought_on: row.bought_on,
         seller: row.seller,

@@ -37,10 +37,12 @@ test("open inventory still lets a Guest read the spool and sign in here", async 
   window.history.replaceState(null, "", spool);
   fakeApi({
     "GET /api/session/permissions": { body: { role: "guest" } },
-    "GET /api/filament/spools/K7Q2M": { body: spool12 },
+    "GET /api/filament/spools/K7Q2M": { body: { ...spool12, holder: null, bought_as: null, lot: null } },
   });
   render(<FilamentRoot />);
   await screen.findByText("640 g");
+  expect(screen.queryByRole("region", { name: "Purchase details" })).toBeNull();
+  expect(screen.queryByText(/Its own spool/)).toBeNull();
   expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(
     `/login?next=${encodeURIComponent(spool)}`,
   );

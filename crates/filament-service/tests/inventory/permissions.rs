@@ -145,7 +145,7 @@ async fn standalone_monitoring_ignores_forged_admin_headers_and_hides_private_da
 async fn check_monitoring(service: Service, guest: Client) {
     let form = json!({"color_id":BASIC_RED,"starting_weight_grams":1000,"bought_as":"spool",
         "empty_spool_weight_grams":145, "seller":"Private merchant", "order_number":"Private order",
-        "notes":"Private notes", "price":23.47,"currency":"USD"});
+        "lot":"Private lot", "notes":"Private notes", "price":23.47,"currency":"USD"});
     let code = service.add(form.clone()).await;
     let run = json!({
         "place": null, "spools": [code], "temperature_celsius": 50, "hours": 8,
@@ -154,6 +154,8 @@ async fn check_monitoring(service: Service, guest: Client) {
     assert_eq!(service.post("/api/filament/drying", run).await.0, 201);
     let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(spool["drying"][0]["notes"], "Private drying notes");
+    assert_eq!(spool["lot"], "Private lot");
+    assert_eq!(spool["bought_as"], "spool");
     let mut ordered = form.clone();
     ordered["on_order"] = json!(true);
     service.add(ordered).await;
@@ -181,6 +183,15 @@ async fn check_monitoring(service: Service, guest: Client) {
             .unwrap();
         let stock = answer.text().await.unwrap();
         assert!(stock.contains("1000"));
+        if suffix == format!("/{code}") {
+            let detail: serde_json::Value = serde_json::from_str(&stock).unwrap();
+            assert!(detail["bought_as"].is_null());
+            assert!(detail["lot"].is_null());
+            assert_eq!(
+                detail["history"][0]["detail"],
+                json!({"grams":1000,"remaining_grams":1000})
+            );
+        }
         assert!(
             !stock.contains("Private") && !stock.contains("23.47"),
             "{path}"

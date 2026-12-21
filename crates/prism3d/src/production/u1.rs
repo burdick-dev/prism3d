@@ -2,8 +2,6 @@
 //! Compare one explicit Orca tool with reviewed requirements and live hardware.
 use std::num::NonZeroU32;
 
-use super::{Format, Requirements};
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Blocker {
     #[error("export a single Snapmaker U1 plate with one complete Orca configuration block")]
@@ -60,11 +58,9 @@ impl Slice {
         config.finish(path.tool.ok_or(Blocker::Tool)?)
     }
 
-    pub(crate) fn compare(&self, reviewed: &Requirements) -> Result<(), Blocker> {
-        if reviewed.format != Format::Gcode
-            || reviewed.model.as_deref() != Some("snapmaker-u1")
-            || reviewed.nozzle_microns != Some(self.nozzle_microns)
-            || !matches!(reviewed.materials.as_slice(), [one] if one.eq_ignore_ascii_case(&self.material))
+    pub(super) fn compare(&self, nozzle: Option<i64>, materials: &[String]) -> Result<(), Blocker> {
+        if nozzle != Some(i64::from(self.nozzle_microns.get()))
+            || !matches!(materials, [one] if one.eq_ignore_ascii_case(&self.material))
         {
             return Err(Blocker::Review);
         }
@@ -108,10 +104,7 @@ impl<'a> Config<'a> {
         Ok(())
     }
 
-    fn finish(self, tool: usize) -> Result<Slice, Blocker> {
-        if !self.complete || self.model != Some("Snapmaker U1") {
-            return Err(Blocker::Profile);
-        }
+    fn uniform_nozzle(&self) -> Result<NonZeroU32, Blocker> {
         // The U1 firmware compares the first declared diameter to each
         // used head. Do not guess the intent of a mixed-diameter export.
         let sizes = self.nozzles.ok_or(Blocker::Settings)?;
@@ -127,6 +120,13 @@ impl<'a> Config<'a> {
         if !matches!(diameters.clone().count(), 0 | 3) || diameters.any(|size| size != first) {
             return Err(Blocker::Settings);
         }
+        NonZeroU32::new(microns).ok_or(Blocker::Settings)
+    }
+
+    fn finish(self, tool: usize) -> Result<Slice, Blocker> {
+        if !self.complete || self.model != Some("Snapmaker U1") {
+            return Err(Blocker::Profile);
+        }
         let materials = self.materials.ok_or(Blocker::Settings)?;
         if materials.contains(['"', '\\']) || materials.split(';').count() > 4 {
             return Err(Blocker::Settings);
@@ -141,7 +141,7 @@ impl<'a> Config<'a> {
         }
         Ok(Slice {
             tool,
-            nozzle_microns: NonZeroU32::new(microns).ok_or(Blocker::Settings)?,
+            nozzle_microns: self.uniform_nozzle()?,
             material: material.to_owned(),
         })
     }

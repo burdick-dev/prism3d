@@ -9,6 +9,7 @@ import {
   readInvoice,
 } from "../data/invoice";
 import { useArrivalFocus } from "../data/location";
+import { useFilamentCapabilities } from "../host";
 import { AiFailed, failedScreen } from "./ai-failed";
 import { type AiOutcome, type AiResult, readWithModels } from "./ai-flow";
 import { AiReading } from "./ai-screens";
@@ -37,10 +38,10 @@ type Actions = {
 const tooLarge: InvoiceProblem = { code: "too_large", error: "The file is larger than 16 MB." };
 
 /** The step a parser's reading leads to; a file no parser reads goes on to the person's models. */
-function parsedStep(answer: InvoiceReading, name: string): Step {
+function parsedStep(answer: InvoiceReading, name: string, allowAi: boolean): Step {
   if (answer.ok) return { kind: "review", name, review: answer.review, note: null };
   const { problem } = answer;
-  return problem.code === "no_parser"
+  return allowAi && problem.code === "no_parser"
     ? { kind: "ai-reading", name, file: problem.kind, backup: null }
     : { kind: "problem", problem };
 }
@@ -98,6 +99,7 @@ function stepTitle(step: Step) {
  * Nothing is stored: the file is never kept, and the review only shows what an import would add.
  */
 export function AddFromInvoice() {
+  const allowAi = useFilamentCapabilities().invoiceAi;
   const [step, setStep] = useState<Step>({ kind: "choose" });
   // A screen the review opens names the page; null is the step's own title.
   const [title, setTitle] = useState<string | null>(null);
@@ -133,7 +135,7 @@ export function AddFromInvoice() {
     const signal = restart();
     if (blob.size > MAX_INVOICE_BYTES) return show({ kind: "problem", problem: tooLarge });
     show({ kind: "reading", name: blob.name });
-    const next = await settled(async () => parsedStep(await readInvoice(blob, signal), blob.name));
+    const next = await settled(async () => parsedStep(await readInvoice(blob, signal), blob.name, allowAi));
     if (!next || signal.aborted) return;
     if (next.kind !== "ai-reading") return show(next);
     file.current = { blob, kind: next.file };

@@ -3,6 +3,7 @@ import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { addPlace, deletePlace, editPlace, type PlaceCard, type PlaceForm, type StoredKind } from "../data/places";
 import { type Grid, gridOf } from "../data/spots";
+import { useFilamentCapabilities } from "../host";
 import { SpoolDialog } from "../spool-page/dialog";
 
 /** What Edit place needs of the place it edits. */
@@ -124,6 +125,7 @@ export function PlaceDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const ams = place?.kind === "ams";
+  const detail = useFilamentCapabilities().printers ? ADD : "Somewhere you keep spools.";
   const changeKind = (next: StoredKind) => {
     setKind(next);
     setError(null);
@@ -155,7 +157,7 @@ export function PlaceDialog({
     finish(await deletePlace(place.code), onDeleted);
   };
   return (
-    <SpoolDialog title={titleOf(place)} detail={ams ? RENAME : ADD} className="place-dialog" onClose={close}>
+    <SpoolDialog title={titleOf(place)} detail={ams ? RENAME : detail} className="place-dialog" onClose={close}>
       <form className="spool-form" onSubmit={submit} noValidate>
         {place ? null : (
           // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.

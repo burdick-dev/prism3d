@@ -1,7 +1,7 @@
 import type { FocusEvent, Ref } from "react";
 import { signInHere } from "./access";
 import { LIBRARY, WORKSPACE } from "./projects/paths";
-import { prism3dRepository, SidebarAbout } from "./sidebar-about";
+import { filamentBrand, prism3dRepository, SidebarAbout } from "./sidebar-about";
 import { useIconTooltip } from "./use-icon-tooltip";
 import "./sidebar-help.css";
 
@@ -20,34 +20,42 @@ const settings = {
   icon: "m8 2-.5 2.2-1.2.7-2.2-.7-1.8 3.1L4 8.8v1.4l-1.7 1.5 1.8 3.1 2.2-.7 1.2.7L8 17h3.6l.5-2.2 1.2-.7 2.2.7 1.8-3.1-1.7-1.5V8.8l1.7-1.5-1.8-3.1-2.2.7-1.2-.7-.5-2.2H8Zm4.5 7.5a2.7 2.7 0 1 1-5.4 0 2.7 2.7 0 0 1 5.4 0Z",
 };
 
+const filament = {
+  label: "Filament",
+  href: "/filament",
+  icon: "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-5.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10 4.5v3m0 5v3M4.5 10h3m5 0h3M10 18h8",
+};
+
 const monitoring = [
   {
     label: "Printers",
     href: "/",
     icon: "M3.5 2.5h13v15h-13zM3.5 5.5h13M6 5.5v2l4 3 4-3v-2M6 15.5v-2h8v2H6Zm-2.5 0h13",
   },
-  {
-    label: "Filament",
-    href: "/filament",
-    icon: "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-5.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10 4.5v3m0 5v3M4.5 10h3m5 0h3M10 18h8",
-  },
+  filament,
 ];
 
-const workshop = [...monitoring, ...projects];
+export const products = {
+  prism3d: { brand: "Prism3D", menu: "Workshop", destinations: [...monitoring, ...projects] },
+  filament: { brand: filamentBrand, menu: filamentBrand, destinations: [filament] },
+  projects: { brand: "Projects", menu: "Projects", destinations: projects },
+};
 
-type Destination = (typeof workshop)[number];
+export type Product = keyof typeof products;
+type Destination = (typeof monitoring)[number];
 
 type NavigationProps = {
   current: string;
   guest: boolean;
-  standaloneProjects: boolean;
+  product: Product;
   collapsed: boolean;
   onSelect: () => void;
 };
 
-export function WorkshopLinks({ current, guest, standaloneProjects, collapsed, onSelect }: NavigationProps) {
+export function WorkshopLinks({ current, guest, product, collapsed, onSelect }: NavigationProps) {
   const signIn = { label: "Sign in", href: signInHere(), icon: "M10 3h7v14h-7M3 10h10m-4-4 4 4-4 4" };
-  const destinations = standaloneProjects ? projects : guest ? [...monitoring, signIn] : workshop;
+  const links = guest && product === "prism3d" ? monitoring : products[product].destinations;
+  const destinations = guest ? [...links, signIn] : links;
   return destinations.map((item) => (
     <SidebarLink key={item.href} item={item} active={item.label === current} collapsed={collapsed} onClick={onSelect} />
   ));
@@ -147,7 +155,7 @@ export function SidebarToggle({
   );
 }
 
-export function SidebarHelp() {
+export function SidebarHelp({ product }: { product: Product }) {
   const tip = useSidebarTooltip();
   const label = "Prism3D on GitHub";
   return (
@@ -156,7 +164,7 @@ export function SidebarHelp() {
         <SidebarIcon path="M10 5C7 3 4 3 2 4v12c2-1 5-1 8 1 3-2 6-2 8-1V4c-2-1-5-1-8 1Zm0 0v12" />
         <span>Documentation</span> <small>Soon</small>
       </div>
-      <SidebarAbout />
+      <SidebarAbout filament={product === "filament"} />
       <a
         className="sidebar-github"
         href={prism3dRepository}

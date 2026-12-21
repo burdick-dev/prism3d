@@ -218,7 +218,9 @@ Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by ea
 
 ### Per-revision credit
 
-The project summary's `license` describes **only the initial revision**. Prefer supplied license text, then embedded license text, then the supplied `license_url`. Return null if none is known. The URL is display text, not a request to fetch it or a substitute for the listing URL. New snapshots and newly published working manifests use the same summary. The revision's `attribution` keeps the claims separate.
+The project summary's `license` describes **only the initial revision**. Prefer supplied license text, then embedded license text, then the supplied `license_url`. Return null if none is known. The URL is display text, not a request to fetch it or a substitute for the listing URL. New snapshots capture this summary.
+
+New working `project.json` files keep the top-level `license` text-only. Look up the URL in revision `attribution` so optional credit cannot crowd out the 4 MiB baseline. If publication stopped after writing the URL-based summary from #526 but before recording the receipt, **Retry update** can also recognize that exact document byte for byte. It never writes that variant or replaces different bytes at the same generation.
 
 When a new project's initial file has a listing, the plan can include optional `discovery` with `title`, `snippet` and `thumbnail_url` from that search result. These are presentation fallbacks, not author or license claims. The browser omits them when the initial listing is cleared or changed. The service limits each field to 4,096 UTF-8 bytes, keeps only trusted Brave previews and includes the normalized fallback in retry identity. Old plans without this field keep the same fingerprint. An existing project keeps its presentation.
 
@@ -579,7 +581,9 @@ The Home Assistant upgrade applies migrations at startup even if no connection i
 
 ## Filament backend mode
 
-`FILAMENT_MODE` selects the database and printer integration at startup. Unset or `bundled` keeps the existing workshop behavior. `standalone` starts the inventory backend on a separate, initially empty Postgres schema. Do not point it at a workshop database or change the mode to convert an installation. Unknown modes and incompatible migration histories stop startup.
+`FILAMENT_MODE` selects the database, printer integration and shell at startup. Unset or `bundled` keeps the existing workshop behavior. `standalone` starts the inventory backend on a separate, initially empty Postgres schema. Do not point it at a workshop database or change the mode to convert an installation. Unknown modes and incompatible migration histories stop startup.
+
+The same web build serves both modes. The standalone server sets `data-filament-host="standalone"` on its copy of the HTML entry document for inventory, login and `/settings`. If overriding `FILAMENT_WEB_ROOT`, keep the web build and service versions together. A missing API or failed request never selects the product. Only the standalone service mounts its own Settings page, and that page requires a profile even when inventory is open. In the bundle Prism3D serves the integrated `/settings` page.
 
 Standalone hosts [local sign-in](../guides/filament-standalone.md) with its own `DATABASE_URL`, `PRISM3D_SESSION_KEY`, `PRISM3D_PUBLIC_URL` and optional `PRISM3D_PROVIDERS_FILE`. The public origin is used for login, passkeys and label links. Use the same catalog and web-root configuration as the bundle. `FILAMENT_BIND` defaults to `127.0.0.1:8080` in standalone mode. Keep the listener private behind Caddy, which supplies the verified client address for Spoolman. Only the bundle accepts a proxy's identity decision. See [workshop permissions](workshop-permissions.md).
 

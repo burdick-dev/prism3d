@@ -132,6 +132,7 @@ async fn run() -> Result<(), String> {
         .map_err(|_| "Home Assistant settings could not be loaded")?;
     let state = AppState {
         host: prism3d_identity::Host {
+            product: prism3d_identity::Product::Prism3D,
             pool,
             session_key: Arc::new(config.session_key),
             public_url: config.public_url,

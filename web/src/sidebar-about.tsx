@@ -2,6 +2,7 @@ import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "re
 import "./sidebar-about.css";
 
 export const prism3dRepository = "https://github.com/burdick-dev/prism3d";
+export const filamentBrand = "Filament by Prism3D";
 
 type Build = { version?: string; revision?: string; published?: boolean; releaseTag?: string };
 
@@ -12,7 +13,8 @@ const installedBuild: Build = {
   releaseTag: import.meta.env.VITE_PRISM3D_RELEASE_TAG,
 };
 
-export function SidebarAbout({ build = installedBuild }: { build?: Build }) {
+export function SidebarAbout({ build = installedBuild, filament = false }: { build?: Build; filament?: boolean }) {
+  const label = filament ? "About Filament" : "About Prism3D";
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -50,22 +52,22 @@ export function SidebarAbout({ build = installedBuild }: { build?: Build }) {
           <circle cx="10" cy="10" r="8" />
           <path d="M10 9v5m0-8h.01" />
         </svg>
-        About Prism3D
+        {label}
       </button>
-      <section id={id} className="sidebar-about-panel" aria-label="About Prism3D" hidden={!open} onKeyDown={onEscape}>
-        {open && <AboutContents build={build} close={close} />}
+      <section id={id} className="sidebar-about-panel" aria-label={label} hidden={!open} onKeyDown={onEscape}>
+        {open && <AboutContents brand={filament ? filamentBrand : "Prism3D"} build={build} close={close} />}
       </section>
     </>
   );
 }
 
-function AboutContents({ build, close }: { build: Build; close: () => void }) {
+function AboutContents({ brand, build, close }: { brand: string; build: Build; close: () => void }) {
   const { version, revision, published, releaseTag } = build;
   const installed = [version && `Version ${version}`, revision && `Build ${revision}`].filter(Boolean).join(" · ");
   const releases = `${prism3dRepository}/releases`;
   return (
     <>
-      <p className="sidebar-about-title">Prism3D</p>
+      <p className="sidebar-about-title">{brand}</p>
       {installed && <p className="sidebar-about-build">{installed}</p>}
       {published && (
         <AboutLink

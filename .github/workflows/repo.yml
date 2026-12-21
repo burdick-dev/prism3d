@@ -116,6 +116,8 @@ jobs:
           echo "web=$web" >> "$GITHUB_OUTPUT"
           echo "Rust build required: $rust"
           echo "Web tests required: $web"
+      - name: Check migration numbers across the PR checkout
+        run: python3 scripts/check_migration_numbers.py
       # A failed-jobs rerun keeps this successful job's outputs and the successful
       # shards' profiles, even if stable has moved to a different LLVM version.
       - name: Resolve stable once for Rust coverage

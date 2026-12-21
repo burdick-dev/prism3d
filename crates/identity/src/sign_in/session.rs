@@ -95,14 +95,15 @@ async fn profile(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, HeaderMap), StatusCode> {
-    forward(&state, &headers, Target::Projects).await
+    forward(&state, &headers, Target::Profile).await
 }
 
 #[derive(Clone, Copy)]
 pub enum Target {
     Inventory,
     Clients,
-    Projects,
+    /// A personal page such as Projects or Settings, even on an open host.
+    Profile,
 }
 
 async fn forward(
@@ -132,7 +133,7 @@ pub async fn authorize(
         return Err(StatusCode::FORBIDDEN);
     }
     let identity = match access {
-        Access::Guest if matches!(target, Target::Projects) => {
+        Access::Guest if matches!(target, Target::Profile) => {
             return Err(StatusCode::UNAUTHORIZED);
         }
         Access::Guest => ForwardedIdentity::Guest,

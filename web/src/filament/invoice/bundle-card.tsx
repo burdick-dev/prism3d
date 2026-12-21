@@ -1,5 +1,6 @@
 import { counted } from "../data/format";
 import { type InvoiceLine, money } from "../data/invoice";
+import { WithPrinters } from "../frame";
 import { Swatch } from "../swatch";
 import { colorOnly } from "./color-screen";
 import { colorAt, type Edit, type Screen } from "./edits";
@@ -98,7 +99,8 @@ function Spools({ at, spools, edit, onScreen }: SpoolsProps) {
         ))}
       </ol>
       <p className="invoice-note">
-        Leave a color unchosen to match it later on the spool page. AMS skips it until then.
+        Leave a color unchosen to match it later on the spool page.
+        <WithPrinters> AMS skips it until then.</WithPrinters>
       </p>
     </>
   );

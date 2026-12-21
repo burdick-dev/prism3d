@@ -111,6 +111,15 @@ impl Manifest {
         self.compact_bytes()
     }
 
+    pub(super) fn interim_bytes(mut self, license_url: Option<&str>) -> Option<Vec<u8>> {
+        if self.license.is_some() {
+            return None;
+        }
+        self.license = Some(license_url?.to_owned());
+        // A variant beyond the old limit could never have been published.
+        self.bytes().ok()
+    }
+
     fn compact_bytes(&mut self) -> Result<Vec<u8>, ApiError> {
         let encode_error = |_| ApiError::internal("encode working directory manifest");
         // Check the original pretty schema-v1 budget even after a rebuild.

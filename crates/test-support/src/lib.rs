@@ -19,7 +19,7 @@ use testcontainers::core::WaitFor;
 use testcontainers::runners::AsyncRunner;
 use tokio::sync::Mutex;
 
-pub use bambu_tls::{TestCa, bambu_ca};
+pub use bambu_tls::{LegacyLeaf, TestCa, bambu_ca};
 pub use catalog::ROWS as CATALOG_ROWS;
 pub use catalog::SCHEMA as CATALOG_SCHEMA;
 pub use catalog::catalog;

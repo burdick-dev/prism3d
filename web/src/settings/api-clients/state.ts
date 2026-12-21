@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Client, Registered } from "./clients";
+import { useFilamentSection } from "../availability";
+import { type Client, type Registered, unread } from "./clients";
 import { load, type Screen } from "./requests";
 
 /** What the API clients section shows, read once on mount and kept as requests change it. */
 export function useClientsScreen() {
   const [clients, setClients] = useState<Client[] | null>(null);
   const [closed, setClosed] = useState(false);
-  const [hidden, setHidden] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { hidden, hide, error, setError } = useFilamentSection(unread);
   const [notice, setNotice] = useState<string | null>(null);
   const [registered, setRegistered] = useState<Registered | null>(null);
 
@@ -24,12 +24,12 @@ export function useClientsScreen() {
         setClients(null);
         setRegistered(null);
       },
-      hide: () => setHidden(true),
+      hide,
       setError,
       setNotice,
       setRegistered,
     }),
-    [],
+    [hide, setError],
   );
 
   useEffect(() => {

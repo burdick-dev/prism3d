@@ -59,11 +59,90 @@ async fn a_license_link_alone_labels_the_initial_save_without_becoming_license_t
 
     let path = format!("/{}/project.json", case.id);
     let manifest = response_json(case.api.get(&path, Some(writer)).await, 200).await;
-    assert_eq!(manifest["license"], terms);
+    // Retrying publication must reproduce the existing schema-v1 baseline.
+    assert_eq!(manifest.get("license"), Some(&Value::Null));
+    let entry = file(&manifest, &initial["id"]);
+    assert_eq!(&entry["attribution"]["user"], claims);
     let snapshot = snapshot_export::snapshot(&case.api, case.id, writer).await;
     let path = format!("/{}/snapshots/{snapshot}", case.id);
     let captured = response_json(case.api.get(&path, Some(writer)).await, 200).await;
     assert_eq!(captured["license"], terms);
+}
+
+async fn import_for_retry(api: &Api, writer: Uuid, plan: &Value) -> (Uuid, Value) {
+    let receipt = submit(api, writer, plan, 201).await;
+    let list = response_json(api.get("", Some(writer)).await, 200).await;
+    let projects = list["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 1);
+    let id = project_id(&projects[0]);
+    assert_eq!(receipt["project_id"], json!(id));
+    let status = working::status(api, id, writer).await;
+    assert_eq!(status["ready"], true);
+    (id, status)
+}
+
+// Simulate interruption between writing project.json and committing the receipt.
+async fn forget_publication(api: &Api, id: Uuid) {
+    sqlx::query("delete from project_working_directories where project_id=$1")
+        .bind(id)
+        .execute(api.pool())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn retry_recovers_only_exact_published_license_variants_without_rewriting_them() {
+    let storage = Rustfs::start().await;
+    let (api, writer, mut plan) = start(&storage).await;
+    let terms = "https://example.org/terms";
+    plan["entries"][0]["attribution"] = json!({"license_url": terms});
+    let (id, status) = import_for_retry(&api, writer, &plan).await;
+    let directory = status["directory"].as_str().unwrap();
+    let key = format!("{directory}/project.json");
+    let original =
+        String::from_utf8(working::object(&storage, directory, "project.json").await).unwrap();
+    let interim = original.replacen("\"license\": null", &format!("\"license\": \"{terms}\""), 1);
+    assert_ne!(interim, original);
+
+    for (document, expected) in [
+        (format!("{interim}\n"), 409),
+        (interim, 200),
+        (original, 200),
+    ] {
+        forget_publication(&api, id).await;
+        overwrite_blob(&storage, &key, document.clone().into_bytes().into()).await;
+        api.prepare_directory(id, writer, expected).await;
+        assert_eq!(
+            working::object(&storage, directory, "project.json").await,
+            document.as_bytes()
+        );
+        let after = working::status(&api, id, writer).await;
+        assert_eq!(after["generation"], status["generation"]);
+        assert_eq!(after["ready"], expected == 200);
+        if expected == 200 {
+            let response = api.get(&format!("/{id}/project.json"), Some(writer)).await;
+            assert_eq!(response.bytes().await.unwrap(), document.as_bytes());
+        }
+    }
+}
+
+#[tokio::test]
+async fn retry_never_accepts_a_url_in_place_of_license_text() {
+    let storage = Rustfs::start().await;
+    let (api, writer, mut plan) = start(&storage).await;
+    let terms = "https://example.org/terms";
+    plan["entries"][0]["attribution"]["license_url"] = json!(terms);
+    let (id, status) = import_for_retry(&api, writer, &plan).await;
+    let directory = status["directory"].as_str().unwrap();
+    let original =
+        String::from_utf8(working::object(&storage, directory, "project.json").await).unwrap();
+    let changed = original.replacen("My terms", terms, 1);
+    assert_ne!(changed, original);
+    forget_publication(&api, id).await;
+    let key = format!("{directory}/project.json");
+    overwrite_blob(&storage, &key, changed.into_bytes().into()).await;
+    api.prepare_directory(id, writer, 409).await;
+    assert_eq!(working::status(&api, id, writer).await["ready"], false);
 }
 
 #[tokio::test]

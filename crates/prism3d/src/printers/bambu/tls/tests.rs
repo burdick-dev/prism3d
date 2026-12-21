@@ -3,9 +3,9 @@ use rcgen::{
     BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair, KeyUsagePurpose,
 };
 
-const SERIAL: &str = "fixture-serial";
+pub(super) const SERIAL: &str = "fixture-serial";
 
-fn verifier(trust: BambuTrust, serial: &str) -> BambuCertificate {
+pub(super) fn verifier(trust: BambuTrust, serial: &str) -> BambuCertificate {
     #[allow(deprecated)]
     let algorithms = rustls::crypto::ring::default_provider().signature_verification_algorithms;
     BambuCertificate {
@@ -15,7 +15,7 @@ fn verifier(trust: BambuTrust, serial: &str) -> BambuCertificate {
     }
 }
 
-fn check(
+pub(super) fn check(
     verifier: &BambuCertificate,
     leaf: &CertificateDer<'_>,
     chain: &[CertificateDer<'_>],

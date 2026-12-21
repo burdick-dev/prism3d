@@ -1,0 +1,25 @@
+/* Standalone Guest sign-in and the first inventory (Figma 1093:40631 and 1081:39346). */
+.spools-header > a {
+  align-self: flex-start;
+  white-space: nowrap;
+}
+
+.card.spool-start {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 20px;
+  font: var(--type-body);
+  color: var(--muted);
+}
+
+.spool-start h2 {
+  font: var(--type-card-title);
+  color: var(--ink);
+}
+
+.spool-start a {
+  padding: 9px 2px;
+  font: var(--type-body-strong);
+  text-decoration: none;
+}

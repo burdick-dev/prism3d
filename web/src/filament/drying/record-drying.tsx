@@ -13,6 +13,7 @@ import { getPlaces } from "../data/places";
 import { listedText } from "../data/spool-names";
 import { getShelf } from "../data/spools";
 import { useLoad } from "../data/use-catalog";
+import { WithPrinters } from "../frame";
 import { ListedCode } from "../listed-code";
 import { SpoolDialog } from "../spool-page/dialog";
 import { Swatch } from "../swatch";
@@ -199,7 +200,9 @@ export function RecordDrying({
           <span>Notes</span>
           <input value={notes} placeholder="Optional" onChange={(event) => setNotes(event.target.value)} />
         </label>
-        <p className="spool-note">Recording drying doesn’t move the spools. An AMS that dries records its own runs.</p>
+        <p className="spool-note">
+          Recording drying doesn’t move the spools.<WithPrinters> An AMS that dries records its own runs.</WithPrinters>
+        </p>
         {error ? <Banner>{error}</Banner> : null}
         <div className="spool-actions">
           <button type="button" className="pill secondary" disabled={busy} onClick={close}>

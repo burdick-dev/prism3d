@@ -78,14 +78,21 @@ async fn login(
         Err(error) => return internal("profiles")(error).into_response(),
     };
     let next = safe_next(query.next.as_deref());
-    let passkeys = super::relying_party::relying_party(&state.public_url).is_some();
+    let passkeys = super::relying_party::relying_party(&state).is_some();
     if let Some(start) = straight_to(providers, &query, setup || passkeys, &next) {
         return see_other(&start, None);
     }
     if let Some(index) = &state.web_index {
-        return Html(crate::pages::login_shell(index, &next)).into_response();
+        return Html(crate::pages::login_shell(index, &next, state.product)).into_response();
     }
-    Html(plain_login(providers, query.error.as_deref(), setup, &next)).into_response()
+    Html(plain_login(
+        providers,
+        query.error.as_deref(),
+        setup,
+        &next,
+        state.product,
+    ))
+    .into_response()
 }
 
 /// The only provider's start, when there is nothing to show first: no error, no "stay", and no
@@ -114,15 +121,16 @@ fn plain_login(
     error: Option<&str>,
     setup: bool,
     next: &str,
+    product: crate::Product,
 ) -> String {
     if setup {
-        return login_page(&[], Some("setup"), next);
+        return login_page(&[], Some("setup"), next, product);
     }
     let names: Vec<(Uuid, String)> = providers
         .iter()
         .map(|provider| (provider.id, provider.name.clone()))
         .collect();
-    login_page(&names, error, next)
+    login_page(&names, error, next, product)
 }
 
 /// The proxy sends a browser here when it opens a page of another frontend, such as the filament
@@ -171,7 +179,7 @@ async fn sign_in_choices(State(state): State<AppState>) -> ApiResult<Json<SignIn
         .collect();
     Ok(Json(SignInChoices {
         address: state.public_url.trim_end_matches('/').to_string(),
-        passkeys: super::relying_party::relying_party(&state.public_url).is_some(),
+        passkeys: super::relying_party::relying_party(&state).is_some(),
         providers,
         setup,
     }))

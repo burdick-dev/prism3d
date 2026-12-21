@@ -3,6 +3,7 @@ import { Banner } from "../../ui";
 import { weight } from "../data/format";
 import type { Spool } from "../data/spools";
 import { type Choices, chooseFilament, getChoices } from "../data/to-choose";
+import { WithPrinters } from "../frame";
 import { Options } from "./choose-options";
 import { SpoolDialog } from "./dialog";
 import "./choose-filament.css";
@@ -42,7 +43,9 @@ function Unchosen({ spool, search, onChosen }: { spool: Spool; search: string; o
       <section className="now-in-catalog" aria-label="Filament to be chosen">
         <div>
           <p className="now-in-catalog-title">Filament to be chosen</p>
-          <p className="spool-note">AMS matching skips this roll until you choose its filament.</p>
+          <WithPrinters>
+            <p className="spool-note">AMS matching skips this roll until you choose its filament.</p>
+          </WithPrinters>
         </div>
         <button type="button" className="pill primary" onClick={() => setChoosing(true)}>
           Choose filament
@@ -62,7 +65,9 @@ function Matched({ spool }: { spool: Spool }) {
     <section className="now-in-catalog" aria-label="Filament matched">
       <div>
         <p className="now-in-catalog-title">Filament matched</p>
-        <p className="spool-note">{name}. AMS matching can use this roll when it is in stock.</p>
+        <p className="spool-note">
+          {name}.<WithPrinters> AMS matching can use this roll when it is in stock.</WithPrinters>
+        </p>
       </div>
     </section>
   );

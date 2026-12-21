@@ -70,10 +70,18 @@ impl Bucket {
             return Ok(true);
         }
         // Never turn a lost compare-and-swap into an unconditional retry.
+        self.matches_manifest(&manifest.path, &manifest.bytes).await
+    }
+
+    pub(in crate::library::storage) async fn matches_manifest(
+        &self,
+        path: &str,
+        expected: &[u8],
+    ) -> Result<bool, ApiError> {
         Ok(self
-            .read_manifest(&manifest.path)
+            .read_manifest(path)
             .await?
-            .is_some_and(|winner| winner.bytes == manifest.bytes))
+            .is_some_and(|stored| stored.bytes == expected))
     }
 
     async fn project_object(&self, path: &str) -> Result<Option<GetObjectOutput>, ApiError> {

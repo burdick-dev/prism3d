@@ -129,6 +129,7 @@ pub async fn serve_with_cookie(pool: &PgPool, options: Options, cookie: Option<S
             .expect("listen for printer changes");
     let state = AppState {
         host: prism3d_identity::Host {
+            product: prism3d_identity::Product::Prism3D,
             pool: pool.clone(),
             session_key: Arc::new(*session_key()),
             // Browsers offer passkeys at localhost, never at a bare IP address.

@@ -1,8 +1,13 @@
 //! Sign-in HTML for hosts with and without a web build.
 use uuid::Uuid;
 
+use crate::Product;
+
 // Only fixed text goes into the HTML, never the caller's return address.
-fn login_intro(next: &str) -> &'static str {
+fn login_intro(next: &str, product: Product) -> &'static str {
+    if matches!(product, Product::Filament) {
+        return "Sign in to Filament.";
+    }
     let path = next.split(['?', '#']).next().unwrap_or_default();
     let mut parts = path.trim_matches('/').split('/');
     match (parts.next(), parts.next()) {
@@ -18,30 +23,40 @@ fn login_intro(next: &str) -> &'static str {
 
 /// React replaces the initial content of #root. A failed script download
 /// should leave a useful sign-in page rather than an empty document.
-pub fn login_shell(index: &str, next: &str) -> String {
+pub fn login_shell(index: &str, next: &str, product: Product) -> String {
     let root = r#"<div id="root">"#;
-    let intro = login_intro(next);
+    let intro = login_intro(next, product);
+    let back = match product {
+        Product::Prism3D => "Back to workshop",
+        Product::Filament => "Back to Filament",
+    };
     let fallback = format!(
         r#"{root}<div class="gate"><main class="gate-card">
         <h1>Sign in</h1><p>{intro}</p>
         <p>If the sign-in options don't appear, reload this page with JavaScript enabled.</p>
-        <a href="/">Back to workshop</a></main></div>"#
+        <a href="/">{back}</a></main></div>"#
     );
     index.replacen(root, &fallback, 1)
 }
 
-pub fn login_page(providers: &[(Uuid, String)], error: Option<&str>, next: &str) -> String {
-    let intro = login_intro(next);
+pub fn login_page(
+    providers: &[(Uuid, String)],
+    error: Option<&str>,
+    next: &str,
+    product: Product,
+) -> String {
+    let intro = login_intro(next, product);
+    let brand = product.name();
     let next = urlencoding::encode(next);
     let message = match error {
         Some("denied") => "<p class=\"error\">The provider did not sign you in.</p>",
         Some("unavailable") => "<p class=\"error\">The provider could not be reached.</p>",
         Some("unknown") => {
-            "<p class=\"error\">That account is not part of this workshop. Ask someone in it for an \
+            "<p class=\"error\">That account is not recognized. Ask an Admin for an \
              invite code, and enter it in the web app.</p>"
         }
         Some("setup") => {
-            "<p class=\"error\">No one has signed in yet. Setting the workshop up with its setup \
+            "<p class=\"error\">No one has signed in yet. Signing in with the setup \
              code needs the web app, and this server was started without it.</p>"
         }
         _ => "",
@@ -68,7 +83,7 @@ pub fn login_page(providers: &[(Uuid, String)], error: Option<&str>, next: &str)
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in · Prism3D</title>
+<title>Sign in · {brand}</title>
 <style>
   :root {{ color-scheme: light dark; }}
   body {{ margin: 0; min-height: 100vh; display: grid; place-items: center;
@@ -89,7 +104,7 @@ pub fn login_page(providers: &[(Uuid, String)], error: Option<&str>, next: &str)
 </head>
 <body>
 <main>
-  <h1>Prism3D</h1>
+  <h1>{brand}</h1>
   <p class="lede">{intro}</p>
   {message}
   {links}
@@ -105,4 +120,20 @@ fn escape(value: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_filament_login_never_promises_workshop_destinations() {
+        for error in [Some("setup"), Some("unknown"), None] {
+            let page = login_page(&[], error, "/workspace", Product::Filament);
+            assert!(page.contains("Sign in · Filament by Prism3D"));
+            assert!(page.contains("Sign in to Filament."));
+            assert!(!page.contains("Workspace"));
+            assert!(!page.contains("workshop"));
+        }
+    }
 }

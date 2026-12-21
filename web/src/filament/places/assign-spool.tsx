@@ -59,7 +59,7 @@ function Picker({ target, places, close }: PickerProps) {
       <Confirm
         target={target}
         chosen={chosen}
-        stale={!current || changed(target, places)}
+        stale={!current || changed(target, places.places)}
         back={() => choose(null)}
         close={close}
       />
@@ -111,7 +111,8 @@ function confirmation(here: boolean, label: string, from: string, name: string) 
 }
 
 /** Linking is a separate, explicit choice. The service validates the tag and moves in one write. */
-function Confirm({ target, chosen: { chip, from }, stale, close, back }: ConfirmProps) {
+export function Confirm({ target, chosen, stale, close, back }: ConfirmProps) {
+  const { chip, from } = chosen;
   const [link, setLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -120,7 +121,7 @@ function Confirm({ target, chosen: { chip, from }, stale, close, back }: Confirm
   const { title, detail, action } = confirmation(here, listedText(chip.color?.name, chip.code), from, name);
   const assign = async () => {
     setBusy(true);
-    const result = await assignSpool(target, chip.code, link);
+    const result = await assignSpool(target, chosen, link);
     setBusy(false);
     if (!result.ok) return setError(result.error);
     close();

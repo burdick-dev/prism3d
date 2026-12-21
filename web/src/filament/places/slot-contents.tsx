@@ -1,7 +1,14 @@
 import { materialName } from "../../material";
 import { grams } from "../data/format";
 import type { Chip, PlaceCard } from "../data/places";
-import { type PrinterReading, readingAt, reportedAt, reportedLine, slotState } from "../data/printer-places";
+import {
+  manualHolder,
+  type PrinterReading,
+  readingAt,
+  reportedAt,
+  reportedLine,
+  slotState,
+} from "../data/printer-places";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 import { Chips } from "./place-grid";
@@ -67,6 +74,7 @@ function Mismatch({ reading, spools, choose }: Props & { reading: PrinterReading
 
 export function SlotContents(props: Props) {
   const { place, position, spools, choose } = props;
+  if (manualHolder(place)) return <ManualHolder {...props} />;
   const reading = readingAt(place, position);
   if (reading && slotState(place, position) === "Mismatch") return <Mismatch {...props} reading={reading} />;
   if (reading?.loaded && !spools.length) {
@@ -86,6 +94,28 @@ export function SlotContents(props: Props) {
     );
   }
   return <WithoutLoad {...props} />;
+}
+
+function ManualHolder({ spools, choose, name }: Props) {
+  return (
+    <>
+      {spools.length ? (
+        <>
+          <Chips spools={spools} />
+          <button type="button" className="text-link" onClick={choose}>
+            Change spool
+          </button>
+        </>
+      ) : (
+        <button type="button" className="place-empty" aria-label={`Assign a spool to ${name}`} onClick={choose}>
+          No spool assigned
+        </button>
+      )}
+      <p className="place-note">
+        This printer doesn’t report what’s on its holder. Its card shows the spool you assign here.
+      </p>
+    </>
+  );
 }
 
 function WithoutLoad({ place, position, spools, choose, name }: Props) {

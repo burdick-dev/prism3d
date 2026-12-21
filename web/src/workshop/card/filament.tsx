@@ -4,7 +4,7 @@ import { aboutSlot, aboutUnit, type PrinterError } from "../data/errors";
 import type { Slot } from "../data/printers";
 import type { SlotUnit } from "../data/slot-spool";
 import { SlotWithDetails } from "./filament-details";
-import { HeldSlot } from "./held-slot";
+import { HeldSlot, manualHolder } from "./held-slot";
 import { CautionMark, PlaceMessage } from "./place-message";
 import { CardSection } from "./section";
 import { SlotContent } from "./slot-content";
@@ -20,16 +20,22 @@ export function CardFilament({
   printerId,
   slots,
   units,
+  manualOnly,
   ranOut,
   messages = [],
 }: {
   printerId: string;
   slots: Slot[];
   units: Unit[];
+  /** A linked cloud view can show inventory but not stale local sensor readings. */
+  manualOnly?: boolean;
   ranOut?: Slot | null;
   messages?: PrinterError[];
 }) {
-  if (slots.length === 0) return null;
+  if (!units.length && (!slots.length || (slots.length === 1 && manualHolder(slots[0])))) {
+    return <HeldSlot printerId={printerId} slot={slots[0]} standalone />;
+  }
+  if (!slots.length || manualOnly) return null;
   const external = slots.filter((slot) => slot.external);
   const loose = slots.filter((slot) => !slot.external && slot.unit == null);
   return (
@@ -163,9 +169,7 @@ function OneSlot({
   message: PrinterError | null;
 }) {
   if (ranOut) return <RanOut slot={slot} />;
-  if (slot.unreported && slot.holder && !slot.loaded) {
-    return <HeldSlot slot={slot} printerId={printerId} unit={unit} message={message} />;
-  }
+  if (manualHolder(slot)) return <HeldSlot slot={slot} printerId={printerId} />;
   const content = <SlotContent slot={slot} message={message} />;
   if (!slot.loaded) return <p className="slot empty-slot">{content}</p>;
   return (

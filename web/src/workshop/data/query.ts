@@ -24,6 +24,7 @@ export const workshopClient = new QueryClient({
 export const keys = {
   printers: ["printers"],
   history: (printerId: string) => ["history", printerId],
+  holders: ["manual-holder"],
 } as const;
 
 /** A failed refetch can retain old data, which is not a current fleet snapshot. */

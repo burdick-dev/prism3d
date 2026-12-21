@@ -1,74 +1,121 @@
-import { useCallback, useEffect, useState } from "react";
-import type { PrinterError } from "../data/errors";
+import { materialName } from "../../material";
+import { filamentTitle } from "../data/filament";
+import { useHolderChanges } from "../data/holder-changes";
 import type { Slot } from "../data/printers";
-import { type SlotAnswer, type SlotUnit, useSlotSpool } from "../data/slot-spool";
+import { slotAnswer, type TaggedSpool, useSlotSpool } from "../data/slot-spool";
 import { SlotWithDetails } from "./filament-details";
-import { SlotContent } from "./slot-content";
+import { CardSection } from "./section";
 
-/** How often a held slot reads which spool is in it again. */
-const REREAD_MS = 30_000;
+export function manualHolder(slot: Slot) {
+  return Boolean(slot.external && slot.unreported && slot.holder && !slot.loaded && !slot.tag);
+}
 
-/**
- * An external holder its printer reports empty, which it cannot tell from one with a spool in it
- * (a Prusa printer): empty until you assign a spool, then that spool.
- */
-export function HeldSlot({
-  slot,
-  printerId,
-  unit,
-  message,
-}: {
-  slot: Slot;
-  printerId: string;
-  unit?: SlotUnit;
-  message: PrinterError | null;
-}) {
-  const [again, refresh] = useReread();
-  const answer = useSlotSpool(slot, printerId, unit ?? {}, again);
-  const shown = heldAs(slot, answer);
-  const content = <SlotContent slot={shown} message={message} />;
-  if (answer.spool.state === "unread") {
-    return (
-      <p className="slot empty-slot">
-        {content}
-        <button type="button" className="text-link" onClick={refresh}>
-          Try again
-        </button>
-      </p>
-    );
-  }
-  if (!shown.loaded && !answer.place) return <p className="slot empty-slot">{content}</p>;
+const defaultHolder: Slot = {
+  index: 1,
+  external: true,
+  holder: "external",
+  unreported: true,
+  loaded: false,
+  material: null,
+  color: null,
+};
+
+/** Inventory provides a weight, not a sensor reading or an RFID tag. */
+function heldAs(holder: Slot, spool: TaggedSpool | null): Slot {
+  return {
+    ...defaultHolder,
+    index: holder.index,
+    holder: holder.holder,
+    loaded: !!spool,
+    material: spool?.material ?? null,
+    color: spool?.hex ?? null,
+    filament: spool
+      ? { color_name: spool.color_name, name: null, id: null, nozzle_min: null, nozzle_max: null, k: null }
+      : undefined,
+  };
+}
+
+type Props = { printerId: string; slot?: Slot; standalone?: boolean };
+
+/** With no slot report at all, only Places can confirm that a holder exists (ADR 0019). */
+export function HeldSlot({ slot, printerId, standalone }: Props) {
+  useHolderChanges();
+  const holder = slot ?? defaultHolder;
+  const lookup = useSlotSpool(holder, printerId);
+  if (!slot && !lookup.query.data?.place) return null;
+  const tile = <HeldTile holder={holder} printerId={printerId} lookup={lookup} />;
+  if (!standalone) return <div className="manual-holder">{tile}</div>;
   return (
-    <SlotWithDetails
-      slot={shown}
-      printerId={printerId}
-      unit={unit}
-      message={message}
-      onAssigned={refresh}
-      reread={again}
-    >
-      {content}
-    </SlotWithDetails>
+    <CardSection title="Filament">
+      <section className="slots manual-holder" aria-label="External">
+        {tile}
+      </section>
+    </CardSection>
   );
 }
 
-/**
- * A count that goes up when the slot's spool should be read again: on `refresh`, and every so
- * often, as another tab or device may put a spool there.
- */
-function useReread(): [number, () => void] {
-  const [again, setAgain] = useState(0);
-  const refresh = useCallback(() => setAgain((n) => n + 1), []);
-  useEffect(() => {
-    const timer = setInterval(refresh, REREAD_MS);
-    return () => clearInterval(timer);
-  }, [refresh]);
-  return [again, refresh];
+function HeldTile({
+  holder,
+  printerId,
+  lookup,
+}: {
+  holder: Slot;
+  printerId: string;
+  lookup: ReturnType<typeof useSlotSpool>;
+}) {
+  const answer = slotAnswer(lookup);
+  const {
+    query: { isError: failed },
+    reload,
+  } = lookup;
+  const spool = answer.spool.state === "found" ? answer.spool.spool : null;
+  const checking = answer.spool.state === "reading";
+  if (!answer.place || (failed && !spool)) {
+    return (
+      <>
+        <p className="slot">
+          <span>Ext {holder.index}</span>
+          <strong>{checking ? "Checking…" : "Spool unavailable"}</strong>
+        </p>
+        <p className="holder-status">{checking ? "Reading your inventory." : <Retry reload={reload} />}</p>
+      </>
+    );
+  }
+  const shown = heldAs(holder, spool);
+  const material = shown.material ? materialName(shown.material) : null;
+  return (
+    <>
+      <SlotWithDetails slot={shown} printerId={printerId} onAssigned={reload}>
+        <span>
+          {shown.color && <i style={{ background: shown.color }} aria-hidden="true" />}
+          Ext {shown.index}
+        </span>
+        <strong title={filamentTitle(shown)}>{filamentTitle(shown)}</strong>
+        {spool && (
+          <small className="held-spool">
+            {[spool.color_name && material, `${Math.round(spool.remaining_weight_grams)} g`, spool.code]
+              .filter(Boolean)
+              .join(" · ")}
+          </small>
+        )}
+      </SlotWithDetails>
+      <p className="holder-status">
+        {failed ? (
+          <>
+            Spool may be out of date. <Retry reload={reload} />
+          </>
+        ) : (
+          `${spool ? "From your inventory." : "Assign a spool in Filament → Places."} This printer does not report its filament.`
+        )}
+      </p>
+    </>
+  );
 }
 
-/** The slot as the card shows it: loaded with the spool put in its place, by its material and color. */
-function heldAs(slot: Slot, answer: SlotAnswer): Slot {
-  if (answer.spool.state !== "found") return slot;
-  const { material, hex } = answer.spool.spool;
-  return { ...slot, loaded: true, material: material ?? null, color: hex ?? null };
+function Retry({ reload }: { reload: () => void }) {
+  return (
+    <button type="button" className="text-link" onClick={reload}>
+      Try again
+    </button>
+  );
 }

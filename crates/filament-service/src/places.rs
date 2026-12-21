@@ -28,6 +28,7 @@ use crate::my_spools::running_low;
 use crate::my_spools::shelf;
 use crate::printer_moves;
 use crate::printer_places::attached;
+use crate::printer_places::current_holder;
 use crate::printer_places::shown_holder;
 use crate::reported;
 use crate::reported::PrinterSlots;
@@ -115,7 +116,7 @@ pub struct PlaceCard {
     /// For an AMS, its model, such as "AMS 2 Pro", and how many positions it has.
     unit_model: Option<String>,
     positions: Option<i32>,
-    /// For an AMS, whether its printer reports it attached now.
+    /// Whether this AMS or external holder belongs to a current printer connection.
     attached: bool,
     /// For a dryer, when its latest drying run started.
     last_dried: Option<DateTime<Utc>>,
@@ -159,6 +160,8 @@ async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
          p.column_count, p.row_count, p.dehumidifier, p.position, p.printer_id, pr.name as printer_name, \
          pr.model as printer_model, p.label, p.unit_model, p.position_count, ",
         attached!(),
+        " or ",
+        current_holder!(),
         " as attached, pr.status is not distinct from 'unavailable' as printer_offline, pr.job_state \
          from places p left join printers pr on pr.id = p.printer_id \
          where p.kind in ('shelf', 'cabinet', 'dryer', 'ams') or (p.kind = 'external' and ",

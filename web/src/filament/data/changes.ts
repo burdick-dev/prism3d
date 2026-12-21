@@ -1,4 +1,5 @@
 import type { QueryKey } from "@tanstack/react-query";
+import { STREAM } from "../../filament-events";
 import { keys, queryClient, refresh, streamIs } from "./query";
 
 /**
@@ -7,7 +8,7 @@ import { keys, queryClient, refresh, streamIs } from "./query";
  * stream is open an answer stays fresh for five minutes; while it is down none is fresh, and every
  * page reads again when it opens.
  */
-export const STREAM = "/api/filament/events";
+export { STREAM };
 
 export type Kind = "spools" | "places" | "drying" | "reusable";
 

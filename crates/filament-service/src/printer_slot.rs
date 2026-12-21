@@ -22,6 +22,7 @@ use crate::details::entry;
 use crate::details::stored;
 use crate::printer_places;
 use crate::printer_places::attached;
+use crate::printer_places::current_holder;
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/filament/printer-slot", get(slot))
@@ -90,11 +91,12 @@ async fn slot_place(
             position: slot.slot,
         }));
     }
-    let holder: Option<(uuid::Uuid, String, String)> = sqlx::query_as(
+    let holder: Option<(uuid::Uuid, String, String)> = sqlx::query_as(concat!(
         "select p.id, p.code, place_name(p.name, p.label, pr.name) from places p \
-         left join printers pr on pr.id = p.printer_id \
-         where p.kind = 'external' and p.printer_id = $1 and p.holder = coalesce($2, 'external')",
-    )
+         join printers pr on pr.id = p.printer_id \
+         where p.printer_id = $1 and p.holder = coalesce($2, 'external') and ",
+        current_holder!(),
+    ))
     .bind(printer)
     .bind(&slot.holder)
     .fetch_optional(pool)

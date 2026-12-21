@@ -244,6 +244,18 @@ describe("Move toward a spool's home", () => {
 });
 
 describe("Move to a printer", () => {
+  test("a removed printer's holder is not a destination, even when it still has a spool", async () => {
+    const answer = {
+      ...places,
+      places: places.places.map((place) =>
+        place.code === RIGHT ? { ...place, printer: null, attached: false } : place,
+      ),
+    };
+    const { dialog } = await openMove(spool12, { "GET /api/filament/places": { body: answer } });
+    expect(within(dialog).queryByRole("radio", { name: /External right/ })).toBeNull();
+    expect(within(dialog).getByRole("radio", { name: /External left/ })).toBeTruthy();
+  });
+
   test("Move to an AMS sends the position chosen, and says a printer usually places it", async () => {
     const inAms: SpoolPlace = {
       code: AMS,

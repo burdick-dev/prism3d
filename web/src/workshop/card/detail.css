@@ -146,6 +146,24 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.slots.manual-holder {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.manual-holder .slot > strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.held-spool,
+.holder-status {
+  font: var(--type-secondary);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 /* Several external spools sit in a row, as a unit's slots do, with what they are under them. */
 .external.many {
   grid-template-columns: minmax(0, 1fr);

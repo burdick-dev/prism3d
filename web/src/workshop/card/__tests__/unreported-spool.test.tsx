@@ -1,10 +1,12 @@
 import { describe, expect, jest, test } from "bun:test";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { STREAM } from "../../../filament-events";
 import { printer } from "../../__tests__/fixtures";
 import type { Slot } from "../../data/printers";
 import { PrinterCard } from "../printer-card";
+import { spools } from "./assign-dialog-open";
 
 /** What a Prusa printer reports: one external holder, empty because it cannot say. */
 const prusa: Slot = {
@@ -17,113 +19,165 @@ const prusa: Slot = {
   holder: "external",
 };
 const place = { code: "place-p", name: "Core One External", position: null };
+const yellow = { code: "YEL01", color_name: "Yellow", material: "PLA", hex: "#F5F020", remaining_weight_grams: 799.6 };
+const blue = { code: "BLU01", color_name: "Blue", material: "PETG", hex: "#1F4FBF", remaining_weight_grams: 0 };
+const lookup = "GET /api/filament/printer-slot";
+const reply = (placed: typeof yellow | null) => ({ body: { spool: null, placed, color: null, place } });
+const details = () => within(screen.getByRole("region", { name: "Filament in External 1" }));
 
 describe("a printer that cannot say whether its external holder has filament", () => {
-  test("shows it empty until a spool is assigned", async () => {
-    fakeApi({ "GET /api/filament/printer-slot": { body: { spool: null, placed: null, color: null, place } } });
+  test("explains how to fill an unassigned holder without claiming a sensor reading", async () => {
+    fakeApi({ [lookup]: reply(null) });
     render(<PrinterCard printer={printer({ slots: [prusa] })} />);
-    expect(await screen.findByRole("button", { name: /Empty/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /No spool assigned/ })).toBeTruthy();
+    expect(
+      screen.getByText("Assign a spool in Filament → Places. This printer does not report its filament."),
+    ).toBeTruthy();
     expect(screen.queryByText("PLA")).toBeNull();
   });
 
-  test("shows the spool put in its place, as loaded", async () => {
-    const placed = {
-      code: "YEL01",
-      color_name: "Yellow",
-      material: "PLA",
-      hex: "#F5F020",
-      remaining_weight_grams: 800,
-    };
-    fakeApi({ "GET /api/filament/printer-slot": { body: { spool: null, placed, color: null, place } } });
-    render(<PrinterCard printer={printer({ slots: [prusa] })} />);
-    expect(await screen.findByRole("button", { name: /PLA/ })).toBeTruthy();
+  test("does not claim Empty while reading or on failure, and retries", async () => {
+    const pending = Promise.withResolvers<{ status: number }>();
+    const api = fakeApi({ [lookup]: () => pending.promise });
+    render(<PrinterCard printer={printer({ slots: [{ ...prusa, remaining: 45 }] })} />);
+    expect(screen.getByText("Checking…")).toBeTruthy();
+    expect(screen.getByText("Reading your inventory.")).toBeTruthy();
+    expect(screen.queryByText("Empty")).toBeNull();
+    await act(async () => pending.resolve({ status: 503 }));
+    expect(screen.queryByText("Empty")).toBeNull();
+    api.route(lookup, reply(yellow));
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
+    const holder = await screen.findByRole("button", { name: /Ext 1.*Yellow.*PLA.*800 g.*YEL01/ });
+    expect(screen.getByText("From your inventory. This printer does not report its filament.")).toBeTruthy();
+    expect(holder.textContent).not.toContain("%");
+    await userEvent.setup().click(holder);
+    expect(details().getByText(yellow.hex)).toBeTruthy();
+    expect(details().queryByText("Remaining")).toBeNull();
   });
 
-  test("goes back to a plain empty holder when the filament service no longer has a place for it", async () => {
-    const api = fakeApi({
-      "GET /api/filament/printer-slot": { body: { spool: null, placed: null, color: null, place } },
-    });
+  test("stops offering assignment when the filament service no longer has a place for it", async () => {
+    const api = fakeApi({ [lookup]: reply(null) });
     jest.useFakeTimers();
     try {
       render(<PrinterCard printer={printer({ slots: [prusa] })} />);
-      expect(await screen.findByRole("button", { name: /Empty/ })).toBeTruthy();
-      api.route("GET /api/filament/printer-slot", {
+      expect(await screen.findByRole("button", { name: /No spool assigned/ })).toBeTruthy();
+      api.route(lookup, {
         body: { spool: null, placed: null, color: null, place: null },
       });
       await act(async () => {
         jest.advanceTimersByTime(31_000);
       });
-      await waitFor(() => expect(screen.queryByRole("button", { name: /Empty/ })).toBeNull());
-      expect(screen.getByText("Empty").closest("p")?.className).toBe("slot empty-slot");
+      await waitFor(() => expect(screen.queryByRole("button", { name: /No spool assigned/ })).toBeNull());
+      expect(screen.queryByText("Empty")).toBeNull();
     } finally {
       jest.useRealTimers();
     }
   });
 
-  test("says nothing of a spool it could not look for, and tries again when asked", async () => {
+  test("shows a local assignment on the card and in the open details without waiting for events", async () => {
     const user = userEvent.setup();
-    const placed = {
-      code: "YEL01",
-      color_name: "Yellow",
-      material: "PLA",
-      hex: "#F5F020",
-      remaining_weight_grams: 800,
-    };
-    let calls = 0;
-    fakeApi({
-      "GET /api/filament/printer-slot": () =>
-        ++calls === 1 ? { status: 503, body: {} } : { body: { spool: null, placed, color: null, place } },
+    const api = fakeApi({
+      [lookup]: reply(null),
+      "GET /api/filament/spools": { body: spools },
+      "PUT /api/filament/spools/YEL01/place": { body: {} },
     });
     render(<PrinterCard printer={printer({ slots: [prusa] })} />);
-    await user.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("button", { name: /PLA/ })).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: /No spool assigned/ }));
+    await user.click(details().getByRole("button", { name: "Assign a spool…" }));
+    expect(screen.getByText("No spool assigned.")).toBeTruthy();
+    await user.click(await screen.findByRole("radio", { name: /YEL01/ }));
+    api.route(lookup, reply(yellow));
+    await user.click(screen.getByRole("button", { name: "Assign" }));
+    expect(await screen.findByRole("button", { name: /PLA.*YEL01/ })).toBeTruthy();
+    expect(details().getByText(/YEL01/)).toBeTruthy();
   });
+});
+
+test("keeps an open holder in sync with Places, including removal, reset and reconnect", async () => {
+  const api = fakeApi({ [lookup]: reply(yellow) });
+  const stream = api.stream(STREAM);
+  render(<PrinterCard printer={printer({ slots: [prusa] })} />);
+  await userEvent.setup().click(await screen.findByRole("button", { name: /PLA/ }));
+  expect(details().getByText(/YEL01/)).toBeTruthy();
+  api.route(lookup, reply(blue));
+  await act(async () => stream.send("spools", { ids: ["BLU01"] }));
+  expect(await screen.findByRole("button", { name: /Blue.*PETG.*0 g.*BLU01/ })).toBeTruthy();
+  expect(details().getByText(blue.hex)).toBeTruthy();
+  expect(details().getByRole("link", { name: "Open spool →" }).getAttribute("href")).toBe("/filament/spools/BLU01");
+  expect(screen.queryByText(/YEL01/)).toBeNull();
+  api.route(lookup, reply(null));
+  await act(async () => stream.send("places", {}));
+  expect(screen.getByRole("button", { name: /No spool assigned/ })).toBeTruthy();
+  expect(details().getByRole("heading", { name: "No spool assigned" })).toBeTruthy();
+  expect(details().getByText("No spool is assigned to it.")).toBeTruthy();
+  api.route(lookup, reply(yellow));
+  await act(async () => stream.send("reset", {}));
+  expect(details().getByText(/YEL01/)).toBeTruthy();
+  await act(async () => stream.drop());
+  api.route(lookup, reply(blue));
+  await act(async () => stream.open());
+  expect(details().getByText(/BLU01/)).toBeTruthy();
+});
+
+test("an event supersedes a pending read; a failed refresh never leaves an empty claim", async () => {
+  const pending = Promise.withResolvers<ReturnType<typeof reply>>();
+  const api = fakeApi({ [lookup]: () => pending.promise });
+  const stream = api.stream(STREAM);
+  render(<PrinterCard printer={printer({ slots: [prusa] })} />);
+  api.route(lookup, reply(null));
+  await act(async () => stream.open());
+  expect(await screen.findByRole("button", { name: /No spool assigned/ })).toBeTruthy();
+  await act(async () => pending.resolve(reply(yellow)));
+  expect(screen.queryByText(/YEL01/)).toBeNull();
+  api.route(lookup, { status: 502 });
+  await act(async () => stream.send("spools", {}));
+  expect(screen.queryByText("Empty")).toBeNull();
+  expect(screen.queryByText("No spool assigned")).toBeNull();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+test("a failed refresh marks the last assignment stale until retry updates the card and details", async () => {
+  const api = fakeApi({ [lookup]: reply(yellow) });
+  const stream = api.stream(STREAM);
+  render(<PrinterCard printer={printer({ slots: [prusa] })} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /YEL01/ }));
+  api.route(lookup, { status: 503 });
+  await act(async () => stream.send("places", {}));
+  expect(screen.getByText(/Spool may be out of date/)).toBeTruthy();
+  expect(details().getByText(/YEL01/)).toBeTruthy();
+  api.route(lookup, reply(blue));
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await user.click(await screen.findByRole("button", { name: /BLU01/ }));
+  expect(details().getByRole("heading", { name: "Blue" })).toBeTruthy();
+  expect(screen.queryByText(/out of date/)).toBeNull();
 });
 
 describe("a printer that cannot say what is in its external holder, read again", () => {
   test("shows in its open details the spool another tab put there, once read again", async () => {
-    const spool = (code: string) => ({
-      code,
-      color_name: "Yellow",
-      material: "PLA",
-      hex: "#F5F020",
-      remaining_weight_grams: 800,
-    });
-    const api = fakeApi({
-      "GET /api/filament/printer-slot": { body: { spool: null, placed: spool("YEL01"), color: null, place } },
-    });
+    const api = fakeApi({ [lookup]: reply(yellow) });
     jest.useFakeTimers();
     try {
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
       render(<PrinterCard printer={printer({ slots: [prusa] })} />);
       await user.click(await screen.findByRole("button", { name: /PLA/ }));
-      expect(await screen.findByText(/YEL01/)).toBeTruthy();
-      api.route("GET /api/filament/printer-slot", {
-        body: { spool: null, placed: spool("YEL02"), color: null, place },
-      });
+      expect(await details().findByText(/YEL01/)).toBeTruthy();
+      api.route(lookup, reply({ ...yellow, code: "YEL02" }));
       await act(async () => {
         jest.advanceTimersByTime(31_000);
       });
-      expect(await screen.findByText(/YEL02/)).toBeTruthy();
+      expect(await details().findByText(/YEL02/)).toBeTruthy();
     } finally {
       jest.useRealTimers();
     }
   });
 
   test("still shows the answer to a read that outlasts the time between reads", async () => {
-    const placed = {
-      code: "YEL01",
-      color_name: "Yellow",
-      material: "PLA",
-      hex: "#F5F020",
-      remaining_weight_grams: 800,
-    };
-    const answered = { body: { spool: null, placed, color: null, place } };
+    const answered = reply(yellow);
     let first: (reply: typeof answered) => void = () => {};
     let calls = 0;
     fakeApi({
-      "GET /api/filament/printer-slot": () =>
-        ++calls === 1 ? new Promise((resolve) => (first = resolve)) : new Promise(() => {}),
+      [lookup]: () => (++calls === 1 ? new Promise((resolve) => (first = resolve)) : new Promise(() => {})),
     });
     jest.useFakeTimers();
     try {

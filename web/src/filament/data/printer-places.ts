@@ -26,8 +26,12 @@ export type Layout = { storage: PlaceCard[]; printers: PrinterGroup[]; detached:
 
 const inPrinter = (place: PlaceCard) => place.kind === "ams" || place.kind === "external";
 
-/** Whether the place sits under a printer on Places: an attached AMS or a holder of a printer it still has. */
-const grouped = (place: PlaceCard) => place.printer !== null && (place.kind === "external" || place.attached);
+/** An old holder can still contain inventory, but no longer feeds a printer. */
+const grouped = (place: PlaceCard) => place.printer !== null && place.attached;
+
+/** A current holder with no sensor reading is driven by inventory, not by the printer. */
+export const manualHolder = (place: PlaceCard) =>
+  place.kind === "external" && grouped(place) && place.readings?.length === 0;
 
 export function layout(places: PlaceCard[]): Layout {
   const printers = new Map<string, PrinterGroup>();
@@ -64,7 +68,7 @@ export function printerSummary(group: PrinterGroup): string {
 export function detachedSummary(place: PlaceCard): string {
   const kind = place.kind === "ams" ? (place.unit_model ?? "AMS") : "External holder";
   const last = place.printer ? [`last on ${place.printer.name}`] : [];
-  return [kind, place.kind === "ams" ? "not attached" : "printer removed", ...last].join(" · ");
+  return [kind, place.kind === "ams" || place.printer ? "not attached" : "printer removed", ...last].join(" · ");
 }
 
 /** A sensor and a stock record answer different questions. Never infer one from the other. */

@@ -92,7 +92,15 @@ function ams(code: string, name: string, more: Partial<PlaceCard> = {}): PlaceCa
 
 /** One of H2D Workshop's external holders. */
 const holder = (code: string, label: string, more: Partial<PlaceCard> = {}) =>
-  place(code, `H2D Workshop ${label}`, { kind: "external", columns: null, rows: null, printer: h2d, label, ...more });
+  place(code, `H2D Workshop ${label}`, {
+    kind: "external",
+    columns: null,
+    rows: null,
+    printer: h2d,
+    attached: true,
+    label,
+    ...more,
+  });
 
 /** Thirteen spools, one more than a card lists one by one. */
 const crowd = Array.from({ length: 13 }, (_, index) =>

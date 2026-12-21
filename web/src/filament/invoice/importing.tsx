@@ -1,9 +1,8 @@
 import { type ReactNode, useRef, useState } from "react";
 import { labelTab, showLabel } from "../add-spool/new-label";
 import type { InvoiceLine, InvoiceReview } from "../data/invoice";
-import { getPlaces, type Places } from "../data/places";
-import { keys, useRead } from "../data/query";
 import { mySpoolsAddress } from "../data/remembered-search";
+import { usePlaces } from "../data/use-places";
 import { ChoosePlace } from "../receive/choose-place";
 import { type Chosen, useSpot } from "../receive/spot-choice";
 import { ArrivalStep, LabelsStep, type Order } from "./arrival";
@@ -82,7 +81,7 @@ function useImporting({ review, lines, edits, onTitle }: Props) {
   const [labels, setLabels] = useState(false);
   const [error, setError] = useState("");
   const [added, setAdded] = useState<Added | null>(null);
-  const places = useRead<Places>(keys.places, getPlaces);
+  const places = usePlaces();
   const choice = useSpot(places.value?.places);
   const names = spoolNames(lines, edits);
   const go = (next: Step) => {

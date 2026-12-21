@@ -214,7 +214,7 @@ async fn remove_profile(
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
     let caller = someone(&state, &headers).await?;
-    let passkeys = super::relying_party::relying_party(&state.public_url).is_some();
+    let passkeys = super::relying_party::relying_party(&state).is_some();
     match remove(
         &state.pool,
         &issuers(&state.providers),

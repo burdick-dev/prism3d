@@ -4,10 +4,11 @@ import { counted } from "../data/format";
 import { introOf } from "../data/import-intro";
 import { importing } from "../data/import-tally";
 import { navigate, useArrivalFocus } from "../data/location";
-import { mySpoolsAddress } from "../data/remembered-search";
+import { MY_SPOOLS, mySpoolsAddress } from "../data/remembered-search";
 import { useImport } from "../data/use-import";
+import { useNarrow } from "../data/use-narrow";
+import { Sections } from "../frame";
 import { Link } from "../link";
-import { MY_SPOOLS } from "../my-spools/my-spools";
 import { CheckStep } from "./check-step";
 import { FilamentsStep } from "./filaments-step";
 import { FileStep } from "./file-step";
@@ -27,6 +28,7 @@ type Flow = ReturnType<typeof useImport>;
  */
 export function ImportSpools() {
   const flow = useImport();
+  const narrow = useNarrow();
   const [step, setStep] = useState(1);
   const heading = useArrivalFocus<HTMLHeadingElement>();
   // Activity pauses effects during verification. Only a still-mounted,
@@ -56,8 +58,10 @@ export function ImportSpools() {
         </h1>
         <p>{introOf(step, flow.file?.name ?? "", flow.preview)}</p>
       </header>
-      <Steps step={step} />
+      {narrow && <Sections />}
+      <Steps step={step} narrow={narrow} />
       <StepView step={step} flow={flow} />
+      {narrow && step === 4 && <p className="quiet">No changes have been made yet.</p>}
       {flow.error ? <Banner>{flow.error}</Banner> : null}
       <Actions step={step} flow={flow} back={() => go(step - 1)} next={next} />
     </div>

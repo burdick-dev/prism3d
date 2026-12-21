@@ -1,18 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { load, type Screen } from "../address-list/requests";
-import { type Proxies, proxies } from "./proxies";
+import { useFilamentSection } from "../availability";
+import { type Proxies, proxies, unread } from "./proxies";
 
 /** What the Trusted proxies section shows, read once on mount and kept as requests change it. */
 export function useProxiesScreen() {
   const [read, setRead] = useState<Proxies | null>(null);
-  const [hidden, setHidden] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { hidden, hide, error, setError } = useFilamentSection(unread);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const screen = useMemo<Screen<Proxies>>(
-    () => ({ show: setRead, hide: () => setHidden(true), setError, setNotice }),
-    [],
-  );
+  const screen = useMemo<Screen<Proxies>>(() => ({ show: setRead, hide, setError, setNotice }), [hide, setError]);
 
   useEffect(() => {
     void load(proxies, screen);

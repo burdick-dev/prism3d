@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useAccess } from "../../access";
+import { useStandaloneFilament } from "../../filament/host";
 import { Button } from "../../ui";
 import { AccessEditor } from "./access-editor";
 import { Passkeys } from "./passkeys";
@@ -56,6 +57,17 @@ function roleName(person: Person) {
   return person.workshop_role === "admin" ? "Admin" : "Member";
 }
 
+function PersonTitle({ person, you, admin }: { person: Person; you: boolean; admin: boolean }) {
+  const standalone = useStandaloneFilament();
+  return (
+    <>
+      {person.name}
+      {you ? <span className="you"> · You</span> : null}
+      {(admin || !standalone) && <span className="role-badge">{roleName(person)}</span>}
+    </>
+  );
+}
+
 function PersonRow({
   person,
   you,
@@ -69,13 +81,6 @@ function PersonRow({
   busy: boolean;
   handlers: Handlers;
 }) {
-  const title = (
-    <>
-      {person.name}
-      {you ? <span className="you"> · You</span> : null}
-      <span className="role-badge">{roleName(person)}</span>
-    </>
-  );
   const changes: Change[] = [];
   if (you) {
     changes.push({ label: "Add a device", onClick: () => handlers.onCode("you") });
@@ -84,7 +89,7 @@ function PersonRow({
   if (admin) changes.push({ label: "Remove", onClick: () => handlers.onRemove(person) });
   return (
     <Row
-      title={title}
+      title={<PersonTitle person={person} you={you} admin={admin} />}
       detail={you ? signsInWith(person) : "Personal sign-in methods are private."}
       changes={changes}
       busy={busy}

@@ -12,7 +12,7 @@ mod pages;
 pub mod profiles;
 pub mod sign_in;
 
-pub use app::AppState as Host;
+pub use app::{AppState as Host, Product};
 pub use sign_in::{Provider, Secrets, public_origin, read_providers, read_providers_file};
 
 use http::{HeaderMap, HeaderValue};

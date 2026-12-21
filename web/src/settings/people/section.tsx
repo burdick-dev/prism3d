@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAccess } from "../../access";
 import { ConfirmDialog } from "../../confirm-dialog";
+import { useStandaloneFilament } from "../../filament/host";
 import { Banner } from "../../ui";
 import { SettingsHeading } from "../heading";
 import { Invite } from "./invite";
@@ -17,6 +18,9 @@ type Write = <T>(work: () => Promise<T>) => Promise<T | undefined>;
 
 export function People() {
   const admin = useAccess().role === "admin";
+  const personalHelp = useStandaloneFilament()
+    ? "Passkeys and recovery codes for your own profile. Only you can change them."
+    : "Manage your passkeys and save a personal recovery code.";
   const people = usePeopleScreen();
   const { error, notice, setNotice, screen } = people;
   const { busy, write } = useWrite(() => setNotice(null));
@@ -27,7 +31,7 @@ export function People() {
       <SettingsHeading title={admin ? "People" : "My devices"} scope={admin ? "Workshop" : "Your profile"}>
         {admin
           ? "Invite Members and manage access. Only a profile’s owner can manage its sign-in methods."
-          : "Manage your passkeys and save a personal recovery code."}
+          : personalHelp}
       </SettingsHeading>
       <Banners messages={[error, removing ? null : notice]} />
       <PeopleRoster state={people} busy={busy} write={write} setRemoving={setRemoving} />

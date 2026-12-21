@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::{Request, State};
+use axum::extract::{MatchedPath, Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -43,6 +43,7 @@ pub async fn host(
     key: SessionKey,
     providers: Vec<Provider>,
 ) -> Result<Host, String> {
+    let web_index = crate::web::standalone_index(&settings.web_root).await?;
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
@@ -54,15 +55,13 @@ pub async fn host(
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
     Ok(Host {
+        product: prism3d_identity::Product::Filament,
         pool,
         session_key: Arc::new(key),
         public_url: settings.public_url.clone(),
         providers: Arc::new(providers),
         http,
-        web_index: tokio::fs::read_to_string(settings.web_root.join("index.html"))
-            .await
-            .ok()
-            .map(Into::into),
+        web_index,
     })
 }
 
@@ -71,8 +70,9 @@ pub fn routes(
     private: Router<AppState>,
     clients: Router<AppState>,
     public: Router<AppState>,
-    pages: Router<AppState>,
+    state: AppState,
 ) -> Router<AppState> {
+    let pages = crate::web::standalone(&host, state);
     let gate = |target| middleware::from_fn_with_state((host.clone(), target), authenticate);
     private
         .route_layer(gate(Target::Inventory))
@@ -107,8 +107,17 @@ async fn authenticate(
     Ok(next.run(request).await)
 }
 
-async fn page(State(host): State<Host>, request: Request, next: Next) -> Response {
-    match sign_in::authorize(&host, request.headers(), Target::Inventory).await {
+async fn page(
+    State(host): State<Host>,
+    route: MatchedPath,
+    request: Request,
+    next: Next,
+) -> Response {
+    let target = match route.as_str() {
+        "/settings" => Target::Profile,
+        _ => Target::Inventory,
+    };
+    match sign_in::authorize(&host, request.headers(), target).await {
         Ok(_) => next.run(request).await,
         Err(StatusCode::UNAUTHORIZED) => {
             let path = request

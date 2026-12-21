@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useStandaloneFilament } from "../../filament/host";
 import { Banner, Button } from "../../ui";
 import { ConfirmChange } from "../address-list/confirm";
 import { Entries } from "../address-list/entries";
@@ -17,6 +18,16 @@ import "../api-clients/api-clients.css";
 
 type Write = ReturnType<typeof useWrite>["write"];
 
+function SpoolmanHeading() {
+  return (
+    <SettingsHeading title="Spoolman-compatible API" scope="Workshop">
+      {useStandaloneFilament()
+        ? "For Moonraker, OctoPrint and other tools that expect a Spoolman server. Anyone at an allowed address can change inventory. Allow specific hosts, not an entire network."
+        : "Moonraker, OctoPrint and Home Assistant can use your spools as if this were a Spoolman server. They can't sign in, so only the addresses listed here can reach it, and a browser never can."}
+    </SettingsHeading>
+  );
+}
+
 /**
  * Who may reach the Spoolman-compatible API (ADR 0014): the addresses listed here, which anyone who
  * can change settings adds and removes, typed in or picked from the tailnet (ADR 0025). It works
@@ -32,10 +43,7 @@ export function SpoolmanAccess() {
   if (hidden) return null;
   return (
     <section className="settings-card api-clients spoolman-access">
-      <SettingsHeading title="Spoolman-compatible API" scope="Workshop">
-        Moonraker, OctoPrint and Home Assistant can use your spools as if this were a Spoolman server. They can't sign
-        in, so only the addresses listed here can reach it, and a browser never can.
-      </SettingsHeading>
+      <SpoolmanHeading />
       {error ? <Banner>{error}</Banner> : null}
       {notice && !removing ? <Banner>{notice}</Banner> : null}
       <Listing addresses={addresses} busy={busy} onRemove={setRemoving} />
@@ -92,9 +100,10 @@ function Listing({
   busy: boolean;
   onRemove: (row: AddressRow) => void;
 }) {
+  const standalone = useStandaloneFilament();
   const [said, setSaid] = useState("");
   if (!addresses) return null;
-  if (!addresses.length) return <p className="hint">{empty}</p>;
+  if (!addresses.length) return <p className="hint">{standalone ? "No addresses allowed" : empty}</p>;
   return (
     <>
       <div className="shown-secret">
@@ -124,12 +133,13 @@ function Adding({
   screen: Screen;
   readAgain: () => Promise<void>;
 }) {
+  const standalone = useStandaloneFilament();
   const [adding, setAdding] = useState<"address" | "tailnet" | null>(null);
   const close = () => setAdding(null);
   if (adding === "address") {
     return (
       <AddForm
-        hint={hint}
+        hint={standalone ? "Enter the address of the device that needs access, such as 192.168.1.42." : hint}
         busy={busy}
         onAdd={(network, name) => write(() => add(network, name, screen))}
         onCancel={close}

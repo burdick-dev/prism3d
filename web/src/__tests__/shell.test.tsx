@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { render as guest } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
 import { Shell } from "../shell";
@@ -80,7 +81,7 @@ describe("the shell's navigation", () => {
   test("the expanded sidebar links to Prism3D on GitHub, and the rail omits that link", async () => {
     const user = userEvent.setup();
     render(
-      <Shell current="Workspace" standaloneProjects>
+      <Shell current="Workspace" product="projects">
         Projects page
       </Shell>,
     );
@@ -94,7 +95,7 @@ describe("the shell's navigation", () => {
 
   test("the standalone Projects app still offers only its own destinations", () => {
     render(
-      <Shell current="Workspace" standaloneProjects>
+      <Shell current="Workspace" product="projects">
         Projects page
       </Shell>,
     );
@@ -105,11 +106,84 @@ describe("the shell's navigation", () => {
   });
 });
 
+describe("Filament by Prism3D", () => {
+  test("the expanded sidebar keeps Settings separate from inventory and names the installed product", async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell current="Settings" product="filament">
+        Settings page
+      </Shell>,
+    );
+    const nav = within(screen.getByRole("navigation", { name: "Main" }));
+    expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/filament"]);
+    expect(nav.queryByRole("link", { current: "page" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Settings", current: "page" }).getAttribute("href")).toBe("/settings");
+    expect(screen.getByText("Filament by Prism3D")).toBeTruthy();
+    expect(screen.getByText("Documentation")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Documentation" })).toBeNull();
+
+    const about = screen.getByRole("button", { name: "About Filament" });
+    act(() => about.focus());
+    await user.keyboard("{Enter}");
+    const panel = within(screen.getByRole("region", { name: "About Filament" }));
+    expect(panel.getByText("Filament by Prism3D")).toBeTruthy();
+    expect(document.activeElement).toBe(about);
+    await user.tab();
+    expect(document.activeElement).toBe(panel.getByRole("link", { name: /^Report an issue/ }));
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(about);
+    expect(about.getAttribute("aria-expanded")).toBe("false");
+
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.queryByRole("button", { name: "About Filament" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    expect(nav.getByRole("link", { name: "Filament" })).toBeTruthy();
+  });
+
+  test.each(["Guest", "Admin"])("the narrow menu shows only destinations for a local %s", async (role) => {
+    const { happyDOM, innerWidth } = window as unknown as GlobalWindow;
+    const user = userEvent.setup();
+    const here = "/filament/spools?low=true#stock";
+    window.history.replaceState(null, "", here);
+    happyDOM.setViewport({ width: 390 });
+    try {
+      const isGuest = role === "Guest";
+      const mount = isGuest ? guest : render;
+      mount(
+        <Shell current="Filament" product="filament">
+          My spools
+        </Shell>,
+      );
+      if (isGuest) {
+        expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+        expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(
+          `/login?next=${encodeURIComponent(here)}`,
+        );
+      }
+      const menu = screen.getByRole("button", { name: "Menu" });
+      await user.click(menu);
+      const nav = within(screen.getByRole("navigation", { name: "Main" }));
+      const last = isGuest ? "Sign in" : "Settings";
+      expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Filament", last]);
+      expect(nav.queryByRole("button", { name: "About Filament" })).toBeNull();
+      await user.tab();
+      expect(document.activeElement).toBe(nav.getByRole("link", { name: "Filament", current: "page" }));
+      await user.tab();
+      expect(document.activeElement).toBe(nav.getByRole("link", { name: last }));
+      await user.keyboard("{Escape}");
+      expect(menu.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(menu);
+    } finally {
+      happyDOM.setViewport({ width: innerWidth });
+    }
+  });
+});
+
 describe("the expanded sidebar's About disclosure", () => {
   test("About opens in standalone Projects without moving focus and is omitted from the rail", async () => {
     const user = userEvent.setup();
     render(
-      <Shell current="Workspace" standaloneProjects>
+      <Shell current="Workspace" product="projects">
         Projects page
       </Shell>,
     );

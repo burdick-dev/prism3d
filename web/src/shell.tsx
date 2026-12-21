@@ -2,10 +2,17 @@ import { type ReactNode, useId, useState } from "react";
 import { useAccess } from "./access";
 import { Mark } from "./brand/mark";
 import { useNarrowMenu } from "./shell-menu";
-import { SidebarHelp, SidebarSettingsLink, SidebarToggle, WorkshopLinks } from "./shell-navigation";
+import {
+  type Product,
+  products,
+  SidebarHelp,
+  SidebarSettingsLink,
+  SidebarToggle,
+  WorkshopLinks,
+} from "./shell-navigation";
 import "./shell.css";
 
-type Props = { current: string; children: ReactNode; standaloneProjects?: boolean };
+type Props = { current: string; children: ReactNode; product?: Product };
 
 const sidebarKey = "prism3d.sidebar";
 
@@ -25,11 +32,11 @@ function saveCollapsed(collapsed: boolean) {
   }
 }
 
-export function Shell({ current, children, standaloneProjects = false }: Props) {
+export function Shell({ current, children, product = "prism3d" }: Props) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const menu = useNarrowMenu();
   const navId = useId();
-  const guest = useAccess().role === "guest" && !standaloneProjects;
+  const guest = useAccess().role === "guest" && product !== "projects";
 
   function toggleSidebar() {
     setCollapsed(!collapsed);
@@ -39,7 +46,7 @@ export function Shell({ current, children, standaloneProjects = false }: Props) 
   return (
     <div className="shell" data-sidebar-collapsed={collapsed || undefined}>
       <aside ref={menu.sidebar} className="sidebar" data-menu-open={menu.open || undefined} onBlur={menu.leave}>
-        <SidebarHeader menu={menu} navId={navId} standaloneProjects={standaloneProjects} />
+        <SidebarHeader menu={menu} navId={navId} product={product} />
         <div
           className="sidebar-middle"
           onScroll={({ currentTarget }) => {
@@ -50,7 +57,7 @@ export function Shell({ current, children, standaloneProjects = false }: Props) 
             <WorkshopLinks
               current={current}
               guest={guest}
-              standaloneProjects={standaloneProjects}
+              product={product}
               collapsed={collapsed}
               onSelect={menu.select}
             />
@@ -60,7 +67,7 @@ export function Shell({ current, children, standaloneProjects = false }: Props) 
           </nav>
           {!collapsed && (
             <div className="sidebar-footer">
-              <SidebarHelp />
+              <SidebarHelp product={product} />
               {!guest && <SidebarSettingsLink current={current} />}
             </div>
           )}
@@ -75,19 +82,19 @@ export function Shell({ current, children, standaloneProjects = false }: Props) 
 function SidebarHeader({
   menu,
   navId,
-  standaloneProjects,
+  product,
 }: {
   menu: Pick<ReturnType<typeof useNarrowMenu>, "button" | "open" | "toggle">;
   navId: string;
-  standaloneProjects: boolean;
+  product: Product;
 }) {
   return (
     <div className="sidebar-top">
-      <div className="sidebar-brand">
+      <div className="sidebar-brand" data-product={product}>
         <Mark className="sidebar-mark" />
-        <span>{standaloneProjects ? "Projects" : "Prism3D"}</span>
+        <span>{products[product].brand}</span>
       </div>
-      <span className="sidebar-menu-title">{standaloneProjects ? "Projects" : "Workshop"}</span>
+      {menu.open && <span className="sidebar-menu-title">{products[product].menu}</span>}
       <button
         ref={menu.button}
         type="button"

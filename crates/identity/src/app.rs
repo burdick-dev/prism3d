@@ -10,8 +10,25 @@ use sqlx::PgPool;
 
 use crate::{Provider, cookie::SessionKey};
 
+/// Display identity only. Passkey scope always comes from the configured public origin.
+#[derive(Clone, Copy)]
+pub enum Product {
+    Prism3D,
+    Filament,
+}
+
+impl Product {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Prism3D => "Prism3D",
+            Self::Filament => "Filament by Prism3D",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
+    pub product: Product,
     pub pool: PgPool,
     pub session_key: Arc<SessionKey>,
     pub public_url: String,

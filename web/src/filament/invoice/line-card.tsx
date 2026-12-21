@@ -1,5 +1,6 @@
 import { counted, weight } from "../data/format";
 import { type InvoiceColor, type InvoiceLine, money } from "../data/invoice";
+import { useFilamentCapabilities } from "../host";
 import { Swatch } from "../swatch";
 import type { Screen } from "./edits";
 
@@ -12,6 +13,7 @@ type Props = { at: number; line: InvoiceLine; currency: string | null; onScreen:
  * changed about it. A bundle is a `BundleCard`.
  */
 export function LineCard({ at, line, currency, onScreen }: Props) {
+  const withPrinters = useFilamentCapabilities().printers;
   const { match } = line;
   const label = `${twoDigits(at)} / ${eyebrow(line)}`;
   return (
@@ -25,7 +27,7 @@ export function LineCard({ at, line, currency, onScreen }: Props) {
         )}
         <div className="invoice-identity">
           <strong>{identity(line)}</strong>
-          <span>{detail(line)}</span>
+          <span>{detail(line, withPrinters)}</span>
         </div>
       </div>
       <p className="invoice-count">{count(line, currency)}</p>
@@ -71,9 +73,11 @@ export function identity(line: InvoiceLine): string {
 
 const boughtAs = { refill: "Refill", spool: "Spool" };
 
-function detail(line: InvoiceLine): string {
+function detail(line: InvoiceLine, withPrinters: boolean): string {
   if (line.match.kind === "not_filament") return line.detail ?? "Not added";
-  if (line.match.kind !== "matched") return `${line.name} · Unmatched · AMS will skip until chosen`;
+  if (line.match.kind !== "matched") {
+    return `${line.name} · Unmatched${withPrinters ? " · AMS will skip until chosen" : ""}`;
+  }
   return matchedDetail(line, line.match.color);
 }
 

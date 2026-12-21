@@ -6,6 +6,7 @@ import { getPlaces } from "../data/places";
 import { keys, useRead } from "../data/query";
 import { HOLDING } from "../data/spools";
 import { unreadSpools } from "../data/use-spools";
+import { useFilamentCapabilities } from "../host";
 
 type Change = (next: Partial<Draft>) => void;
 type Choose = (text: string, choice: PlaceChoice) => void;
@@ -194,12 +195,10 @@ type PrinterProps = { printers: Location[]; storage: PlaceRef[]; draft: Draft; c
 function OnPrinters({ printers, storage, draft, change }: PrinterProps) {
   const spools = printers.reduce((sum, location) => sum + location.spools, 0);
   const names = printers.map((location) => location.text).join(", ");
+  const note = useFilamentCapabilities().printers ? " · Prism3D never puts an imported spool in an AMS" : "";
   return (
     <div className="import-place">
-      <Named
-        title="On a printer in the file"
-        detail={`${counted(spools, "spool", "spools")} · ${names} · Prism3D never puts an imported spool in an AMS`}
-      />
+      <Named title="On a printer in the file" detail={`${counted(spools, "spool", "spools")} · ${names}${note}`} />
       <select
         aria-label="Place for spools on a printer"
         value={draft.onPrinter}

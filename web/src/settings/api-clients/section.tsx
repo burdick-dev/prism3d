@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
+import { useStandaloneFilament } from "../../filament/host";
 import { Banner, Button } from "../../ui";
 import { useSectionAvailability } from "../availability";
 import { SettingsHeading } from "../heading";
 import { useWrite } from "../people/state";
+import type { SignInPolicy } from "../sign-in/state";
 import { type Client, clientLine, scopeLine, signInFirst } from "./clients";
 import { RegisterForm } from "./form";
 import { register, revoke, type Screen } from "./requests";
@@ -13,8 +15,44 @@ import "./api-clients.css";
 
 type Write = ReturnType<typeof useWrite>["write"];
 
-/** The public filament API's clients (ADR 0021): registered here by a signed-in person, and revocable by anyone. */
-export function ApiClients() {
+/** Standalone shares the policy from General; only load clients when management is allowed. */
+export function ApiClients({ policy }: { policy?: SignInPolicy }) {
+  if (!policy || policy === "required") return <ManagedClients />;
+  return (
+    <ClientCard>
+      {policy === "open" && <SignInFirst />}
+      {policy === "unavailable" && <Banner>Could not check whether sign-in is required. Reload to try again.</Banner>}
+      {policy === "loading" && <p role="status">Checking sign-in settings…</p>}
+    </ClientCard>
+  );
+}
+
+function ClientCard({ children }: { children: ReactNode }) {
+  const standalone = useStandaloneFilament();
+  return (
+    <section className="settings-card api-clients">
+      <SettingsHeading title="Filament API clients" scope="Workshop">
+        {standalone
+          ? "Give each integration its own credentials and only the permissions it needs."
+          : "Programs such as Home Assistant or a scale reach your spools with a client's id and secret. A client belongs to the workshop: anyone here can revoke it."}
+      </SettingsHeading>
+      {children}
+    </section>
+  );
+}
+
+function SignInFirst() {
+  const standalone = useStandaloneFilament();
+  return (
+    <p className="hint">
+      {standalone
+        ? "API clients need sign-in. Turn on Require sign-in in Settings → General, then register clients here."
+        : signInFirst}
+    </p>
+  );
+}
+
+function ManagedClients() {
   const { hidden, clients, closed, error, notice, setNotice, registered, setRegistered, screen } = useClientsScreen();
   const { busy, write } = useWrite(() => setNotice(null));
   const [adding, setAdding] = useState(false);
@@ -23,11 +61,7 @@ export function ApiClients() {
 
   if (hidden) return null;
   return (
-    <section className="settings-card api-clients">
-      <SettingsHeading title="Filament API clients" scope="Workshop">
-        Programs such as Home Assistant or a scale reach your spools with a client's id and secret. A client belongs to
-        the workshop: anyone here can revoke it.
-      </SettingsHeading>
+    <ClientCard>
       {/* The dialog shows its own notice while it is open. */}
       <Notices messages={[error, revoking ? null : notice]} />
       <Listing clients={clients} closed={closed} busy={busy} onRevoke={setRevoking} />
@@ -51,7 +85,7 @@ export function ApiClients() {
           setNotice(null);
         }}
       />
-    </section>
+    </ClientCard>
   );
 }
 
@@ -71,7 +105,7 @@ function Listing({
   busy: boolean;
   onRevoke: (client: Client) => void;
 }) {
-  if (closed) return <p className="hint">{signInFirst}</p>;
+  if (closed) return <SignInFirst />;
   return clients?.length ? <ClientRows clients={clients} busy={busy} onRevoke={onRevoke} /> : null;
 }
 

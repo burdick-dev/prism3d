@@ -2,6 +2,7 @@ import { Banner } from "../../ui";
 import { counted, day } from "../data/format";
 import type { OnOrderSpool } from "../data/on-order";
 import { MY_SPOOLS } from "../data/remembered-search";
+import { WithPrinters } from "../frame";
 import { Link } from "../link";
 import { LabelLink } from "./label-link";
 
@@ -63,7 +64,7 @@ export function Confirm({
         <p>{place}</p>
         <p className="invoice-note">
           {`Confirming moves ${spools.length === 1 ? "this roll" : "these rolls"} into stock.`}
-          {unknown ? " If its filament is unknown, AMS still skips it." : null}
+          <WithPrinters>{unknown ? " If its filament is unknown, AMS still skips it." : null}</WithPrinters>
         </p>
         {error ? <Banner>{error}</Banner> : null}
         <div className="invoice-actions">

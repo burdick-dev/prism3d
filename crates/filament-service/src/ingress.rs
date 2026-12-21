@@ -193,6 +193,9 @@ async fn authenticate(
             return denied(status);
         }
     };
+    if !prism3d_identity::matches_profile(request.headers(), user.profile()) {
+        return denied(StatusCode::UNAUTHORIZED);
+    }
     // Only the stable ID is persisted for foreign keys. Never save a grant,
     // a display name, an ingress session or a Supervisor token.
     if sqlx::query("insert into profiles(id) values ($1) on conflict (id) do nothing")
@@ -211,7 +214,7 @@ async fn authenticate(
 }
 
 pub(super) fn denied(status: StatusCode) -> Response {
-    (status, [("x-filament-access", "denied")]).into_response()
+    prism3d_identity::error::ApiError::Ingress(status).into_response()
 }
 
 fn strip_identity(headers: &mut axum::http::HeaderMap) {

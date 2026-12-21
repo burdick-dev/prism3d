@@ -46,6 +46,7 @@ impl FromRequestParts<AppState> for SignedIn {
             Identity::Local(host) => Ok(Self::Local {
                 profile: current_profile(host, &parts.headers)
                     .await
+                    .filter(|id| prism3d_identity::matches_profile(&parts.headers, *id))
                     .ok_or(UNAUTHORIZED)?,
                 host: host.clone(),
                 headers: parts.headers.clone(),
@@ -80,10 +81,7 @@ impl SignedIn {
                 }
                 Ok(())
             }
-            Self::Ingress(user) => user
-                .authorize(Action::Personal(user.profile()))
-                .await
-                .map_err(ApiError::Status),
+            Self::Ingress(user) => self.recheck_ingress(Action::Personal(user.profile())).await,
         }
     }
 
@@ -92,9 +90,9 @@ impl SignedIn {
     pub async fn begin(&self, pool: &PgPool, action: Action) -> ApiResult<PgTransaction<'static>> {
         match self {
             Self::Local { host, headers, .. } => permissions::begin(host, headers, action).await,
-            Self::Ingress(user) => {
+            Self::Ingress(_) => {
                 let tx = pool.begin().await.map_err(internal("begin AI change"))?;
-                user.authorize(action).await.map_err(ApiError::Status)?;
+                self.recheck_ingress(action).await?;
                 Ok(tx)
             }
         }
@@ -102,7 +100,12 @@ impl SignedIn {
 
     pub async fn recheck_ingress(&self, action: Action) -> ApiResult<()> {
         if let Self::Ingress(user) = self {
-            user.authorize(action).await.map_err(ApiError::Status)?;
+            // Ordinary role denials keep the page open. Losing the identity
+            // or its current grant must also clear any remaining drafts.
+            if !user.access().allows(action) {
+                return Err(ApiError::Status(StatusCode::FORBIDDEN));
+            }
+            user.authorize(action).await.map_err(ApiError::Ingress)?;
         }
         Ok(())
     }
@@ -120,7 +123,7 @@ impl SignedIn {
                 }
                 Ok(())
             }
-            Self::Ingress(user) => user.authorize(action).await.map_err(ApiError::Status),
+            Self::Ingress(_) => self.recheck_ingress(action).await,
         }
     }
 }

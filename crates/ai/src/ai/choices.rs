@@ -103,9 +103,10 @@ async fn choose(
     let mut change = store::begin(&state.pool, profile, Feature::Invoice)
         .await
         .map_err(error::internal("start changing model choices"))?;
-    // Another tab may have held the choice lock past revocation.
-    caller.recheck_choices(&mut change).await?;
     let (preferred, backup) = merged(&mut change, profile, picks).await?;
+    // A concurrent choice or provider refresh may have held either lock
+    // past revocation. Recheck only once both have been acquired.
+    caller.recheck_choices(&mut change).await?;
     store::save(&mut change, profile, Feature::Invoice, preferred, backup)
         .await
         .map_err(error::internal("save model choices"))?;

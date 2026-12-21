@@ -1,4 +1,4 @@
-import { appHref, isIngress, reportIngressDenial } from "../../app-path";
+import { appRequest, isIngress, reportIngressDenial } from "../../app-path";
 import { loginPath } from "../../sign-in/flow";
 
 /** The host is handling lost access; don't show a second error in the inventory. */
@@ -6,7 +6,7 @@ export class SignedOut extends Error {}
 
 /** An optional integration can fail without sending a local user to sign-in. */
 export async function request(path: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(appHref(path), init);
+  const response = await appRequest(path, init);
   if (reportIngressDenial(response)) throw new SignedOut(path);
   return response;
 }

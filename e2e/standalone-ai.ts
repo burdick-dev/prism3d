@@ -119,6 +119,7 @@ export async function invoiceFlow(admin: Page, member: Page, prefix = "") {
   await test.step("connect a shared reader as Admin and choose personal models on the Member's phone", async () => {
     await connect(admin);
     await chooseModels(member, prefix);
+    expect(await (await admin.request.get(prefix + choices)).json()).toEqual({ preferred: null, backup: null });
     await admin.goto(`${prefix}/settings?category=filament`);
     await expect(admin.getByRole("button", { name: "Choose a model" })).toBeEnabled();
     await expect(admin.getByRole("button", { name: "Register a client" })).toBeEnabled();

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { guardIngress, permissions, type Session, session } from "./ingress-session";
 import { invoiceFlow } from "./standalone-ai";
+import { vendorInvoice } from "./standalone-shell";
 
 const clients = "/api/filament/clients";
 const addresses = "/api/filament/spoolman/addresses";
@@ -65,7 +66,7 @@ test("a Member can maintain inventory from a phone, not administer integrations"
   const check = await guardIngress(page, member);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${member.prefix}/filament/places`);
-  await page.getByRole("button", { name: "Add a place" }).click();
+  await page.getByRole("button", { name: "+ Place", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add a place" });
   const name = "Ingress shelf";
   await dialog.getByLabel("Name").fill(name);
@@ -103,6 +104,47 @@ test("a Member can maintain inventory from a phone, not administer integrations"
   const allowed = await (await admin.api(addresses, 200)).json();
   expect(allowed.addresses).not.toContainEqual(expect.objectContaining({ name: data.name }));
   await check();
+});
+
+test("manual stock, scanned returns and vendor invoices need no AI", async ({ page }) => {
+  const member = await session(page.request, "member");
+  const check = await guardIngress(page, member);
+  const created = await member.api("/api/filament/spools", 201, {
+    method: "POST",
+    data: {
+      custom: {
+        from: null,
+        values: { brand: "Acme", "filament.name": "Matte", "filament.material": "PLA", "color.name": "Moss" },
+      },
+      starting_weight_grams: 1000,
+      bought_as: "spool",
+      size: { weight: 1000, diameter: 1.75, refill: false },
+    },
+  });
+  const { code } = (await created.json()).spools[0];
+  await page.goto(`${member.prefix}/filament/s/${code}`);
+  await expect(page).toHaveURL(`${member.prefix}/filament/spools/${code}`);
+  await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
+  await vendorInvoice(page, member.prefix);
+  await check();
+});
+
+test("a tab cannot save its draft under a switched Home Assistant session", async ({ page }) => {
+  const user = await session(page.request, "admin");
+  await page.goto(user.prefix + settings);
+  await page.getByRole("button", { name: "Add an address" }).click();
+  await page.getByRole("textbox", { name: "Address" }).fill("192.0.2.99");
+  await page.getByRole("textbox", { name: "What it is" }).fill("Previous account");
+  const other = await session(page.request, "admin");
+  const response = page.waitForResponse((r) => r.url().endsWith(addresses) && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  expect((await response).status()).toBe(401);
+  await expect(page.getByRole("alert")).toContainText("Filament can't tell who you are");
+  expect((await (await other.api(addresses, 200)).json()).addresses).not.toContainEqual(
+    expect.objectContaining({ name: "Previous account" }),
+  );
 });
 
 test("stale Admin headers and disabled accounts cannot read or change state", async ({ page, request }) => {

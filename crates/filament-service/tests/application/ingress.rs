@@ -152,6 +152,36 @@ async fn app() -> App {
 }
 
 #[tokio::test]
+async fn the_integration_socket_is_opt_in_and_a_core_outage_grants_nothing() {
+    let db = test_support::postgres().await;
+    let settings = Settings::from_lookup(|name| match name {
+        "FILAMENT_MODE" => Some("home-assistant".into()),
+        "DATABASE_URL" => Some(db.url.clone()),
+        "PRISM3D_PUBLIC_URL" => Some("https://labels.example".into()),
+        "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
+        _ => None,
+    })
+    .unwrap();
+    let offline = Router::new().route("/info", get(|| async { StatusCode::SERVICE_UNAVAILABLE }));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let verifier = Ingress::fixture(listener.local_addr().unwrap().port());
+    tokio::spawn(serve(listener, offline));
+    let host = start_home_assistant(&settings, verifier, |_| None)
+        .await
+        .unwrap();
+    assert!(host.integrations.is_none());
+    let (listener, router) = host.ingress;
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(serve(listener, from_supervisor(router)));
+    let response = expect(
+        browser(ADMIN).get(format!("http://{address}{CLIENTS}")),
+        503,
+    )
+    .await;
+    assert_eq!(response.headers()["x-filament-access"], "denied");
+}
+
+#[tokio::test]
 async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settings() {
     let app = app().await;
     let member = browser(MEMBER);
@@ -188,6 +218,8 @@ async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settin
     assert_eq!(access["profile"], "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     let spools = format!("{url}/api/filament/spools");
     expect(member.get(&spools), 200).await;
+    expect(member.get(format!("{url}/api/filament/events")), 200).await;
+    expect(member.get(format!("{url}/api/filament/health")), 403).await;
     expect(member.get(format!("{url}{CLIENTS}")), 403).await;
     for path in [
         "/login",
@@ -310,6 +342,12 @@ async fn personal_provider_and_invoice_choices_follow_the_verified_id_not_the_na
             .header(header::CONTENT_TYPE, "application/octet-stream")
             .body(b"\x89PNG\r\n\x1a\n fixture".as_slice())
     };
+    let previous = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    expect(upload().header("x-filament-if-profile", previous), 401).await;
+    let backup = member
+        .post(format!("{}/api/ai/invoices/read?model=backup", app.url))
+        .header("x-filament-if-profile", previous);
+    expect(backup, 401).await;
     assert_eq!(body(upload(), 502).await["code"], "provider_error");
     let start = format!("{}/api/ai/chatgpt/sign-in", app.url);
     expect(member.post(&start).json(&json!({})), 200).await;
@@ -348,10 +386,59 @@ async fn a_role_lost_during_a_shared_provider_probe_cannot_save_a_connection() {
     let request = browser(ADMIN)
         .post(format!("{}{PROVIDERS}", app.url))
         .json(&form);
-    expect(request, 403).await;
+    assert_eq!(
+        expect(request, 403).await.headers()["x-filament-access"],
+        "denied"
+    );
     let count: i64 = sqlx::query_scalar("select count(*) from ai_providers")
         .fetch_one(&app.db.pool)
         .await
         .unwrap();
     assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn disabling_a_member_while_waiting_for_a_provider_lock_cancels_the_choice()
+-> sqlx::Result<()> {
+    let app = app().await;
+    let adapter = Router::new().route(
+        "/v1/models",
+        get(|| async { Json(json!({"data":[{"id":"reader"}]})) }),
+    );
+    let address = listen(adapter).await;
+    let form = json!({"kind":"openai_compatible","address":format!("{address}/v1"),
+        "confirmed_host":address.trim_start_matches("http://")});
+    let saved = body(
+        browser(ADMIN)
+            .post(format!("{}{PROVIDERS}", app.url))
+            .json(&form),
+        201,
+    )
+    .await;
+    let mut refresh = app.db.pool.begin().await?;
+    sqlx::query("select id from ai_providers for update")
+        .execute(&mut *refresh)
+        .await?;
+    let pick = json!({"preferred":{"provider":saved["id"],"model":"reader"}});
+    let request = browser(MEMBER)
+        .put(format!("{}{MODELS}", app.url))
+        .json(&pick);
+    let saving = tokio::spawn(request.send());
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !sqlx::query_scalar::<_, bool>(
+            "select exists (select from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))"
+        ).fetch_one(&mut *refresh).await.unwrap() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }).await.expect("waiting for provider");
+    app.active.store(false, Ordering::SeqCst);
+    refresh.commit().await?;
+    let response = saving.await.unwrap().unwrap();
+    assert_eq!(response.status(), 403);
+    assert_eq!(response.headers()["x-filament-access"], "denied");
+    let count: i64 = sqlx::query_scalar("select count(*) from ai_model_choices")
+        .fetch_one(&app.db.pool)
+        .await?;
+    assert_eq!(count, 0);
+    Ok(())
 }

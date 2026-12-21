@@ -75,6 +75,14 @@ impl ForwardedIdentity {
     }
 }
 
+/// An editor may still be open after the session switched accounts. This
+/// precondition can only refuse a request, never select the acting profile.
+pub fn matches_profile(headers: &HeaderMap, verified: Uuid) -> bool {
+    const EXPECTED: &str = "x-filament-if-profile";
+    !headers.contains_key(EXPECTED)
+        || one(headers, EXPECTED).is_some_and(|id| id == verified.to_string())
+}
+
 fn one<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let mut values = headers.get_all(name).iter();
     let value = values.next()?.to_str().ok()?;

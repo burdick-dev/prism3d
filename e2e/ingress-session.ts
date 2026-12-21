@@ -35,7 +35,7 @@ export async function guardIngress(page: Page, { prefix }: Session) {
     const url = new URL(route.request().url());
     const path = url.pathname.slice(prefix.length);
     const absent =
-      /^\/(login|logout|api\/(people|sign-in|printers|projects|home-assistant|filament\/(trusted-proxies|tailscale)))\b/;
+      /^\/(login|logout|api\/(people|sign-in|printers|projects|home-assistant|settings\/home-assistant|filament\/(trusted-proxies|tailscale|place-climate|printer-slot|rfid-tags)))\b/;
     if (url.origin !== origin || !url.pathname.startsWith(`${prefix}/`) || absent.test(path)) {
       unexpected.push(url.pathname);
       return route.abort();

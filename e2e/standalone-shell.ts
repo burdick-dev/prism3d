@@ -72,8 +72,8 @@ async function phoneImport(page: Page) {
   await page.setViewportSize(desktop);
 }
 
-async function vendorInvoice(page: Page) {
-  await page.goto("/filament/invoice");
+export async function vendorInvoice(page: Page, prefix = "") {
+  await page.goto(`${prefix}/filament/invoice`);
   await expect(page.getByRole("heading", { name: "Choose one purchase document" })).toBeVisible();
   const email = await readFile(
     new URL("../crates/filament/tests/fixtures/invoices/bambu-us-order.eml", import.meta.url),

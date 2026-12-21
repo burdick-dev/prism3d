@@ -174,6 +174,38 @@ fn standalone_requires_explicit_mode_and_defaults_to_loopback() {
 }
 
 #[tokio::test]
+async fn app_requires_its_own_host_and_supervisor_configuration_before_connecting() {
+    let database = "not a database URL";
+    let app = configured(database, "home-assistant").unwrap();
+    assert_eq!(app.mode, Mode::HomeAssistant);
+    assert_eq!(app.bind.to_string(), "0.0.0.0:8099");
+    assert!(filament_service::start(&app).await.is_err());
+    let verifier = prism3d_identity::ingress::Ingress::fixture(1);
+    assert!(
+        filament_service::start_home_assistant(&settings(database), verifier, |_| None)
+            .await
+            .is_err()
+    );
+    for (token, error) in [
+        (None, "SUPERVISOR_TOKEN"),
+        (Some("fixture"), "FILAMENT_INTEGRATION_BIND"),
+    ] {
+        let reason = filament_service::run(|name| match name {
+            "DATABASE_URL" => Some(database.into()),
+            "PRISM3D_PUBLIC_URL" => Some(app.public_url.clone()),
+            "FILAMENT_MODE" => Some("home-assistant".into()),
+            "PRISM3D_SESSION_KEY" => Some("not a fallback".into()),
+            "SUPERVISOR_TOKEN" => token.map(str::to_owned),
+            "FILAMENT_INTEGRATION_BIND" => Some("invalid".into()),
+            _ => None,
+        })
+        .await
+        .unwrap_err();
+        assert!(reason.starts_with(error), "{reason}");
+    }
+}
+
+#[tokio::test]
 async fn standalone_cannot_start_in_proxy_identity_mode_even_on_loopback() {
     let mut standalone = settings("postgres://unused");
     standalone.mode = Mode::Standalone;

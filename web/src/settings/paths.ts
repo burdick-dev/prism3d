@@ -1,4 +1,4 @@
-import { appHref, appPath, isIngress, reportIngressDenial } from "../app-path";
+import { appHref, appPath, appRequest, isIngress, reportIngressDenial } from "../app-path";
 import { loginPath } from "../sign-in/flow";
 
 export const categories = [
@@ -20,7 +20,7 @@ export function settingsPath(category: SettingsView) {
 
 /** Settings requests shared by the local and Home Assistant hosts. */
 export async function settingsRequest(path: string, options: RequestInit) {
-  const response = await fetch(appHref(path), options);
+  const response = await appRequest(path, options);
   reportIngressDenial(response);
   return response;
 }

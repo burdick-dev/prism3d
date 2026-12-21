@@ -45,7 +45,7 @@ test("retrying the ingress root opens inventory, but expiry clears it even from 
   api.route(permissions, { status: 401 });
   fireEvent(window, new Event("focus"));
   await screen.findByRole("heading", { name: "Filament can't tell who you are" });
-  expect(stream.opened()).toBe(0);
+  await waitFor(() => expect(stream.opened()).toBe(0));
   expect(screen.queryByRole("link", { name: "Prusa Orange" })).toBeNull();
   api.route(permissions, { body: member });
   api.route(read, () => new Promise(() => {}));

@@ -1,5 +1,5 @@
 import { Activity, type ComponentType, createContext, type ReactNode, useContext, useEffect, useState } from "react";
-import { appHref, appPath } from "./app-path";
+import { appHref, appPath, displayProfile } from "./app-path";
 import { useHomeAssistantApp } from "./filament/host";
 import { loginPath } from "./sign-in/flow";
 
@@ -76,6 +76,7 @@ function usePermissions(requireProfile: boolean) {
         return;
       }
       identity = next;
+      displayProfile(data.role === "guest" ? undefined : data.profile);
       setAccess(data);
     }
     async function refresh() {
@@ -94,6 +95,7 @@ function usePermissions(requireProfile: boolean) {
     if (ingress) window.addEventListener("prism3d:ingress-denied", denied);
     return () => {
       active?.abort();
+      displayProfile(undefined);
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", refresh);

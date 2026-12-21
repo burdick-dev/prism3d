@@ -204,6 +204,7 @@ test("a denied personal write overrides an in-flight permissions recheck", async
   api.route(`POST ${providers}`, { status: 401 });
   await user.click(screen.getByRole("button", { name: "Connect" }));
   await screen.findByRole("heading", { name: expired });
+  expect(api.sent("POST", providers)[0].headers.get("X-Filament-If-Profile")).toBe(member.profile);
   await act(async () => finish());
   expect(screen.getByRole("heading", { name: expired })).toBeTruthy();
   expect(screen.queryByLabelText("API key")).toBeNull();

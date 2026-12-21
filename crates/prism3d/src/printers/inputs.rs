@@ -143,10 +143,17 @@ pub(super) fn checked_location(value: Option<&str>) -> ApiResult<Option<&str>> {
     Ok(value)
 }
 
+pub(super) fn checked_rotation(value: Option<i16>) -> ApiResult<Option<i16>> {
+    match value {
+        None | Some(0 | 90 | 180 | 270) => Ok(value),
+        _ => Err(ApiError::Refused("camera_rotation")),
+    }
+}
+
 /// When the field is present, JSON null clears it instead of leaving it unchanged.
-pub(super) fn sent_location<'de, D: serde::Deserializer<'de>>(
+pub(super) fn sent<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
-) -> Result<Option<Option<String>>, D::Error> {
+) -> Result<Option<Option<T>>, D::Error> {
     Option::deserialize(deserializer).map(Some)
 }
 
@@ -204,7 +211,7 @@ mod tests {
     fn a_location_sent_as_null_clears_it_and_one_left_out_is_unchanged() {
         #[derive(Deserialize)]
         struct Body {
-            #[serde(default, deserialize_with = "sent_location")]
+            #[serde(default, deserialize_with = "sent")]
             location: Option<Option<String>>,
         }
         let parse = |json: &str| serde_json::from_str::<Body>(json).unwrap().location;

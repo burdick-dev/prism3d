@@ -1,5 +1,16 @@
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { signIn } from "./sign-in";
+
+async function rotatePreview(page: Page) {
+  const media = page.getByRole("img", { name: "Live camera" });
+  const rotation = page.getByRole("combobox", { name: "Camera rotation" });
+  await rotation.selectOption("0");
+  await expect(media).toHaveCSS("transform", "matrix(-1, 0, 0, 1, 0, 0)");
+  await rotation.selectOption("270");
+  await expect(media).toHaveCSS("transform", "matrix(0, 1, 1, 0, 0, 0)");
+  await rotation.selectOption("");
+  await expect(media).toHaveCSS("transform", "matrix(0, -1, -1, 0, 0, 0)");
+}
 
 for (const width of [390, 1356]) {
   test(`Moonraker camera selection and preview at ${width}px`, async ({ page }) => {
@@ -80,6 +91,8 @@ for (const width of [390, 1356]) {
     await expect(media).toHaveCSS("transform", "matrix(0, -1, -1, 0, 0, 0)");
     const box = await media.boundingBox();
     expect(box && box.width / box.height).toBeCloseTo(0.75, 2);
+    await rotatePreview(page);
+    expect(relays).toHaveLength(1);
     await page.getByRole("radio", { name: "A specific camera" }).check();
     await page.getByRole("radio", { name: "Overhead" }).check();
     await expect(media).toHaveCount(0);

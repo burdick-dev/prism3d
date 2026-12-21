@@ -68,6 +68,7 @@ mod tests {
             let printer = store::NewPrinter {
                 name: "Printer",
                 location: None,
+                camera_rotation: None,
                 target,
                 model,
             }
@@ -82,6 +83,7 @@ mod tests {
                 target,
                 reconnect: false,
                 camera: None,
+                camera_rotation: None,
                 revision,
                 restart_as: None,
                 observed_bambu_version: Some(printer.bambu_observation_version),

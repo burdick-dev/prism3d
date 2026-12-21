@@ -27,9 +27,9 @@ use tokio::task::AbortHandle;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
-use super::WAIT;
 use super::failure::Failure;
 use super::failure::Problem;
+use super::{Feed, WAIT};
 use crate::printers::bambu::tls::is_certificate_error;
 
 /// A relay to one camera. Dropping it closes both connections.
@@ -44,16 +44,14 @@ impl Drop for Relay {
     }
 }
 
-/// Connects to the camera at `host`:`port` over TLS and opens a relay to it. A camera that refuses
-/// the connection fails as `refused`, because for a Bambu printer that means LAN Mode Liveview is
-/// off.
+/// Connect to the Bambu camera over TLS and open a relay to it.
 pub(super) async fn open(
     host: &str,
     port: u16,
     tls: Arc<ClientConfig>,
-    refused: Failure,
+    feed: &Feed,
 ) -> Result<Relay, Problem> {
-    let camera = connect(host, port, tls, refused).await?;
+    let camera = connect(host, port, tls, feed).await?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .map_err(|error| Problem::new(Failure::Unreachable, format!("relay: {error}")))?;
@@ -73,17 +71,17 @@ pub(super) async fn open(
     })
 }
 
-/// The camera at `host`:`port` over TLS. A camera that refuses the connection fails as `refused`.
+/// Observe the actual camera socket rather than opening a second one just for diagnostics.
 pub(super) async fn connect(
     host: &str,
     port: u16,
     tls: Arc<ClientConfig>,
-    refused: Failure,
+    feed: &Feed,
 ) -> Result<TlsStream<TcpStream>, Problem> {
     let tcp = match tokio::time::timeout(WAIT, TcpStream::connect((host, port))).await {
         Ok(Ok(tcp)) => tcp,
         Ok(Err(error)) if error.kind() == ErrorKind::ConnectionRefused => {
-            return Err(Problem::new(refused, format!("connect: {error}")));
+            return Err(Problem::new(Failure::Liveview, format!("connect: {error}")));
         }
         Ok(Err(error)) => {
             return Err(Problem::new(
@@ -98,6 +96,7 @@ pub(super) async fn connect(
             ));
         }
     };
+    feed.port_opened();
     let name = ServerName::try_from(host.to_string())
         .map_err(|error| Problem::new(Failure::Unreachable, format!("TLS name: {error}")))?;
     let camera = match tokio::time::timeout(WAIT, TlsConnector::from(tls).connect(name, tcp)).await

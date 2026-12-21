@@ -1,5 +1,5 @@
 import { materialName } from "../../material";
-import type { Camera, CameraChoices, CameraConfig } from "./camera";
+import type { Camera, CameraChoices, CameraConfig, Rotation } from "./camera";
 import type { Details, NozzleInfo } from "./details";
 import { needsPerson, type PrinterError } from "./errors";
 import type { FleetPrinter } from "./fleet-printer";
@@ -100,6 +100,7 @@ export type Printer = {
   /** The heaters a person can set: toolhead labels, `bed`, and `chamber`. */
   settable?: string[];
   camera?: Camera | null;
+  camera_rotation?: Rotation;
   camera_choices?: CameraChoices;
   camera_config?: CameraConfig;
   /** When Prism3D saw the last job end, in Unix seconds; null when it did not see it end. */

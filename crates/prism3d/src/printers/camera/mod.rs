@@ -6,6 +6,7 @@
 mod bambu;
 mod buddy;
 mod chamber;
+mod diagnostics;
 mod discovery;
 mod external;
 mod failure;

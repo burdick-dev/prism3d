@@ -1,4 +1,5 @@
 import { loginPath } from "../../sign-in/flow";
+import type { PrinterDraft } from "./bambu-setup";
 
 export const locationMaxLength = 80;
 
@@ -82,11 +83,14 @@ function cameraSelection(draft: Record<string, string | boolean>) {
 }
 
 /** Send only explicit changes to the printer's saved camera settings. */
-export function printerDraft(form: HTMLFormElement) {
+export function printerDraft(form: HTMLFormElement): PrinterDraft {
   const draft = formJson(form, ["forget_token", "forget_camera", "forget_snapshot_url"]);
   if (!draft.camera && !draft.forget_camera) delete draft.camera;
   if (!draft.snapshot_url) delete draft.snapshot_url;
   cameraSelection(draft);
+  if (draft.camera_rotation !== undefined) {
+    return { ...draft, camera_rotation: draft.camera_rotation === "" ? null : Number(draft.camera_rotation) };
+  }
   return draft;
 }
 
@@ -104,6 +108,7 @@ const refusals: Record<string, string> = {
   silent: notices.silent,
   unreachable: notices.unreachable,
   camera: notices.badCamera,
+  camera_rotation: "Choose a camera rotation of 0°, 90°, 180° or 270°.",
   usb_camera: notices.usbCamera,
   location: notices.badLocation,
 };

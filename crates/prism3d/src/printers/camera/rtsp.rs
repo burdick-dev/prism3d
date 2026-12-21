@@ -75,19 +75,19 @@ struct Playing {
 }
 
 /// Where retina connects to a Bambu camera, after its TLS identity has been verified.
-async fn dialled(url: &Url, tls: Arc<ClientConfig>) -> Result<(Url, Relay), Problem> {
+async fn dialled(url: &Url, tls: Arc<ClientConfig>, feed: &Feed) -> Result<(Url, Relay), Problem> {
     let host = url.host_str().unwrap_or_default();
     let port = url.port().unwrap_or(bambu::PORT);
-    let relay = relay::open(host, port, tls, Failure::Liveview).await?;
+    let relay = relay::open(host, port, tls, feed).await?;
     let local = Url::parse(&format!("rtsp://{}{}", relay.address, url.path()))
         .map_err(|error| Problem::new(Failure::Unreachable, format!("relay: {error}")))?;
     Ok((local, relay))
 }
 
-async fn play(url: &Url, bambu: Option<BambuLogin<'_>>) -> Result<Playing, Problem> {
+async fn play(url: &Url, bambu: Option<BambuLogin<'_>>, feed: &Feed) -> Result<Playing, Problem> {
     let (bare, relay, creds) = match bambu {
         Some(BambuLogin { tls, access_code }) => {
-            let (local, relay) = dialled(url, tls).await?;
+            let (local, relay) = dialled(url, tls, feed).await?;
             let login = Credentials {
                 username: "bblp".to_string(),
                 password: access_code.to_string(),
@@ -144,7 +144,7 @@ async fn stream(url: &Url, feed: &Feed, bambu: Option<BambuLogin<'_>>) -> Result
         index,
         timescale,
         _relay,
-    } = play(url, bambu).await?;
+    } = play(url, bambu, feed).await?;
     let mut announced = false;
     let mut output = Output::default();
     loop {

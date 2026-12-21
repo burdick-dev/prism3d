@@ -96,6 +96,8 @@ The private listener still trusts the proxy's identity and client address header
 
 ## Bootstrap and upgrade
 
+`prism3d-identity` owns setup, provider enrollment, invitation redemption, device and personal recovery codes, and deployment recovery. The sign-in host verifies the provider or passkey, authorizes management requests and stores the first credential in the same transaction as profile creation. `cargo test -p filament-service --test application enrollment::` exercises the shared store against standalone Postgres without starting a sign-in service.
+
 Migration `0045` keeps local profile IDs, project memberships, history, personal connections and the sign-in switch. It ends pre-upgrade sessions and withdraws pending invites, device and recovery codes. Never infer a grant from a name, email, provider claim, project membership, IP address or browser cookie.
 
 | Existing profiles | First assignment |

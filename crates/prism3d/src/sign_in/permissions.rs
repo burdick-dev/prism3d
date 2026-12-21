@@ -1,6 +1,5 @@
 //! Workshop policy, independent of project membership and device safety checks.
 //! The existing admission gate is not a substitute for an action check.
-mod bootstrap;
 mod grants;
 
 use axum::extract::{Path, State};
@@ -18,10 +17,11 @@ use super::{cookie::Session, passkey_store, policy, session};
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
 
-pub(super) use bootstrap::confirm;
-pub use bootstrap::{nominate, recovery_code, roster};
 pub(super) use grants::can_remove;
 pub use grants::{Grant, change};
+pub use prism3d_identity::PermissionError as Error;
+pub(super) use prism3d_identity::bootstrap::confirm;
+pub use prism3d_identity::bootstrap::{nominate, recovery_code, roster};
 
 /// Only the server constructs an access decision. Neither a cookie nor an
 /// inbound profile header carries a role or printer scope.
@@ -94,18 +94,6 @@ impl Access {
             Action::Administer => admin,
         }
     }
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("this profile is not authorized")]
-    Denied,
-    #[error("the profile or workshop changed; review it again")]
-    Conflict,
-    #[error("keep at least one Admin who can sign in")]
-    LastAdmin,
-    #[error("workshop permissions unavailable")]
-    Database(#[from] sqlx::Error),
 }
 
 pub(super) fn routes() -> Router<AppState> {

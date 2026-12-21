@@ -1,11 +1,11 @@
 //! The deployment nominates an existing identity. Only a successful fresh
 //! authentication of that identity can finish an upgrade, never a session.
 use serde::Serialize;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, PgTransaction};
 use uuid::Uuid;
 
-use super::Error;
-use crate::sign_in::profiles::{code_hash, new_code};
+use crate::PermissionError as Error;
+use crate::profiles::{code_hash, new_code};
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Profile {
@@ -58,10 +58,8 @@ async fn freeze_roster(db: &mut PgConnection) -> Result<(), sqlx::Error> {
 
 /// Called only inside the transaction verifying an existing provider link
 /// or passkey. A changed roster leaves the workshop pending for fresh review.
-pub(in crate::sign_in) async fn confirm(
-    db: &mut PgConnection,
-    profile: Uuid,
-) -> Result<(), sqlx::Error> {
+pub async fn confirm(tx: &mut PgTransaction<'_>, profile: Uuid) -> Result<(), sqlx::Error> {
+    let db = &mut **tx;
     let nominated: bool =
         sqlx::query_scalar("select exists(select from workshop_admin_bootstrap where nominee=$1)")
             .bind(profile)

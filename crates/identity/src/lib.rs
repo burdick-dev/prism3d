@@ -1,10 +1,27 @@
-//! Sign-in cookies and the identity a host forwards after admission (ADR 0015).
+//! Local profile enrollment, sign-in cookies and the identity a host forwards after admission.
+//! Only the sign-in host uses the profile store. A bundled service consumes the
+//! forwarded identity, not the host's cookies, credentials or database tables.
 
+pub mod bootstrap;
 pub mod cookie;
 pub mod cookie_headers;
+pub mod device_codes;
+pub mod profiles;
 
 use http::{HeaderMap, HeaderValue};
 use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum PermissionError {
+    #[error("this profile is not authorized")]
+    Denied,
+    #[error("the profile or workshop changed; review it again")]
+    Conflict,
+    #[error("keep at least one Admin who can sign in")]
+    LastAdmin,
+    #[error("workshop permissions unavailable")]
+    Database(#[from] sqlx::Error),
+}
 
 const ROLE: &str = "x-prism3d-role";
 const PROFILE: &str = "x-prism3d-profile";

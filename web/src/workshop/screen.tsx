@@ -41,7 +41,7 @@ export function WorkshopScreen() {
   const [returning, setReturning] = useState(
     () => window.location.pathname === "/" && new URLSearchParams(window.location.search).has("prusa"),
   );
-  if (returning && access.role === "admin") return <AddPrusa onCancel={() => setReturning(false)} />;
+  if (returning && access.role !== "guest") return <AddPrusa onCancel={() => setReturning(false)} />;
   return <FleetScreen />;
 }
 

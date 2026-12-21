@@ -94,12 +94,14 @@ test("last Admin and unconfirmed changes are not presented as saved", async () =
 });
 
 test("a successful change to your own access requires a new sign-in", async () => {
+  const next = "/settings?category=workshop#people";
+  window.history.replaceState(null, "", next);
   const api = workshop(list);
   api.route("PUT /api/people/ada/access", { status: 204 });
   await edit("Ada");
   fireEvent.change(screen.getByLabelText("Workshop role"), { target: { value: "member" } });
   fireEvent.click(screen.getByText("Save access"));
-  await waitFor(() => expect(api.navigations()).toHaveLength(1));
+  await waitFor(() => expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(next)}`]));
 });
 
 test("Members see only their devices and can save their own recovery code", async () => {

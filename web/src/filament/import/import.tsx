@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Banner } from "../../ui";
 import { counted } from "../data/format";
 import { introOf } from "../data/import-intro";
@@ -29,15 +29,20 @@ export function ImportSpools() {
   const flow = useImport();
   const [step, setStep] = useState(1);
   const heading = useArrivalFocus<HTMLHeadingElement>();
+  // Activity pauses effects during verification. Only a still-mounted,
+  // visible import may navigate; leaving or switching profiles discards it.
+  useEffect(() => {
+    if (flow.committed) navigate(MY_SPOOLS);
+  }, [flow.committed]);
 
   function go(to: number) {
     setStep(to);
     heading.current?.focus();
   }
 
-  async function next() {
+  function next() {
     if (step < 4) return go(step + 1);
-    if (await flow.commit()) navigate(MY_SPOOLS);
+    void flow.commit();
   }
 
   return (
@@ -54,7 +59,7 @@ export function ImportSpools() {
       <Steps step={step} />
       <StepView step={step} flow={flow} />
       {flow.error ? <Banner>{flow.error}</Banner> : null}
-      <Actions step={step} flow={flow} back={() => go(step - 1)} next={() => void next()} />
+      <Actions step={step} flow={flow} back={() => go(step - 1)} next={next} />
     </div>
   );
 }
@@ -84,7 +89,12 @@ function Actions({ step, flow, back, next }: ActionsProps) {
           Back
         </button>
       )}
-      <button type="button" className="pill primary" disabled={!flow.draft || flow.busy} onClick={next}>
+      <button
+        type="button"
+        className="pill primary"
+        disabled={!flow.draft || flow.busy || flow.committed}
+        onClick={next}
+      >
         {nextLabel(step, flow)}
       </button>
     </div>

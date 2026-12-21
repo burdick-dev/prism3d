@@ -110,7 +110,13 @@ impl Reference {
     /// returns the persisted state, even after release, and cannot retarget it.
     pub async fn acquire(self, pool: &PgPool) -> Result<State, Error> {
         let mut tx = pool.begin().await?;
-        self.target.authorize(&mut tx, self.profile).await?;
+        let state = self.acquire_in(&mut tx).await?;
+        tx.commit().await?;
+        Ok(state)
+    }
+
+    pub(crate) async fn acquire_in(self, tx: &mut PgTransaction<'_>) -> Result<State, Error> {
+        self.target.authorize(tx, self.profile).await?;
         let (project, revision, artifact) = self.target.ids();
         sqlx::query(
             "insert into project_production_references(id,profile_id,project_id,revision_id,artifact_id)
@@ -121,14 +127,15 @@ impl Reference {
         .bind(project)
         .bind(revision)
         .bind(artifact)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        let state = self.lock(&mut tx).await?.ok_or(Error::Conflict)?;
-        tx.commit().await?;
-        Ok(state)
+        self.lock(tx).await?.ok_or(Error::Conflict)
     }
 
-    async fn lock(self, tx: &mut PgTransaction<'_>) -> Result<Option<State>, sqlx::Error> {
+    pub(crate) async fn lock(
+        self,
+        tx: &mut PgTransaction<'_>,
+    ) -> Result<Option<State>, sqlx::Error> {
         let (project, revision, artifact) = self.target.ids();
         sqlx::query_scalar(
             "select state from project_production_references where id=$1 and profile_id=$2

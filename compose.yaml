@@ -74,6 +74,7 @@ services:
       PROJECT_SERPER_ENABLED: ${PROJECT_SERPER_ENABLED:-false}
       PROJECT_BUILTIN_S3_CREDENTIALS_DIR: /run/project-storage/credentials
       PROJECT_STORAGE_SETTINGS_KEY_FILE: /run/project-settings/credentials/key
+      PROJECT_STAGING_DIR: /run/project-staging
       PROJECT_STORAGE_ROOTS: ${PROJECT_STORAGE_ROOTS:-}
       PROJECT_SUPPORT_FOLDERS: ${PROJECT_SUPPORT_FOLDERS:-}
       PROJECT_INBOXES: ${PROJECT_INBOXES:-}
@@ -89,6 +90,7 @@ services:
       - project_storage_keys:/run/project-storage:ro
       - project_storage_settings_keys:/run/project-settings:ro
       - project_search_socket:/run/project-search:ro
+      - project_staging:/run/project-staging
     depends_on:
       postgres:
         condition: service_healthy
@@ -226,6 +228,7 @@ services:
       PRISM3D_SETTINGS_KEY_REPLACE: ${PRISM3D_SETTINGS_KEY_REPLACE:-}
     volumes:
       - prism3d_settings:/var/lib/prism3d/settings
+      - project_staging:/run/project-staging:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -241,6 +244,13 @@ volumes:
   projects_blobs:
   project_storage_keys:
   project_storage_settings_keys:
+  # Only the two service UIDs (10001) can reach this socket. No proxy mount.
+  project_staging:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=10001,mode=0700,size=1m
   project_search_socket:
     driver: local
     driver_opts:

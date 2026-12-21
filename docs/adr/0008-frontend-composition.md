@@ -49,7 +49,9 @@ The workshop screen is React. Bun installs dependencies, runs the scripts, and r
 
 Review rejects a workshop page compiled to WASM, an iframe composition, a second origin, a second sign-in, or a frontend that opens its own printer connection. Review also rejects making the workshop shell a federation remote. The filament app, the slicer, and CAD are the remotes.
 
-Review also rejects a second UI framework for this screen, Bun's bundler in place of Vite, a second filament page inside the shell, and a filament build that draws its own sign-in or its own frame.
+Review also rejects a second UI framework for this screen, Bun's bundler in place of Vite, a second filament page inside the shell, and a bundled filament build that draws its own sign-in or its own frame.
+
+Standalone [Filament](0022-filament-product.md) and [Projects](0023-project-app.md) use the shared shell components with their own destinations and branding. The host supplies identity and Settings. Home Assistant embedding the application through Supervisor ingress is not an iframe between workshop areas. Resolve application routes, assets and API calls under the ingress prefix; never use a session-specific ingress path as a permanent label address.
 
 ## Pros and Cons of the Options
 

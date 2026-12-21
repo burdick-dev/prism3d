@@ -27,9 +27,9 @@ pub(super) struct Cache {
     mode: Option<ConfiguredMode>,
 }
 
-struct Product {
+pub(super) struct Product {
     hardware: Option<[u8; 32]>,
-    firmware: Option<String>,
+    pub(super) firmware: Option<String>,
     nozzles: Labeled,
 }
 
@@ -69,9 +69,13 @@ impl Cache {
     }
 }
 
-async fn product(address: &str, token: Option<&str>) -> Option<Product> {
+pub(super) async fn product(address: &str, token: Option<&str>) -> Option<Product> {
     let url = format!("{address}/machine/system_info");
-    let mut response = request(direct_client()?, &url, token).send().await.ok()?;
+    let mut response = request(direct_client()?, &url, token)
+        .header("Cache-Control", "no-cache")
+        .send()
+        .await
+        .ok()?;
     if !response.status().is_success() {
         return None;
     }

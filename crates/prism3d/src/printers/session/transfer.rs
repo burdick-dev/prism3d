@@ -77,7 +77,12 @@ impl Command {
         let deadline = Instant::now() + Duration::from_secs(30);
         // Don't block revocation during the live probe. Check the session,
         // job and grants again after it returns and before the network write.
-        timeout_at(deadline, device.check_idle())
+        let slice = if printer.model.is_snapmaker_u1() {
+            Some(transfer.inspect_u1().await?)
+        } else {
+            None
+        };
+        timeout_at(deadline, device.check_idle(slice.as_ref()))
             .await
             .map_err(|_| Error::Unavailable)??;
         if self.reply.is_closed() {

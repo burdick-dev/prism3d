@@ -6,6 +6,7 @@ mod projects;
 mod queue;
 mod submit;
 mod transfer;
+pub mod u1;
 
 use axum::http::HeaderMap;
 use sqlx::PgTransaction;
@@ -30,6 +31,8 @@ pub enum Error {
     Forbidden,
     #[error("invalid plate selection or outcome")]
     Invalid,
+    #[error("Snapmaker U1 preflight: {0}")]
+    Preflight(#[from] u1::Blocker),
     #[error("the production request or job was not found")]
     Missing,
     #[error("the decision conflicts with existing work")]

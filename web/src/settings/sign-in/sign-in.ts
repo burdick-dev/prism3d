@@ -18,9 +18,13 @@ export const isOn = "On. Everyone signs in with a passkey or a provider.";
 export const isOff = "Off. Guests can view Printers and Filament without signing in.";
 
 /** What the Require sign-in row says: why it cannot be turned on, or whether it is on. */
-export function requireText({ required, passkeys }: { required: boolean; passkeys: boolean }): string {
+export function requireText(
+  { required, passkeys }: { required: boolean; passkeys: boolean },
+  standalone = false,
+): string {
   if (required) return isOn;
-  return passkeys ? isOff : needPasskeys;
+  if (!passkeys) return needPasskeys;
+  return standalone ? "Off. Guests can view inventory without signing in." : isOff;
 }
 
 export type ToggleResult = { kind: "saved" } | { kind: "unauthorized" } | { kind: "conflict" } | { kind: "failed" };

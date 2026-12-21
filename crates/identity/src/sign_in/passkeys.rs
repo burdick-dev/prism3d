@@ -72,7 +72,7 @@ pub(super) enum Ceremony {
 
 /// Asks the browser for any passkey it holds for this workshop.
 async fn sign_in_options(State(state): State<AppState>) -> Response {
-    let Some(party) = relying_party(&state.public_url) else {
+    let Some(party) = relying_party(&state) else {
         return refused(StatusCode::NOT_FOUND, "unavailable");
     };
     match party.start_discoverable_authentication() {
@@ -89,7 +89,7 @@ async fn sign_in(
     headers: HeaderMap,
     Json(credential): Json<PublicKeyCredential>,
 ) -> Response {
-    let Some(party) = relying_party(&state.public_url) else {
+    let Some(party) = relying_party(&state) else {
         return refused(StatusCode::NOT_FOUND, "unavailable");
     };
     let Some(Ceremony::SignIn(authentication)) = ceremony(&state, &headers).await else {

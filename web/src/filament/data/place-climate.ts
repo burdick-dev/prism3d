@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useFilamentCapabilities } from "../host";
 
 const roles = ["humidity", "temperature"] as const;
 type Role = (typeof roles)[number];
@@ -65,8 +66,10 @@ async function readClimate(bindings: Binding[], signal: AbortSignal) {
 /** Keep the place mapping in the filament service and the HA credential in the printer service. */
 /** Each place's climate by its code, or only the place with code `place`. */
 export function usePlaceClimate(place?: string) {
+  const { climate } = useFilamentCapabilities();
   const [values, setValues] = useState<ReadonlyMap<string, Climate>>(() => new Map());
   useEffect(() => {
+    if (!climate) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function refresh() {
@@ -83,6 +86,6 @@ export function usePlaceClimate(place?: string) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [place]);
+  }, [place, climate]);
   return values;
 }

@@ -11,6 +11,7 @@ import {
   put,
   swatchOf,
 } from "../data/import";
+import { ProductName } from "../frame";
 import { Swatch } from "../swatch";
 import { Differences } from "./differences";
 import { Refills } from "./refills";
@@ -75,7 +76,7 @@ function ToCheck({ asked, draft, change }: { asked: ImportFilament[]; draft: Dra
       <div className="import-foot">
         <small>
           A custom spool keeps what the file says, and starts from the catalog filament when there is one. When the
-          catalog gains its color, Prism3D suggests linking it.
+          catalog gains its color, <ProductName /> suggests linking it.
         </small>
         {!all && shown.length > FIRST ? (
           <button type="button" className="import-link" onClick={() => setAll(true)}>

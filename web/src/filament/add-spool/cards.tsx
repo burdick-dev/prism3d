@@ -4,6 +4,7 @@ import { Chip } from "../catalog/filters";
 import type { Color, Filament } from "../data/catalog";
 import { weight } from "../data/format";
 import { type BoughtAs, HOLDING } from "../data/spools";
+import { useFilamentCapabilities } from "../host";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 import { emptySpool, type Form, type Sized, sizesOf, withBoughtAs, withSize } from "./form";
@@ -134,6 +135,7 @@ export function ThisSpoolCard({ form, setForm, place }: Editing & { place?: stri
  * Without a slot, `onPickTag` opens Link an RFID tag to use a tag an AMS reads now.
  */
 export function TagsCard({ form, setForm, onPickTag }: Editing & { onPickTag?: () => void }) {
+  const { printers } = useFilamentCapabilities();
   return (
     <section className="add-card" aria-labelledby="tags-title">
       <h2 id="tags-title">Tags</h2>
@@ -144,9 +146,9 @@ export function TagsCard({ form, setForm, onPickTag }: Editing & { onPickTag?: (
           value={form.nfc}
           onChange={(event) => setForm((current) => ({ ...current, nfc: event.target.value }))}
         />
-        <Field label="RFID tag" value={form.rfid?.value ?? "None"} readOnly />
+        {printers ? <Field label="RFID tag" value={form.rfid?.value ?? "None"} readOnly /> : null}
       </div>
-      {onPickTag ? (
+      {printers && onPickTag ? (
         <button type="button" className="add-tag-pick" onClick={onPickTag}>
           Use a tag from an AMS…
         </button>

@@ -241,6 +241,10 @@
 }
 
 @media (max-width: 719px) {
+  .spools-header p {
+    margin-top: 1rem;
+    font: var(--type-secondary);
+  }
   .spool-counts {
     gap: 8px;
   }

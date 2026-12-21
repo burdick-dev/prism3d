@@ -104,8 +104,16 @@ async fn mqtt_connect(
     listener: &TcpListener,
     result: ConnectReturnCode,
 ) -> (TlsStream<TcpStream>, BytesMut) {
+    mqtt_connect_as(listener, acceptor(SERIAL), result).await
+}
+
+async fn mqtt_connect_as(
+    listener: &TcpListener,
+    acceptor: TlsAcceptor,
+    result: ConnectReturnCode,
+) -> (TlsStream<TcpStream>, BytesMut) {
     let (tcp, _) = listener.accept().await.unwrap();
-    let mut tls = acceptor(SERIAL).accept(tcp).await.unwrap();
+    let mut tls = acceptor.accept(tcp).await.unwrap();
     let mut buffer = BytesMut::new();
     let Packet::Connect(connect) = packet(&mut tls, &mut buffer).await else {
         panic!("expected MQTT CONNECT after TLS");
@@ -160,6 +168,30 @@ async fn mqtt_login_refusal_is_a_bad_token_for_probe_but_unreachable_for_control
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn mqtt_sends_the_access_code_to_a_printer_with_a_version_1_leaf() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let trust = trust();
+    let leaf = test_support::bambu_ca().issue_v1(SERIAL);
+    let peer = mqtt_connect_as(
+        &listener,
+        super::tls::legacy_acceptor(&leaf, &leaf.signing_key),
+        ConnectReturnCode::BadUserNamePassword,
+    );
+    let (checked, (tls, _)) = timeout(WAIT, async {
+        tokio::join!(probe(target(&address), &trust), peer)
+    })
+    .await
+    .unwrap();
+    // The fixture read the code, so the leaf was accepted; its refusal is all that is left.
+    assert_eq!(checked, Err(ProbeError::BadToken));
+    assert_eq!(
+        tls.get_ref().1.protocol_version(),
+        Some(rustls::ProtocolVersion::TLSv1_3)
+    );
 }
 
 #[tokio::test]

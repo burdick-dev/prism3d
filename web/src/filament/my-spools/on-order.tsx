@@ -4,7 +4,7 @@ import { counted } from "../data/format";
 import { type OnOrderSpool, orderedName, orderLine, receiveHref } from "../data/on-order";
 import { listFiltered, type SpoolFilters } from "../data/spool-filters";
 import { unreadSpools } from "../data/use-spools";
-import { StockChange } from "../frame";
+import { StockChange, WithPrinters } from "../frame";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 import "./on-order.css";
@@ -51,8 +51,8 @@ function Ordered({ all, spools, banner }: { all: OnOrderSpool[]; spools: OnOrder
           <Selecting spools={spools} selected={selected} onSelect={setSelected} />
         </StockChange>
         <p className="on-order-note">
-          Not in stock: no place is assigned. Spools on order are not matched to an AMS, used or dried until you receive
-          them.
+          Not in stock: no place is assigned. Spools on order are not <WithPrinters>matched to an AMS, </WithPrinters>
+          used or dried until you receive them.
         </p>
       </section>
     </>

@@ -60,7 +60,7 @@ pub async fn change(
         && !can_remove(
             &mut tx,
             target,
-            relying_party::relying_party(&state.public_url).is_some(),
+            relying_party::relying_party(state).is_some(),
             &people::issuers(&state.providers),
         )
         .await?

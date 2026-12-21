@@ -2,17 +2,63 @@ import { expect, test } from "bun:test";
 import { render, screen, waitFor } from "@testing-library/react";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentRoot } from "../app";
+import { StandaloneFilament } from "../host";
 import { spool12 } from "./spool-fixtures";
 
 const spool = "/filament/spools/K7Q2M?from=label";
 
+function standalone() {
+  return render(
+    <StandaloneFilament value={true}>
+      <FilamentRoot />
+    </StandaloneFilament>,
+  );
+}
+
+test("standalone Settings requires a profile even when inventory is open and preserves the deep link", async () => {
+  const next = "/settings?category=filament#clients";
+  window.history.replaceState(null, "", next);
+  const api = fakeApi({ "GET /api/session/permissions": { body: { role: "guest" } } });
+  standalone();
+  await waitFor(() => expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(next)}`]));
+  expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
+  expect(api.sent("GET", "/api/people")).toEqual([]);
+});
+
+test("a signed-in profile opens standalone Settings without starting the inventory app", async () => {
+  window.history.replaceState(null, "", "/settings");
+  const api = fakeApi({
+    "GET /api/session/permissions": { body: { role: "member", profile: "ada", printer_ids: null, version: 0 } },
+    "GET /api/people": { body: { you: "ada", people: [], invites: [] } },
+  });
+  const stream = api.stream("/api/filament/events");
+  standalone();
+  await screen.findByRole("heading", { name: "Appearance" });
+  expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
+  expect(api.sent("GET", "/api/filament/spools")).toEqual([]);
+  expect(stream.opened()).toBe(0);
+});
+
 test("standalone setup works before a session exists", async () => {
   window.history.replaceState(null, "", "/login");
   fakeApi({ "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: true } } });
-  render(<FilamentRoot />);
-  await screen.findByRole("heading", { name: "Set up this workshop" });
+  standalone();
+  await screen.findByRole("heading", { name: "Set up Filament" });
+  expect(screen.getByText("Filament by Prism3D")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Set up with a passkey" })).toBeTruthy();
   expect(screen.queryByRole("navigation")).toBeNull();
+});
+
+test("standalone sign-in at another address points to Filament on the configured origin", async () => {
+  window.history.replaceState(null, "", "/login?next=%2Fsettings");
+  fakeApi({
+    "GET /api/sign-in": { body: { address: "https://stock.example", passkeys: true, providers: [], setup: false } },
+  });
+  standalone();
+  await screen.findByRole("heading", { name: "Open Filament at stock.example" });
+  expect(screen.getByRole("link", { name: "Go to stock.example" }).getAttribute("href")).toBe(
+    "https://stock.example/login?next=%2Fsettings",
+  );
 });
 
 test("required sign-in keeps the spool address and offers the shared login, not another access check", async () => {

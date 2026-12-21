@@ -7,7 +7,7 @@ import { navigate, useArrivalFocus } from "../data/location";
 import { CATALOG, rememberSearch } from "../data/remembered-search";
 import { useOverview, useResults } from "../data/use-catalog";
 import { useNarrow } from "../data/use-narrow";
-import { Attribution, Sections } from "../frame";
+import { Attribution, Sections, StockChange } from "../frame";
 import { FilamentCard } from "./card";
 import { Chip, FilterLists, FilterRows } from "./filters";
 import "./catalog.css";
@@ -76,7 +76,9 @@ function Results({ found, busy, more }: ResultsProps) {
     return (
       <>
         <p className="quiet">No filament matches. Try fewer filters.</p>
-        <NotInCatalog />
+        <StockChange>
+          <NotInCatalog />
+        </StockChange>
       </>
     );
   }

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from "react";
+import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { signInHere, useAccess, WorkshopAccess } from "../access";
 import { Shell } from "../shell";
 import { SignIn } from "../sign-in/sign-in";
@@ -9,6 +9,7 @@ import { startChanges } from "./data/changes";
 import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./data/location";
 import { CATALOG, mySpoolsAddress } from "./data/remembered-search";
 import { FilamentPage } from "./filament-page/filament-page";
+import { useFilamentCapabilities, useStandaloneFilament } from "./host";
 import { IMPORT_SPOOLS, ImportSpools } from "./import/import";
 import { ADD_FROM_INVOICE, AddFromInvoice } from "./invoice/add-from-invoice";
 import { Link } from "./link";
@@ -21,10 +22,23 @@ import { SpoolPage } from "./spool-page/spool-page";
 export { CATALOG };
 
 const COLORS = `${CATALOG}/colors`;
+const Settings = lazy(() => import("../settings/settings").then(({ Settings }) => ({ default: Settings })));
 
 export function FilamentRoot() {
+  const standalone = useStandaloneFilament();
   // Only the standalone host serves this build at /login. It must work without a session.
   if (window.location.pathname === "/login") return <SignIn />;
+  if (standalone && window.location.pathname === "/settings") {
+    return (
+      <WorkshopAccess requireProfile>
+        <Shell current="Settings" product="filament">
+          <Suspense fallback={<p role="status">Loading settings…</p>}>
+            <Settings />
+          </Suspense>
+        </Shell>
+      </WorkshopAccess>
+    );
+  }
   return (
     <WorkshopAccess>
       <FilamentApp />
@@ -34,6 +48,7 @@ export function FilamentRoot() {
 
 /** The filament app at /filament (ADR 0008): your spools, the catalog, each filament's page and places. */
 export function FilamentApp() {
+  const product = useFilamentCapabilities().product;
   const { path, search } = usePlace();
   useArrivals(path);
   const root = path === "/filament";
@@ -57,7 +72,7 @@ export function FilamentApp() {
   useTopOn(page.key);
   useEffect(() => startChanges(), []);
   return (
-    <Shell current="Filament">
+    <Shell current="Filament" product={product}>
       <div className="filament">{root || scanned !== null ? null : page.view}</div>
     </Shell>
   );

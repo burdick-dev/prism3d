@@ -5,6 +5,7 @@ import { day, money, weight } from "../data/format";
 import { whereLines } from "../data/places";
 import type { Spool } from "../data/spools";
 import { StockChange } from "../frame";
+import { useFilamentCapabilities } from "../host";
 
 /**
  * Where the spool is, and the way back to its storage (Figma 143:2311, 150:2532, 154:2601). The
@@ -23,7 +24,7 @@ export function WhereItIs({
   onMove: () => void;
   onReturn: () => void;
 }) {
-  const where = whereLines(spool);
+  const where = whereLines(spool, useFilamentCapabilities().printers);
   return (
     <section className="spool-panel" aria-labelledby="where-title">
       <h2 id="where-title">Where it is</h2>

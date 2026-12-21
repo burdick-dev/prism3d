@@ -93,11 +93,7 @@ export function Settings() {
           </SettingsColumns>
         </CategoryPane>
         <CategoryPane active={active} category="printers">
-          <SettingsColumns layoutKey={`${omitted.fleetDisplay}:${omitted.camerasView}:${omitted.printHistory}`}>
-            <PrinterDisplaySettings />
-            <CameraSettings />
-            {admin && <PrintHistorySettings />}
-          </SettingsColumns>
+          <PrinterSettings admin={admin} omitted={omitted} />
         </CategoryPane>
         <CategoryPane active={active} category="filament">
           <SettingsColumns layoutKey={`${omitted.clients}:${omitted.spoolman}`}>
@@ -115,6 +111,18 @@ export function Settings() {
         </CategoryPane>
       </SettingsAvailability>
     </div>
+  );
+}
+
+type PrinterSections = { admin: boolean; omitted: ReturnType<typeof useSettingsAvailability>["omitted"] };
+
+function PrinterSettings({ admin, omitted }: PrinterSections) {
+  return (
+    <SettingsColumns layoutKey={`${omitted.fleetDisplay}:${omitted.camerasView}:${omitted.printHistory}`}>
+      <PrinterDisplaySettings />
+      <CameraSettings />
+      {admin && <PrintHistorySettings />}
+    </SettingsColumns>
   );
 }
 

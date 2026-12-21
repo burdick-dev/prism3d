@@ -93,14 +93,7 @@ impl Jobs {
             self.load(pool).await?;
         }
         let step = step(self.open.as_ref(), update);
-        if (matches!(step, Step::Start | Step::Replace | Step::Close)
-            || self
-                .open
-                .as_ref()
-                .is_some_and(|job| job.printer_job_id.is_none()))
-            && let Some(native) = update.job_id.as_deref().filter(|id| !id.is_empty())
-            && super::job_records::already_ended(pool, self.printer, native).await?
-        {
+        if self.replayed(pool, update, step).await? {
             return Ok(());
         }
         if !matches!(step, Step::Start | Step::Replace | Step::Close) {
@@ -121,6 +114,27 @@ impl Jobs {
             let _ = self.note_usage(pool, update, step).await;
         }
         Ok(())
+    }
+
+    /// Check a newly encountered native ID before opening, replacing or
+    /// identifying a job. Ordinary polls of a known job need no lookup.
+    async fn replayed(
+        &self,
+        pool: &PgPool,
+        update: &PrinterStatus,
+        step: Step,
+    ) -> sqlx::Result<bool> {
+        let Some(native) = update.job_id.as_deref().filter(|id| !id.is_empty()) else {
+            return Ok(false);
+        };
+        let unidentified = self
+            .open
+            .as_ref()
+            .is_some_and(|job| job.printer_job_id.is_none());
+        if unidentified || matches!(step, Step::Start | Step::Replace | Step::Close) {
+            return super::job_records::already_ended(pool, self.printer, native).await;
+        }
+        Ok(false)
     }
 
     /// A terminal poll may be the first positive reading. After the job is

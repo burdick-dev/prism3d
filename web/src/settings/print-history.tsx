@@ -5,19 +5,23 @@ import { SettingsHeading } from "./heading";
 import { type Threshold, thresholds, useRecordingPolicy } from "./recording-policy";
 import "./printer-settings.css";
 
-export function PrintHistorySettings() {
+function useThreshold() {
   const { policy, save } = useRecordingPolicy();
-  const heading = useId();
-  const hint = useId();
   const current = policy.data;
-  useSectionAvailability("printHistory", current === null);
-  if (current === null) return null;
-
   const busy = policy.isFetching || save.isPending || policy.isError;
   function change(threshold: Threshold) {
     if (!current || busy || current.threshold === threshold) return;
     save.mutate({ threshold, revision: current.revision });
   }
+  return { policy, save, current, busy, change };
+}
+
+export function PrintHistorySettings() {
+  const { policy, save, current, busy, change } = useThreshold();
+  const heading = useId();
+  const hint = useId();
+  useSectionAvailability("printHistory", current === null);
+  if (current === null) return null;
 
   return (
     <section className="settings-card printer-settings" aria-labelledby={heading}>

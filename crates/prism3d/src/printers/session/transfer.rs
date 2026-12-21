@@ -71,19 +71,31 @@ impl Command {
         moonraker::FileTransfer::new(printer.target())
     }
 
-    /// A clearance attempt may only read the original verified destination.
-    /// Run the live probe after the potentially slow readback.
-    #[cfg(unix)]
-    async fn check_bed_copy(
+    /// Only read the verified destination. For bed clearance finish with
+    /// live readiness; for start decisions make the last device operation
+    /// a byte comparison, including changes made during the idle probe.
+    async fn probe(
         &self,
         pool: &PgPool,
         device: &moonraker::FileTransfer<'_>,
+        slice: Option<&crate::production::u1::Slice>,
     ) -> Result<bool, Error> {
-        let Some(id) = self.transfer.bed_destination(pool).await? else {
-            return Ok(false);
-        };
-        device.verify(id, &self.transfer.bytes).await?;
-        Ok(true)
+        #[cfg(unix)]
+        if let Some(id) = self.transfer.verified_destination(pool).await? {
+            let verify = device.verify(id, &self.transfer.bytes);
+            if self.transfer.checks_start() {
+                device.check_idle(slice).await?;
+                verify.await?;
+            } else {
+                verify.await?;
+                device.check_idle(slice).await?;
+            }
+            return Ok(true);
+        }
+        #[cfg(not(unix))]
+        let _ = pool;
+        device.check_idle(slice).await?;
+        Ok(false)
     }
 
     async fn stage_file(&self, printer: &Connection, pool: &PgPool) -> Result<Staged, Error> {
@@ -97,11 +109,7 @@ impl Command {
         } else {
             None
         };
-        #[cfg(unix)]
-        let bed_checked = timeout_at(deadline, self.check_bed_copy(pool, &device))
-            .await
-            .map_err(|_| Error::Unverified)??;
-        timeout_at(deadline, device.check_idle(slice.as_ref()))
+        let verified = timeout_at(deadline, self.probe(pool, &device, slice.as_ref()))
             .await
             .map_err(|_| Error::Unavailable)??;
         if self.reply.is_closed() {
@@ -114,8 +122,8 @@ impl Command {
             return Err(Error::Conflict);
         }
         #[cfg(unix)]
-        if bed_checked {
-            transfer.record_bed_check(guard).await?;
+        if verified {
+            transfer.record_verification(guard).await?;
             return Ok(Staged::Present);
         }
         if fresh {

@@ -1,5 +1,7 @@
 //! Operator evidence for a verified U1 transfer. No print instruction, no
 //! machine-wide clearance flag, and no browser-supplied profile or file.
+pub(in crate::production) mod start;
+
 use axum::http::HeaderMap;
 use sqlx::PgTransaction;
 use uuid::Uuid;
@@ -28,6 +30,18 @@ pub struct BedReview {
 pub enum BedCheck {
     NotClear,
     Clear { printer: Uuid, installed: Surface },
+}
+
+#[derive(Clone, Copy)]
+enum Step {
+    Clear,
+    Confirm,
+    Consume,
+}
+
+pub(super) struct Verification {
+    pub(super) bed: BedReview,
+    step: Step,
 }
 
 impl BedReview {
@@ -103,7 +117,7 @@ impl ArtifactStaging {
         review: &BedReview,
         check: BedCheck,
     ) -> Result<(), Error> {
-        let selection = review.answer(state, headers).await?;
+        let selection = review.answer(state, headers, Step::Clear).await?;
         let BedCheck::Clear { printer, installed } = check else {
             return Err(Error::BedNotClear);
         };
@@ -113,8 +127,21 @@ impl ArtifactStaging {
         if installed != review.surface {
             return Err(Blocker::SurfaceMismatch.into());
         }
+        self.verify(state, selection, review, Step::Clear).await
+    }
+
+    async fn verify(
+        &self,
+        state: &AppState,
+        selection: Selection,
+        review: &BedReview,
+        step: Step,
+    ) -> Result<(), Error> {
         let mut transfer = self.original(selection).await?;
-        transfer.review = Some(review.clone());
+        transfer.review = Some(Verification {
+            bed: review.clone(),
+            step,
+        });
         match transfer.send(state).await? {
             Staged::Present => Ok(()),
             Staged::Uploaded => Err(Error::Conflict),
@@ -123,24 +150,35 @@ impl ArtifactStaging {
 }
 
 impl BedReview {
-    /// Spend this review before any network I/O. A delayed duplicate must
-    /// never become a positive answer after an outage or failed live probe.
-    async fn answer(&self, state: &AppState, headers: &HeaderMap) -> Result<Selection, Error> {
+    /// Spend each step before network I/O. A delayed duplicate must never
+    /// become a positive answer after an outage or failed live probe.
+    async fn answer(
+        &self,
+        state: &AppState,
+        headers: &HeaderMap,
+        step: Step,
+    ) -> Result<Selection, Error> {
         let (mut tx, caller) = super::begin(state, headers, super::Action::Submit).await?;
         if caller != self.caller {
             return Err(Error::Forbidden);
         }
         let row = Reservation::lock(&mut tx, self.job, &caller).await?;
         self.check(&row)?;
-        let changed = sqlx::query(
-            "update production_bed_reviews set answered_at=clock_timestamp()
-             where id=$1 and answered_at is null and superseded_at is null
-               and reviewed_at <= clock_timestamp()
-               and reviewed_at > clock_timestamp() - interval '2 minutes'",
-        )
-        .bind(self.id)
-        .execute(&mut *tx)
-        .await?;
+        let changed = match step {
+            Step::Clear => {
+                sqlx::query(
+                    "update production_bed_reviews set answered_at=clock_timestamp()
+                     where id=$1 and answered_at is null and superseded_at is null
+                       and reviewed_at <= clock_timestamp()
+                       and reviewed_at > clock_timestamp() - interval '2 minutes'",
+                )
+                .bind(self.id)
+                .execute(&mut *tx)
+                .await?
+            }
+            Step::Confirm => start::request(&mut tx, self.id).await?,
+            Step::Consume => start::claim(&mut tx, self.id).await?,
+        };
         if changed.rows_affected() != 1 {
             return Err(Error::ReviewRequired);
         }
@@ -185,30 +223,47 @@ impl BedReview {
 }
 
 impl Transfer {
-    /// A bed check may only read the previously verified destination.
+    pub(crate) fn checks_start(&self) -> bool {
+        self.review
+            .as_ref()
+            .is_some_and(|check| matches!(check.step, Step::Confirm | Step::Consume))
+    }
+
+    /// Each verification may only read the previously verified destination.
     /// Recheck the reservation after waiting in the printer's inbox.
-    pub(crate) async fn bed_destination(&self, pool: &sqlx::PgPool) -> Result<Option<Uuid>, Error> {
+    pub(crate) async fn verified_destination(
+        &self,
+        pool: &sqlx::PgPool,
+    ) -> Result<Option<Uuid>, Error> {
         let Some(review) = &self.review else {
             return Ok(None);
         };
         let (_guard, row) = self.lock(pool).await?;
-        review.check(&row)?;
-        Ok(Some(review.transfer))
+        review.bed.check(&row)?;
+        Ok(Some(review.bed.transfer))
     }
 
     /// The final reservation check already holds the current job, grant and
     /// printer locks. Enforce expiry here, not just before printer I/O.
-    pub(crate) async fn record_bed_check(&self, mut guard: PgTransaction<'_>) -> Result<(), Error> {
+    pub(crate) async fn record_verification(
+        &self,
+        mut guard: PgTransaction<'_>,
+    ) -> Result<(), Error> {
         let review = self.review.as_ref().ok_or(Error::ReviewRequired)?;
-        let changed = sqlx::query(
-            "update production_bed_reviews set cleared_at=clock_timestamp()
-             where id=$1 and answered_at is not null and cleared_at is null and superseded_at is null
-               and reviewed_at <= clock_timestamp()
-               and reviewed_at > clock_timestamp() - interval '2 minutes'",
-        )
-        .bind(review.id)
-        .execute(&mut *guard)
-        .await?;
+        let id = review.bed.id;
+        let changed = match review.step {
+            Step::Clear => sqlx::query(
+                "update production_bed_reviews set cleared_at=clock_timestamp()
+                 where id=$1 and answered_at is not null and cleared_at is null and superseded_at is null
+                   and reviewed_at <= clock_timestamp()
+                   and reviewed_at > clock_timestamp() - interval '2 minutes'",
+            )
+            .bind(id)
+            .execute(&mut *guard)
+            .await?,
+            Step::Confirm => start::authorize(&mut guard, id).await?,
+            Step::Consume => start::consume(&mut guard, id).await?,
+        };
         if changed.rows_affected() != 1 {
             return Err(Error::ReviewRequired);
         }

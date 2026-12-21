@@ -2,6 +2,7 @@
 //! the durable destination; only the printer session may contact the device.
 #[cfg(unix)]
 pub(super) mod bed;
+pub(super) mod recovery;
 
 use axum::http::HeaderMap;
 use bytes::Bytes;
@@ -56,7 +57,7 @@ struct Reservation {
 pub(crate) struct Transfer {
     selection: Selection,
     #[cfg(unix)]
-    review: Option<bed::BedReview>,
+    review: Option<bed::Verification>,
     pub bytes: Bytes,
     pub checksum: String,
 }
@@ -189,6 +190,11 @@ impl Reservation {
             .ok_or(Error::Conflict)?;
         row.bed_revision = current.bed_revision;
         row.demand.authorize(tx, caller, printer).await?;
+        // Separate statement after acquiring the job lock: an earlier
+        // transaction might have committed its attempt while we waited.
+        if recovery::attempted(tx, job).await?.is_some() {
+            return Err(Error::StartAttempted);
+        }
         if row.transfer_receipt == Some(Receipt::UnexpectedPrint) {
             return Err(Error::UnexpectedPrint);
         }
@@ -251,11 +257,11 @@ impl Transfer {
             }
         }
         let (mut tx, existing) = self.lock(pool).await?;
-        // Confirming the physical bed is strictly read-only at the device.
-        // Losing a receipt can never turn a confirmation into an upload.
+        // Clearance and start checks are strictly read-only at the device.
+        // Losing a receipt can never turn either into a new upload.
         #[cfg(unix)]
         if let Some(review) = &self.review {
-            review.check(&existing)?;
+            review.bed.check(&existing)?;
         }
         if let Some(id) = existing.transfer_id {
             if existing.transfer_receipt != Some(Receipt::Verified) {

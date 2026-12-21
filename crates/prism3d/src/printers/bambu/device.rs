@@ -45,13 +45,12 @@ pub(super) fn details(print: &Value) -> Details {
             .and_then(plate),
         fans: fans::fans(print),
         air_duct: fans::air_duct(print),
-        motion: None,
         preparing: stage::preparing(print).map(str::to_string),
         preparing_step: stage::preparing_step(print),
         nozzles: nozzle::rack(print.get("device").unwrap_or(&Value::Null)),
-        units: Vec::new(),
         door_open: door(print),
         wifi_dbm: print.get("wifi_signal").and_then(wifi),
+        ..Details::default()
     }
 }
 

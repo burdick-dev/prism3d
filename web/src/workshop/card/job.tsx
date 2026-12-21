@@ -3,12 +3,14 @@ import { clockAt, doneAt, duration } from "../data/card-text";
 import { noDetails, plateAndLayer } from "../data/details";
 import { errorDetail, levelLabel, panelError, RAN_OUT } from "../data/errors";
 import { formatLeft, type Printer, progressPercent, type Reach, secondsLeft } from "../data/printers";
+import type { PrusaLink } from "../data/prusa-links";
 import type { Outcome } from "../data/requests";
 import { EndedHeadline, endedDetail, isEnded, PlatePrompt } from "./job-end";
 import { JobFault } from "./job-fault";
 import { heldLine, pausedHeadline } from "./job-paused";
 import { JobBar, StateLine } from "./job-state";
 import { PlateImage } from "./plate-image";
+import { PrusaEstimate } from "./prusa-readings";
 
 const running: Reach[] = ["printing", "paused"];
 
@@ -26,22 +28,24 @@ export function CardJob({
   onPlateCleared,
   offerRecovery,
   printTotal,
+  link,
 }: {
   printer: Printer;
   state: Reach;
+  link?: PrusaLink;
   printTotal?: string;
   offerRecovery?: boolean;
   /** Says the plate is clear; without it the prompt is not offered. */
   onPlateCleared?: () => Promise<Outcome>;
 }) {
-  const progress = progressPercent(printer);
+  const progress = progressPercent(printer) ?? link?.extra?.progress ?? null;
   const error = panelError(printer, state);
   const preparing = state === "printing" ? printer.details?.preparing : null;
   const name = printer.job_name?.trim();
   return (
     <section className="job-block" aria-label="Job">
       <StateLine printer={printer} state={state} progress={progress} preparing={preparing} />
-      <Headline printer={printer} state={state} preparing={preparing} />
+      <Headline printer={printer} state={state} preparing={preparing} link={link} />
       <JobLine printer={printer} state={state} name={name} preparing={!!preparing} />
       {printTotal ? <p className="job-detail">{printTotal}</p> : null}
       <JobBar progress={progress} preparing={!!preparing} />
@@ -57,7 +61,17 @@ export function CardJob({
   );
 }
 
-function Headline({ printer, state, preparing }: { printer: Printer; state: Reach; preparing?: string | null }) {
+function Headline({
+  printer,
+  state,
+  preparing,
+  link,
+}: {
+  printer: Printer;
+  state: Reach;
+  preparing?: string | null;
+  link?: PrusaLink;
+}) {
   if (preparing) {
     return (
       <p className="job-left">
@@ -76,7 +90,18 @@ function Headline({ printer, state, preparing }: { printer: Printer; state: Reac
   }
   const paused = state === "paused" ? pausedHeadline(printer) : null;
   if (paused) return paused;
+  return <JobEstimate printer={printer} link={link} />;
+}
+
+function JobEstimate({ printer, link }: { printer: Printer; link?: PrusaLink }) {
+  const extra = link?.extra;
+  if (extra?.remaining != null || extra?.estimatedEnd) {
+    return <PrusaEstimate remaining={extra.remaining} estimatedEnd={extra.estimatedEnd} />;
+  }
   const left = secondsLeft(printer);
+  if (left == null && link && printer.job_state === "printing") {
+    return <p className="job-detail">finish time not reported</p>;
+  }
   if (left == null) return null;
   return (
     <p className="job-left">
@@ -135,7 +160,8 @@ function JobName({ name, state }: { name?: string; state: Reach }) {
         {name}
       </p>
     ) : null;
-  if (state === "idle" || !name) return <p className="job-note">Ready to print</p>;
+  if (state === "idle") return <p className="job-note">Ready to print</p>;
+  if (!name) return null;
   return (
     <p className="job" title={name}>
       {name}

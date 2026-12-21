@@ -31,8 +31,11 @@ export type PrusaPrinter = {
   connection: string;
   state: string | null;
   online: boolean | null;
-  checked_at: string;
+  checked_at: string | null;
+  /** Conservative lower bound on observation, distinct from the completed sync. */
+  observed_at?: string | null;
   stale?: boolean;
+  supplement_due?: boolean;
   telemetry?: Telemetry | null;
   can_manage_camera?: boolean;
   camera?: { kind: "rtsp"; shown: string; id: string } | null;
@@ -62,12 +65,17 @@ function validLink({ local_id, local_revision }: PrusaPrinter) {
   );
 }
 
+function validCheck({ checked_at, local_id }: PrusaPrinter) {
+  if (checked_at === null) return !!local_id;
+  return typeof checked_at === "string" && Number.isFinite(Date.parse(checked_at));
+}
+
 function validSnapshot(printer: PrusaPrinter) {
-  const { id, account_id, revision, name, connection, checked_at, online } = printer;
+  const { id, account_id, revision, name, connection, online } = printer;
   if (![id, account_id, revision, name, connection].every((field) => typeof field === "string" && field.trim())) {
     return false;
   }
-  if (typeof checked_at !== "string" || !Number.isFinite(Date.parse(checked_at))) return false;
+  if (!validCheck(printer)) return false;
   if (online !== null && typeof online !== "boolean") return false;
   return [printer.location, printer.model, printer.state].every((field) => field === null || typeof field === "string");
 }

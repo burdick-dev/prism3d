@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 const paths = {
+  cloud: "M6 19a5 5 0 0 1-.8-9.93A7 7 0 0 1 18.6 8 5.5 5.5 0 0 1 18 19Z",
   wifi: "M3 9a14 14 0 0 1 18 0M6.5 12.5a8.5 8.5 0 0 1 11 0M10 16a3 3 0 0 1 4 0M12 19h.01",
   doorClosed: "M3 21h18M6 21V4h12v17M14.5 13h.01",
   doorOpen: "M3 21h3m8 0h7M6 21V4h12v17M6 4l8-2v21l-8-2m4-8h.01",

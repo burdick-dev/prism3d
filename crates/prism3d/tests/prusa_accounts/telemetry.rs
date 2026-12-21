@@ -2,10 +2,11 @@
 
 use reqwest::StatusCode;
 use serde_json::{Value, json};
+use sqlx::types::chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::enrollment::{SERIAL, draft};
-use super::{Workshop, common, fake};
+use super::{Workshop, common, fake, poll};
 
 fn readings() -> Value {
     json!({
@@ -51,6 +52,45 @@ async fn refresh(w: &Workshop, owner: Uuid, saved: &Value, data: Value) -> Value
         StatusCode::NO_CONTENT
     );
     w.fleet(owner).await.remove(0)
+}
+
+async fn during_listing(w: &Workshop) -> DateTime<Utc> {
+    poll::waiting(w).await;
+    let at = sqlx::query_scalar("select now()")
+        .fetch_one(&w.pool)
+        .await
+        .unwrap();
+    w.prusa.resume.notify_one();
+    at
+}
+
+#[tokio::test]
+async fn enrollment_and_manual_refresh_each_date_readings_before_their_listing() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let owner = common::add_profile(&db.pool, "Ada").await;
+    let account = w.connect(owner, "Home", "home").await;
+    w.offer();
+    let review = w.tested(owner, &account, json!([draft("Desk")])).await;
+    let reviewed: DateTime<Utc> = sqlx::query_scalar("select now()")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    w.prusa.pause_next_listing();
+    let (response, listing) = tokio::join!(w.post(owner, "enroll", review), during_listing(&w));
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let saved = &w.fleet(owner).await[0];
+    let observed: DateTime<Utc> = serde_json::from_value(saved["observed_at"].clone()).unwrap();
+    assert!(reviewed <= observed && observed < listing);
+
+    w.prusa.pause_next_listing();
+    let (updated, next_listing) = tokio::join!(
+        refresh(&w, owner, saved, detail(true, "PRINTING", readings())),
+        during_listing(&w)
+    );
+    let refreshed: DateTime<Utc> = serde_json::from_value(updated["observed_at"].clone()).unwrap();
+    assert!(listing < refreshed && refreshed < next_listing);
+    assert_eq!(updated["telemetry"], readings());
 }
 
 #[tokio::test]
@@ -206,9 +246,11 @@ async fn pre_telemetry_bindings_survive_upgrade_and_gain_readings_on_refresh() {
     assert_eq!(old["location"], "Studio");
     assert_eq!(old["state"], "IDLE");
     assert!(old["telemetry"].is_null());
+    assert_eq!(old.get("observed_at"), Some(&Value::Null));
     w.offer();
     assert_eq!(w.update(ada, "refresh", &old).await, StatusCode::NO_CONTENT);
     let new = w.fleet(ada).await.remove(0);
     assert_eq!(new["id"], old["id"]);
     assert_eq!(new["telemetry"]["bed_temperature_c"], 26.5);
+    assert!(new["observed_at"].is_string());
 }

@@ -111,7 +111,11 @@ For **Add local connection**, prefer an `https://` address with a trusted certif
 
 Both connections must report the same verified hardware identity. Names, model and IP address are not proof. If identity cannot be verified, check the API key and firmware, refresh the cloud printer and retry. Do not create a second workshop printer.
 
-The single card prefers PrusaLink. When it stops answering, only your profile sees your saved cloud readings and automatic checks resume. Cloud monitoring does not send commands or create workshop job or filament records. When PrusaLink returns, local readings and controls return automatically. **Manage Prusa Connect → Unlink Prusa Connect** removes only your private binding and its camera. **Remove PrusaLink** removes the local connection for the workshop.
+The single card uses PrusaLink first. Prusa Connect can fill in missing temperatures and targets, print progress, time left, estimated finish, nozzle diameter and firmware. A local zero is a reading, not a gap. For example, a heater that PrusaLink reports as off stays off on the card.
+
+Select **PrusaLink + Prusa Connect** under the printer name to see which readings come from each connection. The time is the last successful Connect sync on your local clock. **Last synced** means the card no longer uses that check for live readings. **Not synced yet** means there’s no successful check to show.
+
+If PrusaLink stops answering, **Prusa Connect only** means monitoring is read-only. Your camera remains available. If neither connection has current readings, the card shows **Offline** and the most recent known sighting. Cloud monitoring does not send commands or create workshop job or filament records. When PrusaLink returns, local readings and controls return automatically. **Manage Prusa Connect → Unlink Prusa Connect** removes only your private binding and its camera. **Remove PrusaLink** removes the local connection for the workshop.
 
 ### Buddy3D camera
 

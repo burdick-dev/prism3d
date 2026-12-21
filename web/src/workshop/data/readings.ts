@@ -7,7 +7,7 @@ export type Reading = {
   value: number;
   /** The heater's name to the service: a toolhead's own label, `bed`, or `chamber`. */
   heater?: string;
-  /** The heater's target, when the printer reports one; 0 or null is off. */
+  /** The heater's target, when the printer reports one; 0 is off. */
   target?: number | null;
   active?: boolean;
   /** The nozzle, for a toolhead's tile; its details open from the tile. */
@@ -40,7 +40,9 @@ export function toolheadReadings(printer: Printer): Reading[] {
 
 export function enclosureReadings(printer: Printer): Reading[] {
   const readings: Reading[] = [];
-  if (printer.bed_temp != null) readings.push({ label: "Bed", value: printer.bed_temp, heater: "bed" });
+  if (printer.bed_temp != null) {
+    readings.push({ label: "Bed", value: printer.bed_temp, heater: "bed", target: printer.details?.bed_target });
+  }
   if (printer.chamber_temp != null) readings.push({ label: "Chamber", value: printer.chamber_temp, heater: "chamber" });
   return readings;
 }

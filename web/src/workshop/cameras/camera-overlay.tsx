@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { FeedLight } from "../card/feed-controls";
 import { reachLabel } from "../card/job-state";
 import { LightAction } from "../card/light-action";
-import { type FleetPrinter, type PersonalPrinter, snapshotTimeLeft } from "../data/fleet-printer";
+import { type FleetPrinter, type PersonalPrinter, snapshotCheck, snapshotTimeLeft } from "../data/fleet-printer";
 import { formatLeft, type Printer, progressPercent, reach, secondsLeft } from "../data/printers";
 
 function cameraStatus(printer: FleetPrinter) {
@@ -46,7 +46,7 @@ function snapshotFacts({ remaining, progress, snapshot }: PersonalPrinter) {
     headline:
       joinFacts(progress == null ? null : `${progress}%`, remaining == null ? null : snapshotTimeLeft(remaining)) ||
       "Buddy3D",
-    detail: `Prusa Connect · Last checked ${new Date(snapshot.checked_at).toLocaleString()}`,
+    detail: `Prusa Connect · ${snapshotCheck(snapshot)}`,
     progress,
   };
 }

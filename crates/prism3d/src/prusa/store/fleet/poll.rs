@@ -9,6 +9,15 @@ use crate::error::{ApiError, ApiResult, internal};
 use crate::prusa::discovery::printers::DetailTarget;
 use crate::prusa::{Failure, store::Saved};
 
+/// A stale check may be backing off or owned by another viewer.
+#[derive(serde::Serialize, sqlx::FromRow)]
+pub(super) struct Status {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    stale: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    supplement_due: bool,
+}
+
 #[derive(sqlx::FromRow)]
 struct Candidate {
     #[sqlx(flatten)]
@@ -44,9 +53,8 @@ impl Accounts<'_> {
         let mut tx = self.write().await?;
         let candidate = sqlx::query_as::<_, Candidate>(
             "select id, name, revision, subject_hash, sealed_grant, checked_at,
-                    (check_id is null or check_until < now())
-                    and (poll_retry_at is null or poll_retry_at <= now()) as ready
-             from prusa_accounts
+                    prusa_poll_ready(a) as ready
+             from prusa_accounts a
              where profile_id = $1 and id = $2 and revision = $3 for update",
         )
         .bind(self.profile)

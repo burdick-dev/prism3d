@@ -43,6 +43,13 @@ impl PrinterStatus {
 }
 
 impl Readings {
+    pub(super) fn card_details(&self) -> Details {
+        Details {
+            bed_target: self.bed_target,
+            ..self.details.clone()
+        }
+    }
+
     /// On a printer whose feed channels each serve one toolhead, such as the U1, puts each loaded
     /// channel's material and color on its toolhead's nozzle.
     pub fn feed_toolheads_from_slots(&mut self) {
@@ -134,6 +141,9 @@ pub struct Details {
     pub layer: Option<u32>,
     pub total_layers: Option<u32>,
     pub plate: Option<u32>,
+    /// The reported bed target in °C. Zero means off, not an unknown target.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bed_target: Option<f64>,
     pub fans: Vec<Fan>,
     /// The nozzles a printer reports apart from its heaters, such as a Bambu nozzle rack.
     pub nozzles: Vec<Nozzle>,

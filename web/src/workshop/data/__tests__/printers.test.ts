@@ -138,6 +138,22 @@ describe("printer readings", () => {
     expect(toolheadReadings(printer({ nozzle_temp: 190 }))).toEqual([{ label: "Nozzle", value: 190 }]);
   });
 
+  test.each([60, 0])("keeps a reported bed target of %i° on the bed reading", (target) => {
+    const details = { ...noDetails, bed_target: target };
+    const readings = enclosureReadings(printer({ bed_temp: 59.5, chamber_temp: 35, details }));
+    expect(readings).toEqual([
+      { label: "Bed", heater: "bed", value: 59.5, target },
+      { label: "Chamber", heater: "chamber", value: 35 },
+    ]);
+  });
+
+  test("does not infer a bed target or use one as a temperature", () => {
+    expect(enclosureReadings(printer({ bed_temp: 60 }))[0].target).toBeUndefined();
+    const unknown = printer({ bed_temp: 60, details: { ...noDetails, bed_target: null } });
+    expect(enclosureReadings(unknown)[0].target).toBeNull();
+    expect(enclosureReadings(printer({ details: { ...noDetails, bed_target: 60 } }))).toEqual([]);
+  });
+
   test("shows the chamber only when the printer reports one", () => {
     expect(enclosureReadings(printer({ bed_temp: 60 })).map((reading) => reading.label)).toEqual(["Bed"]);
     expect(enclosureReadings(printer({ bed_temp: 60, chamber_temp: 35 })).map((reading) => reading.label)).toEqual([

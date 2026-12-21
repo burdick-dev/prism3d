@@ -309,14 +309,17 @@ impl Request<'_> {
     pub(super) async fn finish(
         self,
         access: &Accounts<'_>,
-        action: Action,
+        saved: &store::Saved,
         check: Uuid,
         mut page: PrinterPage,
         tx: sqlx::Transaction<'_, sqlx::Postgres>,
     ) -> ApiResult {
+        let action = Action {
+            id: saved.id,
+            revision: saved.revision,
+        };
         let polling = matches!(self, Self::Poll(_));
-        let mut change =
-            fleet::Change::begin(access, action, check, &mut page, tx, polling).await?;
+        let mut change = fleet::Change::begin(access, saved, check, &mut page, tx, polling).await?;
         // Commit loss of access even when enrollment or refresh fails.
         let reply = match self {
             Self::Discover => Ok(Json(&page).into_response()),

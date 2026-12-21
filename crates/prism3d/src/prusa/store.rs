@@ -39,6 +39,10 @@ pub(super) struct Saved {
     pub checked_at: DateTime<Utc>,
     #[sqlx(default)]
     pub has_printers: bool,
+    // Only the lease supplies this. The database clock before any provider
+    // I/O is a conservative lower bound for every detail in this check.
+    #[sqlx(default)]
+    check_started_at: Option<DateTime<Utc>>,
 }
 
 pub(super) enum Check<'a> {
@@ -147,7 +151,8 @@ impl Accounts<'_> {
             "update prusa_accounts set check_id = $3, check_until = now() + interval '90 seconds'
              where profile_id = $4 and id = $1 and revision = $2 and sealed_grant is not null
                and (check_id is null or check_until < now())
-             returning id, name, revision, subject_hash, sealed_grant, checked_at",
+             returning id, name, revision, subject_hash, sealed_grant, checked_at,
+                       now() as check_started_at",
         )
         .bind(action.id)
         .bind(action.revision)

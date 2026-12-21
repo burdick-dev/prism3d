@@ -1,6 +1,6 @@
 import { reachLabel } from "../card/job-state";
 import { clockAt } from "../data/card-text";
-import { type FleetPrinter, type PersonalPrinter, snapshotTimeLeft } from "../data/fleet-printer";
+import { type FleetPrinter, type PersonalPrinter, snapshotCheck, snapshotTimeLeft } from "../data/fleet-printer";
 import { formatLeft, type Printer, progressPercent, reach, secondsLeft } from "../data/printers";
 import { CameraTileAction, CameraTileActions } from "./camera-tile-actions";
 
@@ -21,7 +21,7 @@ function snapshotStatus({ reading, progress, remaining, snapshot }: PersonalPrin
     progress == null ? null : `${progress}%`,
     remaining == null ? null : snapshotTimeLeft(remaining),
     "Prusa Connect",
-    `Last checked ${new Date(snapshot.checked_at).toLocaleString()}`,
+    snapshotCheck(snapshot),
   ]
     .filter(Boolean)
     .join(" · ");

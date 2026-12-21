@@ -144,19 +144,32 @@ async fn only_a_fresh_matching_native_job_links_and_a_reprint_is_external() {
     f.observe("00002B", time, u1::GCODE.len());
     let observed = f.wait_for_job("00002B", true).await;
     let exact: bool = sqlx::query_scalar(
-        "select b.artifact_id=$2 and b.job_id=$3 and b.operator_id=$4 and j.printer_id=b.printer_id
-         from jobs j join production_bed_reviews b on b.id=j.dispatch_review_id where j.id=$1",
+        "select artifact_id=$2 and production_job_id=$3 and operator_id=$4 and printer_id=$5
+                and request_id=$6 and submission_id is not null and recording_threshold='first_flow'
+         from recorded_prints where id=$1",
     )
     .bind(observed)
     .bind(f.artifact)
     .bind(f.job.id)
     .bind(f.w.owner)
+    .bind(f.job.printer_id)
+    .bind(f.job.request_id)
     .fetch_one(&f.w.db.pool)
     .await
     .unwrap();
     assert!(exact);
     f.observe("00002C", time + 1.0, u1::GCODE.len());
-    assert_ne!(observed, f.wait_for_job("00002C", false).await);
+    let external = f.wait_for_job("00002C", false).await;
+    assert_ne!(observed, external);
+    let unowned: bool = sqlx::query_scalar(
+        "select production_job_id is null and artifact_id is null and operator_id is null
+         from recorded_prints where id=$1",
+    )
+    .bind(external)
+    .fetch_one(&f.w.db.pool)
+    .await
+    .unwrap();
+    assert!(unowned);
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
             "select count(*) from jobs where dispatch_review_id is not null"

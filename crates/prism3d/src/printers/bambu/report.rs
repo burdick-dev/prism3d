@@ -173,6 +173,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
         job_id: job_id(print),
         job_progress: number("mc_percent").map(|percent| percent / 100.0),
         print_duration: None,
+        filament_flowed: false,
         remaining_seconds: number("mc_remaining_time").map(|minutes| minutes * 60.0),
         readings: Some(Readings {
             hardware: None,

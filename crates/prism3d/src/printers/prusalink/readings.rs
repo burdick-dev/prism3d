@@ -48,6 +48,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
             .map(|id| id.to_string()),
         job_progress: number(job, "progress").map(|percent| percent / 100.0),
         print_duration: number(job, "time_printing"),
+        filament_flowed: false,
         remaining_seconds: number(job, "time_remaining"),
         readings: Some(Readings {
             hardware: None,

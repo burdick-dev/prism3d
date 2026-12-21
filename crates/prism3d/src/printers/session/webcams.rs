@@ -2,7 +2,6 @@
 //! socket. Recheck once a minute and immediately after a reconnect.
 
 use crate::printers::{Protocol, moonraker::webcams, store};
-use sqlx::PgPool;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -12,7 +11,8 @@ pub(super) struct Refresh {
 }
 
 impl Refresh {
-    pub async fn check(&mut self, pool: &PgPool, printer: &store::Connection, online: bool) {
+    pub async fn check(&mut self, session: &super::Session, online: bool) {
+        let printer = &session.printer;
         if printer.protocol != Protocol::Moonraker {
             return;
         }
@@ -32,7 +32,7 @@ impl Refresh {
         } else {
             return;
         };
-        if let Err(error) = store::record_webcams(pool, printer, report).await {
+        if let Err(error) = store::record_webcams(&session.pool, printer, report).await {
             tracing::warn!(printer = %printer.id, %error, "webcam list was not saved");
         }
     }

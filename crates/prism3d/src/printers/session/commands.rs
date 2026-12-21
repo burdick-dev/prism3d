@@ -3,7 +3,7 @@
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
-use super::{Session, Sessions, Tasks};
+use super::{Handle, Session, Sessions, Tasks, transfer};
 use crate::permissions::{self, Action, Job};
 use crate::printers::protocol::{Control, ControlError, JobScope, Live};
 use crate::printers::store;
@@ -109,6 +109,31 @@ impl Sessions {
 }
 
 impl Session {
+    pub(super) fn spawn(self) -> Handle {
+        let (commands, inbox) = mpsc::channel(8);
+        // Bulk transfers cannot fill the operator control queue.
+        let (transfers, files) = mpsc::channel(2);
+        let task = tokio::spawn(self.run(inbox, files));
+        Handle {
+            task,
+            commands,
+            transfers,
+        }
+    }
+
+    pub(super) async fn wait_for_work(
+        &mut self,
+        inbox: &mut mpsc::Receiver<Command>,
+        transfers: &mut mpsc::Receiver<transfer::Command>,
+    ) {
+        tokio::select! {
+            biased;
+            Some(command) = inbox.recv() => self.obey(command).await,
+            Some(file) = transfers.recv() => self.obey_stage(file, inbox).await,
+            () = tokio::time::sleep(self.every) => {}
+        }
+    }
+
     pub(super) async fn obey(&mut self, command: Command) {
         let command = match command {
             Command::Recovery(command) => return self.obey_recovery(command).await,
@@ -170,7 +195,6 @@ pub(super) fn publish_if_current<T, E>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::printers::session::Handle;
 
     fn unexpected_publish() -> Result<(), ControlError> {
         panic!("a retired session published a command")
@@ -206,6 +230,7 @@ mod tests {
             Handle {
                 task: tokio::spawn(std::future::pending()),
                 commands,
+                transfers: mpsc::channel(1).0,
             },
         );
         let request = sessions.send(id, Control::Stop, false, caller);
@@ -241,6 +266,7 @@ mod tests {
             Handle {
                 task: tokio::spawn(std::future::pending()),
                 commands,
+                transfers: mpsc::channel(1).0,
             },
         );
         let tasks = sessions.tasks.clone();

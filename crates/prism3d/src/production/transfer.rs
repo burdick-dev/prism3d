@@ -1,0 +1,197 @@
+//! Authorize a transfer of the exact claimed original. The workflow owns
+//! the durable destination; only the printer session may contact the device.
+use axum::http::HeaderMap;
+use bytes::Bytes;
+use sha2::{Digest, Sha256};
+use sqlx::{PgPool, PgTransaction};
+use uuid::Uuid;
+
+use super::{Action, AppState, AuthenticatedSession, Error, begin, jobs};
+use crate::printers;
+
+/// Evidence about bytes only. Neither result is a dispatch authorization.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Staged {
+    Uploaded,
+    /// A previously verified transfer still matches. No new upload was sent.
+    Present,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "production_transfer_receipt", rename_all = "snake_case")]
+pub(crate) enum Receipt {
+    Verified,
+    UnexpectedPrint,
+}
+
+#[derive(sqlx::FromRow, PartialEq)]
+struct Input {
+    request_id: Uuid,
+    printer_id: Uuid,
+    printer_revision: Option<Uuid>,
+    printer_model: Option<String>,
+    original_sha256: Option<Vec<u8>>,
+    format: String,
+    target_model: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct Reservation {
+    #[sqlx(flatten)]
+    input: Input,
+    #[sqlx(flatten)]
+    demand: jobs::Demand,
+    transfer_id: Option<Uuid>,
+    transfer_receipt: Option<Receipt>,
+}
+
+pub(crate) struct Transfer {
+    caller: AuthenticatedSession,
+    job: Uuid,
+    input: Input,
+    pub bytes: Bytes,
+    pub checksum: String,
+}
+
+/// Trusted workflow only. Supply the inspected, authorized Projects original
+/// under the job's storage hold, not a browser upload or a reconstructed ZIP.
+/// Initially limited to one loose G-code file and a known target profile.
+pub async fn stage_gcode(
+    state: &AppState,
+    headers: &HeaderMap,
+    job: Uuid,
+    bytes: Bytes,
+) -> Result<Staged, Error> {
+    let (mut tx, caller) = begin(state, headers, Action::Submit).await?;
+    let input = Reservation::lock(&mut tx, job, &caller).await?.input;
+    drop(tx);
+    if input.format != "gcode"
+        || input.target_model.is_none()
+        || input.target_model != input.printer_model
+    {
+        return Err(Error::Unsupported);
+    }
+    let checksum = checked_digest(bytes.clone(), input.original_sha256.as_deref()).await?;
+    let printer = input.printer_id;
+    let transfer = Transfer {
+        caller,
+        job,
+        input,
+        bytes,
+        checksum,
+    };
+    state.sessions.stage(printer, transfer).await
+}
+
+async fn checked_digest(bytes: Bytes, expected: Option<&[u8]>) -> Result<String, Error> {
+    if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 {
+        return Err(Error::Invalid);
+    }
+    let actual = tokio::task::spawn_blocking(move || Sha256::digest(&bytes))
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    if Some(&actual[..]) != expected {
+        return Err(Error::Invalid);
+    }
+    Ok(format!("{actual:x}"))
+}
+
+impl Reservation {
+    /// Only the individual job needs an exclusive lock. Other printers can
+    /// transfer their copies of this request while its selection stays fixed.
+    async fn lock(
+        tx: &mut PgTransaction<'_>,
+        job: Uuid,
+        caller: &AuthenticatedSession,
+    ) -> Result<Self, Error> {
+        let row = sqlx::query_as::<_, Self>(
+            "select j.request_id,j.printer_id,j.printer_revision,j.printer_model,j.transfer_id,j.transfer_receipt,
+                    r.original_sha256,r.requirements->>'format' as format,
+                    r.requirements->>'model' as target_model,r.assigned_printer,r.copies,
+                    s.submitter,s.grant_version
+             from production_jobs j join production_requests r on r.id=j.request_id
+             join production_submissions s on s.id=r.submission_id
+             where j.id=$1 and j.outcome is null for update of j for share of r",
+        )
+        .bind(job)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(Error::Missing)?;
+        let printer = row.input.printer_id;
+        let current = printers::lock_idle(tx, printer)
+            .await?
+            .ok_or(Error::Conflict)?;
+        row.demand.authorize(tx, caller, printer).await?;
+        if row.transfer_receipt == Some(Receipt::UnexpectedPrint) {
+            return Err(Error::UnexpectedPrint);
+        }
+        if row.demand.assigned_printer.is_some_and(|id| id != printer)
+            || Some(current.revision) != row.input.printer_revision
+            || current.model != row.input.printer_model
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(row)
+    }
+}
+
+impl Transfer {
+    pub(crate) fn matches(&self, revision: Uuid, model: &str) -> bool {
+        self.input.printer_revision == Some(revision)
+            && self.input.printer_model.as_deref() == Some(model)
+    }
+
+    /// Serialize with revocation, reconfiguration and outcome reporting.
+    /// A command waiting in the session inbox holds no connection or grant.
+    async fn lock(&self, pool: &PgPool) -> Result<(PgTransaction<'static>, Reservation), Error> {
+        let mut tx = pool.begin().await?;
+        let row = Reservation::lock(&mut tx, self.job, &self.caller).await?;
+        if row.input != self.input {
+            return Err(Error::Conflict);
+        }
+        Ok((tx, row))
+    }
+
+    /// Commit before writing to the device. Even a crash after the first
+    /// byte must leave subsequent callers on the read-only path.
+    pub(crate) async fn reserve(
+        &self,
+        pool: &PgPool,
+    ) -> Result<(PgTransaction<'static>, Uuid, bool), Error> {
+        let (mut tx, existing) = self.lock(pool).await?;
+        if let Some(id) = existing.transfer_id {
+            if existing.transfer_receipt != Some(Receipt::Verified) {
+                return Err(Error::ReconciliationRequired);
+            }
+            return Ok((tx, id, false));
+        }
+        let id = sqlx::query_scalar(
+            "update production_jobs set transfer_id=gen_random_uuid() where id=$1 returning transfer_id",
+        )
+        .bind(self.job)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let (guard, current) = self.lock(pool).await?;
+        if current.transfer_id != Some(id) {
+            return Err(Error::Conflict);
+        }
+        Ok((guard, id, true))
+    }
+
+    /// No network deadline covers this transaction. Until it commits, even
+    /// an exact readback is insufficient to classify the upload as safe.
+    pub(crate) async fn record_receipt(
+        &self,
+        mut guard: PgTransaction<'_>,
+        receipt: Receipt,
+    ) -> Result<(), Error> {
+        sqlx::query("update production_jobs set transfer_receipt=$2 where id=$1")
+            .bind(self.job)
+            .bind(receipt)
+            .execute(&mut *guard)
+            .await?;
+        guard.commit().await?;
+        Ok(())
+    }
+}

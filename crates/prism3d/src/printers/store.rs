@@ -113,25 +113,35 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     .await
 }
 
+#[derive(sqlx::FromRow)]
+pub(crate) struct Binding {
+    pub revision: Uuid,
+    pub model: Option<String>,
+}
+
 /// A production reservation cannot displace observed work. This snapshot
 /// is not a live preflight and never authorizes a physical start.
-pub(crate) async fn lock_idle(db: &mut sqlx::PgConnection, id: Uuid) -> sqlx::Result<bool> {
-    let idle = sqlx::query(
-        "select id from printers where id=$1 and address is not null
+pub(crate) async fn lock_idle(
+    db: &mut sqlx::PgConnection,
+    id: Uuid,
+) -> sqlx::Result<Option<Binding>> {
+    let idle = sqlx::query_as::<_, Binding>(
+        "select connection_revision as revision,model from printers where id=$1 and address is not null
          and status='connected' and job_state='standby' for share",
     )
     .bind(id)
     .fetch_optional(&mut *db)
     .await?;
     if idle.is_none() {
-        return Ok(false);
+        return Ok(None);
     }
-    sqlx::query_scalar(
+    let available: bool = sqlx::query_scalar(
         "select not exists(select from jobs where printer_id=$1 and ended_at is null)",
     )
     .bind(id)
     .fetch_one(db)
-    .await
+    .await?;
+    Ok(idle.filter(|_| available))
 }
 
 /// One saved printer, as the list shows it.

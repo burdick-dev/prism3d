@@ -24,7 +24,7 @@ jpeg-encoder = "0.7.1"
 jsonwebtoken = { version = "12.0", features = ["rust_crypto"] }
 miniz_oxide = "0.9.1"
 openh264 = "0.9.10"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots", "stream"] }
 retina = "0.4.22"
 roxmltree = "0.21"
 rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
@@ -50,6 +50,7 @@ webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation
 x509-parser = "0.18"
 
 [dev-dependencies]
+axum = { version = "0.8", features = ["multipart"] }
 tower = { version = "0.5", features = ["util"] }
 test-support = { path = "../test-support" }
 # A software passkey for tests: real P-256 keys and signatures.

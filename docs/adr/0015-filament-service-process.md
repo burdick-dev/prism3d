@@ -39,6 +39,7 @@ Chosen option: "A `filament-service` program with its own migration history, beh
 - Each program applies its own pending migrations before it listens, and refuses to start if one fails (ADR 0007).
 - The places, spools, drying-entry and drying-entry-spool tables that `0001_workshop.sql` created belong to the filament service. Its migrations change them. `prism3d`'s migrations no longer do.
 - The foreign keys from `printers` and `job_events` to those tables stay. A new link from one program's table to the other's is stored as an id without a foreign key.
+- In an empty standalone database, Filament first creates its four original tables and indexes with its own `0000` baseline. Both paths use the same SQLx history name and shared migrations. Only the bundle runs `0012`, a repair for historical AMS pairs that updates `printers`. Do not rewrite shipped migrations, fabricate history or install placeholder workshop tables. Reject switching migration paths on an existing database. See the [migration notes](../../crates/filament-service/migrations/README.md).
 
 **One origin:**
 - A proxy is the only way in. It sends `/filament`, `/api/filament/` and `/spoolman/` to the filament service, `/projects` and `/api/projects/` to the project service ([ADR 0023](0023-project-app.md)), and everything else to `prism3d`.
@@ -49,7 +50,7 @@ Chosen option: "A `filament-service` program with its own migration history, beh
 - ~~`prism3d` answers one session check: `GET /api/session/check` returns 204 when the caller is let in, the same rule as its own API, and 401 when not.~~
 - ~~For every request to `/filament`, `/api/filament/`, `/projects` and `/api/projects/`, the proxy asks that check first, passing the caller's cookies. It forwards the request only on 204.~~
 - The check's 204 carries the signed-in profile's id in `X-Prism3D-Profile` ([ADR 0004](0004-oidc-sign-in.md)). The proxy removes any `X-Prism3D-Profile` the caller sent and forwards the check's, so the service knows whose settings to use, such as "Show developer tools". Each service trusts that header only because it is reachable only through the proxy.
-- Bundled with Prism3D, the filament service has no sign-in, identity provider or session key of its own. Run on its own, it signs people in itself ([ADR 0022](0022-filament-product.md)).
+- Bundled with Prism3D, the filament service has no sign-in, identity provider or session key of its own. Standalone Compose and Helm use the shared sign-in implementation. A Home Assistant App accepts [verified ingress identity only](0004-oidc-sign-in.md#home-assistant-apps). The proxy routes above describe the bundle, not a dependency on `prism3d` for standalone installs.
 - `/spoolman/` skips the session check. The filament service checks its client-IP allowlist there, using the client address the proxy reports (ADR 0014).
 - `/api/filament/v1/` skips the session check too. Its clients are integrations, not people: the filament service checks the client-credentials tokens it issued itself ([ADR 0021](0021-public-filament-api.md)).
 
@@ -66,7 +67,7 @@ Chosen option: "A `filament-service` program with its own migration history, beh
 
 - Compose publishes only the proxy's port.
 - An end-to-end test signs in through the proxy, reaches the filament API, and is refused without a session. A test shows `/spoolman/` refusing an address that is not on the allowlist, and one shows an `X-Prism3D-Profile` sent by the caller never reaching the filament service.
-- Review rejects a sign-in, session key or identity table read in the filament service when it runs bundled with Prism3D (on its own, it signs people in, as [ADR 0022](0022-filament-product.md) describes), a `prism3d` migration that changes a filament table, a filament migration recorded in `_sqlx_migrations`, and a new foreign key between the two programs' tables.
+- Review rejects a sign-in, session key or identity table read in the filament service when it runs bundled with Prism3D, a `prism3d` migration that changes a filament table, a filament migration recorded in `_sqlx_migrations`, and a new foreign key between the two programs' tables.
 
 ## Pros and Cons of the Options
 

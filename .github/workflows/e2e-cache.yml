@@ -22,8 +22,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # Only main writes the shared cache. Include intermediate dependency layers
-      # so a change to a service can still reuse the third-party crates.
+      # Only main writes the shared cache. Export the per-service binary layers
+      # as well as the dependency layer used when a service needs rebuilding.
       - name: Cache the sandbox's release builds for pull requests
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

@@ -30,23 +30,28 @@ RUN set -eu; \
         echo 'compile_error!("missing service build input in Dockerfile");' > "$crate/src/lib.rs"; \
     done
 
-# Build in parallel from the same dependencies without unifying features. Projects
-# enables another rustls provider; filament enables serde_json's preserve_order.
-# Copy whole production crates so build scripts, migrations and fonts travel
-# with their service. Integration tests and test-support don't ship.
-FROM rust-source AS rust
-COPY --parents --exclude=crates/*/tests --exclude=crates/filament-service/api \
-    crates/prism3d crates/filament crates/filament-service ./
-RUN cargo build --release --locked -p prism3d -p filament-service
+# Select the same packages as the dependency build to preserve Cargo's feature
+# resolution. --bin needs only that service's sources and the shared library.
+FROM rust-source AS printer-rust
+COPY --parents --exclude=crates/*/tests crates/prism3d crates/filament ./
+RUN cargo build --release --locked -p prism3d -p filament-service --bin prism3d
 
+FROM rust-source AS filament-rust
+COPY --parents --exclude=crates/*/tests --exclude=crates/filament-service/api \
+    crates/filament-service crates/filament ./
+RUN cargo build --release --locked -p prism3d -p filament-service --bin filament-service
+
+# Projects enables another rustls provider. Keep its feature set separate.
 FROM rust-source AS project-rust
 COPY --parents --exclude=crates/*/tests crates/project-service ./
 RUN cargo build --release --locked -p project-service
 
-# Seed both builds in one CI cache without requiring either image to build the other.
+# Match the runtime COPY instructions below. --link makes each executable an
+# independent layer that a fresh builder can reuse without unpacking Cargo.
 FROM scratch AS rust-cache
-COPY --from=rust /src/target/release/prism3d /src/target/release/filament-service /
-COPY --from=project-rust /src/target/release/project-service /
+COPY --link --from=printer-rust /src/target/release/prism3d /usr/local/bin/
+COPY --link --from=filament-rust /src/target/release/filament-service /usr/local/bin/
+COPY --link --from=project-rust /src/target/release/project-service /usr/local/bin/
 
 FROM oven/bun:1 AS web
 WORKDIR /src/web
@@ -87,12 +92,14 @@ COPY --from=ofdb /src/all.json.gz /src/LICENSE /src/
 COPY scripts/filaments.ts scripts/
 RUN bun scripts/filaments.ts /out /src/all.json.gz /src/LICENSE
 
-# The filament service. Compose builds this target; it is reached only through the proxy.
-FROM debian:bookworm-slim AS filament
+FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=rust /src/target/release/filament-service /usr/local/bin/filament-service
+
+# The filament service. Compose builds this target; it is reached only through the proxy.
+FROM runtime AS filament
+COPY --link --from=filament-rust /src/target/release/filament-service /usr/local/bin/
 # The filament catalog, unpacked into memory at startup (ADR 0018). The service checks it here as it
 # would at startup, against its manifest's sha256 and every row, so an image never carries a
 # catalog it would refuse.
@@ -111,12 +118,9 @@ EXPOSE 8080
 ENTRYPOINT ["filament-service"]
 
 # Bundled Projects is reached only through the proxy.
-FROM debian:bookworm-slim AS projects
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects
-COPY --from=project-rust /src/target/release/project-service /usr/local/bin/project-service
+FROM runtime AS projects
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects
+COPY --link --from=project-rust /src/target/release/project-service /usr/local/bin/
 COPY --from=web /src/web/dist-projects /usr/share/projects/web
 USER projects
 ENV PROJECT_BIND=0.0.0.0:8080
@@ -125,12 +129,9 @@ EXPOSE 8080
 ENTRYPOINT ["project-service"]
 
 # The printer service, and the image's default target.
-FROM debian:bookworm-slim AS prism3d
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/*
+FROM runtime AS prism3d
 COPY docker/entrypoint.sh /entrypoint.sh
-COPY --from=rust /src/target/release/prism3d /usr/local/bin/prism3d
+COPY --link --from=printer-rust /src/target/release/prism3d /usr/local/bin/
 COPY --from=web /src/web/dist /app/web/dist
 COPY --from=filaments /out/ /usr/share/prism3d/
 RUN chmod +x /entrypoint.sh \

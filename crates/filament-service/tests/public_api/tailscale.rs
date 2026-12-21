@@ -22,7 +22,9 @@ use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
 use support::Service;
+use support::local;
 use support::service_asking_tailscale_at;
+use tokio::sync::Barrier;
 
 const TAILSCALE: &str = "/api/filament/tailscale";
 const DEVICES: &str = "/api/filament/tailscale/devices";
@@ -37,11 +39,18 @@ struct Tailnet {
     asked: Vec<String>,
     /// A status and body the device list answers instead, such as an outage.
     instead: Option<(StatusCode, &'static str)>,
+    /// Let a test change access while the next lookup is in flight.
+    pause: Option<Arc<Barrier>>,
 }
 
 type Fake = Arc<Mutex<Tailnet>>;
 
 async fn listed(State(fake): State<Fake>, headers: HeaderMap) -> Response {
+    let pause = fake.lock().expect("fake").pause.take();
+    if let Some(pause) = pause {
+        pause.wait().await;
+        pause.wait().await;
+    }
     let mut tailnet = fake.lock().expect("fake");
     tailnet.asked.push("devices".into());
     if let Some(answer) = tailnet.instead {
@@ -85,6 +94,11 @@ async fn exchanged(
 
 /// The fake API, listing `devices`, and the service asking it.
 async fn tailnet(devices: Vec<Value>) -> (Service, Fake) {
+    let (api, fake) = fake_api(devices).await;
+    (service_asking_tailscale_at(&api).await, fake)
+}
+
+async fn fake_api(devices: Vec<Value>) -> (String, Fake) {
     let fake: Fake = Arc::new(Mutex::new(Tailnet {
         devices,
         ..Tailnet::default()
@@ -98,8 +112,7 @@ async fn tailnet(devices: Vec<Value>) -> (Service, Fake) {
         .expect("bind");
     let address = listener.local_addr().expect("address");
     tokio::spawn(async move { axum::serve(listener, app).await });
-    let service = service_asking_tailscale_at(&format!("http://{address}")).await;
-    (service, fake)
+    (format!("http://{address}"), fake)
 }
 
 fn device(id: &str, name: &str, addresses: &[&str]) -> Value {
@@ -148,6 +161,49 @@ async fn read_again(service: &Service) {
         .await
         .expect("age the read");
     service.get(TAILSCALE).await;
+}
+
+#[tokio::test]
+async fn standalone_rechecks_the_admin_after_the_tailnet_lookup() {
+    let (api, fake) = fake_api(vec![device("n1", "voron", &["100.101.2.3"])]).await;
+    let (service, person) = local::with_tailscale(&api).await;
+    let path = format!("/api/people/{}/access", person.id);
+    let promote = json!({"version":0,"role":"admin"});
+    assert_eq!(service.send(Method::PUT, &path, Some(promote)).await.0, 204);
+
+    let pause = Arc::new(Barrier::new(2));
+    fake.lock().expect("fake").pause = Some(pause.clone());
+    let pending = person
+        .client(1)
+        .put(service.url(TAILSCALE))
+        .json(&json!({ "secret": TOKEN }))
+        .send();
+    let demote = async {
+        pause.wait().await;
+        let grant = json!({"version":1,"role":"member","printer_ids":null});
+        assert_eq!(service.send(Method::PUT, &path, Some(grant)).await.0, 204);
+        pause.wait().await;
+    };
+    let (response, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(pending, demote)
+    })
+    .await
+    .expect("the lookup must not hold the Admin grant");
+    assert_eq!(response.unwrap().status(), 403);
+    assert_eq!(service.get(TAILSCALE).await, json!({ "connection": null }));
+    let devices: i64 = sqlx::query_scalar("select count(*) from tailnet_devices")
+        .fetch_one(&service.pool)
+        .await
+        .unwrap();
+    assert_eq!(devices, 0);
+
+    let (status, body) = save(&service, json!({ "secret": TOKEN })).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["connection"]["devices"], 1);
+    fake.lock().expect("fake").devices.clear();
+    read_again(&service).await;
+    assert_eq!(service.get(DEVICES).await["devices"], json!([]));
+    assert_eq!(service.send(Method::DELETE, TAILSCALE, None).await.0, 204);
 }
 
 #[tokio::test]

@@ -1,10 +1,16 @@
-//! Only the private, authenticated proxy sets these headers (ADR 0015).
+//! Only the private proxy or the standalone sign-in gate sets these headers (ADR 0015).
 //! Client credentials and Spoolman addresses never enter this route group.
-use axum::extract::{MatchedPath, Request};
+use axum::extract::{FromRequestParts, MatchedPath, Request};
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use prism3d_identity::ForwardedIdentity;
+use prism3d_identity::cookie::Session;
+use prism3d_identity::sign_in::permissions::{self, Action};
+use sqlx::{PgPool, PgTransaction};
+
+use crate::{AppState, Failure, Mode};
 
 pub fn admin(headers: &HeaderMap) -> bool {
     matches!(
@@ -68,4 +74,58 @@ pub async fn administration(request: Request, next: Next) -> Result<Response, St
         return Err(StatusCode::FORBIDDEN);
     }
     Ok(next.run(request).await)
+}
+
+/// Admission is not a write grant. Extract the proof before reading the body,
+/// but take no connection until the handler has finished any external work.
+pub struct Admin {
+    pub pool: PgPool,
+    session: Option<Session>,
+}
+
+impl FromRequestParts<AppState> for Admin {
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, StatusCode> {
+        let session = match state.mode {
+            Mode::Bundled => None, // The private proxy and administration checked the headers.
+            Mode::Standalone => Some(
+                parts
+                    .extensions
+                    .remove::<Session>()
+                    .ok_or(StatusCode::FORBIDDEN)?,
+            ),
+        };
+        Ok(Self {
+            pool: state.pool.clone(),
+            session,
+        })
+    }
+}
+
+impl Admin {
+    pub async fn begin(&self) -> Result<PgTransaction<'static>, Failure> {
+        let mut tx = self.pool.begin().await?;
+        if let Some(session) = &self.session
+            && !permissions::hold(&mut tx, session, Action::Administer).await?
+        {
+            return Err(Failure::Forbidden);
+        }
+        Ok(tx)
+    }
+
+    /// Client management additionally needs required sign-in through commit.
+    pub async fn begin_clients(&self) -> Result<PgTransaction<'static>, Failure> {
+        let mut tx = self.begin().await?;
+        if self.session.is_some() {
+            let required: bool =
+                sqlx::query_scalar("select required from sign_in_policy for share")
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if !required {
+                return Err(Failure::Forbidden);
+            }
+        }
+        Ok(tx)
+    }
 }

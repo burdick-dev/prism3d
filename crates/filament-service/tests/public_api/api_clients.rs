@@ -10,6 +10,8 @@ use serde_json::Value;
 use serde_json::json;
 use support::Service;
 use support::{local, public, service};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
 
 const PROFILE: &str = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
 const CLIENTS: &str = "/api/filament/clients";
@@ -303,6 +305,70 @@ async fn standalone_client_management_requires_both_an_admin_and_required_sign_i
     assert_eq!(token_for(&service, &registered, &[]).await.status(), 404);
     local::set_required(&service, true).await;
     assert_eq!(token_for(&service, &registered, &[]).await.status(), 200);
+}
+
+/// Hyper sends 100 Continue when the handler starts reading JSON, after admission.
+async fn delayed_registration(service: &Service, cookie: String, change: impl Future<Output = ()>) {
+    let url = reqwest::Url::parse(&service.url(CLIENTS)).unwrap();
+    let mut stream = BufReader::new(TcpStream::connect(url.authority()).await.unwrap());
+    let body = r#"{"name":"Scale","scopes":["spools:read"]}"#;
+    let headers = format!(
+        "POST {CLIENTS} HTTP/1.1\r\nHost: {}\r\nCookie: {cookie}\r\n\
+         Expect: 100-continue\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        url.authority(),
+        body.len()
+    );
+    stream.write_all(headers.as_bytes()).await.unwrap();
+    let mut line = String::new();
+    stream.read_line(&mut line).await.unwrap();
+    assert!(line.starts_with("HTTP/1.1 100 "), "{line}");
+    line.clear();
+    stream.read_line(&mut line).await.unwrap();
+    assert_eq!(line, "\r\n");
+
+    tokio::time::timeout(std::time::Duration::from_secs(5), change)
+        .await
+        .expect("waiting for a request body must not block revocation");
+    stream.write_all(body.as_bytes()).await.unwrap();
+    line.clear();
+    stream.read_line(&mut line).await.unwrap();
+    assert!(line.starts_with("HTTP/1.1 403 "), "{line}");
+    let count: i64 = sqlx::query_scalar("select count(*) from api_clients")
+        .fetch_one(&service.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn standalone_registration_rechecks_policy_grant_and_exact_passkey_after_reading_the_body() {
+    let (service, person) = local::with_member().await;
+    local::set_required(&service, true).await;
+    let path = format!("/api/people/{}/access", person.id);
+    let promote = json!({"version":0,"role":"admin"});
+    assert_eq!(service.send(Method::PUT, &path, Some(promote)).await.0, 204);
+    delayed_registration(
+        &service,
+        person.cookie(1),
+        local::set_required(&service, false),
+    )
+    .await;
+    local::set_required(&service, true).await;
+
+    let spare = person.another_device(&service.pool).await;
+    delayed_registration(&service, person.cookie(1), async {
+        let url = service.url(&format!("/api/people/passkeys/{}", person.passkey));
+        assert_eq!(
+            spare.client(1).delete(url).send().await.unwrap().status(),
+            204
+        );
+    })
+    .await;
+    delayed_registration(&service, spare.cookie(1), async {
+        let demote = json!({"version":1,"role":"member","printer_ids":null});
+        assert_eq!(service.send(Method::PUT, &path, Some(demote)).await.0, 204);
+    })
+    .await;
 }
 
 async fn reader_token(service: &Service, registered: &Value) -> String {

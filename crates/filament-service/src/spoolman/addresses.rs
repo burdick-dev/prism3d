@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::access::Admin;
 use crate::network;
 use crate::network::Overlap;
 use crate::network::Refusal;
@@ -97,13 +98,13 @@ fn overlapping(found: Option<Overlap>) -> Failure {
 /// Adds an entry. Entries never overlap: the table refuses one that would, and the refusal
 /// names the entry in the way.
 async fn add(
-    State(state): State<AppState>,
+    admin: Admin,
     adding: Result<Json<Adding>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(adding) = adding?;
     let checked = network::checked(&adding.network, &adding.name)?;
     network::add::<Address>(
-        &state.pool,
+        admin,
         "spoolman_addresses",
         "last_request_at",
         checked,
@@ -151,17 +152,18 @@ struct AddingDevice {
 /// Adds a tailnet device (ADR 0025): one entry for each of its addresses, named for it, which then
 /// follow it as its addresses change. Refused like an entry typed in when one of them overlaps.
 async fn add_device(
-    State(state): State<AppState>,
+    admin: Admin,
     adding: Result<Json<AddingDevice>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(adding) = adding?;
+    let mut tx = admin.begin().await?;
     let device: Option<(String, Vec<String>, bool)> = sqlx::query_as(
         "select d.name, array(select host(a) from unnest(d.addresses) a), \
          exists (select 1 from spoolman_addresses s where s.tailnet_device = d.id) \
          from tailnet_devices d where d.id = $1 and d.gone_since is null",
     )
     .bind(&adding.device)
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *tx)
     .await?;
     let Some((name, addresses, listed)) = device else {
         return Err(Failure::NotFound(
@@ -179,23 +181,29 @@ async fn add_device(
     .bind(&addresses)
     .bind(&name)
     .bind(&adding.device)
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *tx)
     .await;
     match added {
-        Ok(added) => Ok((StatusCode::CREATED, Json(json!({ "addresses": added }))).into_response()),
+        Ok(added) => {
+            tx.commit().await?;
+            Ok((StatusCode::CREATED, Json(json!({ "addresses": added }))).into_response())
+        }
         Err(error) => {
+            tx.rollback().await?;
             let networks: Vec<&str> = addresses.iter().map(String::as_str).collect();
-            Err(network::refused(&state.pool, error, &REFUSALS, &networks).await)
+            Err(network::refused(&admin.pool, error, &REFUSALS, &networks).await)
         }
     }
 }
 
-async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {
+async fn remove(admin: Admin, Path(id): Path<Uuid>) -> Result<Response, Failure> {
+    let mut tx = admin.begin().await?;
     let removed = sqlx::query("delete from spoolman_addresses where id = $1")
         .bind(id)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await?
         .rows_affected();
+    tx.commit().await?;
     if removed == 1 {
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {

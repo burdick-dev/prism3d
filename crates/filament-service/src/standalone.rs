@@ -11,7 +11,9 @@ use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
-use prism3d_identity::cookie::{SessionKey, decode_key};
+use prism3d_identity::ForwardedIdentity;
+use prism3d_identity::cookie::{SessionKey, decode_key, open_session};
+use prism3d_identity::cookie_headers::{SESSION_COOKIE, named_cookie};
 use prism3d_identity::sign_in::{self, Target};
 use prism3d_identity::{Host, Provider, Secrets, bootstrap, read_providers_file};
 use sqlx::PgPool;
@@ -87,6 +89,15 @@ async fn authenticate(
     next: Next,
 ) -> Result<Response, StatusCode> {
     let identity = sign_in::authorize(&host, request.headers(), target).await?;
+    if let ForwardedIdentity::Admin(profile) = identity {
+        // authorize already checked the provider, credential and grant. Keep only
+        // that signed session for the write, never the cookie or the host key.
+        let session = named_cookie(request.headers(), SESSION_COOKIE)
+            .and_then(|value| open_session(&host.session_key, &value))
+            .filter(|session| session.profile_id == profile)
+            .ok_or(StatusCode::FORBIDDEN)?;
+        request.extensions_mut().insert(session);
+    }
     let headers = request.headers_mut();
     headers.remove(header::COOKIE);
     // A Guest has no profile header, so replacing only the returned keys is unsafe.

@@ -60,9 +60,14 @@ impl Person {
 
 /// The usual Admin client on `Service`, plus a second person for grant and session tests.
 pub async fn with_member() -> (Service, Person) {
+    with_tailscale(filament_service::DEFAULT_TAILSCALE_API).await
+}
+
+pub async fn with_tailscale(api: &str) -> (Service, Person) {
     let postgres = test_support::postgres().await;
     let mut settings = super::settings(&postgres.url, test_support::catalog().to_path_buf());
     settings.mode = filament_service::Mode::Standalone;
+    settings.tailscale_api = api.to_string();
     let mut key = [0; 32];
     getrandom::fill(&mut key).expect("disposable session key");
     let server = filament_service::start_with_identity(&settings, key, vec![])

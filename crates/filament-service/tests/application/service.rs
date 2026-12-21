@@ -179,12 +179,17 @@ async fn app_requires_its_own_host_and_supervisor_configuration_before_connectin
     let app = configured(database, "home-assistant").unwrap();
     assert_eq!(app.mode, Mode::HomeAssistant);
     assert_eq!(app.bind.to_string(), "0.0.0.0:8099");
-    assert!(filament_service::start(&app).await.is_err());
+    assert_eq!(
+        filament_service::start(&app).await.unwrap_err(),
+        "the Home Assistant App requires Supervisor ingress"
+    );
     let verifier = prism3d_identity::ingress::Ingress::fixture(1);
-    assert!(
+    assert_eq!(
         filament_service::start_home_assistant(&settings(database), verifier, |_| None)
             .await
-            .is_err()
+            .err()
+            .expect("a bundled database must not start in App mode"),
+        "Supervisor ingress requires the Home Assistant App database"
     );
     for (token, error) in [
         (None, "SUPERVISOR_TOKEN"),

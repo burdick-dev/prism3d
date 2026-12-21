@@ -21,6 +21,7 @@ use crate::app::{AppState, SignedIn};
 use crate::error;
 use crate::error::ApiError;
 use crate::error::ApiResult;
+use crate::permissions::Action;
 use store::Chosen;
 use store::Feature;
 use store::Held;
@@ -103,17 +104,12 @@ async fn choose(
     let mut change = store::begin(&state.pool, profile, Feature::Invoice)
         .await
         .map_err(error::internal("start changing model choices"))?;
+    caller.hold_local_choices(&mut change).await?;
     let (preferred, backup) = merged(&mut change, profile, picks).await?;
-    // A concurrent choice or provider refresh may have held either lock
-    // past revocation. Recheck only once both have been acquired.
-    caller.recheck_choices(&mut change).await?;
     store::save(&mut change, profile, Feature::Invoice, preferred, backup)
         .await
         .map_err(error::internal("save model choices"))?;
-    change
-        .commit()
-        .await
-        .map_err(error::internal("save model choices"))?;
+    caller.commit(change, Action::Personal(profile)).await?;
     shown(&state, profile).await
 }
 

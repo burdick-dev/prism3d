@@ -16,6 +16,8 @@ use reqwest::{Client, RequestBuilder};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+mod revocation;
+
 const MEMBER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const ADMIN: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const BASE: &str = "/api/hassio_ingress/Test-491";
@@ -423,17 +425,7 @@ async fn disabling_a_member_while_waiting_for_a_provider_lock_cancels_the_choice
     let request = browser(MEMBER)
         .put(format!("{}{MODELS}", app.url))
         .json(&pick);
-    let saving = tokio::spawn(request.send());
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while !sqlx::query_scalar::<_, bool>(
-            "select exists (select from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))"
-        ).fetch_one(&mut *refresh).await.unwrap() {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    }).await.expect("waiting for provider");
-    app.active.store(false, Ordering::SeqCst);
-    refresh.commit().await?;
-    let response = saving.await.unwrap().unwrap();
+    let response = revoke_while_blocked(&app, refresh, request).await;
     assert_eq!(response.status(), 403);
     assert_eq!(response.headers()["x-filament-access"], "denied");
     let count: i64 = sqlx::query_scalar("select count(*) from ai_model_choices")
@@ -441,4 +433,22 @@ async fn disabling_a_member_while_waiting_for_a_provider_lock_cancels_the_choice
         .await?;
     assert_eq!(count, 0);
     Ok(())
+}
+
+async fn revoke_while_blocked(
+    app: &App,
+    mut lock: sqlx::PgTransaction<'_>,
+    request: RequestBuilder,
+) -> reqwest::Response {
+    let saving = tokio::spawn(request.send());
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !sqlx::query_scalar::<_, bool>(
+            "select exists (select from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))"
+        ).fetch_one(&mut *lock).await.unwrap() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }).await.expect("request waiting for the held database lock");
+    app.active.store(false, Ordering::SeqCst);
+    lock.commit().await.unwrap();
+    saving.await.unwrap().unwrap()
 }

@@ -188,7 +188,7 @@ async fn add_device(
     .await;
     match added {
         Ok(added) => {
-            tx.commit().await?;
+            admin.commit(tx).await?;
             Ok((StatusCode::CREATED, Json(json!({ "addresses": added }))).into_response())
         }
         Err(error) => {
@@ -206,7 +206,7 @@ async fn remove(admin: Admin, Path(id): Path<Uuid>) -> Result<Response, Failure>
         .execute(&mut *tx)
         .await?
         .rows_affected();
-    tx.commit().await?;
+    admin.commit(tx).await?;
     if removed == 1 {
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {

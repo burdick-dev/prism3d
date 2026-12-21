@@ -80,7 +80,7 @@ async fn register(
     let client = store::register(&mut tx, &name, &scopes, &secret_hash)
         .await?
         .ok_or_else(|| Failure::Conflict("A client already has that name.".into()))?;
-    tx.commit().await?;
+    admin.commit(tx).await?;
     let mut answer = serde_json::to_value(client).expect("a client is JSON");
     answer["secret"] = secret.into();
     Ok((StatusCode::CREATED, Json(answer)).into_response())
@@ -89,7 +89,7 @@ async fn register(
 async fn revoke(admin: Admin, Path(id): Path<Uuid>) -> Result<Response, Failure> {
     let mut tx = admin.begin_clients().await?;
     let revoked = store::revoke(&mut tx, id).await?;
-    tx.commit().await?;
+    admin.commit(tx).await?;
     if revoked {
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {

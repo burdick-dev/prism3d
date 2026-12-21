@@ -153,7 +153,7 @@ async fn add(
     let checked = Checked::of(&sent)?;
     let owner = checked.owner(caller.profile(), sent_key(sent.key).is_some());
     let action = provider_write(owner);
-    let permission = caller.begin(&state.pool, action).await?;
+    let mut permission = caller.begin(&state.pool, action).await?;
     let bound = Bound {
         id: Uuid::new_v4(),
         owner,
@@ -162,15 +162,16 @@ async fn add(
     let sealed = sealed(&state, bound, &sent)?;
     let key = new_key(&sent)?;
     check::connects(&state, &checked.target(), key.as_deref()).await?;
-    caller.recheck_ingress(action).await?;
     let writing = Writing {
         owner,
         ..checked.writing(&state, sealed.as_deref())
     };
-    let outcome = store::add(permission, bound.id, &writing)
+    let outcome = store::add(&mut permission, bound.id, &writing)
         .await
         .map_err(error::internal("add an AI provider"))?;
-    Ok((StatusCode::CREATED, Json(saved(outcome)?)).into_response())
+    let summary = saved(outcome)?;
+    caller.commit(permission, action).await?;
+    Ok((StatusCode::CREATED, Json(summary)).into_response())
 }
 
 async fn change(
@@ -183,7 +184,7 @@ async fn change(
     let profile = caller.profile();
     let current = editable(&state, profile, id, form.revision).await?;
     let action = provider_write(current.owner);
-    let permission = caller.begin(&state.pool, action).await?;
+    let mut permission = caller.begin(&state.pool, action).await?;
     let sent = Sent {
         kind: current.kind,
         address: form.address.as_deref(),
@@ -196,15 +197,16 @@ async fn change(
     same_scope(&checked, &current, sealed.is_some(), keeps_key)?;
     let key = edit_key(&state, &current, &sent, keeps_key)?;
     check::connects(&state, &checked.target(), key.as_deref()).await?;
-    caller.recheck_ingress(action).await?;
     let writing = Writing {
         keeps_key,
         ..checked.writing(&state, sealed.as_deref())
     };
-    let outcome = store::change(permission, profile, id, form.revision, &writing)
+    let outcome = store::change(&mut permission, profile, id, form.revision, &writing)
         .await
         .map_err(error::internal("change an AI provider"))?;
-    Ok(Json(saved(outcome)?).into_response())
+    let summary = saved(outcome)?;
+    caller.commit(permission, action).await?;
+    Ok(Json(summary).into_response())
 }
 
 /// An edit leaves a connection with whoever could use it: the workshop's stays a local service with
@@ -265,13 +267,13 @@ async fn remove(
         .await
         .map_err(error::internal("read AI provider ownership"))?
         .ok_or(NOT_FOUND)?;
-    let permission = caller
-        .begin(&state.pool, provider_write(current.owner))
-        .await?;
-    let removed = store::remove(permission, profile, id)
+    let action = provider_write(current.owner);
+    let mut permission = caller.begin(&state.pool, action).await?;
+    let removed = store::remove(&mut permission, profile, id)
         .await
         .map_err(error::internal("remove an AI provider"))?
         .ok_or(NOT_FOUND)?;
+    caller.commit(permission, action).await?;
     if removed.kind.signs_in() {
         super::chatgpt::revoke(&state, &removed).await;
     }

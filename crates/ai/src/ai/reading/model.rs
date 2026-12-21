@@ -24,6 +24,7 @@ use crate::ai::store;
 use crate::ai::store::Saved;
 use crate::app::{AppState, SignedIn};
 use crate::error::ApiError;
+use crate::permissions::Action;
 
 /// Words in a refusal that say the model did not take the file itself.
 const ABOUT_THE_FILE: [&str; 8] = [
@@ -82,12 +83,18 @@ pub async fn read(
         .map_err(|error| ApiError::internal("read an AI provider", error))?;
     let saved = selected_provider(chosen, saved)?;
     let key = key(state, caller, &saved).await?;
-    // A plan refresh can wait on a database lock or an external exchange.
+    // Every provider lookup can wait. A plan refresh may additionally
+    // outlive a local session while exchanging credentials.
+    let action = Action::Personal(caller.profile());
     if saved.kind.signs_in() {
         caller.recheck().await?;
+    } else {
+        caller.recheck_ingress(action).await?;
     }
-    let text = ask(state, &saved, &chosen.model, key.as_deref(), content).await?;
-    found(&text).ok_or(Failed::Model(Failure::Reply))
+    let answer = ask(state, &saved, &chosen.model, key.as_deref(), content).await;
+    // Do not release invoice contents or suggest a backup after access loss.
+    caller.recheck_ingress(action).await?;
+    found(&answer?).ok_or(Failed::Model(Failure::Reply))
 }
 
 /// Moving a connection clears choices but preserves its ID. Never send the

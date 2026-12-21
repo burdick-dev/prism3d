@@ -110,21 +110,25 @@ impl SignedIn {
         Ok(())
     }
 
-    /// The choice transaction has already acquired the profile's choice lock.
-    pub async fn recheck_choices(&self, change: &mut PgConnection) -> ApiResult<()> {
+    /// After the choice advisory lock, hold the local profile and credential
+    /// before locking providers. Ingress authority is checked at commit.
+    pub async fn hold_local_choices(&self, change: &mut PgConnection) -> ApiResult<()> {
         let action = Action::Personal(self.profile());
-        match self {
-            Self::Local { host, headers, .. } => {
-                if !permissions::recheck(host, headers, change, action)
-                    .await
-                    .map_err(internal("authorize model choices"))?
-                {
-                    return Err(UNAUTHORIZED);
-                }
-                Ok(())
-            }
-            Self::Ingress(_) => self.recheck_ingress(action).await,
+        if let Self::Local { host, headers, .. } = self
+            && !permissions::recheck(host, headers, change, action)
+                .await
+                .map_err(internal("authorize model choices"))?
+        {
+            return Err(UNAUTHORIZED);
         }
+        Ok(())
+    }
+
+    /// Database writes can wait on row locks. A failed final Core check
+    /// drops the transaction, including edits to dependent choices.
+    pub async fn commit(&self, change: PgTransaction<'_>, action: Action) -> ApiResult<()> {
+        self.recheck_ingress(action).await?;
+        change.commit().await.map_err(internal("commit AI change"))
     }
 }
 

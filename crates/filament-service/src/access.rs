@@ -117,19 +117,31 @@ impl FromRequestParts<AppState> for Admin {
 }
 
 impl Admin {
-    pub async fn begin(&self) -> Result<PgTransaction<'static>, Failure> {
+    async fn confirm_ingress(&self) -> Result<(), Failure> {
         if let Proof::Ingress(user) = &self.proof {
             user.authorize(Action::Administer)
                 .await
                 .map_err(Failure::Ingress)?;
         }
+        Ok(())
+    }
+
+    pub async fn begin(&self) -> Result<PgTransaction<'static>, Failure> {
         let mut tx = self.pool.begin().await?;
+        self.confirm_ingress().await?;
         if let Proof::Local(session) = &self.proof
             && !permissions::hold(&mut tx, session, Action::Administer).await?
         {
             return Err(Failure::Forbidden);
         }
         Ok(tx)
+    }
+
+    /// An insert or delete can also block after acquiring the connection.
+    pub async fn commit(&self, tx: PgTransaction<'_>) -> Result<(), Failure> {
+        self.confirm_ingress().await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Client management additionally needs required sign-in through commit.

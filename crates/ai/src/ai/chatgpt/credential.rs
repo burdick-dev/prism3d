@@ -90,17 +90,13 @@ async fn refresh(state: &AppState, caller: &SignedIn, bound: Bound) -> ApiResult
     if held.fresh() {
         return Ok(held.access_token);
     }
-    caller
-        .recheck_ingress(Action::Personal(caller.profile()))
-        .await?;
+    let action = Action::Personal(caller.profile());
+    caller.recheck_ingress(action).await?;
     let renewed = renewed(state, &held).await?;
     store::refreshed(&mut change, bound.id, &renewed.sealed(state, bound)?)
         .await
         .map_err(error::internal("save a sign-in"))?;
-    change
-        .commit()
-        .await
-        .map_err(error::internal("save a sign-in"))?;
+    caller.commit(change, action).await?;
     Ok(renewed.access_token)
 }
 

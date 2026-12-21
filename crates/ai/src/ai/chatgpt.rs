@@ -111,8 +111,10 @@ async fn finish(
     caller.recheck_ingress(action).await?;
     listed(&state, &credential.access_token).await?;
     // Revalidate after the two external requests, not while holding a lock over them.
-    let change = caller.begin(&state.pool, action).await?;
-    saved_sign_in(&state, profile, &pending, &credential, change).await
+    let mut change = caller.begin(&state.pool, action).await?;
+    let response = saved_sign_in(&state, profile, &pending, &credential, &mut change).await?;
+    caller.commit(change, action).await?;
+    Ok(response)
 }
 
 /// The sign-in `profile` started that the pasted address finishes, and the sign-in it redeems.
@@ -180,7 +182,7 @@ async fn saved_sign_in(
     profile: Uuid,
     pending: &Pending,
     credential: &Credential,
-    change: sqlx::PgTransaction<'static>,
+    change: &mut sqlx::PgConnection,
 ) -> ApiResult {
     let id = pending
         .replaces

@@ -134,8 +134,12 @@ mod tests {
 
     #[tokio::test]
     async fn forwarded_headers_cannot_replace_an_ingress_user() {
+        // Admission must reject the request before acquiring a connection.
+        let nowhere = sqlx::postgres::PgConnectOptions::new()
+            .host("127.0.0.1")
+            .port(1);
         let state = AppState {
-            pool: PgPool::connect_lazy("postgres://unused@127.0.0.1/unused").expect("lazy pool"),
+            pool: PgPool::connect_lazy_with(nowhere),
             identity: Identity::Ingress,
             settings_key: None,
             ai_reach: Reach::default(),
@@ -146,5 +150,6 @@ mod tests {
             SignedIn::from_request_parts(&mut parts, &state).await,
             Err(ApiError::Status(StatusCode::UNAUTHORIZED))
         ));
+        assert_eq!(state.pool.size(), 0);
     }
 }

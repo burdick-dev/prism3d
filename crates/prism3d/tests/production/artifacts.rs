@@ -102,6 +102,14 @@ impl Projects {
         }
     }
 
+    fn private_client(&self) -> reqwest::Client {
+        reqwest::Client::builder()
+            .no_proxy()
+            .unix_socket(self.directory.path().join("staging.sock"))
+            .build()
+            .unwrap()
+    }
+
     async fn holds(&self) -> i64 {
         sqlx::query_scalar(
             "select count(*) from project_production_references where state='pending'",
@@ -372,11 +380,7 @@ async fn the_staging_socket_is_not_a_second_public_projects_api() {
             .unwrap();
         assert_eq!(response.status(), 404);
     }
-    let private = reqwest::Client::builder()
-        .no_proxy()
-        .unix_socket(projects.directory.path().join("staging.sock"))
-        .build()
-        .unwrap();
+    let private = projects.private_client();
     assert_eq!(
         private
             .get("http://localhost/api/projects/library")
@@ -395,6 +399,12 @@ async fn the_staging_socket_is_not_a_second_public_projects_api() {
             .status(),
         401
     );
+}
+
+#[tokio::test]
+async fn private_hold_transitions_are_bound_to_an_existing_execution_and_never_rearm_it() {
+    let projects = Projects::new().await;
+    let private = projects.private_client();
     let profile = Uuid::new_v4();
     let plate = projects.upload(profile, Uuid::new_v4()).await;
     let post = |actor: Uuid, op: &str, job: Uuid| {

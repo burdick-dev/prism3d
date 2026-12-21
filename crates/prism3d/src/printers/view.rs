@@ -86,6 +86,25 @@ fn shown(model: &Model, details: Details) -> Details {
 }
 
 impl PrinterView {
+    /// Members need the opaque local revision to pair a verified PrusaLink
+    /// with their own cloud snapshot. Guests never receive a connection ID.
+    pub(super) fn monitoring(mut self, member: bool) -> Self {
+        self.address.clear();
+        self.serial = None;
+        self.has_token = false;
+        if !member || !self.has_link_revision() {
+            self.connection_revision = None;
+        }
+        if let Some(camera) = &mut self.camera {
+            camera.shown.clear();
+        }
+        self
+    }
+
+    pub(super) fn has_link_revision(&self) -> bool {
+        self.connection_revision.is_some() && self.model.protocol == super::Protocol::PrusaLink
+    }
+
     /// The printer as the card shows it, with the plate image and finish photo its session keeps.
     pub(super) fn shown(printer: store::Printer, filaments: &Catalog, sessions: &Sessions) -> Self {
         let id = printer.id;

@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { FILE, IMPORT, openImport } from "./import-fixtures";
+import { fakeApi } from "../../__tests__/fake-api";
+import { WorkshopAccess } from "../../access";
+import { FilamentApp } from "../app";
+import { FILE, IMPORT, openImport, PREVIEW, preview } from "./import-fixtures";
+import { shelf } from "./spool-fixtures";
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -73,6 +77,45 @@ describe("importing spools: a file that cannot be read", () => {
     expect(await screen.findByText("3D Filament Profiles CSV · 14 spools · 9 filaments")).toBeTruthy();
     expect(screen.queryByText("The file could not be read.")).toBeNull();
   });
+});
+
+test("a pending preview and import survive hidden access checks without submitting twice", async () => {
+  const user = userEvent.setup();
+  const endpoint = "GET /api/session/permissions";
+  const member = { body: { role: "member", profile: "grace", version: 1, printer_ids: null } };
+  const loading = Promise.withResolvers<{ body: typeof preview }>();
+  const saving = Promise.withResolvers<{ status: number; body: { spools: number; codes: string[] } }>();
+  const api = fakeApi({
+    [endpoint]: member,
+    [PREVIEW]: () => loading.promise,
+    [IMPORT]: () => saving.promise,
+    "GET /api/filament/spools": { body: shelf },
+  });
+  window.history.replaceState(null, "", "/filament/import");
+  render(
+    <WorkshopAccess>
+      <FilamentApp />
+    </WorkshopAccess>,
+  );
+  async function whileHidden(finish: () => void) {
+    api.route(endpoint, { status: 503 });
+    fireEvent(window, new Event("focus"));
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    await act(async () => finish());
+    expect(window.location.pathname).toBe("/filament/import");
+    api.route(endpoint, member);
+    fireEvent.click(retry);
+  }
+  await user.click(await screen.findByRole("radio", { name: /^3D Filament Profiles/ }));
+  await upload(user, new File([FILE], "spools.csv"));
+  await whileHidden(() => loading.resolve({ body: preview }));
+  await waitFor(() => expect(button("Next: filaments")).toHaveProperty("disabled", false));
+  for (const name of ["Next: filaments", "Next: places", "Next: check", "Import 12 spools"])
+    await user.click(button(name));
+  await screen.findByRole("button", { name: "Importing…" });
+  await whileHidden(() => saving.resolve({ status: 201, body: { spools: 12, codes: ["F4JTZ"] } }));
+  await waitFor(() => expect(window.location.pathname).toBe("/filament/spools"));
+  expect(api.sent("POST", "/api/filament/import")).toHaveLength(1);
 });
 
 describe("importing spools: going back while Import runs", () => {

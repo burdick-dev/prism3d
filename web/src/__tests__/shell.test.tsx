@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
 import { Shell } from "../shell";
+import { act, render, screen, within } from "./as-admin";
 
 afterEach(() => localStorage.removeItem("prism3d.sidebar"));
 

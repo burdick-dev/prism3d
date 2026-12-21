@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useAccess } from "../../access";
 import { Banner } from "../../ui";
 import { type DryingRun, runSource, runTitle, runValue } from "../data/drying";
 import { getSpool, type Spool } from "../data/spools";
@@ -48,12 +49,13 @@ export function DryingCard({
   onEdit: (run: DryingRun) => void;
 }) {
   const archived = spool.archived_at !== null;
+  const guest = useAccess().role === "guest";
   if (archived && !spool.drying.length) return null;
   return (
     <section className="spool-panel spool-list spool-drying" aria-labelledby="drying-title">
       <header>
         <h2 id="drying-title">Drying</h2>
-        {archived ? null : (
+        {archived || guest ? null : (
           <button type="button" className="text-link" onClick={onRecord}>
             {narrow ? "Record" : "Record drying"}
           </button>
@@ -71,7 +73,7 @@ export function DryingCard({
               </span>
               <span className="drying-value">{runValue(run)}</span>
               {/* Not while the runs shown may be old: an edit would send their old values back. */}
-              {narrow || unread || run.from_ams ? null : (
+              {guest || narrow || unread || run.from_ams ? null : (
                 <button
                   type="button"
                   className="text-link"

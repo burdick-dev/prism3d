@@ -199,7 +199,7 @@ async fn edit(
     let access = accounts(&state, profile, false).await?;
     let mut tx = access.write().await?;
     if edit.buddy_camera.is_some()
-        && !permissions::hold_admin(&state, &headers, &mut tx)
+        && !permissions::recheck(&state, &headers, &mut tx, permissions::Action::Administer)
             .await
             .map_err(internal("authorize Prusa camera edit"))?
     {

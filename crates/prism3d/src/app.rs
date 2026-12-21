@@ -73,18 +73,26 @@ pub fn router(state: AppState) -> Router {
         .merge(sign_in::passkey_routes())
         .merge(sign_in::session_routes())
         .nest_service("/assets", tower_http::services::ServeDir::new(assets));
-    let signed_in = Router::new()
-        .merge(sign_in::settings_routes())
-        .merge(sign_in::people_routes())
-        .merge(sign_in::device_routes())
+    let equipment = Router::new()
         .merge(home_assistant::routes())
         .merge(home_assistant::climate_routes())
         .merge(printers::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
+            printers::authorize,
+        ));
+    let signed_in = Router::new()
+        .merge(sign_in::settings_routes())
+        .merge(sign_in::people_routes())
+        .merge(sign_in::device_routes())
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
             require_session,
         ));
-    open.merge(profile_only).merge(signed_in).with_state(state)
+    open.merge(profile_only)
+        .merge(signed_in)
+        .merge(equipment)
+        .with_state(state)
 }
 
 /// Every API route behind this needs a session while sign-in is required.

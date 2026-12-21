@@ -75,7 +75,7 @@ impl Workshop {
 
     async fn person(&self, name: &str) -> String {
         let profile = Uuid::new_v4();
-        sqlx::query("insert into profiles (id, name) values ($1, $2)")
+        sqlx::query("insert into profiles (id, name, workshop_role) values ($1, $2, 'admin')")
             .bind(profile)
             .bind(name)
             .execute(&self.pool)
@@ -282,6 +282,40 @@ async fn a_saved_key_is_sealed_and_never_sent_back() {
     let (_, read) = workshop.send(&ada, Method::GET, "", None).await;
     assert_eq!(read["keeps_keys"], true);
     assert_eq!(read["providers"][0], added);
+}
+
+#[tokio::test]
+async fn members_use_shared_models_but_cannot_manage_shared_connections() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let admin = workshop.person("Ada").await;
+    let member = common::session_cookie(&db.pool, workshop.provider).await;
+    let local = workshop.local("v1", None);
+    assert_eq!(
+        workshop.add(&member, local.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (_, shared) = workshop.add(&admin, local).await;
+    assert_eq!(
+        workshop.offered(&member, &shared["id"]).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        workshop
+            .change(&member, &shared["id"], workshop.local("other", None))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        workshop.remove(&member, &shared["id"]).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(workshop.listed(&member).await, vec![shared]);
+    assert_eq!(
+        workshop.add(&member, anthropic(Some(KEY))).await.0,
+        StatusCode::CREATED
+    );
 }
 
 #[tokio::test]

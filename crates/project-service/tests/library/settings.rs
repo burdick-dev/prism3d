@@ -49,6 +49,7 @@ pub(super) async fn read(api: &Api, profile: Uuid) -> Value {
         .client
         .get(settings_url(api))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "admin")
         .header("Origin", "https://elsewhere.example")
         .send()
         .await
@@ -64,7 +65,9 @@ pub(super) async fn read(api: &Api, profile: Uuid) -> Value {
 pub(super) async fn save(api: &Api, profile: Option<Uuid>, body: Value, status: u16) -> Value {
     let mut request = api.client.put(settings_url(api)).json(&body);
     if let Some(profile) = profile {
-        request = request.header("X-Prism3D-Profile", profile.to_string());
+        request = request
+            .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "admin");
     }
     response_json(request.send().await.unwrap(), status).await
 }
@@ -107,6 +110,27 @@ async fn requires_a_trusted_profile_and_never_edits_explicit_deployment_storage(
     let managed = &current["locations"][0];
     assert_eq!(managed["kind"], "managed");
     assert!(managed["external"].is_null());
+    let url = settings_url(&api);
+    for request in [api.client.get(&url), api.client.put(&url).json(&json!({}))] {
+        let response = request
+            .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "member")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 403);
+    }
+    let picker = api
+        .client
+        .get(url.replace("/settings", "/destinations"))
+        .header("X-Prism3D-Profile", profile.to_string())
+        .send()
+        .await
+        .unwrap();
+    let picker = response_json(picker, 200).await;
+    assert_eq!(picker["locations"][0]["id"], managed["id"]);
+    assert!(picker["locations"][0].get("external").is_none());
+    assert!(picker.get("roots").is_none());
     save(
         &api,
         Some(profile),

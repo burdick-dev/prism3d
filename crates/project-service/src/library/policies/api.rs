@@ -22,6 +22,7 @@ pub(in crate::library) fn routes() -> Router<Library> {
             "/api/projects/revision-policies/locations/{location}",
             get(read).put(write),
         )
+        .route_layer(axum::middleware::from_fn(crate::library::require_admin))
         .route(
             "/api/projects/library/{id}/revision-policies",
             get(read).put(write),

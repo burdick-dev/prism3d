@@ -52,16 +52,21 @@ struct UsedUp {
     order_number: Option<String>,
 }
 
-pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
+pub async fn list(
+    State(state): State<AppState>,
+    axum::Extension(access): axum::Extension<crate::access::Inventory>,
+) -> Result<Response, Failure> {
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "select s.id, s.code, ",
         stored!(),
         " as details, remaining_weight_grams::float8 as remaining_grams, \
-         starting_weight_grams::float8 as starting_grams, price::float8 as price, currency, \
-         archived_at, archive_reason as reason, seller, order_number \
+         starting_weight_grams::float8 as starting_grams, case when $1 then price::float8 end as price, \
+         case when $1 then currency end as currency, archived_at, case when $1 then archive_reason end as reason, \
+         case when $1 then seller end as seller, case when $1 then order_number end as order_number \
          from spools s where archived_at is not null and removed_at is null \
          order by archived_at desc, number desc",
     ))
+    .bind(access.can_edit)
     .fetch_all(&state.pool)
     .await?;
     let spools: Vec<UsedUp> = rows

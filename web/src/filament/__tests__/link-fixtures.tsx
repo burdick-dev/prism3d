@@ -1,4 +1,4 @@
-import { render, within } from "@testing-library/react";
+import { render, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { Card, FilamentPage } from "../data/catalog";

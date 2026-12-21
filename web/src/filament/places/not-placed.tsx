@@ -3,6 +3,7 @@ import { Banner } from "../../ui";
 import { counted } from "../data/format";
 import { type Chip, notPlacedDetail, returnSpool } from "../data/places";
 import { HOLDING } from "../data/spools";
+import { StockChange } from "../frame";
 import { Head } from "./place-card";
 import { SpoolChip } from "./place-grid";
 
@@ -26,15 +27,17 @@ function NotPlacedSpool({ chip, onReturned }: { chip: Chip; onReturned: () => vo
       {chip.home ? (
         <p className="place-return">
           <span>Its home is {chip.home}.</span>
-          <button
-            type="button"
-            className="text-link"
-            aria-label={`Return spool ${chip.code} to ${chip.home}`}
-            disabled={busy}
-            onClick={back}
-          >
-            Return
-          </button>
+          <StockChange>
+            <button
+              type="button"
+              className="text-link"
+              aria-label={`Return spool ${chip.code} to ${chip.home}`}
+              disabled={busy}
+              onClick={back}
+            >
+              Return
+            </button>
+          </StockChange>
         </p>
       ) : null}
       {error ? <Banner>{error}</Banner> : null}

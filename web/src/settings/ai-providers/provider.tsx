@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAccess } from "../../access";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
 import { audience, kindLabel, learnMore, manageUsage, type Provider, providerName } from "./api";
@@ -14,6 +15,7 @@ type Props = {
 export function ProviderDetails({ view, editor }: Props) {
   const [removing, setRemoving] = useState(false);
   const kept = keeping(view.provider);
+  const readOnly = useAccess().role !== "admin" && view.provider.shared;
 
   return (
     <div className="ai-panel">
@@ -23,7 +25,13 @@ export function ProviderDetails({ view, editor }: Props) {
       <Kept kept={kept} checked={view.checked} />
       {kept.links ? <UsageLinks /> : null}
       <p>{kept.about}</p>
-      <Actions kept={kept} editor={editor} onRemove={() => setRemoving(true)} />
+      {readOnly ? (
+        <Button type="button" onClick={() => editor.show({ at: "list" })}>
+          Done
+        </Button>
+      ) : (
+        <Actions kept={kept} editor={editor} onRemove={() => setRemoving(true)} />
+      )}
       <Dialogs view={view} editor={editor} removing={removing} onCancelRemove={() => setRemoving(false)} />
     </div>
   );

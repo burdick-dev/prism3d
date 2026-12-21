@@ -21,7 +21,7 @@ export type Screen = {
   setNotice: (notice: string) => void;
   setCreated: (created: NewInvite) => void;
   /** Shows a device or recovery code once. */
-  setCode: (code: ShownCode) => void;
+  setCode: (code: ShownCode | null) => void;
   /** Takes away a row the server confirmed is gone, before the list is read again. */
   forget: (id: string) => void;
 };
@@ -52,10 +52,11 @@ export async function invite(screen: Screen): Promise<void> {
 }
 
 /**
- * Makes an "Add a device" code for `you`, or a recovery code for someone else, and shows it once.
+ * Issues a device or recovery code for the current profile only.
  * Nothing is listed for either: the list is read again only when the answer did not arrive.
  */
 export async function makeCode(forWhom: ShownCode["for"], screen: Screen): Promise<void> {
+  screen.setCode(null);
   const path = forWhom === "you" ? "/api/people/device-code" : `/api/people/${forWhom}/recovery-code`;
   const response = await fetch(path, { method: "POST", credentials: "same-origin" }).catch(() => null);
   if (!response) {
@@ -64,6 +65,7 @@ export async function makeCode(forWhom: ShownCode["for"], screen: Screen): Promi
   }
   if (response.status === 401) return signIn();
   if (response.status === 404) return load(screen);
+  if (response.status === 403) return screen.setNotice("Sign out and sign in again before making a code.");
   if (response.status !== 201) return screen.setNotice(unchanged);
   const made = (await response.json().catch(() => null)) as ShownCode["made"] | null;
   if (made) screen.setCode({ for: forWhom, made });

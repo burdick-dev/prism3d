@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { WorkshopAccess } from "./access";
 import { startAppearance } from "./appearance";
 import "@fontsource-variable/figtree";
 import "./tokens.css";
@@ -11,6 +12,12 @@ const root = document.getElementById("root");
 if (!root) throw new Error("missing root");
 createRoot(root).render(
   <StrictMode>
-    <App />
+    {window.location.pathname === "/login" ? (
+      <App />
+    ) : (
+      <WorkshopAccess requireProfile={window.location.pathname === "/settings"}>
+        <App />
+      </WorkshopAccess>
+    )}
   </StrictMode>,
 );

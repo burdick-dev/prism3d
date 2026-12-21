@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAccess } from "../../access";
 import { Banner, Button, Field } from "../../ui";
 import { audience, type Kind, kindLabel, type Provider } from "./api";
 import type { Draft } from "./use-providers";
@@ -45,6 +46,7 @@ function wording(kind: Kind, editing?: Provider) {
 
 /** Connecting a provider, or changing one: Prism3D checks it and saves it only if the check works. */
 export function ConnectForm({ kind, editing, initial, pending, error, onConnect, onEdit, onStop, onBack }: Props) {
+  const personal = useAccess().role !== "admin";
   const [draft, setDraft] = useState<Draft>(initial ?? { address: editing?.address ?? "", key: "" });
   const change = (next: Partial<Draft>) => {
     setDraft({ ...draft, ...next });
@@ -63,7 +65,7 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
       }}
     >
       <h3>{words.heading}</h3>
-      <p className="quiet">{whose(kind, editing)}</p>
+      <p className="quiet">{personal ? audience(false) : whose(kind, editing)}</p>
       <p>{words.intro}</p>
       <ConnectionFields kind={kind} editing={editing} draft={draft} change={change} />
       {error ? <Banner>{error}</Banner> : null}
@@ -82,6 +84,7 @@ type Fields = { kind: Kind; editing?: Provider; draft: Draft; change: (next: Par
 /** The address, for an OpenAI-compatible server, and the key. */
 function ConnectionFields({ kind, editing, draft, change }: Fields) {
   const compatible = kind === "openai_compatible";
+  const personal = useAccess().role !== "admin" && compatible && !editing?.has_key;
   return (
     <>
       {compatible ? <AddressFields address={draft.address} change={change} /> : null}
@@ -90,7 +93,11 @@ function ConnectionFields({ kind, editing, draft, change }: Fields) {
         type="password"
         value={draft.key}
         autoComplete="new-password"
-        hint={keyHint(compatible, editing)}
+        hint={
+          personal
+            ? "Public servers can be keyless. Only Admins can add a shared local service without a key."
+            : keyHint(compatible, editing)
+        }
         onChange={(event) => change({ key: event.target.value })}
       />
     </>
@@ -170,6 +177,19 @@ export function ConfirmHost({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  // Only the service can classify a host as private. Do not guess from
+  // the address before it has asked for local-network confirmation.
+  const admin = useAccess().role === "admin";
+  if (shared && !admin) {
+    return (
+      <div className="ai-panel">
+        <Banner>Only Admins can connect a local service without a key. Enter a key to keep it personal.</Banner>
+        <Button type="button" onClick={onCancel}>
+          Back to connection
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="ai-panel">
       <h3>Allow this address?</h3>

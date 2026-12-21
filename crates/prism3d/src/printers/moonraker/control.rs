@@ -11,6 +11,7 @@ use crate::printers::protocol::Axis;
 use crate::printers::protocol::Control;
 use crate::printers::protocol::ControlError;
 use crate::printers::protocol::Heater;
+use crate::printers::protocol::JobScope;
 use crate::printers::temperatures::idle;
 
 pub async fn control(
@@ -18,6 +19,7 @@ pub async fn control(
     address: &str,
     token: Option<&str>,
     control: Control,
+    scope: JobScope,
 ) -> Result<(), ControlError> {
     let url = match control {
         Control::Pause => format!("{address}/printer/print/pause"),
@@ -48,6 +50,7 @@ pub async fn control(
         }
         Control::SetFan { ref fan, percent } => {
             let script = set_fan(fan, percent)?;
+            check_scope(http, address, token, scope).await?;
             format!(
                 "{address}/printer/gcode/script?script={}",
                 urlencoding::encode(&script)
@@ -55,6 +58,7 @@ pub async fn control(
         }
         Control::LightOn | Control::LightOff => {
             let light = find_light(http, address, token).await?;
+            check_scope(http, address, token, scope).await?;
             let script = set_light(&light, control == Control::LightOn);
             format!(
                 "{address}/printer/gcode/script?script={}",
@@ -88,21 +92,47 @@ async fn post(http: &reqwest::Client, url: &str, token: Option<&str>) -> Result<
 /// Puts back the G-code state a jog saved.
 const RESTORE: &str = "RESTORE_GCODE_STATE NAME=prism3d_jog";
 
-/// Asks the printer itself whether a job is running, just before a heater is set: the saved
-/// state the request was checked against can be up to a poll old.
-async fn ensure_idle(
+/// Unlike a heater, a fan or light may be used during a job by an authorized operator.
+async fn check_scope(
     http: &reqwest::Client,
     address: &str,
     token: Option<&str>,
+    scope: JobScope,
 ) -> Result<(), ControlError> {
+    if scope == JobScope::Any {
+        return Ok(());
+    }
+    let report = print_stats(http, address, token).await?;
+    match report
+        .pointer("/result/status/print_stats/state")
+        .and_then(Value::as_str)
+    {
+        Some("standby" | "complete" | "cancelled" | "error") => Ok(()),
+        _ => Err(ControlError::Forbidden),
+    }
+}
+
+async fn print_stats(
+    http: &reqwest::Client,
+    address: &str,
+    token: Option<&str>,
+) -> Result<Value, ControlError> {
     let url = format!("{address}/printer/objects/query?print_stats");
-    let body: Value = request(http, &url, token)
+    request(http, &url, token)
         .send()
         .await
         .map_err(|_| ControlError::Unreachable)?
         .json()
         .await
-        .map_err(|_| ControlError::Unreachable)?;
+        .map_err(|_| ControlError::Unreachable)
+}
+
+async fn ensure_idle(
+    http: &reqwest::Client,
+    address: &str,
+    token: Option<&str>,
+) -> Result<(), ControlError> {
+    let body = print_stats(http, address, token).await?;
     let state = body
         .pointer("/result/status/print_stats/state")
         .and_then(Value::as_str);

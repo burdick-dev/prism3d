@@ -162,9 +162,14 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
             get(mesh::preview),
         )
         .route(
+            "/api/projects/storage/destinations",
+            get(settings::destinations),
+        )
+        .route(
             "/api/projects/storage/settings",
             get(settings::get)
                 .put(settings::put)
+                .route_layer(axum::middleware::from_fn(require_admin))
                 .layer(DefaultBodyLimit::max(16 * 1024)),
         )
         .method_not_allowed_fallback(|| async {
@@ -185,6 +190,24 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
             backfills: Backfills::default(),
             limits,
         })
+}
+
+/// The private proxy (or the standalone host) must assert administration
+/// separately from the profile. Project membership never grants it.
+async fn require_admin(
+    _: Profile,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut roles = request.headers().get_all("x-prism3d-role").iter();
+    if !roles.next().is_some_and(|role| role == "admin") || roles.next().is_some() {
+        return ApiError(
+            StatusCode::FORBIDDEN,
+            "Only Admins can manage workshop settings.",
+        )
+        .into_response();
+    }
+    next.run(request).await
 }
 
 #[derive(Serialize)]

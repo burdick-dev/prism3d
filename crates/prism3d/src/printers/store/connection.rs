@@ -93,7 +93,7 @@ pub async fn connections(pool: &PgPool) -> Result<Vec<Connection>, sqlx::Error> 
 
 /// The saved consent only applies to this exact session revision.
 pub(in crate::printers) async fn manual_for(
-    pool: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     printer: &Connection,
 ) -> sqlx::Result<Option<bool>> {
     sqlx::query_scalar(
@@ -105,7 +105,7 @@ pub(in crate::printers) async fn manual_for(
     .bind(&printer.address)
     .bind(&printer.token)
     .bind(&printer.serial)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await
 }
 

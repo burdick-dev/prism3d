@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
+import { render, screen } from "../../../__tests__/as-admin";
 import { coreOneModel, genericModel, printer } from "../../__tests__/fixtures";
 import { PrinterCard } from "../printer-card";
 

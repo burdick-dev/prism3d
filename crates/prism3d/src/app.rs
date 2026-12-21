@@ -14,6 +14,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 use axum::routing::get;
 use sqlx::PgPool;
+use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::home_assistant;
 use crate::pages;
@@ -67,12 +68,10 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::ai::routes())
         .merge(crate::prusa::routes());
     let open = Router::new()
-        .route("/health", get(health))
         .merge(pages::routes())
         .merge(sign_in::login_routes())
         .merge(sign_in::passkey_routes())
-        .merge(sign_in::session_routes())
-        .nest_service("/assets", tower_http::services::ServeDir::new(assets));
+        .merge(sign_in::session_routes());
     let equipment = Router::new()
         .merge(home_assistant::routes())
         .merge(home_assistant::climate_routes())
@@ -92,6 +91,13 @@ pub fn router(state: AppState) -> Router {
     open.merge(profile_only)
         .merge(signed_in)
         .merge(equipment)
+        // The same URL can return different data after a grant or session change.
+        .route_layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("private, no-store"),
+        ))
+        .route("/health", get(health))
+        .nest_service("/assets", tower_http::services::ServeDir::new(assets))
         .with_state(state)
 }
 

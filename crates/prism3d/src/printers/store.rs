@@ -233,8 +233,7 @@ pub enum Removed {
 }
 
 /// Removes a printer. Its jobs stay, unlinked, keeping the printer's name; one still open ends.
-pub async fn remove(pool: &PgPool, id: Uuid) -> Result<Removed, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+pub async fn remove(mut tx: sqlx::PgTransaction<'_>, id: Uuid) -> Result<Removed, sqlx::Error> {
     // Locked first, so a session cannot open a job between ending the open ones and the delete:
     // its insert waits on this row, then fails once the printer is gone.
     sqlx::query("select 1 from printers where id = $1 for update")

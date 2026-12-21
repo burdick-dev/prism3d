@@ -59,6 +59,28 @@ async fn upgrading_an_existing_printer_lists_no_location_or_generic_brand() {
 }
 
 #[tokio::test]
+async fn revocation_during_the_printer_probe_prevents_enrollment() {
+    let (db, app) = common::serve_with_database().await;
+    let pool = db.pool.clone();
+    let printer = moonraker_router(printer_fixture(false)).layer(axum::middleware::map_response(
+        move |reply: axum::response::Response| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query("update profiles set access_version=access_version+1")
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                reply
+            }
+        },
+    ));
+    let address = common::serve_fake(printer).await;
+    let response = add_printer(&app, "", &snapmaker(&address)).await;
+    assert_eq!(response.status(), 403);
+    assert_eq!(printers_with_address(&db.pool).await, 0);
+}
+
+#[tokio::test]
 async fn adding_a_printer_lists_its_trimmed_location_and_catalog_brand() {
     let db = common::database().await;
     let moonraker = fake_moonraker(false).await;

@@ -51,6 +51,35 @@ async fn login(app: &common::App, key: &mut Authenticator) -> String {
 }
 
 #[tokio::test]
+async fn session_decisions_and_private_workshop_data_are_not_reused_between_visitors() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    for path in [
+        "session/check",
+        "session/profile",
+        "people",
+        "sign-in-policy",
+        "settings/home-assistant",
+    ] {
+        let reply = common::client()
+            .get(format!("{}/api/{path}", app.url))
+            .headers(headers(&ada))
+            .send()
+            .await
+            .unwrap();
+        assert!(reply.status().is_success(), "{path}");
+        assert_eq!(
+            reply
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .unwrap_or_else(|| panic!("{path}")),
+            "private, no-store",
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn only_admins_read_the_workshop_sign_in_configuration() {
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;

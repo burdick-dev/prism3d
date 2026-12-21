@@ -52,6 +52,22 @@ async fn visitors_browse_but_only_members_change_inventory() {
 }
 
 #[tokio::test]
+async fn private_stock_and_settings_are_not_cached_for_the_next_visitor() {
+    let service = service().await;
+    let member = workshop_client("member");
+    let admin = workshop_client("admin");
+    for (client, path) in [(&member, "spools"), (&admin, "clients")] {
+        let response = client
+            .get(service.url(&format!("/api/filament/{path}")))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["cache-control"], "private, no-store");
+    }
+}
+
+#[tokio::test]
 async fn only_admins_manage_workshop_settings() {
     let service = service().await;
     let guest = Client::new();

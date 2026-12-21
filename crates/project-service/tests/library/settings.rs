@@ -85,6 +85,31 @@ fn external(storage: &Rustfs, revision: &Value) -> Value {
 }
 
 #[tokio::test]
+async fn standalone_host_must_supply_one_profile_and_one_admin_grant_for_shared_settings() {
+    let api = Api::start(Config::default()).await;
+    let profile = Uuid::new_v4().to_string();
+    let policies = api.endpoint.replace("/library", "/revision-policies");
+    for url in [
+        settings_url(&api),
+        format!("{policies}/locations/{}", Uuid::new_v4()),
+        policies,
+    ] {
+        for request in [api.client.get(&url), api.client.put(&url).json(&json!({}))] {
+            let actor = request.header("X-Prism3D-Profile", &profile);
+            let admin = actor.try_clone().unwrap().header("X-Prism3D-Role", "admin");
+            let duplicate = admin
+                .try_clone()
+                .unwrap()
+                .header("X-Prism3D-Profile", &profile);
+            let ambiguous = admin.header("X-Prism3D-Role", "member");
+            assert_eq!(actor.send().await.unwrap().status(), 403, "{url}");
+            assert_eq!(duplicate.send().await.unwrap().status(), 401, "{url}");
+            assert_eq!(ambiguous.send().await.unwrap().status(), 403, "{url}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn requires_a_trusted_profile_and_never_edits_explicit_deployment_storage() {
     let profile = Uuid::new_v4();
     let api = Api::start(Config::default()).await;

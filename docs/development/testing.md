@@ -6,7 +6,7 @@ Report the command, the result, and what it did not cover. A missing toolchain i
 
 The Repository workflow runs on pull requests. A new run cancels the previous run for that PR, including any wait for Codecov. Other PRs and the workflows on `main` run independently.
 
-The separate `Check PR and commit attribution` check runs on PR opens, reopens, edits and pushes. It flags common agent credits in the description and commits unique to the PR. Keep human co-author trailers and factual notes about tools used for validation. CodeRabbit summaries belong in its walkthrough comment, not the description.
+`main` requires the separate `Check PR and commit attribution` check. It runs on PR opens, reopens, edits and pushes. It flags common agent credits and signatures in the description and commits unique to the PR, skipping fenced code examples. Keep human co-author trailers and factual notes about tools used for validation. CodeRabbit summaries belong in its walkthrough comment, not the description.
 
 The checks are:
 

@@ -1,0 +1,202 @@
+import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+
+const permissions = "/api/session/permissions";
+const policy = "/api/sign-in-policy";
+const spools = "/api/filament/spools";
+const clients = "/api/filament/clients";
+
+async function passkeys(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+}
+
+// Keep one-time codes out of fill() diagnostics and failed-test page snapshots.
+async function enroll(page: Page, action: "Set up" | "Join", name: string, code: string) {
+  await page.getByRole("textbox", { name: "Your name" }).fill(name);
+  const submit = page.getByRole("button", { name: `${action} with a passkey` });
+  await expect(submit).toBeEnabled();
+  await submit.evaluate((button: HTMLButtonElement, value) => {
+    const field = button.form?.elements.namedItem("code");
+    if (!(field instanceof HTMLInputElement)) throw new Error("Missing enrollment code field");
+    field.value = value;
+    try {
+      button.click();
+    } finally {
+      field.value = "";
+    }
+  }, code);
+}
+
+async function setup(page: Page, code: string) {
+  const root = await page.request.get("/", { maxRedirects: 0 });
+  expect(root.headers().location, "expected the standalone Filament host").toBe("/filament");
+  await page.goto("/");
+  await expect(page.getByText("You have no spools yet.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Add a spool" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Set up this workshop" })).toBeVisible();
+  await passkeys(page);
+  await enroll(page, "Set up", "Ada", code);
+  await expect(page.getByRole("link", { name: "Add a spool" })).toBeVisible();
+  const admin = await (await page.request.get(permissions)).json();
+  expect(admin.role).toBe("admin");
+  expect((await page.request.get(clients)).status()).toBe(403);
+  expect((await page.request.get("/api/filament/v1/spools")).status()).toBe(404);
+  return admin.profile as string;
+}
+
+async function addSpool(admin: APIRequestContext): Promise<string> {
+  const added = await admin.post(spools, {
+    data: {
+      custom: {
+        from: null,
+        values: { brand: "Acme", "filament.name": "Matte", "filament.material": "PLA", "color.name": "Moss" },
+      },
+      starting_weight_grams: 1000,
+      bought_as: "spool",
+      size: { weight: 1000, diameter: 1.75, refill: false },
+      seller: "Private merchant",
+      order_number: "Private order",
+      lot: "Private lot",
+      notes: "Private notes",
+    },
+  });
+  expect(added.status()).toBe(201);
+  return (await added.json()).spools[0].code;
+}
+
+function forged(profile: string) {
+  return { "X-Prism3D-Profile": profile, "X-Prism3D-Role": "admin" };
+}
+
+async function monitor(guest: Page, code: string, adminProfile: string) {
+  const headers = forged(adminProfile);
+  const access = await guest.request.get(permissions, { headers });
+  expect(await access.json()).toEqual({ role: "guest" });
+  const spool = `${spools}/${code}`;
+  for (const path of [spools, spool]) {
+    const read = await guest.request.get(path, { headers });
+    expect(read.status()).toBe(200);
+    expect(read.headers()["cache-control"]).toBe("private, no-store");
+    const body = await read.text();
+    expect(body).toContain(code);
+    expect(body).not.toContain("Private");
+    if (path === spool) {
+      const detail = JSON.parse(body);
+      expect(detail).toMatchObject({ lot: null, bought_as: null });
+      expect(detail.history).toEqual([
+        { kind: "added", at: expect.any(String), detail: { grams: 1000, remaining_grams: 1000 } },
+      ]);
+    }
+  }
+  const write = await guest.request.post(`${spool}/weight`, { headers, data: { remaining_grams: 500 } });
+  expect(write.status()).toBe(403);
+  await guest.goto(`/filament/spools/${code}`);
+  await expect(guest.getByRole("heading", { name: "Moss" })).toBeVisible();
+  await expect(guest.getByRole("region", { name: "Weight" })).toContainText("1,000 g left");
+  await expect(guest.getByRole("form", { name: "Update weight" })).toHaveCount(0);
+  await expect(guest.getByRole("region", { name: "Purchase details" })).toHaveCount(0);
+}
+
+async function requireSignIn(admin: Page, guest: Page, code: string, adminProfile: string) {
+  const changed = await admin.request.post(policy, { data: { required: true } });
+  expect(changed.status()).toBe(204);
+  expect((await admin.request.get(clients)).status()).toBe(200);
+  const headers = forged(adminProfile);
+  expect((await guest.request.get(spools, { headers, maxRedirects: 0 })).status()).toBe(401);
+
+  const logout = await admin.request.post("/logout", { maxRedirects: 0 });
+  expect(logout.status()).toBe(303);
+  expect((await admin.request.get(permissions)).status()).toBe(401);
+  const next = `/filament/spools/${code}?from=label`;
+  await admin.goto(next);
+  await expect(admin.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
+  expect(new URL(admin.url()).searchParams.get("next")).toBe(next);
+  await admin.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await expect(admin).toHaveURL(next);
+  await expect(admin.getByRole("region", { name: "Purchase details" })).toContainText("Private notes");
+  expect((await (await admin.request.get(permissions)).json()).profile).toBe(adminProfile);
+}
+
+async function joinAndWeigh(member: Page, admin: APIRequestContext, code: string, adminProfile: string) {
+  const invite = await admin.post("/api/people/invites");
+  expect(invite.status()).toBe(201);
+  await passkeys(member);
+  await member.goto(`/filament/spools/${code}`);
+  await member.getByText("Have an invite code?").click();
+  await enroll(member, "Join", "Grace", (await invite.json()).code);
+  const form = member.getByRole("form", { name: "Update weight" });
+  await form.getByLabel(/what is left/i).fill("640");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(member.getByRole("region", { name: "Weight" })).toContainText("640 g left");
+  const purchase = member.getByRole("region", { name: "Purchase details" });
+  await expect(purchase.getByText("Private lot")).toBeVisible();
+  await expect(purchase.getByText("Spool", { exact: true })).toBeVisible();
+  const saved = await admin.get(`${spools}/${code}`);
+  expect(await saved.json()).toMatchObject({
+    remaining_grams: 640,
+    bought_as: "spool",
+    lot: "Private lot",
+    seller: "Private merchant",
+    notes: "Private notes",
+  });
+
+  const headers = forged(adminProfile);
+  const access = await (await member.request.get(permissions, { headers })).json();
+  expect(access.role).toBe("member");
+  expect(access.profile).not.toBe(adminProfile);
+  expect((await member.request.get(clients, { headers })).status()).toBe(403);
+  const reopen = await member.request.post(policy, { headers, data: { required: false } });
+  expect(reopen.status()).toBe(403);
+  return access;
+}
+
+// Setup consumes the deployment's only code. Exercise the entire transition on one disposable installation.
+test("standalone Filament enforces Guest, Admin and Member access across sign-in changes", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const setupCode = process.env.FILAMENT_SETUP_CODE;
+  if (!setupCode || baseURL !== "http://localhost:18080") {
+    throw new Error("Run standalone.config.ts with FILAMENT_SETUP_CODE from the disposable standalone service.");
+  }
+  const admin = await test.step("bootstrap the first Admin with a passkey", () => setup(page, setupCode));
+  const code = await addSpool(page.request);
+  const visitor = await browser.newContext({ baseURL });
+  const other = await visitor.newPage();
+  try {
+    await test.step("monitor stock as a Guest without seeing purchases or changing weight", () =>
+      monitor(other, code, admin));
+    await test.step("require sign-in, sign out and return to a deep link with the same passkey", () =>
+      requireSignIn(page, other, code, admin));
+    const member = await test.step("join as a Member and maintain stock without administering the service", () =>
+      joinAndWeigh(other, page.request, code, admin));
+    await test.step("suspend the Member and deny the existing session", async () => {
+      const suspend = await page.request.put(`/api/people/${member.profile}/access`, {
+        data: { role: "suspended", version: member.version },
+      });
+      expect(suspend.status()).toBe(204);
+      const read = await other.request.get(`${spools}/${code}`, { headers: forged(admin), maxRedirects: 0 });
+      expect(read.status()).toBe(401);
+      // The existing tab may already be redirecting after a background 401.
+      // Use the same suspended session to follow a bookmark in a fresh tab.
+      const bookmark = await visitor.newPage();
+      await bookmark.goto(`/filament/spools/${code}`);
+      await expect(bookmark.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
+      await expect(bookmark.getByRole("heading", { name: "Moss" })).toHaveCount(0);
+    });
+  } finally {
+    await visitor.close();
+  }
+});

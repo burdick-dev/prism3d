@@ -75,7 +75,7 @@ async fn standalone_receives_and_labels_stock_without_exposing_the_order_or_tag_
     let path = format!("/api/filament/spools/{code}");
     let tags = format!("{path}/tags");
     let tag = json!({ "value": "04:A2:5B:7C:91:3E:80" });
-    let guest = support::workshop_client("guest");
+    let guest = reqwest::Client::new();
     let denied = guest
         .post(service.url(&tags))
         .json(&tag)
@@ -102,7 +102,8 @@ async fn standalone_receives_and_labels_stock_without_exposing_the_order_or_tag_
     assert!(visible["order_number"].is_null());
     assert!(visible["seller"].is_null());
     assert_eq!(visible["tags"], json!([]));
-    assert_eq!(visible["history"], json!([]));
+    assert_eq!(support::kinds(&visible), ["added", "received", "moved"]);
+    assert_eq!(visible["history"][2]["detail"], json!({}));
 }
 
 #[tokio::test]

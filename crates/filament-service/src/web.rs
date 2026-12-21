@@ -23,14 +23,13 @@ use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::response::Response;
 use axum::routing::get_service;
-use tower_http::services::ServeDir;
 use tower_http::services::ServeFile;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::AppState;
 use crate::Failure;
 
-pub fn routes(root: &Path, state: AppState) -> Router<AppState> {
+pub fn pages(root: &Path, state: AppState) -> Router<AppState> {
     let page = get_service(ServeFile::new(root.join("index.html"))).layer(
         SetResponseHeaderLayer::overriding(CACHE_CONTROL, HeaderValue::from_static("no-cache")),
     );
@@ -39,7 +38,6 @@ pub fn routes(root: &Path, state: AppState) -> Router<AppState> {
         .route_service("/filament/", page.clone())
         .route_service("/filament/{*page}", page)
         .route_layer(middleware::from_fn_with_state(state, numbered))
-        .nest_service("/filament/assets", ServeDir::new(root.join("assets")))
 }
 
 /// Sends a spool's numbered address on to its code's, with its query. Every code has a letter, so

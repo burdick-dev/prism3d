@@ -22,9 +22,11 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::PgPool;
+use sqlx::PgTransaction;
 
 use crate::AppState;
 use crate::Failure;
+use crate::access::Admin;
 use api::Api;
 use api::Credential;
 use api::Tailnet;
@@ -72,15 +74,19 @@ struct Offered {
 }
 
 /// The saved credential, read again first when the last read is stale, or `{"connection": null}`.
-async fn connection(State(state): State<AppState>) -> Result<Response, Failure> {
+async fn connection(State(state): State<AppState>, admin: Admin) -> Result<Response, Failure> {
     let stale: Option<bool> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "select tried_at is null or tried_at < now() - interval '{FRESH_FOR}' \
          from tailscale_connection"
     )))
     .fetch_optional(&state.pool)
     .await?;
-    if stale == Some(true) {
-        refresh(&state.pool, &state.tailscale).await?;
+    if stale == Some(true)
+        && let Some(credential) = saved_credential(&state.pool).await?
+    {
+        // A settings read can move allowlist entries, just like the periodic refresh.
+        let read = state.tailscale.tailnet(&credential).await;
+        record(admin.begin().await?, read).await?;
     }
     Ok(Json(json!({ "connection": shown(&state.pool).await? })).into_response())
 }
@@ -107,6 +113,7 @@ struct Saving {
 /// devices it read. A credential Tailscale refuses is not saved, and 422 says why.
 async fn save(
     State(state): State<AppState>,
+    admin: Admin,
     saving: Result<Json<Saving>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(saving) = saving?;
@@ -126,7 +133,7 @@ async fn save(
         .tailnet(&credential)
         .await
         .map_err(Failure::Refused)?;
-    let mut transaction = state.pool.begin().await?;
+    let mut transaction = admin.begin().await?;
     sqlx::query(
         "insert into tailscale_connection (only_one, client_id, secret) values (true, $1, $2) \
          on conflict (only_one) do update set client_id = excluded.client_id, \
@@ -143,8 +150,8 @@ async fn save(
 
 /// Forgets the credential and the devices. Entries that followed a device stay at their last
 /// addresses as ordinary entries.
-async fn forget(State(state): State<AppState>) -> Result<Response, Failure> {
-    let mut transaction = state.pool.begin().await?;
+async fn forget(admin: Admin) -> Result<Response, Failure> {
+    let mut transaction = admin.begin().await?;
     sqlx::query("delete from tailscale_connection")
         .execute(&mut *transaction)
         .await?;
@@ -177,31 +184,36 @@ async fn devices(State(state): State<AppState>) -> Result<Response, Failure> {
     Ok(Json(json!({ "devices": devices })).into_response())
 }
 
-/// Reads the tailnet with the saved credential and stores what it found, or the reason it could
-/// not be read. Does nothing without a credential.
-pub async fn refresh(pool: &PgPool, tailscale: &Api) -> Result<(), sqlx::Error> {
+async fn saved_credential(pool: &PgPool) -> Result<Option<Credential>, sqlx::Error> {
     let saved: Option<(Option<String>, String)> =
         sqlx::query_as("select client_id, secret from tailscale_connection")
             .fetch_optional(pool)
             .await?;
-    let Some((client_id, secret)) = saved else {
-        return Ok(());
-    };
-    let credential = Credential { client_id, secret };
-    match tailscale.tailnet(&credential).await {
-        Ok(tailnet) => {
-            let mut transaction = pool.begin().await?;
-            store(&mut transaction, &tailnet).await?;
-            transaction.commit().await
-        }
+    Ok(saved.map(|(client_id, secret)| Credential { client_id, secret }))
+}
+
+async fn record(
+    mut transaction: PgTransaction<'_>,
+    read: Result<Tailnet, String>,
+) -> Result<(), sqlx::Error> {
+    match read {
+        Ok(tailnet) => store(&mut transaction, &tailnet).await?,
         Err(failure) => {
             sqlx::query("update tailscale_connection set read_failure = $1, tried_at = now()")
                 .bind(failure)
-                .execute(pool)
+                .execute(&mut *transaction)
                 .await?;
-            Ok(())
         }
     }
+    transaction.commit().await
+}
+
+async fn refresh(pool: &PgPool, tailscale: &Api) -> Result<(), sqlx::Error> {
+    if let Some(credential) = saved_credential(pool).await? {
+        let read = tailscale.tailnet(&credential).await;
+        record(pool.begin().await?, read).await?;
+    }
+    Ok(())
 }
 
 /// Reads the tailnet every five minutes, whether or not anyone has Settings open.

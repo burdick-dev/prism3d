@@ -50,7 +50,7 @@ async fn a_report_is_counted_once_per_id_and_its_print_is_listed_on_the_spool() 
 
 #[tokio::test]
 async fn standalone_counts_each_report_once_and_shows_client_prints_in_the_app() {
-    check_usage_reports(support::standalone().await).await;
+    check_usage_reports(support::local::required().await).await;
 }
 
 async fn check_usage_reports(service: Service) {
@@ -238,7 +238,7 @@ async fn a_clients_prints_move_with_a_deleted_spool_and_join_its_print_on_the_re
 
 #[tokio::test]
 async fn standalone_moves_client_prints_and_retry_protection_to_the_replacement() {
-    check_replacement(support::standalone().await).await;
+    check_replacement(support::local::required().await).await;
 }
 
 async fn check_replacement(service: Service) {

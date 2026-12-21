@@ -20,28 +20,13 @@ const ADDRESSES: &str = "/api/filament/spoolman/addresses";
 /// A route Spoolman itself lacks, so an admitted caller is always told it is not served.
 const UNSERVED: &str = "/spoolman/api/v2/spool";
 
-async fn settings(
-    service: &Service,
-    method: Method,
-    path: &str,
-    body: Option<Value>,
-) -> (u16, Value) {
-    let mut request = support::workshop_client("admin").request(method, service.url(path));
-    if let Some(body) = body {
-        request = request.json(&body);
-    }
-    let response = request.send().await.expect("request");
-    let status = response.status().as_u16();
-    (status, response.json().await.unwrap_or(Value::Null))
-}
-
 async fn add(service: &Service, network: &str, name: &str) -> (u16, Value) {
     let body = json!({ "network": network, "name": name });
-    settings(service, Method::POST, ADDRESSES, Some(body)).await
+    service.post(ADDRESSES, body).await
 }
 
 async fn listed(service: &Service) -> Vec<Value> {
-    let (status, body) = settings(service, Method::GET, ADDRESSES, None).await;
+    let (status, body) = service.send(Method::GET, ADDRESSES, None).await;
     assert_eq!(status, 200, "{body}");
     body["addresses"].as_array().expect("addresses").clone()
 }
@@ -105,6 +90,10 @@ async fn standalone_allows_a_listed_client_to_read_locations_move_and_use_a_spoo
     assert_eq!(status, 201, "{entry}");
 
     assert_eq!(get(&service, "/location").await, (200, json!(["Shelf A"])));
+    support::local::set_required(&service, true).await;
+    // A human Admin session is neither necessary nor sufficient on the compatibility API.
+    assert_eq!(service.fetch("/spoolman/api/v1/spool").await.status(), 403);
+    assert!(!admitted(&service, "192.168.1.43").await);
     let (status, spools) = get(&service, "/spool").await;
     assert_eq!(status, 200, "{spools}");
     let id = spools[0]["id"].as_i64().expect("spool id");
@@ -134,6 +123,9 @@ async fn standalone_allows_a_listed_client_to_read_locations_move_and_use_a_spoo
     let public = public_spool(&service, &code).await;
     assert_eq!(public["place"]["code"], shelf);
     assert_eq!(public["amount"]["remaining"]["value"], 975.0);
+    let path = format!("{ADDRESSES}/{}", entry["id"].as_str().unwrap());
+    assert_eq!(service.send(Method::DELETE, &path, None).await.0, 204);
+    assert_eq!(get(&service, "/spool").await.0, 403);
 }
 
 #[tokio::test]
@@ -212,13 +204,7 @@ async fn an_entry_needs_an_address_and_a_name() {
     );
     let (status, _) = add(&service, "192.168.1.42", &"x".repeat(81)).await;
     assert_eq!(status, 422);
-    let (status, _) = settings(
-        &service,
-        Method::POST,
-        ADDRESSES,
-        Some(json!({ "network": 1 })),
-    )
-    .await;
+    let (status, _) = service.post(ADDRESSES, json!({ "network": 1 })).await;
     assert_eq!(status, 422);
     assert!(listed(&service).await.is_empty());
 }
@@ -229,10 +215,10 @@ async fn a_removed_address_is_refused_from_its_next_request() {
     let (_, added) = add(&service, "192.168.1.42", "Voron 2.4").await;
     assert!(admitted(&service, "192.168.1.42").await);
     let path = format!("{ADDRESSES}/{}", added["id"].as_str().expect("id"));
-    let (status, _) = settings(&service, Method::DELETE, &path, None).await;
+    let (status, _) = service.send(Method::DELETE, &path, None).await;
     assert_eq!(status, 204);
     assert!(!admitted(&service, "192.168.1.42").await);
-    let (status, body) = settings(&service, Method::DELETE, &path, None).await;
+    let (status, body) = service.send(Method::DELETE, &path, None).await;
     assert_eq!(status, 404, "{body}");
     assert!(listed(&service).await.is_empty());
 }

@@ -56,7 +56,7 @@ Preserve [sign-in address requirements](../guides/https-address.md). Before upgr
 
 | Surface | Required decision |
 | --- | --- |
-| `/api/sign-in`, `/login/*`, `/logout`, `/api/session/*` | `prism3d` validates the session, profile, exact login method and current grants. A successful admission check alone conveys no capability. |
+| `/api/sign-in`, `/login/*`, `/logout`, `/api/session/*` | The local sign-in host validates the session, profile, exact login method and current grants. A successful admission check alone conveys no capability. |
 | `/api/people*`, `/api/sign-in-policy`, `/api/identity-providers` | Self-service only for one's own credentials. Restrict the roster, invitation list, policy changes and provider configuration details to Admins. Expose only necessary provider choices for login. Providers remain deployment configuration. |
 | `/api/printers*`, `/api/printer-models` | In open mode allow guest monitoring, including workshop camera feeds, snapshots, finish photos and plate images. Keep personal preferences profile-only. Require operation for `/controls` and `/plate-cleared`, including automatic camera lighting. Connection tests and Bambu setup checks require equipment management. |
 | `/api/settings/home-assistant*`, `/api/home-assistant/*` | Administration for setup, tests, discovery, bindings and arbitrary entity lookup. Viewers, including guests in open mode, may read only telemetry bound to visible printers or filament locations. Only Admins can switch outlet power: Home Assistant cannot make a power cut conditional on the printer still being idle. |
@@ -79,9 +79,9 @@ Mirror current capabilities in navigation, Settings and controls. Refresh them o
 
 **Standalone Projects** uses its host's trusted identity and administrative boundary, not a printer-service dependency. The host must protect page and API requests and forward one verified profile. Shared storage settings and workshop/location policies also require exactly one `admin` role. This does not grant access to another profile's designs, projects or staged files. The standalone web build does not implement sign-in.
 
-**The standalone Filament backend is not a complete authenticated deployment.** [Standalone mode](README.md#filament-backend-mode) creates its own [local identity tables](../../crates/filament-service/migrations/README.md) alongside inventory. A fresh install or inventory-only upgrade starts with no profiles, credentials or Admin nomination. Bundled Filament leaves identity storage to Prism3D.
+**[Standalone Filament](../guides/filament-standalone.md)** mounts the same sign-in host on its own [local identity tables](../../crates/filament-service/migrations/README.md). A fresh install or inventory-only upgrade starts with no profiles, credentials or Admin nomination. Only the setup code and a verified credential create the first Admin. Bundled Filament leaves sign-in and identity storage to Prism3D.
 
-The private listener still trusts the proxy's identity and client address headers and relies on it to enforce admission and the public API policy. Do not publish it, even through a port forward. Creating tables does not enable [local sign-in](https://github.com/burdick-dev/prism3d/issues/490) or [Home Assistant ingress identity](https://github.com/burdick-dev/prism3d/issues/491). Do not turn an absent workshop service into implicit Admin access.
+Standalone Caddy strips identity headers, supplies the client address and removes cookies from integration requests. Keep the service listener private. The local host checks each page or API request before handing inventory handlers only the verified identity. Login and its static assets stay available when sign-in is required. Client settings additionally require an Admin and required sign-in. The token endpoint and all v1 operations are unavailable in open mode. Spoolman uses only its address policy. This is not the [Home Assistant App ingress](https://github.com/burdick-dev/prism3d/issues/491).
 
 ## Revocation and dispatch
 

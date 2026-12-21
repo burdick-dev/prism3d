@@ -54,7 +54,7 @@ type Row = [label: string, value: string | null];
 
 /** What was paid, when, where and for how much filament; the lot, and when it was last dried. */
 export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void }) {
-  if (useAccess().role === "guest") return null;
+  if (useAccess().role === "guest" || !spool.bought_as) return null;
   const purchase: Row[] = [
     ["Price", price(spool)],
     ["Purchased on", spool.bought_on ? day(spool.bought_on) : null],

@@ -3,8 +3,8 @@
 //! registered, and kept only as a hash. A client belongs to the workshop, not to whoever registered
 //! it, and anyone who can change settings can revoke it.
 //!
-//! The proxy requires workshop-wide sign-in and the shared administration middleware
-//! verifies the forwarded Admin identity for all three routes.
+//! The proxy or standalone gate requires workshop-wide sign-in and the shared
+//! administration middleware verifies the Admin identity for all three routes.
 
 mod scope;
 pub mod secret;
@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::access::Admin;
 pub use scope::SCOPES;
 pub use scope::parse as parse_scopes;
 
@@ -69,22 +70,27 @@ fn checked(registration: &Registration) -> Result<(String, Vec<String>), Failure
 }
 
 async fn register(
-    State(state): State<AppState>,
+    admin: Admin,
     registration: Result<Json<Registration>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(registration) = registration?;
     let (name, scopes) = checked(&registration)?;
     let (secret, secret_hash) = secret::fresh();
-    let client = store::register(&state.pool, &name, &scopes, &secret_hash)
+    let mut tx = admin.begin_clients().await?;
+    let client = store::register(&mut tx, &name, &scopes, &secret_hash)
         .await?
         .ok_or_else(|| Failure::Conflict("A client already has that name.".into()))?;
+    tx.commit().await?;
     let mut answer = serde_json::to_value(client).expect("a client is JSON");
     answer["secret"] = secret.into();
     Ok((StatusCode::CREATED, Json(answer)).into_response())
 }
 
-async fn revoke(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {
-    if store::revoke(&state.pool, id).await? {
+async fn revoke(admin: Admin, Path(id): Path<Uuid>) -> Result<Response, Failure> {
+    let mut tx = admin.begin_clients().await?;
+    let revoked = store::revoke(&mut tx, id).await?;
+    tx.commit().await?;
+    if revoked {
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {
         Err(Failure::NotFound("No client in use has that id.".into()))

@@ -111,12 +111,15 @@ fn filename(id: Uuid) -> String {
 }
 
 fn check_receipt(receipt: &Value, filename: &str, size: u64) -> Result<(), Error> {
-    if receipt["print_started"] == true || receipt["print_queued"] == true {
-        return Err(Error::UnexpectedPrint);
+    match (
+        receipt["print_started"].as_bool(),
+        receipt["print_queued"].as_bool(),
+    ) {
+        (Some(true), _) | (_, Some(true)) => return Err(Error::UnexpectedPrint),
+        (Some(false), Some(false)) => {}
+        _ => return Err(Error::Unverified),
     }
     if receipt["action"] != "create_file"
-        || receipt["print_started"] != false
-        || receipt["print_queued"] != false
         || receipt["item"]["root"] != "gcodes"
         || receipt["item"]["path"] != filename
         || receipt["item"]["size"] != size

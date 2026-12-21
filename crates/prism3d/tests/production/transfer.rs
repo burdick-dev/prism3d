@@ -31,6 +31,7 @@ enum Reply {
     PauseUpload,
     Rewritten,
     WrongPath,
+    MissingFlag,
     Started,
     Queued,
     Lost,
@@ -147,6 +148,7 @@ async fn upload(
         }
         Reply::Oversized => return (StatusCode::CREATED, " ".repeat(65537)).into_response(),
         Reply::WrongPath => receipt["item"]["path"] = json!("other.gcode"),
+        Reply::MissingFlag => receipt["print_queued"] = Value::Null,
         Reply::Started => receipt["print_started"] = json!(true),
         Reply::Queued => receipt["print_queued"] = json!(true),
         _ => {}
@@ -269,7 +271,12 @@ async fn unsafe_or_ambiguous_receipts_are_not_success() {
     let w = Workshop::new().await;
     let printer = w.printer().await;
     let device = connect(&w, printer).await;
-    let replies = [Reply::WrongPath, Reply::Oversized, Reply::Redirect];
+    let replies = [
+        Reply::WrongPath,
+        Reply::MissingFlag,
+        Reply::Oversized,
+        Reply::Redirect,
+    ];
     for reply in replies {
         let job = reserve(&w, printer, original()).await;
         *device.reply.lock().unwrap() = reply;
@@ -406,6 +413,40 @@ async fn a_slow_transfer_does_not_block_another_printer_on_the_same_request() {
     assert_eq!(two.unwrap(), Staged::Uploaded);
     slow.assert_transfers(1);
     other.assert_transfers(1);
+}
+
+#[tokio::test]
+async fn a_retried_submission_cannot_substitute_a_different_digest() {
+    let w = Workshop::new().await;
+    let key = Uuid::new_v4();
+    let mut selection = original();
+    w.group(key, vec![selection.clone()]).await.unwrap();
+    selection.original_sha256[0] ^= 1;
+    assert!(matches!(
+        w.group(key, vec![selection]).await,
+        Err(Error::Conflict)
+    ));
+    assert_eq!(w.queue().await.len(), 1);
+}
+
+#[tokio::test]
+async fn dropping_a_request_during_the_probe_does_not_upload() {
+    let w = Workshop::new().await;
+    let printer = w.printer().await;
+    let device = connect(&w, printer).await;
+    let job = reserve(&w, printer, original()).await;
+    *device.reply.lock().unwrap() = Reply::PauseProbe;
+    tokio::select! {
+        () = device.probing.notified() => {}
+        early = stage(&w, job) => panic!("transfer finished before probe: {early:?}"),
+        () = tokio::time::sleep(Duration::from_secs(5)) => panic!("no probe"),
+    }
+    *device.reply.lock().unwrap() = Reply::Normal;
+    device.resume.notify_one();
+    // Waiting for the next command on the same session proves the first
+    // has returned, without sleeping or assuming a particular poll interval.
+    assert_eq!(stage(&w, job).await.unwrap(), Staged::Uploaded);
+    device.assert_transfers(1);
 }
 
 #[tokio::test]

@@ -69,6 +69,74 @@ async fn a_license_link_alone_labels_the_initial_save_without_becoming_license_t
     assert_eq!(captured["license"], terms);
 }
 
+// Simulate interruption between writing project.json and committing the receipt.
+async fn forget_publication(api: &Api, id: Uuid) {
+    sqlx::query("delete from project_working_directories where project_id=$1")
+        .bind(id)
+        .execute(api.pool())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn retry_recovers_only_exact_published_license_variants_without_rewriting_them() {
+    let storage = Rustfs::start().await;
+    let (api, writer, mut plan) = start(&storage).await;
+    let terms = "https://example.org/terms";
+    plan["entries"][0]["attribution"] = json!({"license_url": terms});
+    let receipt = submit(&api, writer, &plan, 201).await;
+    let id = uuid(&receipt["project_id"]);
+    let status = working::status(&api, id, writer).await;
+    let directory = status["directory"].as_str().unwrap();
+    let key = format!("{directory}/project.json");
+    let original =
+        String::from_utf8(working::object(&storage, directory, "project.json").await).unwrap();
+    let interim = original.replacen("\"license\": null", &format!("\"license\": \"{terms}\""), 1);
+    assert_ne!(interim, original);
+
+    for (document, expected) in [
+        (format!("{interim}\n"), 409),
+        (interim, 200),
+        (original, 200),
+    ] {
+        forget_publication(&api, id).await;
+        overwrite_blob(&storage, &key, document.clone().into_bytes().into()).await;
+        api.prepare_directory(id, writer, expected).await;
+        assert_eq!(
+            working::object(&storage, directory, "project.json").await,
+            document.as_bytes()
+        );
+        let after = working::status(&api, id, writer).await;
+        assert_eq!(after["generation"], status["generation"]);
+        assert_eq!(after["ready"], expected == 200);
+        if expected == 200 {
+            let response = api.get(&format!("/{id}/project.json"), Some(writer)).await;
+            assert_eq!(response.bytes().await.unwrap(), document.as_bytes());
+        }
+    }
+}
+
+#[tokio::test]
+async fn retry_never_accepts_a_url_in_place_of_license_text() {
+    let storage = Rustfs::start().await;
+    let (api, writer, mut plan) = start(&storage).await;
+    let terms = "https://example.org/terms";
+    plan["entries"][0]["attribution"]["license_url"] = json!(terms);
+    let receipt = submit(&api, writer, &plan, 201).await;
+    let id = uuid(&receipt["project_id"]);
+    let status = working::status(&api, id, writer).await;
+    let directory = status["directory"].as_str().unwrap();
+    let original =
+        String::from_utf8(working::object(&storage, directory, "project.json").await).unwrap();
+    let changed = original.replacen("My terms", terms, 1);
+    assert_ne!(changed, original);
+    forget_publication(&api, id).await;
+    let key = format!("{directory}/project.json");
+    overwrite_blob(&storage, &key, changed.into_bytes().into()).await;
+    api.prepare_directory(id, writer, 409).await;
+    assert_eq!(working::status(&api, id, writer).await["ready"], false);
+}
+
 #[tokio::test]
 async fn license_text_keeps_precedence_and_other_files_never_supply_the_summary() {
     let storage = Rustfs::start().await;

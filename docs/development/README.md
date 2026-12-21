@@ -218,7 +218,9 @@ Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by ea
 
 ### Per-revision credit
 
-The project summary's `license` describes **only the initial revision**. Prefer supplied license text, then embedded license text, then the supplied `license_url`. Return null if none is known. The URL is display text, not a request to fetch it or a substitute for the listing URL. New snapshots capture this summary. Keep the working `project.json` top-level `license` text-only so a retry reproduces the same generation's bytes. Look up a license URL in the revision's `attribution`, not the working summary.
+The project summary's `license` describes **only the initial revision**. Prefer supplied license text, then embedded license text, then the supplied `license_url`. Return null if none is known. The URL is display text, not a request to fetch it or a substitute for the listing URL. New snapshots capture this summary.
+
+New working `project.json` files keep the top-level `license` text-only. Look up the URL in revision `attribution` so optional credit cannot crowd out the 4 MiB baseline. If publication stopped after writing the URL-based summary from #526 but before recording the receipt, **Retry update** can also recognize that exact document byte for byte. It never writes that variant or replaces different bytes at the same generation.
 
 When a new project's initial file has a listing, the plan can include optional `discovery` with `title`, `snippet` and `thumbnail_url` from that search result. These are presentation fallbacks, not author or license claims. The browser omits them when the initial listing is cleared or changed. The service limits each field to 4,096 UTF-8 bytes, keeps only trusted Brave previews and includes the normalized fallback in retry identity. Old plans without this field keep the same fingerprint. An existing project keeps its presentation.
 

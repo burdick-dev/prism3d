@@ -207,6 +207,7 @@ struct Working {
     source_url: Option<String>,
     creator: Option<String>,
     license: Option<String>,
+    license_url: Option<String>,
     ready: bool,
 }
 
@@ -221,11 +222,13 @@ impl Working {
                     p.working_generation as generation, p.support_folders as folders,
                     r.source_url, coalesce(r.creator, details.embedded->>'creator') as creator,
                     coalesce(r.license, details.embedded->>'license') as license,
+                    credit.attribution #>> '{user,license_url}' as license_url,
                     coalesce(w.generation=p.working_generation and w.location_revision=p.location_revision,false) as ready
              from projects p join project_files f on f.project_id=p.id
              join project_file_revisions r on r.file_id=f.id
              join project_imports i on i.revision_id=r.id
              left join project_revision_presentations details on details.revision_id=r.id
+             left join project_revision_credits credit on credit.revision_id=r.id
              left join project_working_directories w on w.project_id=p.id
              where p.id=$1",
         ).bind(id).fetch_one(&mut **tx).await?)
@@ -306,11 +309,23 @@ async fn publish(
         incoming,
     };
     manifest.publish(&mut publication, &mut tx).await?;
-    let bytes = manifest.bytes()?;
+    let mut bytes = manifest.bytes()?;
     work.check_current(&mut tx).await?;
-    backend
-        .publish_manifest(&work.directory(), bytes.clone(), id, work.generation)
-        .await?;
+    let directory = work.directory();
+    if let Err(error) = backend
+        .publish_manifest(&directory, bytes.clone(), id, work.generation)
+        .await
+    {
+        // #526 briefly wrote the URL into the summary. A crash before record()
+        // can leave that exact document in storage. Never write the variant.
+        if error.0 != StatusCode::CONFLICT {
+            return Err(error);
+        }
+        bytes = manifest
+            .interim_bytes(work.license_url.as_deref())
+            .ok_or(error)?;
+        backend.verify_manifest(&directory, &bytes).await?;
+    }
     work.record(&mut tx, bytes).await?;
     tx.commit().await?;
     Ok(())

@@ -132,6 +132,24 @@ fn check_receipt(directory: &str, expected: &[u8]) -> Result<(), ApiError> {
 }
 
 impl Backend {
+    /// Verify a possible publication receipt without ever creating or replacing it.
+    pub(in crate::library) async fn verify_manifest(
+        &self,
+        directory: &str,
+        expected: &[u8],
+    ) -> Result<(), ApiError> {
+        check_receipt(directory, expected)?;
+        match self {
+            Self::S3(bucket) => bucket
+                .matches_manifest(&format!("{directory}/{MANIFEST}"), expected)
+                .await?
+                .then_some(())
+                .ok_or_else(changed),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Filesystem(fs) => fs.verify_manifest(directory, expected).await,
+        }
+    }
+
     pub(in crate::library) async fn scan_working(
         &self,
         directory: &str,

@@ -9,6 +9,14 @@ use crate::library::worker::Reader;
 use crate::three_mf;
 
 impl Filesystem {
+    pub(in crate::library::storage) async fn verify_manifest(
+        &self,
+        directory: &str,
+        expected: &[u8],
+    ) -> Result<(), ApiError> {
+        self.inspect(directory, expected, |_, _| Ok(())).await
+    }
+
     pub(in crate::library::storage) async fn scan_working(
         &self,
         directory: &str,

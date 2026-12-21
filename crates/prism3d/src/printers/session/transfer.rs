@@ -111,6 +111,10 @@ impl Command {
             .await
             .map_err(|_| Error::Unverified)??;
         if !fresh {
+            #[cfg(unix)]
+            if !self.reply.is_closed() {
+                transfer.record_bed_check(guard).await?;
+            }
             return Ok(Staged::Present);
         }
         transfer.record_receipt(guard, Receipt::Verified).await?;

@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode};
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::transfer::{MAX_GCODE, Selection};
+use super::transfer::{MAX_GCODE, Selection, Transfer};
 use super::{Action, AppState, Claim, Error, Format, Plate, Requirements, Source, Staged, begin};
 
 #[derive(Clone)]
@@ -113,12 +113,16 @@ impl ArtifactStaging {
         headers: &HeaderMap,
         job: Uuid,
     ) -> Result<Staged, Error> {
-        let mut selection = Selection::load(state, headers, job).await?;
+        let selection = Selection::load(state, headers, job).await?;
+        self.original(selection).await?.send(state).await
+    }
+
+    pub(super) async fn original(&self, mut selection: Selection) -> Result<Transfer, Error> {
         selection.staging = Some(self.clone());
         let bytes = self
             .fetch(&selection.artifact()?, "original", MAX_GCODE)
             .await?;
-        selection.send(state, bytes).await
+        selection.transfer(bytes).await
     }
 
     pub(super) async fn digest(

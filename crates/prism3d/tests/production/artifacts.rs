@@ -9,6 +9,9 @@ use tokio::fs;
 
 use super::*;
 
+#[path = "bed.rs"]
+mod bed;
+
 struct Projects {
     db: test_support::Postgres,
     directory: tempfile::TempDir,

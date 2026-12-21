@@ -117,6 +117,7 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
 pub(crate) struct Binding {
     pub revision: Uuid,
     pub model: Option<String>,
+    pub bed_revision: Uuid,
 }
 
 /// A production reservation cannot displace observed work. This snapshot
@@ -126,7 +127,7 @@ pub(crate) async fn lock_idle(
     id: Uuid,
 ) -> sqlx::Result<Option<Binding>> {
     let idle = sqlx::query_as::<_, Binding>(
-        "select connection_revision as revision,model from printers where id=$1 and address is not null
+        "select connection_revision as revision,model,bed_revision from printers where id=$1 and address is not null
          and status='connected' and job_state='standby' for share",
     )
     .bind(id)

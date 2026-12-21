@@ -2,6 +2,8 @@
 // move between them.
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useStandaloneFilament } from "../host";
+import { CATALOG, MY_SPOOLS } from "./remembered-search";
 
 export type Place = { path: string; search: string };
 
@@ -33,7 +35,15 @@ export function navigate(to: string, replace = false) {
 export function usePlace(): Place {
   const current = useSyncExternalStore(subscribe, href);
   const url = new URL(current, window.location.origin);
-  return { path: url.pathname.replace(/\/+$/, ""), search: url.search };
+  const path = url.pathname.replace(/\/+$/, "");
+  if (useStandaloneFilament()) {
+    // Don't remember a hidden filter or carry a printer slot through the catalog.
+    if ((path === "/filament" || path === MY_SPOOLS) && url.searchParams.get("in") === "printers") {
+      url.searchParams.delete("in");
+    }
+    if (path.startsWith(`${CATALOG}/`)) url.searchParams.delete("from");
+  }
+  return { path, search: url.search };
 }
 
 /** Set when the app has moved to another page, until that page's heading takes focus. */

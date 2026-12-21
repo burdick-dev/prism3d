@@ -4,6 +4,7 @@ import { Chip } from "../catalog/filters";
 import { grams } from "../data/format";
 import { type ArchiveReason, archiveSpool, type Changed, useUpSpool } from "../data/spool-changes";
 import type { Spool } from "../data/spools";
+import { WithPrinters } from "../frame";
 import { DeleteSpool } from "./delete-spool";
 import "./finished.css";
 
@@ -59,7 +60,10 @@ export function FinishedWithIt({
           <div className="spool-finish-row">
             <div>
               <h4>Mark as used up</h4>
-              <p>Sets it to 0 g and archives it, whatever the scale says. Its NFC and RFID tags are released.</p>
+              <p>
+                Sets it to 0 g and archives it, whatever the scale says. Its NFC<WithPrinters> and RFID</WithPrinters>{" "}
+                tags are released.
+              </p>
             </div>
             <button
               type="button"

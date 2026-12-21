@@ -2,13 +2,15 @@ import { useState } from "react";
 import { Banner } from "../../ui";
 import { useArrivalFocus } from "../data/location";
 import { type Climate, usePlaceClimate } from "../data/place-climate";
-import { type Chip, getPlaces, type PlaceCard, type Places as PlacesAnswer } from "../data/places";
+import type { Chip, PlaceCard, Places as PlacesAnswer } from "../data/places";
 import { type Layout, layout } from "../data/printer-places";
-import { keys, refresh, useRead } from "../data/query";
+import { keys, refresh } from "../data/query";
 import { useNarrow } from "../data/use-narrow";
+import { usePlaces } from "../data/use-places";
 import { unreadSpools } from "../data/use-spools";
 import { RecordDrying } from "../drying/record-drying";
 import { Sections, StockChange } from "../frame";
+import { useStandaloneFilament } from "../host";
 import { Assignments } from "./assign-spool";
 import { EditOrder } from "./edit-order";
 import { NotPlacedCard } from "./not-placed";
@@ -24,14 +26,6 @@ import "./printer-card.css";
 
 export const PLACES = "/filament/places";
 
-/**
- * Places, read again after a change; the last answer stays on screen while the next one loads.
- */
-function usePlaces() {
-  const { value, error } = useRead<PlacesAnswer>(keys.places, getPlaces);
-  return { places: value, error: error ? unreadSpools : null, reload: () => void refresh(keys.places) };
-}
-
 type Open =
   | { kind: "add" }
   | { kind: "edit"; place: PlaceCard }
@@ -43,7 +37,8 @@ type Open =
  * their AMS units and external holders (#123 step 5.4, ADR 0019; Figma: Laptop 230:2426, Phone 237:2559).
  */
 export function Places() {
-  const { places, error, reload } = usePlaces();
+  const { value: places, error } = usePlaces();
+  const reload = () => void refresh(keys.places);
   const climate = usePlaceClimate();
   const [open, setOpen] = useState<Open>(null);
   const [ordering, setOrdering] = useState(false);
@@ -58,7 +53,7 @@ export function Places() {
         onAdd={() => setOpen({ kind: "add" })}
       />
       <Sections current="Places" />
-      {error ? <Banner>{error}</Banner> : null}
+      {error ? <Banner>{unreadSpools}</Banner> : null}
       {places ? (
         <Assignments places={places}>
           <Columns
@@ -173,13 +168,16 @@ function PlacesHeader({
   onAdd: () => void;
 }) {
   const heading = useArrivalFocus<HTMLHeadingElement>();
+  const detail = useStandaloneFilament()
+    ? "Where every spool is: shelves, cabinets and dryers."
+    : "Where every spool is: shelves, cabinets, dryers, AMS units and printers.";
   return (
     <header className="filament-header spools-header">
       <div>
         <h1 ref={heading} tabIndex={-1}>
           Filament
         </h1>
-        {narrow ? null : <p>Where every spool is: shelves, cabinets, dryers, AMS units and printers.</p>}
+        {narrow ? null : <p>{detail}</p>}
       </div>
       <StockChange>
         <div className="places-actions">

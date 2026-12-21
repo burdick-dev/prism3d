@@ -2,6 +2,7 @@ import { useState } from "react";
 import { counted } from "../data/format";
 import { dayOf, type InvoiceLine, type InvoiceReview, money } from "../data/invoice";
 import { mySpoolsAddress } from "../data/remembered-search";
+import { useStandaloneFilament } from "../host";
 import { Link } from "../link";
 import { BundleCard } from "./bundle-card";
 import { type Edit, type Edits, editedLines, isBundle, type Screen, spoolsOf, totalOf, withCount } from "./edits";
@@ -11,12 +12,15 @@ import { LineCard } from "./line-card";
 import { type ScreenContext, ScreenView, titles } from "./review-screens";
 
 const readers: Record<NonNullable<InvoiceReview["vendor"]>, string> = {
-  bambu_lab: "Bambu Lab parser · No AI",
-  prusa: "Prusa parser · No AI",
+  bambu_lab: "Bambu Lab parser",
+  prusa: "Prusa parser",
 };
 
 /** Who read the file: a vendor's parser, or the person's model. */
-const readerOf = (vendor: InvoiceReview["vendor"]) => (vendor ? readers[vendor] : "Read with AI");
+function readerOf(vendor: InvoiceReview["vendor"], standalone: boolean) {
+  if (!vendor) return "Read with AI";
+  return standalone ? readers[vendor] : `${readers[vendor]} · No AI`;
+}
 
 type Props = {
   name: string;
@@ -90,6 +94,7 @@ type LinesProps = {
 };
 
 function Lines({ name, review, note, lines, edits, open, onAgain, onOpen, onScreen, onImport }: LinesProps) {
+  const reader = readerOf(review.vendor, useStandaloneFilament());
   const currency = review.order.currency;
   const card = (line: InvoiceLine, at: number) =>
     isBundle(line) ? (
@@ -111,7 +116,7 @@ function Lines({ name, review, note, lines, edits, open, onAgain, onOpen, onScre
         main={
           <section className="invoice-lines" aria-labelledby="invoice-lines">
             <h2 id="invoice-lines" className="invoice-eyebrow">
-              {readerOf(review.vendor)} · {name}
+              {reader} · {name}
             </h2>
             {/* The file's lines never change while shown, so their place identifies them. */}
             {lines.map(card)}

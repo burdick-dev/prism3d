@@ -4,10 +4,12 @@ import { navigate, useArrivalFocus } from "../data/location";
 import { usePlaceClimate } from "../data/place-climate";
 import { placeSearch, placeViewFrom, shownOf } from "../data/place-view";
 import { type OnePlace as Answer, getPlace, kilograms } from "../data/places";
+import { inPrinter } from "../data/printer-places";
 import { keys, refresh, useRead } from "../data/query";
 import { gridOf } from "../data/spots";
 import { unreadSpools } from "../data/use-spools";
 import { RecordDrying } from "../drying/record-drying";
+import { useStandaloneFilament } from "../host";
 import { Link } from "../link";
 import { OnePlaceHeader } from "./one-place-header";
 import { type Change, Count, Opened, Results, ShowChips, Tools } from "./one-place-parts";
@@ -22,7 +24,11 @@ import "./places.css";
 /** One place, by its code, read again by `reload`; its last answer stays on screen meanwhile. */
 function usePlace(which: string) {
   const { value, error } = useRead<Answer>(keys.place(which), () => getPlace(which));
-  return { answer: value, error, reload: () => void refresh(keys.place(which)) };
+  const reload = () => void refresh(keys.place(which));
+  if (useStandaloneFilament() && value && inPrinter(value.place)) {
+    return { answer: null, error: "Place not found.", reload };
+  }
+  return { answer: value, error: error ? unreadSpools : null, reload };
 }
 
 /**
@@ -55,7 +61,7 @@ export function OnePlace({ which, search }: { which: string; search: string }) {
     return (
       <>
         {back}
-        {error ? <Banner>{unreadSpools}</Banner> : <p className="quiet">Loading…</p>}
+        {error ? <Banner>{error}</Banner> : <p className="quiet">Loading…</p>}
       </>
     );
   }
@@ -73,7 +79,7 @@ export function OnePlace({ which, search }: { which: string; search: string }) {
         onDry={() => setDrying(true)}
       />
       {/* Reading it again failed: the last answer stays, said to be old. */}
-      {error ? <Banner>{unreadSpools}</Banner> : null}
+      {error ? <Banner>{error}</Banner> : null}
       <dl className="spool-counts">
         <Count label="Spools" value={String(all.length)} />
         <Count label="Filaments" value={String(shelf.groups.length)} />

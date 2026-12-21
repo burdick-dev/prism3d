@@ -3,6 +3,7 @@ import { Banner } from "../../ui";
 import { day } from "../data/format";
 import { type Changed, removeSpool, restoreSpool, unremoveSpool } from "../data/spool-changes";
 import type { Spool } from "../data/spools";
+import { WithPrinters } from "../frame";
 import { weighingOf } from "./weigh";
 
 const reasons: Record<string, string> = { given_away: "Given away", damaged: "Damaged", other: "Archived" };
@@ -100,7 +101,9 @@ function PutBack({ spool, change }: { spool: Spool; change: Change }) {
           {change.busy ? "Putting back…" : "Put back"}
         </button>
       </div>
-      <p className="spool-note">Its NFC and RFID tags stay released; link them again if it keeps them.</p>
+      <p className="spool-note">
+        Its NFC<WithPrinters> and RFID</WithPrinters> tags stay released; link them again if it keeps them.
+      </p>
       <Problem error={change.error} />
     </form>
   );

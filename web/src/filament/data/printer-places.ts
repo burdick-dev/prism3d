@@ -24,7 +24,7 @@ export type PrinterGroup = { printer: PlacePrinter; units: PlaceCard[]; holders:
 /** Storage in your order, dryers among it; the printers; and AMS units no printer reports now. */
 export type Layout = { storage: PlaceCard[]; printers: PrinterGroup[]; detached: PlaceCard[] };
 
-const inPrinter = (place: PlaceCard) => place.kind === "ams" || place.kind === "external";
+export const inPrinter = (place: Pick<PlaceCard, "kind">) => place.kind === "ams" || place.kind === "external";
 
 /** An old holder can still contain inventory, but no longer feeds a printer. */
 const grouped = (place: PlaceCard) => place.printer !== null && place.attached;

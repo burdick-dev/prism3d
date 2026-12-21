@@ -1,10 +1,20 @@
 import type { ReactNode } from "react";
 import { useAccess } from "../access";
 import { catalogAddress, mySpoolsAddress } from "./data/remembered-search";
+import { useStandaloneFilament } from "./host";
 import { Link } from "./link";
 
 export function StockChange({ children }: { children: ReactNode }) {
   return useAccess().role === "guest" ? null : children;
+}
+
+/** Printer-specific instructions don't apply to an inventory without printer integration. */
+export function WithPrinters({ children }: { children: ReactNode }) {
+  return useStandaloneFilament() ? null : children;
+}
+
+export function ProductName() {
+  return useStandaloneFilament() ? "Filament by Prism3D" : "Prism3D";
 }
 
 const sections = () => [

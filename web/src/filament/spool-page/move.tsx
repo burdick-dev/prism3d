@@ -1,12 +1,12 @@
 import { type FormEvent, useState } from "react";
 import { Banner } from "../../ui";
 import { grams } from "../data/format";
-import { getPlaces, moveSpool, type PlaceCard, type Places, returnSpool, type SpotChoice } from "../data/places";
+import { moveSpool, type PlaceCard, returnSpool, type SpotChoice } from "../data/places";
 import { layout, moveDetail as printerDetail } from "../data/printer-places";
-import { keys, useRead } from "../data/query";
 import { nameOf } from "../data/spool-names";
 import { HOLDING, type Spool } from "../data/spools";
 import { type Grid, gridOf, kindParts } from "../data/spots";
+import { usePlaces } from "../data/use-places";
 import { SpoolDialog } from "./dialog";
 import { homeNote, useChoice } from "./move-choice";
 import { PositionPicker, SpotPicker } from "./spot-picker";
@@ -107,7 +107,7 @@ export function Move({
   onMoved: (spool: Spool) => void;
   onClose: () => void;
 }) {
-  const { value, error: unread } = useRead<Places>(keys.places, getPlaces);
+  const { value, error: unread } = usePlaces();
   const choice = useChoice(spool);
   // A refusal belongs to the choice it was for; changing the place or spot clears it.
   const chosen = `${choice.chosen}:${choice.column}:${choice.row}:${choice.position}`;

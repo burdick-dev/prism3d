@@ -1,3 +1,4 @@
+pub mod accounting;
 mod artifacts;
 mod bundle;
 mod credit;
@@ -123,6 +124,11 @@ fn public_routes() -> Router<Library> {
         )
         .route("/api/projects/inbox", get(inbox::list))
         .route("/api/projects/library/{id}", get(detail))
+        .route("/api/projects/library/{id}/usage", get(accounting::usage))
+        .route(
+            "/api/projects/library/{id}/revisions/{revision}/usage",
+            get(accounting::usage),
+        )
         .merge(working::routes())
         .merge(policies::routes())
         .merge(snapshots::routes())

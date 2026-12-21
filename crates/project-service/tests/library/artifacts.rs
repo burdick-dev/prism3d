@@ -192,6 +192,43 @@ async fn standalone_bgcode_requires_verified_content_and_preserves_unknown_metad
 }
 
 #[tokio::test]
+async fn a_private_package_counts_at_its_location_but_never_in_another_profiles_report() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let owner = Uuid::new_v4();
+    let location = local::location(&api, owner).await;
+    let data = package(&[("Metadata/plate_7.gcode", TOOLPATH)]);
+    let project = response_json(
+        local::send(
+            &api,
+            owner,
+            local::upload(Uuid::new_v4(), location, FILE_NAME, &data),
+        )
+        .await,
+        201,
+    )
+    .await;
+    let path = format!("/{}/usage", project_id(&project));
+    let before = response_json(api.get(&path, Some(owner)).await, 200).await;
+    let other = Uuid::new_v4();
+    let form = selection(Uuid::new_v4(), location, FILE_NAME, &data);
+    let saved = response_json(send(&api, other, form).await, 201).await;
+    let after = response_json(api.get(&path, Some(owner)).await, 200).await;
+    assert_eq!(before, after);
+    assert_eq!(after["project"]["shared_bytes"], 0);
+    response_json(get(&api, owner, uuid(&saved["id"]), "").await, 404).await;
+    let report = project_service::accounting::location(api.pool(), location)
+        .await
+        .unwrap();
+    assert_eq!(report.blob_count, 6);
+    assert_eq!(report.payload_bytes, report.shared_bytes);
+    assert_eq!(
+        report.payload_bytes,
+        before["project"]["payload_bytes"].as_u64().unwrap()
+    );
+}
+
+#[tokio::test]
 async fn a_sliced_package_keeps_plate_identity_parts_and_the_exact_zip() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;

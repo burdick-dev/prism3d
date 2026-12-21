@@ -22,6 +22,7 @@ use crate::app::AppState;
 use crate::error;
 use crate::error::ApiError;
 use crate::error::ApiResult;
+use crate::permissions::{self, Action};
 use crate::sign_in::current_profile;
 use store::Chosen;
 use store::Feature;
@@ -112,6 +113,14 @@ async fn choose(
     let mut change = store::begin(&state.pool, profile, Feature::Invoice)
         .await
         .map_err(error::internal("start changing model choices"))?;
+    // Another tab may have held the choice lock past revocation. Serialize
+    // this save with removal of the profile or its exact sign-in credential.
+    if !permissions::recheck(&state, &headers, &mut change, Action::Personal(profile))
+        .await
+        .map_err(error::internal("authorize model choices"))?
+    {
+        return Err(ApiError::Status(StatusCode::UNAUTHORIZED));
+    }
     let (preferred, backup) = merged(&mut change, profile, picks).await?;
     store::save(&mut change, profile, Feature::Invoice, preferred, backup)
         .await

@@ -235,3 +235,46 @@ async fn bundled_filament_never_mounts_ai_routes() {
         assert_eq!(service.fetch(path).await.status(), 404);
     }
 }
+
+#[tokio::test]
+async fn a_model_change_waiting_for_another_tab_cannot_outlive_its_passkey() -> sqlx::Result<()> {
+    let (service, person) = local::with_member().await;
+    let (_, shared) = service
+        .post(PROVIDERS, connection(&provider().await, None))
+        .await;
+    let pick = json!({"preferred":{"provider":shared["id"],"model":"first"}});
+    let mut other_tab = service.pool.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text || ':invoice', 0))")
+        .bind(person.id)
+        .execute(&mut *other_tab)
+        .await?;
+    let request = person.client(0).put(service.url(MODELS)).json(&pick);
+    let saving = tokio::spawn(request.send());
+    // Wait for authentication to complete and the save to queue behind us.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !sqlx::query_scalar::<_, bool>(
+            "select exists (select 1 from pg_locks where not granted and locktype='advisory'
+             and pg_backend_pid() = any(pg_blocking_pids(pid)))",
+        )
+        .fetch_one(&mut *other_tab)
+        .await
+        .unwrap()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("save queued behind the other tab");
+    sqlx::query("delete from passkeys where id=$1")
+        .bind(person.passkey)
+        .execute(&mut *other_tab)
+        .await?;
+    other_tab.commit().await?;
+    let response = saving.await.unwrap().unwrap();
+    assert_eq!(response.status(), 401);
+    let saved: i64 = sqlx::query_scalar("select count(*) from ai_model_choices")
+        .fetch_one(&service.pool)
+        .await?;
+    assert_eq!(saved, 0);
+    Ok(())
+}

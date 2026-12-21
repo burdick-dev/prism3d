@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { clockAt } from "../data/card-text";
 import { STREAM } from "../data/changes";
+import { noDetails } from "../data/details";
 import { combineFleet } from "../data/prusa-links";
 import { successfulPrinterList } from "../data/query";
 import { WorkshopScreen } from "../screen";
@@ -34,7 +36,9 @@ const cloud = {
   connection: "Personal account",
   state: "PRINTING",
   online: true,
-  checked_at: "2026-12-20T12:00:00Z",
+  get checked_at() {
+    return new Date().toISOString();
+  },
   telemetry: { progress_percent: 54 },
   can_manage_camera: true,
   camera: { id: "5d62ec87-ecac-4480-9776-ebec51845f67", kind: "rtsp" as const, shown: "rtsp://192.168.1.72/live" },
@@ -63,17 +67,24 @@ test("no association by name, stale connection, other protocol or mismatched ID"
 
 test("one card prefers local data and keeps the private camera and account out of shared state", async () => {
   const { stream } = open();
-  await screen.findByText(/Prusa Connect on standby/);
+  await screen.findByText(/PrusaLink \+ Prusa Connect · synced/);
   expect(screen.getByRole("button", { name: "All printers: 1" })).toBeTruthy();
   expect(screen.getByText("38%")).toBeTruthy();
   expect(screen.queryByText("54%")).toBeNull();
   expect(screen.getByRole("button", { name: "Camera on Workshop Core" })).toBeTruthy();
   expect(successfulPrinterList()).toEqual([local]);
   await act(async () => stream.send("printer", { ...local, status: "unavailable" }));
-  expect(await screen.findByText(/Cloud monitoring only/)).toBeTruthy();
+  const fallback = await screen.findByRole("button", { name: /Prusa Connect only · synced/ });
+  expect(screen.getByText(/controls are off/)).toBeTruthy();
+  expect(fallback.getAttribute("data-state")).toBe("fallback");
+  await userEvent.setup().click(fallback);
+  expect(screen.getByText("Not answering")).toBeTruthy();
+  expect(screen.getByText(/All current readings/)).toBeTruthy();
   expect(screen.getByText("54%")).toBeTruthy();
   expect(screen.queryByText("38%")).toBeNull();
-  expect(screen.queryByRole("button", { name: /pause|stop|resume/i })).toBeNull();
+  for (const name of ["Pause", "Stop"]) {
+    expect(screen.getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(true);
+  }
   expect(screen.getByRole("heading", { name: local.name })).toBeTruthy();
   expect(screen.getByText(cloud.connection)).toBeTruthy();
   await act(async () => stream.send("printer", local));
@@ -83,9 +94,251 @@ test("one card prefers local data and keeps the private camera and account out o
   expect(successfulPrinterList()).toEqual([local]);
 });
 
+const readings = {
+  firmware: "6.4.1",
+  nozzle_diameter_mm: 0.6,
+  progress_percent: 54,
+  time_remaining_seconds: 1800,
+  nozzle_temperature_c: 220,
+  nozzle_target_temperature_c: 225,
+  bed_temperature_c: 50,
+  bed_target_temperature_c: 60,
+};
+
+function linkedCard(changes: Partial<typeof local>, snapshot = {}) {
+  const shared = { ...local, ...changes };
+  const api = workshop([shared]);
+  const stream = api.stream(STREAM);
+  const personal = { ...cloud, checked_at: new Date().toISOString(), telemetry: readings, ...snapshot };
+  api.route(`GET ${path}`, { body: { printers: [personal] } });
+  render(<WorkshopScreen />);
+  return { api, stream, shared, personal };
+}
+
+test("a finished local print keeps the plate prompt, not an old cloud job or targets", async () => {
+  const { shared } = linkedCard({
+    job_state: "complete",
+    job_name: null,
+    job_progress: null,
+    bed_temp: 35,
+    toolheads: [{ label: "T1", temperature: 34, target: 0, active: false }],
+  });
+  await screen.findByText(/Firmware 6.4.1/);
+  expect(screen.getByText(/0.6 mm/)).toBeTruthy();
+  expect(screen.getByText("Finished")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Plate cleared" })).toBeTruthy();
+  expect(screen.queryByText("Ready to print")).toBeNull();
+  expect(screen.queryByText("54%")).toBeNull();
+  expect(screen.queryByText(/30 m left|60°|225°/)).toBeNull();
+  expect(successfulPrinterList()).toEqual([shared]);
+});
+
+test("Connect fills only missing values, identifies the source and never enters the local cache", async () => {
+  const { shared, stream, personal } = linkedCard({
+    job_started_at: Date.now() / 1000 - 300,
+    job_progress: null,
+    bed_temp: 52,
+    toolheads: [{ label: "T1", temperature: 212, target: 0, active: false }],
+  });
+  const user = userEvent.setup();
+  const sync = await screen.findByRole("button", { name: /PrusaLink \+ Prusa Connect · synced/ });
+  expect(sync.querySelector("time")?.dateTime).toBe(personal.checked_at);
+  expect(sync.querySelectorAll("svg")).toHaveLength(1);
+  expect(document.querySelectorAll(".temps svg, .job-block svg")).toHaveLength(0);
+  await user.click(sync);
+  const panel = within(screen.getByRole("dialog", { name: "Reading sources" }));
+  expect(panel.getByText(/Printer status · Nozzle temperature · Nozzle target · Bed temperature/)).toBeTruthy();
+  expect(panel.getByText(/Progress · Time left · Bed target/)).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(document.activeElement).toBe(sync);
+  expect(screen.getByText("54%")).toBeTruthy();
+  expect(screen.getByText("30 m left")).toBeTruthy();
+  const bed = screen.getByRole("button", { name: /Bed.*52°.*60°/ });
+  await user.click(bed);
+  expect(screen.getByText("Target from Prusa Connect")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Set temperature" })).toBeNull();
+  await user.click(bed);
+  expect(screen.getByRole("button", { name: /Nozzle.*212°.*cooling/ })).toBeTruthy();
+  expect(screen.queryByText("220°")).toBeNull();
+  expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+  expect(successfulPrinterList()).toEqual([shared]);
+  await act(async () =>
+    stream.send("printer", {
+      ...shared,
+      job_progress: 0,
+      remaining_seconds: 0,
+      details: { ...noDetails, bed_target: 0 },
+    }),
+  );
+  expect(screen.getByText("0%")).toBeTruthy();
+  expect(screen.queryByText("30 m left")).toBeNull();
+  expect(screen.getByRole("button", { name: /Bed.*52°.*cooling/ })).toBeTruthy();
+  await user.click(sync);
+  expect(screen.queryByText(/Progress · Time left · Bed target/)).toBeNull();
+  expect(screen.getByText(/Printer status · Progress · Time left/)).toBeTruthy();
+  await act(async () => window.dispatchEvent(new Event("pagehide")));
+  expect(screen.queryByText(/Firmware 6.4.1/)).toBeNull();
+  expect(screen.getByText("0%")).toBeTruthy();
+});
+
+test("a missing local temperature appears read-only with its local target, not a new heater control", async () => {
+  linkedCard(
+    {
+      job_state: "standby",
+      bed_temp: null,
+      details: { ...noDetails, bed_target: 0 },
+      toolheads: [{ label: "T1", temperature: 40, target: null, active: false }],
+    },
+    { state: "IDLE" },
+  );
+  await screen.findByText(/PrusaLink \+ Prusa Connect · synced/);
+  expect(screen.getByText("50°")).toBeTruthy();
+  expect(screen.getByText("cooling")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Bed.*50°/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Nozzle.*40°.*225°/ })).toBeTruthy();
+  expect(screen.queryByText("54%")).toBeNull();
+  await userEvent.setup().click(screen.getByRole("button", { name: /PrusaLink \+ Prusa Connect/ }));
+  expect(screen.getByText("Printer status · Nozzle temperature · Bed target")).toBeTruthy();
+  expect(screen.getByText(/Bed temperature · Nozzle target/)).toBeTruthy();
+});
+
+test.each([{ stale: true }, { online: false }, { checked_at: "2020-01-01T00:00:00Z" }])(
+  "ignore stale or offline Connect values %j",
+  async (snapshot) => {
+    const { personal } = linkedCard(
+      { job_started_at: Date.now() / 1000 - 60, job_progress: null, bed_temp: 50 },
+      snapshot,
+    );
+    const pill = await screen.findByRole("button", { name: /PrusaLink · Prusa Connect last synced/ });
+    expect(pill.querySelector("time")?.dateTime).toBe(personal.checked_at);
+    expect(screen.getByText("target not reported")).toBeTruthy();
+    expect(screen.getByText("finish time not reported")).toBeTruthy();
+    expect(screen.queryByText(/54%|30 m left|220°|Firmware 6.4.1/)).toBeNull();
+  },
+);
+
+test("a linked printer without a successful check has no sync time or Connect readings", async () => {
+  linkedCard({ job_progress: null }, { checked_at: null });
+  const sync = await screen.findByRole("button", { name: "PrusaLink · Prusa Connect not synced yet" });
+  expect(sync.querySelector("time")).toBeNull();
+  expect(screen.queryByText(/54%|Firmware 6.4.1/)).toBeNull();
+  await userEvent.setup().click(sync);
+  expect(screen.getByText("No current readings")).toBeTruthy();
+});
+
+test.each([
+  ["printing", "PRINTING", 30],
+  ["paused", "PAUSED", 60],
+  ["standby", "IDLE", 300],
+] as const)("live %s fields expire independently of hardware", (job_state, state, seconds) => {
+  const now = Date.now();
+  const shared = { ...local, job_state, job_started_at: now / 1000 - 120 };
+  const snapshot = { ...cloud, state, checked_at: new Date(now).toISOString(), telemetry: readings };
+  const at = (ms: number) => combineFleet([shared], [snapshot], null, now + ms);
+  const before = at(seconds * 1000 - 1);
+  expect(before.expires).toBe(now + seconds * 1000);
+  expect([...before.links.values()][0].extra?.targets.get("Bed")).toBe(60);
+  const expired = at(seconds * 1000);
+  const [link] = expired.links.values();
+  expect(link.fresh).toBe(false);
+  expect(link.extra?.targets.size).toBe(0);
+  expect(link.extra?.hardware).toContain("Firmware 6.4.1");
+  expect(expired.expires).toBe(now + 86_400_000);
+  expect([...at(86_400_000).links.values()][0].extra).toBeUndefined();
+});
+
+test("a paused fallback keeps Resume disabled and expires after one minute", async () => {
+  const checked = new Date(Date.now() - 40_000).toISOString();
+  const { shared, personal } = linkedCard({ status: "unavailable" }, { checked_at: checked, state: "PAUSED" });
+  await screen.findByText(/Prusa Connect only · synced/);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Resume" }).disabled).toBe(true);
+  const { fleet } = combineFleet([shared], [personal], null, Date.parse(checked) + 60_000);
+  expect(fleet[0]).toMatchObject({ reading: { tone: "offline" }, progress: null, remaining: null });
+});
+
+test("when both connections are stale, the newer cloud sighting is historical, not a live job", async () => {
+  const now = Date.now();
+  const checked = now - 90_000;
+  linkedCard(
+    { status: "unavailable", offline_since: now / 1000 - 600 },
+    { checked_at: new Date(checked).toISOString() },
+  );
+  await screen.findByText(/Prusa Connect last synced/);
+  expect(screen.getByText(`Trying to reconnect · last seen ${clockAt(checked / 1000)}`)).toBeTruthy();
+  expect(screen.getByText(`50° at ${clockAt(checked / 1000)}`)).toBeTruthy();
+  expect(screen.queryByText(/54%|30 m left|Firmware 6.4.1/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Offline: 1" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Camera on Workshop Core" })).toBeTruthy();
+});
+
+test("a previous Connect check cannot override newer local evidence on disconnect", async () => {
+  const now = Date.now();
+  linkedCard(
+    { status: "unavailable", offline_since: now / 1000 - 3, bed_temp: 43 },
+    { checked_at: new Date(now - 12_000).toISOString() },
+  );
+  await screen.findByText(/Prusa Connect last synced/);
+  expect(screen.getByText(`43° at ${clockAt(now / 1000 - 3)}`)).toBeTruthy();
+  expect(screen.getByText("Was printing · 38%")).toBeTruthy();
+  expect(screen.queryByText(/54%|30 m left/)).toBeNull();
+});
+
+test("a snapshot predating the current job supplies hardware only", async () => {
+  linkedCard(
+    { job_started_at: Date.now() / 1000, job_progress: null },
+    { checked_at: new Date(Date.now() - 5000).toISOString() },
+  );
+  await screen.findByText(/Firmware 6.4.1/);
+  expect(screen.queryByText(/54%|30 m left|220°/)).toBeNull();
+});
+
+test("a matching print can use a Connect finish time without inventing remaining seconds", async () => {
+  const finish = new Date(Date.now() + 1_800_000).toISOString();
+  const { stream, shared } = linkedCard(
+    { job_started_at: Date.now() / 1000 - 300, remaining_seconds: null },
+    { telemetry: { estimated_end: finish, bed_target_temperature_c: 0 } },
+  );
+  await screen.findByText(/Est. finish/);
+  expect(screen.getByText(/Est. finish/).querySelector("time")?.dateTime).toBe(finish);
+  expect(screen.getByText("38%")).toBeTruthy();
+  expect(screen.queryByText(/m left/)).toBeNull();
+  await act(async () => stream.send("printer", { ...shared, job_state: "paused" }));
+  expect(screen.queryByText(/Est. finish/)).toBeNull();
+});
+
+test("when only the target is reported by Connect, local zeroes still win", async () => {
+  const { stream, shared } = linkedCard(
+    { job_state: "standby", bed_temp: 35, nozzle_temp: 34 },
+    { state: "READY", telemetry: { bed_target_temperature_c: 0, nozzle_target_temperature_c: 0 } },
+  );
+  const sync = await screen.findByRole("button", { name: /PrusaLink \+ Prusa Connect · synced/ });
+  await userEvent.setup().click(sync);
+  expect(screen.getByText("Bed target · Nozzle target")).toBeTruthy();
+  expect(screen.getAllByText("off")).toHaveLength(2);
+  await act(async () => stream.send("printer", { ...shared, details: { ...noDetails, bed_target: 0 } }));
+  expect(screen.getByText("Nozzle target")).toBeTruthy();
+  expect(screen.getAllByText("off")).toHaveLength(2);
+});
+
+test("a server-requested supplement can refresh while local controls remain available", async () => {
+  const { api, personal } = linkedCard(
+    { job_started_at: Date.now() / 1000 - 120, job_progress: null },
+    { stale: true, supplement_due: true },
+  );
+  api.route(`POST ${path}/poll`, () => {
+    api.route(`GET ${path}`, { body: { printers: [{ ...personal, stale: false, supplement_due: false }] } });
+    return { status: 204 };
+  });
+  await screen.findByText(/Prusa Connect last synced/);
+  await screen.findByText(/Firmware 6.4.1/, {}, { timeout: 2200 });
+  expect(screen.getByText("54%")).toBeTruthy();
+  expect(api.sent("POST", `${path}/poll`).map((p) => p.body)).toEqual([account]);
+  expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+});
+
 test("a local command always addresses the actual workshop printer, never the linked binding", async () => {
   const { api } = open();
-  await screen.findByText(/Prusa Connect on standby/);
+  await screen.findByText(/PrusaLink \+ Prusa Connect · synced/);
   const control = `/api/printers/${local.id}/controls`;
   api.route(`POST ${control}`, { status: 204 });
   await userEvent.setup().click(screen.getByRole("button", { name: "Pause" }));
@@ -96,7 +349,7 @@ test("a local command always addresses the actual workshop printer, never the li
 test("unlinking only the personal connection keeps the local session and removes the private camera", async () => {
   const { api } = open();
   const user = userEvent.setup();
-  await screen.findByText(/Prusa Connect on standby/);
+  await screen.findByText(/PrusaLink \+ Prusa Connect · synced/);
   await user.click(screen.getByRole("button", { name: `Actions for ${local.name}` }));
   await user.click(screen.getByRole("button", { name: "Manage Prusa Connect" }));
   const settings = within(screen.getByRole("dialog", { name: "Manage Prusa Connect" }));
@@ -116,7 +369,7 @@ test("unlinking only the personal connection keeps the local session and removes
 
 test("one visible demand per account; a late result cannot restore a hidden visit", async () => {
   const { api, stream } = open();
-  await screen.findByText(/Prusa Connect on standby/);
+  await screen.findByText(/PrusaLink \+ Prusa Connect · synced/);
   const pending = Promise.withResolvers<{ status: number }>();
   api.route(`POST ${path}/poll`, () => pending.promise);
   const polls = () => api.sent("POST", `${path}/poll`).map(({ body }) => body);
@@ -147,7 +400,7 @@ test("a single demand updates two cloud printers and keeps stale readings marked
 
 test("expired automatic check clears the private list without touching the workshop", async () => {
   const { api, stream } = open();
-  await screen.findByText(/Prusa Connect on standby/);
+  await screen.findByText(/PrusaLink \+ Prusa Connect · synced/);
   api.route(`POST ${path}/poll`, () => {
     api.route(`GET ${path}`, { status: 401 });
     return { status: 401 };
@@ -187,7 +440,7 @@ test("the personal edit dialog opens a separate workshop review, then reloads bo
   await user.click(screen.getByRole("button", { name: "Review sharing" }));
   await user.click(screen.getByRole("checkbox", { name: "Share this printer with the workshop" }));
   await user.click(screen.getByRole("button", { name: "Connect and share" }));
-  expect(await screen.findByText(/Prusa Connect on standby/)).toBeTruthy();
+  expect(await screen.findByText(/PrusaLink \+ Prusa Connect · synced/)).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getAllByRole("article")).toHaveLength(1);
 });

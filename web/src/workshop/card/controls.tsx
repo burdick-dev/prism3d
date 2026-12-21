@@ -50,35 +50,40 @@ export function CardControls({
 const transportLabels = { pause: "Pause", resume: "Resume" } as const;
 
 function JobControls({ can, actions }: { can: ReturnType<typeof availableControls>; actions: CardControlActions }) {
-  const { busy, onControl, onStop, onJog, onHome } = actions;
+  const { onJog, onHome } = actions;
   // A job that can be stopped gets exactly one transport action, even when it is offline.
   if (can.stop) {
     const control = can.pause ? "pause" : "resume";
-    const label = transportLabels[control];
-    const disabled = busy || !can.online || can.monitoring;
-    return (
-      <div className="card-job-actions">
-        <IconAction
-          key={control}
-          className="card-icon-button"
-          aria-label={label}
-          hint={`${label} print`}
-          disabled={disabled}
-          onClick={() => onControl(control)}
-        >
-          <TransportIcon action={label} />
-        </IconAction>
-        <Button type="button" variant="secondary" className="stop" disabled={disabled} onClick={onStop}>
-          <TransportIcon action="Stop" />
-          Stop
-        </Button>
-      </div>
-    );
+    return <TransportControls control={control} actions={can.online && !can.monitoring ? actions : undefined} />;
   }
 
   const { motion } = can;
   if (!motion || !onJog || !onHome) return null;
   return <JogControl motion={motion} onJog={onJog} onHome={onHome} disabled={can.monitoring} />;
+}
+
+/** No handlers are passed to the read-only fallback card. */
+export function TransportControls({ control, actions }: { control: "pause" | "resume"; actions?: CardControlActions }) {
+  const label = transportLabels[control];
+  const disabled = !actions || actions.busy;
+  return (
+    <div className="card-job-actions">
+      <IconAction
+        key={control}
+        className="card-icon-button"
+        aria-label={label}
+        hint={`${label} print`}
+        disabled={disabled}
+        onClick={() => actions?.onControl(control)}
+      >
+        <TransportIcon action={label} />
+      </IconAction>
+      <Button type="button" variant="secondary" className="stop" disabled={disabled} onClick={actions?.onStop}>
+        <TransportIcon action="Stop" />
+        Stop
+      </Button>
+    </div>
+  );
 }
 
 const paths = {

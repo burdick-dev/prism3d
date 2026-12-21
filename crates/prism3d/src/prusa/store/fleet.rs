@@ -62,8 +62,9 @@ pub(in crate::prusa) struct Snapshot {
     state: Option<String>,
     telemetry: Option<Json<Telemetry>>,
     checked_at: DateTime<Utc>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    stale: bool,
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    polling: poll::Status,
     #[sqlx(skip)]
     can_manage_camera: bool,
     #[sqlx(skip)]
@@ -91,11 +92,12 @@ pub(in crate::prusa) async fn list(
     let mut rows = sqlx::query_as::<_, Snapshot>(
         "select p.*, a.revision, a.name as connection,
                 (coalesce(l.seen_at > p.checked_at and l.status = 'unavailable', false)
-                 or p.poll_retry_at is not null
-                 or exists(select from prusa_poll_due d where d.id = p.id)) as stale,
+                 or p.poll_retry_at is not null or d.id is not null) as stale,
+                (d.supplement is true and prusa_poll_ready(a)) as supplement_due,
                 l.id as local_id, l.connection_revision as local_revision from prusa_printers p
          join prusa_accounts a on a.profile_id = p.profile_id and a.id = p.account_id
          left join prusa_local_matches l on l.prusa_hardware = p.hardware
+         left join prusa_poll_due d on d.id = p.id
          where p.profile_id = $1 and a.revision = any($2) and a.sealed_grant is not null
          and p.verified_revision = a.revision
          order by p.checked_at desc, p.id",

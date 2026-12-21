@@ -1,12 +1,18 @@
 import type { ReactNode } from "react";
 import { Banner, Button } from "../../ui";
+import { clockAt } from "../data/card-text";
 import type { PersonalPrinter } from "../data/fleet-printer";
+import type { PrusaLink } from "../data/prusa-links";
 import { type PrusaFleet, usePrusaAction } from "../data/use-prusa-fleet";
 import { CardCameraFeed } from "./card-camera";
+import { TransportControls } from "./controls";
 import type { PrinterDisclosure } from "./details-disclosure";
+import { CardJob } from "./job";
 import { CameraHeaderButton, type CameraSlot, PrinterCardFrame } from "./printer-card";
 import { useCloudActions, useLocalMatch } from "./prusa-connections";
 import { PrusaJob, PrusaTemperatures } from "./prusa-readings";
+import { PrusaSources } from "./prusa-sources";
+import { LastReadings, LastTemperatures } from "./temperatures";
 import "./prusa-card.css";
 
 type Props = {
@@ -19,9 +25,9 @@ type Props = {
 
 export function PrusaCard({ printer, fleet, disclosure, headerAction, cameraSlot }: Props) {
   const { snapshot, reading } = printer;
-  const { busy, run, notice } = usePrusaAction(snapshot, fleet);
   const actions = useCloudActions(snapshot);
   const linked = useLocalMatch(printer.id);
+  const offline = linked?.fresh ? undefined : linked;
   return (
     <PrinterCardFrame
       printer={printer}
@@ -30,28 +36,60 @@ export function PrusaCard({ printer, fleet, disclosure, headerAction, cameraSlot
       headerAction={headerAction}
       cameraButton={<CameraHeaderButton printer={printer} cameraSlot={cameraSlot} />}
       actions={actions}
-      details={<ConnectionDetails printer={printer} />}
-      footer={
-        <div className="prusa-check">
-          <p className="job-detail">
-            {snapshot.stale && <strong>Saved readings · </strong>}
-            Last checked <time dateTime={snapshot.checked_at}>{new Date(snapshot.checked_at).toLocaleString()}</time>
-          </p>
-          <Button type="button" variant="secondary" disabled={busy} onClick={() => run("refresh")}>
-            {busy ? "Refreshing…" : "Refresh"}
-          </Button>
-          {notice && <Banner>{notice}</Banner>}
-        </div>
-      }
+      details={<ConnectionDetails printer={printer} offline={offline} />}
+      footer={<PrusaCheck printer={printer} fleet={fleet} linked={!!linked} />}
     >
+      {linked && <PrusaSources link={linked} />}
       {cameraSlot ? cameraSlot.feed : <CardCameraFeed printer={printer} />}
-      {linked && <p className="job-detail prusa-route">PrusaLink unavailable · Cloud monitoring only</p>}
-      <PrusaJob printer={printer} />
+      {offline ? <OfflineJob link={offline} printer={printer} /> : <PrusaJob printer={printer} linked={!!linked} />}
     </PrinterCardFrame>
   );
 }
 
-function ConnectionDetails({ printer }: { printer: PersonalPrinter }) {
+function PrusaCheck({ printer, fleet, linked }: Props & { linked: boolean }) {
+  const { snapshot, reading } = printer;
+  const { busy, run, notice } = usePrusaAction(snapshot, fleet);
+  const control = linked && fallbackControl(reading.tone);
+  return (
+    <div className="prusa-check card-controls">
+      {control && <TransportControls control={control} />}
+      {!linked && snapshot.checked_at && (
+        <p className="job-detail">
+          {snapshot.stale && <strong>Saved readings · </strong>}
+          Last checked <time dateTime={snapshot.checked_at}>{new Date(snapshot.checked_at).toLocaleString()}</time>
+        </p>
+      )}
+      <Button type="button" variant="secondary" disabled={busy} onClick={() => run("refresh")}>
+        {busy ? "Refreshing…" : "Refresh"}
+      </Button>
+      {notice && <Banner>{notice}</Banner>}
+    </div>
+  );
+}
+
+function fallbackControl(tone: PersonalPrinter["reading"]["tone"]) {
+  if (tone === "printing") return "pause";
+  return tone === "paused" ? "resume" : undefined;
+}
+
+function OfflineJob({ link, printer }: { link: PrusaLink; printer: PersonalPrinter }) {
+  if (link.lastCloud == null) return <CardJob printer={link.local} state="offline" />;
+  return (
+    <>
+      <PrusaJob printer={printer} linked />
+      <p className="job-detail">Trying to reconnect · last seen {clockAt(link.lastCloud)}</p>
+    </>
+  );
+}
+
+function ConnectionDetails({ printer, offline }: { printer: PersonalPrinter; offline?: PrusaLink }) {
+  if (offline) {
+    return offline.lastCloud != null ? (
+      <LastReadings readings={offline.cloud.temperatures} at={offline.lastCloud} />
+    ) : (
+      <LastTemperatures printer={offline.local} />
+    );
+  }
   const { snapshot, temperatures, diameter, firmware } = printer;
   return (
     <>

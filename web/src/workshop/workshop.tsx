@@ -1,5 +1,5 @@
 import "./workshop.css";
-import { useRef } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { Banner, Button, PageHeader } from "../ui";
 import { FleetFloatingViewer } from "./cameras/fleet-floating-viewer";
 import type { CardActions } from "./card/printer-card";
@@ -53,10 +53,21 @@ export function Workshop(props: WorkshopProps) {
   );
 }
 
+/** Expire private readings even if polling returns identical data or stalls. */
+function useReadingExpiry(expires: number) {
+  const [, expire] = useReducer((tick: number) => tick + 1, 0);
+  useEffect(() => {
+    if (!Number.isFinite(expires)) return;
+    const timer = setTimeout(expire, Math.max(0, expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expires]);
+}
+
 function WorkshopFleet({ shared, personal }: { shared: WorkshopProps; personal: PrusaFleet }) {
   const { printers, models, view, display, onChange, onAdd, actionsFor } = shared;
   // Combine only for display. Private snapshots never join the workshop query or shared controls.
-  const { fleet, links } = combineFleet(printers, personal.printers, models);
+  const { fleet, links, expires } = combineFleet(printers, personal.printers, models);
+  useReadingExpiry(expires);
   const results = fleetResults(fleet, view);
   const cameraLayout = useCameraLayout(fleet, results, display);
   const camerasButton = useRef<HTMLButtonElement>(null);

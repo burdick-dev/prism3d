@@ -2,9 +2,11 @@ import { type CSSProperties, useCallback, useEffect, useRef, useState } from "re
 import { type Caption, clockAt, readingCaption } from "../data/card-text";
 import { aboutHeater, type PrinterError } from "../data/errors";
 import { idle as isIdle, type Printer } from "../data/printers";
+import type { PrusaLink } from "../data/prusa-links";
 import { enclosureReadings, type Reading, toolheadReadings } from "../data/readings";
 import { type HeaterActions, HeaterPanel } from "./heater-panel";
 import { CautionMark } from "./place-message";
+import { SnapshotTile } from "./prusa-readings";
 import { CardSection } from "./section";
 
 /**
@@ -13,22 +15,34 @@ import { CardSection } from "./section";
  * at a time. A heater a message is about shows it on its tile, whether or not a job is running
  * (Figma, Printer messages: Heater fault), and its panel says what is wrong.
  */
-export function Temperatures({ printer, actions = {} }: { printer: Printer; actions?: HeaterActions }) {
+export function Temperatures({
+  printer,
+  actions = {},
+  link,
+}: {
+  printer: Printer;
+  actions?: HeaterActions;
+  link?: PrusaLink;
+}) {
+  const extra = link?.extra;
   /** The tile whose panel is open, by label; its reading is looked up afresh on each poll. */
   const [opened, setOpened] = useState<string | null>(null);
   const close = useCallback(() => setOpened(null), []);
   const readings = [...toolheadReadings(printer), ...enclosureReadings(printer)];
-  if (readings.length === 0) return null;
+  const count = readings.length + (extra?.missing.length ?? 0);
+  if (count === 0) return null;
   const idle = isIdle(printer);
   const heated = (reading: Reading) => !!reading.heater && (printer.settable ?? []).includes(reading.heater);
   const message = (reading: Reading) => (reading.heater && printer.errors?.find(aboutHeater(reading.heater))) || null;
   return (
     <CardSection title="Temperatures">
-      <div className="temps" style={{ "--tiles": Math.min(4, readings.length) } as CSSProperties}>
+      <div className="temps" style={{ "--tiles": Math.min(4, count) } as CSSProperties}>
         {readings.map((reading) => (
           <div key={reading.label} className="tile-anchor">
             <Tile
               reading={reading}
+              linked={!!link}
+              savedTarget={extra?.targets.get(reading.label)}
               heated={heated(reading)}
               message={message(reading)}
               open={opened === reading.label}
@@ -39,6 +53,7 @@ export function Temperatures({ printer, actions = {} }: { printer: Printer; acti
                 key={reading.label}
                 printer={printer}
                 reading={reading}
+                savedTarget={extra?.targets.get(reading.label)}
                 message={message(reading)}
                 idle={idle}
                 actions={actions}
@@ -47,6 +62,9 @@ export function Temperatures({ printer, actions = {} }: { printer: Printer; acti
             ) : null}
           </div>
         ))}
+        {extra?.missing.map((reading) => (
+          <SnapshotTile key={reading.label} reading={reading} />
+        ))}
       </div>
     </CardSection>
   );
@@ -54,20 +72,24 @@ export function Temperatures({ printer, actions = {} }: { printer: Printer; acti
 
 function Tile({
   reading,
+  linked,
+  savedTarget,
   heated,
   message,
   open,
   onPress,
 }: {
   reading: Reading;
+  linked: boolean;
+  savedTarget?: number;
   /** Whether Prism3D can set this heater, so a missing target is unknown rather than absent. */
   heated: boolean;
   message: PrinterError | null;
   open: boolean;
   onPress: () => void;
 }) {
-  const caption = readingCaption(reading, heated || reading.target != null);
-  const reached = useJustReached(caption);
+  const caption = tileCaption(reading, heated, linked, savedTarget);
+  const reached = useJustReached(liveCaption(caption, savedTarget));
   return (
     <button
       type="button"
@@ -91,6 +113,19 @@ function Tile({
       ) : null}
     </button>
   );
+}
+
+function tileCaption(reading: Reading, heated: boolean, linked: boolean, savedTarget?: number) {
+  const target = reading.target ?? savedTarget;
+  if (linked && target == null && (reading.label === "Bed" || reading.label === "Nozzle")) {
+    return { text: "target not reported" };
+  }
+  return readingCaption({ ...reading, target }, heated || target != null);
+}
+
+// A snapshot isn't evidence that the local heater just reached its target.
+function liveCaption(caption: Caption | null, savedTarget?: number) {
+  return savedTarget == null ? caption : null;
 }
 
 /**
@@ -122,8 +157,11 @@ function useJustReached(caption: Caption | null) {
  */
 export function LastTemperatures({ printer }: { printer: Printer }) {
   const readings = [...toolheadReadings(printer), ...enclosureReadings(printer)];
+  return <LastReadings readings={readings} at={printer.offline_since} />;
+}
+
+export function LastReadings({ readings, at }: { readings: Reading[]; at?: number | null }) {
   if (readings.length === 0) return null;
-  const at = printer.offline_since;
   return (
     <CardSection title="Temperatures">
       <div className="temps last" style={{ "--tiles": Math.min(4, readings.length) } as CSSProperties}>

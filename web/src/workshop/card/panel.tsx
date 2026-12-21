@@ -65,6 +65,8 @@ export function Panel({
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
   const done = useRef(onClose);
   done.current = () => {
+    // While a phone sheet is modal the browser cannot focus its opener.
+    if (modal) dialog.current?.close?.();
     onClose();
     opener?.focus();
   };

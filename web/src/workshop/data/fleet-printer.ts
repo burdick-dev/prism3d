@@ -75,11 +75,17 @@ function numberIn(value: number | null | undefined, min: number, max: number) {
   return value != null && Number.isFinite(value) && value >= min && value <= max ? value : null;
 }
 
-function temperatures({ telemetry }: PrusaPrinter): Reading[] {
+export function cloudHeater({ telemetry }: PrusaPrinter, heater: "nozzle" | "bed") {
+  return {
+    value: numberIn(telemetry?.[`${heater}_temperature_c`], -273.15, 1000),
+    target: numberIn(telemetry?.[`${heater}_target_temperature_c`], 0, 1000),
+  };
+}
+
+function temperatures(snapshot: PrusaPrinter): Reading[] {
   const readings: Reading[] = [];
   for (const heater of ["nozzle", "bed"] as const) {
-    const value = numberIn(telemetry?.[`${heater}_temperature_c`], -273.15, 1000);
-    const target = numberIn(telemetry?.[`${heater}_target_temperature_c`], 0, 1000);
+    const { value, target } = cloudHeater(snapshot, heater);
     if (value !== null) readings.push({ label: heater === "nozzle" ? "Nozzle" : "Bed", value, target });
   }
   return readings;
@@ -100,8 +106,12 @@ export function snapshotTimeLeft(seconds: number) {
   return seconds < 60 ? "<1 m left" : formatLeft(seconds);
 }
 
+export function snapshotCheck({ checked_at }: PrusaPrinter) {
+  return checked_at ? `Last checked ${new Date(checked_at).toLocaleString()}` : "Not synced yet";
+}
+
 export function personalPrinter(snapshot: PrusaPrinter, models: PrinterModel[] | null): PersonalPrinter {
-  const status = reading(snapshot);
+  const status = snapshot.checked_at ? reading(snapshot) : reading({ ...snapshot, online: false });
   const firmware = snapshot.telemetry?.firmware;
   const camera = snapshot.camera;
   return {

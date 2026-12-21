@@ -4,6 +4,7 @@ import { noDetails } from "../data/details";
 import { doorRaised, printerMessages, ranOutSlot } from "../data/errors";
 import type { FleetPrinter } from "../data/fleet-printer";
 import { availableControls, idle, type Printer, type Reach, reach } from "../data/printers";
+import type { PrusaLink } from "../data/prusa-links";
 import type { Outcome } from "../data/requests";
 import type { PrinterPowerReading } from "../data/use-power-readings";
 import { CameraButton } from "./camera";
@@ -19,6 +20,7 @@ import { CardJob } from "./job";
 import { Machine } from "./machine";
 import { CardMenu } from "./menu";
 import { useConnectionMenu, useLocalMatch } from "./prusa-connections";
+import { PrusaSources } from "./prusa-sources";
 import { CardNozzles } from "./readings";
 import { LastTemperatures, Temperatures } from "./temperatures";
 
@@ -74,13 +76,13 @@ export function PrinterCard({
       disclosure={disclosure}
       cameraButton={online && <CameraHeaderButton printer={source} cameraSlot={cameraSlot} />}
       headerAction={headerAction}
-      details={<CardReadings printer={printer} state={state} actions={actions} />}
+      details={<CardReadings printer={printer} state={state} actions={actions} link={link} />}
       footer={
         <CardControls printer={printer} actions={actions} powerReading={powerReading} refreshPower={refreshPower} />
       }
     >
+      {link && <PrusaSources link={link} />}
       {cameraSlot ? cameraSlot.feed : online && <CardCameraFeed printer={source} onControl={actions?.onControl} />}
-      {link && <p className="job-detail prusa-route">PrusaLink · Local · Prusa Connect on standby</p>}
       {online ? (
         <CardFacts
           details={details}
@@ -92,6 +94,7 @@ export function PrinterCard({
       <ControlAccess printer={printer} onEdit={actions?.onEdit} />
       <CardJob
         printer={printer}
+        link={link}
         state={state}
         onPlateCleared={actions?.onPlateCleared}
         offerRecovery={!!actions}
@@ -172,7 +175,7 @@ export function CameraHeaderButton({ printer, cameraSlot }: { printer: FleetPrin
 }
 
 /** The temperatures, toolheads, fans and filament, one under another. */
-function CardReadings({ printer, state, actions }: Part) {
+function CardReadings({ printer, state, actions, link }: Part & { link?: PrusaLink }) {
   if (state === "offline") return <LastTemperatures printer={printer} />;
   const details = printer.details ?? noDetails;
   const monitoring = availableControls(printer).monitoring;
@@ -181,6 +184,7 @@ function CardReadings({ printer, state, actions }: Part) {
     <>
       <Temperatures
         printer={printer}
+        link={link}
         actions={{
           onSetTemperature: monitoring ? undefined : actions?.onSetTemperature,
           onSetAirDuct,

@@ -467,6 +467,14 @@ Only Admins can change the Home Assistant connection, discover devices, configur
 
 The Home Assistant upgrade applies migrations at startup even if no connection is configured. Before upgrading, take a restorable backup of the shared Postgres database. If the upgrade needs correction, prefer a forward release with both services' migration histories intact. Replacing the binaries alone with pre-integration versions is not a rollback: SQLx rejects applied versions those binaries do not know. If reverting to those binaries is unavoidable, stop workshop writes and preserve a backup of the upgraded database before restoring the pre-upgrade backup and starting the matching old versions of both services. Restoring that older backup does not keep workshop writes made since it was taken. Do not edit the SQLx history to make an older binary start.
 
+## Filament backend mode
+
+`FILAMENT_MODE` selects the database and printer integration at startup. Unset or `bundled` keeps the existing workshop behavior. `standalone` starts the inventory backend on a separate, initially empty Postgres schema. Do not point it at a workshop database or change the mode to convert an installation. Unknown modes and incompatible migration histories stop startup.
+
+Standalone uses `DATABASE_URL`, `PRISM3D_PUBLIC_URL` for label links and the same catalog and web-root configuration as the bundle. `FILAMENT_BIND` defaults to `127.0.0.1:8080` in standalone mode and must be loopback. This is a **private development backend**, not a sign-in service. Use an isolated test environment with a trusted proxy; never expose this listener to users. See [workshop permissions](workshop-permissions.md).
+
+The service runs inventory, change streams, scoped client operations and Spoolman without a printer worker. Printer slots, live RFID discovery and workshop climate bindings are not mounted. The standalone Home Assistant connection is [#492](https://github.com/burdick-dev/prism3d/issues/492). Run `cargo test -p filament-service standalone` to exercise these paths with disposable Postgres and fixtures.
+
 ## Filament catalog and library
 
 Filament details come from the [Open Filament Database](https://openfilamentdatabase.org) (MIT). The image build downloads it and runs `scripts/filaments.ts`, which keeps only what the details show and writes `filaments.json` with the dataset's license to `/usr/share/prism3d/`. `PRISM3D_FILAMENTS` points the service at another copy. Without one, which is usual in development, the details show only what the printer reports. To try it locally, run `bun scripts/filaments.ts /tmp/filaments`, then `export PRISM3D_FILAMENTS=/tmp/filaments/filaments.json` before starting the service.

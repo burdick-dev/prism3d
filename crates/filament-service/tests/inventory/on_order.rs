@@ -49,6 +49,63 @@ fn codes(list: &Value) -> Vec<&str> {
 }
 
 #[tokio::test]
+async fn standalone_receives_and_labels_stock_without_exposing_the_order_or_tag_to_guests() {
+    let service = support::standalone().await;
+    let color = format!("/api/filament/catalog/colors/{BASIC_RED}");
+    let code = service.add(on_order()).await;
+    let ordered = service.get("/api/filament/spools/on-order").await;
+    assert_eq!(codes(&ordered), [code.as_str()]);
+    assert_eq!(service.get(&color).await["owned"], 0);
+
+    let home = shelf(&service).await;
+    let (status, body) = receive(&service, &[&code], json!({ "place": home, "row": 2 })).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(service.get(&color).await["owned"], 1);
+    let label = service
+        .fetch(&format!(
+            "/api/filament/labels/spools/{code}.png?slot4=home"
+        ))
+        .await;
+    assert_eq!(label.status(), 200);
+    assert_eq!(
+        crate::labels::scan(&label.bytes().await.unwrap()),
+        format!("https://prism3d.example/filament/s/{code}")
+    );
+
+    let path = format!("/api/filament/spools/{code}");
+    let tags = format!("{path}/tags");
+    let tag = json!({ "value": "04:A2:5B:7C:91:3E:80" });
+    let guest = reqwest::Client::new();
+    let denied = guest
+        .post(service.url(&tags))
+        .json(&tag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), 403);
+    let (status, body) = service.post(&tags, tag.clone()).await;
+    assert_eq!(status, 200, "{body}");
+    let spool = service.get(&path).await;
+    assert_eq!(spool["order_number"], "BL-10482");
+    assert_eq!(spool["tags"][0]["kind"], "nfc");
+    assert_eq!(spool["tags"][0]["value"], tag["value"]);
+    assert_eq!(
+        support::kinds(&spool),
+        ["added", "received", "moved", "tag_added"]
+    );
+
+    let response = guest.get(service.url(&path)).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let visible = response.json::<Value>().await.unwrap();
+    assert_eq!(visible["code"], code);
+    assert_eq!(visible["place"]["code"], home);
+    assert!(visible["order_number"].is_null());
+    assert!(visible["seller"].is_null());
+    assert_eq!(visible["tags"], json!([]));
+    assert_eq!(visible["history"], json!([]));
+}
+
+#[tokio::test]
 async fn a_spool_on_order_is_listed_on_its_own_and_counts_in_no_stock() {
     let service = service().await;
     let code = service.add(on_order()).await;

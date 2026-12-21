@@ -9,6 +9,14 @@ pub enum Mode {
 }
 
 impl Mode {
+    pub(crate) fn parse(value: Option<&str>) -> Result<Self, String> {
+        match value {
+            None | Some("bundled") => Ok(Self::Bundled),
+            Some("standalone") => Ok(Self::Standalone),
+            Some(_) => Err("FILAMENT_MODE must be bundled or standalone".into()),
+        }
+    }
+
     pub(crate) fn has_printers(self) -> bool {
         self == Self::Bundled
     }

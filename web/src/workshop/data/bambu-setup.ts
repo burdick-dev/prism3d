@@ -2,7 +2,7 @@ import { loginPath } from "../../sign-in/flow";
 import type { DeveloperMode } from "./printers";
 import { savedOutcome } from "./requests";
 
-export type PrinterDraft = Record<string, string | boolean>;
+export type PrinterDraft = Record<string, string | boolean | number | null>;
 type CheckOutcome = { mode: DeveloperMode; notice?: never } | { mode?: never; notice: string };
 
 /** A check only reads the printer's status. It never saves the draft or sends a test command. */

@@ -18,6 +18,7 @@ pub(in crate::printers) struct Discovery {
 
 #[derive(Serialize)]
 pub(in crate::printers) struct Choices {
+    revision: Uuid,
     source: String,
     automatic: Option<String>,
     cameras: Vec<Choice>,
@@ -72,6 +73,10 @@ impl Discovery {
             "automatic" => self.automatic_camera.as_deref()?,
             source => source.strip_prefix("uid:")?,
         };
+        self.find(uid)
+    }
+
+    fn find(&self, uid: &str) -> Option<(usize, &Webcam)> {
         self.devices()
             .iter()
             .enumerate()
@@ -80,6 +85,17 @@ impl Discovery {
 
     pub fn source(&self) -> Option<Source> {
         let (_, camera) = self.selected()?;
+        self.device_source(camera)
+    }
+
+    /// Test the draft choice against the current private report, never a browser-supplied URL.
+    pub(super) fn candidate(&self, uid: Option<&str>) -> Option<Source> {
+        let uid = uid.or(self.automatic_camera.as_deref())?;
+        let (_, camera) = self.find(uid)?;
+        self.device_source(camera)
+    }
+
+    fn device_source(&self, camera: &Webcam) -> Option<Source> {
         if let Some(endpoint) = &camera.signaling {
             return Some(Source::Webrtc {
                 endpoint: endpoint.clone(),
@@ -129,6 +145,7 @@ impl Discovery {
             })
             .collect();
         Choices {
+            revision: self.webcam_revision,
             source: if custom {
                 "custom".into()
             } else {

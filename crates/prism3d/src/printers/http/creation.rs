@@ -51,6 +51,7 @@ impl<'a> NewPrinter<'a> {
         Ok(Self {
             name,
             location,
+            camera_rotation: None,
             target: Target {
                 address,
                 secret: Some(secret),

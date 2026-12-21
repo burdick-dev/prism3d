@@ -2,6 +2,8 @@
 //! from what the feed keeps (an RTSP camera's codec, init segment, and frames since the last key
 //! frame, or an MJPEG camera's last frame). A camera is closed a while after its last viewer leaves.
 
+mod capture;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -48,26 +50,6 @@ impl Viewer {
         Some(piece)
     }
 
-    /// The camera's newest picture: the one it already holds, or else the first it sends. A
-    /// camera with key frames far apart can hold one that a new viewer could not start from.
-    /// A camera that failed is forgotten, so a viewer of one starts a new feed with none.
-    async fn still(&mut self) -> Result<Still, Failure> {
-        if let Some(still) = self.watch.feed.still() {
-            return Ok(still);
-        }
-        loop {
-            match self.next().await {
-                Some(Piece::Frame { .. }) => {}
-                Some(Piece::Failed(failure)) => return Err(failure),
-                None => return Err(Failure::Unreachable),
-                Some(Piece::Codec(_) | Piece::Init(_)) => continue,
-            }
-            if let Some(still) = self.watch.feed.still() {
-                return Ok(still);
-            }
-        }
-    }
-
     async fn receive(&mut self) -> Piece {
         loop {
             match self.receiver.read().await {
@@ -102,6 +84,8 @@ struct Inner {
 struct Open {
     feed: Arc<Feed>,
     viewers: usize,
+    /// A diagnostic alone must not linger or replace a viewer's failure reason.
+    test_only: bool,
     /// Private and automatically discovered feeds only run while watched.
     no_linger: bool,
     /// Counts the lingers armed, so only the one armed by the latest leave may close the camera.
@@ -194,16 +178,27 @@ impl Cameras {
 
     /// Starts watching `source`, opening it if nobody is watching it yet.
     pub(super) fn watch(&self, source: &Source) -> Viewer {
+        self.join(source, false)
+    }
+
+    fn join(&self, source: &Source, testing: bool) -> Viewer {
         let key = source.key(self.0.salt);
+        let mut existing = true;
         let feed = {
             let mut open = self.0.open.lock().expect("open cameras");
-            let entry = open
-                .entry(key)
-                .or_insert_with(|| self.open(key, source.clone()));
+            let entry = open.entry(key).or_insert_with(|| {
+                existing = false;
+                self.open(key, source.clone(), testing)
+            });
+            entry.test_only &= testing;
             entry.viewers += 1;
             entry.feed.clone()
         };
-        let (head, receiver) = feed.subscribe();
+        let (mut head, receiver) = feed.subscribe();
+        // A held frame is enough for a snapshot, but not proof a feed is still moving.
+        if testing && existing {
+            head.retain(|piece| matches!(piece, Piece::Failed(_)));
+        }
         let waiting = !head
             .iter()
             .any(|piece| matches!(piece, Piece::Frame { key: true, .. }));
@@ -220,20 +215,6 @@ impl Cameras {
         }
     }
 
-    /// The camera's newest picture as a JPEG, opening the camera for a moment if nobody is
-    /// watching it. An H.264 camera's newest key frame is decoded.
-    pub(in crate::printers) async fn snapshot(&self, source: &Source) -> Result<Bytes, Failure> {
-        let mut viewer = self.watch(source);
-        let still = tokio::time::timeout(WAIT, viewer.still())
-            .await
-            .map_err(|_| Failure::Unreachable)??;
-        tokio::task::spawn_blocking(move || still.jpeg())
-            .await
-            .ok()
-            .flatten()
-            .ok_or(Failure::Unsupported)
-    }
-
     /// Why `source` last failed, unless it is showing frames now. Opening it again
     /// does not forget why, so a viewer whose image failed still learns why after another opens it.
     pub(super) fn failure(&self, source: &Source) -> Option<Failure> {
@@ -247,7 +228,7 @@ impl Cameras {
         failures.get(&key).copied()
     }
 
-    fn open(&self, key: Key, source: Source) -> Open {
+    fn open(&self, key: Key, source: Source, testing: bool) -> Open {
         let feed = Arc::new(Feed::new());
         let cameras = self.clone();
         let reading = feed.clone();
@@ -262,26 +243,34 @@ impl Cameras {
                     &cameras.0.bambu_trust,
                     cameras.usb(),
                     &reading,
+                    testing,
                 )
                 .await;
-            if !private {
-                cameras
-                    .0
+            cameras.failed(key, &reading, failure, private);
+        });
+        Open {
+            feed,
+            viewers: 0,
+            test_only: testing,
+            no_linger,
+            lingers: 0,
+            task: task.abort_handle(),
+        }
+    }
+
+    fn failed(&self, key: Key, feed: &Arc<Feed>, failure: Failure, private: bool) {
+        // Decide under the registry lock: a viewer can join an in-flight test.
+        self.close(&key, feed, |entry| {
+            if !private && !entry.test_only {
+                self.0
                     .failures
                     .lock()
                     .expect("camera failures")
                     .insert(key, failure);
             }
-            reading.send(Piece::Failed(failure), Keep::After(0));
-            cameras.close(&key, &reading, |_| true);
+            true
         });
-        Open {
-            feed,
-            viewers: 0,
-            no_linger,
-            lingers: 0,
-            task: task.abort_handle(),
-        }
+        feed.send(Piece::Failed(failure), Keep::After(0));
     }
 
     /// Forgets the camera at `key` if it is still `feed` and `ready` agrees, and stops reading it.
@@ -316,7 +305,7 @@ impl Drop for Watch {
         if entry.viewers > 0 {
             return;
         }
-        if entry.no_linger {
+        if entry.test_only || entry.no_linger {
             entry.task.abort();
             open.remove(&self.key);
             return;

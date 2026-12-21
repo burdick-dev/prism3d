@@ -5,14 +5,22 @@ const frame =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#655851"/><rect x="28" y="24" width="104" height="42" fill="#e1944d"/></svg>';
 const camera = { kind: "mjpeg", shown: "http://printer.example/camera" };
 
-async function useCameraFleet(page: Page, liveFeeds: "limited" | "paused" = "limited") {
+async function useCameraFleet(page: Page, liveFeeds: "limited" | "paused" = "limited", rotation?: number) {
   const model = { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" };
   const printer = { model, toolheads: [], bed_temp: 60, light_on: false, status: "connected", job_state: "standby" };
   await page.route("**/api/printers", (route) =>
     route.fulfill({
       json: [
         { ...printer, id: "atlas", name: "Atlas", camera, job_state: "printing", job_progress: 0.62 },
-        { ...printer, id: "lab", name: "Lab", camera, job_state: "printing", job_progress: 0.41 },
+        {
+          ...printer,
+          id: "lab",
+          name: "Lab",
+          camera,
+          camera_rotation: rotation,
+          job_state: "printing",
+          job_progress: 0.41,
+        },
         { ...printer, id: "core", name: "Core One", camera: null },
       ],
     }),
@@ -42,10 +50,11 @@ test("Cameras limits live feeds, can replace the floating viewer, and docks when
   page.on("request", (request) => {
     if (request.method() === "POST" && request.url().endsWith("/controls")) commands.push(request.url());
   });
-  await useCameraFleet(page);
+  await useCameraFleet(page, "limited", 90);
   const atlas = cameraCard(page, "Atlas");
   const lab = cameraCard(page, "Lab");
   await expect(lab.getByRole("img", { name: "Snapshot from Lab" })).toBeVisible();
+  await expect(lab.getByRole("img", { name: "Snapshot from Lab" })).toHaveCSS("transform", "matrix(0, 1, -1, 0, 0, 0)");
   await expect(lab.getByText(/Snapshot · \d+ s ago/)).toBeVisible();
   await expect(atlas.getByRole("img", { name: "Live camera" })).toBeVisible();
   await atlas.getByRole("button", { name: "Float camera, Atlas" }).click();
@@ -66,8 +75,13 @@ test("Cameras limits live feeds, can replace the floating viewer, and docks when
   await expect(viewer).toBeHidden();
   await expect(atlas.getByRole("img", { name: "Snapshot from Atlas" })).toBeVisible();
   const nextViewer = page.getByRole("region", { name: "Lab camera", exact: true });
+  const rotated = nextViewer.getByRole("img", { name: "Live camera" });
+  await expect(rotated).toHaveCSS("transform", "matrix(0, 1, -1, 0, 0, 0)");
   const replaced = await nextViewer.boundingBox();
   expect(replaced).toEqual(original);
+  const picture = await rotated.boundingBox();
+  expect(picture?.height).toBeCloseTo(original.height, 1);
+  expect(picture?.width).toBeCloseTo(original.width, 1);
   await nextViewer.getByRole("button", { name: "Close" }).click();
   await expect(atlas.getByRole("img", { name: "Live camera" })).toBeVisible();
   await expect(lab.getByRole("img", { name: "Snapshot from Lab" })).toBeVisible();

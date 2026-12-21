@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Field, Select } from "../../ui";
-import type { CameraConfig } from "../data/camera";
 import type { Camera, Printer } from "../data/printers";
+import { useCameraRotation } from "./camera-rotation";
 import { CameraOption, UsbCameraOption } from "./camera-source";
+import { CameraTest } from "./camera-test";
+import { type CameraProps, useCameraAddress, useCameraFormat } from "./use-camera-format";
 
 /** These are shared printer settings, never a personal Prusa Connect camera. */
 export function LocalCamera({ protocol, printer }: { protocol?: string; printer?: Printer }) {
@@ -12,6 +14,7 @@ export function LocalCamera({ protocol, printer }: { protocol?: string; printer?
 
 function LocalSources({ printer, builtIn }: { printer?: Printer; builtIn: boolean }) {
   const config = printer?.camera_config;
+  const rotation = useCameraRotation(printer?.camera_rotation);
   const [initial] = useState(config?.usb_id ? `usb:${config.usb_id}` : "local");
   const [source, choose] = useState(initial);
   const local = source === "local";
@@ -28,7 +31,8 @@ function LocalSources({ printer, builtIn }: { printer?: Printer; builtIn: boolea
       />
       {local && <LocalAddress printer={printer} builtIn={builtIn} changed={source !== initial} />}
       <UsbCameraOption initial={initial} source={source} choose={choose} />
-      {!local && <SnapshotField key={source} saved={config?.snapshot} changed={source !== initial} />}
+      {!local && <SnapshotField key={source} printer={printer} changed={source !== initial} />}
+      {rotation.field}
       <CameraSharing />
     </fieldset>
   );
@@ -39,7 +43,7 @@ function LocalAddress({ printer, builtIn, changed }: { printer?: Printer; builtI
   const custom = config?.custom ?? !builtIn;
   return (
     <div className="camera-custom">
-      <CameraField saved={custom ? printer?.camera : null} config={config} builtIn={builtIn} changed={changed} />
+      <CameraField saved={custom ? printer?.camera : null} printer={printer} builtIn={builtIn} changed={changed} />
       {!builtIn && (
         <p className="hint">
           For Buddy3D, use <code>rtsp://192.168.1.72/live</code> with the camera’s own IP, not the printer’s. Local RTSP
@@ -59,66 +63,26 @@ export function CameraSharing() {
   );
 }
 
-type CameraProps = {
-  saved?: Camera | null;
-  config?: CameraConfig;
-  builtIn?: boolean;
-  required?: boolean;
-  changed?: boolean;
-  onEdit?: () => void;
-};
-
-function addressType(value: string) {
-  if (!value.trim()) return null;
-  return /^https?:\/\//i.test(value.trim()) ? "http" : "other";
-}
-
-/** Only the form holds a new address. Keep the saved format separate from the replacement's default. */
-function useCameraFormat({ saved, config, onEdit }: CameraProps) {
-  const [address, setAddress] = useState<ReturnType<typeof addressType>>(null);
-  const [override, setOverride] = useState<string>();
-  const [savedKind] = useState(config?.kind ?? "auto");
-  const initial = address ? "auto" : savedKind;
-  const kind = override ?? initial;
-  const showFormat = (address ?? addressType(saved?.shown ?? "")) === "http";
-
-  function enter(value: string) {
-    const next = addressType(value);
-    if (next !== address) setOverride(undefined);
-    setAddress(next);
-    onEdit?.();
-  }
-
-  function select(kind: string) {
-    setOverride(kind);
-    onEdit?.();
-  }
-
-  return { replacing: !!address, kind, initial, showFormat, enter, select };
-}
-
-/** The saved URL's path and query can be secret. Use the server's inference. */
-function snapshotsOnly(
-  { replacing, kind, initial }: ReturnType<typeof useCameraFormat>,
-  { saved, config }: CameraProps,
-) {
-  if (replacing || kind !== "auto") return kind === "snapshot";
-  return initial === "auto" ? saved?.kind === "snapshot" : config?.auto_snapshot === true;
-}
-
-export function CameraField(props: CameraProps) {
-  const { saved, config, builtIn, required, changed, onEdit } = props;
-  const [forget, setForget] = useState(false);
-  const format = useCameraFormat(props);
-  if (forget) {
-    return (
+function ForgetCamera({ printer, keep }: { printer?: Printer; keep: () => void }) {
+  return (
+    <>
       <p className="forget">
         <input type="hidden" name="forget_camera" value="1" />
         <input type="hidden" name="camera" value="" />
-        The saved camera and its snapshot URL will be forgotten when you save. <Keep onClick={() => setForget(false)} />
+        The saved camera and its snapshot URL will be forgotten when you save. <Keep onClick={keep} />
       </p>
-    );
-  }
+      {printer && (
+        <CameraTest key={printer.connection_revision} target={{ source: "builtin", printer_id: printer.id }} />
+      )}
+    </>
+  );
+}
+
+export function CameraField(props: CameraProps) {
+  const { saved, printer, builtIn, required, changed, onEdit } = props;
+  const [forget, setForget] = useState(false);
+  const format = useCameraFormat(props);
+  if (forget) return <ForgetCamera printer={builtIn ? printer : undefined} keep={() => setForget(false)} />;
   return (
     <>
       <Field
@@ -130,9 +94,18 @@ export function CameraField(props: CameraProps) {
         autoComplete="off"
         placeholder={saved?.shown ?? "rtsp://camera.local/live"}
         hint={cameraHint(saved, builtIn)}
-        onChange={(event) => format.enter(event.target.value)}
+        onChange={(event) => format.change(event.target.value)}
       />
       {saved && !format.replacing && <Forget label="camera" forget={() => setForget(true)} onEdit={onEdit} />}
+      <CameraFormat format={format} />
+      <SnapshotField printer={printer} changed={changed || format.replacing} jpeg={format.jpeg} onEdit={onEdit} />
+    </>
+  );
+}
+
+function CameraFormat({ format }: { format: ReturnType<typeof useCameraFormat> }) {
+  return (
+    <>
       {format.showFormat && (
         <Select
           label="Camera format"
@@ -145,12 +118,7 @@ export function CameraField(props: CameraProps) {
           <option value="mjpeg">MJPEG stream</option>
         </Select>
       )}
-      <SnapshotField
-        saved={config?.snapshot}
-        changed={changed || format.replacing}
-        jpeg={snapshotsOnly(format, props)}
-        onEdit={onEdit}
-      />
+      {format.target && <CameraTest key={format.key} target={format.target} />}
     </>
   );
 }
@@ -161,24 +129,26 @@ function cameraHint(saved?: Camera | null, builtIn?: boolean) {
   return builtIn ? `${formats} Leave empty to use the built-in camera.` : formats;
 }
 
-type SnapshotProps = { saved?: string; changed?: boolean; jpeg?: boolean; onEdit?: () => void };
+type SnapshotProps = { printer?: Printer; changed?: boolean; jpeg?: boolean; onEdit?: () => void };
 
 export function SnapshotWarning() {
   return <p className="hint">Changing the camera clears the saved snapshot URL.</p>;
 }
 
-export function SnapshotField({ saved, changed, jpeg, onEdit }: SnapshotProps) {
+export function SnapshotField({ printer, changed, jpeg, onEdit }: SnapshotProps) {
+  const saved = printer?.camera_config?.snapshot;
   return (
     <>
       {saved && (jpeg || changed) && <SnapshotWarning />}
-      {!jpeg && <SnapshotAddress saved={changed ? undefined : saved} onEdit={onEdit} />}
+      {!jpeg && <SnapshotAddress printer={changed ? undefined : printer} onEdit={onEdit} />}
     </>
   );
 }
 
-function SnapshotAddress({ saved, onEdit }: Pick<SnapshotProps, "saved" | "onEdit">) {
+function SnapshotAddress({ printer, onEdit }: Pick<SnapshotProps, "printer" | "onEdit">) {
+  const saved = printer?.camera_config?.snapshot;
   const [forget, setForget] = useState(false);
-  const [entered, setEntered] = useState(false);
+  const { address, enter, revision } = useCameraAddress();
   if (saved && forget) {
     return (
       <p className="forget">
@@ -202,12 +172,24 @@ function SnapshotAddress({ saved, onEdit }: Pick<SnapshotProps, "saved" | "onEdi
             : "HTTP or HTTPS JPEG for stills and finish photos. Without a stream, this becomes the camera feed."
         }
         onChange={(event) => {
-          setEntered(!!event.target.value.trim());
+          enter(event.target.value);
           onEdit?.();
         }}
       />
-      {saved && !entered && <Forget label="snapshot URL" forget={() => setForget(true)} onEdit={onEdit} />}
+      {saved && !address && <Forget label="snapshot URL" forget={() => setForget(true)} onEdit={onEdit} />}
+      {address ? (
+        <CameraTest key={revision} snapshot target={{ source: "url", camera_kind: "snapshot" }} />
+      ) : (
+        <SavedSnapshotTest printer={printer} />
+      )}
     </>
+  );
+}
+
+function SavedSnapshotTest({ printer }: { printer?: Printer }) {
+  if (!printer?.camera_config?.snapshot) return null;
+  return (
+    <CameraTest key={printer.camera?.still_revision} snapshot target={{ source: "snapshot", printer_id: printer.id }} />
   );
 }
 

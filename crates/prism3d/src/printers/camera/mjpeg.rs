@@ -24,9 +24,10 @@ const LARGEST_FRAME: usize = 8 * 1024 * 1024;
 const STREAMS_BESIDE_A_PAGE: [&str; 2] = ["stream.mjpg", "stream"];
 
 /// Reads the camera at `url` into `feed` until it fails, and says why.
-pub(super) async fn read(http: &reqwest::Client, url: &Url, feed: &Feed) -> Failure {
-    match stream(http, url, feed).await {
+pub(super) async fn read(http: &reqwest::Client, url: &Url, feed: &Feed, testing: bool) -> Failure {
+    match stream(http, url, feed, testing).await {
         Ok(()) => Failure::Unreachable,
+        Err(problem) if testing => problem.failure,
         Err(problem) => problem.logged(url),
     }
 }
@@ -99,7 +100,11 @@ async fn get(
 
 /// The camera's MJPEG response. An address that gives a web page, such as the WebRTC page
 /// Moonraker lists for camera-streamer, is tried for a stream beside it.
-async fn open(http: &reqwest::Client, url: &Url) -> Result<reqwest::Response, Problem> {
+async fn open(
+    http: &reqwest::Client,
+    url: &Url,
+    testing: bool,
+) -> Result<reqwest::Response, Problem> {
     let (bare, user) = credentials(url);
     let response = get(http, bare.clone(), user.as_ref()).await?;
     match answer(&response) {
@@ -119,7 +124,9 @@ async fn open(http: &reqwest::Client, url: &Url) -> Result<reqwest::Response, Pr
         if let Ok(response) = get(http, stream.clone(), user.as_ref()).await
             && answer(&response) == Answer::Stream
         {
-            tracing::info!(camera = %shown(url), stream = %shown(&stream), "camera page led to its stream");
+            if !testing {
+                tracing::info!(camera = %shown(url), stream = %shown(&stream), "camera page led to its stream");
+            }
             return Ok(response);
         }
     }
@@ -129,8 +136,13 @@ async fn open(http: &reqwest::Client, url: &Url) -> Result<reqwest::Response, Pr
     ))
 }
 
-async fn stream(http: &reqwest::Client, url: &Url, feed: &Feed) -> Result<(), Problem> {
-    let response = open(http, url).await?;
+async fn stream(
+    http: &reqwest::Client,
+    url: &Url,
+    feed: &Feed,
+    testing: bool,
+) -> Result<(), Problem> {
+    let response = open(http, url, testing).await?;
     frames(response, feed).await
 }
 
@@ -267,7 +279,7 @@ mod tests {
     async fn a_camera_that_sends_bytes_but_never_a_frame_counts_as_unreachable() {
         let url = frameless_camera().await;
         let feed = Feed::new();
-        let failure = read(&reqwest::Client::new(), &url, &feed).await;
+        let failure = read(&reqwest::Client::new(), &url, &feed, false).await;
         assert_eq!(failure, Failure::Unreachable);
     }
 }

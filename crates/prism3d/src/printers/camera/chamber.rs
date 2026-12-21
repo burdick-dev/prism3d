@@ -51,7 +51,7 @@ async fn stream(
 ) -> Result<(), Problem> {
     let host = url.host_str().unwrap_or_default();
     let port = url.port().unwrap_or(bambu::CHAMBER_PORT);
-    let mut camera = relay::connect(host, port, tls, Failure::Liveview).await?;
+    let mut camera = relay::connect(host, port, tls, feed).await?;
     sign_in_to(&mut camera, access_code).await?;
     loop {
         let frame = match tokio::time::timeout(WAIT, next_frame(&mut camera)).await {

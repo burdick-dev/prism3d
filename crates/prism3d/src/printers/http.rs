@@ -26,9 +26,10 @@ use super::finish_photo;
 use super::history;
 use super::inputs;
 use super::inputs::checked_location;
+use super::inputs::checked_rotation;
 use super::inputs::entered;
 use super::inputs::required_name;
-use super::inputs::sent_location;
+use super::inputs::sent;
 use super::models;
 use super::plate;
 use super::plate_image;
@@ -119,6 +120,7 @@ async fn list(
 struct ConnectBody {
     #[serde(flatten)]
     camera: inputs::CameraFields,
+    camera_rotation: Option<i16>,
     name: String,
     location: Option<String>,
     address: String,
@@ -141,6 +143,7 @@ async fn connect(
         Some(id) => models::find(id).ok_or(ApiError::Refused("model"))?,
     };
     let name = required_name(&body.name)?;
+    let camera_rotation = checked_rotation(body.camera_rotation)?;
     let camera = body
         .camera
         .checked_change(model.protocol, true, &state.cameras)
@@ -161,6 +164,7 @@ async fn connect(
     let printer = NewPrinter {
         name,
         location,
+        camera_rotation,
         target,
         model,
     };
@@ -186,8 +190,10 @@ async fn connect(
 #[derive(Deserialize)]
 struct EditBody {
     name: String,
-    #[serde(default, deserialize_with = "sent_location")]
+    #[serde(default, deserialize_with = "sent")]
     location: Option<Option<String>>,
+    #[serde(default, deserialize_with = "sent")]
+    camera_rotation: Option<Option<i16>>,
     model: String,
     address: String,
     /// A Bambu printer's serial number. Left out, the saved one is kept.
@@ -224,6 +230,7 @@ async fn edit(
         .as_ref()
         .map(|sent| checked_location(sent.as_deref()))
         .transpose()?;
+    let camera_rotation = body.camera_rotation.map(checked_rotation).transpose()?;
     let camera = body
         .camera
         .checked_change(model.protocol, false, &state.cameras)
@@ -279,6 +286,7 @@ async fn edit(
         target: connection.target(),
         reconnect,
         camera,
+        camera_rotation,
         revision: existing.revision,
         restart_as: restart.then(Uuid::new_v4),
         observed_bambu_version: (developer_mode.is_some() && !reconnect)

@@ -8,6 +8,7 @@ pub(super) fn open_camera(linger: Duration, source: &Source) -> (Cameras, Arc<Fe
     let entry = Open {
         feed: feed.clone(),
         viewers: 0,
+        test_only: false,
         no_linger: false,
         lingers: 0,
         task,
@@ -56,4 +57,36 @@ async fn usb_pattern_id(cameras: &Cameras) -> Uuid {
     let id = Uuid::new_v5(&Uuid::NAMESPACE_URL, b"prism3d:usb:test-pattern");
     cameras.usb_selection(&id.to_string()).await.unwrap();
     id
+}
+
+#[tokio::test(start_paused = true)]
+async fn testing_a_stalled_feed_cannot_succeed_from_its_held_frame() {
+    let source = entered("http://camera/video");
+    let (cameras, feed) = open_camera(Duration::ZERO, &source);
+    let bytes = Bytes::from_static(b"last picture");
+    feed.keep_still(Still::Jpeg(bytes.clone()));
+    feed.send(Piece::Frame { bytes, key: true }, Keep::After(0));
+    let _viewer = cameras.watch(&source);
+    assert_eq!(cameras.probe(&source).await.unwrap_err(), "unreachable");
+    assert!(is_open(&cameras, &source));
+}
+
+#[tokio::test]
+async fn a_viewer_that_joins_a_test_receives_the_current_failure_reason() {
+    let source = entered("http://127.0.0.1/blocked");
+    let cameras = Cameras::new(Duration::ZERO);
+    failed(&cameras, &source, Failure::Page);
+    assert_eq!(cameras.probe(&source).await.unwrap_err(), "unsupported");
+    assert_eq!(cameras.failure(&source), Some(Failure::Page));
+
+    // On the single-thread runtime neither reader runs until we await below.
+    let check = cameras.join(&source, true);
+    let mut viewer = cameras.watch(&source);
+    assert!(Arc::ptr_eq(&check.watch.feed, &viewer.watch.feed));
+    drop(check);
+    assert!(matches!(
+        viewer.next().await,
+        Some(Piece::Failed(Failure::Unsupported))
+    ));
+    assert_eq!(cameras.failure(&source), Some(Failure::Unsupported));
 }

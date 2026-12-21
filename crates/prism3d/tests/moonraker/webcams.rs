@@ -109,6 +109,39 @@ async fn automatic_is_lazy_and_relay_never_forwards_the_key_or_follows_redirects
 }
 
 #[tokio::test]
+async fn a_zero_override_is_distinct_from_the_discovered_rotation_and_can_be_reset() {
+    let (_db, app) = common::serve_with_database().await;
+    let address = serve(json!([front()]), Arc::default()).await;
+    let mut body = snapmaker(&address);
+    body["camera_rotation"] = json!(45);
+    let refused = add_printer(&app, "", &body).await;
+    assert_eq!(refused.status(), 422);
+    assert_eq!(
+        refused.json::<Value>().await.unwrap()["error"],
+        "camera_rotation"
+    );
+
+    body["camera_rotation"] = json!(0);
+    assert_eq!(add_printer(&app, "", &body).await.status(), 201);
+    wait_for_job(&app, "").await;
+    let saved = printer(&app).await;
+    let id = saved["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(saved["camera_rotation"], 0);
+    assert_eq!(saved["camera"]["orientation"]["rotation"], 90);
+    assert_eq!(saved["camera"]["orientation"]["flip_horizontal"], true);
+
+    let mut change = edit_body("Renamed", &address);
+    assert_eq!(edit(&app, id, &change).await.status(), 204);
+    assert_eq!(printer(&app).await["camera_rotation"], 0);
+    change["camera_rotation"] = Value::Null;
+    assert_eq!(edit(&app, id, &change).await.status(), 204);
+    let restored = printer(&app).await;
+    assert!(restored.get("camera_rotation").is_none());
+    assert_eq!(restored["camera"], saved["camera"]);
+    assert_eq!(restored["camera_choices"], saved["camera_choices"]);
+}
+
+#[tokio::test]
 async fn resuming_keeps_automatic_stable_and_removing_a_pinned_camera_never_switches() {
     let (db, app) = common::serve_with_database().await;
     let address = serve(json!([front(), top()]), Arc::default()).await;
@@ -172,6 +205,7 @@ async fn manual_urls_survive_discovery_and_blank_edits_and_forgetting_opts_out()
     let saved = printer(&app).await;
     assert_eq!(saved["camera"]["shown"], "rtsp://camera.local/live");
     assert_eq!(saved["camera_choices"]["source"], "custom");
+    assert!(saved["camera_choices"]["revision"].is_string());
     assert_eq!(saved["camera_choices"]["automatic"], "front");
     let mut forget = edit_body("Snapmaker", &address);
     forget["forget_camera"] = json!(true);

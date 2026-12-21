@@ -56,16 +56,19 @@ mod tests {
             serial: Some("serial"),
             secret: Some("code"),
         };
-        let (id, revision) = store::insert(
-            pool,
-            "X1C",
-            None,
+        let outgoing = store::NewPrinter {
+            name: "X1C",
+            location: None,
             target,
-            models::find("bambu-x1c").unwrap(),
+            model: models::find("bambu-x1c").unwrap(),
+        }
+        .insert(
+            pool,
             Some((DeveloperMode::Unverified, BambuControls::Manual)),
+            None,
         )
         .await?;
-        let outgoing = store::connection(pool, id).await?.unwrap();
+        let (id, revision) = (outgoing.id, outgoing.revision);
         assert_eq!(store::manual_for(pool, &outgoing).await?, Some(true));
 
         let sessions = Sessions::default();

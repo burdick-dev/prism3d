@@ -51,7 +51,9 @@ async function mixedFleet(page: Page) {
   await page.route(`**${base}/*`, (route) => {
     const request = route.request();
     expect(request.method()).toBe("POST");
-    if (request.url().endsWith("/edit")) {
+    if (request.url().endsWith("/poll")) {
+      expect(request.postDataJSON()).toEqual({ account_id: target.account_id, revision: target.revision });
+    } else if (request.url().endsWith("/edit")) {
       expect(request.postDataJSON()).toEqual({ ...target, ...edits });
       Object.assign(printer, edits);
     } else {

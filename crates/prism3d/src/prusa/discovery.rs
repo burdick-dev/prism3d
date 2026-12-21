@@ -274,7 +274,7 @@ async fn post(request: &RequestBuilder, body: Value) -> Result<Response, Failure
         StatusCode::OK | StatusCode::ACCEPTED => Ok(response),
         StatusCode::UNAUTHORIZED => Err(Failure::Reconnect),
         StatusCode::FORBIDDEN => Err(Failure::Rejected),
-        StatusCode::TOO_MANY_REQUESTS => Err(Failure::Limited),
+        StatusCode::TOO_MANY_REQUESTS => Err(super::retry::limited(&response)),
         _ => Err(Failure::Unavailable),
     }
 }

@@ -4669,6 +4669,7 @@ dependencies = [
  "filament",
  "futures",
  "getrandom 0.4.4",
+ "httpdate",
  "jpeg-encoder",
  "jsonwebtoken",
  "miniz_oxide 0.9.1",

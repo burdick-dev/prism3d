@@ -20,6 +20,11 @@ const printer = { id: "a", organization_id: null, name: "Blue", model: "XL", sta
 const discover = `POST ${path}/printers`;
 const result = { body: { printers: [printer], truncated: false } };
 const noop = () => {};
+const localTarget = { id: "97dd9375-d1b0-4c9c-a2a0-8b9cbf6a1e10", name: "Shared XL" };
+const pass = { id: printer.id, organization_id: null, proof: "blue-review", status: "passed" };
+const match = { ...pass, local_id: localTarget.id, local_name: localTarget.name };
+const testPrinters = `POST ${path}/test-printers`;
+const enroll = `${path}/enroll`;
 
 function returning(query: string) {
   window.history.replaceState(null, "", `/?${query}`);
@@ -66,6 +71,70 @@ test("returning to Printers consumes the callback once, and focus clears the old
   expect(await screen.findByRole("link", { name: "Sign in to Prism3D" })).toBeTruthy();
   expect(screen.queryByText("Blue")).toBeNull();
   expect(screen.queryByText(garage.name)).toBeNull();
+});
+
+test("returning without a target still requires testing and a final explicit link confirmation", async () => {
+  const api = returning(`prusa=connected&prusa_id=${garage.id}`);
+  const user = userEvent.setup();
+  api.route(testPrinters, { body: { results: [match] } });
+  const choice = await screen.findByRole("checkbox", { name: /Blue/ });
+  expect(choice).toHaveProperty("checked", false);
+  await user.click(choice);
+  await user.click(screen.getByRole("button", { name: "Test selected" }));
+  expect(await screen.findByText("Link to Shared XL")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Link to/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Continue with 1 printer" }));
+  await user.click(screen.getByRole("button", { name: "Review" }));
+  expect(api.sent("POST", enroll)).toEqual([]);
+  api.route(`POST ${enroll}`, { status: 204 });
+  await user.click(screen.getByRole("button", { name: "Link to Shared XL" }));
+  expect(await screen.findByRole("link", { name: "Done" })).toBeTruthy();
+  expect(api.sent("POST", enroll)[0].body).toEqual({
+    ...target,
+    printers: [
+      { id: "a", organization_id: null, proof: pass.proof, name: "Blue", location: null, local_id: localTarget.id },
+    ],
+  });
+});
+
+test("a targeted link accepts only the tested local ID, never a standalone pass or another machine with the same name", async () => {
+  const other = { ...printer, id: "b", name: "Red" };
+  const spoof = { ...printer, local: localTarget, local_id: localTarget.id, local_name: localTarget.name };
+  const api = fakeApi({
+    [read]: { body: saved },
+    [discover]: {
+      body: { printers: [spoof, other, { ...printer, id: "c", name: "Saved", already_added: true }], truncated: false },
+    },
+    [testPrinters]: {
+      body: { results: [pass, { ...match, id: "b", local_id: "44d2a969-31aa-4ff5-91d5-4b546fb14067" }] },
+    },
+  });
+  const user = userEvent.setup();
+  render(<AddPrusa localTarget={localTarget} onCancel={noop} />);
+  expect(screen.getByRole("heading", { name: "Link Prusa Connect to Shared XL" })).toBeTruthy();
+  await user.click(await screen.findByRole("button", { name: /Garage Prusa/ }));
+  await user.click(await screen.findByRole("button", { name: "Select all available" }));
+  expect(screen.queryByRole("checkbox", { name: /Saved/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Test selected" }));
+  expect(await screen.findByText(/No match for Shared XL/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Continue|Review|Add|Link to/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  api.route(testPrinters, { body: { results: [pass, { ...match, id: "b", local_name: "Renamed XL" }] } });
+  await user.click(screen.getByRole("button", { name: "Test selected" }));
+  await user.click(await screen.findByRole("button", { name: "Continue with 1 printer" }));
+  expect(screen.getByRole("textbox", { name: "Printer name" })).toHaveProperty("value", "Red");
+  await user.click(screen.getByRole("button", { name: "Review" }));
+  expect(screen.getByText("Not a match")).toBeTruthy();
+  expect(api.sent("POST", enroll)).toEqual([]);
+  api.route(`POST ${enroll}`, { status: 204 });
+  await user.click(screen.getByRole("button", { name: "Link to Renamed XL" }));
+  expect(await screen.findByRole("link", { name: "Done" })).toBeTruthy();
+  expect(api.sent("POST", enroll)[0].body).toEqual({
+    ...target,
+    printers: [
+      { id: "b", organization_id: null, proof: pass.proof, name: "Red", location: null, local_id: localTarget.id },
+    ],
+  });
 });
 
 test("an ambiguous printer return makes no choice on the profile's behalf", async () => {

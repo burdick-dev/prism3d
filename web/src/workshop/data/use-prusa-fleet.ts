@@ -21,6 +21,9 @@ export type PrusaPrinter = {
   id: string;
   account_id: string;
   revision: string;
+  local_id?: string;
+  local_revision?: string;
+  can_add_local?: boolean;
   name: string;
   location: string | null;
   model: string | null;
@@ -28,6 +31,7 @@ export type PrusaPrinter = {
   state: string | null;
   online: boolean | null;
   checked_at: string;
+  stale?: boolean;
   telemetry?: Telemetry | null;
   can_manage_camera?: boolean;
   camera?: { kind: "rtsp"; shown: string; id: string } | null;
@@ -44,6 +48,16 @@ function validCamera({ camera, id, can_manage_camera }: PrusaPrinter) {
     typeof camera.id === "string" &&
     uuid.test(camera.id) &&
     uuid.test(id)
+  );
+}
+
+function validLink({ local_id, local_revision }: PrusaPrinter) {
+  if (local_id === undefined && local_revision === undefined) return true;
+  return (
+    typeof local_id === "string" &&
+    uuid.test(local_id) &&
+    typeof local_revision === "string" &&
+    uuid.test(local_revision)
   );
 }
 
@@ -65,7 +79,10 @@ async function readFleet(signal: AbortSignal): Promise<PrusaPrinter[] | null> {
   if (response.status === 401 || response.status === 404) return null;
   if (response.status !== 200) throw new Error("Prusa Connect list unavailable");
   const { printers } = await response.json();
-  if (!Array.isArray(printers) || !printers.every((printer) => validSnapshot(printer) && validCamera(printer))) {
+  if (
+    !Array.isArray(printers) ||
+    !printers.every((printer) => validSnapshot(printer) && validCamera(printer) && validLink(printer))
+  ) {
     throw new Error("Invalid Prusa Connect list");
   }
   return printers;
@@ -84,13 +101,16 @@ export function usePrusaFleet() {
       gcTime: 0,
       retry: false,
       networkMode: "always",
-      // Only recheck the local list and authorization. Prusa is contacted by an explicit POST.
+      // This GET only rechecks local data and authorization. Provider reads use a separate POST.
       refetchInterval: ({ state }) => (state.data === null ? false : 10_000),
     },
     client,
   );
   return {
     printers: query.isSuccess ? (query.data ?? []) : [],
+    signedIn: query.isSuccess && query.data !== null,
+    visit,
+    reload: query.refetch,
     loading: query.isPending,
     retry: query.isError ? () => void query.refetch() : undefined,
     client,

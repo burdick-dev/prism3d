@@ -268,7 +268,7 @@ async fn checks_preserve_identity_across_throttling_and_refresh_token_rotation()
             if *count < 4 { "first" } else { "rotated" }
         );
         match *count {
-            2 => StatusCode::TOO_MANY_REQUESTS.into_response(),
+            2 => (StatusCode::TOO_MANY_REQUESTS, [("retry-after", "900")]).into_response(),
             3 => {
                 reply["refresh_token"] = json!("rotated");
                 Json(reply).into_response()
@@ -293,7 +293,7 @@ async fn checks_preserve_identity_across_throttling_and_refresh_token_rotation()
     let identity = grant.verify_identity().await.unwrap();
     assert_eq!(*calls.lock().unwrap(), 1);
     grant.tokens.expires = std::time::SystemTime::now();
-    assert_eq!(grant.ensure_current().await, Err(Failure::Limited));
+    assert_eq!(grant.ensure_current().await, Err(Failure::Limited(900)));
     for _ in 0..2 {
         assert_eq!(grant.ensure_current().await, Ok(true));
         assert_eq!(grant.verify_identity().await, Ok(identity));

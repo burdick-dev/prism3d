@@ -9,6 +9,12 @@ mod edit;
 mod enrollment;
 #[path = "prusa_accounts/fake.rs"]
 mod fake;
+#[path = "prusa_accounts/local.rs"]
+mod local;
+#[path = "prusa_accounts/poll.rs"]
+mod poll;
+#[path = "prusa_accounts/poll_session.rs"]
+mod poll_session;
 #[path = "prusa_accounts/printers.rs"]
 mod printers;
 #[path = "prusa_accounts/races.rs"]

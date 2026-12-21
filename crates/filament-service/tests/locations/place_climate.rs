@@ -91,7 +91,9 @@ async fn monitoring_links_readings_without_exposing_device_configuration() {
     let service = connected_service().await;
     let shelf = place(&service, "shelf").await;
     assert_eq!(put(&service, &shelf, device()).await.0, 200);
-    let response = reqwest::get(service.url(CLIMATE))
+    let response = support::workshop_client("guest")
+        .get(service.url(CLIMATE))
+        .send()
         .await
         .unwrap()
         .json::<Value>()

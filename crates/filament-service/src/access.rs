@@ -4,21 +4,13 @@ use axum::extract::{MatchedPath, Request};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
-use uuid::Uuid;
-
-fn one<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
-    let mut values = headers.get_all(name).iter();
-    let value = values.next()?.to_str().ok()?;
-    values.next().is_none().then_some(value)
-}
-
-fn role(headers: &HeaderMap) -> Option<&str> {
-    Uuid::parse_str(one(headers, "x-prism3d-profile")?).ok()?;
-    one(headers, "x-prism3d-role")
-}
+use prism3d_identity::ForwardedIdentity;
 
 pub fn admin(headers: &HeaderMap) -> bool {
-    role(headers) == Some("admin")
+    matches!(
+        ForwardedIdentity::from_headers(headers),
+        Some(ForwardedIdentity::Admin(_))
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -56,7 +48,12 @@ pub async fn inventory(
     mut request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    let can_edit = matches!(role(request.headers()), Some("member" | "admin"));
+    let identity =
+        ForwardedIdentity::from_headers(request.headers()).ok_or(StatusCode::FORBIDDEN)?;
+    let can_edit = matches!(
+        identity,
+        ForwardedIdentity::Member(_) | ForwardedIdentity::Admin(_)
+    );
     if !can_edit
         && !(matches!(*request.method(), Method::GET | Method::HEAD) && monitoring(path.as_str()))
     {

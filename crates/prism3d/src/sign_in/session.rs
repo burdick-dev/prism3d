@@ -9,6 +9,7 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
+use prism3d_identity::ForwardedIdentity;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -100,21 +101,13 @@ async fn forward(
     if require_admin && !access.allows(permissions::Action::Administer) {
         return Err(StatusCode::FORBIDDEN);
     }
-    let (role, profile) = match access {
+    let identity = match access {
         Access::Guest if require_profile => return Err(StatusCode::UNAUTHORIZED),
-        Access::Guest => ("guest", None),
-        Access::Member { profile, .. } => ("member", Some(profile)),
-        Access::Admin { profile, .. } => ("admin", Some(profile)),
+        Access::Guest => ForwardedIdentity::Guest,
+        Access::Member { profile, .. } => ForwardedIdentity::Member(profile),
+        Access::Admin { profile, .. } => ForwardedIdentity::Admin(profile),
     };
-    let mut forwarded = HeaderMap::new();
-    forwarded.insert("x-prism3d-role", header::HeaderValue::from_static(role));
-    if let Some(profile) = profile {
-        forwarded.insert(
-            "x-prism3d-profile",
-            profile.to_string().parse().expect("UUID is a header value"),
-        );
-    }
-    Ok((StatusCode::NO_CONTENT, forwarded))
+    Ok((StatusCode::NO_CONTENT, identity.headers()))
 }
 
 /// True when sign-in is off, or the caller has a session for a profile that still exists, through

@@ -40,6 +40,52 @@ async fn start(storage: &Rustfs) -> (Api, Uuid, Value) {
     (api, writer, plan)
 }
 
+#[tokio::test]
+async fn a_license_link_alone_labels_the_initial_save_without_becoming_license_text() {
+    let storage = Rustfs::start().await;
+    let (api, writer, mut plan) = start(&storage).await;
+    let terms = "https://example.org/cad-terms";
+    plan["entries"][0]["attribution"] = json!({"license_url": terms});
+    let receipt = submit(&api, writer, &plan, 201).await;
+    let case = open(api, writer, &receipt).await;
+    let list = response_json(case.api.get("", Some(writer)).await, 200).await;
+    assert_eq!(list["projects"][0]["license"], terms);
+    assert_eq!(case.imported["license"], terms);
+    assert_eq!(case.imported["source_url"], Value::Null);
+    let history = case.files(writer).await;
+    let initial = file(&history, &receipt["entries"][0]["file_id"]);
+    let claims = &initial["revisions"][0]["attribution"]["user"];
+    assert_eq!(claims, &json!({"license_url": terms}));
+
+    let path = format!("/{}/project.json", case.id);
+    let manifest = response_json(case.api.get(&path, Some(writer)).await, 200).await;
+    assert_eq!(manifest["license"], terms);
+    let snapshot = snapshot_export::snapshot(&case.api, case.id, writer).await;
+    let path = format!("/{}/snapshots/{snapshot}", case.id);
+    let captured = response_json(case.api.get(&path, Some(writer)).await, 200).await;
+    assert_eq!(captured["license"], terms);
+}
+
+#[tokio::test]
+async fn license_text_keeps_precedence_and_other_files_never_supply_the_summary() {
+    let storage = Rustfs::start().await;
+    let (api, writer, mut plan) = start(&storage).await;
+    plan["entries"][0]["attribution"] = json!({});
+    submit(&api, writer, &plan, 201).await;
+    let list = response_json(api.get("", Some(writer)).await, 200).await;
+    assert_eq!(list["projects"][0].get("license"), Some(&Value::Null));
+
+    for (text, expected) in [(Some("My terms"), "My terms"), (None, "Embedded license")] {
+        let mut plan = selection(local::location(&api, writer).await);
+        plan["destination"]["initial_entry_id"] = plan["entries"][1]["id"].clone();
+        plan["entries"][1]["attribution"]["license"] = json!(text);
+        let receipt = submit(&api, writer, &plan, 201).await;
+        let path = format!("/{}", uuid(&receipt["project_id"]));
+        let detail = response_json(api.get(&path, Some(writer)).await, 200).await;
+        assert_eq!(detail["license"], expected);
+    }
+}
+
 pub(super) async fn open(api: Api, writer: Uuid, receipt: &Value) -> Library {
     let id = uuid(&receipt["project_id"]);
     let imported = response_json(api.get(&format!("/{id}"), Some(writer)).await, 200).await;

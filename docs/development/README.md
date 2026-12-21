@@ -327,6 +327,22 @@ Example rule: `{"capture":"session","minutes":30,"retention":"last","amount":10,
 
 History adds `automatic`, `pinned`, `session` (first revision number or null) and `retention` (`kept`, `protected`, `outside`). Writers send `PUT /api/projects/library/{id}/revisions/{revision}/pin` with `{"pinned":true}` or `{"pinned":false}`. Pinning does not publish a new working copy.
 
+### Referenced storage usage
+
+Project members can read `GET /api/projects/library/{id}/usage`. The response includes `location_id`, the working `generation` and `project` totals across **all** saved revisions. `GET /api/projects/library/{id}/revisions/{revision}/usage` also returns `revision` totals for that save and `branch` totals from that save back through its edit parents. Select a tip from `/files` for a complete branch. Derived inputs, copied origins and siblings are not edit parents. Unknown or inaccessible projects and unrelated revisions return `404`.
+
+Each set of totals contains:
+
+- `blob_count`: distinct immutable objects. Exact originals and 3MF parts share one namespace. Repeated paths with identical content count once. A legacy package contributes its parts but no invented original ZIP.
+- `payload_bytes`: sum of those objects' sizes before storage gzip compression. An original ZIP contributes its exact archive length; a part contributes its decoded length. This is not disk usage, a bucket bill or the **Latest files** figure.
+- `shared_bytes`: the subset of `payload_bytes` referenced by two or more distinct revisions in this project. A part repeated within one revision alone is not shared. A branch can include shared ancestors, so never add branch totals to compute a project total.
+
+For example, saves of 10, 20 and 10 bytes where the last repeats the first contribute 2 blobs, 30 payload bytes and 10 shared bytes. Another project's copy or a private upload never changes these member-facing figures.
+
+`project_service::accounting::location` is a trusted Projects operation, **not an HTTP route**. It counts each digest once across all current revisions and standalone artifacts at one managed location. Here sharing means two or more of those records reference the object. A move changes the location responsible for the revisions; it does not erase old physical copies.
+
+Both calculations read a consistent database snapshot and verify package manifests. They work offline and exclude working directories, uncommitted uploads and leftover objects. Pins, snapshots and production holds protect existing records without charging their bytes again. Neither `payload_bytes - shared_bytes` nor any usage report measures reclaimable space or authorizes deletion. See [production reference protection](#production-reference-protection).
+
 ### Production reference protection
 
 Only the submitting profile can `GET /api/projects/artifacts/{id}/pin` for `{"pinned":false,"protected":true}` or `PUT` the same path with `{"pinned":true}` or `{"pinned":false}`. The write returns the pin value. A pin, an attachment to a revision or an outstanding production reference protects the artifact. The response never identifies another project, job or submitter. Unpinning does not cancel work.

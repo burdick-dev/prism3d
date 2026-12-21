@@ -3,7 +3,7 @@ import { createContext, type ReactNode, useContext } from "react";
 import type { PrinterError } from "../data/errors";
 import { filamentRows, filamentSummary, slotPlace } from "../data/filament";
 import type { Slot } from "../data/printers";
-import { type SlotAnswer, type SlotPlace, type SlotUnit, useSlotSpool } from "../data/slot-spool";
+import { type SlotAnswer, type SlotPlace, type SlotUnit, slotAnswer, useSlotSpool } from "../data/slot-spool";
 import { AssignDialog } from "./assign-dialog";
 import { MonitoringDetail } from "./control-access";
 import { DetailsHeader, Remaining, Source } from "./details-parts";
@@ -25,7 +25,6 @@ export function SlotWithDetails({
   unit = {},
   message = null,
   onAssigned,
-  reread = 0,
   children,
 }: {
   slot: Slot;
@@ -34,8 +33,6 @@ export function SlotWithDetails({
   message?: PrinterError | null;
   /** Told each time a spool is assigned, for a slot the card shows from its spool. */
   onAssigned?: () => void;
-  /** Changes when the card has read the slot's spool again, so the details do too. */
-  reread?: number;
   children: ReactNode;
 }) {
   // The dialog is kept here, not in the details, which close when focus moves into it.
@@ -55,7 +52,6 @@ export function SlotWithDetails({
             unit={unit}
             message={message}
             onAssign={monitoring ? undefined : setAssigning}
-            again={reread}
           />
         )}
       >
@@ -99,7 +95,6 @@ function FilamentDetails({
   unit,
   message,
   onAssign,
-  again,
 }: {
   id: string;
   slot: Slot;
@@ -107,9 +102,8 @@ function FilamentDetails({
   unit: SlotUnit;
   message: PrinterError | null;
   onAssign?: (place: SlotPlace) => void;
-  again: number;
 }) {
-  const answer = useSlotSpool(slot, printerId, unit, again);
+  const answer = slotAnswer(useSlotSpool(slot, printerId, unit));
   const monitoring = useContext(FilamentMonitoring);
   return (
     <section

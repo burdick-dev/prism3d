@@ -8,6 +8,8 @@ import { type PrusaFleet, usePrusaAction } from "../data/use-prusa-fleet";
 import { CardCameraFeed } from "./card-camera";
 import { TransportControls } from "./controls";
 import type { PrinterDisclosure } from "./details-disclosure";
+import { CardFilament } from "./filament";
+import { FilamentMonitoring } from "./filament-details";
 import { CardJob } from "./job";
 import { CameraHeaderButton, type CameraSlot, PrinterCardFrame } from "./printer-card";
 import { useCloudActions, useLocalMatch } from "./prusa-connections";
@@ -37,13 +39,26 @@ export function PrusaCard({ printer, fleet, disclosure, headerAction, cameraSlot
       headerAction={headerAction}
       cameraButton={<CameraHeaderButton printer={printer} cameraSlot={cameraSlot} />}
       actions={actions}
-      details={<ConnectionDetails printer={printer} offline={offline} />}
+      details={
+        <>
+          <ConnectionDetails printer={printer} offline={offline} />
+          {linked && <SharedFilament local={linked.local} />}
+        </>
+      }
       footer={<PrusaCheck printer={printer} fleet={fleet} linked={!!linked} />}
     >
       {linked && <PrusaSources link={linked} />}
       {cameraSlot ? cameraSlot.feed : <CardCameraFeed printer={printer} />}
       {offline ? <OfflineJob link={offline} printer={printer} /> : <PrusaJob printer={printer} linked={!!linked} />}
     </PrinterCardFrame>
+  );
+}
+
+function SharedFilament({ local }: Pick<PrusaLink, "local">) {
+  return (
+    <FilamentMonitoring.Provider value={{}}>
+      <CardFilament printerId={local.id} slots={local.slots ?? []} units={local.details?.units ?? []} manualOnly />
+    </FilamentMonitoring.Provider>
   );
 }
 

@@ -485,6 +485,10 @@ Places uses the same move and RFID-link writes as a spool page. An unclaimed tag
 
 An AMS or external holder has `readings` for its attached, reporting positions, independent of the spools recorded there. A reading identifies the `position` (null on a holder), `loaded`, `material`, `color`, `remaining` percentage, `linked_code` if a known RFID tag was read, and `seen_at`. A loaded position can have no details. Only a real empty report means empty; a holder without a sensor has no reading. The printer card and Places both use `printers.status = 'unavailable'` for offline, not `offline_since`, which remains set after recovery.
 
+For a printer without a filament sensor, **Places** determines what the printer card shows. The card reads `placed` from `/api/filament/printer-slot` for the local printer ID and holder, and refreshes on inventory changes. An assigned spool's grams are inventory weight, not a printer estimate. Neither assignment nor removal sends a command to the printer.
+
+An external holder is `attached` when its printer still reports it, including a holder that cannot report its contents, or when it is the default holder of a printer with no positions. Re-adding a printer creates a new ID. A former holder stays visible while it has stock, but is not a destination. Use **Move to printer…** on the former holder to choose a current manual holder; the transfer checks `expected.from_place` and the destination's occupants. Similar names are not evidence of identity.
+
 The picker sends `expected: {place, occupants, seen_at}` (place code, spool codes in stock order, and the report time when available). Both writes check that the user is still replacing the same occupants and that the report hasn't changed, returning 409 if not. A percentage update refreshes the display but does not change `seen_at`, replay a move, or overwrite inventory grams. A displaced spool keeps its home. These actions never operate a printer.
 
 Run the printer service's migration `0050_position_reports.sql` before updating the filament service. Existing reports gain their percentages on the next successful poll.

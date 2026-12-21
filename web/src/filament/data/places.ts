@@ -62,7 +62,7 @@ export type PlaceCard = {
   /** For an AMS, its model ("AMS 2 Pro") and how many positions it has. */
   unit_model: string | null;
   positions: number | null;
-  /** For an AMS, whether its printer reports it attached now. */
+  /** Whether this AMS or external holder belongs to a current printer connection. */
   attached: boolean;
   /** For a dryer, when its latest drying run started. */
   last_dried: string | null;
@@ -119,7 +119,7 @@ export const orderPlaces = (codes: string[]) => send<null>("PUT", "/api/filament
 
 /** A spot a move asks for; `column` is left out in a place with one column. An AMS has positions instead. */
 export type SpotChoice = { column?: number; row?: number; position?: number };
-export type Expected = { place: string; occupants: string[]; seen_at?: string };
+export type Expected = { place: string; occupants: string[]; seen_at?: string; from_place?: string };
 
 /** Moves the spool to the place with code `place`; null takes it out of every place, and no spot leaves it at none. */
 export const moveSpool = (code: string, place: string | null, spot: SpotChoice | null = null, expected?: Expected) =>

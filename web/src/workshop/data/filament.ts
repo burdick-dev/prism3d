@@ -25,7 +25,7 @@ const named = (slot: Slot) => (slot.material ? materialName(slot.material) : nul
 
 /** The heading: the color's name when known, else the material. */
 export function filamentTitle(slot: Slot) {
-  if (!slot.loaded) return "Empty";
+  if (!slot.loaded) return slot.unreported ? "No spool assigned" : "Empty";
   return slot.filament?.color_name ?? slot.filament?.name ?? named(slot) ?? "Filament";
 }
 
@@ -53,8 +53,8 @@ function luminance(hex: string | null) {
 
 /** What a screen reader hears when the details open: "Cobalt Blue, PLA Basic, Bambu Lab, 94% left". */
 export function filamentSummary(slot: Slot) {
-  if (!slot.loaded) return "Empty";
   const title = filamentTitle(slot);
+  if (!slot.loaded) return title;
   const product = slot.filament?.name ?? named(slot);
   const parts = [title, product === title ? null : product, slot.filament?.brand ?? null];
   if (slot.remaining != null) parts.push(`${Math.round(slot.remaining)}% left`);

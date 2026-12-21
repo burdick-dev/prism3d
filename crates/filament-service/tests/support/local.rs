@@ -64,13 +64,26 @@ pub async fn with_member() -> (Service, Person) {
 }
 
 pub async fn with_tailscale(api: &str) -> (Service, Person) {
+    with_settings(api, None).await
+}
+
+pub async fn with_settings(
+    api: &str,
+    settings_key: Option<prism3d_ai::SettingsKey>,
+) -> (Service, Person) {
     let postgres = test_support::postgres().await;
     let mut settings = super::settings(&postgres.url, test_support::catalog().to_path_buf());
     settings.mode = filament_service::Mode::Standalone;
     settings.tailscale_api = api.to_string();
     let mut key = [0; 32];
     getrandom::fill(&mut key).expect("disposable session key");
-    let server = filament_service::start_with_identity(&settings, key, vec![])
+    let local = filament_service::LocalConfig {
+        session_key: key,
+        providers: vec![],
+        settings_key,
+        replace_settings_key: false,
+    };
+    let server = filament_service::start_standalone(&settings, local)
         .await
         .expect("start standalone");
     let admin = Person::seed(&postgres.pool, key, "Ada", "admin").await;

@@ -11,6 +11,7 @@ use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
+use prism3d_ai::SettingsKey;
 use prism3d_identity::ForwardedIdentity;
 use prism3d_identity::cookie::{SessionKey, decode_key, open_session};
 use prism3d_identity::cookie_headers::{SESSION_COOKIE, named_cookie};
@@ -20,9 +21,15 @@ use sqlx::PgPool;
 
 use crate::{AppState, Mode, Settings};
 
-pub fn configuration(
-    lookup: impl Fn(&str) -> Option<String>,
-) -> Result<(SessionKey, Vec<Provider>), String> {
+/// Local credentials never enter the bundled service or its inventory state.
+pub struct LocalConfig {
+    pub session_key: SessionKey,
+    pub providers: Vec<Provider>,
+    pub settings_key: Option<SettingsKey>,
+    pub replace_settings_key: bool,
+}
+
+pub fn configuration(lookup: impl Fn(&str) -> Option<String>) -> Result<LocalConfig, String> {
     let key = lookup("PRISM3D_SESSION_KEY")
         .as_deref()
         .and_then(decode_key)
@@ -34,44 +41,76 @@ pub fn configuration(
             ..Secrets::deployment()
         },
     )?;
-    Ok((key, providers))
+    let settings_key = SettingsKey::configured(
+        lookup("PRISM3D_SETTINGS_KEY_FILE").ok_or(std::env::VarError::NotPresent),
+    )?;
+    let replace_settings_key = lookup("PRISM3D_SETTINGS_KEY_REPLACE").as_deref() == Some("true");
+    if replace_settings_key && settings_key.is_none() {
+        return Err("PRISM3D_SETTINGS_KEY_REPLACE requires PRISM3D_SETTINGS_KEY_FILE".into());
+    }
+    Ok(LocalConfig {
+        session_key: key,
+        providers,
+        settings_key,
+        replace_settings_key,
+    })
+}
+
+pub struct LocalHost {
+    identity: Host,
+    settings_key: Option<Arc<SettingsKey>>,
 }
 
 pub async fn host(
     settings: &Settings,
     pool: PgPool,
-    key: SessionKey,
-    providers: Vec<Provider>,
-) -> Result<Host, String> {
+    config: LocalConfig,
+) -> Result<LocalHost, String> {
     let web_index = crate::web::standalone_index(&settings.web_root).await?;
+    let settings_key =
+        prism3d_ai::key_check::checked(&pool, config.settings_key, config.replace_settings_key)
+            .await
+            .map_err(|error| format!("settings key check failed: {error}"))?;
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|error| format!("http client failed: {error}"))?;
-    if let Some(code) = sign_in::prepare(&pool, &providers)
+    if let Some(code) = sign_in::prepare(&pool, &config.providers)
         .await
         .map_err(|error| format!("sign-in startup failed: {error}"))?
     {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
-    Ok(Host {
+    let identity = Host {
         product: prism3d_identity::Product::Filament,
         pool,
-        session_key: Arc::new(key),
+        session_key: Arc::new(config.session_key),
         public_url: settings.public_url.clone(),
-        providers: Arc::new(providers),
+        providers: Arc::new(config.providers),
         http,
         web_index,
+    };
+    Ok(LocalHost {
+        identity,
+        settings_key: settings_key.map(Arc::new),
     })
 }
 
 pub fn routes(
-    host: Host,
+    local: LocalHost,
     private: Router<AppState>,
     clients: Router<AppState>,
     public: Router<AppState>,
     state: AppState,
 ) -> Router<AppState> {
+    let host = local.identity;
+    // AI authenticates a profile itself, even in open mode. Mount outside the
+    // inventory gate, which removes cookies and may admit a read-only Guest.
+    let ai = prism3d_ai::routes(
+        host.clone(),
+        local.settings_key,
+        prism3d_ai::Reach::default(),
+    );
     let pages = crate::web::standalone(&host, state);
     let gate = |target| middleware::from_fn_with_state((host.clone(), target), authenticate);
     private
@@ -80,6 +119,7 @@ pub fn routes(
         .merge(public.route_layer(middleware::from_fn_with_state(host.clone(), public_api)))
         .merge(pages.route_layer(middleware::from_fn_with_state(host.clone(), page)))
         .route("/", get(|| async { Redirect::to("/filament") }))
+        .merge(ai.with_state(()))
         .merge(sign_in::routes(host).with_state(()))
 }
 

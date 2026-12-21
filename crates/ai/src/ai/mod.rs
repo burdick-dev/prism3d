@@ -1,12 +1,11 @@
-//! The AI providers (ADR 0027): the server's connections, as many as are needed, which every
-//! profile uses and any signed-in profile sets. A saved key is sealed with the deployment's
-//! settings key and never sent back to the browser.
+//! Each profile sees its own connections and confirmed, keyless local services.
+//! A saved key is sealed with the deployment's settings key and never returned.
 
 mod chatgpt;
 mod check;
 mod choices;
 mod http;
-pub(crate) mod key_check;
+pub mod key_check;
 mod models;
 mod provider;
 mod reach;
@@ -14,7 +13,6 @@ mod reading;
 mod store;
 mod vault;
 
-pub use key_check::checked as checked_settings_key;
 pub use reach::Endpoints;
 pub use reach::Reach;
 pub use vault::SettingsKey;

@@ -23,6 +23,31 @@ pub(super) use edit::Edit;
 pub(super) const STALE: ApiError = ApiError::Conflict("Prusa connection changed. Check again.");
 pub(super) const NO_KEY: ApiError = ApiError::Unavailable("Restore the workshop settings key.");
 
+/// Called with the settings key check locked. Do not adopt another key while
+/// a grant needs the old one unless the operator explicitly requested recovery.
+pub(crate) async fn approve_key_change(
+    change: &mut sqlx::PgConnection,
+    replace: bool,
+) -> Result<bool, sqlx::Error> {
+    if !replace
+        && sqlx::query_scalar::<_, bool>(
+            "select exists (select 1 from prusa_accounts where sealed_grant is not null)",
+        )
+        .fetch_one(&mut *change)
+        .await?
+    {
+        return Ok(false);
+    }
+    // Pending sign-ins are sealed with the old key too.
+    sqlx::query("delete from prusa_sign_ins")
+        .execute(&mut *change)
+        .await?;
+    sqlx::query("delete from prusa_accounts")
+        .execute(change)
+        .await?;
+    Ok(true)
+}
+
 #[derive(Deserialize, Serialize, Clone, Copy)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Action {

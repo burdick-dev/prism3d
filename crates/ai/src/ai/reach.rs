@@ -103,12 +103,11 @@ impl Failure {
     pub fn message(self) -> &'static str {
         match self {
             Self::Unreachable => {
-                "Prism3D could not reach this address. Check the address and your connection."
+                "This address could not be reached. Check the address and your connection."
             }
             Self::Timeout => "The provider did not answer in time.",
             Self::Redirect => {
-                "The provider sent Prism3D to another host, or from HTTPS to HTTP. It was not \
-                 followed."
+                "The provider redirected to another host, or from HTTPS to HTTP. The redirect was not followed."
             }
             Self::Private => {
                 "This address leads to a private network address, so it was not contacted. If the \

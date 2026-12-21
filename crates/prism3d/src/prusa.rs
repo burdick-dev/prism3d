@@ -22,6 +22,7 @@ mod tests;
 
 pub(crate) use http::{buddy_camera, routes};
 pub use registration::Connector;
+pub(crate) use store::approve_key_change;
 
 const ISSUER: &str = "https://mcp.prusa3d.com/";
 const RESOURCE: &str = "https://mcp.prusa3d.com/mcp";

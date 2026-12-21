@@ -11,20 +11,18 @@ name = "prism3d"
 path = "src/main.rs"
 
 [dependencies]
-aes-gcm = "0.11"
 axum = { version = "0.8", features = ["ws"] }
 base64 = "0.23"
 bytes = "1"
 digest_auth = "=0.4.0"
-filament = { path = "../filament" }
 futures = "0.3"
 getrandom = "0.4"
 httpdate = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 jpeg-encoder = "0.7.1"
-jsonwebtoken = { version = "12.0", features = ["rust_crypto"] }
 miniz_oxide = "0.9.1"
 openh264 = "0.9.10"
+prism3d-ai = { path = "../ai" }
 prism3d-identity = { path = "../identity" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots", "stream"] }
 retina = "0.4.22"
@@ -52,6 +50,7 @@ uuid = { version = "1.29.3", features = ["v4", "v5", "serde"] }
 x509-parser = "0.18"
 
 [dev-dependencies]
+jsonwebtoken = { version = "12.0", features = ["rust_crypto"] }
 project-service = { path = "../project-service" }
 tempfile = "3"
 axum = { version = "0.8", features = ["multipart"] }

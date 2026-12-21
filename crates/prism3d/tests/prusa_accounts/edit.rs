@@ -18,14 +18,7 @@ impl Workshop {
 
     pub(super) async fn edit(&self, profile: Uuid, body: &Value) -> StatusCode {
         let before = self.prusa.calls();
-        let response = common::client()
-            .post(format!("{}/edit", self.fleet_url()))
-            .header(header::COOKIE, self.cookie(profile).await)
-            .header(header::ORIGIN, &self.origin)
-            .json(body)
-            .send()
-            .await
-            .unwrap();
+        let response = self.post_printer(profile, "edit", body).await;
         assert_eq!(self.prusa.calls(), before, "edit contacted Prusa");
         response.status()
     }
@@ -79,6 +72,7 @@ async fn rejects_invalid_labels_omitted_location_and_uneditable_fields() {
         ("name", json!("x".repeat(257))),
         ("location", json!("a\tb")),
         ("location", json!("x".repeat(81))),
+        ("cloud_snapshots", json!("false")),
         ("online", json!(false)),
     ] {
         let mut body = edit_body(&printer);

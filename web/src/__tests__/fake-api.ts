@@ -5,7 +5,7 @@
 /** `query` is the search string, such as "?range=day", or "" when there is none. */
 export type Sent = { method: string; path: string; body: unknown; query: string; headers: Headers };
 type Reply = { status?: number; body?: unknown; headers?: HeadersInit };
-type Route = Reply | ((sent: Sent) => Reply | Promise<Reply>);
+type Route = Reply | ((sent: Sent, init?: RequestInit) => Reply | Promise<Reply>);
 
 const realFetch = globalThis.fetch;
 
@@ -58,14 +58,14 @@ export function fakeApi(initial: Record<string, Route> = {}) {
     const request = { method, path: url.pathname, body, query: url.search, headers: new Headers(init?.headers) };
     sent.push(request);
     const route = routes.get(`${method} ${url.pathname}`);
-    const answer = typeof route === "function" ? route(request) : (route ?? { status: 404 });
+    const answer = typeof route === "function" ? route(request, init) : (route ?? { status: 404 });
     // As in the browser, a read the page stops fails at once, however long its answer takes.
     const signal = init?.signal;
     signal?.throwIfAborted();
     const reply = await (signal ? Promise.race([answer, stopped(signal)]) : answer);
     const status = reply.status ?? 200;
-    const text = reply.body === undefined ? null : JSON.stringify(reply.body);
-    return new Response(status === 204 ? null : text, { status, headers: reply.headers });
+    const content = reply.body instanceof Blob ? reply.body : JSON.stringify(reply.body);
+    return new Response(status === 204 ? null : content, { status, headers: reply.headers });
   }) as typeof fetch;
   window.location.assign = ((path: string | URL) => {
     navigations.push(String(path));

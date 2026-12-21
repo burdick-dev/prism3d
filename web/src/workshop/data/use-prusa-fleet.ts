@@ -39,6 +39,7 @@ export type PrusaPrinter = {
   telemetry?: Telemetry | null;
   can_manage_camera?: boolean;
   camera?: { kind: "rtsp"; shown: string; id: string } | null;
+  cloud_snapshots?: boolean;
 };
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -116,10 +117,11 @@ export function usePrusaFleet() {
     },
     client,
   );
+  const authorized = !guest && query.isSuccess ? query.data : null;
   return {
-    printers: query.isSuccess ? (query.data ?? []) : [],
+    printers: authorized ?? [],
     loading: !guest && query.isPending,
-    signedIn: !guest && query.isSuccess && query.data !== null,
+    signedIn: authorized !== null,
     visit,
     reload: query.refetch,
     retry: query.isError ? () => void query.refetch() : undefined,
@@ -129,20 +131,34 @@ export function usePrusaFleet() {
 }
 
 export type PrusaFleet = ReturnType<typeof usePrusaFleet>;
-export type PrusaEdit = { name: string; location: string | null; buddy_camera?: string | null };
+export type PrusaEdit = {
+  name: string;
+  location: string | null;
+  buddy_camera?: string | null;
+  cloud_snapshots?: boolean;
+};
 type Action = "refresh" | "remove" | PrusaEdit;
+export type PrusaTarget = Pick<PrusaPrinter, "id" | "account_id" | "revision">;
 
-async function change({ id, account_id, revision }: PrusaPrinter, action: Action) {
+export function sameBinding(a: PrusaTarget, b: PrusaTarget) {
+  return a.id === b.id && a.account_id === b.account_id && a.revision === b.revision;
+}
+
+export function postPrusaPrinter(
+  { id, account_id, revision }: PrusaTarget,
+  action: Action | "snapshot",
+  signal?: AbortSignal,
+) {
   const target = { id, account_id, revision };
   const editing = typeof action !== "string";
-  const response = await fetch(`${path}/${editing ? "edit" : action}`, {
+  const timeout = AbortSignal.timeout(30_000);
+  return fetch(`${path}/${editing ? "edit" : action}`, {
     ...privateRequest,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(editing ? { ...target, ...action } : target),
-    signal: AbortSignal.timeout(30_000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
-  return response.status;
 }
 
 export function usePrusaAction(printer: PrusaPrinter, fleet: PrusaFleet) {
@@ -150,11 +166,17 @@ export function usePrusaAction(printer: PrusaPrinter, fleet: PrusaFleet) {
     {
       gcTime: 0,
       networkMode: "always",
-      mutationFn: (action: Action) => change(printer, action),
-      onSettled: (status) => {
+      mutationFn: async (action: Action) => (await postPrusaPrinter(printer, action)).status,
+      onSettled: (status, _, action) => {
         // A late write must not re-open a hidden tab's query or affect another visit.
         const current = { queryKey: fleet.queryKey, type: "active" } as const;
         if (status && [401, 403, 404, 409, 412].includes(status)) return fleet.client.resetQueries(current);
+        // Discard the photo immediately, even if the list takes a while to reload.
+        if (status === 204 && typeof action !== "string" && action.cloud_snapshots === false) {
+          fleet.client.setQueriesData<PrusaPrinter[] | null>(current, (rows) =>
+            rows?.map((row) => (sameBinding(row, printer) ? { ...row, cloud_snapshots: false } : row)),
+          );
+        }
         return fleet.client.refetchQueries(current);
       },
     },

@@ -19,6 +19,8 @@ mod poll_session;
 mod printers;
 #[path = "prusa_accounts/races.rs"]
 mod races;
+#[path = "prusa_accounts/snapshot.rs"]
+mod snapshot;
 #[path = "prusa_accounts/supplements.rs"]
 mod supplements;
 #[path = "prusa_accounts/telemetry.rs"]

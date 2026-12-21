@@ -1,0 +1,33 @@
+.prusa-snapshot {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font: var(--type-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.prusa-snapshot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+.prusa-snapshot-actions span {
+  margin-inline-end: auto;
+}
+
+.prusa-snapshot-actions button {
+  min-height: 2rem;
+}
+
+.prusa-snapshot strong {
+  color: var(--status-paused);
+}
+
+@media (width < 720px), (pointer: coarse) {
+  .prusa-snapshot-actions button {
+    min-height: 2.75rem;
+  }
+}

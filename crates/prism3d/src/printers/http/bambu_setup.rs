@@ -80,7 +80,8 @@ pub(super) async fn edit_check(
     .await
 }
 
-/// A saved Bambu code is only supplied to its saved address.
+/// The edit handler preserves the stored address for equivalent PrusaLink origins.
+/// Never carry a saved Bambu code or PrusaLink key to a different address.
 pub(super) fn edit_token(
     existing: &store::Connection,
     address: &str,
@@ -91,6 +92,14 @@ pub(super) fn edit_token(
         return inputs::entered(token)
             .map(|code| Some(code.to_owned()))
             .ok_or(ApiError::Refused("new_bambu_access_code"));
+    }
+    if existing.protocol == Protocol::PrusaLink
+        && address != existing.address
+        && existing.token.is_some()
+        && !forget
+        && inputs::entered(token).is_none()
+    {
+        return Err(ApiError::Refused("new_prusalink_key"));
     }
     Ok(inputs::edited_token(token, forget, &existing.token))
 }
@@ -139,7 +148,16 @@ pub(super) async fn edit_permission(
         _ => {}
     }
     let Some((mode, controls)) =
-        verify_save(state, connection.protocol, connection.target(), choice).await?
+        verify_save(state, connection.protocol, connection.target(), choice)
+            .await
+            .map_err(|error| match error {
+                ApiError::Refused("token" | "token_refused")
+                    if connection.protocol == Protocol::PrusaLink && connection.token.is_none() =>
+                {
+                    ApiError::Refused("prusalink_key_required")
+                }
+                other => other,
+            })?
     else {
         return Ok(None);
     };

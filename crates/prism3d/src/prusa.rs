@@ -15,6 +15,7 @@ use crate::sign_in::{code_challenge, public_origin, random_token};
 mod discovery;
 mod http;
 mod registration;
+mod retry;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -38,7 +39,7 @@ enum Failure {
     InvalidCallback,
     Reconnect,
     Rejected,
-    Limited,
+    Limited(i64),
     Unavailable,
 }
 
@@ -242,7 +243,7 @@ async fn send<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, Failure
     let response = request.send().await.map_err(|_| Failure::Unavailable)?;
     let status = response.status();
     match status {
-        StatusCode::TOO_MANY_REQUESTS => return Err(Failure::Limited),
+        StatusCode::TOO_MANY_REQUESTS => return Err(retry::limited(&response)),
         StatusCode::OK
         | StatusCode::CREATED
         | StatusCode::BAD_REQUEST

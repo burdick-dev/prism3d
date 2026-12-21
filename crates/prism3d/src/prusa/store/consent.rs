@@ -191,7 +191,9 @@ impl Accounts<'_> {
         current(claimed.rows_affected())?;
         let statement = if attempt.target.is_some() {
             "update prusa_accounts set name = $2, subject_hash = $3, revision = $4,
-             sealed_grant = $5, checked_at = now(), check_id = null, check_until = null, verified_check = null
+             sealed_grant = $5, checked_at = now(), check_id = null, check_until = null, verified_check = null,
+             poll_retry_at = case when subject_hash = $3 then poll_retry_at end,
+             poll_failures = case when subject_hash = $3 then poll_failures else 0 end
              where profile_id = $6 and id = $1"
         } else {
             "insert into prusa_accounts (id, name, subject_hash, revision, sealed_grant, profile_id)

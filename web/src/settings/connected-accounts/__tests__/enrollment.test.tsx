@@ -6,6 +6,7 @@ const personal = { id: "1", organization_id: null };
 const org = { id: "1", organization_id: "42" };
 const personalPass = { ...personal, status: "passed", proof: "desk-review" };
 const orgPass = { ...org, status: "passed", proof: "lab-review" };
+const local = { local_id: "15a66a03-93da-47e1-a546-33cb52f554bf", local_name: "Shared XL" };
 const desk = { ...personal, name: "Desk", model: "XL", online: true, state: null };
 const lab = { ...desk, ...org, name: "Lab" };
 const added = { ...desk, name: "Garage", id: "2", already_added: true };
@@ -114,11 +115,94 @@ test("a duplicate discovered on test is neither retryable nor selectable on Back
   expect(screen.queryByRole("button", { name: /Continue/ })).toBeNull();
 });
 
+test("a mixed review links only verified hardware and keeps private edits separate from the shared name", async () => {
+  const { api, user } = await review();
+  await user.click(button("Select all available"));
+  api.route(`POST ${check}`, { body: { results: [personalPass, { ...orgPass, ...local }] } });
+  await user.click(button("Test selected"));
+  await user.click(await screen.findByRole("button", { name: "Continue with 2 printers" }));
+  const group = within(screen.getByRole("group", { name: /Lab.*42/ }));
+  expect(group.getByText("Link to Shared XL")).toBeTruthy();
+  await user.type(group.getByRole("textbox", { name: "Printer name" }), " copy");
+  await user.click(button("Review"));
+  expect(screen.getByText("Link to Shared XL")).toBeTruthy();
+  expect(screen.getByText(/one card.*workshop.*unchanged.*account.*camera.*private.*no new history/i)).toBeTruthy();
+  expect(api.sent("POST", enroll)).toEqual([]);
+  api.route(`POST ${enroll}`, { status: 204 });
+  await user.click(button("Add 1 printer and link 1 printer"));
+  expect(await screen.findByRole("link", { name: "Done" })).toBeTruthy();
+  expect(api.sent("POST", enroll)[0].body).toEqual({
+    ...target,
+    printers: [
+      { ...personal, proof: personalPass.proof, name: "Desk", location: null },
+      { ...org, proof: orgPass.proof, name: "Lab copy", location: null, local_id: local.local_id },
+    ],
+  });
+});
+
+test("two passes for the same local printer require a narrower selection, even after retry", async () => {
+  const { api, user } = await review();
+  await user.click(button("Select all available"));
+  const results = [
+    { ...personalPass, ...local },
+    { ...org, status: "offline" },
+  ];
+  api.route(`POST ${check}`, { body: { results } });
+  await user.click(button("Test selected"));
+  api.route(`POST ${check}`, { body: { results: [{ ...orgPass, ...local }] } });
+  await user.click(await screen.findByRole("button", { name: "Retry failed check" }));
+  expect(await screen.findByText(/test one at a time/i)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Continue/ })).toBeNull();
+  await user.click(button("Back"));
+  await user.click(screen.getByRole("checkbox", { name: /Desk/ }));
+  await user.click(button("Test selected"));
+  expect(await screen.findByRole("button", { name: "Continue with 1 printer" })).toBeTruthy();
+});
+
+test("distinct shared printers are reviewed and linked together across organizations", async () => {
+  const { api, user } = await review();
+  const other = { local_id: "2fe99996-b855-45d0-b81d-3529b4c785aa", local_name: "Shared MK4" };
+  const results = [
+    { ...personalPass, ...local },
+    { ...orgPass, ...other },
+  ];
+  api.route(`POST ${check}`, { body: { results } });
+  await user.click(button("Select all available"));
+  await user.click(button("Test selected"));
+  await user.click(await screen.findByRole("button", { name: "Continue with 2 printers" }));
+  await user.click(button("Review"));
+  expect(screen.getByText("Link to Shared XL")).toBeTruthy();
+  expect(screen.getByText("Link to Shared MK4")).toBeTruthy();
+  const pending = Promise.withResolvers<{ status: number }>();
+  api.route(`POST ${enroll}`, () => pending.promise);
+  await user.click(button("Link 2 printers"));
+  expect(button("Linking…")).toHaveProperty("disabled", true);
+  await act(async () => pending.resolve({ status: 204 }));
+  expect(await screen.findByText("Linked to Shared XL")).toBeTruthy();
+  expect(screen.getByText("Linked to Shared MK4")).toBeTruthy();
+  expect(api.sent("POST", enroll)[0].body).toEqual({
+    ...target,
+    printers: [
+      { ...personal, proof: personalPass.proof, name: "Desk", location: null, local_id: local.local_id },
+      { ...org, proof: orgPass.proof, name: "Lab", location: null, local_id: other.local_id },
+    ],
+  });
+});
+
 test.each([
   { results: [] },
   { results: [orgPass] },
   { results: [{ ...personal, status: "passed" }] },
   { results: [{ ...personal, status: "ok" }] },
+  { results: [{ ...personalPass, ...local, proof: " " }] },
+  { results: [{ ...personalPass, local_id: local.local_id }] },
+  { results: [{ ...personalPass, local_name: local.local_name }] },
+  { results: [{ ...personalPass, ...local, local_id: "not-a-uuid" }] },
+  { results: [{ ...personalPass, ...local, local_id: [local.local_id] }] },
+  { results: [{ ...personalPass, ...local, local_name: "   " }] },
+  { results: [{ ...personalPass, ...local, local_name: {} }] },
+  { results: [{ ...personalPass, local_id: null, local_name: null }] },
+  { results: [{ ...personal, ...local, status: "offline" }] },
 ])("an incomplete, mismatched or unknown result never permits confirmation (%j)", async ({ results }) => {
   const { api, user } = await review();
   await user.click(screen.getByRole("checkbox", { name: /Desk/ }));
@@ -188,13 +272,15 @@ test("a failed enrollment never claims success and keeps the edits for correctio
   expect(screen.queryByText(/Workshop · Through/)).toBeNull();
 });
 
-test.each([{ printers: [desk, desk] }, { printers: [{ ...desk, already_added: "false" }] }])(
-  "discovery cannot offer malformed or duplicate identities (%j)",
-  async (body) => {
-    const { api, show } = open({ body: saved }, callback);
-    api.route(`POST ${path}/printers`, { body: { ...body, truncated: false } });
-    show();
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Review printers" })).toBeNull();
-  },
-);
+test.each([
+  { printers: [desk, desk] },
+  { printers: [{ ...desk, already_added: "false" }] },
+  { printers: [{ ...desk, id: "" }] },
+  { printers: [{ ...desk, organization_id: " " }] },
+])("discovery cannot offer malformed or duplicate identities (%j)", async (body) => {
+  const { api, show } = open({ body: saved }, callback);
+  api.route(`POST ${path}/printers`, { body: { ...body, truncated: false } });
+  show();
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Review printers" })).toBeNull();
+});

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import type { Accounts, Connection } from "../../settings/connected-accounts/api";
+import type { Accounts, Connection, LocalTarget } from "../../settings/connected-accounts/api";
 import { PrinterReview } from "../../settings/connected-accounts/printer-results";
 import { Feedback, Loading } from "../../settings/connected-accounts/prusa";
 import { ConnectForm, statusLabel } from "../../settings/connected-accounts/prusa-panels";
@@ -8,15 +8,17 @@ import { type Prusa, usePrusa } from "../../settings/connected-accounts/use-prus
 import { loginPath } from "../../sign-in/flow";
 import { Button, PageHeader } from "../../ui";
 
-type Props = { onCancel: () => void };
+type Props = { onCancel: () => void; localTarget?: LocalTarget };
 type Flow = Props & { state: Prusa };
 
-export function AddPrusa({ onCancel }: Props) {
+export function AddPrusa({ onCancel, localTarget }: Props) {
   const visit = useAccountVisit();
-  return visit === null ? null : <PersonalPrusa key={visit} onCancel={onCancel} />;
+  return visit === null ? null : (
+    <PersonalPrusa key={`${visit}:${localTarget?.id}`} onCancel={onCancel} localTarget={localTarget} />
+  );
 }
 
-function PersonalPrusa({ onCancel }: Props) {
+function PersonalPrusa({ onCancel, localTarget }: Props) {
   const state = usePrusa("printers");
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -40,19 +42,21 @@ function PersonalPrusa({ onCancel }: Props) {
       />
       <section className="prusa-panel prusa-flow">
         <h2 ref={heading} tabIndex={-1}>
-          Prusa · Prusa Connect
+          {localTarget ? `Link Prusa Connect to ${localTarget.name}` : "Prusa · Prusa Connect"}
         </h2>
         {state.accounts && <Feedback state={state} />}
-        <AccountStep state={state} onCancel={onCancel} />
+        <AccountStep state={state} onCancel={onCancel} localTarget={localTarget} />
       </section>
     </>
   );
 }
 
-function AccountStep({ state, onCancel }: Flow) {
+function AccountStep({ state, onCancel, localTarget }: Flow) {
   const { accounts, panel } = state;
   if (accounts?.enabled) {
-    if (panel?.mode === "manage") return <DiscoveryStep state={state} account={panel.account} onCancel={onCancel} />;
+    if (panel?.mode === "manage") {
+      return <DiscoveryStep state={state} account={panel.account} onCancel={onCancel} localTarget={localTarget} />;
+    }
     if (!accounts.connections.length || panel?.mode === "connect") {
       const cancel = accounts.connections.length ? () => state.show() : onCancel;
       return <SignIn state={state} account={panel?.account} onCancel={cancel} />;
@@ -132,10 +136,11 @@ function ChooseConnection({ state, accounts, onCancel }: Flow & { accounts: Acco
   );
 }
 
-function DiscoveryStep({ state, account, onCancel }: Flow & { account: Connection }) {
+function DiscoveryStep(props: Flow & { account: Connection }) {
+  const { state, account } = props;
   const { discovery, busy } = state;
   if (discovery?.printers.length) {
-    return <PrinterReview state={state} result={discovery} account={account} onCancel={onCancel} />;
+    return <PrinterReview {...props} result={discovery} />;
   }
   return (
     <>

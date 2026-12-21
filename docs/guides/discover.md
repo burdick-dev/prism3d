@@ -96,17 +96,28 @@ After sign-in Prism3D looks for printers on that connection. Choose **Review pri
 
 Select the printers you want and test them. Retry failures or continue with only the printers that passed. Check the names, locations and count before you confirm. Nothing is added automatically. Each printer is added for your profile, not everyone in the workshop.
 
-On **Printers**, Prusa Connect printers appear alongside local printers in the same counts, filters, search and groups. Progress, time left and estimated finish are from the **Last checked** time, not a live feed. Choose **Refresh** to check again.
+On **Printers**, Prusa Connect printers appear alongside local printers in the same counts, filters, search and groups. Progress, time left and estimated finish are from the **Last checked** time, not a live feed. Choose **Refresh** to check again. While the fleet is visible, Prism3D also checks the cloud when needed: about every 30 seconds while printing, a minute when paused or needing attention, five minutes when idle and ten minutes when offline. Outages and rate limits can delay checks. Do not use these readings as a safety alarm.
 
 In **Cards** or **Compact**, expand the details to see the connection and location, plus nozzle and bed temperatures, targets, nozzle diameter and firmware when Prusa reports them. These readings are for reference only. Cloud controls are not available.
 
 Use the printer’s **…** menu to edit its name or location or remove it from your profile. These changes do not affect Prusa Connect, other profiles or shared PrusaLink printers. Removing a connected account removes its printers from your profile.
 
+### Use PrusaLink and Prusa Connect together
+
+For **Add local connection**, prefer an `https://` address with a trusted certificate. A bare address uses HTTP and requires PrusaLink Digest authentication. Digest keeps the raw key out of the request but does not encrypt traffic or verify the server. Use it only on a trusted network. If the printer only accepts an API key header, use HTTPS.
+
+- **Already using Prusa Connect?** As the admin who owns the connection, choose **… → Edit printer → Add local connection**. Enter the printer address and PrusaLink API key, choose a model and enter a workshop name. Review who can see the local printer, check **Share this printer with the workshop**, then choose **Connect and share**. Workshop members see its shared details, address, status and jobs according to workshop permissions. Your Prusa account, private labels and private camera are not copied.
+- **Already using PrusaLink?** Sign in to Prism3D, choose **… → Link Prusa Connect**, then test the printer on your account. Confirm **Link to** the matching workshop printer. You can also link a match during normal Prusa Connect enrollment.
+
+Both connections must report the same verified hardware identity. Names, model and IP address are not proof. If identity cannot be verified, check the API key and firmware, refresh the cloud printer and retry. Do not create a second workshop printer.
+
+The single card prefers PrusaLink. When it stops answering, only your profile sees your saved cloud readings and automatic checks resume. Cloud monitoring does not send commands or create workshop job or filament records. When PrusaLink returns, local readings and controls return automatically. **Manage Prusa Connect → Unlink Prusa Connect** removes only your private binding and its camera. **Remove PrusaLink** removes the local connection for the workshop.
+
 ### Buddy3D camera
 
 First [pair the camera with Wi-Fi using Prusa’s instructions](https://help.prusa3d.com/article/buddy3d-camera_821264). Find the **camera’s own IP address** in your router’s device list, not the printer’s address. Prism3D reads the camera directly over the local network, not through Prusa Connect. The camera must be reachable from the Prism3D server. Use a trusted network: local RTSP video is unencrypted.
 
-On **Printers → … → Edit printer**:
+On **Printers → … → Edit printer** (on a linked card, **Manage Prusa Connect** for private video or **Edit PrusaLink** for a shared camera):
 
 - **Prusa Connect:** On the admin profile that owns the printer, enter the camera’s private IPv4 address in **Buddy3D camera IP** and save. Only that profile can view the feed. Leave the field blank to keep it, or choose **Forget camera** and save to disconnect it.
 - **PrusaLink:** Enter `rtsp://192.168.1.72/live` in **Camera URL**, substituting the camera’s address. This camera is shared with workshop viewers.

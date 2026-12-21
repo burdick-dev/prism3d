@@ -54,3 +54,8 @@
   display: grid;
   gap: 1rem;
 }
+
+.prusa-route {
+  margin-top: 0.75rem;
+  overflow-wrap: anywhere;
+}

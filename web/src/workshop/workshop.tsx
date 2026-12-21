@@ -3,12 +3,14 @@ import { useRef } from "react";
 import { Banner, Button, PageHeader } from "../ui";
 import { FleetFloatingViewer } from "./cameras/fleet-floating-viewer";
 import type { CardActions } from "./card/printer-card";
+import { PrusaConnections } from "./card/prusa-connections";
 import { type FleetView, fleetResults } from "./data/fleet";
-import { personalPrinter } from "./data/fleet-printer";
 import type { Printer, PrinterModel } from "./data/printers";
+import { combineFleet } from "./data/prusa-links";
 import { useCameraLayout } from "./data/use-camera-layout";
 import type { FleetDisplay } from "./data/use-fleet-display";
 import { type PrusaFleet, usePrusaFleet } from "./data/use-prusa-fleet";
+import { usePrusaPoll } from "./data/use-prusa-poll";
 import { type ChangeFleet, FleetStatusFilters, FleetToolbar } from "./fleet-controls";
 import { FleetList } from "./fleet-list";
 
@@ -19,6 +21,7 @@ type WorkshopProps = {
   display: FleetDisplay;
   onChange: ChangeFleet;
   onAdd: () => void;
+  onLinkCloud: (id: string) => void;
   actionsFor: (printer: Printer) => CardActions;
 };
 
@@ -53,14 +56,22 @@ export function Workshop(props: WorkshopProps) {
 function WorkshopFleet({ shared, personal }: { shared: WorkshopProps; personal: PrusaFleet }) {
   const { printers, models, view, display, onChange, onAdd, actionsFor } = shared;
   // Combine only for display. Private snapshots never join the workshop query or shared controls.
-  const fleet = [...(printers ?? []), ...personal.printers.map((printer) => personalPrinter(printer, models))];
+  const { fleet, links } = combineFleet(printers, personal.printers, models);
   const results = fleetResults(fleet, view);
   const cameraLayout = useCameraLayout(fleet, results, display);
   const camerasButton = useRef<HTMLButtonElement>(null);
+  const localActions = (printer: Printer) => actionsFor(links.get(printer.id)?.local ?? printer);
   if (!fleet.length && personal.retry) return null;
   return (
-    <>
+    <PrusaConnections
+      links={links}
+      fleet={personal}
+      models={models}
+      onLinkCloud={shared.onLinkCloud}
+      actionsFor={actionsFor}
+    >
       <FleetStatusFilters printers={fleet} selected={view.status} searching={results.searching} onChange={onChange} />
+      <CloudUpdates fleet={fleet} personal={personal} />
       <FleetToolbar
         hasPrinters={fleet.length > 0}
         results={cameraLayout.results}
@@ -80,15 +91,20 @@ function WorkshopFleet({ shared, personal }: { shared: WorkshopProps; personal: 
         cameras={cameraLayout.playback}
         onChange={onChange}
         onAdd={onAdd}
-        actionsFor={actionsFor}
+        actionsFor={localActions}
       />
       <FleetFloatingViewer
         {...cameraLayout.floating}
-        actionsFor={actionsFor}
+        actionsFor={localActions}
         camerasButton={cameraLayout.playback ? camerasButton : undefined}
       />
-    </>
+    </PrusaConnections>
   );
+}
+
+function CloudUpdates({ fleet, personal }: { fleet: ReturnType<typeof combineFleet>["fleet"]; personal: PrusaFleet }) {
+  const failed = usePrusaPoll(fleet, personal);
+  return failed ? <Banner>Prusa Connect could not update. Showing the last saved status.</Banner> : null;
 }
 
 function CameraSettingsError({ retry }: { retry: () => void }) {

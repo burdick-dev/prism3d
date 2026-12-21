@@ -52,5 +52,6 @@ pub use protocol::Protocol;
 pub use session::SendError;
 pub use session::Sessions;
 pub use session::resume;
+pub(crate) use store::NewPrinter;
 pub use store::Printer;
 pub use store::list;

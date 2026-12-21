@@ -21,6 +21,7 @@ import { CardJob } from "./job";
 import { Machine } from "./machine";
 import { CardMenu } from "./menu";
 import { useConnectionMenu, useLocalMatch } from "./prusa-connections";
+import { useSnapshotControl } from "./prusa-snapshot";
 import { PrusaSources } from "./prusa-sources";
 import { CardNozzles } from "./readings";
 import { U1Connection, U1Nozzles } from "./snapmaker-u1";
@@ -74,6 +75,7 @@ export function PrinterCard({
   refreshPower?: () => void;
 }) {
   const link = useLocalMatch(source.id);
+  const snapshot = useSnapshotControl(source);
   // Heater graphs, history and controls always use the real workshop ID,
   // even when the signed-in viewer has a separate Buddy3D camera.
   const printer = link?.local ?? source;
@@ -97,6 +99,7 @@ export function PrinterCard({
       {link && <PrusaSources link={link} />}
       <U1Connection printer={printer} expanded={showDetails} />
       {cameraSlot ? cameraSlot.feed : online && <CardCameraFeed printer={source} onControl={actions?.onControl} />}
+      {snapshot}
       {online ? (
         <CardFacts
           details={details}

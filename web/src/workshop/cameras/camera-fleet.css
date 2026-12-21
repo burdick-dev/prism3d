@@ -155,7 +155,7 @@
   background: var(--status-failed);
 }
 
-.camera-row p {
+.camera-row > p {
   flex: 1;
   color: var(--muted);
   font: var(--type-secondary);
@@ -169,7 +169,7 @@
   row-gap: 0.25rem;
 }
 
-.camera-row[data-snapshot] p {
+.camera-row[data-snapshot] > p {
   grid-column: 1 / -1;
   grid-row: 2;
 }

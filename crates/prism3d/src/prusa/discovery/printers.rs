@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Failure, Grant, PRINTERS_TOOL, post, result, tool_data, unavailable, unwrapped};
+use super::{Failure, PRINTERS_TOOL, Verified, post, result, tool_data, unavailable, unwrapped};
 use crate::printers::reported_hardware as hardware;
 
 mod telemetry;
@@ -84,18 +84,13 @@ pub(in crate::prusa) struct Printer {
 
 pub(in crate::prusa) type DetailTarget = (Key, Option<[u8; 32]>);
 
-impl Grant {
+impl Verified {
     pub(in crate::prusa) async fn printers<F: Future<Output = Result<bool, Failure>>>(
-        &mut self,
-        expected: &[u8],
+        &self,
         selection: &[Key],
         active: impl Fn(Option<DetailTarget>) -> F,
     ) -> Result<PrinterPage, Failure> {
-        let verified = self.verified_session().await?;
-        if verified.subject != expected {
-            return Err(Failure::Reconnect);
-        }
-        let id = verified
+        let id = self
             .list_id
             .ok_or_else(|| unavailable("printer list not advertised"))?;
         let request = json!({
@@ -105,7 +100,7 @@ impl Grant {
         // auth_me succeeded. A tool-specific refusal does not establish
         // that the account itself was revoked.
         active(None).await?;
-        let response = post(&verified.session, request)
+        let response = post(&self.session, request)
             .await
             .map_err(|error| match error {
                 Failure::Reconnect => Failure::Rejected,
@@ -115,10 +110,11 @@ impl Grant {
         let mut page =
             tool_data(&reply, page).ok_or_else(|| unavailable("invalid printer list"))?;
         if !selection.is_empty() {
-            let schema = verified
+            let schema = self
                 .detail
+                .as_ref()
                 .ok_or_else(|| unavailable("printer_get not advertised"))?;
-            let checks = page.check(&verified.session, id, &schema, selection, active);
+            let checks = page.check(&self.session, id, schema, selection, active);
             tokio::time::timeout(std::time::Duration::from_secs(45), checks)
                 .await
                 .map_err(|_| Failure::Unavailable)??;
@@ -259,7 +255,7 @@ fn page(value: &Value) -> Option<PrinterPage> {
     })
 }
 
-fn identifier(value: &Value) -> Option<String> {
+pub(super) fn identifier(value: &Value) -> Option<String> {
     match value {
         Value::Number(n) if n.is_u64() => Some(n.to_string()),
         Value::String(s) if valid_id(s) => Some(s.clone()),

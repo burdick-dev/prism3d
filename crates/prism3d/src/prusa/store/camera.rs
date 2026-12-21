@@ -1,5 +1,5 @@
-//! Only a bare private IPv4 address is configurable. Neither a browser nor
-//! the stored value can select the scheme, credentials, port or stream path.
+//! The cloud snapshot uses the enrolled binding, never a supplied provider
+//! ID. The separate Buddy3D stream accepts only a private IPv4 address.
 
 use std::net::Ipv4Addr;
 
@@ -7,8 +7,71 @@ use serde::{Deserialize, Deserializer, Serialize};
 use url::Url;
 use uuid::Uuid;
 
-use super::{Accounts, Saved};
-use crate::error::{ApiResult, internal};
+use super::{Accounts, Action, STALE, Saved};
+use crate::error::{ApiError, ApiResult, internal};
+use crate::prusa::discovery::printers::Key;
+
+#[derive(PartialEq)]
+pub(in crate::prusa) struct PhotoTarget {
+    pub key: Key,
+    pub hardware: Option<Vec<u8>>,
+}
+
+impl Accounts<'_> {
+    /// Never start a provider request for a disabled or obsolete binding.
+    pub async fn checkout_photo(
+        &self,
+        action: Action,
+        check: Uuid,
+        printer: Uuid,
+    ) -> ApiResult<(Saved, PhotoTarget)> {
+        let mut tx = self.write().await?;
+        let saved = self.lease(&mut *tx, action, check).await?;
+        let target = self.photo_target(&mut *tx, action, printer).await?;
+        let limited: bool = sqlx::query_scalar(
+            "select coalesce(poll_retry_at > now(),false) from prusa_accounts
+             where profile_id=$1 and id=$2",
+        )
+        .bind(self.profile)
+        .bind(action.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal("check Prusa photo backoff"))?;
+        if limited {
+            return Err(ApiError::Status(axum::http::StatusCode::TOO_MANY_REQUESTS));
+        }
+        super::commit(tx).await?;
+        Ok((saved, target))
+    }
+
+    pub async fn photo_target<'a>(
+        &self,
+        db: impl sqlx::Executor<'a, Database = sqlx::Postgres>,
+        action: Action,
+        printer: Uuid,
+    ) -> ApiResult<PhotoTarget> {
+        let (id, organization_id, hardware) = sqlx::query_as(
+            "select provider_id, nullif(organization_id, ''), hardware from prusa_printers
+             where profile_id=$1 and account_id=$2 and verified_revision=$3 and id=$4
+               and cloud_snapshots for share",
+        )
+        .bind(self.profile)
+        .bind(action.id)
+        .bind(action.revision)
+        .bind(printer)
+        .fetch_optional(db)
+        .await
+        .map_err(internal("check Prusa photo binding"))?
+        .ok_or(STALE)?;
+        Ok(PhotoTarget {
+            key: Key {
+                id,
+                organization_id,
+            },
+            hardware,
+        })
+    }
+}
 
 fn address(input: &str) -> Option<Ipv4Addr> {
     input.parse::<Ipv4Addr>().ok().filter(Ipv4Addr::is_private)

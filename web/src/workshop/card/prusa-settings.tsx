@@ -39,11 +39,30 @@ function Remove({ printer, fleet, close }: Props) {
   );
 }
 
+function useCloudSnapshots(saved: boolean | undefined, busy: boolean) {
+  const [draft, setDraft] = useState<boolean>();
+  if (typeof saved !== "boolean") return {};
+  return {
+    change: draft === saved ? undefined : draft,
+    field: (
+      <Field
+        type="checkbox"
+        label="Prusa Connect snapshots"
+        hint="Show the latest private photo on request. This is not live video and needs no camera IP."
+        checked={draft ?? saved}
+        disabled={busy}
+        onChange={({ currentTarget }) => setDraft(currentTarget.checked === saved ? undefined : currentTarget.checked)}
+      />
+    ),
+  };
+}
+
 function Edit({ printer, fleet, close, show }: Props) {
   const [name, setName] = useState(printer.name);
   const [location, setLocation] = useState(printer.location ?? "");
   const camera = useBuddyCamera(printer);
   const { busy, run, notice } = usePrusaAction(printer, fleet);
+  const snapshots = useCloudSnapshots(printer.cloud_snapshots, busy);
   const disabled = busy || !name.trim() || camera.invalid;
   const linked = !!printer.local_id;
   return (
@@ -59,7 +78,12 @@ function Edit({ printer, fleet, close, show }: Props) {
           event.preventDefault();
           if (disabled) return;
           run(
-            { name: name.trim(), location: location.trim() || null, buddy_camera: camera.change },
+            {
+              name: name.trim(),
+              location: location.trim() || null,
+              buddy_camera: camera.change,
+              cloud_snapshots: snapshots.change,
+            },
             {
               onSuccess: (status) => {
                 if (status === 204) close();
@@ -76,6 +100,7 @@ function Edit({ printer, fleet, close, show }: Props) {
           maxLength={locationMaxLength}
         />
         {camera.field}
+        {snapshots.field}
         {notice && <Banner>{notice}</Banner>}
         <div className="actions">
           <Button type="button" variant="secondary" onClick={close} disabled={busy}>

@@ -155,12 +155,22 @@ impl Reference {
     /// A hold grants neither download rights nor permission to operate a printer.
     pub async fn apply(self, pool: &PgPool, change: Change) -> Result<State, Error> {
         let mut tx = pool.begin().await?;
+        let next = self.apply_in(&mut tx, change).await?;
+        tx.commit().await?;
+        Ok(next)
+    }
+
+    pub(crate) async fn apply_in(
+        self,
+        tx: &mut PgTransaction<'_>,
+        change: Change,
+    ) -> Result<State, Error> {
         // Starting new work needs current access. Reconciliation and history
         // still have to complete after the submitter loses their membership.
         if matches!(change, Change::Start) {
-            self.target.authorize(&mut tx, self.profile).await?;
+            self.target.authorize(tx, self.profile).await?;
         }
-        let current = self.lock(&mut tx).await?.ok_or(Error::Unavailable)?;
+        let current = self.lock(tx).await?.ok_or(Error::Unavailable)?;
         let next = current.after(change)?;
         if next != current {
             sqlx::query(
@@ -169,10 +179,9 @@ impl Reference {
             )
             .bind(self.id)
             .bind(next)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
-        tx.commit().await?;
         Ok(next)
     }
 }

@@ -2,9 +2,26 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 
-use super::Sessions;
+use super::{Jobs, Live, PrinterStatus, Session, Sessions};
+use crate::printers::job_records;
 use crate::printers::protocol::{BambuObservation, RecordBambuMode};
 use crate::printers::store::{self, Connection};
+
+impl Session {
+    pub(super) async fn track(&self, jobs: &mut Jobs, update: &PrinterStatus) {
+        if let Err(error) = jobs.observe(&self.pool, update).await {
+            tracing::warn!(printer = %self.id, %error, "printer job was not recorded");
+            return;
+        }
+        if self.printer.model.is_snapmaker_u1()
+            && let Live::Moonraker(live) = &self.live
+            && let Some(evidence) = live.dispatch_evidence()
+            && let Err(error) = job_records::correlate(&self.pool, &self.printer, evidence).await
+        {
+            tracing::warn!(printer = %self.id, %error, "printer job correlation failed");
+        }
+    }
+}
 
 impl Sessions {
     pub(super) fn mode_recorder(&self, pool: &PgPool, printer: &Connection) -> RecordBambuMode {

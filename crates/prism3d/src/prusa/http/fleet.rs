@@ -125,14 +125,14 @@ async fn enroll(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Target {
-    id: Uuid,
+pub(super) struct Target {
+    pub(super) id: Uuid,
     account_id: Uuid,
     revision: Uuid,
 }
 
 impl Target {
-    fn action(&self) -> Action {
+    pub(super) fn action(&self) -> Action {
         Action {
             id: self.account_id,
             revision: self.revision,

@@ -20,6 +20,7 @@ filament = { path = "../filament" }
 futures = "0.3"
 getrandom = "0.4"
 httpdate = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 jpeg-encoder = "0.7.1"
 jsonwebtoken = { version = "12.0", features = ["rust_crypto"] }
 miniz_oxide = "0.9.1"

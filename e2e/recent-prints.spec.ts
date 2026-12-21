@@ -48,6 +48,12 @@ async function withPrints(page: Page) {
   });
 }
 
+test.afterEach(async ({ page }) => {
+  // The change stream can trigger another spool read after the last assertion.
+  // Finish its route.fetch() before Playwright disposes the request context.
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test("on a phone, Recent prints lists the latest three without the printer, and a long name stays in its column", async ({
   page,
 }) => {

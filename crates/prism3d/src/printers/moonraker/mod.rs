@@ -4,6 +4,7 @@ mod config;
 mod control;
 mod details;
 mod feed_channels;
+mod file_transfer;
 mod job_id;
 mod readings;
 mod snapmaker_u1;
@@ -11,6 +12,7 @@ mod thumbnail;
 mod u1_metadata;
 
 pub use control::control;
+pub(super) use file_transfer::FileTransfer;
 pub use thumbnail::thumbnail;
 
 use serde::Deserialize;

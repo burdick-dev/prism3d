@@ -1,6 +1,8 @@
-//! No printer connection or Projects tables. The fixtures supply selections
-//! at the internal boundary where the workflow has already reserved storage.
+//! The fixtures supply selections at the internal boundary where the workflow
+//! has already reserved storage. Only transfer tests connect to a loopback peer.
 mod common;
+#[path = "production/transfer.rs"]
+mod transfer;
 
 use axum::http::{HeaderMap, header};
 use common::{App, Database};
@@ -101,6 +103,7 @@ fn plate(copies: i32) -> Plate {
     Plate {
         id: Uuid::new_v4(),
         source: Source::Artifact(Uuid::new_v4()),
+        original_sha256: [1; 32],
         number: None,
         copies,
         requirements: Requirements {
@@ -192,6 +195,87 @@ async fn grouped_receipt_survives_retries_and_restart_without_publishing_file_ac
         .await
         .unwrap();
     assert_eq!(observed, 0);
+}
+
+async fn legacy_submission(db: &test_support::Postgres, selection: &Plate) -> (Uuid, Uuid, Uuid) {
+    let before_transfer = sqlx::migrate::Migrator::with_migrations(
+        sqlx::migrate!()
+            .iter()
+            .filter(|m| m.version < 54)
+            .cloned()
+            .collect(),
+    );
+    before_transfer.run(&db.pool).await.unwrap();
+    let owner = common::add_profile(&db.pool, "Original submitter").await;
+    let key = Uuid::new_v4();
+    let group: Uuid = sqlx::query_scalar(
+        "insert into production_submissions(submitter,grant_version,submission_key)
+         values ($1,0,$2) returning id",
+    )
+    .bind(owner)
+    .bind(key)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let Source::Artifact(artifact) = selection.source else {
+        unreachable!()
+    };
+    sqlx::query(
+        "insert into production_requests(id,submission_id,artifact_id,copies,requirements)
+         values ($1,$2,$3,$4,$5)",
+    )
+    .bind(selection.id)
+    .bind(group)
+    .bind(artifact)
+    .bind(selection.copies)
+    .bind(sqlx::types::Json(&selection.requirements))
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    (owner, key, group)
+}
+
+#[tokio::test]
+async fn upgrading_preserves_the_original_receipt_without_trusting_a_replayed_digest() {
+    let db = test_support::postgres().await;
+    let selection = plate(2);
+    let (owner, key, group) = legacy_submission(&db, &selection).await;
+    prism3d::migrate(&db.pool).await.unwrap();
+    let provider = common::test_provider();
+    let member = headers(common::profile_cookie(&db.pool, provider.id, owner).await);
+    let app = common::serve_with(
+        &db.pool,
+        common::Options {
+            providers: vec![provider],
+            ..Default::default()
+        },
+    )
+    .await;
+    let replay = |p| submit(&app.state, &member, owner, key, vec![p]);
+    assert_eq!(replay(selection.clone()).await.unwrap(), group);
+    let digest: Option<Vec<u8>> =
+        sqlx::query_scalar("select original_sha256 from production_requests where id=$1")
+            .bind(selection.id)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert!(digest.is_none());
+    assert!(matches!(
+        replay(Plate {
+            copies: 3,
+            ..selection.clone()
+        })
+        .await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        replay(Plate {
+            id: Uuid::new_v4(),
+            ..selection
+        })
+        .await,
+        Err(Error::Conflict)
+    ));
 }
 
 #[tokio::test]

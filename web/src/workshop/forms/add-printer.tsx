@@ -8,6 +8,7 @@ import { AddPrusa } from "./add-prusa";
 import { AllowBambuControls, BambuResult, CheckingBambu } from "./bambu-panels";
 import { LocationField } from "./location-field";
 import { ModelPicker } from "./model-picker";
+import { MoonrakerCamera } from "./moonraker-camera";
 import { availableTypes, type PrinterType } from "./printer-types";
 import { useBambuCheck } from "./use-bambu-check";
 
@@ -164,6 +165,7 @@ function AddFields({ type, models }: { type: PrinterType | undefined; models: Pr
         hint={type?.key.hint}
       />
       {models.length ? <ModelPicker key={type?.protocol} models={models} /> : null}
+      {type?.protocol === "moonraker" && <MoonrakerCamera />}
     </>
   );
 }

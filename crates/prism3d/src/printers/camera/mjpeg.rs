@@ -31,6 +31,33 @@ pub(super) async fn read(http: &reqwest::Client, url: &Url, feed: &Feed) -> Fail
     }
 }
 
+/// Unlike a manually entered page, only request the validated stream itself.
+/// No proxy, redirects, credentials, sibling guesses or logged URL.
+pub(super) async fn discovered(url: &Url, peer: std::net::IpAddr, feed: &Feed) -> Failure {
+    let Some(host) = url.host_str() else {
+        return Failure::Unsupported;
+    };
+    // Keep the configured Host / certificate name, but never resolve it
+    // again. IP literals were already compared to this same direct peer.
+    let Ok(http) = reqwest::Client::builder()
+        .no_proxy()
+        .resolve(host, (peer, 0).into())
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    else {
+        return Failure::Unreachable;
+    };
+    let Ok(response) = get(&http, url.clone(), None).await else {
+        return Failure::Unreachable;
+    };
+    if answer(&response) != Answer::Stream {
+        return Failure::Unsupported;
+    }
+    frames(response, feed)
+        .await
+        .map_or_else(|problem| problem.failure, |()| Failure::Unreachable)
+}
+
 /// What a camera's response is.
 #[derive(Debug, PartialEq, Eq)]
 enum Answer {
@@ -111,6 +138,10 @@ async fn open(http: &reqwest::Client, url: &Url) -> Result<reqwest::Response, Pr
 
 async fn stream(http: &reqwest::Client, url: &Url, feed: &Feed) -> Result<(), Problem> {
     let response = open(http, url).await?;
+    frames(response, feed).await
+}
+
+async fn frames(response: reqwest::Response, feed: &Feed) -> Result<(), Problem> {
     let mut body = response.bytes_stream();
     let mut buffer = BytesMut::new();
     // Reset only by a whole frame, so a camera that sends bytes but no frames still fails.

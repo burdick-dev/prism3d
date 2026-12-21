@@ -26,6 +26,8 @@ mod fleet;
 mod print_faults;
 #[path = "moonraker/u1_metadata.rs"]
 mod u1_metadata;
+#[path = "moonraker/webcams.rs"]
+mod webcams;
 
 #[derive(Clone)]
 struct Moonraker {

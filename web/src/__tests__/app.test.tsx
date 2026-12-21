@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
 import { App } from "../App";
+import { render, screen } from "./as-admin";
 import { fakeApi } from "./fake-api";
 
 describe("the app", () => {

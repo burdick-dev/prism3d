@@ -34,8 +34,8 @@ use self::link::LinkError;
 pub(super) use self::recovery::Attempt as RecoveryAttempt;
 use self::requests::request;
 use super::protocol::{
-    BambuControls, Control, ControlError, DeveloperMode, ProbeError, RecordBambuMode, StatusError,
-    Target,
+    BambuControls, Control, ControlError, DeveloperMode, JobScope, ProbeError, RecordBambuMode,
+    StatusError, Target,
 };
 use super::status::PrinterStatus;
 use super::{models::Model, recovery as actions};
@@ -214,9 +214,15 @@ impl Live {
         control: Control,
         automatic: bool,
         manual: bool,
+        scope: JobScope,
     ) -> Result<(), ControlError> {
         let link = self.link.as_ref().ok_or(ControlError::Unreachable)?;
         link.publish_control(REFRESH_REPORT, |report, observed| {
+            // This report stays locked through enqueue. A newer push may
+            // already show a job that is absent from the saved snapshot.
+            if scope == JobScope::IdleOnly && !report::confirmed_idle(report) {
+                return Err(ControlError::Forbidden);
+            }
             let manual = manual && !observed.conclusive_seen;
             BambuControls::effective(observed.mode, manual).allow(automatic)?;
             request(report, control)

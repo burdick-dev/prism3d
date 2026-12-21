@@ -1,5 +1,6 @@
 import { QueryClient, useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useAccess } from "../../access";
 import { privateRequest } from "../../settings/connected-accounts/requests";
 import { useAccountVisit } from "../../settings/connected-accounts/use-account-visit";
 
@@ -95,6 +96,7 @@ async function readFleet(signal: AbortSignal): Promise<PrusaPrinter[] | null> {
 }
 
 export function usePrusaFleet() {
+  const guest = useAccess().role === "guest";
   // Never put private bindings into the shared workshop cache or event stream.
   const [client] = useState(() => new QueryClient());
   const visit = useAccountVisit();
@@ -103,7 +105,7 @@ export function usePrusaFleet() {
     {
       queryKey,
       queryFn: ({ signal }) => readFleet(signal),
-      enabled: visit !== null,
+      enabled: !guest && visit !== null,
       gcTime: 0,
       retry: false,
       networkMode: "always",
@@ -114,10 +116,10 @@ export function usePrusaFleet() {
   );
   return {
     printers: query.isSuccess ? (query.data ?? []) : [],
-    signedIn: query.isSuccess && query.data !== null,
+    loading: !guest && query.isPending,
+    signedIn: !guest && query.isSuccess && query.data !== null,
     visit,
     reload: query.refetch,
-    loading: query.isPending,
     retry: query.isError ? () => void query.refetch() : undefined,
     client,
     queryKey,

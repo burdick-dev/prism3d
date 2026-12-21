@@ -15,7 +15,9 @@ use serde_json::Value;
 use serde_json::json;
 use uuid::Uuid;
 
-mod common;
+#[path = "common/mod.rs"]
+mod anonymous;
+use anonymous::equipment as common;
 
 /// What the fake printer is doing: its print state, file, and history job id. `None` for the
 /// state means it does not answer.

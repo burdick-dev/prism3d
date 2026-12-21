@@ -4,6 +4,7 @@ import { counted } from "../data/format";
 import { type OnOrderSpool, orderedName, orderLine, receiveHref } from "../data/on-order";
 import { listFiltered, type SpoolFilters } from "../data/spool-filters";
 import { unreadSpools } from "../data/use-spools";
+import { StockChange } from "../frame";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 import "./on-order.css";
@@ -46,7 +47,9 @@ function Ordered({ all, spools, banner }: { all: OnOrderSpool[]; spools: OnOrder
             <OrderedRow key={spool.id} spool={spool} selected={selected} onToggle={toggle} />
           ))}
         </ul>
-        <Selecting spools={spools} selected={selected} onSelect={setSelected} />
+        <StockChange>
+          <Selecting spools={spools} selected={selected} onSelect={setSelected} />
+        </StockChange>
         <p className="on-order-note">
           Not in stock: no place is assigned. Spools on order are not matched to an AMS, used or dried until you receive
           them.
@@ -90,9 +93,11 @@ function OrderedRow({
         <p>{[spool.code, orderLine(spool), "Awaiting delivery"].filter(Boolean).join(" · ")}</p>
       </div>
       {selected ? null : (
-        <Link className="pill secondary" href={receiveHref([spool.code])} aria-label={`Receive ${spool.code}`}>
-          Receive
-        </Link>
+        <StockChange>
+          <Link className="pill secondary" href={receiveHref([spool.code])} aria-label={`Receive ${spool.code}`}>
+            Receive
+          </Link>
+        </StockChange>
       )}
     </li>
   );

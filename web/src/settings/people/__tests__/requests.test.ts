@@ -3,7 +3,22 @@ import { fakeApi } from "../../../__tests__/fake-api";
 import { lastProfile, type People, type ShownCode, unchanged, unconfirmed, unreadDeviceCode } from "../people";
 import { makeCode, remove, rename, type Screen } from "../requests";
 
-const list: People = { you: "ada", people: [{ id: "ada", name: "Ada", sign_ins: [], passkeys: [] }], invites: [] };
+const list: People = {
+  you: "ada",
+  people: [
+    {
+      id: "ada",
+      name: "Ada",
+      sign_ins: [],
+      passkeys: [],
+      access_version: 0,
+      printer_ids: null,
+      suspended: false,
+      workshop_role: "admin",
+    },
+  ],
+  invites: [],
+};
 
 /** A screen that records what it was asked to show. */
 function screen() {
@@ -15,7 +30,9 @@ function screen() {
     setError: () => {},
     setNotice: (notice) => notices.push(notice),
     setCreated: () => {},
-    setCode: (code) => codes.push(code),
+    setCode: (code) => {
+      if (code) codes.push(code);
+    },
     forget: () => {},
   };
   return { target, shown, notices, codes };

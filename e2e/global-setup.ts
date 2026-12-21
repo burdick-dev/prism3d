@@ -33,22 +33,39 @@ export default async function globalSetup(config: FullConfig) {
     await page.goto("/settings?category=projects");
     await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
 
-    // Visiting optional settings anonymously must not force sign-in or show profile controls.
+    // Open means read-only monitoring, not authorization by a browser header.
     const guest = await browser.newPage({ baseURL });
     await guest.goto("/projects/library");
     await expect(guest.getByText(/Library requires sign-in/)).toBeVisible();
     await expect(guest.getByRole("link", { name: "Continue with Sandbox" })).toBeVisible();
     await guest.getByRole("link", { name: "Back to workshop" }).click();
     await expect(guest.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
-    await guest.getByRole("link", { name: "Library", exact: true }).click();
+    for (const name of ["Library", "Workspace", "Settings"]) {
+      await expect(guest.getByRole("link", { name, exact: true })).toHaveCount(0);
+    }
+    await expect(guest.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+    await expect(guest.getByRole("button", { name: "Add printer", exact: true })).toHaveCount(0);
+    const headers = { "X-Prism3D-Role": "admin", "X-Prism3D-Profile": "d4464fe5-f670-41c5-a3a0-becd71e938ff" };
+    expect((await guest.request.get("/api/filament/spools", { headers })).status()).toBe(200);
+    expect(
+      (
+        await guest.request.post("/api/filament/places", { headers, data: { kind: "shelf", name: "Forbidden" } })
+      ).status(),
+    ).toBe(403);
+    expect((await guest.request.get("/api/filament/trusted-proxies", { headers })).status()).toBe(403);
+    expect((await guest.request.get("/api/projects/storage/settings", { headers })).status()).toBe(401);
+    await guest.getByRole("link", { name: "Filament", exact: true }).click();
+    await expect(guest.getByRole("searchbox", { name: "Find a spool" })).toBeVisible();
+    await expect(guest.getByRole("link", { name: "Add a spool" })).toHaveCount(0);
+    await guest.goto("/library");
     await expect(guest.getByText(/Library requires sign-in/)).toBeVisible();
     expect(new URL(guest.url()).searchParams.get("next")).toBe("/library");
     expect((await guest.request.get("/api/projects/library")).status()).toBe(401);
     expect((await guest.request.get("/api/connected-accounts/prusa")).status()).toBe(401);
     expect((await guest.request.get("/api/printers/prusa-connect")).status()).toBe(401);
     await guest.goto("/settings?category=projects");
-    await expect(guest.getByText("Library settings are not available here.")).toBeVisible();
-    await expect(guest.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    await expect(guest.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    expect(new URL(guest.url()).searchParams.get("next")).toBe("/settings?category=projects");
     await guest.close();
 
     await page.goto("/settings");

@@ -1,4 +1,5 @@
 import { type ReactNode, useId, useState } from "react";
+import { useAccess } from "./access";
 import { Mark } from "./brand/mark";
 import { useNarrowMenu } from "./shell-menu";
 import { SidebarHelp, SidebarSettingsLink, SidebarToggle, WorkshopLinks } from "./shell-navigation";
@@ -28,6 +29,7 @@ export function Shell({ current, children, standaloneProjects = false }: Props) 
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const menu = useNarrowMenu();
   const navId = useId();
+  const guest = useAccess().role === "guest" && !standaloneProjects;
 
   function toggleSidebar() {
     setCollapsed(!collapsed);
@@ -47,16 +49,19 @@ export function Shell({ current, children, standaloneProjects = false }: Props) 
           <nav id={navId} aria-label="Main" className="sidebar-links">
             <WorkshopLinks
               current={current}
+              guest={guest}
               standaloneProjects={standaloneProjects}
               collapsed={collapsed}
               onSelect={menu.select}
             />
-            {menu.open && <SidebarSettingsLink ref={menu.settingsLink} current={current} onClick={menu.select} />}
+            {menu.open && !guest && (
+              <SidebarSettingsLink ref={menu.settingsLink} current={current} onClick={menu.select} />
+            )}
           </nav>
           {!collapsed && (
             <div className="sidebar-footer">
               <SidebarHelp />
-              <SidebarSettingsLink current={current} />
+              {!guest && <SidebarSettingsLink current={current} />}
             </div>
           )}
         </div>

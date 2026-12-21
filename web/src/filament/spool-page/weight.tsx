@@ -1,3 +1,4 @@
+import { useAccess } from "../../access";
 import { fullness, grams, meters, thousands } from "../data/format";
 import type { Spool } from "../data/spools";
 import { Meter } from "../meter";
@@ -21,6 +22,7 @@ export function Weight({
   onMove: () => void;
 }) {
   const archived = spool.archived_at !== null;
+  const editable = useAccess().role !== "guest" && !archived;
   const left = spool.remaining_grams;
   const percent = Math.round(fullness(left, spool.starting_grams) * 100);
   const tiles = weightTiles(spool, narrow);
@@ -44,8 +46,8 @@ export function Weight({
           </div>
         ))}
       </dl>
-      {narrow ? null : <HolderRow spool={spool} onMove={archived ? undefined : onMove} />}
-      {archived ? null : <WeighRow spool={spool} narrow={narrow} onChanged={onChanged} />}
+      {narrow ? null : <HolderRow spool={spool} onMove={editable ? onMove : undefined} />}
+      {editable && <WeighRow spool={spool} narrow={narrow} onChanged={onChanged} />}
     </section>
   );
 }

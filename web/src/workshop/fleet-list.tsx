@@ -1,10 +1,12 @@
 import { type ReactNode, useRef } from "react";
+import { useAccess } from "../access";
 import { useMasonry } from "../masonry";
 import { Button } from "../ui";
 import { CameraFleetItem } from "./cameras/camera-fleet-item";
 import { FleetCard, type FleetCardData } from "./card/fleet-card";
 import type { CardActions } from "./card/printer-card";
 import { useWorkshopId } from "./card/prusa-connections";
+import { canOperate } from "./data/access";
 import type { CameraPlayback } from "./data/camera-fleet";
 import { duration } from "./data/card-text";
 import {
@@ -104,14 +106,17 @@ function FleetEmpty({
   onAdd: () => void;
   onChange: ChangeFleet;
 }) {
+  const admin = useAccess().role === "admin";
   if (!hasPrinters) {
     return (
       <section className="empty">
         <h2>No printers yet</h2>
-        <p>Add a printer to see its job and temperatures.</p>
-        <Button type="button" onClick={onAdd}>
-          Add printer
-        </Button>
+        {admin && <p>Add a printer to see its job and temperatures.</p>}
+        {admin && (
+          <Button type="button" onClick={onAdd}>
+            Add printer
+          </Button>
+        )}
       </section>
     );
   }
@@ -162,6 +167,7 @@ function Cards({
   display,
   cameras,
 }: CardsProps & { shown: FleetPrinter[] }) {
+  const access = useAccess();
   const grid = useRef<HTMLElement>(null);
   const workshopId = useWorkshopId();
   // A layout switch can replace every child without changing the printer IDs.
@@ -180,7 +186,7 @@ function Cards({
             : {
                 printer,
                 printTotal: showPrintTotals ? totalLabel(printer) : undefined,
-                actions: actionsFor(printer),
+                actions: canOperate(access, printer, workshopId(printer.id)) ? actionsFor(printer) : undefined,
                 powerReading: readings?.get(workshopId(printer.id)),
                 refreshPower,
               };

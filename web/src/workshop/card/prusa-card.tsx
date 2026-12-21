@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useAccess } from "../../access";
 import { Banner, Button } from "../../ui";
 import { clockAt } from "../data/card-text";
 import type { PersonalPrinter } from "../data/fleet-printer";
@@ -49,10 +50,9 @@ export function PrusaCard({ printer, fleet, disclosure, headerAction, cameraSlot
 function PrusaCheck({ printer, fleet, linked }: Props & { linked: boolean }) {
   const { snapshot, reading } = printer;
   const { busy, run, notice } = usePrusaAction(snapshot, fleet);
-  const control = linked && fallbackControl(reading.tone);
   return (
     <div className="prusa-check card-controls">
-      {control && <TransportControls control={control} />}
+      {linked && <FallbackControls tone={reading.tone} />}
       {!linked && snapshot.checked_at && (
         <p className="job-detail">
           {snapshot.stale && <strong>Saved readings · </strong>}
@@ -67,9 +67,10 @@ function PrusaCheck({ printer, fleet, linked }: Props & { linked: boolean }) {
   );
 }
 
-function fallbackControl(tone: PersonalPrinter["reading"]["tone"]) {
-  if (tone === "printing") return "pause";
-  return tone === "paused" ? "resume" : undefined;
+function FallbackControls({ tone }: { tone: PersonalPrinter["reading"]["tone"] }) {
+  if (useAccess().role !== "admin") return null;
+  if (tone === "printing") return <TransportControls control="pause" />;
+  return tone === "paused" ? <TransportControls control="resume" /> : null;
 }
 
 function OfflineJob({ link, printer }: { link: PrusaLink; printer: PersonalPrinter }) {

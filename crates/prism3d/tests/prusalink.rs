@@ -1,7 +1,9 @@
 //! A Prusa over PrusaLink: Digest sign-in, status, the current job, and its controls.
 //! The fake follows the examples in Prusa's published PrusaLink OpenAPI specification.
 
-mod common;
+#[path = "common/mod.rs"]
+mod anonymous;
+use anonymous::equipment as common;
 
 use std::sync::Arc;
 use std::sync::Mutex;

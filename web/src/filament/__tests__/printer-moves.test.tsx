@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen, within } from "@testing-library/react";
+import { render as guest } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { act, render, screen, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import { STREAM } from "../data/changes";
@@ -55,6 +56,21 @@ const reading = (
 const empty = (position: number) => ({ ...reading(position, null, null), loaded: false });
 
 const position = (n: number) => within(region(`H2D Workshop A, position ${n}`));
+
+test("Guests see loaded, empty and mismatched printer reports without assignment controls", async () => {
+  const body = changedPlaces({
+    readings: [reading(1, "#000000", 70), empty(2), reading(3, "#abcdef", 44, "X3CPV")],
+    spools: [chip("ABCD2", "Cobalt Blue", { position: 3 })],
+  });
+  window.history.replaceState(null, "", "/filament/places");
+  fakeApi({ "GET /api/filament/places": { body } });
+  guest(<FilamentApp />);
+  await screen.findByText(/70%/);
+  expect(position(2).getByText("Empty")).toBeTruthy();
+  expect(position(3).getByText("Mismatch")).toBeTruthy();
+  expect(position(3).getByRole("link", { name: /Cobalt Blue/ })).toBeTruthy();
+  for (const n of [1, 2, 3]) expect(position(n).queryByRole("button")).toBeNull();
+});
 
 test("an AMS 3H shows all seven loaded positions, including a bypass, alongside two inventory spools", async () => {
   const { user } = await open(

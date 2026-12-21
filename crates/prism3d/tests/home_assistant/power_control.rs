@@ -4,6 +4,31 @@ use super::*;
 mod bambu;
 
 #[tokio::test]
+async fn members_cannot_switch_an_outlet_even_if_the_last_poll_was_idle() {
+    let workshop = PowerWorkshop::start().await;
+    let revision = bind(&workshop).await;
+    sqlx::query("update printers set job_state='standby' where id=$1")
+        .bind(workshop.printer)
+        .execute(&workshop.db.pool)
+        .await
+        .unwrap();
+    let cookie = common::session_cookie(&workshop.db.pool, common::test_provider().id).await;
+    let response = workshop
+        .http
+        .post(format!(
+            "{}/api/home-assistant/power/{}/switch",
+            workshop.app.url, workshop.printer
+        ))
+        .header("cookie", cookie)
+        .json(&json!({"state":"off","revision":revision}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_no_service(&workshop);
+}
+
+#[tokio::test]
 async fn power_on_targets_only_the_bound_switch_even_without_a_printer_session() {
     let workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
@@ -157,6 +182,28 @@ async fn power_off_does_not_wait_for_a_hot_printing_printers_next_poll() {
 }
 
 #[tokio::test]
+async fn revocation_during_outlet_verification_prevents_dispatch() {
+    let workshop = PowerWorkshop::start().await;
+    let revision = bind(&workshop).await;
+    let (requested, resume) = workshop.ha.snapshot_pause.arm();
+    let command = switch(&workshop, json!({"state": "off", "revision": revision}));
+    let revoke = async {
+        tokio::time::timeout(Duration::from_secs(3), requested)
+            .await
+            .unwrap()
+            .unwrap();
+        sqlx::query("update profiles set access_version=access_version+1")
+            .execute(&workshop.db.pool)
+            .await
+            .unwrap();
+        resume.send(()).unwrap();
+    };
+    let (response, ()) = tokio::join!(command, revoke);
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_no_service(&workshop);
+}
+
+#[tokio::test]
 async fn a_relink_invalidates_switch_confirmation_even_mid_preflight() {
     let workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
@@ -273,8 +320,9 @@ async fn power_switch_does_not_accept_extra_targets_or_toggle() {
 
 #[tokio::test]
 async fn power_switch_requires_a_session_when_sign_in_is_enabled() {
-    let workshop = PowerWorkshop::start().await;
+    let mut workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
+    workshop.app = anonymous::serve(&workshop.db.pool).await;
     sqlx::query("update sign_in_policy set required = true")
         .execute(&workshop.db.pool)
         .await

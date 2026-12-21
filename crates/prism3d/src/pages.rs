@@ -41,10 +41,8 @@ async fn settings(
     RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Response {
-    match sign_in::admitted(&state, &headers).await {
-        Ok(true) => {}
-        Ok(false) => return settings_login(query),
-        Err(status) => return status.into_response(),
+    if sign_in::current_profile(&state, &headers).await.is_none() {
+        return settings_login(query);
     }
     if let Some(index) = state.workshop_index.clone() {
         return Html(index).into_response();
@@ -77,9 +75,8 @@ fn workshop_page(printers: &[printers::Printer]) -> String {
                     _ => "No job".to_string(),
                 };
                 format!(
-                    "<article><h2>{}</h2><p>{}</p><p>{}</p></article>",
+                    "<article><h2>{}</h2><p>{}</p></article>",
                     escape(&printer.name),
-                    escape(&printer.address),
                     escape(&format!("{status} · {job}"))
                 )
             })

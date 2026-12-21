@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { render as admin } from "../../../__tests__/as-admin";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { printer, x1cModel } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
@@ -174,13 +175,13 @@ describe("Home Assistant on the card", () => {
     expect(screen.queryAllByRole("group", { name: "Device controls" })).toHaveLength(0);
   });
 
-  test("a monitoring card can use its plug and keeps the failure notice if the reading disappears", async () => {
+  test("an Admin can switch a monitoring card's plug and sees the failure notice if the reading disappears", async () => {
     const error = "Home Assistant did not confirm the command.";
     const path = "/api/home-assistant/power/1/switch";
     const api = fakeApi({ [`POST ${path}`]: { status: 503, body: { error } } });
     const shown = printer({ model: x1cModel, developer_mode: "off" });
     const actions = { busy: false, onControl() {}, onStop() {} };
-    const { rerender } = render(
+    const { rerender } = admin(
       <CardControls
         printer={shown}
         actions={actions}

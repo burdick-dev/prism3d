@@ -104,19 +104,23 @@ impl Location {
             .unwrap_or(false)
     }
 
-    async fn summary(self, state: &Library, default: Option<Uuid>) -> Summary {
-        let available = self.available(state).await;
-        let external = self.external();
-        let kind = match self.kind.as_str() {
+    fn display_kind(&self) -> &str {
+        match self.kind.as_str() {
             "deployment"
                 if self.bound_destination.as_deref()
                     == Some(Storage::bundled_destination().id("bundled").as_slice()) =>
             {
-                "bundled".into()
+                "bundled"
             }
-            "deployment" => "managed".into(),
-            _ => self.kind,
-        };
+            "deployment" => "managed",
+            kind => kind,
+        }
+    }
+
+    async fn summary(self, state: &Library, default: Option<Uuid>) -> Summary {
+        let available = self.available(state).await;
+        let external = self.external();
+        let kind = self.display_kind().to_owned();
         Summary {
             id: self.id,
             name: self.name,
@@ -149,6 +153,29 @@ pub(super) async fn configured(state: &Library) -> Result<bool, ApiError> {
         .fetch_one(&state.pool)
         .await?;
     Ok(any)
+}
+
+/// A picker is not a storage probe. Check only whether a location is
+/// configured here; actual availability is checked during the authorized write.
+pub(super) async fn destinations(
+    State(state): State<Library>,
+    _: Profile,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let registry = store::read(&state.pool).await?;
+    let locations: Vec<_> = registry.locations.iter().map(|location| {
+        let configured = match &location.root {
+            Some(root) => state.storage_roots.contains_key(root) && location.root_id.is_some(),
+            None if location.kind == "deployment" => state.storage.deployment_bucket().is_some_and(|bucket| {
+                location.bound_destination.as_deref() == Some(bucket.id.as_slice())
+            }),
+            None => state.storage_key.is_some() && location.credentials.is_some(),
+        };
+        serde_json::json!({
+            "id": location.id, "name":location.name, "kind":location.display_kind(),
+            "is_default":registry.settings.default_id == Some(location.id), "available":configured,
+        })
+    }).collect();
+    Ok(Json(serde_json::json!({"locations":locations})))
 }
 
 pub(super) async fn get(

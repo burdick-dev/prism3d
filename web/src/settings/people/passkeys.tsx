@@ -3,8 +3,7 @@ import { Button } from "../../ui";
 import { type Passkey, type Person, passkeyLine } from "./people";
 
 /**
- * A profile's passkeys. Its owner renames them; anyone signed in removes one that was lost, but
- * never the last: that one goes with the profile.
+ * Only the owner can rename or remove a spare passkey.
  */
 export function Passkeys({
   person,
@@ -21,7 +20,7 @@ export function Passkeys({
   onRename: (id: string, label: string) => Promise<boolean>;
   onRemove: (id: string) => void;
 }) {
-  if (!person.passkeys.length) return null;
+  if (!own || !person.passkeys.length) return null;
   const removable = signedIn && person.passkeys.length > 1;
   return (
     <ul className="passkeys" aria-label={`${person.name}'s passkeys`}>

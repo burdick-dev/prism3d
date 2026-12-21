@@ -112,8 +112,11 @@ pub async fn one(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Option<Saved>
 }
 
 /// Connects a new provider as `id`, the id its key was sealed for.
-pub async fn add(pool: &PgPool, id: Uuid, writing: &Writing<'_>) -> Result<Outcome, sqlx::Error> {
-    let mut change = pool.begin().await?;
+pub async fn add(
+    mut change: sqlx::PgTransaction<'_>,
+    id: Uuid,
+    writing: &Writing<'_>,
+) -> Result<Outcome, sqlx::Error> {
     if let Some(refused) = key_needed(writing, writing.sealed_key) {
         return Ok(refused);
     }
@@ -149,13 +152,12 @@ fn written(saved: Result<Saved, sqlx::Error>) -> Result<Outcome, sqlx::Error> {
 /// Changes a provider `profile` may use. Without a new key, the one it has stays while its address
 /// does. The row is locked first, so a key another change puts in meanwhile is never undone.
 pub async fn change(
-    pool: &PgPool,
+    mut change: sqlx::PgTransaction<'_>,
     profile: Uuid,
     id: Uuid,
     revision: DateTime<Utc>,
     writing: &Writing<'_>,
 ) -> Result<Outcome, sqlx::Error> {
-    let mut change = pool.begin().await?;
     if let Some(refused) = refusal(&mut change, writing).await? {
         return Ok(refused);
     }
@@ -243,8 +245,12 @@ fn key_needed(writing: &Writing<'_>, sealed: Option<&[u8]>) -> Option<Outcome> {
 
 /// Removes the provider `id` if `profile` may use it; answers what it was, or none when it was not
 /// connected.
-pub async fn remove(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Option<Saved>, sqlx::Error> {
-    sqlx::query_as(concat!(
+pub async fn remove(
+    mut change: sqlx::PgTransaction<'_>,
+    profile: Uuid,
+    id: Uuid,
+) -> Result<Option<Saved>, sqlx::Error> {
+    let removed = sqlx::query_as(concat!(
         "delete from ai_providers where id = $1 and kind = any($2) ",
         "and (owner_id = $3 or owner_id is null) returning ",
         columns!()
@@ -252,8 +258,10 @@ pub async fn remove(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Option<Sav
     .bind(id)
     .bind(Kind::KNOWN)
     .bind(profile)
-    .fetch_optional(pool)
-    .await
+    .fetch_optional(&mut *change)
+    .await?;
+    change.commit().await?;
+    Ok(removed)
 }
 
 #[cfg(test)]

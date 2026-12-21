@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
+import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { WorkshopScreen } from "../screen";
 import { printer } from "./fixtures";
 import { workshop } from "./workshop-api";

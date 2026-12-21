@@ -26,7 +26,6 @@ use crate::my_spools::Row;
 use crate::my_spools::rows;
 use crate::my_spools::running_low;
 use crate::my_spools::shelf;
-use crate::printer_moves;
 use crate::printer_places::attached;
 use crate::printer_places::shown_holder;
 use crate::reported;
@@ -170,8 +169,13 @@ async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
 }
 
 /// Places with the spools in each, and the spools in none.
-pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure> {
-    printer_moves::apply(&state.pool).await?;
+pub async fn overview(
+    State(state): State<AppState>,
+    axum::Extension(access): axum::Extension<crate::access::Inventory>,
+) -> Result<Response, Failure> {
+    if access.can_edit {
+        crate::printer_moves::apply(&state.pool).await?;
+    }
     let places = place_rows(&state.pool).await?;
     let mut slots = reported::by_place(&state.pool, &state.catalog).await?;
     let last_dried = drying::last_dried(&state.pool).await?;
@@ -259,8 +263,9 @@ pub async fn known(executor: impl sqlx::PgExecutor<'_>, code: &str) -> Result<Uu
 pub async fn one(
     State(state): State<AppState>,
     Path(code): Path<String>,
+    axum::Extension(access): axum::Extension<crate::access::Inventory>,
 ) -> Result<Response, Failure> {
-    printer_moves::apply(&state.pool).await?;
+    let visible = crate::my_spools::visible_rows(&state.pool, access).await?;
     let id = known(&state.pool, &code).await?;
     let place: Option<OnePlace> = sqlx::query_as(
         "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind, \
@@ -271,8 +276,7 @@ pub async fn one(
     .fetch_optional(&state.pool)
     .await?;
     let place = place.ok_or_else(no_place)?;
-    let rows: Vec<Row> = rows(&state.pool)
-        .await?
+    let rows: Vec<Row> = visible
         .into_iter()
         .filter(|row| row.place_id == Some(id))
         .collect();

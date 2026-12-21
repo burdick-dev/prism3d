@@ -1,5 +1,5 @@
 // An invented 3D Filament Profiles export and the preview the service answers for it (#123 step 8).
-import { render } from "@testing-library/react";
+import { render } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { ImportFilament, Preview } from "../data/import";

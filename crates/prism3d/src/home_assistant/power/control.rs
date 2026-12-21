@@ -41,6 +41,7 @@ pub(super) struct Request {
 pub(super) async fn switch(
     State(app): State<AppState>,
     Path(printer_id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     body: Result<Json<Request>, JsonRejection>,
 ) -> ApiResult<StatusCode> {
     let Json(request) = body.map_err(request_error)?;
@@ -68,6 +69,19 @@ pub(super) async fn switch(
         }
         if !target.verify_owner().await.map_err(|_| VERIFY_FAILED)? {
             return Err(SWITCH_UNAVAILABLE);
+        }
+        // An outlet has no atomic "only if idle" command. The route requires
+        // an Admin; recheck that grant after the network preflight too.
+        if !crate::permissions::recheck(
+            &app,
+            &headers,
+            &mut tx,
+            crate::permissions::Action::Administer,
+        )
+        .await
+        .map_err(internal("verify power access"))?
+        {
+            return Err(ApiError::Status(StatusCode::FORBIDDEN));
         }
         Ok(())
     })

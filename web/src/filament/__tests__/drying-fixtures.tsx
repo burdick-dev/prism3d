@@ -1,6 +1,7 @@
 // Drying runs and a spool page to record them on, for the drying tests.
-import { render, screen } from "@testing-library/react";
+
 import userEvent from "@testing-library/user-event";
+import { render, screen } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { DryingRun } from "../data/drying";

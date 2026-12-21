@@ -30,6 +30,7 @@ async fn shared(case: &Library, path: &str, policy: Value) -> Value {
             .client
             .request(method, &url)
             .header("X-Prism3D-Profile", case.writer.to_string())
+            .header("X-Prism3D-Role", "admin")
     };
     let before = response_json(request(Method::GET).send().await.unwrap(), 200).await;
     let response = request(Method::PUT)

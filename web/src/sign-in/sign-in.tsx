@@ -101,7 +101,7 @@ function Intro({ setup, passkeys }: { setup: boolean; passkeys: boolean }) {
       <h1>{setup ? "Set up this workshop" : "Sign in"}</h1>
       <p>
         {setup
-          ? `Enter the setup code printed in the server's log, choose the name people here will see, and ${how}. Prism3D does not keep a password.`
+          ? `Enter the setup code printed in the server's log, choose the name people here will see, and ${how}. This first profile becomes the workshop Admin.`
           : `Use ${passkeys ? "a passkey or " : ""}an account this workshop already accepts. Prism3D does not keep a password.`}
       </p>
     </>
@@ -232,7 +232,10 @@ function AddForm({ next }: { next: string }) {
   return (
     <form className="join-form" onSubmit={submit}>
       {error ? <Banner>{error}</Banner> : null}
-      <p>Enter the code from Add a device on a device you already use, or a recovery code someone made for you.</p>
+      <p>
+        Enter your Add a device code or your saved personal recovery code. Recovery replaces your old passkeys and signs
+        out your other sessions.
+      </p>
       <label>
         Device or recovery code
         <input name="code" required autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX" />

@@ -64,20 +64,17 @@ struct Check {
     require_profile: bool,
 }
 
-/// Filament follows workshop admission. API client management additionally
-/// requires workshop-wide sign-in, even when the caller has a session.
+/// The private proxy replaces both identity headers, even in open mode.
+/// API client management additionally requires a closed workshop and an Admin.
 async fn check(
     State(state): State<AppState>,
     Query(check): Query<Check>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, HeaderMap), StatusCode> {
-    if !sign_in_required(&state).await? {
-        if check.require_profile {
-            return Err(StatusCode::FORBIDDEN);
-        }
-        return Ok((StatusCode::NO_CONTENT, HeaderMap::new()));
+    if check.require_profile && !sign_in_required(&state).await? {
+        return Err(StatusCode::FORBIDDEN);
     }
-    profile(State(state), headers).await
+    forward(&state, &headers, false, check.require_profile).await
 }
 
 /// Projects always belongs to a profile. Signing in is possible even when
@@ -86,14 +83,37 @@ async fn profile(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, HeaderMap), StatusCode> {
-    let profile = current_profile(&state, &headers)
+    forward(&state, &headers, true, false).await
+}
+
+async fn forward(
+    state: &AppState,
+    headers: &HeaderMap,
+    require_profile: bool,
+    require_admin: bool,
+) -> Result<(StatusCode, HeaderMap), StatusCode> {
+    use permissions::Access;
+    let access = permissions::current(state, headers)
         .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
+    if require_admin && !access.allows(permissions::Action::Administer) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let (role, profile) = match access {
+        Access::Guest if require_profile => return Err(StatusCode::UNAUTHORIZED),
+        Access::Guest => ("guest", None),
+        Access::Member { profile, .. } => ("member", Some(profile)),
+        Access::Admin { profile, .. } => ("admin", Some(profile)),
+    };
     let mut forwarded = HeaderMap::new();
-    forwarded.insert(
-        "x-prism3d-profile",
-        profile.to_string().parse().expect("UUID is a header value"),
-    );
+    forwarded.insert("x-prism3d-role", header::HeaderValue::from_static(role));
+    if let Some(profile) = profile {
+        forwarded.insert(
+            "x-prism3d-profile",
+            profile.to_string().parse().expect("UUID is a header value"),
+        );
+    }
     Ok((StatusCode::NO_CONTENT, forwarded))
 }
 

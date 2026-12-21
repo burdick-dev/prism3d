@@ -25,7 +25,9 @@ pub fn routes() -> Router<AppState> {
         .route("/api/filament/place-climate", get(list))
         .route(
             "/api/filament/place-climate/{place}",
-            put(save).delete(remove),
+            put(save)
+                .delete(remove)
+                .layer(axum::middleware::from_fn(crate::access::administration)),
         )
 }
 
@@ -66,8 +68,20 @@ struct Entities {
     temperature: Option<String>,
 }
 
-async fn list(State(state): State<AppState>) -> Result<Json<Bindings>, Failure> {
-    let bindings = store::list(&state.pool).await?;
+async fn list(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Bindings>, Failure> {
+    let mut bindings = store::list(&state.pool).await?;
+    if !crate::access::admin(&headers) {
+        for binding in &mut bindings {
+            // Readers correlate readings by source generation, not the
+            // address or Home Assistant device configuration.
+            binding.device.source.clear();
+            binding.device.device_id.clear();
+            binding.device.device_name.clear();
+        }
+    }
     Ok(Json(Bindings { bindings }))
 }
 

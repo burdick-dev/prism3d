@@ -144,6 +144,14 @@ fn job_state(state: &str, print: &Value) -> &'static str {
     }
 }
 
+/// Unknown states may display as standby, but cannot authorize a command.
+pub(super) fn confirmed_idle(report: &Value) -> bool {
+    matches!(
+        report.pointer("/print/gcode_state").and_then(Value::as_str),
+        Some("IDLE" | "FINISH" | "FAILED")
+    )
+}
+
 pub fn parse(report: &Value) -> PrinterStatus {
     let print = report.get("print").unwrap_or(&Value::Null);
     let number = |key: &str| print.get(key).and_then(Value::as_f64);

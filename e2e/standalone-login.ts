@@ -1,4 +1,5 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { adminSettings, guestNavigation, memberSettings, watchAbsentServices } from "./standalone-shell";
 
 const permissions = "/api/session/permissions";
 const policy = "/api/sign-in-policy";
@@ -43,11 +44,13 @@ async function setup(page: Page, code: string) {
   await page.goto("/");
   await expect(page.getByText("You have no spools yet.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Add a spool" })).toHaveCount(0);
+  await guestNavigation(page);
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Set up this workshop" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up Filament" })).toBeVisible();
   await passkeys(page);
   await enroll(page, "Set up", "Ada", code);
   await expect(page.getByRole("link", { name: "Add a spool" })).toBeVisible();
+  await adminSettings(page);
   const admin = await (await page.request.get(permissions)).json();
   expect(admin.role).toBe("admin");
   expect((await page.request.get(clients)).status()).toBe(403);
@@ -171,10 +174,12 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
   if (!setupCode || baseURL !== "http://localhost:18080") {
     throw new Error("Run standalone.config.ts with FILAMENT_SETUP_CODE from the disposable standalone service.");
   }
+  const checkAdmin = watchAbsentServices(page);
   const admin = await test.step("bootstrap the first Admin with a passkey", () => setup(page, setupCode));
   const code = await addSpool(page.request);
   const visitor = await browser.newContext({ baseURL });
   const other = await visitor.newPage();
+  const checkMember = watchAbsentServices(other);
   try {
     await test.step("monitor stock as a Guest without seeing purchases or changing weight", () =>
       monitor(other, code, admin));
@@ -182,6 +187,9 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
       requireSignIn(page, other, code, admin));
     const member = await test.step("join as a Member and maintain stock without administering the service", () =>
       joinAndWeigh(other, page.request, code, admin));
+    await test.step("open personal settings from the phone menu", () => memberSettings(other));
+    checkAdmin();
+    checkMember();
     await test.step("suspend the Member and deny the existing session", async () => {
       const suspend = await page.request.put(`/api/people/${member.profile}/access`, {
         data: { role: "suspended", version: member.version },

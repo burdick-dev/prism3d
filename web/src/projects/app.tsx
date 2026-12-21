@@ -27,7 +27,7 @@ export function ProjectsApp({ standalone = false }: { standalone?: boolean }) {
     document.title = `${destination} · ${standalone ? "Projects" : "Prism3D"}`;
   }, [destination, standalone]);
   return (
-    <Shell current={destination} standaloneProjects={standalone}>
+    <Shell current={destination} product={standalone ? "projects" : "prism3d"}>
       <Visit key={destination}>
         <div className="projects">
           {workspace ? (

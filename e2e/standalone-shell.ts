@@ -1,0 +1,94 @@
+import { expect, type Page } from "@playwright/test";
+
+const desktop = { width: 1280, height: 900 };
+const phone = { width: 390, height: 844 };
+
+/** A missing integration isn't discovered by trying its API. */
+export function watchAbsentServices(page: Page) {
+  const absent: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (
+      /^\/api\/(printers|printer-models|projects|ai|home-assistant|connected-accounts|prusa|settings\/home-assistant|filament\/(printer-slot|rfid-tags|place-climate))\b/.test(
+        pathname,
+      )
+    ) {
+      absent.push(pathname);
+    }
+  });
+  return () => expect(absent).toEqual([]);
+}
+
+export async function guestNavigation(page: Page) {
+  await expect(page).toHaveTitle("Filament by Prism3D");
+  const deepLink = "/settings?category=filament";
+  const settings = await page.request.get(deepLink, { maxRedirects: 0 });
+  expect(settings.status()).toBe(303);
+  expect(settings.headers().location).toBe(`/login?next=${encodeURIComponent(deepLink)}`);
+  await expect(page.getByRole("link", { name: /^(Printers|Library|Workspace|Settings)$/ })).toHaveCount(0);
+  await expect(page.getByText("In printers", { exact: true })).toHaveCount(0);
+  const about = page.getByRole("button", { name: "About Filament" });
+  await about.press("Enter");
+  await expect(page.getByRole("region", { name: "About Filament" })).toContainText("Filament by Prism3D");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Escape");
+  await expect(about).toBeFocused();
+  await page.setViewportSize(phone);
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.press("Enter");
+  await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await page.setViewportSize(desktop);
+}
+
+export async function adminSettings(page: Page) {
+  await expect(page.getByText("Start your filament inventory", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Add a custom spool" })).toBeVisible();
+  await page.goto("/filament/invoice");
+  await expect(page.getByRole("heading", { name: "Choose one purchase document" })).toBeVisible();
+  await expect(page.getByText(/with AI|invoice reading settings/i)).toHaveCount(0);
+  await page.getByRole("link", { name: "Cancel" }).click();
+  await page.getByRole("link", { name: "Places", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Holding" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Printers" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Network" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create invite code" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^(Printers|Library|Workspace)$/ })).toHaveCount(0);
+  const categories = page.getByRole("navigation", { name: "Settings categories" });
+  await expect(categories.getByRole("link")).toHaveText(["General", "Filament"]);
+  const filament = categories.getByRole("link", { name: "Filament" });
+  await filament.press("Enter");
+  await expect(page).toHaveURL("/settings?category=filament");
+  await expect(page.getByRole("button", { name: "Register a client" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add an address" }).click();
+  const draft = page.getByRole("textbox", { name: "Address", exact: true });
+  await draft.fill("192.0.2.5");
+  await categories.getByRole("link", { name: "General" }).click();
+  await filament.click();
+  await expect(draft).toHaveValue("192.0.2.5");
+  await page.reload();
+  await expect(filament).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "Add an address" })).toBeVisible();
+}
+
+export async function memberSettings(page: Page) {
+  await page.setViewportSize(phone);
+  await page.getByRole("button", { name: "Menu", exact: true }).press("Enter");
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My devices" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Recovery code" })).toBeVisible();
+  const keys = page.getByRole("list", { name: "Grace's passkeys" });
+  await keys.getByRole("button", { name: "Rename" }).click();
+  await keys.getByRole("textbox", { name: "Passkey name" }).fill("Phone");
+  await keys.getByRole("button", { name: "Save" }).click();
+  await expect(keys.getByText("Phone", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(keys.getByText("Phone", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create invite code" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^(People|Network|Sign-in|Filament API clients)$/ })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+}

@@ -11,6 +11,26 @@
   gap: 8px;
 }
 
+.card.spool-start {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 20px;
+  font: var(--type-body);
+  color: var(--muted);
+}
+
+.spool-start h2 {
+  font: var(--type-card-title);
+  color: var(--ink);
+}
+
+.spool-start a {
+  padding: 9px 2px;
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
 .spool-counts {
   display: flex;
   flex-wrap: wrap;
@@ -241,6 +261,10 @@
 }
 
 @media (max-width: 719px) {
+  .spools-header p {
+    margin-top: 1rem;
+    font: var(--type-secondary);
+  }
   .spool-counts {
     gap: 8px;
   }

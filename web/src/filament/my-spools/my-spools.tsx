@@ -1,4 +1,5 @@
-import { useEffect, useId } from "react";
+import { type ReactNode, useEffect, useId } from "react";
+import { useAccess } from "../../access";
 import { Banner } from "../../ui";
 import { ADD_SPOOL } from "../add-spool/add-spool";
 import { counted } from "../data/format";
@@ -7,6 +8,7 @@ import { getOnOrder, type OnOrderSpool } from "../data/on-order";
 import { keys, refresh, useRead } from "../data/query";
 import { catalogAddress, MY_SPOOLS, rememberSearch } from "../data/remembered-search";
 import { getUsedUp, type UsedUpSpool } from "../data/spool-changes";
+import { CUSTOM_SPOOL } from "../data/spool-details";
 import {
   filtered,
   outOfStock,
@@ -19,6 +21,7 @@ import type { Shelf } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useShelf } from "../data/use-spools";
 import { Attribution, Sections, StockChange } from "../frame";
+import { useStandaloneFilament } from "../host";
 import { InfoTip } from "../info-tip";
 import { Link } from "../link";
 import { ChipRows } from "./chip-rows";
@@ -34,19 +37,28 @@ export { MY_SPOOLS } from "../data/remembered-search";
 
 /** What the search matches, as its ⓘ says. */
 const SEARCHES = "Search by color, brand, filament, place, code, store or purchase order number.";
+const IMPORT_SPOOLS = "/filament/import";
+
+function emptyInventory({ counts }: Shelf) {
+  return counts.spools === 0 && counts.used_up === 0 && counts.on_order === 0;
+}
 
 /** The spools you have, grouped by filament, with how much is left of each (#123 step 5.2). */
 export function MySpools({ search }: { search: string }) {
   const filters = spoolFiltersFrom(search);
   const narrow = useNarrow();
   const { shelf, error } = useShelf();
-  const usedUp = useRead<UsedUpSpool[]>(keys.usedUp, getUsedUp);
-  const onOrder = useRead<OnOrderSpool[]>(keys.onOrder, getOnOrder);
+  const standalone = useStandaloneFilament();
+  const guest = useAccess().role === "guest";
+  const guestView = standalone && guest;
   const heading = useArrivalFocus<HTMLHeadingElement>();
-  const tip = useId();
   useEffect(() => rememberSearch(MY_SPOOLS, search), [search]);
-  const change = (next: Partial<SpoolFilters>, replace = false) =>
-    navigate(MY_SPOOLS + spoolSearchOf({ ...filters, ...next }), replace);
+
+  let inventory: ReactNode = <Inventory shelf={shelf} filters={filters} narrow={narrow} guestView={guestView} />;
+  if (standalone && !guest && !outOfStock(filters) && !error) {
+    if (!shelf) inventory = null;
+    else if (emptyInventory(shelf)) inventory = <FirstRun />;
+  }
   return (
     <>
       <header className="filament-header spools-header">
@@ -54,7 +66,11 @@ export function MySpools({ search }: { search: string }) {
           <h1 ref={heading} tabIndex={-1}>
             Filament
           </h1>
-          {narrow ? null : <p>Your spools, where they are, and how much is left.</p>}
+          {guestView ? (
+            <p>Viewing as a guest. You can look through spools and places, but not change them.</p>
+          ) : narrow ? null : (
+            <p>Your spools, where they are, and how much is left.</p>
+          )}
         </div>
         <StockChange>
           <SpoolsActions narrow={narrow} />
@@ -62,6 +78,42 @@ export function MySpools({ search }: { search: string }) {
       </header>
       <Sections current="My spools" />
       {error ? <Banner>{error}</Banner> : null}
+      {inventory}
+      {!shelf && !error ? (
+        <p className="quiet" aria-live="polite">
+          Loading…
+        </p>
+      ) : null}
+      <Attribution text={shelf?.attribution ?? null} />
+    </>
+  );
+}
+
+function FirstRun() {
+  return (
+    <section className="card spool-start" aria-labelledby="spool-start-title">
+      <h2 id="spool-start-title">Start your filament inventory</h2>
+      <p>
+        Add your first spool from the catalog, import a list you already keep, or add one by hand. You can set up
+        shelves and dryers later in Places.
+      </p>
+      <Link href={catalogAddress()}>Browse catalog</Link>
+      <Link href={IMPORT_SPOOLS}>Import spools</Link>
+      <Link href={CUSTOM_SPOOL}>Add a custom spool</Link>
+    </section>
+  );
+}
+
+type InventoryProps = { shelf: Shelf | null; filters: SpoolFilters; narrow: boolean; guestView: boolean };
+
+function Inventory({ shelf, filters, narrow, guestView }: InventoryProps) {
+  const usedUp = useRead<UsedUpSpool[]>(keys.usedUp, getUsedUp);
+  const onOrder = useRead<OnOrderSpool[]>(keys.onOrder, getOnOrder);
+  const tip = useId();
+  const change = (next: Partial<SpoolFilters>, replace = false) =>
+    navigate(MY_SPOOLS + spoolSearchOf({ ...filters, ...next }), replace);
+  return (
+    <>
       <StockChange>
         <Suggested onLinked={() => refresh(keys.shelf)} />
       </StockChange>
@@ -91,23 +143,17 @@ export function MySpools({ search }: { search: string }) {
       ) : null}
       {filters.used ? <UsedUp narrow={narrow} spools={usedUp.value} error={usedUp.error} filters={filters} /> : null}
       {filters.ordered ? <OnOrder spools={onOrder.value} error={onOrder.error} filters={filters} /> : null}
-      {shelf && !outOfStock(filters) ? <Groups shelf={shelf} filters={filters} /> : null}
-      {!shelf && !error ? (
-        <p className="quiet" aria-live="polite">
-          Loading…
-        </p>
-      ) : null}
-      <Attribution text={shelf?.attribution ?? null} />
+      {shelf && !outOfStock(filters) ? <Groups shelf={shelf} filters={filters} guestView={guestView} /> : null}
     </>
   );
 }
 
-function Groups({ shelf, filters }: { shelf: Shelf; filters: SpoolFilters }) {
+function Groups({ shelf, filters, guestView }: { shelf: Shelf; filters: SpoolFilters; guestView: boolean }) {
   if (shelf.counts.spools === 0) {
     return (
       <div className="empty">
         <p>You have no spools yet.</p>
-        <Link href={catalogAddress()}>Find a filament in the catalog to add one</Link>
+        {!guestView && <Link href={catalogAddress()}>Find a filament in the catalog to add one</Link>}
       </div>
     );
   }
@@ -129,7 +175,7 @@ function SpoolsActions({ narrow }: { narrow: boolean }) {
   return (
     <div className="spools-actions">
       {narrow ? null : (
-        <Link className="pill secondary" href="/filament/import">
+        <Link className="pill secondary" href={IMPORT_SPOOLS}>
           Import spools
         </Link>
       )}

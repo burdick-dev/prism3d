@@ -1,11 +1,21 @@
 import { describe, expect, test } from "bun:test";
+import { render as guest } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { GlobalWindow } from "happy-dom";
 import { render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
+import { StandaloneFilament } from "../host";
+import { overview } from "./fixtures";
+import { ordered, routes } from "./on-order-fixtures";
 import { shelf, spool12 } from "./spool-fixtures";
 
 const SHELF = "GET /api/filament/spools";
+const empty = {
+  attribution: null,
+  counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0, used_up: 0, on_order: 0 },
+  groups: [],
+};
 
 function open(path: string, body: unknown = shelf) {
   window.history.replaceState(null, "", path);
@@ -74,11 +84,7 @@ describe("my spools", () => {
   });
 
   test("with no spools it points to the catalog", async () => {
-    open("/filament/spools", {
-      attribution: null,
-      counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0, used_up: 0, on_order: 0 },
-      groups: [],
-    });
+    open("/filament/spools", empty);
 
     expect(await screen.findByText("You have no spools yet.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Find a filament in the catalog to add one" }).getAttribute("href")).toBe(
@@ -94,6 +100,89 @@ describe("my spools", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Your spools could not be read. Reload the page to try again.",
     );
+  });
+});
+
+describe("standalone inventory", () => {
+  const start = "Start your filament inventory";
+  const standalone = (
+    <StandaloneFilament value={true}>
+      <FilamentApp />
+    </StandaloneFilament>
+  );
+
+  test("the first spool can start in the catalog, an export file or the custom form", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/filament");
+    fakeApi({
+      [SHELF]: { body: empty },
+      "GET /api/filament/catalog": { body: overview },
+      "GET /api/filament/catalog/filaments": { body: { total: 0, cards: [] } },
+    });
+    render(standalone);
+    const welcome = async () => within(await screen.findByRole("region", { name: start }));
+    const card = await welcome();
+    expect(screen.getByRole("link", { name: "Add a spool" }).getAttribute("href")).toBe("/filament/spools/new");
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    await user.click(card.getByRole("link", { name: "Browse catalog" }));
+    expect(screen.getByRole("searchbox", { name: "Search the catalog" })).toBeTruthy();
+    await user.click(screen.getByRole("link", { name: "My spools" }));
+    await user.click((await welcome()).getByRole("link", { name: "Import spools" }));
+    expect(screen.getByRole("heading", { name: "Import spools" })).toBeTruthy();
+    await user.click(screen.getByRole("link", { name: "← My spools" }));
+    await user.click((await welcome()).getByRole("link", { name: "Add a custom spool" }));
+    expect(screen.getByRole("heading", { name: "Add a custom spool" })).toBeTruthy();
+  });
+
+  test.each(["Guest", "Member"])("a phone shows the empty state for a %s", async (role) => {
+    const { happyDOM, innerWidth } = window as unknown as GlobalWindow;
+    happyDOM.setViewport({ width: 390 });
+    try {
+      window.history.replaceState(null, "", "/filament/spools");
+      fakeApi({ [SHELF]: { body: empty } });
+      if (role === "Guest") {
+        guest(standalone);
+        await screen.findByText("You have no spools yet.");
+        expect(
+          screen.getByText("Viewing as a guest. You can look through spools and places, but not change them."),
+        ).toBeTruthy();
+        expect(screen.queryByRole("heading", { name: start })).toBeNull();
+        expect(screen.queryByRole("link", { name: /add|import/i })).toBeNull();
+        expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+      } else {
+        render(standalone);
+        await screen.findByRole("heading", { name: start });
+        expect(screen.getByRole("link", { name: "+ Add" })).toBeTruthy();
+        expect(screen.getByRole("link", { name: "Import spools" }).getAttribute("href")).toBe("/filament/import");
+      }
+    } finally {
+      happyDOM.setViewport({ width: innerWidth });
+    }
+  });
+
+  test("orders without stock still reach the On order list, not first run", async () => {
+    window.history.replaceState(null, "", "/filament/spools");
+    fakeApi({ ...routes, [SHELF]: { body: { ...empty, counts: { ...empty.counts, on_order: ordered.length } } } });
+    render(standalone);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "On order · 3" }));
+    expect(await screen.findByRole("link", { name: "Ocean Blue" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: start })).toBeNull();
+  });
+
+  test("first run does not replace a bookmark for used up spools", async () => {
+    window.history.replaceState(null, "", "/filament/spools?used=true");
+    fakeApi({ ...routes, [SHELF]: { body: empty } });
+    render(standalone);
+    expect(await screen.findByText("No spool is used up yet.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: start })).toBeNull();
+  });
+
+  test("a failed shelf read does not look like an empty installation", async () => {
+    window.history.replaceState(null, "", "/filament/spools");
+    fakeApi({ [SHELF]: { status: 500 } });
+    render(standalone);
+    expect((await screen.findByRole("alert")).textContent).toContain("Your spools could not be read.");
+    expect(screen.queryByRole("heading", { name: start })).toBeNull();
   });
 });
 

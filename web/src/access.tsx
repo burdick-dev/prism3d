@@ -116,6 +116,24 @@ export function WorkshopAccess({
   if (!access && !failure) return <main role="status">Checking workshop access…</main>;
   if (failure && ingress && IngressFailure) return <IngressFailure {...failure} />;
   return (
+    <AccessContent access={access} failure={failure}>
+      {children}
+    </AccessContent>
+  );
+}
+
+// Local hosts keep editors mounted across transient failures. Ingress
+// failures unmount this subtree and discard the previous account's drafts.
+function AccessContent({
+  access,
+  failure,
+  children,
+}: {
+  access: Access | null;
+  failure: AccessFailure | null;
+  children: ReactNode;
+}) {
+  return (
     <>
       {failure && (
         <main role="alert">

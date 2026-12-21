@@ -37,7 +37,6 @@ export function Shell({ current, children, product = "prism3d" }: Props) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const menu = useNarrowMenu();
   const navId = useId();
-  const guest = useAccess().role === "guest" && product !== "projects";
 
   function toggleSidebar() {
     setCollapsed(!collapsed);
@@ -48,36 +47,56 @@ export function Shell({ current, children, product = "prism3d" }: Props) {
     <div className="shell" data-sidebar-collapsed={collapsed || undefined}>
       <aside ref={menu.sidebar} className="sidebar" data-menu-open={menu.open || undefined} onBlur={menu.leave}>
         <SidebarHeader menu={current === null ? null : menu} navId={navId} product={product} />
-        <div
-          className="sidebar-middle"
-          onScroll={({ currentTarget }) => {
-            currentTarget.style.setProperty("--sidebar-scroll-offset", `${currentTarget.scrollTop}px`);
-          }}
-        >
-          {current !== null && (
-            <nav id={navId} aria-label="Main" className="sidebar-links">
-              <WorkshopLinks
-                current={current}
-                guest={guest}
-                product={product}
-                collapsed={collapsed}
-                onSelect={menu.select}
-              />
-              {menu.open && !guest && (
-                <SidebarSettingsLink ref={menu.settingsLink} current={current} onClick={menu.select} />
-              )}
-            </nav>
-          )}
-          {!collapsed && (
-            <div className="sidebar-footer">
-              <SidebarHelp product={product} />
-              {current !== null && !guest && <SidebarSettingsLink current={current} />}
-            </div>
-          )}
-        </div>
+        <SidebarNavigation current={current} product={product} menu={menu} navId={navId} collapsed={collapsed} />
         <SidebarToggle ref={menu.widthButton} collapsed={collapsed} onClick={toggleSidebar} />
       </aside>
       <main>{children}</main>
+    </div>
+  );
+}
+
+function SidebarNavigation({
+  current,
+  product,
+  menu,
+  navId,
+  collapsed,
+}: {
+  current: string | null;
+  product: Product;
+  menu: ReturnType<typeof useNarrowMenu>;
+  navId: string;
+  collapsed: boolean;
+}) {
+  const guest = useAccess().role === "guest" && product !== "projects";
+  const settings = guest ? null : current;
+  return (
+    <div
+      className="sidebar-middle"
+      onScroll={({ currentTarget }) => {
+        currentTarget.style.setProperty("--sidebar-scroll-offset", `${currentTarget.scrollTop}px`);
+      }}
+    >
+      {current !== null && (
+        <nav id={navId} aria-label="Main" className="sidebar-links">
+          <WorkshopLinks
+            current={current}
+            guest={guest}
+            product={product}
+            collapsed={collapsed}
+            onSelect={menu.select}
+          />
+          {menu.open && settings !== null && (
+            <SidebarSettingsLink ref={menu.settingsLink} current={settings} onClick={menu.select} />
+          )}
+        </nav>
+      )}
+      {!collapsed && (
+        <div className="sidebar-footer">
+          <SidebarHelp product={product} />
+          {settings !== null && <SidebarSettingsLink current={settings} />}
+        </div>
+      )}
     </div>
   );
 }

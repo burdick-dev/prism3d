@@ -92,12 +92,8 @@ function IngressFailure({ status, retry }: AccessFailure) {
   );
 }
 
-/** The filament app at /filament (ADR 0008): your spools, the catalog, each filament's page and places. */
-export function FilamentApp() {
-  const product = useFilamentCapabilities().product;
+function useInventoryRedirect(path: string, search: string) {
   const ingress = useHomeAssistantApp();
-  const { path, search } = usePlace();
-  useArrivals(path);
   // A successful retry at the ingress root has not had the server's usual /filament redirect.
   const root = path === "/filament" || (ingress && !path);
   const scanned = scannedSpool(path);
@@ -105,6 +101,15 @@ export function FilamentApp() {
     if (root) navigate(search ? MY_SPOOLS + search : mySpoolsAddress(), true);
     else if (scanned !== null) navigate(`/filament/spools/${scanned}`, true);
   }, [root, scanned, search]);
+  return root || scanned !== null;
+}
+
+/** The filament app at /filament (ADR 0008): your spools, the catalog, each filament's page and places. */
+export function FilamentApp() {
+  const product = useFilamentCapabilities().product;
+  const { path, search } = usePlace();
+  useArrivals(path);
+  const redirecting = useInventoryRedirect(path, search);
   const guest = useAccess().role === "guest";
   const page =
     guest && [ADD_SPOOL, IMPORT_SPOOLS, ADD_FROM_INVOICE, RECEIVE].includes(path)
@@ -121,7 +126,7 @@ export function FilamentApp() {
   useEffect(() => startChanges(), []);
   return (
     <Shell current="Filament" product={product}>
-      <div className="filament">{root || scanned !== null ? null : page.view}</div>
+      <div className="filament">{redirecting ? null : page.view}</div>
     </Shell>
   );
 }

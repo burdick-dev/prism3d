@@ -127,17 +127,18 @@ function GeneralSettings({
 }: Sections & { requested: SettingsView; onPolicy: (policy: SignInPolicy) => void }) {
   const standalone = useStandaloneFilament();
   const ingress = useHomeAssistantApp();
+  const localAdmin = admin && !ingress;
   return (
     <>
       <SettingsColumns>
-        {admin && !ingress && <SignInSettings onPolicy={standalone ? onPolicy : undefined} />}
+        {localAdmin && <SignInSettings onPolicy={standalone ? onPolicy : undefined} />}
         <Appearance />
         {ingress ? <HomeAssistantIdentity admin={admin} /> : <People />}
         <PersonalIntegrations admin={admin} targeted={requested === "providers"} />
         {!standalone && <WorkshopAccounts targeted={requested === "accounts"} />}
-        {admin && !ingress && <Network omitted={omitted} />}
+        {localAdmin && <Network omitted={omitted} />}
       </SettingsColumns>
-      {standalone && !ingress && <FilamentRoleNote />}
+      {standalone && <FilamentRoleNote />}
     </>
   );
 }
@@ -165,7 +166,8 @@ function PersonalIntegrations({ admin, targeted }: { admin: boolean; targeted: b
 }
 
 function FilamentRoleNote() {
-  if (useAccess().role !== "member") return null;
+  const ingress = useHomeAssistantApp();
+  if (useAccess().role !== "member" || ingress) return null;
   return (
     <p className="quiet">
       Sign-in, people and network are set up by a Filament Admin. Your own devices and recovery codes are yours to

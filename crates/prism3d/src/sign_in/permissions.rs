@@ -45,8 +45,10 @@ pub enum Access {
 #[derive(Clone, Copy)]
 pub enum Action {
     ViewWorkshop,
+    ViewProduction,
     MaintainInventory,
     Submit,
+    Assign { printer: Uuid },
     Personal(Uuid),
     ManageRequest { submitter: Uuid },
     Operate { printer: Uuid, job: Job },
@@ -72,8 +74,13 @@ impl Access {
             Self::Admin { profile, .. } => (*profile, None),
         };
         let admin = matches!(self, Self::Admin { .. });
+        let permitted_printer = |printer| printers.is_none_or(|ids| ids.contains(&printer));
         match action {
-            Action::ViewWorkshop | Action::MaintainInventory | Action::Submit => true,
+            Action::ViewWorkshop
+            | Action::ViewProduction
+            | Action::MaintainInventory
+            | Action::Submit => true,
+            Action::Assign { printer } => permitted_printer(printer),
             Action::Personal(owner) => owner == profile,
             Action::ManageRequest { submitter } => admin || submitter == profile,
             Action::Operate { printer, job } => {
@@ -82,7 +89,7 @@ impl Access {
                     Job::SubmittedBy(owner) => owner == profile,
                     Job::Observed => false,
                 };
-                (admin || own) && printers.is_none_or(|ids| ids.contains(&printer))
+                (admin || own) && permitted_printer(printer)
             }
             Action::Administer => admin,
         }
@@ -302,7 +309,7 @@ fn observed_print(printer: Uuid) -> Action {
     }
 }
 
-async fn access(
+pub(crate) async fn access(
     db: &mut PgConnection,
     profile: Uuid,
     version: i64,

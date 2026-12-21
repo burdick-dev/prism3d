@@ -29,6 +29,7 @@ The server is grouped by domain, and each module has one job.
 | `pages` | The screens: the built web app, or a plain fallback page when it has not been built. |
 | `sign_in` | Identity providers, the login flow, the session cookie, and the sign-in policy. |
 | `printers` | Printers: their protocol, their session, what they report, how they are stored, and their API. |
+| `production` | Grouped plate requests, queue progress and job reservations. No printer connections, machine history writes or direct access to Projects storage. |
 
 Inside `printers`:
 

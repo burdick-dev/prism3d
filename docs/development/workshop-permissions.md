@@ -6,7 +6,7 @@ An authenticated person manages only their own credentials in either mode. `GET 
 
 In **Settings → People**, Admins can invite Members and change access. `PUT /api/people/{id}/access` takes the displayed `version`, `role` (`admin`, `member` or `suspended`) and, for a Member, an explicit `printer_ids`. Saving invalidates the target's sessions and codes. A stale version or loss of the last usable Admin returns `409`. Members see **My devices** instead of the roster.
 
-**Current printing boundary:** Until [the queue](https://github.com/burdick-dev/prism3d/issues/366) records a verified submitter, an active print is observed, not owned. Members can operate authorized idle printers. Pause, resume and stop require an Admin. The queue, dispatch and upload credentials in the matrix describe later work, not endpoints provided by this change.
+**Current printing boundary:** The [queue model](README.md#production-queue) records a submitter but does not correlate a physical print to a confirmed dispatch. An active print is still observed, not owned. Members can operate authorized idle printers. Pause, resume and stop require an Admin. Queue intake, dispatch and upload credentials in the matrix describe later work.
 
 ## Capability matrix
 
@@ -64,6 +64,7 @@ Preserve [sign-in address requirements](../guides/https-address.md). Before upgr
 | `/api/ai/*`, Discover and manufacturer connections | Only the owner can list, test, use or change personal connections, including retries and fallbacks. Members may use shared credential-free local AI; only Admins configure it. Never disclose stored credentials. See [ADR 0027](../adr/0027-one-ai-provider.md). |
 | `/api/filament/*` | Allow guest inventory and catalog reads in open mode, not writes, imports or configuration. Require a current Member or higher for stock changes, and administration for climate bindings, trusted proxies, Tailscale and Spoolman allowlists. Client registration, listing and revocation additionally require workshop-wide sign-in. |
 | `/api/filament/v1/*`, `/spoolman/*` | Preserve [scoped workshop clients](../adr/0021-public-filament-api.md) and [address-based compatibility](../adr/0014-spoolman-compatible-api.md). Neither is a human session. The public filament API remains unavailable in open mode; Spoolman never grants production or printer rights. |
+| `GET /api/production/queue` | Require a Member or Admin, never a Guest. Share operational status without granting file access. |
 | Production Queue, dispatch and service calls | Check submission, ownership, printer access and shared overrides separately. A Member can confirm their own job. A service identity can perform only its named operation on the bound job and exact input. Never accept an arbitrary object key, printer command or user-supplied acting profile. |
 
 In the bundle, deploy `docker/Caddyfile`, `prism3d`, Filament and Projects together. The proxy strips `X-Prism3D-Profile` and `X-Prism3D-Role` **before** authorization and copies only the session service's response headers. Keep cookies at `prism3d`. Internal listeners trust the proxy and must **never** be published. A standalone host must enforce the same boundary, including rejecting duplicate identity headers.

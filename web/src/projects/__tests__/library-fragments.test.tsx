@@ -135,7 +135,7 @@ test.each(["model", "revision", "snapshot"])(
   "a missing %s is explicit and never selects another save",
   async (kind) => {
     open(`${kind}-12345678-ffff-4000-8000-123456789abc`);
-    expect((await screen.findByRole("alert")).textContent).toMatch(new RegExp(`${kind} is unavailable`, "i"));
+    expect((await screen.findByRole("alert")).textContent?.toLowerCase()).toContain(`${kind} is unavailable`);
     expect(screen.queryByRole("link", { name: "Download ZIP" })).toBeNull();
     expect(screen.queryByRole("button", { pressed: true })).toBeNull();
   },

@@ -554,7 +554,7 @@ async function addRepresentation(page: Page, name: string, model: string, source
   });
   await dialog.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: model });
   if (source) {
-    await dialog.getByRole("checkbox", { name: new RegExp(`${source}, revision 1`) }).check();
+    await dialog.getByRole("checkbox", { name: `· ${source}, revision 1` }).check();
     await dialog.getByRole("textbox", { name: "Tool", exact: true }).fill("Workshop slicer 2.3");
     await dialog.getByRole("textbox", { name: "Settings", exact: true }).fill("PETG · 0.2 mm");
   }

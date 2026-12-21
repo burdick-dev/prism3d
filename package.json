@@ -10,5 +10,8 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
     "@stoplight/spectral-cli": "6.17.1"
+  },
+  "overrides": {
+    "@rollup/plugin-commonjs": "28.0.9"
   }
 }

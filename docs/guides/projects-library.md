@@ -28,6 +28,8 @@ If reverting is unavoidable, first back up the current state separately. Restore
 
 Choose **Library → Projects** (`/library`) to browse saved projects or **Library → Discover** (`/library/discover`) to search model sites. Existing `/projects`, `/projects/` and `/projects/discover` bookmarks still open Discover. Older Library, import, individual project and Workspace links still work.
 
+**Search projects** matches the title, creator, source and initial file license. If the initial save has no license text, Library shows its supplied license URL instead. You can search for part of that address without opening it. Other files can have different terms; expand [Attribution](#check-attribution) on the relevant save to see them.
+
 **Workspace → My Designs** (`/workspace`) is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
 
 Library (including Discover) and Workspace require your Prism3D profile even when **Require sign-in** is off. Sign in to continue to the requested page, or choose **Back to workshop**. You don't have to turn on sign-in for everyone. On a phone, open **Menu** to switch destinations.

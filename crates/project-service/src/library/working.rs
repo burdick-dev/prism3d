@@ -220,12 +220,14 @@ impl Working {
             "select p.id, p.title, p.location_id, p.location_revision,
                     p.working_generation as generation, p.support_folders as folders,
                     r.source_url, coalesce(r.creator, details.embedded->>'creator') as creator,
-                    coalesce(r.license, details.embedded->>'license') as license,
+                    coalesce(r.license, details.embedded->>'license',
+                             credit.attribution #>> '{user,license_url}') as license,
                     coalesce(w.generation=p.working_generation and w.location_revision=p.location_revision,false) as ready
              from projects p join project_files f on f.project_id=p.id
              join project_file_revisions r on r.file_id=f.id
              join project_imports i on i.revision_id=r.id
              left join project_revision_presentations details on details.revision_id=r.id
+             left join project_revision_credits credit on credit.revision_id=r.id
              left join project_working_directories w on w.project_id=p.id
              where p.id=$1",
         ).bind(id).fetch_one(&mut **tx).await?)

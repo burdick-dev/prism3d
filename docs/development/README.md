@@ -98,7 +98,7 @@ Once publishing through GitHub Releases, set `VITE_PRISM3D_PUBLISHED=true` for p
 
 ## Projects service
 
-The [Library intake contract](library-intake.md) describes the proposed extension beyond the first 3MF, including per-revision attribution and compatibility checks. The routes and behavior below describe the current implementation.
+The [Library intake contract](library-intake.md) describes single-file and grouped imports, per-revision attribution and compatibility checks. The routes and behavior below describe the current implementation.
 
 `docker compose up --build -d` starts Projects and its private RustFS bucket with the workshop. Compose generates and keeps the bucket credentials locally. Projects does not wait for RustFS to accept requests, so Discover still works when storage is unavailable. The proxy does not wait for Projects. Caddy routes `/library`, `/workspace`, `/projects` and `/api/projects/` to it without publishing its port. Bundled Projects uses the existing Prism3D session, so a person who has signed in with a passkey does not sign in again. The bundled build opens [Discover](../guides/discover.md) at `/library/discover` and [Library](../guides/projects-library.md) at `/library`.
 
@@ -217,6 +217,8 @@ Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by ea
 - **Recovery:** `GET /api/projects/library/receipts/{import_id}` returns the grouped result for the importing profile with current access. `recoverGroup` checks the project, entry order, IDs and ZIP member paths without submitting anything. A miss is not permission to transfer. An identical retry returns 200, even after the Inbox file disappears. Keep entry order, IDs, decisions, Inbox versions, filenames and bytes (including the ZIP) unchanged. Reusing a committed ID for a different selection or route returns 409. A new project or intentional second import needs a fresh ID.
 
 ### Per-revision credit
+
+The project summary's `license` describes **only the initial revision**. Prefer supplied license text, then embedded license text, then the supplied `license_url`. Return null if none is known. The URL is display text, not a request to fetch it or a substitute for the listing URL. New snapshots and newly published working manifests use the same summary. The revision's `attribution` keeps the claims separate.
 
 When a new project's initial file has a listing, the plan can include optional `discovery` with `title`, `snippet` and `thumbnail_url` from that search result. These are presentation fallbacks, not author or license claims. The browser omits them when the initial listing is cleared or changed. The service limits each field to 4,096 UTF-8 bytes, keeps only trusted Brave previews and includes the normalized fallback in retry identity. Old plans without this field keep the same fingerprint. An existing project keeps its presentation.
 

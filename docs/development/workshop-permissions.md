@@ -69,6 +69,8 @@ Preserve [sign-in address requirements](../guides/https-address.md). Before upgr
 
 In the bundle, deploy `docker/Caddyfile`, `prism3d`, Filament and Projects together. The proxy strips `X-Prism3D-Profile` and `X-Prism3D-Role` **before** authorization and copies only the session service's response headers. Keep cookies at `prism3d`. Internal listeners trust the proxy and must **never** be published. A standalone host must enforce the same boundary, including rejecting duplicate identity headers.
 
+The `prism3d-identity` library shares the cookie formats and lifetimes, not keys or sessions. Each local sign-in host validates its own deployment key at startup. The first 32 decoded bytes remain the session key, including for existing longer keys. Opening a cookie does not authorize a request: the host still checks the active profile, the exact credential and the current grant version. Bundled Filament never receives a session key.
+
 `/api/session/check` forwards a signed-in profile and role even when the workshop is open. The host and Filament use `prism3d-identity` for this private contract: exactly one `X-Prism3D-Role`, with no profile for `guest` or exactly one `X-Prism3D-Profile` UUID for `member` and `admin`. Missing, duplicate or inconsistent identity is denied, not treated as Guest. These headers are not credentials and must never be trusted from a browser.
 
 Filament allows only designated monitoring reads for guests, omits purchase details and private notes, and leaves reconciliation to background workers. `/api/session/profile` always requires a profile for Projects. Writers use `/api/projects/storage/destinations` to pick storage without reading configuration or probing credentials.

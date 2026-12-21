@@ -1,6 +1,7 @@
-//! The identity a host forwards to its private services after admission (ADR 0015).
-//! These headers are not credentials. Only read them behind a proxy that removes
-//! client-supplied values and forwards the session check's decision.
+//! Sign-in cookies and the identity a host forwards after admission (ADR 0015).
+
+pub mod cookie;
+pub mod cookie_headers;
 
 use http::{HeaderMap, HeaderValue};
 use uuid::Uuid;
@@ -8,6 +9,8 @@ use uuid::Uuid;
 const ROLE: &str = "x-prism3d-role";
 const PROFILE: &str = "x-prism3d-profile";
 
+/// These headers are not credentials. Only read them behind a proxy that removes
+/// client-supplied values and forwards the session check's decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForwardedIdentity {
     Guest,

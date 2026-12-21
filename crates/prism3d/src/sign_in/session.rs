@@ -10,6 +10,9 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use prism3d_identity::ForwardedIdentity;
+pub(super) use prism3d_identity::cookie_headers::{
+    LOGIN_COOKIE, SESSION_COOKIE, clear_session, named_cookie, set_login, set_session,
+};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -22,10 +25,6 @@ use super::passkey_store::passkey_of;
 use super::permissions;
 use super::provider::configured;
 use crate::app::AppState;
-
-pub const SESSION_COOKIE: &str = "prism3d_session";
-pub const LOGIN_COOKIE: &str = "prism3d_login";
-const SESSION_MAX_AGE: u64 = 14 * 24 * 60 * 60;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -156,74 +155,4 @@ pub async fn current_session(state: &AppState, headers: &HeaderMap) -> Option<Se
         .await
         .ok()??;
     (way_in && session.version == version).then_some(session)
-}
-
-pub fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
-    for value in headers.get_all(header::COOKIE) {
-        let Ok(header) = value.to_str() else {
-            continue;
-        };
-        for part in header.split(';') {
-            let Some((name, value)) = part.trim().split_once('=') else {
-                continue;
-            };
-            if name == cookie_name {
-                return Some(value.to_string());
-            }
-        }
-    }
-    None
-}
-
-pub fn set_login(value: &str, public_url: &str) -> String {
-    let same_site = if public_url.starts_with("https://") {
-        "; Secure; SameSite=None"
-    } else {
-        "; SameSite=Lax"
-    };
-    format!("{LOGIN_COOKIE}={value}; HttpOnly; Path=/; Max-Age=300{same_site}")
-}
-
-pub fn set_session(value: &str, public_url: &str) -> String {
-    format!(
-        "{SESSION_COOKIE}={value}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION_MAX_AGE}{}",
-        secure(public_url)
-    )
-}
-
-pub fn clear_session(public_url: &str) -> String {
-    format!(
-        "{SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{}",
-        secure(public_url)
-    )
-}
-
-fn secure(public_url: &str) -> &'static str {
-    if public_url.starts_with("https://") {
-        "; Secure"
-    } else {
-        ""
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::http::HeaderMap;
-    use axum::http::header;
-
-    use super::SESSION_COOKIE;
-    use super::named_cookie;
-
-    #[test]
-    fn cookie_skips_a_part_without_equals() {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            header::COOKIE,
-            "a; prism3d_session=abc".parse().expect("cookie"),
-        );
-        assert_eq!(
-            named_cookie(&headers, SESSION_COOKIE).as_deref(),
-            Some("abc")
-        );
-    }
 }

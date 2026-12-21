@@ -48,16 +48,18 @@ Before relying on Projects' 3MF part storage, [check round-trips with real Maker
 
 ## E2E build cache
 
-[Cache E2E Rust builds](../../.github/workflows/e2e-cache.yml) builds the Dockerfile's `rust-cache` target on `main` when its inputs change. It exports both release builds and their shared dependency layer to the `e2e-rust` GitHub Actions cache. Pull requests read that cache, never write it. A miss builds from source. No test results, databases or workshop volumes are restored.
+[Cache E2E Rust builds](../../.github/workflows/e2e-cache.yml) builds the Dockerfile's `rust-cache` target on `main` when its inputs change. It exports three binary-only layers and the shared Rust dependency layer to the `e2e-rust` GitHub Actions cache. The seed and runtime images use matching `COPY --link` instructions so a cached executable can be restored without unpacking the Cargo builder. Pull requests read that cache, never write it. A miss builds from source. No test results, databases or workshop volumes are restored.
 
-The `e2e` job gets the image names and targets from `docker compose ... build --print`, builds them with Bake, then starts Compose with `--no-build`. To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` before and after an edit. Look for `CACHED` on the two `RUN cargo build` steps.
+The `e2e` job gets the image names and targets from `docker compose ... build --print`, builds them with Bake, then starts Compose with `--no-build`. To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` before and after an edit. Look for `CACHED` on the three `RUN cargo build` steps. The printer and filament builds both select the same two packages to preserve Cargo feature resolution, but each builds only its own `--bin`.
 
 | Changed input | Rust release builds that should run |
 | --- | --- |
 | `project-service` source, build script or migrations | Projects only |
-| `prism3d`, `prism3d-identity`, `filament-service` or `filament` source, build scripts, migrations or fonts | Printer and filament services only |
-| Web assets, `crates/*/tests/`, filament API documents or test-support source | Neither |
-| Workspace or crate manifests, `Cargo.lock` or `rust-toolchain.toml` | Both, including the shared dependency layer |
+| `prism3d` source, build script or migrations | Printer only |
+| `filament-service` source, build script or migrations | Filament service only |
+| Shared `prism3d-identity` or `filament` library source or fonts | Printer and filament services only |
+| Web assets, `crates/*/tests/`, filament API documents or test-support source | None |
+| Workspace or crate manifests, `Cargo.lock` or `rust-toolchain.toml` | All three, including the shared dependency layer |
 
 These boundaries apply to the sandbox images, not test selection. If a service gains a local dependency, include that crate in the service's Dockerfile `COPY` inputs.
 

@@ -1,14 +1,25 @@
+//! Each host validates its own deployment key before accepting requests.
+
 use aes_gcm::Aes256Gcm;
 use aes_gcm::KeyInit;
 use aes_gcm::aead::Aead;
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
-const SESSION_SECONDS: u64 = 14 * 24 * 60 * 60;
-const LOGIN_SECONDS: u64 = 5 * 60;
+pub(crate) const SESSION_SECONDS: u64 = 14 * 24 * 60 * 60;
+pub(crate) const LOGIN_SECONDS: u64 = 5 * 60;
+
+pub type SessionKey = [u8; 32];
+
+/// Existing installations may supply more than 32 bytes. Keep the same first
+/// 32 bytes used to seal their current sessions.
+pub fn decode_key(value: &str) -> Option<SessionKey> {
+    let bytes = STANDARD.decode(value.trim()).ok()?;
+    bytes.get(..32)?.try_into().ok()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
@@ -19,7 +30,7 @@ pub struct Session {
 }
 
 impl Session {
-    pub(super) fn expired(&self) -> bool {
+    pub fn expired(&self) -> bool {
         self.exp <= now()
     }
 
@@ -51,12 +62,12 @@ pub struct LoginState {
     pub next: String,
     pub bind: String,
     pub join: Option<Join>,
-    pub exp: u64,
+    exp: u64,
 }
 
 /// A session signed in through a provider.
 pub fn session_cookie(
-    key: &[u8],
+    key: &SessionKey,
     provider: Uuid,
     link: Uuid,
     profile_id: Uuid,
@@ -65,7 +76,7 @@ pub fn session_cookie(
     way_cookie(key, Way::Linked { provider, link }, profile_id, version)
 }
 
-pub fn way_cookie(key: &[u8], way: Way, profile_id: Uuid, version: i64) -> String {
+pub fn way_cookie(key: &SessionKey, way: Way, profile_id: Uuid, version: i64) -> String {
     let session = Session {
         way,
         profile_id,
@@ -75,7 +86,9 @@ pub fn way_cookie(key: &[u8], way: Way, profile_id: Uuid, version: i64) -> Strin
     seal(key, &session)
 }
 
-pub fn open_session(key: &[u8], value: &str) -> Option<Session> {
+/// Checks the sealed value and expiry. The host must still validate the profile,
+/// sign-in method and session version against its own records.
+pub fn open_session(key: &SessionKey, value: &str) -> Option<Session> {
     let session: Session = open(key, value)?;
     if session.expired() {
         return None;
@@ -105,11 +118,11 @@ impl LoginState {
     }
 }
 
-pub fn login_state(key: &[u8], state: &LoginState) -> String {
+pub fn login_state(key: &SessionKey, state: &LoginState) -> String {
     seal(key, state)
 }
 
-pub fn open_login_state(key: &[u8], value: &str) -> Option<LoginState> {
+pub fn open_login_state(key: &SessionKey, value: &str) -> Option<LoginState> {
     let state: LoginState = open(key, value)?;
     if state.exp <= now() {
         return None;
@@ -124,7 +137,7 @@ struct Brief<T> {
 }
 
 /// Seals `value` for five minutes, such as a passkey ceremony between its two requests.
-pub fn seal_brief<T: Serialize>(key: &[u8], value: T) -> String {
+pub fn seal_brief<T: Serialize>(key: &SessionKey, value: T) -> String {
     seal(
         key,
         &Brief {
@@ -134,7 +147,7 @@ pub fn seal_brief<T: Serialize>(key: &[u8], value: T) -> String {
     )
 }
 
-pub fn open_brief<T: for<'a> Deserialize<'a>>(key: &[u8], sealed: &str) -> Option<T> {
+pub fn open_brief<T: for<'a> Deserialize<'a>>(key: &SessionKey, sealed: &str) -> Option<T> {
     let brief: Brief<T> = open(key, sealed)?;
     (brief.exp > now()).then_some(brief.value)
 }
@@ -167,9 +180,9 @@ pub fn safe_next(value: Option<&str>) -> String {
     }
 }
 
-fn seal<T: Serialize>(key: &[u8], value: &T) -> String {
+fn seal<T: Serialize>(key: &SessionKey, value: &T) -> String {
     let payload = serde_json::to_vec(value).expect("session payload");
-    let cipher = Aes256Gcm::new_from_slice(&key[..32]).expect("session key");
+    let cipher = Aes256Gcm::new(key.into());
     let mut nonce = [0u8; 12];
     getrandom::fill(&mut nonce).expect("operating system random");
     let nonce = <&aes_gcm::Nonce<_>>::try_from(nonce.as_slice()).expect("12-byte nonce");
@@ -179,14 +192,14 @@ fn seal<T: Serialize>(key: &[u8], value: &T) -> String {
     URL_SAFE_NO_PAD.encode(packed)
 }
 
-fn open<T: for<'a> Deserialize<'a>>(key: &[u8], value: &str) -> Option<T> {
+fn open<T: for<'a> Deserialize<'a>>(key: &SessionKey, value: &str) -> Option<T> {
     let packed = URL_SAFE_NO_PAD.decode(value).ok()?;
     if packed.len() < 12 {
         return None;
     }
     let (nonce, ciphertext) = packed.split_at(12);
     let nonce = <&aes_gcm::Nonce<_>>::try_from(nonce).ok()?;
-    let cipher = Aes256Gcm::new_from_slice(&key[..32]).ok()?;
+    let cipher = Aes256Gcm::new(key.into());
     let payload = cipher.decrypt(nonce, ciphertext).ok()?;
     serde_json::from_slice(&payload).ok()
 }
@@ -232,6 +245,48 @@ mod tests {
     }
 
     #[test]
+    fn truncated_and_malformed_session_cookies_are_rejected() {
+        let key = new_key();
+        for value in ["", "YQ", "not valid base64"] {
+            assert!(open_session(&key, value).is_none());
+        }
+    }
+
+    #[test]
+    fn existing_passkey_sessions_keep_the_credential_and_grant_version() {
+        let key = new_key();
+        let credential = Uuid::new_v4();
+        let profile = Uuid::new_v4();
+        let previous = serde_json::json!({
+            "way": { "Passkey": credential },
+            "profile_id": profile,
+            "version": 8,
+            "exp": super::now() + 300,
+        });
+        let session = open_session(&key, &super::seal(&key, &previous)).unwrap();
+        assert_eq!(session.way, super::Way::Passkey(credential));
+        assert_eq!(session.profile_id, profile);
+        assert_eq!(session.version, 8);
+    }
+
+    #[test]
+    fn a_host_key_needs_at_least_32_bytes_and_uses_only_the_first_32() {
+        use super::{STANDARD, decode_key};
+        use base64::Engine;
+
+        let key = new_key();
+        let mut long = key.to_vec();
+        long.push(1);
+        assert!(decode_key("not base64").is_none());
+        assert!(decode_key(&STANDARD.encode(&key[..31])).is_none());
+        assert_eq!(decode_key(&STANDARD.encode(key)), Some(key));
+        assert_eq!(
+            decode_key(&format!("{}\n", STANDARD.encode(long))),
+            Some(key)
+        );
+    }
+
+    #[test]
     fn sealing_the_same_payload_twice_uses_fresh_nonces() {
         use super::URL_SAFE_NO_PAD;
         use base64::Engine;
@@ -249,6 +304,8 @@ mod tests {
         assert!(session.recent());
         session.exp -= super::LOGIN_SECONDS;
         assert!(!session.recent());
+        session.exp = 0;
+        assert!(open_session(&key, &super::seal(&key, &session)).is_none());
     }
 
     #[test]
@@ -269,9 +326,23 @@ mod tests {
         let key = new_key();
         let sealed = login_state(&key, &state);
         assert!(!sealed.contains(verifier));
-        let state = open_login_state(&key, &sealed).expect("state");
+        let mut state = open_login_state(&key, &sealed).expect("state");
         assert_eq!(state.verifier, verifier);
         assert_eq!(state.next, "/printers");
+        state.exp = 0;
+        assert!(open_login_state(&key, &login_state(&key, &state)).is_none());
+    }
+
+    #[test]
+    fn a_passkey_ceremony_only_opens_on_its_host_before_expiry() {
+        let key = new_key();
+        let sealed = super::seal_brief(&key, "ceremony");
+        let open = |key: &super::SessionKey, value| super::open_brief::<String>(key, value);
+        assert_eq!(open(&key, &sealed).as_deref(), Some("ceremony"));
+        assert!(open(&new_key(), &sealed).is_none());
+        let expired = serde_json::json!({ "value": "ceremony", "exp": 0 });
+        let sealed = super::seal(&key, &expired);
+        assert!(open(&key, &sealed).is_none());
     }
 
     #[test]

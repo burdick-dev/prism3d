@@ -77,6 +77,23 @@ async fn private_staging_reopens_only_a_stale_socket_in_a_private_directory() {
 }
 
 #[cfg(unix)]
+async fn check_private_listener(directory: &std::path::Path) {
+    let private = reqwest::Client::builder()
+        .unix_socket(directory.join("staging.sock"))
+        .build()
+        .unwrap();
+    assert_eq!(
+        private
+            .post("http://localhost/gcode/prepare")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
     use std::os::unix::fs::PermissionsExt;
@@ -129,19 +146,7 @@ async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
         .expect("health request");
     assert_eq!(response.status(), 200);
     assert_eq!(response.text().await.expect("health body"), "ok");
-    let private = reqwest::Client::builder()
-        .unix_socket(directory.path().join("staging.sock"))
-        .build()
-        .unwrap();
-    assert_eq!(
-        private
-            .post("http://localhost/gcode/prepare")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        401
-    );
+    check_private_listener(directory.path()).await;
 
     let pid = service.id().expect("project-service PID").to_string();
     let sent = Command::new("kill")

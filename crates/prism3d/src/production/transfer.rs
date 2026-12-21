@@ -59,6 +59,8 @@ pub(super) struct Selection {
     caller: AuthenticatedSession,
     job: Uuid,
     input: Input,
+    #[cfg(unix)]
+    pub(super) staging: Option<super::ArtifactStaging>,
 }
 
 /// Trusted workflow only. Supply the inspected, authorized Projects original
@@ -91,7 +93,13 @@ impl Selection {
         {
             return Err(Error::Unsupported);
         }
-        Ok(Self { caller, job, input })
+        Ok(Self {
+            caller,
+            job,
+            input,
+            #[cfg(unix)]
+            staging: None,
+        })
     }
 
     #[cfg(unix)]
@@ -194,6 +202,15 @@ impl Transfer {
         &self,
         pool: &PgPool,
     ) -> Result<(PgTransaction<'static>, Uuid, bool), Error> {
+        // Storage reads and the live probe can both be slow. Recheck the
+        // existing holds without acquiring new ones or holding workshop locks.
+        #[cfg(unix)]
+        if let Some(staging) = &self.selection.staging {
+            let digest = staging.digest(&self.selection.artifact()?, "check").await?;
+            if self.selection.input.original_sha256.as_deref() != Some(&digest) {
+                return Err(Error::Conflict);
+            }
+        }
         let (mut tx, existing) = self.lock(pool).await?;
         if let Some(id) = existing.transfer_id {
             if existing.transfer_receipt != Some(Receipt::Verified) {

@@ -13,6 +13,7 @@ pub(in crate::library) fn routes() -> Router<Library> {
     Router::new()
         .route("/gcode/prepare", post(prepare))
         .route("/gcode/original", post(original))
+        .route("/gcode/check", post(check))
         .layer(DefaultBodyLimit::max(1024))
         .layer(axum::middleware::from_fn(crate::no_store))
 }
@@ -53,6 +54,18 @@ impl Selection {
             target: Target::Artifact(self.artifact),
         }))
     }
+
+    async fn pending(&self, state: &Library, profile: Profile) -> Result<Artifact, ApiError> {
+        let artifact = self.inspected(state, profile).await?;
+        let mut tx = state.pool.begin().await?;
+        for reference in self.references(profile)? {
+            if reference.lock(&mut tx).await? != Some(retention::State::Pending) {
+                return Err(conflict());
+            }
+        }
+        tx.commit().await?;
+        Ok(artifact)
+    }
 }
 
 fn conflict() -> ApiError {
@@ -85,13 +98,15 @@ async fn original(
     profile: Profile,
     Json(selection): Json<Selection>,
 ) -> Result<Response, ApiError> {
-    let artifact = selection.inspected(&state, profile).await?;
-    let mut tx = state.pool.begin().await?;
-    for reference in selection.references(profile)? {
-        if reference.lock(&mut tx).await? != Some(retention::State::Pending) {
-            return Err(conflict());
-        }
-    }
-    tx.commit().await?;
+    let artifact = selection.pending(&state, profile).await?;
     super::serve(&state, artifact, state.begin_transfer()?).await
+}
+
+async fn check(
+    State(state): State<Library>,
+    profile: Profile,
+    Json(selection): Json<Selection>,
+) -> Result<Json<[u8; 32]>, ApiError> {
+    let artifact = selection.pending(&state, profile).await?;
+    Ok(Json(artifact.original.sha256.bytes()))
 }

@@ -245,6 +245,44 @@ async fn changing_only_the_artifact_identity_during_the_probe_blocks_upload() {
 }
 
 #[tokio::test]
+async fn a_request_released_while_the_printer_is_probed_must_not_upload() {
+    let w = Workshop::new().await;
+    let printer = w.printer().await;
+    let device = connect(&w, printer).await;
+    let projects = Projects::new().await;
+    let plate = projects.upload(w.owner, printer).await;
+    let artifact = plate.artifact;
+    let job = projects
+        .stage
+        .prepare(&w.app.state, &w.member, plate)
+        .await
+        .unwrap();
+    *device.reply.lock().unwrap() = Reply::PauseProbe;
+    let release = async {
+        device.probing.notified().await;
+        Reference {
+            id: job.request_id,
+            profile: w.owner,
+            target: Target::Artifact(artifact),
+        }
+        .apply(&projects.db.pool, Change::Cancel)
+        .await
+        .unwrap();
+        device.resume.notify_one();
+    };
+    let result = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            projects.stage.stage(&w.app.state, &w.member, job.id),
+            release
+        )
+    })
+    .await
+    .unwrap();
+    assert!(matches!(result.0, Err(Error::Conflict)));
+    device.assert_transfers(0);
+}
+
+#[tokio::test]
 async fn damaged_original_and_missing_service_do_not_consume_the_upload_attempt() {
     let w = Workshop::new().await;
     let printer = w.printer().await;
@@ -282,7 +320,7 @@ async fn damaged_original_and_missing_service_do_not_consume_the_upload_attempt(
 async fn the_staging_socket_is_not_a_second_public_projects_api() {
     let projects = Projects::new().await;
     let client = common::client();
-    for operation in ["prepare", "original"] {
+    for operation in ["prepare", "original", "check"] {
         let response = client
             .post(format!("{}/gcode/{operation}", projects.api))
             .header("X-Prism3D-Profile", Uuid::new_v4().to_string())

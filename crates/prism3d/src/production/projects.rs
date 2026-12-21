@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::transfer::{MAX_GCODE, Selection};
 use super::{Action, AppState, Claim, Error, Format, Plate, Requirements, Source, Staged, begin};
 
+#[derive(Clone)]
 pub struct ArtifactStaging(reqwest::Client);
 
 /// One reviewed target and one copy. The trusted workflow keeps the same
@@ -77,12 +78,10 @@ impl ArtifactStaging {
             request: Uuid::new_v5(&decision, b"desktop-request"),
             job: Uuid::new_v5(&decision, b"desktop-job"),
         };
-        let digest = self.fetch(&binding, "prepare", 256).await?;
         let selection = Plate {
             id: binding.request,
             source: Source::Artifact(binding.artifact),
-            original_sha256: serde_json::from_slice(&digest)
-                .map_err(|_| Error::OriginalUnavailable)?,
+            original_sha256: self.digest(&binding, "prepare").await?,
             number: None,
             copies: 1,
             requirements: plate.requirements,
@@ -114,11 +113,21 @@ impl ArtifactStaging {
         headers: &HeaderMap,
         job: Uuid,
     ) -> Result<Staged, Error> {
-        let selection = Selection::load(state, headers, job).await?;
+        let mut selection = Selection::load(state, headers, job).await?;
+        selection.staging = Some(self.clone());
         let bytes = self
             .fetch(&selection.artifact()?, "original", MAX_GCODE)
             .await?;
         selection.send(state, bytes).await
+    }
+
+    pub(super) async fn digest(
+        &self,
+        binding: &Binding,
+        operation: &str,
+    ) -> Result<[u8; 32], Error> {
+        let digest = self.fetch(binding, operation, 256).await?;
+        serde_json::from_slice(&digest).map_err(|_| Error::OriginalUnavailable)
     }
 
     async fn fetch(

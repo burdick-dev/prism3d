@@ -4,16 +4,10 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::body::Body;
-use axum::extract::Request;
-use axum::extract::State;
-use axum::http::StatusCode;
 use axum::http::header;
 use axum::middleware;
-use axum::middleware::Next;
-use axum::response::Response;
 use axum::routing::get;
-use sqlx::PgPool;
+use prism3d_identity::Host;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::home_assistant;
@@ -23,14 +17,8 @@ use crate::sign_in;
 
 #[derive(Clone)]
 pub struct AppState {
-    pub pool: PgPool,
-    pub session_key: Arc<prism3d_identity::cookie::SessionKey>,
-    pub public_url: String,
-    /// The identity providers in the deployment's providers file, read at start (ADR 0004).
-    pub providers: Arc<Vec<sign_in::Provider>>,
-    pub http: reqwest::Client,
+    pub host: Host,
     pub sessions: printers::Sessions,
-    pub workshop_index: Option<String>,
     pub web_root: std::path::PathBuf,
     pub filaments: Arc<printers::Catalog>,
     pub cameras: printers::Cameras,
@@ -42,6 +30,15 @@ pub struct AppState {
     pub prusa: crate::prusa::Connector,
     /// Where AI providers are, and the limits on reaching them.
     pub ai_reach: crate::ai::Reach,
+}
+
+// Workshop operations use the same database and HTTP client as sign-in.
+impl std::ops::Deref for AppState {
+    type Target = Host;
+
+    fn deref(&self) -> &Host {
+        &self.host
+    }
 }
 
 pub fn web_root() -> std::path::PathBuf {
@@ -68,11 +65,6 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::ai::routes())
         .merge(crate::production::routes())
         .merge(crate::prusa::routes());
-    let open = Router::new()
-        .merge(pages::routes())
-        .merge(sign_in::login_routes())
-        .merge(sign_in::passkey_routes())
-        .merge(sign_in::session_routes());
     let equipment = Router::new()
         .merge(home_assistant::routes())
         .merge(home_assistant::climate_routes())
@@ -81,16 +73,9 @@ pub fn router(state: AppState) -> Router {
             state.clone(),
             printers::authorize,
         ));
-    let signed_in = Router::new()
-        .merge(sign_in::settings_routes())
-        .merge(sign_in::people_routes())
-        .merge(sign_in::device_routes())
-        .route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            require_session,
-        ));
-    open.merge(profile_only)
-        .merge(signed_in)
+    let identity = sign_in::routes(state.host.clone());
+    pages::routes()
+        .merge(profile_only)
         .merge(equipment)
         // The same URL can return different data after a grant or session change.
         .route_layer(SetResponseHeaderLayer::if_not_present(
@@ -100,32 +85,11 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .nest_service("/assets", tower_http::services::ServeDir::new(assets))
         .with_state(state)
-}
-
-/// Every API route behind this needs a session while sign-in is required.
-async fn require_session(
-    State(state): State<AppState>,
-    request: Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
-    if !sign_in::admitted(&state, request.headers()).await? {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    Ok(next.run(request).await)
+        .merge(identity)
 }
 
 async fn health() -> &'static str {
     "ok"
-}
-
-pub fn see_other(location: &str, set_cookie: Option<String>) -> Response {
-    let mut builder = Response::builder()
-        .status(StatusCode::SEE_OTHER)
-        .header(header::LOCATION, location);
-    if let Some(cookie) = set_cookie {
-        builder = builder.header(header::SET_COOKIE, cookie);
-    }
-    builder.body(Body::empty()).expect("redirect")
 }
 
 #[cfg(test)]

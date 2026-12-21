@@ -122,6 +122,8 @@ async fn concurrent_retries_share_one_private_receipt_not_one_identity_per_diges
     );
     for suffix in ["", "/original"] {
         response_json(get(&api, other, uuid(&saved["id"]), suffix).await, 404).await;
+        let path = format!("/api/projects/artifacts/{}{suffix}", uuid(&saved["id"]));
+        assert_hidden_from_admin(&api, other, &path).await;
     }
     let restarted = Api::start_on(api.postgres.clone(), storage.config()).await;
     check_original(&restarted, owner, &saved, TOOLPATH).await;

@@ -72,10 +72,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::http::header;
 use axum::routing::get;
 use filament::catalog::Catalog;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
+use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use failure::Failure;
 
@@ -313,10 +315,15 @@ fn app(
         .merge(trusted_proxies::routes())
         .merge(tailscale::routes())
         .route_layer(axum::middleware::from_fn(access::administration));
-    Router::new()
-        .route("/api/filament/health", get(health))
-        .merge(inventory)
+    inventory
         .merge(settings)
+        // The proxy strips cookies. Don't let a cache reuse a Member's
+        // purchase details or an Admin's settings for another visitor.
+        .route_layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("private, no-store"),
+        ))
+        .route("/api/filament/health", get(health))
         .merge(spoolman::routes(state.clone()))
         .merge(api_token::routes())
         .merge(public_api::routes())

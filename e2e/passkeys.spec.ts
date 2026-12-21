@@ -69,6 +69,38 @@ async function newDevice(browser: Browser) {
   return { context, page };
 }
 
+test("suspension cuts off the same Member session across all three services", async ({ page, browser }) => {
+  await signIn(page);
+  const invite = await page.request.post("/api/people/invites");
+  expect(invite.status()).toBe(201);
+  const other = await newDevice(browser);
+  await other.page.getByText("Have an invite code?").click();
+  await other.page.getByRole("textbox", { name: "Invite code" }).fill((await invite.json()).code);
+  await other.page.getByRole("textbox", { name: "Your name" }).fill("Robin");
+  await other.page.getByRole("button", { name: "Join with a passkey" }).click();
+  await expect(other.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+
+  const member = other.page.request;
+  const { profile, version, role } = await (await member.get("/api/session/permissions")).json();
+  expect(role).toBe("member");
+  const headers = { "X-Prism3D-Role": "admin", "X-Prism3D-Profile": profile };
+  const reads = ["/api/printers", "/api/filament/spools", "/api/projects/library"];
+  for (const path of reads) {
+    const response = await member.get(path, { headers });
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toBe("private, no-store");
+  }
+  for (const path of ["/api/sign-in-policy", "/api/filament/clients", "/api/projects/storage/settings"]) {
+    expect((await member.get(path, { headers })).status()).toBe(403);
+  }
+  const suspend = await page.request.put(`/api/people/${profile}/access`, { data: { role: "suspended", version } });
+  expect(suspend.status()).toBe(204);
+  for (const path of reads) {
+    expect((await member.get(path, { headers })).status()).toBe(401);
+  }
+  await other.context.close();
+});
+
 test("a My Designs draft cannot be saved under a different signed-in profile", async ({ page, browser }) => {
   await signIn(page);
   await page.goto("/settings");

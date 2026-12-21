@@ -29,9 +29,9 @@ pub(super) async fn summary(pool: &PgPool) -> Result<Option<(String, Uuid)>, sql
         .await
 }
 
-pub(super) async fn revision(pool: &PgPool) -> Result<Option<Uuid>, sqlx::Error> {
+pub(super) async fn revision(db: impl sqlx::PgExecutor<'_>) -> Result<Option<Uuid>, sqlx::Error> {
     sqlx::query_scalar("select revision from home_assistant_connection")
-        .fetch_optional(pool)
+        .fetch_optional(db)
         .await
 }
 
@@ -53,7 +53,7 @@ impl From<sqlx::Error> for WriteError {
 }
 
 pub(super) async fn save(
-    pool: &PgPool,
+    mut tx: sqlx::PgTransaction<'_>,
     connection: &Connection,
     expected_revision: Option<Uuid>,
 ) -> Result<Uuid, WriteError> {
@@ -70,7 +70,7 @@ pub(super) async fn save(
         .bind(&connection.url)
         .bind(&connection.access_token)
         .bind(revision)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *tx)
         .await
     } else {
         sqlx::query_scalar(
@@ -79,16 +79,18 @@ pub(super) async fn save(
         )
         .bind(&connection.url)
         .bind(&connection.access_token)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *tx)
         .await
     };
-    result?.ok_or(WriteError::ConnectionChanged)
+    let revision = result?.ok_or(WriteError::ConnectionChanged)?;
+    tx.commit().await?;
+    Ok(revision)
 }
 
-pub(super) async fn remove(pool: &PgPool, expected_revision: Uuid) -> Result<(), WriteError> {
-    let mut tx = pool
-        .begin_with("begin isolation level read committed")
-        .await?;
+pub(super) async fn remove(
+    mut tx: sqlx::PgTransaction<'_>,
+    expected_revision: Uuid,
+) -> Result<(), WriteError> {
     // The filament service holds a share lock on this same row while writing a
     // climate binding. Acquire the exclusive lock before reading its bindings.
     let (source_id, revision): (Uuid, Uuid) =

@@ -5,7 +5,7 @@ mod store;
 
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -15,6 +15,7 @@ use super::http::connection_error;
 use super::{client, store as connection_store};
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
+use crate::permissions::admin_write;
 
 const SOURCE_CHANGED: ApiError = ApiError::CodedConflict {
     code: "home_assistant_source_changed",
@@ -109,6 +110,7 @@ async fn bind(
     State(app): State<AppState>,
     Path(printer_id): Path<Uuid>,
     Query(edit): Query<Edit>,
+    headers: HeaderMap,
     Json(assignment): Json<Assignment>,
 ) -> ApiResult<Json<Binding>> {
     let connection = connection_store::load(&app.pool)
@@ -136,7 +138,8 @@ async fn bind(
         device_name: device.name,
         entities: assignment.entities,
     };
-    store::save(&app.pool, &connection.url, &binding, edit.revision)
+    let tx = admin_write(&app, &headers).await?;
+    store::save(tx, &connection.url, &binding, edit.revision)
         .await
         .map_err(binding_error)?;
     Ok(Json(binding))
@@ -167,8 +170,10 @@ async fn detach(
     State(app): State<AppState>,
     Path(printer_id): Path<Uuid>,
     Query(removal): Query<Removal>,
+    headers: HeaderMap,
 ) -> ApiResult<StatusCode> {
-    let gone = store::detach(&app.pool, printer_id, removal.revision)
+    let mut tx = admin_write(&app, &headers).await?;
+    let gone = store::detach(&mut tx, printer_id, removal.revision)
         .await
         .map_err(internal("remove printer power binding"))?;
     if !gone {
@@ -176,6 +181,9 @@ async fn detach(
             "This sensor binding changed. Review it before removing it.",
         ));
     }
+    tx.commit()
+        .await
+        .map_err(internal("commit power binding removal"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

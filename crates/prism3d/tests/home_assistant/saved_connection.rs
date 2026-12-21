@@ -342,6 +342,54 @@ async fn assert_stale_recheck(older: reqwest::Method, reply: AuthReply, newer: r
     assert_eq!(read_json(&http, &settings).await, current);
 }
 
+async fn revoke_during_auth(
+    pool: &sqlx::PgPool,
+    (requested, resume): (oneshot::Receiver<()>, oneshot::Sender<AuthReply>),
+) {
+    timeout(Duration::from_secs(3), requested)
+        .await
+        .unwrap()
+        .unwrap();
+    sqlx::query("update profiles set access_version=access_version+1")
+        .execute(pool)
+        .await
+        .unwrap();
+    resume.send(AuthReply::Accept).unwrap();
+}
+
+#[tokio::test]
+async fn revocation_during_authentication_prevents_saving_the_connection() {
+    let (db, app) = common::serve_with_database().await;
+    let ha = start_home_assistant().await;
+    let revoke = revoke_during_auth(&db.pool, ha.auth_pause.arm());
+    let save = common::client()
+        .put(format!("{}{SETTINGS}", app.url))
+        .json(&json!({"url": ha.url, "token": TOKEN}))
+        .send();
+    let (response, ()) = tokio::join!(save, revoke);
+    assert_eq!(response.unwrap().status(), StatusCode::FORBIDDEN);
+    let count: i64 = sqlx::query_scalar("select count(*) from home_assistant_connection")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn revocation_during_discovery_prevents_saving_a_power_binding() {
+    let workshop = PowerWorkshop::start().await;
+    let revoke = revoke_during_auth(&workshop.db.pool, workshop.ha.auth_pause.arm());
+    let url = workshop.binding(workshop.printer);
+    let save = workshop.put(&url, "meter", json!({"power":"sensor.watts"}));
+    let (response, ()) = tokio::join!(save, revoke);
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let count: i64 = sqlx::query_scalar("select count(*) from printer_power_bindings")
+        .fetch_one(&workshop.db.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
 #[tokio::test]
 async fn an_old_first_save_cannot_recreate_a_connection_after_a_save_and_remove() {
     let (_db, app) = common::serve_with_database().await;

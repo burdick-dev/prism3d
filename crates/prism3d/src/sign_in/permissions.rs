@@ -197,6 +197,26 @@ pub async fn current(state: &AppState, headers: &HeaderMap) -> Result<Option<Acc
     access(&mut db, session.profile_id, session.version).await
 }
 
+/// Equipment probes and configuration locks can outlast the Admin's grant.
+/// Start this only after those waits, and write through the returned transaction.
+pub(crate) async fn admin_write(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> ApiResult<sqlx::PgTransaction<'static>> {
+    let mut tx = state
+        .pool
+        .begin_with("begin isolation level read committed")
+        .await
+        .map_err(internal("begin equipment change"))?;
+    if !recheck(state, headers, &mut tx, Action::Administer)
+        .await
+        .map_err(internal("authorize equipment change"))?
+    {
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
+    }
+    Ok(tx)
+}
+
 /// Recheck an already authenticated request on the write transaction.
 /// Don't take another pool connection while this one is held.
 pub(crate) async fn recheck(

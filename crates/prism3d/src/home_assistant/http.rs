@@ -2,7 +2,7 @@
 
 use axum::Router;
 use axum::extract::{Json, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::{client, devices, monitor, store};
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
+use crate::permissions::admin_write;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -89,25 +90,35 @@ async fn show(State(app): State<AppState>) -> ApiResult<Json<Settings>> {
     }))
 }
 
-async fn test(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResult<StatusCode> {
+async fn test(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(draft): Json<Draft>,
+) -> ApiResult<StatusCode> {
     let prepared = prepare(&app, &draft).await?;
     let result = client::check(prepared.credentials()).await;
     if let PreparedConnection::Saved(saved) = prepared {
         let mut current = app.home_assistant.lock().await;
-        verify_recheck(&app, &current, &saved).await?;
+        let mut tx = admin_write(&app, &headers).await?;
+        verify_recheck(&mut tx, &current, &saved).await?;
         current.apply_test_result(saved.connection, result);
     }
     result.map_err(connection_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn save(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResult<Json<Settings>> {
+async fn save(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(draft): Json<Draft>,
+) -> ApiResult<Json<Settings>> {
     match prepare(&app, &draft).await? {
-        PreparedConnection::Draft(credentials) => save_draft(app, credentials).await,
+        PreparedConnection::Draft(credentials) => save_draft(app, headers, credentials).await,
         PreparedConnection::Saved(saved) => {
             let result = client::check(&saved.connection.credentials).await;
             let mut current = app.home_assistant.lock().await;
-            verify_recheck(&app, &current, &saved).await?;
+            let mut tx = admin_write(&app, &headers).await?;
+            verify_recheck(&mut tx, &current, &saved).await?;
             result.map_err(connection_error)?;
             let connection = saved.connection;
             Ok(verified_settings(
@@ -119,7 +130,11 @@ async fn save(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResul
     }
 }
 
-async fn save_draft(app: AppState, credentials: store::Connection) -> ApiResult<Json<Settings>> {
+async fn save_draft(
+    app: AppState,
+    headers: HeaderMap,
+    credentials: store::Connection,
+) -> ApiResult<Json<Settings>> {
     // Capture both versions, then release the lock before contacting Home Assistant.
     let (revision, generation) = {
         let current = app.home_assistant.lock().await;
@@ -132,13 +147,20 @@ async fn save_draft(app: AppState, credentials: store::Connection) -> ApiResult<
         .await
         .map_err(connection_error)?;
     // Once storage can change, finish updating its monitor even if the HTTP client leaves.
-    tokio::spawn(commit_draft(app, credentials, revision, generation))
-        .await
-        .map_err(internal("apply Home Assistant settings"))?
+    tokio::spawn(commit_draft(
+        app,
+        headers,
+        credentials,
+        revision,
+        generation,
+    ))
+    .await
+    .map_err(internal("apply Home Assistant settings"))?
 }
 
 async fn commit_draft(
     app: AppState,
+    headers: HeaderMap,
     credentials: store::Connection,
     expected_revision: Option<Uuid>,
     generation: u64,
@@ -147,7 +169,8 @@ async fn commit_draft(
     if current.generation() != generation {
         return Err(CONNECTION_CHANGED);
     }
-    let revision = store::save(&app.pool, &credentials, expected_revision)
+    let tx = admin_write(&app, &headers).await?;
+    let revision = store::save(tx, &credentials, expected_revision)
         .await
         .map_err(write_error("save Home Assistant settings"))?;
     current.configuration_changed();
@@ -166,6 +189,7 @@ fn verified_settings(
 
 async fn remove(
     State(app): State<AppState>,
+    headers: HeaderMap,
     Query(removal): Query<Removal>,
 ) -> ApiResult<StatusCode> {
     if removal.revision.is_nil() {
@@ -173,7 +197,8 @@ async fn remove(
     }
     tokio::spawn(async move {
         let mut current = app.home_assistant.lock().await;
-        store::remove(&app.pool, removal.revision)
+        let tx = admin_write(&app, &headers).await?;
+        store::remove(tx, removal.revision)
             .await
             .map_err(write_error("remove Home Assistant settings"))?;
         current.remove();
@@ -184,14 +209,14 @@ async fn remove(
 }
 
 async fn verify_recheck(
-    app: &AppState,
+    db: &mut sqlx::PgConnection,
     current: &monitor::Current,
     saved: &PreparedRecheck,
 ) -> ApiResult<()> {
     if !current.is_latest(&saved.check) {
         return Err(CONNECTION_CHANGED);
     }
-    let revision = store::revision(&app.pool)
+    let revision = store::revision(db)
         .await
         .map_err(internal("verify Home Assistant connection"))?;
     if revision != Some(saved.connection.revision) {

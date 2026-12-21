@@ -1,4 +1,6 @@
-import { Activity, createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { Activity, type ComponentType, createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { appHref, appPath } from "./app-path";
+import { useHomeAssistantApp } from "./filament/host";
 import { loginPath } from "./sign-in/flow";
 
 type Profile = { profile: string; version: number };
@@ -14,8 +16,8 @@ export function useAccess() {
 }
 
 export function signInHere() {
-  const { pathname, search, hash } = window.location;
-  return loginPath(pathname + search + hash);
+  const { search, hash } = window.location;
+  return loginPath(appPath() + search + hash);
 }
 
 function validProfile({ profile, version }: Profile) {
@@ -33,38 +35,40 @@ function valid(value: Access | null): value is Access {
   );
 }
 
-async function readAccess(signal: AbortSignal, requireProfile: boolean) {
-  const response = await fetch("/api/session/permissions", {
+export type AccessFailure = { status: 401 | 403 | 503; retry: () => void };
+
+async function readAccess(signal: AbortSignal, requireProfile: boolean): Promise<Access | AccessFailure["status"]> {
+  const response = await fetch(appHref("/api/session/permissions"), {
     credentials: "same-origin",
     cache: "no-store",
     signal,
   });
+  if (response.status === 401 || response.status === 403) return response.status;
   const data = response.ok ? await response.json() : null;
-  if (response.status === 401 || (requireProfile && data?.role === "guest")) return null;
-  if (!valid(data)) throw new Error("Unknown workshop access");
-  return data;
+  if (requireProfile && data?.role === "guest") return 401;
+  return valid(data) ? data : 503;
 }
 
-/** A new identity needs a new page, not the old profile's query caches or open editors. */
-export function WorkshopAccess({
-  children,
-  requireProfile = false,
-}: {
-  children: ReactNode;
-  requireProfile?: boolean;
-}) {
+function usePermissions(requireProfile: boolean) {
+  const ingress = useHomeAssistantApp();
   const [access, setAccess] = useState<Access | null>(null);
-  const [retry, setRetry] = useState<(() => void) | null>(null);
+  const [failure, setFailure] = useState<AccessFailure | null>(null);
   useEffect(() => {
     let active: AbortController | undefined;
     let identity: string | undefined;
-    function apply(data: Access | null) {
-      setRetry(null);
-      if (!data) {
-        setAccess(null);
-        window.location.assign(signInHere());
-        return;
-      }
+    function fail(status: AccessFailure["status"]) {
+      if (ingress || status === 401) setAccess(null);
+      if (!ingress && status === 401) return window.location.assign(signInHere());
+      setFailure({ status, retry: refresh });
+    }
+    function denied(event: Event) {
+      active?.abort();
+      const status = (event as CustomEvent<unknown>).detail;
+      fail(status === 403 || status === 503 ? status : 401);
+    }
+    function apply(data: Access) {
+      setFailure(null);
+      // A new identity needs a new page, not the old profile's query caches or open editors.
       const next = JSON.stringify(data);
       if (identity !== undefined && identity !== next) {
         setAccess(null);
@@ -78,37 +82,51 @@ export function WorkshopAccess({
       active?.abort();
       const request = new AbortController();
       active = request;
-      try {
-        const data = await readAccess(request.signal, requireProfile);
-        if (!request.signal.aborted) apply(data);
-      } catch {
-        if (!request.signal.aborted) setRetry(() => refresh);
-      }
+      const data = await readAccess(request.signal, requireProfile || ingress).catch(() => 503 as const);
+      if (request.signal.aborted) return;
+      if (typeof data === "number") fail(data);
+      else apply(data);
     }
     void refresh();
     const timer = window.setInterval(refresh, 30_000);
     window.addEventListener("focus", refresh);
     window.addEventListener("pageshow", refresh);
+    if (ingress) window.addEventListener("prism3d:ingress-denied", denied);
     return () => {
       active?.abort();
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", refresh);
+      window.removeEventListener("prism3d:ingress-denied", denied);
     };
-  }, [requireProfile]);
-  if (!access && !retry) return <main role="status">Checking workshop access…</main>;
+  }, [requireProfile, ingress]);
+  return { access, failure, ingress };
+}
+
+export function WorkshopAccess({
+  children,
+  requireProfile = false,
+  ingressFailure: IngressFailure,
+}: {
+  children: ReactNode;
+  requireProfile?: boolean;
+  ingressFailure?: ComponentType<AccessFailure>;
+}) {
+  const { access, failure, ingress } = usePermissions(requireProfile);
+  if (!access && !failure) return <main role="status">Checking workshop access…</main>;
+  if (failure && ingress && IngressFailure) return <IngressFailure {...failure} />;
   return (
     <>
-      {retry && (
+      {failure && (
         <main role="alert">
           Could not verify workshop access.{" "}
-          <button type="button" onClick={retry}>
+          <button type="button" onClick={failure.retry}>
             Retry
           </button>
         </main>
       )}
       {access && (
-        <Activity mode={retry ? "hidden" : "visible"}>
+        <Activity mode={failure ? "hidden" : "visible"}>
           <AccessContext value={access}>{children}</AccessContext>
         </Activity>
       )}

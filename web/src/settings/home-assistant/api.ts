@@ -1,4 +1,4 @@
-import { signInToSettings } from "../paths";
+import { settingsRequest, signInToSettings } from "../paths";
 import type { SavedConnectionStatus } from "../saved-connection";
 import type { Discovery } from "./sensors";
 
@@ -77,7 +77,7 @@ async function request<T>(
 
 function send(url: string, { method = "GET", body, signal }: RequestOptions) {
   const json: Record<string, string> = body === undefined ? {} : { "Content-Type": "application/json" };
-  return fetch(url, {
+  return settingsRequest(url, {
     method,
     credentials: "same-origin",
     headers: { Accept: "application/json", ...json },

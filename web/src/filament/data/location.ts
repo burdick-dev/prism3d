@@ -2,6 +2,7 @@
 // move between them.
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { appHref, appPath } from "../../app-path";
 import { useFilamentCapabilities } from "../host";
 import { CATALOG, MY_SPOOLS } from "./remembered-search";
 
@@ -21,13 +22,13 @@ function subscribe(listener: () => void) {
   };
 }
 
-const href = () => window.location.pathname + window.location.search;
+const href = () => appPath() + window.location.search;
 
 /** Goes to `to` in the app. `replace` keeps Back from returning to the address being left. */
 export function navigate(to: string, replace = false) {
   if (to === href()) return;
-  if (replace) window.history.replaceState(null, "", to);
-  else window.history.pushState(null, "", to);
+  if (replace) window.history.replaceState(null, "", appHref(to));
+  else window.history.pushState(null, "", appHref(to));
   for (const listener of changed) listener();
 }
 

@@ -1,3 +1,4 @@
+import { appHref, appPath, isIngress, reportIngressDenial } from "../app-path";
 import { loginPath } from "../sign-in/flow";
 
 export const categories = [
@@ -12,13 +13,21 @@ export type Category = (typeof categories)[number]["key"];
 export type SettingsView = Category | "accounts" | "providers";
 
 export function settingsPath(category: SettingsView) {
-  if (category === "accounts") return "/settings?category=general#connected-accounts";
-  if (category === "providers") return "/settings#ai-providers";
-  return category === "workshop" ? "/settings" : `/settings?category=${category}`;
+  if (category === "accounts") return appHref("/settings?category=general#connected-accounts");
+  if (category === "providers") return appHref("/settings#ai-providers");
+  return appHref(category === "workshop" ? "/settings" : `/settings?category=${category}`);
+}
+
+/** Settings requests shared by the local and Home Assistant hosts. */
+export async function settingsRequest(path: string, options: RequestInit) {
+  const response = await fetch(appHref(path), options);
+  reportIngressDenial(response);
+  return response;
 }
 
 export function signInToSettings() {
-  const { pathname, search, hash } = window.location;
-  const next = pathname === "/settings" ? `${pathname}${search}${hash}` : "/settings";
+  if (isIngress()) return;
+  const { search, hash } = window.location;
+  const next = appPath() === "/settings" ? `/settings${search}${hash}` : "/settings";
   window.location.assign(loginPath(next));
 }

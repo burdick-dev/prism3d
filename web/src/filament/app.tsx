@@ -1,5 +1,6 @@
 import { lazy, type ReactNode, Suspense, useEffect } from "react";
-import { signInHere, useAccess, WorkshopAccess } from "../access";
+import { type AccessFailure, signInHere, useAccess, WorkshopAccess } from "../access";
+import { appPath } from "../app-path";
 import { Shell } from "../shell";
 import { SignIn } from "../sign-in/sign-in";
 import { ADD_SPOOL, AddSpool } from "./add-spool/add-spool";
@@ -7,9 +8,10 @@ import { Catalog } from "./catalog/catalog";
 import { ColorPage } from "./color-page/color-page";
 import { startChanges } from "./data/changes";
 import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./data/location";
+import { queryClient } from "./data/query";
 import { CATALOG, mySpoolsAddress } from "./data/remembered-search";
 import { FilamentPage } from "./filament-page/filament-page";
-import { useFilamentCapabilities, useStandaloneFilament } from "./host";
+import { useFilamentCapabilities, useHomeAssistantApp, useStandaloneFilament } from "./host";
 import { IMPORT_SPOOLS, ImportSpools } from "./import/import";
 import { ADD_FROM_INVOICE, AddFromInvoice } from "./invoice/add-from-invoice";
 import { Link } from "./link";
@@ -26,32 +28,78 @@ const Settings = lazy(() => import("../settings/settings").then(({ Settings }) =
 
 export function FilamentRoot() {
   const standalone = useStandaloneFilament();
-  // Only the standalone host serves this build at /login. It must work without a session.
-  if (window.location.pathname === "/login") return <SignIn />;
-  if (standalone && window.location.pathname === "/settings") {
-    return (
-      <WorkshopAccess requireProfile>
+  const ingress = useHomeAssistantApp();
+  const path = appPath();
+  if (!ingress && path === "/login") return <SignIn />;
+  const settings = standalone && path === "/settings";
+  return (
+    <WorkshopAccess requireProfile={settings} ingressFailure={IngressFailure}>
+      {settings ? (
         <Shell current="Settings" product="filament">
           <Suspense fallback={<p role="status">Loading settings…</p>}>
             <Settings />
           </Suspense>
         </Shell>
-      </WorkshopAccess>
-    );
-  }
-  return (
-    <WorkshopAccess>
-      <FilamentApp />
+      ) : (
+        <FilamentApp />
+      )}
     </WorkshopAccess>
+  );
+}
+
+const ingressFailures = {
+  401: {
+    heading: "Filament can't tell who you are",
+    message:
+      "Filament uses your Home Assistant account. Your Home Assistant session has ended, or this request arrived without your account, so nothing is shown. Open Filament from the Home Assistant sidebar again. There is no separate Filament sign-in in this app.",
+  },
+  403: {
+    heading: "You don't have access to Filament",
+    message:
+      "Home Assistant signed you in, but your account isn't allowed to open Filament. Ask a Home Assistant administrator to give you access. There is no separate Filament sign-in in this app.",
+  },
+  503: {
+    heading: "Filament can't check your access right now",
+    message:
+      "Home Assistant didn't answer when Filament checked your account, so nothing is shown. This usually clears up on its own. Try again in a moment.",
+  },
+};
+
+function IngressFailure({ status, retry }: AccessFailure) {
+  const { heading, message } = ingressFailures[status];
+  useEffect(() => queryClient.clear(), []);
+  return (
+    <Shell current={null} product="filament">
+      <div className="filament">
+        <header className="filament-header">
+          <h1>Filament</h1>
+        </header>
+        <section className="card" role="alert">
+          <h2 style={{ font: "var(--type-card-title)" }}>{heading}</h2>
+          <p className="quiet" style={{ font: "var(--type-body)" }}>
+            {message}
+          </p>
+          {status !== 403 && (
+            <div className="actions">
+              <button type="button" className="link" onClick={retry}>
+                Try again
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+    </Shell>
   );
 }
 
 /** The filament app at /filament (ADR 0008): your spools, the catalog, each filament's page and places. */
 export function FilamentApp() {
   const product = useFilamentCapabilities().product;
+  const ingress = useHomeAssistantApp();
   const { path, search } = usePlace();
   useArrivals(path);
-  const root = path === "/filament";
+  // A successful retry at the ingress root has not had the server's usual /filament redirect.
+  const root = path === "/filament" || (ingress && !path);
   const scanned = scannedSpool(path);
   useEffect(() => {
     if (root) navigate(search ? MY_SPOOLS + search : mySpoolsAddress(), true);

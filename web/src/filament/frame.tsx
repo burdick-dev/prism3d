@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useAccess } from "../access";
+import { appPath } from "../app-path";
 import { catalogAddress, mySpoolsAddress } from "./data/remembered-search";
 import { useFilamentCapabilities, useStandaloneFilament } from "./host";
 import { Link } from "./link";
@@ -35,7 +36,7 @@ export function Sections({ current }: { current?: string }) {
           key={section.label}
           className={section.label === current ? "chip on" : "chip"}
           aria-current={section.label === current ? "page" : undefined}
-          href={section.label === current ? window.location.pathname + window.location.search : section.href}
+          href={section.label === current ? appPath() + window.location.search : section.href}
         >
           {section.label}
         </Link>

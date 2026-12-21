@@ -1,9 +1,9 @@
 // Changing a spool through the filament service (#123 step 5.3): editing, weighing, finishing
 // with it, putting it back, deleting a mistake, and what it sits on. Nothing here renders.
 
-import { loginPath } from "../../sign-in/flow";
-import { read, SignedOut } from "./catalog";
+import { read } from "./catalog";
 import { keys, queryClient } from "./query";
+import { submit } from "./request";
 import type { FilamentName, Spool, SpoolColor } from "./spools";
 
 export type ReusableSpool = { id: string; name: string; empty_grams: number };
@@ -52,21 +52,8 @@ const unsaved = "The change could not be saved. Try again.";
 
 /** Sends one change. A refusal comes back with the service's words, ready to show. */
 export async function send<T>(method: string, path: string, body?: unknown): Promise<Changed<T>> {
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      method,
-      credentials: "same-origin",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch {
-    return { ok: false, error: unsaved };
-  }
-  if (response.status === 401) {
-    window.location.assign(loginPath(window.location.pathname + window.location.search));
-    throw new SignedOut(path);
-  }
+  const response = await submit(method, path, body);
+  if (!response) return { ok: false, error: unsaved };
   const answer = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
   if (response.ok) return { ok: true, value: answer as T };
   const refused = [404, 409, 422].includes(response.status);

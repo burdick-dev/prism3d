@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { useAccess } from "../access";
 import { DialogVisibility } from "../dialog-visibility";
-import { useFilamentCapabilities, useStandaloneFilament } from "../filament/host";
+import { useFilamentCapabilities, useHomeAssistantApp, useStandaloneFilament } from "../filament/host";
 import { PageHeader } from "../ui";
 import { AiProviders } from "./ai-providers/section";
 import { ApiClients } from "./api-clients/section";
@@ -38,7 +38,8 @@ export function Settings() {
   const admin = useAccess().role === "admin";
   const location = useSettingsLocation();
   const { requested, follow } = location;
-  const [policy, setPolicy] = useState<SignInPolicy>("loading");
+  const ingress = useHomeAssistantApp();
+  const [policy, setPolicy] = useState<SignInPolicy>(ingress ? "required" : "loading");
   const { report, supported, missing, omitted } = useSettingsAvailability(admin);
   const { active, unavailable } = resolveView(requested, missing);
   return (
@@ -82,16 +83,19 @@ function SettingsHeader({
   missing: Record<Category, boolean>;
   active: Category;
 }) {
+  const ingress = useHomeAssistantApp();
   return (
     <>
       <PageHeader
         title="Settings"
         action={
-          <form action="/logout" method="post">
-            <button type="submit" className="secondary">
-              Sign out
-            </button>
-          </form>
+          !ingress && (
+            <form action="/logout" method="post">
+              <button type="submit" className="secondary">
+                Sign out
+              </button>
+            </form>
+          )
         }
       />
       <nav ref={navigation} className="settings-categories" aria-label="Settings categories">
@@ -122,18 +126,31 @@ function GeneralSettings({
   onPolicy,
 }: Sections & { requested: SettingsView; onPolicy: (policy: SignInPolicy) => void }) {
   const standalone = useStandaloneFilament();
+  const ingress = useHomeAssistantApp();
   return (
     <>
       <SettingsColumns>
-        {admin && <SignInSettings onPolicy={standalone ? onPolicy : undefined} />}
+        {admin && !ingress && <SignInSettings onPolicy={standalone ? onPolicy : undefined} />}
         <Appearance />
-        <People />
+        {ingress ? <HomeAssistantIdentity admin={admin} /> : <People />}
         <PersonalIntegrations admin={admin} targeted={requested === "providers"} />
         {!standalone && <WorkshopAccounts targeted={requested === "accounts"} />}
-        {admin && <Network omitted={omitted} />}
+        {admin && !ingress && <Network omitted={omitted} />}
       </SettingsColumns>
-      {standalone && <FilamentRoleNote />}
+      {standalone && !ingress && <FilamentRoleNote />}
     </>
+  );
+}
+
+function HomeAssistantIdentity({ admin }: { admin: boolean }) {
+  return (
+    <section className="settings-card" aria-label="Home Assistant">
+      <SettingsHeading title="Home Assistant" scope="Workshop">
+        {admin
+          ? "Home Assistant manages sign-in. Home Assistant administrators are Filament Admins; other authorized users are Members."
+          : "Home Assistant manages sign-in. You are a Member here. A Home Assistant administrator decides who can open Filament."}
+      </SettingsHeading>
+    </section>
   );
 }
 

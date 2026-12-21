@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useStandaloneFilament } from "../../filament/host";
+import { useHomeAssistantApp, useStandaloneFilament } from "../../filament/host";
 import { Banner, Button } from "../../ui";
 import { ConfirmChange } from "../address-list/confirm";
 import { Entries } from "../address-list/entries";
@@ -76,9 +76,11 @@ export function SpoolmanAccess() {
  * addresses whenever the Tailscale section saves, forgets or reads its token.
  */
 function useTailnetDevices(screen: Screen) {
+  const ingress = useHomeAssistantApp();
   const [devices, setDevices] = useState<Device[] | null>(null);
   const readAgain = useCallback(async () => setDevices(await readDevices()), []);
   useEffect(() => {
+    if (ingress) return;
     void readAgain();
     const changed = () => {
       void readAgain();
@@ -86,7 +88,7 @@ function useTailnetDevices(screen: Screen) {
     };
     window.addEventListener(changedEvent, changed);
     return () => window.removeEventListener(changedEvent, changed);
-  }, [readAgain, screen]);
+  }, [readAgain, screen, ingress]);
   return { devices, readAgain };
 }
 
@@ -101,18 +103,23 @@ function Listing({
   onRemove: (row: AddressRow) => void;
 }) {
   const standalone = useStandaloneFilament();
+  const ingress = useHomeAssistantApp();
   const [said, setSaid] = useState("");
   if (!addresses) return null;
   if (!addresses.length) return <p className="hint">{standalone ? "No addresses allowed" : empty}</p>;
   return (
     <>
-      <div className="shown-secret">
-        <p>Give each program this as its Spoolman server. Moonraker and OctoPrint-Spoolman add /api themselves.</p>
-        <Copyable label="Spoolman server" value={serverAddress(window.location.origin)} onCopied={setSaid} />
-        <p className="hint" aria-live="polite">
-          {said}
-        </p>
-      </div>
+      {ingress ? (
+        <p>Use the Spoolman address configured by your administrator, not the Home Assistant sidebar address.</p>
+      ) : (
+        <div className="shown-secret">
+          <p>Give each program this as its Spoolman server. Moonraker and OctoPrint-Spoolman add /api themselves.</p>
+          <Copyable label="Spoolman server" value={serverAddress(window.location.origin)} onCopied={setSaid} />
+          <p className="hint" aria-live="polite">
+            {said}
+          </p>
+        </div>
+      )}
       <Entries entries={addressRows(addresses)} line={addressLine} busy={busy} onRemove={onRemove} />
     </>
   );

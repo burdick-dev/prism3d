@@ -1,4 +1,5 @@
 import type { QueryKey } from "@tanstack/react-query";
+import { appHref } from "../../app-path";
 import { STREAM } from "../../filament-events";
 import { keys, queryClient, refresh, streamIs } from "./query";
 
@@ -64,7 +65,7 @@ async function refreshAll() {
  */
 export function startChanges(): () => void {
   if (typeof EventSource === "undefined") return () => {};
-  const source = new EventSource(STREAM);
+  const source = new EventSource(appHref(STREAM));
   source.addEventListener("open", () => {
     streamIs(true);
     void refreshAll();

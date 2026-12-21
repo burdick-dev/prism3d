@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { appHref } from "../app-path";
 import "./label-card.css";
 
 /** The id of a label card's first choice, which a header's Print label brings into view. */
@@ -50,7 +51,7 @@ export function labelHref(of: LabelOf, format: Format, rgb: Rgb, slots: string[]
     query.set(`slot${index + 1}`, slot);
   });
   if (download) query.set("download", "");
-  return `/api/filament/labels/${path}.${format}?${query}`;
+  return appHref(`/api/filament/labels/${path}.${format}?${query}`);
 }
 
 /**

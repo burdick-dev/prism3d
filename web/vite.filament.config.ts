@@ -7,6 +7,11 @@ import { appearanceHead } from "./vite.appearance.ts";
 export default defineConfig({
   root: "filament",
   base: "/filament/",
+  // The server prefixes the HTML entry points. Resolve lazy chunks and fonts relative to the
+  // JS or CSS that loads them, so the same build works at any ingress path and on deep links.
+  experimental: {
+    renderBuiltUrl: (_, { hostType }) => ({ relative: hostType !== "html" }),
+  },
   plugins: [appearanceHead(), react()],
   build: {
     outDir: "../dist-filament",

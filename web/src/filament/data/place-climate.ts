@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useFilamentCapabilities } from "../host";
+import { request } from "./request";
 
 const roles = ["humidity", "temperature"] as const;
 type Role = (typeof roles)[number];
@@ -12,7 +13,7 @@ const READ_INTERVAL = 30_000;
 const BATCH_SIZE = 200;
 
 async function getBindings(place: string | undefined, signal: AbortSignal): Promise<Binding[]> {
-  const response = await fetch("/api/filament/place-climate", { signal });
+  const response = await request("/api/filament/place-climate", { signal });
   if (!response.ok) return [];
   const { bindings } = (await response.json()) as { bindings: Binding[] };
   return place ? bindings.filter((binding) => binding.place === place) : bindings;
@@ -20,7 +21,7 @@ async function getBindings(place: string | undefined, signal: AbortSignal): Prom
 
 async function readBatch(entities: string[], signal: AbortSignal): Promise<Snapshot | null> {
   try {
-    const response = await fetch("/api/home-assistant/climate/readings", {
+    const response = await request("/api/home-assistant/climate/readings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ entities }),

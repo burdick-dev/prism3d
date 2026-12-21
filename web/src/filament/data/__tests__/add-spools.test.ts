@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { fakeApi, resetFakeApi } from "../../../__tests__/fake-api";
 import { addSpools } from "../add-spools";
-import { SignedOut } from "../catalog";
+import { SignedOut } from "../request";
 
 const form = { color_id: "aqua", count: 1, starting_weight_grams: 1000, bought_as: "spool" as const };
 

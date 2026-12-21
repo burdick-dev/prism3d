@@ -1,4 +1,5 @@
 import type { AnchorHTMLAttributes, MouseEvent } from "react";
+import { appHref } from "../app-path";
 import { navigate } from "./data/location";
 
 /**
@@ -13,5 +14,5 @@ export function Link({ href, onClick, ...props }: AnchorHTMLAttributes<HTMLAncho
     event.preventDefault();
     navigate(href);
   }
-  return <a href={href} onClick={follow} {...props} />;
+  return <a href={appHref(href)} onClick={follow} {...props} />;
 }

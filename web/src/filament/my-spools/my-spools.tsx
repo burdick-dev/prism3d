@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId } from "react";
 import { signInHere, useAccess } from "../../access";
+import { isIngress } from "../../app-path";
 import { Banner } from "../../ui";
 import { ADD_SPOOL } from "../add-spool/add-spool";
 import { counted } from "../data/format";
@@ -90,6 +91,7 @@ export function MySpools({ search }: { search: string }) {
 
 function InventoryActions({ guestView, narrow }: { guestView: boolean; narrow: boolean }) {
   if (guestView) {
+    if (isIngress()) return null;
     return (
       <a className="pill secondary" href={signInHere()}>
         Sign in

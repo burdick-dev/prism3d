@@ -1,6 +1,6 @@
 import { afterEach, expect, jest, test } from "bun:test";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { CameraSnapshot } from "../cameras/camera-snapshot";
 import { successfulPrinterList } from "../data/query";
 import { WorkshopScreen } from "../screen";

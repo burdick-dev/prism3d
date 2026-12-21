@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAccess } from "../../access";
 import { Banner, Button, Select } from "../../ui";
 import type { Project, StorageLocation } from "../data/library-api";
 import type { PolicyTarget } from "../data/revision-policies";
@@ -7,7 +8,8 @@ import { useLibrary } from "../data/use-library";
 const projectScope = "project";
 
 export function usePolicyScope() {
-  const [scope, setScope] = useState("");
+  const admin = useAccess().role === "admin";
+  const [scope, setScope] = useState(admin ? "" : projectScope);
   const [id, setProject] = useState("");
   const projects = useLibrary({ enabled: scope === projectScope });
   const writable = projects.isSuccess ? projects.data.projects.filter(({ can_move }) => can_move) : [];
@@ -35,6 +37,9 @@ export function PolicyScope({
   disabled,
   clearDraft,
 }: Controls & { locations: StorageLocation[] }) {
+  if (useAccess().role !== "admin") {
+    return <ProjectSelection selection={selection} disabled={disabled} clearDraft={clearDraft} />;
+  }
   return (
     <>
       <Select

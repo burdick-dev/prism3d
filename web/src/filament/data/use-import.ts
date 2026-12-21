@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   type Draft,
   draftOf,
@@ -23,9 +23,10 @@ type State = {
   /** The service's words for a file it could not read, or for an import it refused. */
   error: string | null;
   busy: boolean;
+  committed: boolean;
 };
 
-const nothing: State = { source: null, file: null, loaded: null, error: null, busy: false };
+const nothing: State = { source: null, file: null, loaded: null, error: null, busy: false, committed: false };
 
 /** `current` with the service's answer to its preview. */
 function previewed(current: State, answer: Changed<Preview>, source: ImportSource, text: string): State {
@@ -49,13 +50,6 @@ export function useImport() {
   /** Counts the files chosen, so only the latest one read is used. */
   const reads = useRef(0);
   const chosen = useRef<Pick<State, "source" | "file">>(nothing);
-  /** Leaving the screen ends the flow: an answer that arrives later is ignored. */
-  useEffect(
-    () => () => {
-      turn.current++;
-    },
-    [],
-  );
 
   async function pick(source: ImportSource | null, file: PickedFile | null) {
     const mine = ++turn.current;
@@ -92,18 +86,17 @@ export function useImport() {
         : current,
     );
 
-  /** Imports with the choices made; answers whether it was done for the file still chosen. */
-  async function commit(): Promise<boolean> {
+  /** Record the result for this file even while access verification hides the screen. */
+  async function commit() {
     const { loaded } = state;
-    if (!loaded) return false;
+    if (!loaded) return;
     const mine = turn.current;
     setState((current) => ({ ...current, error: null, busy: true }));
     const answer = await importSpools(importBody(loaded.source, loaded.text, loaded.preview, loaded.draft));
-    if (mine !== turn.current) return false;
-    setState((current) => ({ ...current, error: answer.ok ? null : answer.error, busy: false }));
-    return answer.ok;
+    if (mine !== turn.current) return;
+    setState((current) => ({ ...current, error: answer.ok ? null : answer.error, busy: false, committed: answer.ok }));
   }
 
-  const { source, file, error, busy } = state;
-  return { source, file, error, busy, ...shown(state.loaded), chooseSource, chooseFile, change, commit };
+  const { source, file, error, busy, committed } = state;
+  return { source, file, error, busy, committed, ...shown(state.loaded), chooseSource, chooseFile, change, commit };
 }

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { render, screen, waitFor, within } from "../../../__tests__/as-admin";
+import { render as member } from "../../../__tests__/as-member";
 import { AiProviders } from "../section";
 import { anthropic, key, ollama, path, providersApi, router } from "./fixtures";
 
@@ -18,6 +19,52 @@ test("a saved provider shows whether a key is kept, never the key, and no check 
   expect(screen.queryByText("Saved after a successful check")).toBeNull();
   expect(screen.getByText("Your profile · only you can use it")).toBeTruthy();
   expect(screen.getByText(/connects the provider for you only.*Removing it affects only you\./)).toBeTruthy();
+});
+
+test("Members see a shared service but cannot edit or remove it", async () => {
+  providersApi([ollama]);
+  const user = userEvent.setup();
+  member(<AiProviders />);
+  await user.click(await screen.findByRole("button", { name: /^OpenAI-compatible/ }));
+  expect(screen.queryByRole("button", { name: "Remove provider" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit connection" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Done" }));
+});
+
+test("a Member cannot confirm a keyless shared host after the server classifies it", async () => {
+  const api = providersApi();
+  api.route(`POST ${path}`, { status: 409, body: { code: "confirm_host", error: "Confirm this host." } });
+  const user = userEvent.setup();
+  member(<AiProviders />);
+  await user.click(await screen.findByRole("button", { name: "Add a provider" }));
+  await user.click(screen.getByRole("button", { name: /^OpenAI-compatible/ }));
+  await user.click(screen.getByRole("button", { name: /^Ollama/ }));
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await screen.findByText(/Only Admins can connect a local service/);
+  expect(screen.queryByRole("button", { name: "Confirm host & connect" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Back to connection" }));
+  expect(screen.getByLabelText("API key (optional)")).toBeTruthy();
+  expect(api.sent("POST", path)).toHaveLength(1);
+});
+
+test("Members can create and edit a keyless personal HTTPS service", async () => {
+  const api = providersApi();
+  const address = "https://models.example.org/v1";
+  const personal = { ...router, address, confirmed_host: null, has_key: false };
+  api.route(`POST ${path}`, { status: 201, body: personal });
+  api.route(`PUT ${path}/${personal.id}`, { body: personal });
+  const user = userEvent.setup();
+  member(<AiProviders />);
+  await user.click(await screen.findByRole("button", { name: "Add a provider" }));
+  await user.click(screen.getByRole("button", { name: /^OpenAI-compatible/ }));
+  expect(screen.getByLabelText("API key (optional)")).toBeTruthy();
+  await user.type(screen.getByLabelText("Address"), address);
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await user.click(await screen.findByRole("button", { name: "Edit connection" }));
+  await user.click(screen.getByRole("button", { name: "Check and save" }));
+  await screen.findByText("Saved after a successful check");
+  expect(api.sent("POST", path)[0].body).toEqual({ kind: personal.kind, address });
+  expect(api.sent("PUT", `${path}/${personal.id}`)[0].body).toEqual({ revision: personal.updated_at, address });
 });
 
 test("the workshop's shared local service is marked, and removing it says everyone stops using it", async () => {

@@ -27,6 +27,7 @@ async fn settings(
 ) -> (u16, Value) {
     let mut request = reqwest::Client::new()
         .request(method, service.url(path))
+        .header("x-prism3d-role", "admin")
         .header("x-prism3d-profile", PROFILE);
     if let Some(body) = body {
         request = request.json(&body);
@@ -86,8 +87,18 @@ async fn only_a_signed_in_person_registers_lists_or_revokes_a_client() {
     ] {
         let body = (method == reqwest::Method::POST)
             .then(|| json!({ "name": "Scale", "scopes": ["spools:read"] }));
-        let (status, _) = service.send(method.clone(), &path, body).await;
-        assert_eq!(status, 403, "{method} {path} without a profile");
+        let request = reqwest::Client::new()
+            .request(method.clone(), service.url(&path))
+            .header("x-prism3d-role", "admin");
+        let response = if let Some(body) = body {
+            request.json(&body)
+        } else {
+            request
+        }
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(response.status(), 403, "{method} {path} without a profile");
     }
     let (status, listed) = settings(&service, reqwest::Method::GET, CLIENTS, None).await;
     assert_eq!(status, 200);

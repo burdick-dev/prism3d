@@ -1,5 +1,11 @@
+import type { ReactNode } from "react";
+import { useAccess } from "../access";
 import { catalogAddress, mySpoolsAddress } from "./data/remembered-search";
 import { Link } from "./link";
+
+export function StockChange({ children }: { children: ReactNode }) {
+  return useAccess().role === "guest" ? null : children;
+}
 
 const sections = () => [
   { label: "My spools", href: mySpoolsAddress() },

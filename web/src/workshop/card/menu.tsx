@@ -14,8 +14,8 @@ export function CardMenu({
 }: {
   name: string;
   defaultOpen?: boolean;
-  onEdit: () => void;
-  onRemove: () => void;
+  onEdit?: () => void;
+  onRemove?: () => void;
   connection?: { label: string; open: () => void };
   shared?: boolean;
 }) {
@@ -59,11 +59,13 @@ export function CardMenu({
       </button>
       {open ? (
         <ul aria-label={`Actions for ${name}`}>
-          <li>
-            <button type="button" onClick={() => choose(onEdit)}>
-              {shared ? "Edit PrusaLink" : "Edit printer"}
-            </button>
-          </li>
+          {onEdit && (
+            <li>
+              <button type="button" onClick={() => choose(onEdit)}>
+                {shared ? "Edit PrusaLink" : "Edit printer"}
+              </button>
+            </li>
+          )}
           {connection && (
             <li>
               <button type="button" onClick={() => choose(connection.open)}>
@@ -71,11 +73,13 @@ export function CardMenu({
               </button>
             </li>
           )}
-          <li>
-            <button type="button" className="danger-text" onClick={() => choose(onRemove)}>
-              {shared ? "Remove PrusaLink" : "Remove printer"}
-            </button>
-          </li>
+          {onRemove && (
+            <li>
+              <button type="button" className="danger-text" onClick={() => choose(onRemove)}>
+                {shared ? "Remove PrusaLink" : "Remove printer"}
+              </button>
+            </li>
+          )}
         </ul>
       ) : null}
     </div>

@@ -260,7 +260,7 @@ pub async fn remove(pool: &PgPool, id: Uuid) -> Result<Removed, sqlx::Error> {
 /// printer is not saved, its last job has not ended, or that job's end is not `ended_at`, the end
 /// the person saw (null for an end Prism3D did not see), so another job has ended since.
 pub(super) async fn clear_plate(
-    pool: &PgPool,
+    db: &mut sqlx::PgConnection,
     id: Uuid,
     ended_at: Option<f64>,
 ) -> Result<bool, sqlx::Error> {
@@ -272,7 +272,7 @@ pub(super) async fn clear_plate(
     )
     .bind(id)
     .bind(ended_at)
-    .execute(pool)
+    .execute(db)
     .await?;
     Ok(done.rows_affected() > 0)
 }

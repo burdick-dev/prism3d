@@ -292,7 +292,7 @@ pub struct Run {
     temperature_celsius: Option<i32>,
     /// How long it dried; `None` while an AMS is still drying it.
     hours: Option<f64>,
-    notes: Option<String>,
+    pub(crate) notes: Option<String>,
     /// When it was recorded or last corrected, so the page can tell an older read of it.
     updated_at: DateTime<Utc>,
     /// Whether an AMS recorded it, rather than a person.

@@ -34,11 +34,18 @@ pub(super) enum Message {
     /// Each changed printer's view as JSON, or `None` for a printer no longer saved; then the
     /// printers with a new sample.
     Changed {
-        printers: Vec<(Uuid, Option<Arc<str>>)>,
+        printers: Vec<(Uuid, Option<Arc<Views>>)>,
         sampled: Vec<Uuid>,
     },
     /// Something may have been missed: read everything again.
     Reset,
+}
+
+#[derive(Debug)]
+pub(super) struct Views {
+    pub admin: String,
+    pub linked: Option<String>,
+    pub monitoring: String,
 }
 
 /// The streams open on this process, and what feeds them.
@@ -247,13 +254,23 @@ impl Source {
         }
     }
 
-    async fn view(&self, id: Uuid) -> Result<Option<Arc<str>>, sqlx::Error> {
+    async fn view(&self, id: Uuid) -> Result<Option<Arc<Views>>, sqlx::Error> {
         let Some(printer) = store::printer(&self.pool, id).await? else {
             return Ok(None);
         };
         let view = PrinterView::shown(printer, &self.filaments, &self.sessions);
-        let json = serde_json::to_string(&view).expect("a printer view serializes");
-        Ok(Some(json.into()))
+        let admin = serde_json::to_string(&view).expect("a printer view serializes");
+        let view = view.monitoring(true);
+        let linked = view
+            .has_link_revision()
+            .then(|| serde_json::to_string(&view).expect("a printer view serializes"));
+        let monitoring =
+            serde_json::to_string(&view.monitoring(false)).expect("a printer view serializes");
+        Ok(Some(Arc::new(Views {
+            admin,
+            linked,
+            monitoring,
+        })))
     }
 }
 

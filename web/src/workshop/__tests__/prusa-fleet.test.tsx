@@ -1,6 +1,6 @@
 import { expect, jest, test } from "bun:test";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { successfulPrinterList } from "../data/query";
 import { WorkshopScreen } from "../screen";
 import { printer } from "./fixtures";

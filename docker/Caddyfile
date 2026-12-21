@@ -11,6 +11,10 @@
 }
 
 :8080 {
+	# Only the auth subrequest may supply human identity. Strip both on
+	# every path, including integrations that do not use forward_auth.
+	request_header -X-Prism3D-Role
+	request_header -X-Prism3D-Profile
 	# The Spoolman-compatible API has no sign-in (ADR 0014). The filament service admits only the
 	# addresses on its allowlist. It reads the caller's address from two headers this sets in place
 	# of any the caller sent: the address the request came from, and the X-Forwarded-For it
@@ -75,7 +79,7 @@
 			request_header -X-Prism3D-Profile
 			forward_auth prism3d:8080 {
 				uri /api/session/check?require_profile=true
-				copy_headers X-Prism3D-Profile
+				copy_headers X-Prism3D-Profile X-Prism3D-Role
 			}
 			reverse_proxy filament:8080 {
 				header_up -Cookie
@@ -83,15 +87,15 @@
 		}
 	}
 
-	# Only the client routes above pass a profile on; one a caller sends is dropped here.
+	# Filament enforces each operation against the authenticated role.
 	@filament path /api/filament/*
 	handle @filament {
 		forward_auth prism3d:8080 {
 			uri /api/session/check
+			copy_headers X-Prism3D-Profile X-Prism3D-Role
 		}
 		reverse_proxy filament:8080 {
 			header_up -Cookie
-			header_up -X-Prism3D-Profile
 			# Settings shows the address a request came from, to trust a proxy by (ADR 0025).
 			header_up X-Prism3D-Client-Address {remote_host}
 			header_up X-Prism3D-Forwarded-For {http.request.header.X-Forwarded-For}
@@ -101,13 +105,13 @@
 	# Projects requires a valid Prism3D profile even when the workshop is open.
 	# Drop the caller's profile header before copying the session check's trusted profile.
 	# Keep the explicit order: Caddy otherwise runs forward_auth first.
-	@projectsApp path /library /library/* /workspace /workspace/ /projects /projects/*
+	@projectsApp path /library /library/* /workspace /workspace/* /projects /projects/*
 	handle @projectsApp {
                 route {
                         request_header -X-Prism3D-Profile
                         forward_auth prism3d:8080 {
 	                        uri /api/session/profile
-	                        copy_headers X-Prism3D-Profile
+	                        copy_headers X-Prism3D-Profile X-Prism3D-Role
 	                        @refused status 401
 	                        handle_response @refused {
 	                                redir * /login/return{http.request.uri} 302
@@ -123,7 +127,7 @@
 	                request_header -X-Prism3D-Profile
 	                forward_auth prism3d:8080 {
 	                        uri /api/session/profile
-	                        copy_headers X-Prism3D-Profile
+	                        copy_headers X-Prism3D-Profile X-Prism3D-Role
 	                }
 	                import project_upstream
 	        }
@@ -136,7 +140,7 @@
 	# The Projects link stays visible even when its upstream is unavailable.
 	# Only change the response for the Projects app, not the API or other apps.
 	handle_errors 502 {
-	        @projectsPage path /library /library/* /workspace /workspace/ /projects /projects/*
+	        @projectsPage path /library /library/* /workspace /workspace/* /projects /projects/*
 	        respond @projectsPage "Projects is unavailable. Ask the workshop administrator to check that the Projects service is running." 503
 	}
 }

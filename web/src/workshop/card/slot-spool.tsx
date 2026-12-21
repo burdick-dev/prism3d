@@ -1,3 +1,4 @@
+import { useAccess } from "../../access";
 import { materialName } from "../../material";
 import type { Slot } from "../data/printers";
 import { addFromSlotHref, type SlotPlace, type SlotSpool, type SlotUnit, type TaggedSpool } from "../data/slot-spool";
@@ -26,7 +27,7 @@ export function SlotSpoolBox({
   /** Opens the dialog that chooses a spool for a slot with no tag. */
   onAssign?: OpenAssignment;
 }) {
-  const edits = slotEdits(slot, printerId, unit, place, onAssign);
+  const edits = slotEdits(slot, printerId, unit, place, useAccess().role === "guest" ? undefined : onAssign);
   switch (answer.state) {
     case "reading":
       return (

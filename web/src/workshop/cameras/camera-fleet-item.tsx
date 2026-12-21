@@ -24,7 +24,7 @@ type CameraItem = {
 };
 
 function cameraLight(card: FleetCardData) {
-  return "personal" in card ? null : feedLight(card.printer, card.actions.onControl);
+  return "personal" in card ? null : feedLight(card.printer, card.actions?.onControl);
 }
 
 export function CameraFleetItem({ card, display, playback, interval }: CameraItem) {

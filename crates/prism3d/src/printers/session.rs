@@ -25,11 +25,12 @@ use super::jobs::Jobs;
 use super::pictures::{Image, Pictures};
 use super::plate_image::Fetched;
 use super::positions::Positions;
-use super::protocol::{ControlError, Live, StatusError};
+use super::protocol::{Live, StatusError};
 use super::status::PrinterStatus;
 use super::store;
 use crate::BambuTrust;
 use commands::Command;
+pub use commands::SendError;
 
 #[derive(Clone)]
 pub struct Sessions {
@@ -232,13 +233,6 @@ impl Sessions {
         let task = tokio::spawn(session.run(inbox, Jobs::new(id)));
         tasks.insert(id, Handle { task, commands });
     }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum SendError {
-    /// No session is running for that printer, because it is not saved or was removed.
-    NotWatched,
-    Control(ControlError),
 }
 
 struct Handle {

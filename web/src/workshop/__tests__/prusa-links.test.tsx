@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
+import { render as member } from "../../__tests__/as-member";
 import { STREAM } from "../data/changes";
 import { combineFleet } from "../data/prusa-links";
 import { successfulPrinterList } from "../data/query";
@@ -40,12 +41,12 @@ const cloud = {
   camera: { id: "5d62ec87-ecac-4480-9776-ebec51845f67", kind: "rtsp" as const, shown: "rtsp://192.168.1.72/live" },
 };
 
-function open() {
+function open(mount = render) {
   const api = workshop([local]);
   const stream = api.stream(STREAM);
   api.route(`GET ${path}`, { body: { printers: [cloud] } });
   api.route(`POST ${path}/poll`, { status: 204 });
-  const view = render(<WorkshopScreen />);
+  const view = mount(<WorkshopScreen />);
   return { api, stream, view };
 }
 
@@ -91,6 +92,22 @@ test("a local command always addresses the actual workshop printer, never the li
   await userEvent.setup().click(screen.getByRole("button", { name: "Pause" }));
   expect(api.sent("POST", control)[0].body).toMatchObject({ control: "pause" });
   expect(api.sent("POST", `${path}/refresh`)).toHaveLength(0);
+});
+
+test("a Member can manage their cloud link but not the shared printer on either connection", async () => {
+  const { stream } = open(member);
+  const user = userEvent.setup();
+  await screen.findByText(/Prusa Connect on standby/);
+  for (const status of ["connected", "unavailable"]) {
+    if (status === "unavailable") {
+      await act(async () => stream.send("printer", { ...local, status }));
+      await screen.findByText(/Cloud monitoring only/);
+    }
+    await user.click(screen.getByRole("button", { name: `Actions for ${local.name}` }));
+    expect(screen.getByRole("button", { name: "Manage Prusa Connect" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Edit PrusaLink|Remove PrusaLink|Pause|Stop/ })).toBeNull();
+    await user.keyboard("{Escape}");
+  }
 });
 
 test("unlinking only the personal connection keeps the local session and removes the private camera", async () => {

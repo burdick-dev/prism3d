@@ -1,6 +1,6 @@
 /** Who has a profile, and the invite codes still open (ADR 0004). */
 export type People = {
-  /** The caller's own profile, or null while sign-in is off. */
+  /** The caller's own profile, including when workshop sign-in is optional. */
   you: string | null;
   people: Person[];
   invites: Invite[];
@@ -9,6 +9,10 @@ export type People = {
 export type Person = {
   id: string;
   name: string;
+  workshop_role: "admin" | "member";
+  access_version: number;
+  suspended: boolean;
+  printer_ids: string[] | null;
   /** The providers this person signs in with. */
   sign_ins: string[];
   /** The passkeys on this profile, oldest first. */
@@ -23,7 +27,7 @@ export type Passkey = {
 };
 
 /** An "Add a device" or recovery code. Shown once; only its hash is kept. */
-export type NewCode = { code: string; expires_at: string };
+export type NewCode = { code: string; expires_at: string | null };
 
 /** A device or recovery code on screen: for whom, and the code. */
 export type ShownCode = { for: "you" | string; made: NewCode };
@@ -41,8 +45,8 @@ export const unread = "People could not be read. Reload to try again.";
 export const unchanged = "Nothing was changed. Try again.";
 export const unconfirmed =
   "The connection dropped, so the change could not be confirmed. The list shows what was saved.";
-export const lastProfile = "No one else could sign in after this. Invite someone before removing it.";
-export const signInFirst = "Turn on Require sign-in to invite or remove people.";
+export const lastProfile = "Keep at least one Admin who can sign in. Promote another person first.";
+export const signInFirst = "Sign in to manage your profile.";
 export const unreadCode = "The invite was made, but its code could not be shown. Withdraw it and make another.";
 export const unreadDeviceCode = "The code was made, but it could not be shown. Make another.";
 export const lastPasskey = "This is the last passkey on the profile. Remove the profile instead.";

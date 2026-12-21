@@ -17,6 +17,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use bytes::Bytes;
+use futures::StreamExt;
 use url::Url;
 use uuid::Uuid;
 
@@ -78,12 +79,18 @@ async fn stream(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     headers: HeaderMap,
+    axum::Extension(access): axum::Extension<crate::permissions::Access>,
     upgrade: WebSocketUpgrade,
 ) -> ApiResult<Response> {
     same_origin(&headers)?;
     let source = camera(&state, id).await?;
     let viewer = (source.kind() == Kind::Rtsp).then(|| state.cameras.watch(&source));
-    Ok(upgrade.on_upgrade(move |socket| relay(socket, viewer)))
+    Ok(upgrade.on_upgrade(move |socket| async move {
+        tokio::select! {
+            () = relay(socket,viewer) => {},
+            () = crate::printers::access::revoked(state,headers,access) => {},
+        }
+    }))
 }
 
 fn failed(failure: Failure) -> Message {
@@ -186,7 +193,12 @@ pub(super) fn snapshot_response(snapshot: Result<Bytes, Failure>) -> Response {
 
 /// The camera as MJPEG, for an `<img>`. It answers once the first frame is in, and with 502 if
 /// none comes, so the image fails rather than waits.
-async fn mjpeg(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
+async fn mjpeg(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    axum::Extension(access): axum::Extension<crate::permissions::Access>,
+) -> ApiResult<Response> {
     let source = camera(&state, id).await?;
     if source.kind() != Kind::Mjpeg {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
@@ -208,6 +220,8 @@ async fn mjpeg(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult
             format!("multipart/x-mixed-replace; boundary={BOUNDARY}"),
         )
         .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from_stream(frames))
+        .body(Body::from_stream(frames.take_until(
+            crate::printers::access::revoked(state, headers, access),
+        )))
         .map_err(internal("camera response"))
 }

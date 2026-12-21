@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
 import { type Motion, noDetails } from "../data/details";
 import type { Printer } from "../data/printers";

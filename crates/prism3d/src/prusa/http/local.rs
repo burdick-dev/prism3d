@@ -35,7 +35,7 @@ async fn authorize<'a>(
     body: &Body,
 ) -> ApiResult<(Transaction<'a, Postgres>, [u8; 32])> {
     let mut tx = access.write().await?;
-    if !permissions::hold_admin(state, headers, &mut tx)
+    if !permissions::recheck(state, headers, &mut tx, permissions::Action::Administer)
         .await
         .map_err(internal("authorize workshop PrusaLink setup"))?
     {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { render, screen, within } from "../../../__tests__/as-admin";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { printer, x1cModel } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";

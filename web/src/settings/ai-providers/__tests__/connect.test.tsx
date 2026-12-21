@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { render, screen } from "../../../__tests__/as-admin";
 import { AiProviders } from "../section";
 import { anthropic, key, ollama, path, providersApi } from "./fixtures";
 

@@ -20,7 +20,7 @@ async fn settings(
     path: &str,
     body: Option<Value>,
 ) -> (u16, Value) {
-    let mut request = reqwest::Client::new().request(method, service.url(path));
+    let mut request = support::workshop_client("admin").request(method, service.url(path));
     if let Some(body) = body {
         request = request.json(&body);
     }

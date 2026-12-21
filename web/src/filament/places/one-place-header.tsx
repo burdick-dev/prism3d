@@ -4,6 +4,7 @@ import { counted } from "../data/format";
 import type { Climate } from "../data/place-climate";
 import type { OnePlace } from "../data/places";
 import { kindParts } from "../data/spots";
+import { StockChange } from "../frame";
 import { PlaceClimate } from "./climate";
 import { toPlaceCode } from "./place-code";
 
@@ -46,16 +47,18 @@ export function OnePlaceHeader({
         <button type="button" className="pill secondary" onClick={toPlaceCode}>
           Place code
         </button>
-        {place.kind === "external" ? null : (
-          <button type="button" className="pill secondary" onClick={onEdit}>
-            {place.kind === "ams" ? "Rename" : "Edit"}
-          </button>
-        )}
-        {dryer ? (
-          <button type="button" className="pill secondary" onClick={onDry}>
-            Record drying
-          </button>
-        ) : null}
+        <StockChange>
+          {place.kind === "external" ? null : (
+            <button type="button" className="pill secondary" onClick={onEdit}>
+              {place.kind === "ams" ? "Rename" : "Edit"}
+            </button>
+          )}
+          {dryer ? (
+            <button type="button" className="pill secondary" onClick={onDry}>
+              Record drying
+            </button>
+          ) : null}
+        </StockChange>
       </div>
     </header>
   );

@@ -24,6 +24,21 @@ async function bounds(locator: Locator) {
   return rect;
 }
 
+test("a verified grant change reloads the page and discards the previous editor", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "Add printer" }).first().click();
+  await page.getByLabel("Printer name").fill("Private draft");
+  const access = await (await page.request.get("/api/session/permissions")).json();
+  await page.route("**/api/session/permissions", (route) =>
+    route.fulfill({ json: { ...access, version: access.version + 1 } }),
+  );
+  const reloaded = page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame());
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await reloaded;
+  await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Printer name")).toHaveCount(0);
+});
+
 test("the sidebar stays put and can reclaim width without changing the fleet", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await longFleet(page);

@@ -8,7 +8,7 @@ import { keys, refresh, useRead } from "../data/query";
 import { useNarrow } from "../data/use-narrow";
 import { unreadSpools } from "../data/use-spools";
 import { RecordDrying } from "../drying/record-drying";
-import { Sections } from "../frame";
+import { Sections, StockChange } from "../frame";
 import { Assignments } from "./assign-spool";
 import { EditOrder } from "./edit-order";
 import { NotPlacedCard } from "./not-placed";
@@ -181,16 +181,18 @@ function PlacesHeader({
         </h1>
         {narrow ? null : <p>Where every spool is: shelves, cabinets, dryers, AMS units and printers.</p>}
       </div>
-      <div className="places-actions">
-        {narrow || !ordering ? null : (
-          <button type="button" className="pill secondary" onClick={onOrder}>
-            Edit order
+      <StockChange>
+        <div className="places-actions">
+          {narrow || !ordering ? null : (
+            <button type="button" className="pill secondary" onClick={onOrder}>
+              Edit order
+            </button>
+          )}
+          <button type="button" className="pill primary" onClick={onAdd}>
+            {narrow ? "+ Place" : "Add a place"}
           </button>
-        )}
-        <button type="button" className="pill primary" onClick={onAdd}>
-          {narrow ? "+ Place" : "Add a place"}
-        </button>
-      </div>
+        </div>
+      </StockChange>
     </header>
   );
 }

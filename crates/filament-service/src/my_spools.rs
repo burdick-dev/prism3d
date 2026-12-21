@@ -289,9 +289,30 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
     .await
 }
 
-pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
-    printer_moves::apply(&state.pool).await?;
-    let rows = rows(&state.pool).await?;
+/// Guest reads use the last committed reports from the background watcher.
+/// Never reconcile a printer or expose purchase fields on their behalf.
+pub async fn visible_rows(
+    pool: &PgPool,
+    access: crate::access::Inventory,
+) -> Result<Vec<Row>, Failure> {
+    if access.can_edit {
+        printer_moves::apply(pool).await?;
+    }
+    let mut rows = rows(pool).await?;
+    if !access.can_edit {
+        for row in &mut rows {
+            row.seller = None;
+            row.order_number = None;
+        }
+    }
+    Ok(rows)
+}
+
+pub async fn list(
+    State(state): State<AppState>,
+    axum::Extension(access): axum::Extension<crate::access::Inventory>,
+) -> Result<Response, Failure> {
+    let rows = visible_rows(&state.pool, access).await?;
     let mut shelf = shelf(rows, &state.catalog);
     let (used_up, on_order): (i64, i64) = sqlx::query_as(
         "select count(*) filter (where archived_at is not null and removed_at is null), \

@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { WorkshopAccess } from "../access";
 import { startAppearance } from "../appearance";
 import favicon from "../brand/favicon.svg";
 import { FilamentApp } from "./app";
@@ -17,6 +18,8 @@ const root = document.getElementById("root");
 if (!root) throw new Error("missing root");
 createRoot(root).render(
   <StrictMode>
-    <FilamentApp />
+    <WorkshopAccess>
+      <FilamentApp />
+    </WorkshopAccess>
   </StrictMode>,
 );

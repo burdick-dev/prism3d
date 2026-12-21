@@ -230,6 +230,24 @@ async fn a_missing_digest_challenge_cannot_trigger_an_http_key_fallback() {
     w.no_local().await;
 }
 
+async fn assert_monitoring_views(w: &Workshop, revision: &Value) {
+    let member = common::add_profile(&w.pool, "Member").await;
+    for cookie in [None, Some(w.cookie(member).await)] {
+        let mut request = common::client().get(w.shared_url());
+        if let Some(value) = &cookie {
+            request = request.header(header::COOKIE, value);
+        }
+        let list = request.send().await.unwrap().json::<Value>().await.unwrap();
+        assert_eq!(list[0]["address"], "");
+        assert_eq!(list[0]["has_token"], false);
+        if cookie.is_some() {
+            assert_eq!(&list[0]["connection_revision"], revision);
+        } else {
+            assert!(list[0].get("connection_revision").is_none());
+        }
+    }
+}
+
 #[tokio::test]
 async fn only_the_confirmed_labels_and_local_connection_are_shared() {
     let db = common::database().await;
@@ -249,6 +267,7 @@ async fn only_the_confirmed_labels_and_local_connection_are_shared() {
     assert_ne!(private["id"], id);
     let shared: Vec<Value> = common::client()
         .get(w.shared_url())
+        .header(header::COOKIE, w.cookie(ada).await)
         .send()
         .await
         .unwrap()
@@ -261,6 +280,7 @@ async fn only_the_confirmed_labels_and_local_connection_are_shared() {
     let linked = &w.fleet(ada).await[0];
     assert_eq!(linked["local_id"], id);
     assert_eq!(linked["local_revision"], printer["connection_revision"]);
+    assert_monitoring_views(&w, &linked["local_revision"]).await;
     assert_eq!(linked["camera"], private["camera"]);
     assert_eq!(linked["can_add_local"], false);
     assert_eq!(printer["address"], format!("http://{address}"));
@@ -556,6 +576,7 @@ async fn observed_jobs(pool: &sqlx::PgPool) -> Vec<(Uuid, String, String)> {
 async fn a_label_edit_keeps_the_verified_identity_of_a_legacy_prusalink_origin() {
     let db = common::database().await;
     let w = Workshop::new(&db.pool).await;
+    let admin = common::admin_cookie(&db.pool, w.provider).await;
     let link = Link::matching();
     let address = link.serve().await;
     let legacy = format!("http://{}", address.replace(':', ":0"));
@@ -573,6 +594,7 @@ async fn a_label_edit_keeps_the_verified_identity_of_a_legacy_prusalink_origin()
     .unwrap();
     let edit = common::client()
         .post(format!("{}/{id}", w.shared_url()))
+        .header(header::COOKIE, &admin)
         .json(&json!({"address":address,"name":"New label","model":"prusa-xl"}))
         .send()
         .await
@@ -587,6 +609,7 @@ async fn a_label_edit_keeps_the_verified_identity_of_a_legacy_prusalink_origin()
     assert_eq!(row, ("New label".into(), legacy, vec![42_u8; 32]));
     let duplicate = common::client()
         .post(w.shared_url())
+        .header(header::COOKIE, &admin)
         .json(&json!({"address":address,"name":"Duplicate","model":"prusa-xl","token":KEY}))
         .send()
         .await
@@ -616,6 +639,7 @@ async fn an_address_alone_neither_proves_a_match_nor_permits_another_local() {
     assert_code(reply, StatusCode::CONFLICT, "prusalink_address_in_use").await;
     let ordinary = common::client()
         .post(w.shared_url())
+        .header(header::COOKIE, w.cookie(ada).await)
         .json(&body)
         .send()
         .await

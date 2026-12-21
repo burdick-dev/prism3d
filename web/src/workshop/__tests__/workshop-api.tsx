@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { render, screen } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
 import { WorkshopScreen } from "../screen";
 import { genericModel as generic, printer, u1Model } from "./fixtures";

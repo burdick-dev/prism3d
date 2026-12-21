@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAccess } from "../../access";
 import { Banner, Button } from "../../ui";
 import { availableControls, type Control, type Printer } from "../data/printers";
 import { notices } from "../data/requests";
@@ -30,6 +31,7 @@ export function CardControls({
   refreshPower?: () => void;
 }) {
   const can = availableControls(printer);
+  const admin = useAccess().role === "admin";
   return (
     <>
       <div className="actions card-controls">
@@ -39,7 +41,7 @@ export function CardControls({
           light={can.light ? actions : undefined}
           monitoring={can.monitoring}
           powerReading={powerReading}
-          refreshPower={actions && refreshPower}
+          refreshPower={admin && actions ? refreshPower : undefined}
         />
       </div>
       {actions && can.monitoring ? <p className="control-access-note">{notices.monitoringOnly}</p> : null}

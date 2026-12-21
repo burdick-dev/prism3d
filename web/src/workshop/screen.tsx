@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { useAccess } from "../access";
 import { Banner } from "../ui";
+import { canOperate } from "./data/access";
 import type { PrinterDraft } from "./data/bambu-setup";
 import { CameraViewsContext, useCameraViews } from "./data/camera-views";
 import { startChanges } from "./data/changes";
@@ -34,16 +36,18 @@ type View = { kind: "workshop" } | { kind: "add" } | { kind: "edit" | "link"; id
 type Confirming = { kind: "remove" | "stop"; printer: Printer };
 
 export function WorkshopScreen() {
+  const access = useAccess();
   // AddPrusa consumes the return parameters. Open the fleet afresh after review.
   const [returning, setReturning] = useState(
     () => window.location.pathname === "/" && new URLSearchParams(window.location.search).has("prusa"),
   );
-  if (returning) return <AddPrusa onCancel={() => setReturning(false)} />;
+  if (returning && access.role !== "guest") return <AddPrusa onCancel={() => setReturning(false)} />;
   return <FleetScreen />;
 }
 
 /** The workshop: the printer list, the add and edit forms, and the remove and stop dialogs. */
 function FleetScreen() {
+  const access = useAccess();
   const { printers, error, reload } = usePrinters();
   useEffect(() => startChanges(), []);
   const models = useModels();
@@ -59,6 +63,8 @@ function FleetScreen() {
   const display = useFleetDisplay();
   // The light follows a feed outside `run`, so a write already under way doesn't stop it.
   const cameras = useCameraViews(async (printer, which, leaving) => {
+    const current = printers?.find(({ id }) => id === printer.id);
+    if (!current || !canOperate(access, current)) return false;
     const outcome = await controlCameraLight(printer, which, leaving);
     if (outcome && !leaving) {
       if (!outcome.ok) setFlash(outcome.notice);
@@ -172,7 +178,7 @@ function FleetScreen() {
             onAdd={() => show({ kind: "add" })}
             actionsFor={(printer) => ({
               busy,
-              onEdit: () => show({ kind: "edit", id: printer.id }),
+              onEdit: access.role === "admin" ? () => show({ kind: "edit", id: printer.id }) : undefined,
               onRemove: () => confirm("remove", printer),
               onStop: () => confirm("stop", printer),
               onControl: (which) => control(printer, which),

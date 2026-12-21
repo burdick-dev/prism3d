@@ -10,7 +10,7 @@ import { notices } from "./requests";
 class SignedOut extends Error {}
 
 async function readPrinters(signal: AbortSignal): Promise<Printer[]> {
-  const response = await fetch("/api/printers", { credentials: "same-origin", signal });
+  const response = await fetch("/api/printers", { credentials: "same-origin", cache: "no-store", signal });
   if (response.status === 401) {
     window.location.assign(loginPath("/"));
     throw new SignedOut();

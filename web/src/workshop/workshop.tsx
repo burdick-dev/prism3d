@@ -1,5 +1,6 @@
 import "./workshop.css";
 import { useRef } from "react";
+import { useAccess } from "../access";
 import { Banner, Button, PageHeader } from "../ui";
 import { FleetFloatingViewer } from "./cameras/fleet-floating-viewer";
 import type { CardActions } from "./card/printer-card";
@@ -26,6 +27,7 @@ type WorkshopProps = {
 };
 
 export function Workshop(props: WorkshopProps) {
+  const admin = useAccess().role === "admin";
   const personal = usePrusaFleet();
   const hasPersonal = personal.printers.length > 0;
   return (
@@ -34,10 +36,12 @@ export function Workshop(props: WorkshopProps) {
         title="Printers"
         detail={hasPersonal ? undefined : "A live view of the machines in your workshop."}
         action={
-          <Button type="button" className="add" aria-label="Add printer" onClick={props.onAdd}>
-            <span className="long">Add printer</span>
-            <span className="short">+ Add</span>
-          </Button>
+          admin && (
+            <Button type="button" className="add" aria-label="Add printer" onClick={props.onAdd}>
+              <span className="long">Add printer</span>
+              <span className="short">+ Add</span>
+            </Button>
+          )
         }
       />
       <WorkshopFleet shared={props} personal={personal} />

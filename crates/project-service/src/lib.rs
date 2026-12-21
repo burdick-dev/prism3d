@@ -42,6 +42,57 @@ pub async fn start_configured(
     bind: SocketAddr,
     config: Config,
 ) -> Result<(TcpListener, Router), String> {
+    let (listener, router, _) = start_with_staging(database_url, bind, config).await?;
+    Ok((listener, router))
+}
+
+/// Keep production operations off the HTTP listener, even behind the proxy.
+pub struct Staging(Router);
+
+#[cfg(unix)]
+impl Staging {
+    /// The directory is the trust boundary. Only Projects may write it.
+    pub async fn bind(
+        self,
+        directory: &std::path::Path,
+    ) -> std::io::Result<(tokio::net::UnixListener, Router)> {
+        use std::io::{Error, ErrorKind};
+        use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+        use tokio::{
+            fs,
+            net::{UnixListener, UnixStream},
+        };
+
+        let metadata = fs::symlink_metadata(directory).await?;
+        if !directory.is_absolute()
+            || !metadata.is_dir()
+            || metadata.permissions().mode() & 0o077 != 0
+        {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                "expected a private staging directory",
+            ));
+        }
+        let path = directory.join("staging.sock");
+        // A restart can leave a socket in a volume still mounted by Prism3D.
+        // Never unlink an active listener or a non-socket file.
+        if let Ok(entry) = fs::symlink_metadata(&path).await
+            && entry.file_type().is_socket()
+            && UnixStream::connect(&path)
+                .await
+                .is_err_and(|e| e.kind() == ErrorKind::ConnectionRefused)
+        {
+            fs::remove_file(&path).await?;
+        }
+        Ok((UnixListener::bind(path)?, self.0))
+    }
+}
+
+pub async fn start_with_staging(
+    database_url: &str,
+    bind: SocketAddr,
+    config: Config,
+) -> Result<(TcpListener, Router, Staging), String> {
     let pool = PgPool::connect(database_url)
         .await
         .map_err(|error| format!("database connection failed: {error}"))?;
@@ -76,15 +127,16 @@ pub async fn start_configured(
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
     let mut config = config;
+    let (library, staging) = library::routes(pool.clone(), &config);
     let router = router
         .merge(designs::routes(pool.clone()))
-        .merge(library::routes(pool.clone(), &config))
+        .merge(library)
         .merge(community::routes(pool.clone(), config.community.take()))
         .merge(discover::routes(pool, config)?);
     let listener = TcpListener::bind(bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
-    Ok((listener, router))
+    Ok((listener, router, Staging(staging)))
 }
 
 async fn project_page(

@@ -108,8 +108,7 @@ fn uploads() -> Router<Library> {
         .layer(DefaultBodyLimit::disable())
 }
 
-pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
-    let limits = Limits::default();
+fn public_routes() -> Router<Library> {
     uploads()
         .route("/api/projects/artifacts/{id}", get(artifacts::detail))
         .route(
@@ -176,20 +175,25 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
             ApiError(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed.")
         })
         .layer(axum::middleware::from_fn(crate::no_store))
-        .with_state(Library {
-            pool,
-            storage: config.storage.clone(),
-            storage_key: config.storage_key.clone(),
-            storage_roots: Arc::new(config.storage_roots.clone()),
-            support_folders: Arc::new(config.support_folders.clone()),
-            inboxes: config.inboxes.clone(),
-            slots: Arc::new(Semaphore::new(CONCURRENT_TRANSFERS)),
-            // Opening a detail page must not consume upload/download capacity.
-            scan_slots: Arc::new(Semaphore::new(2)),
-            cover_slots: Arc::new(Semaphore::new(CONCURRENT_COVERS)),
-            backfills: Backfills::default(),
-            limits,
-        })
+}
+
+pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> (Router, Router) {
+    let library = Library {
+        pool,
+        storage: config.storage.clone(),
+        storage_key: config.storage_key.clone(),
+        storage_roots: Arc::new(config.storage_roots.clone()),
+        support_folders: Arc::new(config.support_folders.clone()),
+        inboxes: config.inboxes.clone(),
+        slots: Arc::new(Semaphore::new(CONCURRENT_TRANSFERS)),
+        // Opening a detail page must not consume upload/download capacity.
+        scan_slots: Arc::new(Semaphore::new(2)),
+        cover_slots: Arc::new(Semaphore::new(CONCURRENT_COVERS)),
+        backfills: Backfills::default(),
+        limits: Limits::default(),
+    };
+    let staging = artifacts::staging::routes().with_state(library.clone());
+    (public_routes().with_state(library), staging)
 }
 
 /// The private proxy (or the standalone host) must assert administration

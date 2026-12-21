@@ -174,3 +174,9 @@ No preference is backfilled. A removed or disabled connection does not clear
 the saved choice; the person can repair the connection, choose a different
 default, or clear it. Credentials, engine selections and communities are
 unchanged.
+
+Migration 27 binds numbered production references to the inspected plate in
+the package. Existing holds keep their state and a null plate number, even
+on multi-plate packages. Stop older Projects writers before upgrading: they
+cannot distinguish two plates on the same input when applying a transition.
+No bytes move and no print, queue entry or new hold is inferred.

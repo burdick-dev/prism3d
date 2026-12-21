@@ -15,7 +15,7 @@ fn demand(account: &Account) -> Value {
     json!({"account_id":account.id, "revision":account.revision})
 }
 
-async fn poll(w: &Workshop, owner: Uuid, account: &Account) -> StatusCode {
+pub(super) async fn poll(w: &Workshop, owner: Uuid, account: &Account) -> StatusCode {
     let response = common::client()
         .post(format!("{}/poll", w.fleet_url()))
         .header(header::COOKIE, w.cookie(owner).await)
@@ -34,7 +34,7 @@ async fn poll(w: &Workshop, owner: Uuid, account: &Account) -> StatusCode {
     status
 }
 
-async fn enroll(w: &Workshop, printers: Value) -> (Uuid, Account) {
+pub(super) async fn enroll(w: &Workshop, printers: Value) -> (Uuid, Account) {
     let owner = common::add_profile(&w.pool, "Ada").await;
     let account = w.connect(owner, "Home", "home").await;
     w.offer();
@@ -48,6 +48,20 @@ async fn enroll(w: &Workshop, printers: Value) -> (Uuid, Account) {
     (owner, account)
 }
 
+pub(super) async fn link(pool: &PgPool) {
+    sqlx::query(
+        r#"insert into printers (id,name,protocol,address,status,seen_at,prusa_hardware,
+                                 job_state,bed_temp,details,nozzle_temp,toolheads)
+           select gen_random_uuid(),'Local','prusalink','http://127.0.0.1:9','connected',now(),
+                  hardware,'standby',24,'{"bed_target":0}',23,
+                  '[{"label":"T1","active":false,"temperature":23,"target":0}]'
+           from prusa_printers where provider_id = 'a'"#,
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 async fn age(pool: &PgPool) {
     sqlx::query("update prusa_printers set checked_at = now() - interval '1 hour'")
         .execute(pool)
@@ -55,7 +69,7 @@ async fn age(pool: &PgPool) {
         .unwrap();
 }
 
-async fn waiting(w: &Workshop) {
+pub(super) async fn waiting(w: &Workshop) {
     tokio::time::timeout(Duration::from_secs(4), w.prusa.waiting.notified())
         .await
         .expect("fixture received the listing");
@@ -230,14 +244,7 @@ async fn local_health_prevents_checks_and_loss_allows_one_prompt_fallback() {
     let db = common::database().await;
     let w = Workshop::new(&db.pool).await;
     let (ada, account) = enroll(&w, json!([draft("A")])).await;
-    sqlx::query(
-        "insert into printers (id,name,protocol,address,status,seen_at,prusa_hardware)
-         select gen_random_uuid(),'Local','prusalink','http://127.0.0.1:9','connected',now(),hardware
-         from prusa_printers",
-    )
-    .execute(&db.pool)
-    .await
-    .unwrap();
+    link(&db.pool).await;
     let before = w.prusa.calls();
     age(&db.pool).await;
     assert_eq!(poll(&w, ada, &account).await, StatusCode::NO_CONTENT);
@@ -250,6 +257,9 @@ async fn local_health_prevents_checks_and_loss_allows_one_prompt_fallback() {
         .execute(&db.pool)
         .await
         .unwrap();
+    let lost = &w.fleet(ada).await[0];
+    assert_eq!(lost["stale"], true);
+    assert!(lost.get("supplement_due").is_none());
     for _ in 0..2 {
         assert_eq!(poll(&w, ada, &account).await, StatusCode::NO_CONTENT);
     }
@@ -275,14 +285,13 @@ async fn a_newly_verified_detail_establishes_the_match_and_suspends_polling() {
     let db = common::database().await;
     let w = Workshop::new(&db.pool).await;
     let (ada, account) = enroll(&w, json!([draft("A")])).await;
-    sqlx::query("insert into printers (id,name,protocol,address,status,prusa_hardware)
-        select gen_random_uuid(),'Local','prusalink','http://printer.test','connected',hardware from prusa_printers")
-        .execute(&db.pool).await.unwrap();
+    link(&db.pool).await;
     sqlx::query("update prusa_printers set hardware = null")
         .execute(&db.pool)
         .await
         .unwrap();
     age(&db.pool).await;
+    assert!(w.fleet(ada).await[0].get("supplement_due").is_none());
     let before = w.prusa.calls();
     assert_eq!(poll(&w, ada, &account).await, StatusCode::NO_CONTENT);
     assert!(w.fleet(ada).await[0]["local_id"].is_string());

@@ -1,6 +1,7 @@
 //! Loopback registration, token exchange and the read-only Prusa identity tool.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
@@ -37,7 +38,8 @@ pub struct Prusa {
     detail_failure: Arc<Mutex<Option<StatusCode>>>,
     list_failure: Arc<Mutex<Option<StatusCode>>>,
     subject_override: Arc<Mutex<Option<String>>>,
-    hold_printers: Arc<std::sync::atomic::AtomicBool>,
+    hold_printers: Arc<AtomicBool>,
+    hold_detail: Arc<AtomicBool>,
     pub waiting: Arc<Notify>,
     pub resume: Arc<Notify>,
 }
@@ -86,8 +88,18 @@ impl Prusa {
     }
 
     pub fn pause_next_listing(&self) {
-        self.hold_printers
-            .store(true, std::sync::atomic::Ordering::Release);
+        self.hold_printers.store(true, Ordering::Release);
+    }
+
+    pub fn pause_next_detail(&self) {
+        self.hold_detail.store(true, Ordering::Release);
+    }
+
+    async fn pause_if_requested(&self, hold: &AtomicBool) {
+        if hold.swap(false, Ordering::Acquire) {
+            self.waiting.notify_one();
+            self.resume.notified().await;
+        }
     }
 }
 
@@ -158,13 +170,7 @@ async fn mcp(State(prusa): State<Prusa>, headers: HeaderMap, Json(body): Json<Va
             if let Some(status) = prusa.list_failure.lock().unwrap().take() {
                 return (status, fake_error()).into_response();
             }
-            if prusa
-                .hold_printers
-                .swap(false, std::sync::atomic::Ordering::Acquire)
-            {
-                prusa.waiting.notify_one();
-                prusa.resume.notified().await;
-            }
+            prusa.pause_if_requested(&prusa.hold_printers).await;
             prusa
                 .printers
                 .lock()
@@ -179,10 +185,12 @@ async fn mcp(State(prusa): State<Prusa>, headers: HeaderMap, Json(body): Json<Va
                 return (status, fake_error()).into_response();
             }
             let key = args["printer_id"].as_str().unwrap();
-            match prusa.detail.lock().unwrap().get(key) {
+            let result = match prusa.detail.lock().unwrap().get(key) {
                 Some(value) => json!({"structuredContent":value}),
                 None => json!({"isError":true}),
-            }
+            };
+            prusa.pause_if_requested(&prusa.hold_detail).await;
+            result
         }
         "tools/call" => {
             assert_eq!(body["params"]["name"], "auth_me");

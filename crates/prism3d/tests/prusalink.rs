@@ -181,8 +181,11 @@ fn status(prusa: &Prusa) -> Value {
     let state = *prusa.state.lock().unwrap();
     let mut status = json!({"printer": {"state": state, "temp_nozzle": 214.9, "target_nozzle": 215.0, "temp_bed": 59.5}});
     if prusa.printing() {
+        status["printer"]["target_bed"] = json!(60);
         status["job"] =
             json!({"id": 420, "progress": 42.0, "time_remaining": 520, "time_printing": 526});
+    } else if state == "IDLE" {
+        status["printer"]["target_bed"] = json!(0);
     }
     status
 }
@@ -593,6 +596,24 @@ async fn a_saved_core_one_reports_its_job_and_temperatures_without_its_api_key()
     assert_eq!(listed["toolheads"][0]["nozzle"]["diameter"], 0.4);
     assert_eq!(listed["has_token"], true);
     assert!(!listed.to_string().contains("printer-password"));
+}
+
+#[tokio::test]
+async fn the_listed_bed_target_keeps_zero_and_clears_when_no_longer_reported() {
+    let prusa = Prusa::new("PRINTING");
+    let (_db, app, address) = workshop(&prusa).await;
+    core_one(&app, &address).await;
+    let printing = listed_when(&app, |printer| printer["job_state"] == "printing").await;
+    assert_eq!(printing["details"]["bed_target"], 60.0);
+
+    *prusa.state.lock().unwrap() = "IDLE";
+    let idle = listed_when(&app, |printer| printer["job_state"] == "standby").await;
+    assert_eq!(idle["details"]["bed_target"], 0.0);
+
+    *prusa.state.lock().unwrap() = "ERROR";
+    let failed = listed_when(&app, |printer| printer["job_state"] == "error").await;
+    assert_eq!(failed["bed_temp"], 59.5);
+    assert_eq!(failed["details"]["bed_target"], Value::Null);
 }
 
 #[tokio::test]

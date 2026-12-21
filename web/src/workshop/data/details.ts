@@ -3,6 +3,7 @@ export type Details = {
   layer: number | null;
   total_layers: number | null;
   plate: number | null;
+  bed_target?: number | null;
   fans: Fan[];
   /** Nozzles apart from the heaters, such as a Bambu nozzle rack. */
   nozzles: Nozzle[];

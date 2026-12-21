@@ -78,7 +78,7 @@ pub(in crate::printers) async fn record(
     .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
     .bind(readings.and_then(|readings| readings.light))
     .bind(update.remaining_seconds)
-    .bind(readings.map(|readings| Json(readings.details.clone())))
+    .bind(readings.map(|readings| Json(readings.card_details())))
     .bind(&printer.address)
     .bind(&printer.token)
     .bind(&printer.serial)

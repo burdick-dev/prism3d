@@ -12,7 +12,7 @@ use sqlx::types::chrono::{DateTime, Utc};
 use sqlx::{Acquire, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{Accounts, Action, STALE, camera, current};
+use super::{Accounts, Action, STALE, Saved, camera, current};
 use crate::error::{ApiResult, internal};
 use crate::prusa::discovery::printers::{Key, LocalMatch, Printer, PrinterPage, Telemetry};
 
@@ -61,9 +61,11 @@ pub(in crate::prusa) struct Snapshot {
     online: Option<bool>,
     state: Option<String>,
     telemetry: Option<Json<Telemetry>>,
+    observed_at: Option<DateTime<Utc>>,
     checked_at: DateTime<Utc>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    stale: bool,
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    polling: poll::Status,
     #[sqlx(skip)]
     can_manage_camera: bool,
     #[sqlx(skip)]
@@ -91,11 +93,12 @@ pub(in crate::prusa) async fn list(
     let mut rows = sqlx::query_as::<_, Snapshot>(
         "select p.*, a.revision, a.name as connection,
                 (coalesce(l.seen_at > p.checked_at and l.status = 'unavailable', false)
-                 or p.poll_retry_at is not null
-                 or exists(select from prusa_poll_due d where d.id = p.id)) as stale,
+                 or p.poll_retry_at is not null or d.id is not null) as stale,
+                (d.supplement is true and prusa_poll_ready(a)) as supplement_due,
                 l.id as local_id, l.connection_revision as local_revision from prusa_printers p
          join prusa_accounts a on a.profile_id = p.profile_id and a.id = p.account_id
          left join prusa_local_matches l on l.prusa_hardware = p.hardware
+         left join prusa_poll_due d on d.id = p.id
          where p.profile_id = $1 and a.revision = any($2) and a.sealed_grant is not null
          and p.verified_revision = a.revision
          order by p.checked_at desc, p.id",
@@ -177,12 +180,13 @@ pub(in crate::prusa) struct Change<'a> {
     profile: Uuid,
     account: Uuid,
     revision: Uuid,
+    observed_at: DateTime<Utc>,
 }
 
 impl<'a> Change<'a> {
     pub async fn begin(
         access: &'a Accounts<'_>,
-        action: Action,
+        saved: &Saved,
         check: Uuid,
         page: &mut PrinterPage,
         mut tx: Transaction<'a, Postgres>,
@@ -196,8 +200,8 @@ impl<'a> Change<'a> {
                     and check_id is null for update",
         )
         .bind(access.profile)
-        .bind(action.id)
-        .bind(action.revision)
+        .bind(saved.id)
+        .bind(saved.revision)
         .bind(check)
         .fetch_optional(&mut *tx)
         .await
@@ -206,8 +210,9 @@ impl<'a> Change<'a> {
         let mut change = Self {
             tx,
             profile: access.profile,
-            account: action.id,
-            revision: action.revision,
+            account: saved.id,
+            revision: saved.revision,
+            observed_at: saved.check_started_at.ok_or(STALE)?,
         };
         change.reconcile(page, polling).await?;
         Ok(change)
@@ -323,9 +328,7 @@ impl<'a> Change<'a> {
                 .begin()
                 .await
                 .map_err(internal("start Prusa enrollment"))?,
-            profile: self.profile,
-            account: self.account,
-            revision: self.revision,
+            ..*self
         })
     }
 
@@ -337,8 +340,8 @@ impl<'a> Change<'a> {
     ) -> ApiResult<()> {
         let inserted = sqlx::query(
             "insert into prusa_printers (profile_id, account_id, id, organization_id, provider_id,
-             hardware, name, location, model, online, state, verified_revision, telemetry)
-             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) on conflict do nothing",
+             hardware, name, location, model, online, state, verified_revision, telemetry, observed_at)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict do nothing",
         )
         .bind(self.profile)
         .bind(self.account)
@@ -353,6 +356,7 @@ impl<'a> Change<'a> {
         .bind(&printer.state)
         .bind(self.revision)
         .bind(printer.telemetry.as_ref().map(Json))
+        .bind(self.observed_at)
         .execute(&mut *self.tx)
         .await
         .map_err(internal("enroll Prusa printer"))?;
@@ -364,7 +368,7 @@ impl<'a> Change<'a> {
         // serial already in use without aborting the reconciliation.
         let updated = sqlx::query(
             "update prusa_printers set online = $4, state = $5, model = $6, checked_at = now(),
-             hardware = coalesce(hardware, $7), telemetry = $8, poll_retry_at = null
+             hardware = coalesce(hardware, $7), telemetry = $8, observed_at = $9, poll_retry_at = null
              where profile_id = $1 and account_id = $2 and id = $3
              and (hardware is null or $7 is null or hardware = $7)
              and not exists (select 1 from prusa_printers other
@@ -379,6 +383,7 @@ impl<'a> Change<'a> {
         .bind(&printer.model)
         .bind(printer.hardware.as_ref().map(|s| s.as_slice()))
         .bind(printer.telemetry.as_ref().map(Json))
+        .bind(self.observed_at)
         .execute(&mut *self.tx)
         .await
         .map_err(internal("refresh Prusa printer"))?;

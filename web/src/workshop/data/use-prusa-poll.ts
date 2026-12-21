@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
 import { privateRequest } from "../../settings/connected-accounts/requests";
 import type { FleetPrinter } from "./fleet-printer";
-import type { PrusaFleet } from "./use-prusa-fleet";
+import type { PrusaFleet, PrusaPrinter } from "./use-prusa-fleet";
 
 // One demand signal per visible account, never per card. The server checks
 // local reachability, refresh deadlines and shared account leases before MCP.
-function requests(fleet: FleetPrinter[]) {
+function requests(fleet: FleetPrinter[], personal: PrusaPrinter[]) {
   const accounts = new Set<string>();
-  for (const printer of fleet) {
-    if (!("snapshot" in printer)) continue;
-    const { account_id, revision } = printer.snapshot;
+  const add = ({ account_id, revision }: PrusaPrinter) => {
     accounts.add(JSON.stringify({ account_id, revision }));
+  };
+  for (const printer of fleet) {
+    if ("snapshot" in printer) add(printer.snapshot);
+  }
+  for (const printer of personal) {
+    if (printer.local_id && printer.supplement_due === true) add(printer);
   }
   return [...accounts].sort().join("\n");
 }
@@ -27,8 +31,8 @@ async function poll(body: string) {
   return response.status;
 }
 
-export function usePrusaPoll(fleet: FleetPrinter[], { visit, client, reload }: PrusaFleet) {
-  const demand = requests(fleet);
+export function usePrusaPoll(fleet: FleetPrinter[], { visit, client, reload, printers }: PrusaFleet) {
+  const demand = requests(fleet, printers);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);

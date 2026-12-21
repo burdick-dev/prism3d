@@ -30,6 +30,7 @@ export type HeaterActions = {
 export function HeaterPanel({
   printer,
   reading,
+  savedTarget,
   message = null,
   idle,
   actions,
@@ -37,6 +38,7 @@ export function HeaterPanel({
 }: {
   printer: Printer;
   reading: Reading;
+  savedTarget?: number;
   message?: PrinterError | null;
   idle: boolean;
   actions: HeaterActions;
@@ -53,7 +55,12 @@ export function HeaterPanel({
     <Panel title={panelTitle(reading.label)} badge={activeBadge(reading)} onClose={onClose}>
       {(close) => (
         <>
-          <PanelValue value={reading.value} unit="°" reading={panelReading(reading, heated)} />
+          <PanelValue
+            value={reading.value}
+            unit="°"
+            reading={panelReading({ ...reading, target: reading.target ?? savedTarget }, heated)}
+          />
+          {savedTarget != null && <p className="job-detail">Target from Prusa Connect</p>}
           {message ? <PlaceMessage error={message} /> : null}
           <PanelHistory printerId={printer.id} series={heaterSeries(reading)} name={series} unit="°" />
           {monitoring ? (

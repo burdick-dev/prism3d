@@ -1,12 +1,12 @@
-"""Check the event's PR body and actual head commits, not GitHub's test merge."""
+"""Check the PR description and its own commits, excluding GitHub's test merge."""
 
 import json
 import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
-
 
 CREDIT = re.compile(
     r"^\s*(?:[-*]\s+)?(?:🤖\s*)?(?:#{1,6}\s+)?"
@@ -16,36 +16,54 @@ CREDIT = re.compile(
     re.IGNORECASE,
 )
 AGENT = re.compile(
-    r"\b(?:Claude(?: Code| Opus| Sonnet| Fable| Haiku)|Copilot|ChatGPT|Codex|"
+    r"\b(?:Claude(?: Code| Opus| Sonnet| Fable| Haiku)|(?:GitHub )?Copilot|ChatGPT|Codex|"
     r"Cursor|Devin AI|Gemini|CodeRabbit|OpenAI|Delta Cloud Runner|AI agent)\b|"
-    r"^(?:Claude|Devin|AI|Delta)\s*$|"
-    r"<(?:noreply@(?:anthropic\.com|cursor\.com|openai\.com)|runner@delta\.dev)>|\[bot\]",
+    r"^(?:Claude|Devin|AI|Delta)$|\[bot\]",
     re.IGNORECASE,
 )
+AGENT_EMAIL = re.compile(r"noreply@(?:anthropic|cursor|openai)\.com|runner@delta\.dev", re.IGNORECASE)
+SIGNATURE = re.compile(r"^\s*(?:—|–|--)\s+(.+)$")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
-def has_credit(text):
+def is_agent_credit(line: str) -> bool:
+    credit = CREDIT.match(line)
+    match = credit or SIGNATURE.match(line)
+    if not match:
+        return False
+    name, _, address = match[1].partition("<")
+    if AGENT_EMAIL.fullmatch(address.strip().removesuffix(">")):
+        return True
+    name = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", name).strip(" \t.*_`!?,;:")
+    # A signature must be just a name, not a sentence mentioning a tool.
+    return bool(AGENT.search(name) if credit else AGENT.fullmatch(name))
+
+
+def has_credit(text: str) -> bool:
+    fence = ""
     for line in text.splitlines():
-        match = CREDIT.match(line)
-        if match and AGENT.search(match[1]):
+        if marker := FENCE.match(line):
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+        elif not fence and is_agent_credit(line):
             return True
     return False
 
 
-def violations(pr):
-    if has_credit(pr["body"] or ""):
+def violations(body: str | None, base: str, head: str) -> Iterator[str]:
+    if has_credit(body or ""):
         yield "PR description"
-    commits = subprocess.check_output([
-        "git", "log", "--format=%H%x00%B", "-z", f'{pr["base"]["sha"]}..{pr["head"]["sha"]}', "--"
-    ])
-    fields = commits.decode(errors="replace").split("\0")
-    for sha, message in zip(fields[::2], fields[1::2]):
+    log = subprocess.check_output(["git", "log", "--format=%H%x00%B", "-z", f"{base}..{head}", "--"])
+    fields = log.decode(errors="replace").removesuffix("\0").split("\0") if log else []
+    for sha, message in zip(fields[::2], fields[1::2], strict=True):
         if has_credit(message):
             yield f"commit {sha[:12]}"
 
 
 if __name__ == "__main__":
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    problems = list(violations(event["pull_request"]))
+    pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
+    problems = list(violations(pr["body"], pr["base"]["sha"], pr["head"]["sha"]))
     if problems:
         sys.exit("Remove agent credits from: " + ", ".join(problems))

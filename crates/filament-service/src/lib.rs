@@ -129,17 +129,19 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// Reads `DATABASE_URL`, `PRISM3D_PUBLIC_URL`, `FILAMENT_BIND`, `FILAMENT_CATALOG` and
+    /// Reads `DATABASE_URL`, `PRISM3D_PUBLIC_URL`, `FILAMENT_MODE`, `FILAMENT_BIND`, `FILAMENT_CATALOG`,
     /// `FILAMENT_WEB_ROOT` and `TAILSCALE_API_URL` through `lookup`, which is `std::env::var` in the program.
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let database_url = lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?;
         let public_url = lookup("PRISM3D_PUBLIC_URL")
             .and_then(|url| public_origin(&url))
             .ok_or("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")?;
+        let mode = Mode::parse(lookup("FILAMENT_MODE").as_deref())?;
         let bind = match lookup("FILAMENT_BIND") {
             Some(value) => value
                 .parse()
                 .map_err(|_| "FILAMENT_BIND must be an ip:port address")?,
+            None if mode == Mode::Standalone => SocketAddr::from(([127, 0, 0, 1], 8080)),
             None => DEFAULT_BIND,
         };
         let catalog = lookup("FILAMENT_CATALOG").unwrap_or_else(|| DEFAULT_CATALOG.into());
@@ -147,7 +149,7 @@ impl Settings {
         let tailscale_api =
             lookup("TAILSCALE_API_URL").unwrap_or_else(|| DEFAULT_TAILSCALE_API.into());
         Ok(Self {
-            mode: Mode::Bundled,
+            mode,
             database_url,
             public_url,
             bind,

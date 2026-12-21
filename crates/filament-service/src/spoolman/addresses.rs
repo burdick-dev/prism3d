@@ -32,9 +32,12 @@ use crate::network::Refusal;
 use crate::network::SHOWN;
 
 pub fn routes() -> Router<AppState> {
+    manual_routes().route("/api/filament/spoolman/addresses/tailnet", post(add_device))
+}
+
+pub fn manual_routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/spoolman/addresses", get(list).post(add))
-        .route("/api/filament/spoolman/addresses/tailnet", post(add_device))
         .route("/api/filament/spoolman/addresses/{id}", delete(remove))
 }
 

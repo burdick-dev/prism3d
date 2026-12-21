@@ -165,7 +165,7 @@ fn standalone_requires_explicit_mode_and_defaults_to_loopback() {
     for invalid in ["", "auto", "standalon"] {
         assert_eq!(
             configured(database, invalid).unwrap_err(),
-            "FILAMENT_MODE must be bundled or standalone"
+            "FILAMENT_MODE must be bundled, standalone or home-assistant"
         );
     }
     let standalone = configured(database, "standalone").unwrap();

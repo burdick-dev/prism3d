@@ -29,6 +29,7 @@ mod import_commit;
 mod import_preview;
 mod import_store;
 mod import_yours;
+mod ingress;
 mod invoice_review;
 mod label_preview;
 mod labels;
@@ -81,7 +82,8 @@ use tokio::net::TcpListener;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use failure::Failure;
-pub use migrations::{MIGRATION_HISTORY, migrate, migrate_standalone};
+pub use ingress::{HomeAssistant, start_home_assistant};
+pub use migrations::{MIGRATION_HISTORY, migrate, migrate_home_assistant, migrate_standalone};
 pub use mode::Mode;
 pub use standalone::{LocalConfig, permissions_command};
 
@@ -142,6 +144,7 @@ impl Settings {
                 .parse()
                 .map_err(|_| "FILAMENT_BIND must be an ip:port address")?,
             None if mode == Mode::Standalone => SocketAddr::from(([127, 0, 0, 1], 8080)),
+            None if mode == Mode::HomeAssistant => SocketAddr::from(([0, 0, 0, 0], 8099)),
             None => DEFAULT_BIND,
         };
         let catalog = lookup("FILAMENT_CATALOG").unwrap_or_else(|| DEFAULT_CATALOG.into());
@@ -177,8 +180,14 @@ async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
 
 /// Only the bundle may start without a local deployment key.
 pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String> {
-    if settings.mode == Mode::Standalone {
-        return Err("standalone Filament requires local sign-in configuration".into());
+    match settings.mode {
+        Mode::Standalone => {
+            return Err("standalone Filament requires local sign-in configuration".into());
+        }
+        Mode::HomeAssistant => {
+            return Err("the Home Assistant App requires Supervisor ingress".into());
+        }
+        Mode::Bundled => {}
     }
     let (listener, state) = prepare(settings).await?;
     Ok((listener, app(state, &settings.web_root, None)))
@@ -228,6 +237,7 @@ async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), String>
             migrate(&pool).await
         }
         Mode::Standalone => migrate_standalone(&pool).await,
+        Mode::HomeAssistant => migrate_home_assistant(&pool).await,
     }
     .map_err(|error| format!("database migration failed: {error}"))?;
     let refreshed = details::refresh(&pool, &catalog).await?;
@@ -239,7 +249,9 @@ async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), String>
         tokio::spawn(printer_moves::watch(pool.clone()));
     }
     let tailscale = tailscale::api::Api::new(&settings.tailscale_api);
-    tokio::spawn(tailscale::watch(pool.clone(), tailscale.clone()));
+    if settings.mode != Mode::HomeAssistant {
+        tokio::spawn(tailscale::watch(pool.clone(), tailscale.clone()));
+    }
     let changes = changes::Changes::default();
     // The listener's own pool, so the service's pool can close while it holds its connection.
     let listener_pool = sqlx::postgres::PgPoolOptions::new()
@@ -288,15 +300,19 @@ pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), String> 
     let (listener, router) = match settings.mode {
         Mode::Bundled => start(&settings).await?,
         Mode::Standalone => start_standalone(&settings, standalone::configuration(lookup)?).await?,
+        Mode::HomeAssistant => return ingress::run(&settings, lookup).await,
     };
     serve(listener, router).await
 }
 
 /// Answers requests until the server stops.
 pub async fn serve(listener: TcpListener, router: Router) -> Result<(), String> {
-    axum::serve(listener, router)
-        .await
-        .map_err(|error| format!("server failed: {error}"))
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .map_err(|error| format!("server failed: {error}"))
 }
 
 /// The service's routes, with a change stream that nothing feeds: for a test of the routes alone.
@@ -331,13 +347,15 @@ fn private_routes(state: &AppState) -> Router<AppState> {
     } else {
         inventory
     };
-    let settings = spoolman::addresses::routes()
-        .merge(trusted_proxies::routes())
-        .merge(tailscale::routes())
-        .route_layer(axum::middleware::from_fn(access::administration));
+    let settings = match state.mode {
+        Mode::HomeAssistant => spoolman::addresses::manual_routes(),
+        _ => spoolman::addresses::routes()
+            .merge(trusted_proxies::routes())
+            .merge(tailscale::routes()),
+    };
     inventory
         .route_layer(axum::middleware::from_fn(access::inventory))
-        .merge(settings)
+        .merge(settings.route_layer(axum::middleware::from_fn(access::administration)))
 }
 
 fn app(state: AppState, web_root: &Path, host: Option<standalone::LocalHost>) -> Router {

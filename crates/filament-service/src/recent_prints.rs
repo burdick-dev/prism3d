@@ -84,7 +84,7 @@ pub async fn recent(
     mode: Mode,
 ) -> Result<HashMap<Uuid, Vec<Print>>, sqlx::Error> {
     let query = match mode {
-        Mode::Standalone => recent_query!(""),
+        Mode::Standalone | Mode::HomeAssistant => recent_query!(""),
         Mode::Bundled => BUNDLED,
     };
     let rows: Vec<SpoolPrint> = sqlx::query_as(query)

@@ -34,6 +34,7 @@ url = "2"
 urlencoding = "2"
 
 [dev-dependencies]
+prism3d-identity = { path = "../identity", features = ["ingress-fixture"] }
 jsonschema = { version = "0.66.1", default-features = false }
 resvg = { version = "0.50", default-features = false }
 rqrr = "0.11"

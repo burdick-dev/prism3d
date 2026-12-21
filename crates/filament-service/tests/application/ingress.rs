@@ -1,0 +1,357 @@
+//! Exercise the real host and its downstream authorization, substituting only
+//! a loopback Supervisor and the socket peer it would present to Axum.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use axum::extract::ConnectInfo;
+use axum::extract::ws::{Message, WebSocketUpgrade};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+use filament_service::{Settings, serve, start_home_assistant};
+use prism3d_identity::ingress::{Ingress, SUPERVISOR};
+use reqwest::{Client, RequestBuilder};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+
+const MEMBER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const ADMIN: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const BASE: &str = "/api/hassio_ingress/Test-491";
+const PERMISSIONS: &str = "/api/session/permissions";
+const CLIENTS: &str = "/api/filament/clients";
+const PROVIDERS: &str = "/api/ai/providers";
+const MODELS: &str = "/api/ai/models/invoice";
+const INDEX: &str =
+    r#"<html data-filament-host="bundled"><script src="/filament/assets/main.js"></script></html>"#;
+
+async fn listen(router: Router) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(serve(listener, router));
+    format!("http://{addr}")
+}
+
+async fn supervisor(active: Arc<AtomicBool>) -> Ingress {
+    let app = Router::new()
+        .route(
+            "/info",
+            get(|| async { Json(json!({"result":"ok","data":{"supervisor":"2026.12.4"}})) }),
+        )
+        .route(
+            "/core/websocket",
+            get(move |ws: WebSocketUpgrade| async move {
+                ws.on_upgrade(move |mut socket| async move {
+                    let send = |value: Value| Message::Text(value.to_string().into());
+                    socket
+                        .send(send(json!({"type":"auth_required"})))
+                        .await
+                        .unwrap();
+                    socket.recv().await.unwrap().unwrap();
+                    socket.send(send(json!({"type":"auth_ok"}))).await.unwrap();
+                    socket.recv().await.unwrap().unwrap();
+                    let account = |id, group| {
+                        json!({"id":id,"name":"Same name","is_active":active.load(Ordering::SeqCst),
+                    "is_owner":false,"system_generated":false,"group_ids":[group]})
+                    };
+                    let reply = json!({"type":"result","id":1,"success":true,"result":[
+                        account(ADMIN,"system-admin"),account(MEMBER,"system-users")
+                    ]});
+                    socket.send(send(reply)).await.unwrap();
+                })
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let verifier = Ingress::fixture(listener.local_addr().unwrap().port());
+    tokio::spawn(serve(listener, app));
+    verifier
+}
+
+fn from_supervisor(app: Router) -> Router {
+    app.layer(Extension(ConnectInfo(SocketAddr::from((SUPERVISOR, 8080)))))
+}
+
+fn browser(id: &'static str) -> Client {
+    let mut headers = axum::http::HeaderMap::new();
+    let group = if id == ADMIN {
+        "system-admin"
+    } else {
+        "system-users"
+    };
+    headers.insert("x-remote-user-id", HeaderValue::from_static(id));
+    headers.insert("x-remote-user-groups", HeaderValue::from_static(group));
+    headers.insert("x-ingress-path", HeaderValue::from_static(BASE));
+    headers.insert("x-prism3d-role", HeaderValue::from_static("admin"));
+    headers.insert("x-prism3d-profile", HeaderValue::from_static(ADMIN));
+    headers.insert(
+        header::COOKIE,
+        HeaderValue::from_static("prism3d_session=ignored"),
+    );
+    Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .default_headers(headers)
+        .build()
+        .unwrap()
+}
+
+async fn expect(request: RequestBuilder, status: u16) -> reqwest::Response {
+    let response = request.send().await.unwrap();
+    assert_eq!(response.status(), status, "{}", response.url());
+    assert!(!response.headers().contains_key(header::SET_COOKIE));
+    response
+}
+
+async fn body(request: RequestBuilder, status: u16) -> Value {
+    expect(request, status).await.json().await.unwrap()
+}
+
+struct App {
+    db: test_support::Postgres,
+    active: Arc<AtomicBool>,
+    machines: Router,
+    router: Router,
+    url: String,
+}
+
+async fn app() -> App {
+    let db = test_support::postgres().await;
+    let root = super::web::build();
+    std::fs::write(root.join("index.html"), INDEX).unwrap();
+    std::fs::write(root.join("key"), "ef".repeat(32)).unwrap();
+    let settings = Settings::from_lookup(|name| match name {
+        "FILAMENT_MODE" => Some("home-assistant".into()),
+        "DATABASE_URL" => Some(db.url.clone()),
+        "PRISM3D_PUBLIC_URL" => Some("https://labels.example".into()),
+        "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
+        "FILAMENT_WEB_ROOT" => Some(root.display().to_string()),
+        "FILAMENT_CATALOG" => Some(test_support::catalog().display().to_string()),
+        _ => None,
+    })
+    .unwrap();
+    let active = Arc::new(AtomicBool::new(true));
+    let verifier = supervisor(active.clone()).await;
+    let app = start_home_assistant(&settings, verifier, |name| match name {
+        "PRISM3D_SETTINGS_KEY_FILE" => Some(root.join("key").display().to_string()),
+        "FILAMENT_INTEGRATION_BIND" => Some("127.0.0.1:0".into()),
+        _ => None,
+    })
+    .await
+    .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let (listener, router) = app.ingress;
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(serve(listener, from_supervisor(router.clone())));
+    App {
+        db,
+        active,
+        machines: app.integrations.unwrap().1,
+        router,
+        url,
+    }
+}
+
+#[tokio::test]
+async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settings() {
+    let app = app().await;
+    let member = browser(MEMBER);
+    let direct = listen(app.router.clone()).await;
+    expect(member.get(format!("{direct}/api/filament/health")), 200).await;
+    expect(
+        member
+            .get(format!("{direct}{PERMISSIONS}"))
+            .header("x-forwarded-for", SUPERVISOR.to_string()),
+        403,
+    )
+    .await;
+    let url = &app.url;
+    let root = expect(member.get(url), 303).await;
+    assert_eq!(root.headers()[header::LOCATION], format!("{BASE}/filament"));
+    let page = expect(member.get(format!("{url}/settings?category=filament")), 200).await;
+    assert_eq!(page.headers()[header::REFERRER_POLICY], "no-referrer");
+    let html = page.text().await.unwrap();
+    assert!(html.contains("data-filament-host=\"home-assistant\""));
+    assert!(html.contains(&format!("{BASE}/filament/assets/main.js")));
+    let missing = Client::new()
+        .get(format!("{url}/settings"))
+        .header("x-ingress-path", BASE);
+    assert!(
+        expect(missing, 401)
+            .await
+            .text()
+            .await
+            .unwrap()
+            .contains("data-ingress-path")
+    );
+    let access = body(member.get(format!("{url}{PERMISSIONS}")), 200).await;
+    assert_eq!(access["role"], "member");
+    assert_eq!(access["profile"], "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    let spools = format!("{url}/api/filament/spools");
+    expect(member.get(&spools), 200).await;
+    expect(member.get(format!("{url}{CLIENTS}")), 403).await;
+    for path in [
+        "/login",
+        "/api/sign-in",
+        "/api/people",
+        "/api/filament/tailscale",
+        "/api/filament/trusted-proxies",
+        "/api/filament/v1/spools",
+    ] {
+        expect(member.get(format!("{url}{path}")), 404).await;
+    }
+    app.active.store(false, Ordering::SeqCst);
+    let refused = expect(member.get(spools), 403).await;
+    assert_eq!(refused.headers()["x-filament-access"], "denied");
+}
+
+#[tokio::test]
+async fn integrations_never_use_supervisor_or_user_headers_as_client_authority() {
+    let app = app().await;
+    let admin = browser(ADMIN);
+    let machine = app.machines;
+    let proxy = listen(from_supervisor(machine.clone())).await;
+    let direct = listen(machine).await;
+    let spoolman = "/spoolman/api/v1/info";
+    let spools = format!("{direct}/api/filament/v1/spools");
+    expect(admin.get(format!("{direct}{PERMISSIONS}")), 404).await;
+    expect(admin.get(format!("{direct}{CLIENTS}")), 404).await;
+    expect(admin.get(&spools), 401).await;
+    let address = format!("{}/api/filament/spoolman/addresses", app.url);
+    expect(
+        admin
+            .post(address)
+            .json(&json!({"network":"127.0.0.1","name":"Local"})),
+        201,
+    )
+    .await;
+    expect(
+        admin
+            .get(format!("{proxy}{spoolman}"))
+            .header("x-prism3d-client-address", "127.0.0.1"),
+        403,
+    )
+    .await;
+    expect(
+        admin
+            .get(format!("{direct}{spoolman}"))
+            .header("x-prism3d-client-address", "192.0.2.20"),
+        200,
+    )
+    .await;
+    let register = admin
+        .post(format!("{}{CLIENTS}", app.url))
+        .json(&json!({"name":"Scale","scopes":["spools:read"]}));
+    let client = body(register, 201).await;
+    let token = body(
+        admin
+            .post(format!("{direct}/api/filament/v1/token"))
+            .form(&[
+                ("grant_type", "client_credentials"),
+                ("client_id", client["id"].as_str().unwrap()),
+                ("client_secret", client["secret"].as_str().unwrap()),
+            ]),
+        200,
+    )
+    .await;
+    let bearer = token["access_token"].as_str().unwrap();
+    expect(admin.get(&spools).bearer_auth(bearer), 200).await;
+    expect(
+        admin.delete(format!(
+            "{}{CLIENTS}/{}",
+            app.url,
+            client["id"].as_str().unwrap()
+        )),
+        204,
+    )
+    .await;
+    expect(admin.get(&spools).bearer_auth(bearer), 401).await;
+}
+
+#[tokio::test]
+async fn personal_provider_and_invoice_choices_follow_the_verified_id_not_the_name() {
+    let app = app().await;
+    let admin = browser(ADMIN);
+    let member = browser(MEMBER);
+    let providers = format!("{}{PROVIDERS}", app.url);
+    let choices = format!("{}{MODELS}", app.url);
+    let adapter = Router::new()
+        .route(
+            "/v1/models",
+            get(|| async { Json(json!({"data":[{"id":"reader"}]})) }),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+        );
+    let address = listen(adapter).await;
+    let mut form = json!({"kind":"openai_compatible","address":format!("{address}/v1"),
+        "confirmed_host":address.trim_start_matches("http://")});
+    expect(member.post(&providers).json(&form), 403).await;
+    form["key"] = json!("fixture");
+    let saved = body(member.post(&providers).json(&form), 201).await;
+    let id = saved["id"].as_str().unwrap();
+    let models = format!("{providers}/{id}/models");
+    expect(member.get(&models), 200).await;
+    expect(admin.get(&models), 404).await;
+    assert_eq!(
+        body(admin.get(&providers), 200).await["providers"],
+        json!([])
+    );
+    let pick = json!({"preferred":{"provider":id,"model":"reader"}});
+    expect(admin.put(&choices).json(&pick), 422).await;
+    expect(member.put(&choices).json(&pick), 200).await;
+    assert_eq!(
+        body(admin.get(&choices), 200).await["preferred"],
+        Value::Null
+    );
+    let upload = || {
+        member
+            .post(format!("{}/api/ai/invoices/read?model=preferred", app.url))
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(b"\x89PNG\r\n\x1a\n fixture".as_slice())
+    };
+    assert_eq!(body(upload(), 502).await["code"], "provider_error");
+    let start = format!("{}/api/ai/chatgpt/sign-in", app.url);
+    expect(member.post(&start).json(&json!({})), 200).await;
+    let (pending, state): (uuid::Uuid, String) =
+        sqlx::query_as("select profile_id, state from ai_chatgpt_sign_ins")
+            .fetch_one(&app.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(pending.simple().to_string(), MEMBER);
+    let address = format!(
+        "http://127.0.0.1:1455/auth/callback?code=fixture&scope=openid&state={state}&client_id=fixture"
+    );
+    let finish = admin
+        .post(format!("{start}/finish"))
+        .json(&json!({"address":address}));
+    assert_eq!(body(finish, 502).await["code"], "sign_in_expired");
+    app.active.store(false, Ordering::SeqCst);
+    expect(upload(), 403).await;
+    expect(member.get(providers), 403).await;
+}
+
+#[tokio::test]
+async fn a_role_lost_during_a_shared_provider_probe_cannot_save_a_connection() {
+    let app = app().await;
+    let active = app.active.clone();
+    let adapter = Router::new().route(
+        "/v1/models",
+        get(move || async move {
+            active.store(false, Ordering::SeqCst);
+            Json(json!({"data":[{"id":"reader"}]}))
+        }),
+    );
+    let address = listen(adapter).await;
+    let form = json!({"kind":"openai_compatible","address":format!("{address}/v1"),
+        "confirmed_host":address.trim_start_matches("http://")});
+    let request = browser(ADMIN)
+        .post(format!("{}{PROVIDERS}", app.url))
+        .json(&form);
+    expect(request, 403).await;
+    let count: i64 = sqlx::query_scalar("select count(*) from ai_providers")
+        .fetch_one(&app.db.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}

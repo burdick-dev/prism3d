@@ -209,7 +209,7 @@ macro_rules! recorded_query {
 /// What the spool `id` has recorded.
 async fn recorded(change: &mut Change<'_>, id: Uuid, mode: Mode) -> Result<Moving, sqlx::Error> {
     let query = match mode {
-        Mode::Standalone => recorded_query!("0"),
+        Mode::Standalone | Mode::HomeAssistant => recorded_query!("0"),
         Mode::Bundled => recorded_query!("(select count(*) from job_events where spool_id = $1)"),
     };
     sqlx::query_as(query)

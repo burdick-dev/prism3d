@@ -11,7 +11,6 @@ use axum::Json;
 use axum::Router;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::post;
@@ -32,7 +31,6 @@ use tokens::Grant;
 use tokens::SignInFailure;
 
 use super::http::NO_SETTINGS_KEY;
-use super::http::SignedIn;
 use super::http::Summary;
 use super::http::saved;
 use super::models;
@@ -40,11 +38,11 @@ use super::models::Asking;
 use super::provider::Kind;
 use super::store::Writing;
 use super::vault::Bound;
-use crate::app::AppState;
+use crate::app::{AppState, SignedIn};
 use crate::error;
 use crate::error::ApiError;
 use crate::error::ApiResult;
-use crate::permissions::{self, Action};
+use crate::permissions::Action;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -69,7 +67,7 @@ struct Start {
 /// Starts a sign-in. Without a settings key nothing could be saved, so none starts.
 async fn start(
     State(state): State<AppState>,
-    SignedIn(profile): SignedIn,
+    caller: SignedIn,
     form: Result<Json<Start>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
@@ -77,6 +75,8 @@ async fn start(
         .settings_key
         .as_ref()
         .ok_or(ApiError::Conflict(NO_SETTINGS_KEY))?;
+    let profile = caller.profile();
+    caller.recheck_ingress(Action::Personal(profile)).await?;
     let host = store::host(&state.pool)
         .await
         .map_err(error::internal("read the ChatGPT host"))?;
@@ -100,15 +100,18 @@ struct Finish {
 /// replaced, only once the plan lists its models.
 async fn finish(
     State(state): State<AppState>,
-    SignedIn(profile): SignedIn,
-    headers: HeaderMap,
+    caller: SignedIn,
     form: Result<Json<Finish>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let profile = caller.profile();
+    let action = Action::Personal(profile);
+    caller.recheck_ingress(action).await?;
     let (pending, credential) = redeemed(&state, profile, &form.address).await?;
+    caller.recheck_ingress(action).await?;
     listed(&state, &credential.access_token).await?;
     // Revalidate after the two external requests, not while holding a lock over them.
-    let change = permissions::begin(&state, &headers, Action::Personal(profile)).await?;
+    let change = caller.begin(&state.pool, action).await?;
     saved_sign_in(&state, profile, &pending, &credential, change).await
 }
 

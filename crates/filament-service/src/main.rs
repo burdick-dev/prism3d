@@ -2,11 +2,18 @@ use std::process::ExitCode;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
+    use tracing_subscriber::prelude::*;
+    tracing_subscriber::registry()
+        // WebSocket trace frames include the Supervisor credential and Core's user list.
+        .with(tracing_subscriber::filter::filter_fn(|metadata| {
+            !metadata.target().starts_with("tungstenite")
+                && !metadata.target().starts_with("tokio_tungstenite")
+        }))
+        .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
+        .with(tracing_subscriber::fmt::layer())
         .init();
     // `filament-service check-catalog <folder>`: the image build checks the catalog it bundles.
     let args: Vec<String> = std::env::args().skip(1).collect();

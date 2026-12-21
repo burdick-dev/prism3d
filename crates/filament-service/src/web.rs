@@ -71,7 +71,7 @@ pub fn standalone(host: &prism3d_identity::Host, state: AppState) -> Router<AppS
     pages(page.clone(), state).route("/settings", page)
 }
 
-fn pages(page: MethodRouter<AppState>, state: AppState) -> Router<AppState> {
+pub(super) fn pages(page: MethodRouter<AppState>, state: AppState) -> Router<AppState> {
     Router::new()
         .route("/filament", page.clone())
         .route("/filament/", page.clone())
@@ -102,7 +102,11 @@ async fn numbered(
         .query()
         .map(|query| format!("?{query}"))
         .unwrap_or_default();
-    Ok(Redirect::temporary(&format!("/filament/spools/{code}{query}")).into_response())
+    let prefix = request
+        .extensions()
+        .get::<crate::ingress::Prefix>()
+        .map_or("", |prefix| prefix.0.as_str());
+    Ok(Redirect::temporary(&format!("{prefix}/filament/spools/{code}{query}")).into_response())
 }
 
 /// The number in `/filament/spools/12` or `/filament/s/12`.

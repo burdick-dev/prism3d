@@ -1,21 +1,147 @@
 use std::sync::Arc;
 
-use prism3d_identity::Host;
+use axum::extract::FromRequestParts;
+use axum::http::{HeaderMap, StatusCode, request::Parts};
+use prism3d_identity::{Host, ingress::VerifiedUser};
+use sqlx::{PgConnection, PgPool, PgTransaction};
+use uuid::Uuid;
 
+use crate::error::{ApiError, ApiResult, internal};
+use crate::permissions::{self, Action};
+use crate::sign_in::current_profile;
 use crate::{Reach, SettingsKey};
 
 #[derive(Clone)]
 pub(crate) struct AppState {
-    pub host: Host,
+    pub pool: PgPool,
+    pub identity: Identity,
     pub settings_key: Option<Arc<SettingsKey>>,
     pub ai_reach: Reach,
 }
 
-// Use the same session, permission checks and database as the local host.
-impl std::ops::Deref for AppState {
-    type Target = Host;
+#[derive(Clone)]
+pub(crate) enum Identity {
+    Local(Arc<Host>),
+    Ingress,
+}
 
-    fn deref(&self) -> &Host {
-        &self.host
+/// Check before reading a body. Keep the same caller for later checks,
+/// including when an upload, lock or provider request takes time.
+pub(crate) enum SignedIn {
+    Local {
+        host: Arc<Host>,
+        headers: HeaderMap,
+        profile: Uuid,
+    },
+    Ingress(VerifiedUser),
+}
+
+const UNAUTHORIZED: ApiError = ApiError::Status(StatusCode::UNAUTHORIZED);
+
+impl FromRequestParts<AppState> for SignedIn {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
+        match &state.identity {
+            Identity::Local(host) => Ok(Self::Local {
+                profile: current_profile(host, &parts.headers)
+                    .await
+                    .ok_or(UNAUTHORIZED)?,
+                host: host.clone(),
+                headers: parts.headers.clone(),
+            }),
+            Identity::Ingress => parts
+                .extensions
+                .get::<VerifiedUser>()
+                .cloned()
+                .map(Self::Ingress)
+                .ok_or(UNAUTHORIZED),
+        }
+    }
+}
+
+impl SignedIn {
+    pub fn profile(&self) -> Uuid {
+        match self {
+            Self::Local { profile, .. } => *profile,
+            Self::Ingress(user) => user.profile(),
+        }
+    }
+
+    pub async fn recheck(&self) -> ApiResult<()> {
+        match self {
+            Self::Local {
+                host,
+                headers,
+                profile,
+            } => {
+                if current_profile(host, headers).await != Some(*profile) {
+                    return Err(UNAUTHORIZED);
+                }
+                Ok(())
+            }
+            Self::Ingress(user) => user
+                .authorize(Action::Personal(user.profile()))
+                .await
+                .map_err(ApiError::Status),
+        }
+    }
+
+    /// Local writes lock the grant in the write transaction. Core grants
+    /// cannot be locked here, so check them again after external waits.
+    pub async fn begin(&self, pool: &PgPool, action: Action) -> ApiResult<PgTransaction<'static>> {
+        match self {
+            Self::Local { host, headers, .. } => permissions::begin(host, headers, action).await,
+            Self::Ingress(user) => {
+                let tx = pool.begin().await.map_err(internal("begin AI change"))?;
+                user.authorize(action).await.map_err(ApiError::Status)?;
+                Ok(tx)
+            }
+        }
+    }
+
+    pub async fn recheck_ingress(&self, action: Action) -> ApiResult<()> {
+        if let Self::Ingress(user) = self {
+            user.authorize(action).await.map_err(ApiError::Status)?;
+        }
+        Ok(())
+    }
+
+    /// The choice transaction has already acquired the profile's choice lock.
+    pub async fn recheck_choices(&self, change: &mut PgConnection) -> ApiResult<()> {
+        let action = Action::Personal(self.profile());
+        match self {
+            Self::Local { host, headers, .. } => {
+                if !permissions::recheck(host, headers, change, action)
+                    .await
+                    .map_err(internal("authorize model choices"))?
+                {
+                    return Err(UNAUTHORIZED);
+                }
+                Ok(())
+            }
+            Self::Ingress(user) => user.authorize(action).await.map_err(ApiError::Status),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn forwarded_headers_cannot_replace_an_ingress_user() {
+        let state = AppState {
+            pool: PgPool::connect_lazy("postgres://unused@127.0.0.1/unused").expect("lazy pool"),
+            identity: Identity::Ingress,
+            settings_key: None,
+            ai_reach: Reach::default(),
+        };
+        let (mut parts, ()) = axum::http::Request::new(()).into_parts();
+        parts.headers = prism3d_identity::ForwardedIdentity::Admin(Uuid::new_v4()).headers();
+        assert!(matches!(
+            SignedIn::from_request_parts(&mut parts, &state).await,
+            Err(ApiError::Status(StatusCode::UNAUTHORIZED))
+        ));
     }
 }

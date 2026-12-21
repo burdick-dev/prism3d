@@ -11,9 +11,10 @@ use super::provider::Kind;
 use super::provider::Refusal;
 use super::reach::Failure;
 use super::store::Saved;
-use crate::app::AppState;
+use crate::app::{AppState, SignedIn};
 use crate::error::ApiError;
 use crate::error::ApiResult;
+use crate::permissions::Action;
 
 /// Where a provider is: a native provider, or an OpenAI-compatible address and whether the
 /// person confirmed it on their network.
@@ -40,9 +41,13 @@ pub async fn connects(state: &AppState, target: &Target<'_>, key: Option<&str>) 
 }
 
 /// The models a connected provider offers, listed with its saved key or ChatGPT's sign-in.
-pub async fn saved(state: &AppState, saved: &Saved) -> ApiResult<Vec<Model>> {
+pub async fn saved(state: &AppState, caller: &SignedIn, saved: &Saved) -> ApiResult<Vec<Model>> {
     let key = if saved.kind.signs_in() {
-        Some(super::chatgpt::access_token(state, saved).await?)
+        let token = super::chatgpt::access_token(state, caller, saved).await?;
+        caller
+            .recheck_ingress(Action::Personal(caller.profile()))
+            .await?;
+        Some(token)
     } else {
         saved_key(state, saved)?
     };

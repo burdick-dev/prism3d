@@ -4,14 +4,12 @@
 
 use axum::Json;
 use axum::Router;
-use axum::extract::FromRequestParts;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::http::header;
-use axum::http::request::Parts;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
@@ -32,11 +30,11 @@ use super::store::Outcome;
 use super::store::Saved;
 use super::store::Writing;
 use super::vault::Bound;
-use crate::app::AppState;
+use crate::app::{AppState, SignedIn};
 use crate::error;
 use crate::error::ApiError;
 use crate::error::ApiResult;
-use crate::sign_in::current_profile;
+use crate::permissions::Action;
 use sent::Checked;
 use sent::Sent;
 use sent::edit_key;
@@ -45,7 +43,6 @@ use sent::sealed;
 
 mod sent;
 
-const UNAUTHORIZED: ApiError = ApiError::Status(StatusCode::UNAUTHORIZED);
 const NOT_FOUND: ApiError = ApiError::Status(StatusCode::NOT_FOUND);
 
 const CHANGED: ApiError = ApiError::CodedConflict {
@@ -87,21 +84,6 @@ pub(super) fn sent_key(key: Option<&str>) -> Option<&str> {
     key.filter(|key| !key.trim().is_empty())
 }
 
-/// The caller's profile, checked before a body is read. In a workshop open without sign-in, a
-/// caller with no profile may not see or change the providers.
-pub(super) struct SignedIn(pub Uuid);
-
-impl FromRequestParts<AppState> for SignedIn {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
-        current_profile(state, &parts.headers)
-            .await
-            .map(Self)
-            .ok_or(UNAUTHORIZED)
-    }
-}
-
 /// A provider as Settings shows it: never its key, only whether it has one.
 #[derive(Serialize)]
 pub(super) struct Summary {
@@ -136,8 +118,8 @@ struct Providers {
     keeps_keys: bool,
 }
 
-async fn read(State(state): State<AppState>, SignedIn(profile): SignedIn) -> ApiResult {
-    let saved = store::list(&state.pool, profile)
+async fn read(State(state): State<AppState>, caller: SignedIn) -> ApiResult {
+    let saved = store::list(&state.pool, caller.profile())
         .await
         .map_err(error::internal("read AI providers"))?;
     let keeps_keys = match state.settings_key.as_deref() {
@@ -155,8 +137,7 @@ async fn read(State(state): State<AppState>, SignedIn(profile): SignedIn) -> Api
 
 async fn add(
     State(state): State<AppState>,
-    SignedIn(profile): SignedIn,
-    headers: axum::http::HeaderMap,
+    caller: SignedIn,
     form: Result<Json<Form>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
@@ -170,8 +151,9 @@ async fn add(
         key: form.key.as_deref(),
     };
     let checked = Checked::of(&sent)?;
-    let owner = checked.owner(profile, sent_key(sent.key).is_some());
-    let permission = provider_write(&state, &headers, owner).await?;
+    let owner = checked.owner(caller.profile(), sent_key(sent.key).is_some());
+    let action = provider_write(owner);
+    let permission = caller.begin(&state.pool, action).await?;
     let bound = Bound {
         id: Uuid::new_v4(),
         owner,
@@ -180,6 +162,7 @@ async fn add(
     let sealed = sealed(&state, bound, &sent)?;
     let key = new_key(&sent)?;
     check::connects(&state, &checked.target(), key.as_deref()).await?;
+    caller.recheck_ingress(action).await?;
     let writing = Writing {
         owner,
         ..checked.writing(&state, sealed.as_deref())
@@ -192,14 +175,15 @@ async fn add(
 
 async fn change(
     State(state): State<AppState>,
-    SignedIn(profile): SignedIn,
-    headers: axum::http::HeaderMap,
+    caller: SignedIn,
     Path(id): Path<Uuid>,
     form: Result<Json<Edit>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let profile = caller.profile();
     let current = editable(&state, profile, id, form.revision).await?;
-    let permission = provider_write(&state, &headers, current.owner).await?;
+    let action = provider_write(current.owner);
+    let permission = caller.begin(&state.pool, action).await?;
     let sent = Sent {
         kind: current.kind,
         address: form.address.as_deref(),
@@ -212,6 +196,7 @@ async fn change(
     same_scope(&checked, &current, sealed.is_some(), keeps_key)?;
     let key = edit_key(&state, &current, &sent, keeps_key)?;
     check::connects(&state, &checked.target(), key.as_deref()).await?;
+    caller.recheck_ingress(action).await?;
     let writing = Writing {
         keeps_key,
         ..checked.writing(&state, sealed.as_deref())
@@ -259,28 +244,30 @@ struct Offered {
 /// The models a connected provider offers.
 async fn saved_models(
     State(state): State<AppState>,
-    SignedIn(profile): SignedIn,
+    caller: SignedIn,
     Path(id): Path<Uuid>,
 ) -> ApiResult {
-    let saved = store::one(&state.pool, profile, id)
+    let saved = store::one(&state.pool, caller.profile(), id)
         .await
         .map_err(error::internal("read an AI provider"))?
         .ok_or(NOT_FOUND)?;
-    let models = check::saved(&state, &saved).await?;
+    let models = check::saved(&state, &caller, &saved).await?;
     Ok(Json(Offered { models }).into_response())
 }
 
 async fn remove(
     State(state): State<AppState>,
-    SignedIn(profile): SignedIn,
-    headers: axum::http::HeaderMap,
+    caller: SignedIn,
     Path(id): Path<Uuid>,
 ) -> ApiResult {
+    let profile = caller.profile();
     let current = store::one(&state.pool, profile, id)
         .await
         .map_err(error::internal("read AI provider ownership"))?
         .ok_or(NOT_FOUND)?;
-    let permission = provider_write(&state, &headers, current.owner).await?;
+    let permission = caller
+        .begin(&state.pool, provider_write(current.owner))
+        .await?;
     let removed = store::remove(permission, profile, id)
         .await
         .map_err(error::internal("remove an AI provider"))?
@@ -293,14 +280,8 @@ async fn remove(
 
 /// A shared service can be used by Members but only configured by Admins.
 /// The owner is immutable; personal connections remain filtered by the store.
-async fn provider_write(
-    state: &AppState,
-    headers: &axum::http::HeaderMap,
-    owner: Option<Uuid>,
-) -> ApiResult<sqlx::PgTransaction<'static>> {
-    use crate::permissions::Action;
-    let action = owner.map_or(Action::Administer, Action::Personal);
-    crate::permissions::begin(state, headers, action).await
+fn provider_write(owner: Option<Uuid>) -> Action {
+    owner.map_or(Action::Administer, Action::Personal)
 }
 
 /// A host on the network the person has not confirmed is a conflict the page answers by asking;

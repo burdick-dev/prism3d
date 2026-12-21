@@ -14,10 +14,11 @@ use crate::ai::http::NO_SETTINGS_KEY;
 use crate::ai::reach::Failure;
 use crate::ai::store::Saved;
 use crate::ai::vault::Bound;
-use crate::app::AppState;
+use crate::app::{AppState, SignedIn};
 use crate::error;
 use crate::error::ApiError;
 use crate::error::ApiResult;
+use crate::permissions::Action;
 
 /// How long before it expires an access token is refreshed.
 const SECONDS_TO_SPARE: i64 = 60;
@@ -69,17 +70,17 @@ impl Credential {
 const NO_SETTINGS_KEY_ERROR: ApiError = ApiError::Conflict(NO_SETTINGS_KEY);
 
 /// An access token for the connected ChatGPT provider, refreshed first if it is about to expire.
-pub async fn access_token(state: &AppState, saved: &Saved) -> ApiResult<String> {
+pub async fn access_token(state: &AppState, caller: &SignedIn, saved: &Saved) -> ApiResult<String> {
     let sealed = saved.sealed_key.as_deref().unwrap_or_default();
     let credential = Credential::opened(state, saved.bound(), sealed)?;
     if credential.fresh() {
         return Ok(credential.access_token);
     }
-    refresh(state, saved.bound()).await
+    refresh(state, caller, saved.bound()).await
 }
 
 /// Refreshes the saved sign-in while holding it, unless another request refreshed it meanwhile.
-async fn refresh(state: &AppState, bound: Bound) -> ApiResult<String> {
+async fn refresh(state: &AppState, caller: &SignedIn, bound: Bound) -> ApiResult<String> {
     let mut change = state
         .pool
         .begin()
@@ -89,6 +90,9 @@ async fn refresh(state: &AppState, bound: Bound) -> ApiResult<String> {
     if held.fresh() {
         return Ok(held.access_token);
     }
+    caller
+        .recheck_ingress(Action::Personal(caller.profile()))
+        .await?;
     let renewed = renewed(state, &held).await?;
     store::refreshed(&mut change, bound.id, &renewed.sealed(state, bound)?)
         .await

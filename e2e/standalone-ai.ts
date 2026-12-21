@@ -29,9 +29,9 @@ export async function emptyAi(page: Page) {
 }
 
 // Use the real standalone reader both before setup and after losing a previously selected provider.
-async function missingModel(page: Page, needs: "provider" | "model") {
+async function missingModel(page: Page, needs: "provider" | "model", prefix: string) {
   const [response] = await Promise.all([
-    page.waitForResponse(preferred),
+    page.waitForResponse(prefix + preferred),
     page.getByLabel("Choose file").setInputFiles(photo),
   ]);
   expect(response.status()).toBe(409);
@@ -42,13 +42,13 @@ async function missingModel(page: Page, needs: "provider" | "model") {
     await expect(page.getByRole("alert")).toContainText("Nothing was sent");
     await expect(page.getByRole("main").getByRole("link", { name: "Add a spool" })).toBeVisible();
     await page.getByRole("link", { name: "Choose a model" }).press("Enter");
-    await expect(page).toHaveURL("/settings?category=filament");
+    await expect(page).toHaveURL(`${prefix}/settings?category=filament`);
     await expect(page.getByRole("heading", { name: "Invoice reading" })).toBeVisible();
     return;
   }
   await expect(page.getByText(/enter a spool by hand/)).toBeVisible();
   await page.getByRole("link", { name: "Connect a provider" }).press("Enter");
-  await expect(page).toHaveURL("/settings#ai-providers");
+  await expect(page).toHaveURL(`${prefix}/settings#ai-providers`);
   const card = page.getByRole("region", { name: "AI providers" });
   await expect(card.getByRole("button", { name: "Add a provider" })).toBeVisible();
 }
@@ -71,15 +71,15 @@ async function connect(admin: Page) {
   await expect(card.getByRole("status")).toContainText("Saved after a successful check");
 }
 
-async function chooseModels(member: Page) {
-  await member.goto("/settings");
+async function chooseModels(member: Page, prefix: string) {
+  await member.goto(`${prefix}/settings`);
   const card = member.getByRole("region", { name: "AI providers" });
   await card.getByRole("button", { name: /Shared local service/ }).press("Enter");
   await expect(card.getByRole("button", { name: "Done" })).toBeVisible();
   await expect(card.getByRole("button", { name: /Edit connection|Remove provider/ })).toHaveCount(0);
-  await member.goto("/filament/invoice");
+  await member.goto(`${prefix}/filament/invoice`);
   await expect(member.getByText("No model chosen for reading invoices yet.")).toBeVisible();
-  await missingModel(member, "model");
+  await missingModel(member, "model", prefix);
   const invoice = member.getByRole("region", { name: "Invoice reading" });
   await invoice.getByRole("button", { name: "Choose a model" }).press("Enter");
   await invoice.getByRole("button", { name: /^First reader/ }).press("Enter");
@@ -93,9 +93,9 @@ async function chooseModels(member: Page) {
   expect(await member.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
-async function importPhoto(page: Page) {
-  const ordered = async () => (await (await page.request.get("/api/filament/spools/on-order")).json()).spools;
-  await page.goto("/filament/invoice");
+async function importPhoto(page: Page, prefix: string) {
+  const ordered = async () => (await (await page.request.get(`${prefix}/api/filament/spools/on-order`)).json()).spools;
+  await page.goto(`${prefix}/filament/invoice`);
   await expect(page.getByText("A model is chosen for reading invoices.")).toBeVisible();
   await page.getByLabel("Choose file").setInputFiles(photo);
   await expect(page.getByRole("heading", { name: "Read with AI · receipt.png" })).toBeVisible();
@@ -110,30 +110,30 @@ async function importPhoto(page: Page) {
   expect(await ordered()).toMatchObject([{ order_number: "ORDER-493", price: 19.99 }]);
 }
 
-export async function invoiceFlow(admin: Page, member: Page) {
+export async function invoiceFlow(admin: Page, member: Page, prefix = "") {
   await test.step("follow a receipt photo with no provider to General settings", async () => {
-    await admin.goto("/filament/invoice");
+    await admin.goto(`${prefix}/filament/invoice`);
     await expect(admin.getByText("No model chosen for reading invoices yet.")).toBeVisible();
-    await missingModel(admin, "provider");
+    await missingModel(admin, "provider", prefix);
   });
   await test.step("connect a shared reader as Admin and choose personal models on the Member's phone", async () => {
     await connect(admin);
-    await chooseModels(member);
-    await admin.goto("/settings?category=filament");
+    await chooseModels(member, prefix);
+    await admin.goto(`${prefix}/settings?category=filament`);
     await expect(admin.getByRole("button", { name: "Choose a model" })).toBeEnabled();
     await expect(admin.getByRole("button", { name: "Register a client" })).toBeEnabled();
   });
-  await test.step("review the backup reader's purchase and import it on order", () => importPhoto(member));
+  await test.step("review the backup reader's purchase and import it on order", () => importPhoto(member, prefix));
   await test.step("remove the shared provider while the Member's file picker is open", async () => {
-    await member.goto("/filament/invoice");
+    await member.goto(`${prefix}/filament/invoice`);
     await expect(member.getByText("A model is chosen for reading invoices.")).toBeVisible();
-    await admin.goto("/settings");
+    await admin.goto(`${prefix}/settings`);
     const card = admin.getByRole("region", { name: "AI providers" });
     await card.getByRole("button", { name: /Shared local service/ }).press("Enter");
     await card.getByRole("button", { name: "Remove provider" }).press("Enter");
     const confirm = admin.getByRole("alertdialog", { name: "Remove OpenAI-compatible?" });
     await confirm.getByRole("button", { name: "Remove provider" }).press("Enter");
     await expect(card.getByText(/No AI provider is connected/)).toBeVisible();
-    await missingModel(member, "provider");
+    await missingModel(member, "provider", prefix);
   });
 }

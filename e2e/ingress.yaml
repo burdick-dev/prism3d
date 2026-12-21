@@ -1,0 +1,51 @@
+# Layer on compose.filament.yaml and standalone.yaml (the invoice reader).
+services:
+  proxy: !reset null
+
+  filament:
+    image: ${FILAMENT_E2E_IMAGE:-${COMPOSE_PROJECT_NAME}-filament}
+    pull_policy: never
+    environment:
+      FILAMENT_MODE: home-assistant
+      FILAMENT_BIND: 0.0.0.0:8099
+      PRISM3D_PUBLIC_URL: http://localhost:18081
+      SUPERVISOR_TOKEN: ${SUPERVISOR_TOKEN:?Use run-ingress.sh}
+      PRISM3D_SESSION_KEY: !reset null
+      PRISM3D_PROVIDERS_FILE: !reset null
+    depends_on:
+      supervisor:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8099/api/filament/health"]
+
+  # The trusted peer serves the private Supervisor API and forwards browser
+  # requests. Only the latter listener is published.
+  supervisor:
+    image: oven/bun:1
+    user: bun
+    command: ["bun", "/fixtures/supervisor.mjs"]
+    volumes:
+      - ./e2e/supervisor.mjs:/fixtures/supervisor.mjs:ro
+    environment:
+      SUPERVISOR_TOKEN: ${SUPERVISOR_TOKEN:?Use run-ingress.sh}
+    networks:
+      default:
+        ipv4_address: 172.30.32.2
+      browser: {}
+    ports:
+      - "127.0.0.1:18081:18081"
+    healthcheck:
+      test: ["CMD", "bun", "-e", "if (!(await fetch('http://127.0.0.1:18081/ready')).ok) process.exit(1)"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+networks:
+  browser: {}
+  default:
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.30.32.0/28
+          ip_range: 172.30.32.8/29

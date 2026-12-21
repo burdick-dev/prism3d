@@ -1,0 +1,187 @@
+import { expect, type Page, test } from "@playwright/test";
+import { guardIngress, permissions, type Session, session } from "./ingress-session";
+import { invoiceFlow } from "./standalone-ai";
+
+const clients = "/api/filament/clients";
+const addresses = "/api/filament/spoolman/addresses";
+const places = "/api/filament/places";
+const settings = "/settings?category=filament";
+
+async function appSettings(page: Page, user: Session) {
+  await page.getByRole("link", { name: "Settings", exact: true }).press("Enter");
+  await expect(page).toHaveURL(`${user.prefix}/settings`);
+  await expect(page.getByText(/Home Assistant manages sign-in/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^(Sign-in|My devices|People|Network)$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /passkey|invite code|recovery code|sign out/i })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^(Sign in|Printers|Library|Workspace)$/ })).toHaveCount(0);
+  const categories = page.getByRole("navigation", { name: "Settings categories" });
+  await expect(categories.getByRole("link")).toHaveText(["General", "Filament"]);
+  await categories.getByRole("link", { name: "General" }).press("Tab");
+  const filament = categories.getByRole("link", { name: "Filament" });
+  await expect(filament).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(user.prefix + settings);
+  await page.reload();
+  await expect(filament).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("region", { name: "Invoice reading" })).toBeVisible();
+}
+
+test("the App opens inventory, catalog and Admin settings without a local account", async ({ page }) => {
+  const admin = await session(page.request, "admin");
+  const check = await guardIngress(page, admin);
+  await page.goto(`${admin.prefix}/`);
+  await expect(page).toHaveURL(`${admin.prefix}/filament/spools`);
+  await expect(page.getByRole("link", { name: "Add a spool", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Catalog", exact: true }).press("Enter");
+  const search = page.getByRole("searchbox", { name: "Search the catalog" });
+  await search.fill("bambu basic");
+  await expect(page).toHaveURL(`${admin.prefix}/filament/catalog?q=bambu+basic`);
+  await page.reload();
+  await expect(search).toHaveValue("bambu basic");
+  await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").press("Enter");
+  await expect(page.getByRole("region", { name: "Colors" })).toBeVisible();
+  await appSettings(page, admin);
+  await expect(page.getByRole("button", { name: "Register a client" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Add an address" })).toBeEnabled();
+
+  for (const path of [
+    "/login",
+    "/api/people",
+    "/api/sign-in",
+    "/api/sign-in-policy",
+    "/api/filament/tailscale",
+    "/api/filament/trusted-proxies",
+  ]) {
+    await admin.api(path, 404);
+  }
+  await admin.api("/logout", 404, { method: "POST" });
+  await check();
+});
+
+test("a Member can maintain inventory from a phone, not administer integrations", async ({ page, request }) => {
+  const admin = await session(request, "admin");
+  const member = await session(page.request, "member");
+  expect(member.profile).not.toBe(admin.profile);
+  const check = await guardIngress(page, member);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${member.prefix}/filament/places`);
+  await page.getByRole("button", { name: "Add a place" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a place" });
+  const name = "Ingress shelf";
+  await dialog.getByLabel("Name").fill(name);
+  await dialog.getByRole("button", { name: "Shelf", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add place" }).click();
+  await expect(page.getByRole("region", { name })).toBeVisible();
+  const inventory = await (await admin.api(places, 200)).json();
+  const shelf = inventory.places.find((place: { name: string }) => place.name === name);
+  expect(shelf).toMatchObject({ kind: "shelf", code: expect.any(String) });
+  await page.goto(`${member.prefix}/filament/places/${shelf.code}`);
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.press("Enter");
+  await appSettings(page, member);
+  await expect(page.getByRole("heading", { name: /^(Filament API clients|Spoolman-compatible API)$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Register a client|Add an address)$/ })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  const headers = {
+    "X-Ingress-Path": admin.prefix,
+    "X-Remote-User-Id": admin.id,
+    "X-Remote-User-Groups": "system-admin",
+    "X-Prism3D-Profile": admin.profile,
+    "X-Prism3D-Role": "admin",
+  };
+  const access = await member.api(permissions, 200, { headers });
+  expect(await access.json()).toMatchObject({ role: "member", profile: member.profile });
+  await member.api(clients, 403, { headers });
+  await member.api(addresses, 403, { headers });
+  const data = { name: "Not permitted", network: "192.0.2.77" };
+  await member.api(addresses, 403, { headers, method: "POST", data });
+  const allowed = await (await admin.api(addresses, 200)).json();
+  expect(allowed.addresses).not.toContainEqual(expect.objectContaining({ name: data.name }));
+  await check();
+});
+
+test("stale Admin headers and disabled accounts cannot read or change state", async ({ page, request }) => {
+  const admin = await session(page.request, "admin");
+  const other = await session(request, "admin");
+  const data = { network: "192.0.2.5", name: "Fixture scale" };
+  const added = await admin.api(addresses, 201, { method: "POST", data });
+  const entry = await added.json();
+  const path = `${addresses}/${entry.id}`;
+  const remove = { method: "DELETE" };
+  await admin.api(clients, 200);
+  await admin.change("demote");
+  await admin.api(permissions, 403);
+  await admin.api(places, 403);
+  await admin.api(path, 403, remove);
+  await admin.change("refresh");
+  const current = await admin.api(permissions, 200);
+  expect(await current.json()).toMatchObject({ role: "member", profile: admin.profile });
+  await admin.api(places, 200);
+  await admin.api(path, 403, remove);
+  await admin.change("disable");
+  await admin.api(permissions, 403);
+  await admin.api(places, 403);
+  await admin.api(places, 403, { method: "POST", data: { kind: "dryer", name: "Disabled" } });
+  const inventory = await (await other.api(places, 200)).json();
+  expect(inventory.places).not.toContainEqual(expect.objectContaining({ name: "Disabled" }));
+  const saved = await (await other.api(addresses, 200)).json();
+  expect(saved.addresses).toContainEqual(expect.objectContaining({ id: entry.id, name: data.name }));
+  await other.api(path, 204, remove);
+});
+
+test("expired ingress clears an open Settings page and never falls back to login", async ({ page }) => {
+  const member = await session(page.request, "member");
+  const check = await guardIngress(page, member);
+  await page.goto(member.prefix + settings);
+  const invoice = page.getByRole("region", { name: "Invoice reading" });
+  await expect(invoice).toBeVisible();
+  await member.change("expire");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("alert")).toContainText("Filament can't tell who you are");
+  await expect(invoice).toBeHidden();
+  await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  await expect(page).toHaveURL(member.prefix + settings);
+  await member.api(permissions, 401);
+  await member.api("/filament/spools", 401);
+  await member.api("/api/ai/providers", 401);
+  await check();
+});
+
+test("only Admins manage the local reader; same-name users have separate invoice choices", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const desktop = await browser.newPage({ baseURL });
+  const admin = await session(desktop.request, "admin");
+  const member = await session(page.request, "member");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const check = await guardIngress(page, member);
+  const checkAdmin = await guardIngress(desktop, admin);
+  const providers = "/api/ai/providers";
+  const choices = "/api/ai/models/invoice";
+  const read = "/api/ai/invoices/read?model=preferred";
+  const data = {
+    kind: "openai_compatible",
+    address: "http://invoice-reader:11434/v1",
+    confirmed_host: "invoice-reader:11434",
+  };
+  await member.api(providers, 403, { method: "POST", data });
+  await invoiceFlow(desktop, page, member.prefix);
+  await checkAdmin();
+  const photo = Buffer.from("\x89PNG\r\n\x1a\n invented receipt", "binary");
+  const upload = { method: "POST", data: photo };
+  expect(await (await admin.api(read, 409, upload)).json()).toMatchObject({ code: "no_model" });
+  await desktop.close();
+  await member.change("disable");
+  await member.api(providers, 403);
+  await member.api(choices, 403);
+  await member.api(read, 403, upload);
+  await member.api("/api/ai/invoices/read?model=backup", 403, upload);
+  await check();
+});

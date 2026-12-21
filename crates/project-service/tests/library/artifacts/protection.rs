@@ -5,7 +5,7 @@ async fn status(api: &Api, profile: Uuid, id: Uuid) -> Value {
     response_json(get(api, profile, id, "/pin").await, 200).await
 }
 
-async fn pin(api: &Api, profile: Uuid, id: Uuid, body: Value, expected: u16) {
+pub(super) async fn pin(api: &Api, profile: Uuid, id: Uuid, body: Value, expected: u16) {
     let request = axum::http::Request::put(format!("/api/projects/artifacts/{id}/pin"))
         .header("X-Prism3D-Profile", profile.to_string())
         .header("Content-Type", "application/json")

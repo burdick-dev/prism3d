@@ -33,6 +33,8 @@ mod originals;
 mod presentation;
 #[path = "library/protection.rs"]
 mod protection;
+#[path = "library/removal.rs"]
+mod removal;
 #[path = "library/revisions.rs"]
 mod revisions;
 #[path = "library/settings.rs"]

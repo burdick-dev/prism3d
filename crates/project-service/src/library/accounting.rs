@@ -1,5 +1,7 @@
 //! Referenced payloads, not disk space or a deletion plan. Projects store
 //! originals and decoded package parts in the same per-location namespace.
+mod removal;
+
 use std::collections::BTreeMap;
 
 use axum::Json;
@@ -12,10 +14,11 @@ use uuid::Uuid;
 use super::{ApiError, Library, original::Original, store};
 use crate::Profile;
 use crate::three_mf::{BlobKey, Manifest};
+pub use removal::{Blocker, Preview, Removal, preview};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("storage location not found")]
+    #[error("storage location or selection not found")]
     NotFound,
     #[error("inconsistent stored payload metadata")]
     Invalid,
@@ -25,7 +28,7 @@ pub enum Error {
 
 /// Each digest contributes at most once, even when several paths in one
 /// package have identical content. Shared bytes are a subset, not a surcharge.
-#[derive(Default, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct Totals {
     pub blob_count: u64,
     pub payload_bytes: u64,
@@ -60,10 +63,10 @@ struct Input {
 
 struct Blob {
     size: u64,
-    first_input: usize,
-    shared: bool,
+    sole_input: Option<usize>,
     in_branch: bool,
     selected: bool,
+    outside_selection: bool,
 }
 
 #[derive(Default)]
@@ -95,17 +98,20 @@ impl Inventory {
         for (key, size) in original.chain(parts) {
             let blob = self.0.entry(key).or_insert(Blob {
                 size,
-                first_input: ordinal,
-                shared: false,
+                sole_input: Some(ordinal),
                 in_branch: false,
                 selected: false,
+                outside_selection: false,
             });
             if blob.size != size {
                 return Err(Error::Invalid);
             }
-            blob.shared |= blob.first_input != ordinal;
+            if blob.sole_input != Some(ordinal) {
+                blob.sole_input = None;
+            }
             blob.in_branch |= input.in_branch;
             blob.selected |= input.selected;
+            blob.outside_selection |= !input.selected;
         }
         Ok(())
     }
@@ -118,7 +124,7 @@ impl Inventory {
                 .payload_bytes
                 .checked_add(blob.size)
                 .ok_or(Error::Invalid)?;
-            if blob.shared {
+            if blob.sole_input.is_none() {
                 totals.shared_bytes += blob.size;
             }
         }
@@ -143,19 +149,31 @@ pub async fn location(pool: &PgPool, id: Uuid) -> Result<Totals, Error> {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(Error::NotFound)?;
+    let inventory = inventory_at(&mut tx, id, &[], None).await?;
+    tx.commit().await?;
+    inventory.totals(|_| true)
+}
+
+async fn inventory_at(
+    tx: &mut PgTransaction<'_>,
+    location: Uuid,
+    revisions: &[Uuid],
+    artifact: Option<Uuid>,
+) -> Result<Inventory, Error> {
     let rows = sqlx::query_as(
-        "select r.original, r.manifest, r.manifest_sha256, false as in_branch, false as selected
+        "select r.original, r.manifest, r.manifest_sha256, false as in_branch,
+                r.id in (select unnest($2::uuid[])) as selected
          from projects p join project_files f on f.project_id=p.id
          join project_file_revisions r on r.file_id=f.id where p.location_id=$1
          union all
-         select original, manifest, manifest_sha256, false, false
+         select original, manifest, manifest_sha256, false, id is not distinct from $3
          from project_artifacts where location_id=$1",
     )
-    .bind(id)
-    .fetch(&mut *tx);
-    let inventory = Inventory::read(rows).await?;
-    tx.commit().await?;
-    inventory.totals(|_| true)
+    .bind(location)
+    .bind(revisions)
+    .bind(artifact)
+    .fetch(&mut **tx);
+    Inventory::read(rows).await
 }
 
 impl From<Error> for ApiError {

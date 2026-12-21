@@ -1,8 +1,7 @@
 // Adding spools through the filament service (#10, #123): what Add a spool and Add a custom
 // spool send. Nothing here renders.
 
-import { loginPath } from "../../sign-in/flow";
-import { SignedOut } from "./catalog";
+import { submit } from "./request";
 import type { RfidTag } from "./rfid-tags";
 import type { BoughtAs } from "./spools";
 
@@ -49,21 +48,8 @@ const unsaved = "The spool could not be saved. Try again.";
 
 /** Adds the spools. A refusal comes back with the service's words, ready to show. */
 export async function addSpools(form: NewSpools): Promise<Added> {
-  let response: Response;
-  try {
-    response = await fetch("/api/filament/spools", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
-  } catch {
-    return { ok: false, error: unsaved };
-  }
-  if (response.status === 401) {
-    window.location.assign(loginPath(window.location.pathname + window.location.search));
-    throw new SignedOut("/api/filament/spools");
-  }
+  const response = await submit("POST", "/api/filament/spools", form);
+  if (!response) return { ok: false, error: unsaved };
   const body = (await response.json().catch(() => null)) as {
     spools?: { code: string }[];
     error?: string;

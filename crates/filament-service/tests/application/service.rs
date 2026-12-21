@@ -165,12 +165,49 @@ fn standalone_requires_explicit_mode_and_defaults_to_loopback() {
     for invalid in ["", "auto", "standalon"] {
         assert_eq!(
             configured(database, invalid).unwrap_err(),
-            "FILAMENT_MODE must be bundled or standalone"
+            "FILAMENT_MODE must be bundled, standalone or home-assistant"
         );
     }
     let standalone = configured(database, "standalone").unwrap();
     assert_eq!(standalone.mode, Mode::Standalone);
     assert_eq!(standalone.bind.to_string(), "127.0.0.1:8080");
+}
+
+#[tokio::test]
+async fn app_requires_its_own_host_and_supervisor_configuration_before_connecting() {
+    let database = "not a database URL";
+    let app = configured(database, "home-assistant").unwrap();
+    assert_eq!(app.mode, Mode::HomeAssistant);
+    assert_eq!(app.bind.to_string(), "0.0.0.0:8099");
+    assert_eq!(
+        filament_service::start(&app).await.unwrap_err(),
+        "the Home Assistant App requires Supervisor ingress"
+    );
+    let verifier = prism3d_identity::ingress::Ingress::fixture(1);
+    assert_eq!(
+        filament_service::start_home_assistant(&settings(database), verifier, |_| None)
+            .await
+            .err()
+            .expect("a bundled database must not start in App mode"),
+        "Supervisor ingress requires the Home Assistant App database"
+    );
+    for (token, error) in [
+        (None, "SUPERVISOR_TOKEN"),
+        (Some("fixture"), "FILAMENT_INTEGRATION_BIND"),
+    ] {
+        let reason = filament_service::run(|name| match name {
+            "DATABASE_URL" => Some(database.into()),
+            "PRISM3D_PUBLIC_URL" => Some(app.public_url.clone()),
+            "FILAMENT_MODE" => Some("home-assistant".into()),
+            "PRISM3D_SESSION_KEY" => Some("not a fallback".into()),
+            "SUPERVISOR_TOKEN" => token.map(str::to_owned),
+            "FILAMENT_INTEGRATION_BIND" => Some("invalid".into()),
+            _ => None,
+        })
+        .await
+        .unwrap_err();
+        assert!(reason.starts_with(error), "{reason}");
+    }
 }
 
 #[tokio::test]

@@ -104,7 +104,7 @@ where
     .await;
     match added {
         Ok(entry) => {
-            tx.commit().await?;
+            admin.commit(tx).await?;
             Ok((StatusCode::CREATED, Json(entry)).into_response())
         }
         Err(error) => {

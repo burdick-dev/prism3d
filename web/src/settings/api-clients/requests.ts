@@ -1,4 +1,4 @@
-import { signInToSettings as signIn } from "../paths";
+import { settingsRequest, signInToSettings as signIn } from "../paths";
 import { type Client, lostRegistration, type Registered, unchanged, unconfirmed, unread, unshown } from "./clients";
 
 const path = "/api/filament/clients";
@@ -18,7 +18,7 @@ export type Screen = {
 
 /** Reads the clients into the screen, or says why there are none to show. */
 export async function load(screen: Screen): Promise<void> {
-  const response = await fetch(path, { credentials: "same-origin" }).catch(() => null);
+  const response = await settingsRequest(path, { credentials: "same-origin" }).catch(() => null);
   if (response?.status === 401) return signIn();
   if (response?.status === 403) return screen.close();
   if (response?.status === 404) return screen.hide();
@@ -40,7 +40,7 @@ async function refusal(response: Response): Promise<string> {
  * for its name, so a lost answer closes the form too.
  */
 export async function register(name: string, scopes: string[], screen: Screen): Promise<boolean> {
-  const response = await fetch(path, {
+  const response = await settingsRequest(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name, scopes }),
@@ -75,7 +75,7 @@ export async function register(name: string, scopes: string[], screen: Screen): 
  * someone else revoked it first, or sign-in went off, so no client can be changed here.
  */
 export async function revoke(id: string, screen: Screen): Promise<boolean> {
-  const status = await fetch(`${path}/${id}`, { method: "DELETE", credentials: "same-origin" }).then(
+  const status = await settingsRequest(`${path}/${id}`, { method: "DELETE", credentials: "same-origin" }).then(
     (response) => response.status,
     () => null,
   );

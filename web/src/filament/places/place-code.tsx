@@ -1,3 +1,5 @@
+import { appHref } from "../../app-path";
+
 /** The address part that brings a place's page to its code, for the Code links on Places. */
 export const PLACE_CODE = "#place-code";
 
@@ -6,7 +8,7 @@ const PRINT = "place-code-print";
 
 /** The place's code in the filament service, Classic 40 × 30 mm like a spool's label. */
 export const placeCodeHref = (code: string, format: "png" | "pdf") =>
-  `/api/filament/labels/places/${encodeURIComponent(code)}.${format}`;
+  appHref(`/api/filament/labels/places/${encodeURIComponent(code)}.${format}`);
 
 /**
  * A place's code, previewed as the printer draws it (Figma: Place code 140:2088, Place label

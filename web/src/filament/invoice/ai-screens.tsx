@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { settingsPath } from "../../settings/paths";
 import type { AiFailure } from "../data/ai-reading";
 import type { FileKind } from "../data/invoice";
 import { Columns } from "./intake";
@@ -11,9 +10,6 @@ export const fileLabels: Record<FileKind, string> = {
   pdf: "Invoice PDF",
   email: "Order email",
 };
-
-/** Where the person's invoice models are chosen. Following it leaves the import; the file goes with it. */
-export const INVOICE_READING = settingsPath("filament");
 
 /** How the reading notice says why the preferred model gave way to the backup. */
 const gaveWay: Record<string, string> = {

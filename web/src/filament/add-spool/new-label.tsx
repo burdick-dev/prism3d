@@ -1,3 +1,4 @@
+import { appHref } from "../../app-path";
 import { Button } from "../../ui";
 import type { NewCustom } from "../data/add-spools";
 import { labelHref, SPOOL_SLOTS } from "../label-card";
@@ -19,7 +20,7 @@ export function previewHref(of: NewLabelOf, grams: number | null, place: string 
   }
   if (grams !== null && Number.isFinite(grams)) query.set("grams", String(grams));
   if (place) query.set("place", place);
-  return `/api/filament/labels/new/spool.png?${query}`;
+  return appHref(`/api/filament/labels/new/spool.png?${query}`);
 }
 
 /**

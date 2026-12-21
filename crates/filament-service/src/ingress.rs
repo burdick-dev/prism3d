@@ -1,0 +1,263 @@
+//! Home Assistant App only (ADR 0004). Human and machine requests enter on
+//! different sockets. Neither listener mounts the local sign-in router.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::routing::get;
+use axum::{Extension, Json, Router};
+use prism3d_identity::ingress::{Ingress, SUPERVISOR, VerifiedUser, prefix};
+use tokio::net::TcpListener;
+use tower_http::set_header::SetResponseHeaderLayer;
+
+use crate::{
+    AppState, Settings, access, api_clients, api_token, caller_address, public_api, spoolman, web,
+};
+
+#[derive(Clone)]
+pub(super) struct Prefix(pub String);
+
+/// Never merge these routers: the human listener trusts Supervisor, the
+/// optional integration listener authenticates machines independently.
+pub struct HomeAssistant {
+    pub ingress: (TcpListener, Router),
+    pub integrations: Option<(TcpListener, Router)>,
+}
+
+pub async fn run(
+    settings: &Settings,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    let verifier = Ingress::new(lookup("SUPERVISOR_TOKEN").unwrap_or_default())?;
+    let app = start_home_assistant(settings, verifier, lookup).await?;
+    let (listener, router) = app.ingress;
+    let human = crate::serve(listener, router);
+    if let Some((listener, router)) = app.integrations {
+        tokio::try_join!(human, crate::serve(listener, router))?;
+        Ok(())
+    } else {
+        human.await
+    }
+}
+
+pub async fn start_home_assistant(
+    settings: &Settings,
+    verifier: Ingress,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<HomeAssistant, String> {
+    if settings.mode != crate::Mode::HomeAssistant {
+        return Err("Supervisor ingress requires the Home Assistant App database".into());
+    }
+    let (key, replace) = crate::standalone::settings_key(&lookup)?;
+    let integrations = lookup("FILAMENT_INTEGRATION_BIND")
+        .map(|address| address.parse::<SocketAddr>())
+        .transpose()
+        .map_err(|_| "FILAMENT_INTEGRATION_BIND must be an ip:port address")?;
+    let (listener, state) = crate::prepare(settings).await?;
+    let index = web::standalone_index(&settings.web_root).await?;
+    let key = prism3d_ai::key_check::checked(&state.pool, key, replace)
+        .await
+        .map_err(|_| "Cannot check the App settings key")?;
+    let router = human(
+        state.clone(),
+        verifier,
+        index,
+        key.map(Arc::new),
+        &settings.web_root,
+    );
+    let integrations = if let Some(address) = integrations {
+        let private = TcpListener::bind(address)
+            .await
+            .map_err(|e| format!("integration bind failed: {e}"))?;
+        Some((private, machines(state)))
+    } else {
+        None
+    };
+    Ok(HomeAssistant {
+        ingress: (listener, router),
+        integrations,
+    })
+}
+
+fn human(
+    state: AppState,
+    verifier: Ingress,
+    index: Option<Arc<str>>,
+    key: Option<Arc<prism3d_ai::SettingsKey>>,
+    root: &std::path::Path,
+) -> Router {
+    let ai = prism3d_ai::ingress_routes(state.pool.clone(), key, prism3d_ai::Reach::default());
+    let clients = api_clients::routes().route_layer(middleware::from_fn(access::administration));
+    let entry = get({
+        let index = index.clone();
+        move |Extension(base): Extension<Prefix>| async move {
+            index
+                .map(|html| document(&html, &base.0))
+                .ok_or(StatusCode::NOT_FOUND)
+        }
+    });
+    let pages = web::pages(entry.clone(), state.clone())
+        .route("/settings", entry)
+        .route(
+            "/",
+            get(|Extension(base): Extension<Prefix>| async move {
+                Redirect::to(&format!("{}/filament", base.0))
+            }),
+        );
+    crate::private_routes(&state)
+        .merge(clients)
+        .merge(ai.with_state(()))
+        .route("/api/session/permissions", get(permissions))
+        .merge(pages)
+        .route_layer(middleware::from_fn_with_state(
+            (verifier, state.pool.clone(), index),
+            authenticate,
+        ))
+        .nest_service(
+            "/filament/assets",
+            tower_http::services::ServeDir::new(root.join("assets")),
+        )
+        .layer(middleware::from_fn(supervisor_only))
+        .route("/api/filament/health", get(health))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ))
+        .with_state(state)
+}
+
+fn document(index: &str, base: &str) -> Html<String> {
+    // The prefix is validated before it is put into HTML. Assets are local
+    // to this request, not relative to the current (possibly deep) bookmark.
+    Html(
+        index
+            .replacen(
+                r#"data-filament-host="standalone""#,
+                &format!(r#"data-filament-host="home-assistant" data-ingress-path="{base}""#),
+                1,
+            )
+            .replace("/filament/assets/", &format!("{base}/filament/assets/")),
+    )
+}
+
+async fn health(ConnectInfo(peer): ConnectInfo<SocketAddr>) -> StatusCode {
+    if peer.ip().is_loopback() {
+        StatusCode::OK
+    } else {
+        StatusCode::FORBIDDEN
+    }
+}
+
+async fn permissions(Extension(user): Extension<VerifiedUser>) -> Response {
+    Json(user.access()).into_response()
+}
+
+async fn supervisor_only(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    mut request: Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    let base = prefix(peer.ip(), request.headers())?.to_owned();
+    request.extensions_mut().insert(Prefix(base));
+    Ok(next.run(request).await)
+}
+
+async fn authenticate(
+    State((verifier, pool, index)): State<(Ingress, sqlx::PgPool, Option<Arc<str>>)>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Extension(base): Extension<Prefix>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let user = match verifier.verify(peer.ip(), request.headers()).await {
+        Ok(user) => user,
+        Err(status) => {
+            // Only the empty shell can render the access-denied page. Keep
+            // the refusal status; never run a protected handler or redirect.
+            if let Some(index) = index
+                && matches!(
+                    request.uri().path().split('/').nth(1),
+                    Some("" | "filament" | "settings")
+                )
+            {
+                return (status, document(&index, &base.0)).into_response();
+            }
+            return denied(status);
+        }
+    };
+    if !prism3d_identity::matches_profile(request.headers(), user.profile()) {
+        return denied(StatusCode::UNAUTHORIZED);
+    }
+    // Only the stable ID is persisted for foreign keys. Never save a grant,
+    // a display name, an ingress session or a Supervisor token.
+    if sqlx::query("insert into profiles(id) values ($1) on conflict (id) do nothing")
+        .bind(user.profile())
+        .execute(&pool)
+        .await
+        .is_err()
+    {
+        return denied(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    strip_identity(request.headers_mut());
+    request.headers_mut().remove(header::AUTHORIZATION);
+    request.headers_mut().extend(user.identity().headers());
+    request.extensions_mut().insert(user);
+    next.run(request).await
+}
+
+pub(super) fn denied(status: StatusCode) -> Response {
+    prism3d_identity::error::ApiError::Ingress(status).into_response()
+}
+
+fn strip_identity(headers: &mut axum::http::HeaderMap) {
+    headers.remove(header::COOKIE);
+    let names: Vec<_> = headers
+        .keys()
+        .filter(|name| {
+            let name = name.as_str();
+            name.starts_with("x-prism3d-")
+                || name.starts_with("x-remote-user-")
+                || name.starts_with("x-forwarded-")
+                || name.starts_with("x-ingress-")
+        })
+        .cloned()
+        .collect();
+    for name in names {
+        headers.remove(name);
+    }
+}
+
+/// The optional, private integration socket exposes no human routes. An
+/// ingress hop is not evidence of an allowlisted machine's source address.
+fn machines(state: AppState) -> Router {
+    api_token::routes()
+        .merge(public_api::routes())
+        .merge(spoolman::routes(state.clone()))
+        .route_layer(middleware::from_fn(integration))
+        .with_state(state)
+}
+
+async fn integration(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    mut request: Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    let ip = peer.ip().to_canonical();
+    if ip == SUPERVISOR {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    strip_identity(request.headers_mut());
+    request.headers_mut().insert(
+        caller_address::CLIENT_ADDRESS,
+        HeaderValue::from_str(&ip.to_string()).map_err(|_| StatusCode::FORBIDDEN)?,
+    );
+    Ok(next.run(request).await)
+}

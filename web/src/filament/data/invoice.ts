@@ -1,7 +1,6 @@
 // Adding spools from an invoice (ADR 0026): the filament service reads one file and answers what it
 // would add, storing nothing. See docs/development/README.md for the answer's fields.
-import { loginPath } from "../../sign-in/flow";
-import { SignedOut } from "./catalog";
+import { submit } from "./request";
 
 /** The service's largest file, 16 MiB. */
 export const MAX_INVOICE_BYTES = 16 * 1024 * 1024;
@@ -68,23 +67,8 @@ const codes = ["too_large", "not_supported", "unreadable", "no_parser"];
 
 /** Sends `file` to be read. Nothing is stored; the answer is the review, or why there is none. */
 export async function readInvoice(file: Blob, signal?: AbortSignal): Promise<InvoiceReading> {
-  let response: Response;
-  try {
-    response = await fetch("/api/filament/invoices/review", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { Accept: "application/json", "Content-Type": "application/octet-stream" },
-      body: file,
-      signal,
-    });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    return { ok: false, problem: failed };
-  }
-  if (response.status === 401) {
-    window.location.assign(loginPath(window.location.pathname + window.location.search));
-    throw new SignedOut("/api/filament/invoices/review");
-  }
+  const response = await submit("POST", "/api/filament/invoices/review", file, signal);
+  if (!response) return { ok: false, problem: failed };
   const answer = await response.json().catch(() => null);
   if (response.ok && answer) return { ok: true, review: answer as InvoiceReview };
   const refused = answer as InvoiceProblem | null;

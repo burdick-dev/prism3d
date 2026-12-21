@@ -7,10 +7,10 @@ import {
   getFilament,
   getOverview,
   type Overview,
-  SignedOut,
   searchFilaments,
 } from "./catalog";
 import { keys, queryClient, unread, useRead } from "./query";
+import { SignedOut } from "./request";
 
 export { unread };
 

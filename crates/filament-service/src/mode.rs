@@ -6,6 +6,7 @@ use crate::{AppState, ams_drying, print_usage, printer_moves};
 pub enum Mode {
     Bundled,
     Standalone,
+    HomeAssistant,
 }
 
 impl Mode {
@@ -13,7 +14,8 @@ impl Mode {
         match value {
             None | Some("bundled") => Ok(Self::Bundled),
             Some("standalone") => Ok(Self::Standalone),
-            Some(_) => Err("FILAMENT_MODE must be bundled or standalone".into()),
+            Some("home-assistant") => Ok(Self::HomeAssistant),
+            Some(_) => Err("FILAMENT_MODE must be bundled, standalone or home-assistant".into()),
         }
     }
 

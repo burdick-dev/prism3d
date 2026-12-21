@@ -197,7 +197,12 @@ async fn events(
     State(state): State<AppState>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let receiver = state.changes.subscribe();
-    let end = Instant::now() + LIFETIME;
+    // Supervisor checks the ingress session on connection, not on each event.
+    let lifetime = match state.mode {
+        crate::Mode::HomeAssistant => Duration::from_secs(30),
+        _ => LIFETIME,
+    };
+    let end = Instant::now() + lifetime;
     let events = messages(receiver, end).flat_map(|message| {
         let events = match message {
             Message::Changed(changed) => changed.events(),

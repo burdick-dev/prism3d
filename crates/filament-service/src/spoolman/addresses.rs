@@ -32,9 +32,12 @@ use crate::network::Refusal;
 use crate::network::SHOWN;
 
 pub fn routes() -> Router<AppState> {
+    manual_routes().route("/api/filament/spoolman/addresses/tailnet", post(add_device))
+}
+
+pub fn manual_routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/spoolman/addresses", get(list).post(add))
-        .route("/api/filament/spoolman/addresses/tailnet", post(add_device))
         .route("/api/filament/spoolman/addresses/{id}", delete(remove))
 }
 
@@ -185,7 +188,7 @@ async fn add_device(
     .await;
     match added {
         Ok(added) => {
-            tx.commit().await?;
+            admin.commit(tx).await?;
             Ok((StatusCode::CREATED, Json(json!({ "addresses": added }))).into_response())
         }
         Err(error) => {
@@ -203,7 +206,7 @@ async fn remove(admin: Admin, Path(id): Path<Uuid>) -> Result<Response, Failure>
         .execute(&mut *tx)
         .await?
         .rows_affected();
-    tx.commit().await?;
+    admin.commit(tx).await?;
     if removed == 1 {
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {

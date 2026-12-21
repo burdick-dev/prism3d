@@ -7,6 +7,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 use prism3d_identity::ForwardedIdentity;
 use prism3d_identity::cookie::Session;
+use prism3d_identity::ingress::VerifiedUser;
 use prism3d_identity::sign_in::permissions::{self, Action};
 use sqlx::{PgPool, PgTransaction};
 
@@ -80,16 +81,28 @@ pub async fn administration(request: Request, next: Next) -> Result<Response, St
 /// but take no connection until the handler has finished any external work.
 pub struct Admin {
     pub pool: PgPool,
-    session: Option<Session>,
+    proof: Proof,
+}
+
+enum Proof {
+    Bundled,
+    Local(Session),
+    Ingress(VerifiedUser),
 }
 
 impl FromRequestParts<AppState> for Admin {
     type Rejection = StatusCode;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, StatusCode> {
-        let session = match state.mode {
-            Mode::Bundled => None, // The private proxy and administration checked the headers.
-            Mode::Standalone => Some(
+        let proof = match state.mode {
+            Mode::Bundled => Proof::Bundled,
+            Mode::HomeAssistant => Proof::Ingress(
+                parts
+                    .extensions
+                    .remove::<VerifiedUser>()
+                    .ok_or(StatusCode::FORBIDDEN)?,
+            ),
+            Mode::Standalone => Proof::Local(
                 parts
                     .extensions
                     .remove::<Session>()
@@ -98,15 +111,25 @@ impl FromRequestParts<AppState> for Admin {
         };
         Ok(Self {
             pool: state.pool.clone(),
-            session,
+            proof,
         })
     }
 }
 
 impl Admin {
+    async fn confirm_ingress(&self) -> Result<(), Failure> {
+        if let Proof::Ingress(user) = &self.proof {
+            user.authorize(Action::Administer)
+                .await
+                .map_err(Failure::Ingress)?;
+        }
+        Ok(())
+    }
+
     pub async fn begin(&self) -> Result<PgTransaction<'static>, Failure> {
         let mut tx = self.pool.begin().await?;
-        if let Some(session) = &self.session
+        self.confirm_ingress().await?;
+        if let Proof::Local(session) = &self.proof
             && !permissions::hold(&mut tx, session, Action::Administer).await?
         {
             return Err(Failure::Forbidden);
@@ -114,10 +137,17 @@ impl Admin {
         Ok(tx)
     }
 
+    /// An insert or delete can also block after acquiring the connection.
+    pub async fn commit(&self, tx: PgTransaction<'_>) -> Result<(), Failure> {
+        self.confirm_ingress().await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Client management additionally needs required sign-in through commit.
     pub async fn begin_clients(&self) -> Result<PgTransaction<'static>, Failure> {
         let mut tx = self.begin().await?;
-        if self.session.is_some() {
+        if matches!(self.proof, Proof::Local(_)) {
             let required: bool =
                 sqlx::query_scalar("select required from sign_in_policy for share")
                     .fetch_one(&mut *tx)

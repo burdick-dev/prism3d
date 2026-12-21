@@ -1,9 +1,9 @@
 // The filament catalog as the filament service answers it (/api/filament/catalog). Nothing
 // here renders.
 
-import { loginPath } from "../../sign-in/flow";
 import type { Erratum, Measurement } from "./errata";
 import type { FilamentType } from "./filament-type";
+import { answer } from "./request";
 
 export type { Erratum, Made, Measurement } from "./errata";
 
@@ -183,18 +183,6 @@ export function searchOf(filters: Filters, offset = 0): string {
   if (offset > 0) params.set("offset", String(offset));
   const text = params.toString();
   return text ? `?${text}` : "";
-}
-
-/** Thrown once the session has ended; the page is already on its way to sign-in. */
-export class SignedOut extends Error {}
-
-export async function answer(path: string): Promise<Response> {
-  const response = await fetch(path);
-  if (response.status === 401) {
-    window.location.assign(loginPath(window.location.pathname + window.location.search));
-    throw new SignedOut(path);
-  }
-  return response;
 }
 
 export async function read<T>(path: string): Promise<T> {

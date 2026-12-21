@@ -1,5 +1,6 @@
 import type { FocusEvent, Ref } from "react";
 import { signInHere } from "./access";
+import { appHref, isIngress } from "./app-path";
 import { LIBRARY, WORKSPACE } from "./projects/paths";
 import { filamentBrand, prism3dRepository, SidebarAbout } from "./sidebar-about";
 import { useIconTooltip } from "./use-icon-tooltip";
@@ -53,9 +54,11 @@ type NavigationProps = {
 };
 
 export function WorkshopLinks({ current, guest, product, collapsed, onSelect }: NavigationProps) {
-  const signIn = { label: "Sign in", href: signInHere(), icon: "M10 3h7v14h-7M3 10h10m-4-4 4 4-4 4" };
   const links = guest && product === "prism3d" ? monitoring : products[product].destinations;
-  const destinations = guest ? [...links, signIn] : links;
+  const destinations =
+    guest && !isIngress()
+      ? [...links, { label: "Sign in", href: signInHere(), icon: "M10 3h7v14h-7M3 10h10m-4-4 4 4-4 4" }]
+      : links;
   return destinations.map((item) => (
     <SidebarLink key={item.href} item={item} active={item.label === current} collapsed={collapsed} onClick={onSelect} />
   ));
@@ -111,7 +114,7 @@ function SidebarLink({ item, active, collapsed, onClick, ref }: LinkProps) {
     <a
       ref={ref}
       className="sidebar-link"
-      href={item.href}
+      href={appHref(item.href)}
       aria-label={item.label}
       aria-current={active ? "page" : undefined}
       onClick={onClick}

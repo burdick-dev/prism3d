@@ -7,7 +7,6 @@ use filament::invoice::ai::Content;
 use filament::invoice::ai::Found;
 use reqwest::StatusCode;
 use serde_json::Value;
-use uuid::Uuid;
 
 use super::asks;
 use crate::ai::check::Target;
@@ -23,8 +22,9 @@ use crate::ai::reach::Network;
 use crate::ai::reach::Sending;
 use crate::ai::store;
 use crate::ai::store::Saved;
-use crate::app::AppState;
+use crate::app::{AppState, SignedIn};
 use crate::error::ApiError;
+use crate::permissions::Action;
 
 /// Words in a refusal that say the model did not take the file itself.
 const ABOUT_THE_FILE: [&str; 8] = [
@@ -71,27 +71,30 @@ impl From<ApiError> for Failed {
     }
 }
 
-/// What `chosen` found in `content`, asked on its connection as `profile` may use it.
+/// What `chosen` found in `content`, asked on a connection the caller may use.
 pub async fn read(
     state: &AppState,
-    profile: Uuid,
-    session: &axum::http::HeaderMap,
+    caller: &SignedIn,
     chosen: &Held,
     content: &Content,
 ) -> Result<Found, Failed> {
-    let saved = store::one(&state.pool, profile, chosen.provider)
+    let saved = store::one(&state.pool, caller.profile(), chosen.provider)
         .await
         .map_err(|error| ApiError::internal("read an AI provider", error))?;
     let saved = selected_provider(chosen, saved)?;
-    let key = key(state, &saved).await?;
-    // A plan refresh can wait on a database lock or an external exchange.
-    if saved.kind.signs_in()
-        && crate::sign_in::current_profile(state, session).await != Some(profile)
-    {
-        return Err(ApiError::Status(StatusCode::UNAUTHORIZED).into());
+    let key = key(state, caller, &saved).await?;
+    // Every provider lookup can wait. A plan refresh may additionally
+    // outlive a local session while exchanging credentials.
+    let action = Action::Personal(caller.profile());
+    if saved.kind.signs_in() {
+        caller.recheck().await?;
+    } else {
+        caller.recheck_ingress(action).await?;
     }
-    let text = ask(state, &saved, &chosen.model, key.as_deref(), content).await?;
-    found(&text).ok_or(Failed::Model(Failure::Reply))
+    let answer = ask(state, &saved, &chosen.model, key.as_deref(), content).await;
+    // Do not release invoice contents or suggest a backup after access loss.
+    caller.recheck_ingress(action).await?;
+    found(&answer?).ok_or(Failed::Model(Failure::Reply))
 }
 
 /// Moving a connection clears choices but preserves its ID. Never send the
@@ -103,9 +106,9 @@ fn selected_provider(chosen: &Held, saved: Option<Saved>) -> Result<Saved, Faile
 }
 
 /// The connection's key, or ChatGPT's access token; a native provider has one.
-async fn key(state: &AppState, saved: &Saved) -> Result<Option<String>, Failed> {
+async fn key(state: &AppState, caller: &SignedIn, saved: &Saved) -> Result<Option<String>, Failed> {
     let key = match saved.kind.signs_in() {
-        true => Some(crate::ai::chatgpt::access_token(state, saved).await?),
+        true => Some(crate::ai::chatgpt::access_token(state, caller, saved).await?),
         false => saved_key(state, saved)?,
     };
     match (saved.kind.native(), &key) {

@@ -1,12 +1,12 @@
 import { type ReactNode, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
-import { useStandaloneFilament } from "../../filament/host";
+import { useHomeAssistantApp, useStandaloneFilament } from "../../filament/host";
 import { Banner, Button } from "../../ui";
 import { useSectionAvailability } from "../availability";
 import { SettingsHeading } from "../heading";
 import { useWrite } from "../people/state";
 import type { SignInPolicy } from "../sign-in/state";
-import { type Client, clientLine, scopeLine, signInFirst } from "./clients";
+import { type Client, clientLine, scopeLine, signInFirst, unread } from "./clients";
 import { RegisterForm } from "./form";
 import { register, revoke, type Screen } from "./requests";
 import { ShownSecret } from "./shown";
@@ -43,6 +43,7 @@ function ClientCard({ children }: { children: ReactNode }) {
 
 function SignInFirst() {
   const standalone = useStandaloneFilament();
+  if (useHomeAssistantApp()) return <Banner>{unread}</Banner>;
   return (
     <p className="hint">
       {standalone

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useHomeAssistantApp } from "../../filament/host";
 import { Button } from "../../ui";
 import { type Registered, tokenAddress } from "./clients";
 
@@ -36,6 +37,7 @@ export function Copyable({
 /** A new client's id, secret and token address, shown once. */
 export function ShownSecret({ registered, onDone }: { registered: Registered | null; onDone: () => void }) {
   const [said, setSaid] = useState("");
+  const ingress = useHomeAssistantApp();
   if (!registered) return null;
   return (
     <>
@@ -46,7 +48,14 @@ export function ShownSecret({ registered, onDone }: { registered: Registered | n
         </p>
         <Copyable label="Client id" value={registered.id} onCopied={setSaid} />
         <Copyable label="Secret" value={registered.secret} onCopied={setSaid} />
-        <Copyable label="Token address" value={tokenAddress(window.location.origin)} onCopied={setSaid} />
+        {ingress ? (
+          <p>
+            Use the integration address configured by your administrator for tokens, not the Home Assistant sidebar
+            address.
+          </p>
+        ) : (
+          <Copyable label="Token address" value={tokenAddress(window.location.origin)} onCopied={setSaid} />
+        )}
         <p className="hint" aria-live="polite">
           {said}
         </p>

@@ -1,28 +1,51 @@
 //! SQLx validates each product's history against its own migration set (ADR 0022).
 
-use sqlx::PgPool;
-use sqlx::migrate::{MigrateError, Migrator};
+use sqlx::migrate::{MigrateError, Migration, MigrationType, Migrator};
+use sqlx::{PgPool, SqlSafeStr};
 
 /// This service's migration history. `prism3d` records its own in `_sqlx_migrations`.
 pub const MIGRATION_HISTORY: &str = "_filament_migrations";
 
 const FILAMENT: Migrator = sqlx::migrate!();
+static STANDALONE: Migrator = sqlx::migrate!("./migrations/standalone");
 
 /// Applies pending migrations in the shared workshop. A failure here must stop startup.
 pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
     run(pool, FILAMENT).await
 }
 
-/// Initializes or upgrades a standalone Filament database. This does not start the HTTP service.
+/// Initializes or upgrades a standalone Filament database with local sign-in.
 pub async fn migrate_standalone(pool: &PgPool) -> Result<(), MigrateError> {
-    let baseline = sqlx::migrate!("./migrations/standalone");
+    run(pool, standalone(STANDALONE.iter().cloned())).await
+}
+
+/// Initializes or upgrades a dedicated Home Assistant App database.
+pub async fn migrate_home_assistant(pool: &PgPool) -> Result<(), MigrateError> {
+    // Bind the host to the first transaction. Even before 0033, a local
+    // database has a different 0000 checksum and cannot become an App.
+    let baseline = Migration::new(
+        0,
+        "Home Assistant inventory and profiles".into(),
+        MigrationType::Simple,
+        concat!(
+            include_str!("../migrations/standalone/0000_filament_tables.sql"),
+            "\n",
+            include_str!("../migrations/home-assistant/profiles.sql.inc"),
+        )
+        .into_sql_str(),
+        false,
+    );
+    // Share the AI tables, never local sign-in or future local-only upgrades.
+    let ai = STANDALONE.iter().filter(|m| m.version == 34).cloned();
+    run(pool, standalone(std::iter::once(baseline).chain(ai))).await
+}
+
+fn standalone(host: impl Iterator<Item = Migration>) -> Migrator {
     // 0012 only repairs old AMS records, including a reference in the workshop's printers table.
-    let migrations = baseline
-        .iter()
-        .chain(FILAMENT.iter().filter(|migration| migration.version != 12))
-        .cloned()
+    let migrations = host
+        .chain(FILAMENT.iter().filter(|m| m.version != 12).cloned())
         .collect();
-    run(pool, Migrator::with_migrations(migrations)).await
+    Migrator::with_migrations(migrations)
 }
 
 async fn run(pool: &PgPool, mut migrator: Migrator) -> Result<(), MigrateError> {

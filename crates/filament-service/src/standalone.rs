@@ -41,6 +41,18 @@ pub fn configuration(lookup: impl Fn(&str) -> Option<String>) -> Result<LocalCon
             ..Secrets::deployment()
         },
     )?;
+    let (settings_key, replace_settings_key) = settings_key(lookup)?;
+    Ok(LocalConfig {
+        session_key: key,
+        providers,
+        settings_key,
+        replace_settings_key,
+    })
+}
+
+pub fn settings_key(
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<(Option<SettingsKey>, bool), String> {
     let settings_key = SettingsKey::configured(
         lookup("PRISM3D_SETTINGS_KEY_FILE").ok_or(std::env::VarError::NotPresent),
     )?;
@@ -48,12 +60,7 @@ pub fn configuration(lookup: impl Fn(&str) -> Option<String>) -> Result<LocalCon
     if replace_settings_key && settings_key.is_none() {
         return Err("PRISM3D_SETTINGS_KEY_REPLACE requires PRISM3D_SETTINGS_KEY_FILE".into());
     }
-    Ok(LocalConfig {
-        session_key: key,
-        providers,
-        settings_key,
-        replace_settings_key,
-    })
+    Ok((settings_key, replace_settings_key))
 }
 
 pub struct LocalHost {

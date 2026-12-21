@@ -113,14 +113,14 @@ pub async fn one(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Option<Saved>
 
 /// Connects a new provider as `id`, the id its key was sealed for.
 pub async fn add(
-    mut change: sqlx::PgTransaction<'_>,
+    change: &mut PgConnection,
     id: Uuid,
     writing: &Writing<'_>,
 ) -> Result<Outcome, sqlx::Error> {
     if let Some(refused) = key_needed(writing, writing.sealed_key) {
         return Ok(refused);
     }
-    if let Some(refused) = refusal(&mut change, writing).await? {
+    if let Some(refused) = refusal(change, writing).await? {
         return Ok(refused);
     }
     let added: Option<Saved> = sqlx::query_as(concat!(
@@ -134,9 +134,8 @@ pub async fn add(
     .bind(writing.address)
     .bind(writing.confirmed_host)
     .bind(writing.sealed_key)
-    .fetch_optional(&mut *change)
+    .fetch_optional(change)
     .await?;
-    change.commit().await?;
     Ok(added.map_or(Outcome::Duplicate, Outcome::Saved))
 }
 
@@ -152,13 +151,13 @@ fn written(saved: Result<Saved, sqlx::Error>) -> Result<Outcome, sqlx::Error> {
 /// Changes a provider `profile` may use. Without a new key, the one it has stays while its address
 /// does. The row is locked first, so a key another change puts in meanwhile is never undone.
 pub async fn change(
-    mut change: sqlx::PgTransaction<'_>,
+    change: &mut PgConnection,
     profile: Uuid,
     id: Uuid,
     revision: DateTime<Utc>,
     writing: &Writing<'_>,
 ) -> Result<Outcome, sqlx::Error> {
-    if let Some(refused) = refusal(&mut change, writing).await? {
+    if let Some(refused) = refusal(change, writing).await? {
         return Ok(refused);
     }
     let current: Option<Saved> = sqlx::query_as(concat!(
@@ -182,12 +181,11 @@ pub async fn change(
     let address_moves = current.address.as_deref() != writing.address;
     let sealed = kept_key(current, writing);
     // A native provider takes no address, so an edit keeps its key; the table refuses one without.
-    let outcome = update(&mut change, id, writing, sealed).await?;
+    let outcome = update(change, id, writing, sealed).await?;
     if address_moves && matches!(outcome, Outcome::Saved(_)) {
         // Another address is another server: the models chosen on this one go.
-        super::choices::store::forget(&mut change, id).await?;
+        super::choices::store::forget(change, id).await?;
     }
-    change.commit().await?;
     Ok(outcome)
 }
 
@@ -246,11 +244,11 @@ fn key_needed(writing: &Writing<'_>, sealed: Option<&[u8]>) -> Option<Outcome> {
 /// Removes the provider `id` if `profile` may use it; answers what it was, or none when it was not
 /// connected.
 pub async fn remove(
-    mut change: sqlx::PgTransaction<'_>,
+    change: &mut PgConnection,
     profile: Uuid,
     id: Uuid,
 ) -> Result<Option<Saved>, sqlx::Error> {
-    let removed = sqlx::query_as(concat!(
+    sqlx::query_as(concat!(
         "delete from ai_providers where id = $1 and kind = any($2) ",
         "and (owner_id = $3 or owner_id is null) returning ",
         columns!()
@@ -258,10 +256,8 @@ pub async fn remove(
     .bind(id)
     .bind(Kind::KNOWN)
     .bind(profile)
-    .fetch_optional(&mut *change)
-    .await?;
-    change.commit().await?;
-    Ok(removed)
+    .fetch_optional(change)
+    .await
 }
 
 #[cfg(test)]

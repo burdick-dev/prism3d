@@ -32,9 +32,8 @@ use uuid::Uuid;
 use super::choices::store as choices;
 use super::choices::store::Feature;
 use super::choices::store::Held;
-use super::http::SignedIn;
 use super::reach::Failure;
-use crate::app::AppState;
+use crate::app::{AppState, SignedIn};
 use crate::error;
 use crate::error::ApiError;
 use model::Failed;
@@ -66,19 +65,19 @@ struct Which {
 /// `too_large`, `not_supported` or `unreadable`.
 async fn read(
     State(state): State<AppState>,
-    SignedIn(profile): SignedIn,
+    caller: SignedIn,
     Query(which): Query<Which>,
     headers: HeaderMap,
     file: Result<Bytes, BytesRejection>,
 ) -> Response {
-    answered(&state, profile, which.model, &headers, file)
+    answered(&state, &caller, which.model, &headers, file)
         .await
         .unwrap_or_else(|stopped| stopped)
 }
 
 async fn answered(
     state: &AppState,
-    profile: Uuid,
+    caller: &SignedIn,
     role: Role,
     headers: &HeaderMap,
     file: Result<Bytes, BytesRejection>,
@@ -87,11 +86,12 @@ async fn answered(
     let content = content_of(file).await?;
     // The initial check precedes the upload. Don't spend a revoked profile's
     // credits if sign-in expired during upload or document conversion.
-    if crate::sign_in::current_profile(state, headers).await != Some(profile) {
-        return Err(StatusCode::UNAUTHORIZED.into_response());
-    }
-    let (chosen, backup) = chosen(state, profile, role).await?;
-    let found = model::read(state, profile, headers, &chosen, &content)
+    caller
+        .recheck()
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let (chosen, backup) = chosen(state, caller.profile(), role).await?;
+    let found = model::read(state, caller, &chosen, &content)
         .await
         .map_err(|failed| failed.response(backup))?;
     Ok(found_response(&found))

@@ -5,7 +5,7 @@ import type { FileKind } from "../data/invoice";
 import { catalogAddress, mySpoolsAddress } from "../data/remembered-search";
 import { Link } from "../link";
 import type { AiOutcome } from "./ai-flow";
-import { AiCard, type Card, ContextCard, fileLabels, INVOICE_READING } from "./ai-screens";
+import { AiCard, type Card, ContextCard, fileLabels } from "./ai-screens";
 import { Columns } from "./intake";
 
 export type FailedActions = { onAgain: () => void; onRetry: () => void };
@@ -21,7 +21,7 @@ const AnotherFile = ({ onAgain }: FailedActions) => (
   </button>
 );
 const AnotherModel = ({ primary }: { primary?: boolean }) => (
-  <a className={primary ? "pill secondary" : "text-link"} href={INVOICE_READING}>
+  <a className={primary ? "pill secondary" : "text-link"} href={settingsPath("filament")}>
     Choose another model
   </a>
 );
@@ -158,7 +158,7 @@ function noModel(file: FileKind, actions: FailedActions): FailedScreen {
   const notice =
     "This file needs an AI reader, and you have not chosen a model for reading invoices yet. Nothing was sent.";
   const buttons = [
-    <a key="m" className="pill secondary" href={INVOICE_READING}>
+    <a key="m" className="pill secondary" href={settingsPath("filament")}>
       Choose a model
     </a>,
     <AnotherFile key="f" {...actions} />,

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { DropZone } from "../../drop-zone";
+import { settingsPath } from "../../settings/paths";
 import type { InvoiceProblem } from "../data/invoice";
 import { useInvoiceModelChosen } from "../data/invoice-models";
 import { mySpoolsAddress } from "../data/remembered-search";
@@ -7,7 +8,6 @@ import { useNarrow } from "../data/use-narrow";
 import { ProductName } from "../frame";
 import { useFilamentCapabilities } from "../host";
 import { Link } from "../link";
-import { INVOICE_READING } from "./ai-screens";
 
 /** A step's main card and its context card, side by side on a desk and stacked on a phone. */
 export function Columns({ main, context }: { main: ReactNode; context: ReactNode }) {
@@ -96,7 +96,7 @@ function ModelInfo({ chosen }: { chosen: boolean | null }) {
       {chosen === null ? null : (
         <p>{chosen ? "A model is chosen for reading invoices." : "No model chosen for reading invoices yet."}</p>
       )}
-      <a className="text-link" href={INVOICE_READING}>
+      <a className="text-link" href={settingsPath("filament")}>
         {chosen === false ? "Choose a model" : "Invoice reading settings"}
       </a>
     </>

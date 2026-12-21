@@ -1,4 +1,4 @@
-import { signInToSettings as signIn } from "../paths";
+import { settingsRequest, signInToSettings as signIn } from "../paths";
 
 /**
  * A settings list of addresses kept by the filament service, such as the Spoolman-compatible API's
@@ -29,7 +29,7 @@ export const noName = "Say what is at this address.";
 
 /** Reads the list into the screen, or says why it could not be read. */
 export async function load<Read>(list: List<Read>, screen: Screen<Read>): Promise<void> {
-  const response = await fetch(list.path, { credentials: "same-origin" }).catch(() => null);
+  const response = await settingsRequest(list.path, { credentials: "same-origin" }).catch(() => null);
   if (response?.status === 401) return signIn();
   if (response?.status === 404) return screen.hide();
   const body = response?.ok ? await response.json().catch(() => null) : null;
@@ -54,7 +54,7 @@ export type Sent = "done" | "lost" | string;
 
 /** Sends a change that answers 201 once made, such as adding an entry, to `path` of `list`. */
 export async function send<Read>(list: List<Read>, path: string, body: unknown, screen: Screen<Read>): Promise<Sent> {
-  const response = await fetch(path, {
+  const response = await settingsRequest(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -91,7 +91,7 @@ export async function add<Read>(
 
 /** Removes an entry. True once it is gone, including when someone else removed it first. */
 export async function remove<Read>(list: List<Read>, id: string, screen: Screen<Read>): Promise<boolean> {
-  const status = await fetch(`${list.path}/${id}`, { method: "DELETE", credentials: "same-origin" }).then(
+  const status = await settingsRequest(`${list.path}/${id}`, { method: "DELETE", credentials: "same-origin" }).then(
     (response) => response.status,
     () => null,
   );

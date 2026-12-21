@@ -2,9 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use filament_service::{MIGRATION_HISTORY, migrate, migrate_standalone};
+use filament_service::{MIGRATION_HISTORY, migrate, migrate_home_assistant, migrate_standalone};
 use sqlx::PgPool;
 use sqlx::migrate::MigrateError;
+use uuid::Uuid;
 
 async fn history(pool: &PgPool) -> Vec<(i64, Vec<u8>)> {
     sqlx::query_as("select version, checksum from _filament_migrations order by version")
@@ -167,6 +168,80 @@ async fn standalone_matches_bundled_inventory_identity_and_ai_without_workshop_t
 }
 
 #[tokio::test]
+async fn home_assistant_shares_inventory_and_ai_but_not_local_sign_in() {
+    let local = test_support::postgres().await;
+    migrate_standalone(&local.pool).await.unwrap();
+    let app = test_support::postgres().await;
+    migrate_home_assistant(&app.pool).await.unwrap();
+    let mut expected = tables(&local.pool).await;
+    for table in [
+        "login_attempts",
+        "sign_in_policy",
+        "profile_sign_ins",
+        "passkeys",
+        "join_codes",
+        "workshop_admin_bootstrap",
+    ] {
+        assert!(expected.remove(table));
+    }
+    assert_eq!(tables(&app.pool).await, expected);
+    assert_empty_ai_settings(&app.pool).await;
+
+    let mut local_history = history(&local.pool).await;
+    let mut app_history = history(&app.pool).await;
+    let (version, checksum) = app_history.remove(0);
+    assert_eq!(version, 0);
+    assert_ne!(checksum, local_history.remove(0).1);
+    local_history.retain(|(version, _)| *version != 33);
+    assert_eq!(app_history, local_history);
+}
+
+#[tokio::test]
+async fn home_assistant_profiles_hold_only_the_ingress_id_for_personal_ai() -> sqlx::Result<()> {
+    let app = test_support::postgres().await;
+    let pool = &app.pool;
+    migrate_home_assistant(pool).await.unwrap();
+    let columns: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "select column_name::text, data_type::text, column_default
+         from information_schema.columns where table_schema='public' and table_name='profiles'",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(columns, [("id".into(), "uuid".into(), None)]);
+    let user = Uuid::new_v4();
+    let provider = || {
+        sqlx::query(
+            "insert into ai_providers (id, owner_id, kind, sealed_key)
+             values (gen_random_uuid(), $1, 'openai', 'fixture')",
+        )
+        .bind(user)
+        .execute(pool)
+    };
+    let error = provider().await.unwrap_err();
+    assert!(
+        error
+            .as_database_error()
+            .unwrap()
+            .is_foreign_key_violation()
+    );
+    for _ in 0..2 {
+        sqlx::query("insert into profiles(id) values($1) on conflict do nothing")
+            .bind(user)
+            .execute(pool)
+            .await?;
+    }
+    provider().await?;
+    let before = history(pool).await;
+    migrate_home_assistant(pool).await.unwrap();
+    assert_eq!(history(pool).await, before);
+    let owners: Vec<Uuid> = sqlx::query_scalar("select owner_id from ai_providers")
+        .fetch_all(pool)
+        .await?;
+    assert_eq!(owners, [user]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn standalone_ai_upgrade_rejects_foreign_settings_then_resumes() -> sqlx::Result<()> {
     let db = test_support::postgres().await;
     let pool = &db.pool;
@@ -219,15 +294,21 @@ fn every_filament_migration_has_a_unique_version_across_both_folders() {
 }
 
 #[tokio::test]
-async fn neither_migrator_can_switch_products() {
+async fn local_and_bundled_databases_cannot_switch_hosts() {
     let standalone = test_support::postgres().await;
     migrate_standalone(&standalone.pool)
         .await
         .expect("standalone");
+    let before = history(&standalone.pool).await;
     assert!(matches!(
         migrate(&standalone.pool).await,
         Err(MigrateError::VersionMissing(0))
     ));
+    assert!(matches!(
+        migrate_home_assistant(&standalone.pool).await,
+        Err(MigrateError::VersionMissing(33))
+    ));
+    assert_eq!(history(&standalone.pool).await, before);
 
     let bundled = test_support::migrated_by_prism3d().await;
     let pool = &bundled.pool;
@@ -237,6 +318,8 @@ async fn neither_migrator_can_switch_products() {
     let before = history(pool).await;
     let error = migrate_standalone(pool).await.expect_err("not empty");
     assert!(error.to_string().contains("requires an empty schema"));
+    let error = migrate_home_assistant(pool).await.expect_err("not empty");
+    assert!(error.to_string().contains("requires an empty schema"));
     assert_eq!(history(pool).await, before);
     migrate(pool).await.expect("upgrade bundled through 0012");
     assert!(history(pool).await.starts_with(&before));
@@ -244,7 +327,42 @@ async fn neither_migrator_can_switch_products() {
         migrate_standalone(pool).await,
         Err(MigrateError::VersionMissing(12))
     ));
+    assert!(matches!(
+        migrate_home_assistant(pool).await,
+        Err(MigrateError::VersionMissing(12))
+    ));
     migrate(pool).await.expect("restart bundled");
+}
+
+#[tokio::test]
+async fn home_assistant_rejects_other_hosts_and_local_recovery() {
+    let app = test_support::postgres().await;
+    let pool = &app.pool;
+    migrate_home_assistant(pool).await.unwrap();
+    let before = history(pool).await;
+    assert!(matches!(
+        migrate(pool).await,
+        Err(MigrateError::VersionMissing(0))
+    ));
+    assert!(matches!(
+        migrate_standalone(pool).await,
+        Err(MigrateError::VersionMismatch(0))
+    ));
+    for action in ["list", "recover-admin"] {
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_filament-service"))
+            .args(["permissions", action])
+            .env("DATABASE_URL", &app.url)
+            .env("FILAMENT_MODE", "standalone")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stdout)
+                .contains("Start standalone Filament on its own database first")
+        );
+    }
+    assert_eq!(history(pool).await, before);
+    migrate_home_assistant(pool).await.expect("restart App");
 }
 
 #[tokio::test]
@@ -254,6 +372,11 @@ async fn standalone_resumes_after_the_baseline() {
     let mut baseline = sqlx::migrate!("./migrations/standalone");
     baseline.dangerous_set_table_name(MIGRATION_HISTORY);
     baseline.run_to(0, pool).await.expect("baseline only");
+    // Even an inventory that predates local sign-in belongs to the local host.
+    assert!(matches!(
+        migrate_home_assistant(pool).await,
+        Err(MigrateError::VersionMismatch(0))
+    ));
     sqlx::query("insert into spools (id, remaining_weight_grams) values (gen_random_uuid(), 400)")
         .execute(pool)
         .await
@@ -275,7 +398,7 @@ async fn corrupt_checksum(pool: &PgPool, version: i64) {
 }
 
 #[tokio::test]
-async fn both_paths_reject_changed_migrations_including_the_product_specific_ones() {
+async fn all_hosts_reject_changed_migrations_including_the_host_specific_ones() {
     let bundled = test_support::migrated_by_prism3d().await;
     migrate(&bundled.pool).await.expect("bundled");
     corrupt_checksum(&bundled.pool, 12).await;
@@ -291,6 +414,16 @@ async fn both_paths_reject_changed_migrations_including_the_product_specific_one
         corrupt_checksum(pool, version).await;
         assert!(matches!(
             migrate_standalone(pool).await,
+            Err(MigrateError::VersionMismatch(v)) if v == version
+        ));
+    }
+
+    let app = test_support::postgres().await;
+    migrate_home_assistant(&app.pool).await.unwrap();
+    for version in [34, 0] {
+        corrupt_checksum(&app.pool, version).await;
+        assert!(matches!(
+            migrate_home_assistant(&app.pool).await,
             Err(MigrateError::VersionMismatch(v)) if v == version
         ));
     }

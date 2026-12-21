@@ -1,9 +1,10 @@
 // Your spools as the filament service answers them (/api/filament/spools), and how My spools
 // filters them. Nothing here renders.
 
-import { answer, type Drying, type Measurement, read } from "./catalog";
+import { type Drying, type Measurement, read } from "./catalog";
 import type { DryingRun } from "./drying";
 import type { SpoolPrint } from "./prints";
+import { answer } from "./request";
 
 export type PlaceKind = "shelf" | "cabinet" | "dryer" | "ams" | "external" | "used";
 

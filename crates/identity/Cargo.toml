@@ -6,11 +6,16 @@ license.workspace = true
 publish.workspace = true
 description = "Identity shared by Prism3D and standalone applications."
 
+[features]
+# The Filament service's tests run a disposable Supervisor on loopback.
+ingress-fixture = []
+
 [dependencies]
 aes-gcm = "0.11"
 axum = "0.8"
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["serde"] }
+futures-util = { version = "0.3", features = ["sink"] }
 getrandom = "0.4"
 http = "1"
 jsonwebtoken = { version = "12.0", features = ["rust_crypto"] }
@@ -19,6 +24,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "uuid", "chrono", "json"] }
+tokio = { version = "1.54.1", features = ["net", "time"] }
+tokio-tungstenite = "0.30"
 thiserror = "2"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 tower-http = { version = "0.7", features = ["set-header"] }
@@ -28,6 +35,10 @@ urlencoding = "2"
 uuid = { version = "1.29.3", features = ["serde", "v4", "v5"] }
 # Ceremony state crosses requests in a sealed cookie (ADR 0004).
 webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation", "conditional-ui"] }
+
+[dev-dependencies]
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1.54.1", features = ["macros", "rt"] }
 
 [lints]
 workspace = true

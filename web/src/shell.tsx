@@ -12,7 +12,8 @@ import {
 } from "./shell-navigation";
 import "./shell.css";
 
-type Props = { current: string; children: ReactNode; product?: Product };
+/** A null destination keeps the brand and help, without offering navigation before access is verified. */
+type Props = { current: string | null; children: ReactNode; product?: Product };
 
 const sidebarKey = "prism3d.sidebar";
 
@@ -36,7 +37,6 @@ export function Shell({ current, children, product = "prism3d" }: Props) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const menu = useNarrowMenu();
   const navId = useId();
-  const guest = useAccess().role === "guest" && product !== "projects";
 
   function toggleSidebar() {
     setCollapsed(!collapsed);
@@ -46,35 +46,57 @@ export function Shell({ current, children, product = "prism3d" }: Props) {
   return (
     <div className="shell" data-sidebar-collapsed={collapsed || undefined}>
       <aside ref={menu.sidebar} className="sidebar" data-menu-open={menu.open || undefined} onBlur={menu.leave}>
-        <SidebarHeader menu={menu} navId={navId} product={product} />
-        <div
-          className="sidebar-middle"
-          onScroll={({ currentTarget }) => {
-            currentTarget.style.setProperty("--sidebar-scroll-offset", `${currentTarget.scrollTop}px`);
-          }}
-        >
-          <nav id={navId} aria-label="Main" className="sidebar-links">
-            <WorkshopLinks
-              current={current}
-              guest={guest}
-              product={product}
-              collapsed={collapsed}
-              onSelect={menu.select}
-            />
-            {menu.open && !guest && (
-              <SidebarSettingsLink ref={menu.settingsLink} current={current} onClick={menu.select} />
-            )}
-          </nav>
-          {!collapsed && (
-            <div className="sidebar-footer">
-              <SidebarHelp product={product} />
-              {!guest && <SidebarSettingsLink current={current} />}
-            </div>
-          )}
-        </div>
+        <SidebarHeader menu={current === null ? null : menu} navId={navId} product={product} />
+        <SidebarNavigation current={current} product={product} menu={menu} navId={navId} collapsed={collapsed} />
         <SidebarToggle ref={menu.widthButton} collapsed={collapsed} onClick={toggleSidebar} />
       </aside>
       <main>{children}</main>
+    </div>
+  );
+}
+
+function SidebarNavigation({
+  current,
+  product,
+  menu,
+  navId,
+  collapsed,
+}: {
+  current: string | null;
+  product: Product;
+  menu: ReturnType<typeof useNarrowMenu>;
+  navId: string;
+  collapsed: boolean;
+}) {
+  const guest = useAccess().role === "guest" && product !== "projects";
+  const settings = guest ? null : current;
+  return (
+    <div
+      className="sidebar-middle"
+      onScroll={({ currentTarget }) => {
+        currentTarget.style.setProperty("--sidebar-scroll-offset", `${currentTarget.scrollTop}px`);
+      }}
+    >
+      {current !== null && (
+        <nav id={navId} aria-label="Main" className="sidebar-links">
+          <WorkshopLinks
+            current={current}
+            guest={guest}
+            product={product}
+            collapsed={collapsed}
+            onSelect={menu.select}
+          />
+          {menu.open && settings !== null && (
+            <SidebarSettingsLink ref={menu.settingsLink} current={settings} onClick={menu.select} />
+          )}
+        </nav>
+      )}
+      {!collapsed && (
+        <div className="sidebar-footer">
+          <SidebarHelp product={product} />
+          {settings !== null && <SidebarSettingsLink current={settings} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -84,7 +106,7 @@ function SidebarHeader({
   navId,
   product,
 }: {
-  menu: Pick<ReturnType<typeof useNarrowMenu>, "button" | "open" | "toggle">;
+  menu: Pick<ReturnType<typeof useNarrowMenu>, "button" | "open" | "toggle"> | null;
   navId: string;
   product: Product;
 }) {
@@ -94,24 +116,26 @@ function SidebarHeader({
         <Mark className="sidebar-mark" />
         <span>{products[product].brand}</span>
       </div>
-      {menu.open && <span className="sidebar-menu-title">{products[product].menu}</span>}
-      <button
-        ref={menu.button}
-        type="button"
-        className="sidebar-menu-button"
-        aria-label={menu.open ? undefined : "Menu"}
-        aria-expanded={menu.open}
-        aria-controls={navId}
-        onClick={menu.toggle}
-      >
-        {menu.open ? (
-          "Close"
-        ) : (
-          <svg viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M2 4h16M2 10h16M2 16h16" />
-          </svg>
-        )}
-      </button>
+      {menu?.open && <span className="sidebar-menu-title">{products[product].menu}</span>}
+      {menu && (
+        <button
+          ref={menu.button}
+          type="button"
+          className="sidebar-menu-button"
+          aria-label={menu.open ? undefined : "Menu"}
+          aria-expanded={menu.open}
+          aria-controls={navId}
+          onClick={menu.toggle}
+        >
+          {menu.open ? (
+            "Close"
+          ) : (
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M2 4h16M2 10h16M2 16h16" />
+            </svg>
+          )}
+        </button>
+      )}
     </div>
   );
 }

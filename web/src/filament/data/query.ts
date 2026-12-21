@@ -1,6 +1,6 @@
 import { QueryClient, type QueryKey, useQuery } from "@tanstack/react-query";
 import { useId } from "react";
-import { SignedOut } from "./catalog";
+import { SignedOut } from "./request";
 
 /**
  * The filament app's one store of server answers (ADR 0020). Every read goes through it, so coming
@@ -67,7 +67,7 @@ const errorOf = (error: Error | null) => (error && !(error instanceof SignedOut)
 /**
  * The answer under `key`, read with `read`. `value` is the last answer, kept while a newer one is
  * read and when reading it again fails; `error` is set when the latest read failed. A read that
- * failed because you are signed out sets no error: the sign-in page is on its way.
+ * failed because you are signed out sets no error: the host handles lost access.
  *
  * With `fresh`, each visit reads for itself and keeps nothing after it: `value` stays null until
  * that read answers, and when it fails. It is for a form whose fields start from the answer, which

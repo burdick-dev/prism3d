@@ -8,6 +8,7 @@ pub mod cookie;
 pub mod cookie_headers;
 pub mod device_codes;
 pub mod error;
+pub mod ingress;
 mod pages;
 pub mod profiles;
 pub mod sign_in;
@@ -72,6 +73,14 @@ impl ForwardedIdentity {
             _ => None,
         }
     }
+}
+
+/// An editor may still be open after the session switched accounts. This
+/// precondition can only refuse a request, never select the acting profile.
+pub fn matches_profile(headers: &HeaderMap, verified: Uuid) -> bool {
+    const EXPECTED: &str = "x-filament-if-profile";
+    !headers.contains_key(EXPECTED)
+        || one(headers, EXPECTED).is_some_and(|id| id == verified.to_string())
 }
 
 fn one<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {

@@ -8,7 +8,6 @@ use axum::Json;
 use axum::Router;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
@@ -18,12 +17,11 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::provider::Kind;
-use crate::app::AppState;
+use crate::app::{AppState, SignedIn};
 use crate::error;
 use crate::error::ApiError;
 use crate::error::ApiResult;
-use crate::permissions::{self, Action};
-use crate::sign_in::current_profile;
+use crate::permissions::Action;
 use store::Chosen;
 use store::Feature;
 use store::Held;
@@ -92,43 +90,26 @@ struct Choices {
     backup: Option<Shown>,
 }
 
-async fn signed_in(state: &AppState, headers: &HeaderMap) -> ApiResult<Uuid> {
-    current_profile(state, headers)
-        .await
-        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))
-}
-
-async fn read(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {
-    let profile = signed_in(&state, &headers).await?;
-    shown(&state, profile).await
+async fn read(State(state): State<AppState>, caller: SignedIn) -> ApiResult {
+    shown(&state, caller.profile()).await
 }
 
 async fn choose(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: SignedIn,
     picks: Result<Json<Picks>, JsonRejection>,
 ) -> ApiResult {
-    let profile = signed_in(&state, &headers).await?;
+    let profile = caller.profile();
     let Json(picks) = picks.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
     let mut change = store::begin(&state.pool, profile, Feature::Invoice)
         .await
         .map_err(error::internal("start changing model choices"))?;
-    // Another tab may have held the choice lock past revocation. Serialize
-    // this save with removal of the profile or its exact sign-in credential.
-    if !permissions::recheck(&state, &headers, &mut change, Action::Personal(profile))
-        .await
-        .map_err(error::internal("authorize model choices"))?
-    {
-        return Err(ApiError::Status(StatusCode::UNAUTHORIZED));
-    }
+    caller.hold_local_choices(&mut change).await?;
     let (preferred, backup) = merged(&mut change, profile, picks).await?;
     store::save(&mut change, profile, Feature::Invoice, preferred, backup)
         .await
         .map_err(error::internal("save model choices"))?;
-    change
-        .commit()
-        .await
-        .map_err(error::internal("save model choices"))?;
+    caller.commit(change, Action::Personal(profile)).await?;
     shown(&state, profile).await
 }
 

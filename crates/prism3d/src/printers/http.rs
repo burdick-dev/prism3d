@@ -141,7 +141,10 @@ async fn connect(
         Some(id) => models::find(id).ok_or(ApiError::Refused("model"))?,
     };
     let name = required_name(&body.name)?;
-    let camera = body.camera.change(model.protocol, true)?;
+    let camera = body
+        .camera
+        .checked_change(model.protocol, true, &state.cameras)
+        .await?;
     let location = checked_location(body.location.as_deref())?;
     let address = model
         .protocol
@@ -221,7 +224,10 @@ async fn edit(
         .as_ref()
         .map(|sent| checked_location(sent.as_deref()))
         .transpose()?;
-    let camera = body.camera.change(model.protocol, false)?;
+    let camera = body
+        .camera
+        .checked_change(model.protocol, false, &state.cameras)
+        .await?;
     let address = existing
         .protocol
         .normalize_address(&body.address)

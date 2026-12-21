@@ -2,8 +2,8 @@ import { useState } from "react";
 import { CameraSurface } from "../card/camera";
 import type { Camera, DetectedCamera } from "../data/camera";
 import type { Printer } from "../data/printers";
-import { CameraField, CameraSharing, SnapshotField } from "./camera-field";
-import "./moonraker-camera.css";
+import { CameraField, CameraSharing, SnapshotField, SnapshotWarning } from "./camera-field";
+import { CameraOption, UsbCameraOption } from "./camera-source";
 
 function capability(camera: DetectedCamera) {
   if (!camera.enabled) return "Turned off on the printer";
@@ -33,7 +33,12 @@ function Preview({ id, camera }: { id: string; camera: Camera }) {
         {show ? "Hide preview" : "Show preview"}
       </button>
       {show ? (
-        <CameraSurface printerId={id} camera={camera} zoomable={false} showFooter={camera.kind === "webrtc"} />
+        <CameraSurface
+          printerId={id}
+          camera={camera}
+          zoomable={false}
+          showFooter={camera.kind === "webrtc" || camera.kind === "usb"}
+        />
       ) : (
         <p className="hint">Nothing loads here until you ask.</p>
       )}
@@ -60,24 +65,18 @@ export function MoonrakerCamera({ printer }: { printer?: Printer }) {
   const uid = specific ? source.slice(4) : undefined;
   const [typed, setTyped] = useState(false);
   const edited = () => setTyped(true);
-  const option = (value: string, title: string, help: string, disabled = false) => (
-    <div>
-      <label>
-        <input
-          type="radio"
-          name="camera_source"
-          value={value}
-          disabled={disabled}
-          checked={value === "specific" ? specific : source === value}
-          onChange={() => choose(value === "specific" ? `uid:${automatic?.uid}` : value)}
-        />
-        {title}
-      </label>
-      <p className="hint">{help}</p>
-    </div>
+  const option = (value: string, label: string, hint: string, disabled = false) => (
+    <CameraOption
+      value={value}
+      label={label}
+      hint={hint}
+      disabled={disabled}
+      checked={value === "specific" ? specific : source === value}
+      onChange={() => choose(value === "specific" ? `uid:${automatic?.uid}` : value)}
+    />
   );
   return (
-    <fieldset className="moonraker-camera">
+    <fieldset className="camera-sources">
       <legend>Camera</legend>
       {option("automatic", "Automatic", automaticHint(!!printer, source === "automatic", automatic))}
       {printer && (
@@ -104,6 +103,7 @@ export function MoonrakerCamera({ printer }: { printer?: Printer }) {
           />
         </div>
       )}
+      <UsbCameraOption initial={initial} source={source} choose={choose} />
       {option("disabled", "Disabled", "Prism3D won’t use a camera for this printer until you change this setting.")}
       <SelectedCamera
         key={source}
@@ -126,7 +126,7 @@ type SelectedProps = {
 };
 
 function SelectedCamera({ printer, source, changed, preview, onEdit }: SelectedProps) {
-  if (source === "disabled") return null;
+  if (source === "disabled") return changed && printer?.camera_config?.snapshot ? <SnapshotWarning /> : null;
   return (
     <>
       {source !== "custom" && (

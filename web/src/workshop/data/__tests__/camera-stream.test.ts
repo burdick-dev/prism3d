@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { type FeedState, playStream } from "../camera-stream";
+import { type FeedState, playStream, playUsb } from "../camera-stream";
 
 /** A browser WebSocket stand-in that the test speaks through. */
 class FakeSocket {
@@ -95,6 +95,14 @@ test("a browser that blocks the relay reports a playback failure", () => {
   const states: FeedState[] = [];
   const stop = playStream("1", playedVideo(), (state) => states.push(state));
   expect(states).toEqual(["unplayable"]);
+  stop();
+});
+
+test("USB reports a blocked socket without trying the browser's own camera", () => {
+  FakeSocket.blocked = true;
+  const states: FeedState[] = [];
+  const stop = playUsb("1", document.createElement("img"), (state) => states.push(state));
+  expect(states).toEqual(["unreachable"]);
   stop();
 });
 

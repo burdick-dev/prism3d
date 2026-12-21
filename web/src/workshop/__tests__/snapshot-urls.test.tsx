@@ -1,45 +1,13 @@
 import { expect, test } from "bun:test";
-import userEvent from "@testing-library/user-event";
-import { fireEvent, render, screen } from "../../__tests__/as-admin";
-import type { Printer, PrinterModel } from "../data/printers";
-import { WorkshopScreen } from "../screen";
-import { coreOneModel, printer, u1Model, x1cModel } from "./fixtures";
-import { openAdd, workshop } from "./workshop-api";
+import { fireEvent, screen } from "../../__tests__/as-admin";
+import { add, button, edit, editPath, source, still } from "./camera-form";
+import { coreOneModel, u1Model, x1cModel } from "./fixtures";
 
 const camera = { kind: "mjpeg", shown: "https://camera.example" } as const;
 const snapshot = "https://still.example";
 const custom = { custom: true, kind: "mjpeg", snapshot } as const;
-const button = (name: string) => screen.getByRole("button", { name });
-const source = (name: string) => screen.getByRole("radio", { name });
 const format = () => screen.getByRole("combobox", { name: "Camera format" });
 const primary = () => screen.getByRole<HTMLInputElement>("textbox", { name: /Camera URL/ });
-const still = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Snapshot URL (optional)" });
-const editPath = "/api/printers/1";
-
-async function edit(overrides: Partial<Printer>) {
-  const api = workshop([printer(overrides)]);
-  api.route(`POST ${editPath}`, { status: 204 });
-  const user = userEvent.setup();
-  render(<WorkshopScreen />);
-  await user.click(await screen.findByRole("button", { name: "Actions for U1" }));
-  await user.click(button("Edit printer"));
-  async function save() {
-    await user.click(button("Save changes"));
-    await screen.findByRole("heading", { name: "Printers" });
-    return api.sent("POST", editPath)[0].body;
-  }
-  return { api, user, save };
-}
-
-async function add(model: PrinterModel) {
-  const api = workshop([]);
-  api.route("GET /api/printer-models", { body: [model] });
-  api.route("POST /api/printers", { status: 201, body: { id: "9" } });
-  const user = await openAdd();
-  await user.type(await screen.findByLabelText("Printer name"), "Bench");
-  await user.type(screen.getByLabelText("Address"), "bench.local");
-  return { api, user };
-}
 
 test("a custom Moonraker HTTP address can be a JPEG feed without an obvious file extension", async () => {
   const { api, user } = await add(u1Model);
@@ -240,6 +208,7 @@ test("Disabled never offers or submits JPEG settings, even after typing a replac
   const { user, save } = await edit(automatic);
   await user.type(still(), `${snapshot}/discard`);
   await user.click(source("Disabled"));
+  expect(screen.getByText(/clears the saved snapshot URL/)).toBeTruthy();
   expect(screen.queryByLabelText(/Snapshot URL/)).toBeNull();
   const body = await save();
   expect(body).toMatchObject({ camera_source: "disabled" });

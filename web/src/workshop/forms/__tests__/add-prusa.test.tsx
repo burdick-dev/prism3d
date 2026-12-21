@@ -57,6 +57,8 @@ test("Add printer offers Prusa Connect independently of local models and goes st
   await user.click(screen.getByRole("option", { name: /Prusa Connect/ }));
   await user.click(await screen.findByRole("button", { name: /Garage Prusa/ }));
   expect(await screen.findByRole("checkbox", { name: /Blue/ })).toHaveProperty("checked", false);
+  expect(screen.queryByRole("radio", { name: "USB camera" })).toBeNull();
+  expect(api.sent("GET", "/api/printers/usb-cameras")).toEqual([]);
   expect(screen.queryByLabelText(/API key|Address/)).toBeNull();
   expect(api.sent("POST", `${path}/printers`)[0].body).toEqual(target);
   await user.click(screen.getByRole("button", { name: "Cancel" }));

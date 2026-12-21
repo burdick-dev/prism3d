@@ -154,7 +154,7 @@ impl PrinterView {
             &printer.address,
             printer.has_token,
         );
-        let camera_config = printer.external.config();
+        let camera_config = printer.external.config(printer.discovery.usb_id());
         let camera_choices = (model.protocol == super::Protocol::Moonraker).then(|| {
             printer
                 .discovery

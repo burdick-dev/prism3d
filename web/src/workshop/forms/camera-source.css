@@ -1,4 +1,4 @@
-.moonraker-camera {
+.camera-sources {
   display: grid;
   gap: 0.9rem;
   min-width: 0;
@@ -8,19 +8,19 @@
   overflow-wrap: anywhere;
 }
 
-.moonraker-camera legend {
+.camera-sources legend {
   padding: 0 0 0.75rem;
   font-weight: 600;
 }
 
-.moonraker-camera label:has(input[type="radio"]) {
+.camera-sources label:has(input[type="radio"]) {
   display: flex;
   align-items: center;
   gap: 0.6rem;
   cursor: pointer;
 }
 
-.moonraker-camera input[type="radio"] {
+.camera-sources input[type="radio"] {
   width: 1.1rem;
   height: 1.1rem;
   flex: none;
@@ -29,11 +29,11 @@
   accent-color: var(--accent);
 }
 
-.moonraker-camera p {
+.camera-sources p {
   margin: 0.25rem 0 0;
 }
 
-.moonraker-camera label:has(input[type="radio"]) + p,
+.camera-sources label:has(input[type="radio"]) + p,
 .camera-options,
 .camera-custom {
   margin-inline-start: 1.7rem;
@@ -46,7 +46,12 @@
 
 .camera-custom {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.8rem;
+  min-width: 0;
+}
+
+.camera-custom select {
   min-width: 0;
 }
 

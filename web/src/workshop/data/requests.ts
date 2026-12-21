@@ -22,6 +22,8 @@ export const notices = {
   silent: "The printer answered but sent no status. Check the serial number.",
   badCamera:
     "Check the camera address and format. Use RTSP, HTTP or HTTPS for a stream and HTTP or HTTPS for JPEG snapshots. Nothing was saved.",
+  usbCamera:
+    "USB camera unavailable. Check its connection to the Prism3D host, then refresh the list and try again. Nothing was saved.",
   badLocation: `Enter a location of ${locationMaxLength} characters or fewer. Nothing was saved.`,
   invalid: "Check the name, model, and address. Nothing was saved.",
   lost: "The connection was lost. Check the printer list before trying again.",
@@ -60,16 +62,31 @@ export function formJson(form: HTMLFormElement, booleans: string[] = []) {
   return body;
 }
 
+function cameraSelection(draft: Record<string, string | boolean>) {
+  if (draft.camera_source === "specific") draft.camera_source = `uid:${draft.camera_uid}`;
+  if (draft.camera_source === "usb") {
+    if (draft.usb_id) draft.camera_source = `usb:${draft.usb_id}`;
+    else delete draft.camera_source;
+  }
+  // PrusaLink and Bambu use a URL or their default, not a Moonraker source.
+  if (draft.camera_source === "local") {
+    if (String(draft.initial_camera_source).startsWith("usb:") && !String(draft.camera ?? "").trim())
+      draft.forget_camera = true;
+    delete draft.camera_source;
+  }
+  // An unrelated edit from a stale tab must not turn a disabled feed back on.
+  if (draft.camera_source === draft.initial_camera_source) delete draft.camera_source;
+  delete draft.initial_camera_source;
+  delete draft.camera_uid;
+  delete draft.usb_id;
+}
+
 /** Send only explicit changes to the printer's saved camera settings. */
 export function printerDraft(form: HTMLFormElement) {
   const draft = formJson(form, ["forget_token", "forget_camera", "forget_snapshot_url"]);
   if (!draft.camera && !draft.forget_camera) delete draft.camera;
   if (!draft.snapshot_url) delete draft.snapshot_url;
-  if (draft.camera_source === "specific") draft.camera_source = `uid:${draft.camera_uid}`;
-  // An unrelated edit from a stale tab must not turn a disabled feed back on.
-  if (draft.camera_source === draft.initial_camera_source) delete draft.camera_source;
-  delete draft.initial_camera_source;
-  delete draft.camera_uid;
+  cameraSelection(draft);
   return draft;
 }
 
@@ -87,6 +104,7 @@ const refusals: Record<string, string> = {
   silent: notices.silent,
   unreachable: notices.unreachable,
   camera: notices.badCamera,
+  usb_camera: notices.usbCamera,
   location: notices.badLocation,
 };
 

@@ -192,6 +192,19 @@ pub async fn decide(
     if prior.is_some() && !(prior == Some(Outcome::Accepted) && outcome == Outcome::Rejected) {
         return Err(Error::Conflict);
     }
+    // An uncertain start must keep the printer reserved, even across
+    // restarts or a revoked grant. An ordinary outcome is not reconciliation.
+    if let Some(attempt) = super::transfer::recovery::attempted(&mut tx, job).await? {
+        match attempt.result {
+            None => return Err(Error::StartAttempted),
+            Some(super::StartResult::NotStarted)
+                if matches!(outcome, Outcome::Accepted | Outcome::Rejected) =>
+            {
+                return Err(Error::Conflict);
+            }
+            _ => {}
+        }
+    }
     sqlx::query(
         "update production_jobs set outcome=$2,rejection_reason=$3,decided_at=clock_timestamp()
          where id=$1",

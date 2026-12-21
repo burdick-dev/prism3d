@@ -65,9 +65,8 @@ pub(crate) async fn spot_text(
     position: Option<i32>,
 ) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(
-        "select spot_text(place_name(p.name, p.label, pr.name), p.column_count, p.row_count, \
-         $2::int, $3::int, $4::int) from places p left join printers pr on pr.id = p.printer_id \
-         where p.id = $1",
+        "select spot_text(name, column_count, row_count, $2::int, $3::int, $4::int) \
+         from filament_places where id = $1",
     )
     .bind(place)
     .bind(spot.map(|spot| spot.column))

@@ -179,6 +179,20 @@ async fn it_refuses_to_start_until_prism3d_has_created_the_spool_tables() {
 }
 
 #[tokio::test]
+async fn bundled_startup_refuses_a_standalone_database() {
+    let postgres = test_support::postgres().await;
+    filament_service::migrate_standalone(&postgres.pool)
+        .await
+        .expect("standalone database");
+    let refused = filament_service::start(&settings(&postgres.url)).await;
+    let message = refused.expect_err("must not serve standalone");
+    assert!(
+        message.starts_with("database migration failed"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
 async fn it_refuses_to_start_when_a_migration_fails() {
     let postgres = test_support::migrated_by_prism3d().await;
     // A history table that is not one: the migrator cannot read it, so nothing may start.

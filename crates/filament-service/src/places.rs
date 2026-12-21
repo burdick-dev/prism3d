@@ -271,9 +271,8 @@ pub async fn one(
     let visible = crate::my_spools::visible_rows(&state.pool, access).await?;
     let id = known(&state.pool, &code).await?;
     let place: Option<OnePlace> = sqlx::query_as(
-        "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind, \
-         p.column_count, p.row_count, p.dehumidifier \
-         from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
+        "select id, code, name, kind, column_count, row_count, dehumidifier \
+         from filament_places where id = $1",
     )
     .bind(id)
     .fetch_optional(&state.pool)

@@ -64,10 +64,9 @@ struct PlaceRow {
 /// Every place but the used-up one, in your order, named as Places names it.
 async fn places(connection: &mut PgConnection) -> Result<Vec<YourPlace>, sqlx::Error> {
     let rows: Vec<PlaceRow> = sqlx::query_as(
-        "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind \
-         from places p left join printers pr on pr.id = p.printer_id \
-         where p.kind in ('shelf', 'cabinet', 'dryer', 'ams', 'external') \
-         order by p.position, lower(place_name(p.name, p.label, pr.name)), p.id",
+        "select id, code, name, kind from filament_places \
+         where kind in ('shelf', 'cabinet', 'dryer', 'ams', 'external') \
+         order by position, lower(name), id",
     )
     .fetch_all(connection)
     .await?;

@@ -37,6 +37,7 @@ mod label_preview;
 mod labels;
 mod link_suggest;
 mod linking;
+mod migrations;
 mod moving;
 pub mod my_spools;
 mod network;
@@ -80,6 +81,7 @@ use tokio::net::TcpListener;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use failure::Failure;
+pub use migrations::{MIGRATION_HISTORY, migrate, migrate_standalone};
 
 /// What every request handler shares.
 #[derive(Clone)]
@@ -94,9 +96,6 @@ pub struct AppState {
     /// Tailscale's API, asked only while Settings keeps a credential (ADR 0025).
     pub tailscale: tailscale::api::Api,
 }
-
-/// This service's migration history. `prism3d` records its own in `_sqlx_migrations`.
-pub const MIGRATION_HISTORY: &str = "_filament_migrations";
 
 /// Where the service listens unless `FILAMENT_BIND` says otherwise. Only the proxy connects.
 const DEFAULT_BIND: SocketAddr =
@@ -168,13 +167,6 @@ fn public_origin(value: &str) -> Option<String> {
         && url.fragment().is_none();
     let scheme = url.scheme() == "https" || (url.scheme() == "http" && loopback);
     (bare && scheme).then(|| trimmed.to_string())
-}
-
-/// Applies this service's pending migrations. A failure here must stop startup.
-pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    let mut migrator = sqlx::migrate!();
-    migrator.dangerous_set_table_name(MIGRATION_HISTORY);
-    migrator.run(pool).await
 }
 
 /// `prism3d`'s first migration created the tables this service's migrations change (ADR 0015), so

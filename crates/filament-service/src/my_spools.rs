@@ -267,17 +267,16 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
         stored!(),
         " as details, s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, \
-         p.id as place_id, p.code as place_code, place_name(p.name, p.label, pr.name) as place_name, \
-         p.kind as place_kind, spot_text(place_name(p.name, p.label, pr.name), p.column_count, \
+         p.id as place_id, p.code as place_code, p.name as place_name, \
+         p.kind as place_kind, spot_text(p.name, p.column_count, \
          p.row_count, s.spot_column, s.spot_row, s.position) as place_path, \
          s.spot_column, s.spot_row, s.position, \
          exists (select 1 from spool_tags t where t.spool_id = s.id and t.kind <> 'nfc' \
                  and t.released_at is null) as has_rfid, \
          spot_text(h.name, h.column_count, h.row_count, s.home_column, s.home_row, null) as home_path, \
          m.left_from, m.left_at, s.seller, s.order_number \
-         from spools s left join places p on p.id = s.place_id \
+         from spools s left join filament_places p on p.id = s.place_id \
          left join places h on h.id = s.home_place_id \
-         left join printers pr on pr.id = p.printer_id \
          left join lateral (select l.detail->>'from' as left_from, s.placed_at as left_at \
              from (select e.detail from spool_events e \
                    where e.spool_id = s.id and e.kind = 'moved' \

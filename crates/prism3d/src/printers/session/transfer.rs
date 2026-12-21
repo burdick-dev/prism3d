@@ -61,15 +61,19 @@ impl Command {
         let _ = self.reply.send(result);
     }
 
-    async fn stage_file(&self, printer: &Connection, pool: &PgPool) -> Result<Staged, Error> {
-        let transfer = &self.transfer;
-        if self.reply.is_closed() || !transfer.matches(printer.revision, printer.model.id) {
+    fn device<'a>(&self, printer: &'a Connection) -> Result<moonraker::FileTransfer<'a>, Error> {
+        if self.reply.is_closed() || !self.transfer.matches(printer.revision, printer.model.id) {
             return Err(Error::Conflict);
         }
         if printer.protocol != Protocol::Moonraker {
             return Err(Error::Unsupported);
         }
-        let device = moonraker::FileTransfer::new(printer.target())?;
+        moonraker::FileTransfer::new(printer.target())
+    }
+
+    async fn stage_file(&self, printer: &Connection, pool: &PgPool) -> Result<Staged, Error> {
+        let transfer = &self.transfer;
+        let device = self.device(printer)?;
         let deadline = Instant::now() + Duration::from_secs(30);
         // Don't block revocation during the live probe. Check the session,
         // job and grants again after it returns and before the network write.
@@ -79,7 +83,9 @@ impl Command {
         if self.reply.is_closed() {
             return Err(Error::Conflict);
         }
-        let (guard, id, fresh) = transfer.reserve(pool).await?;
+        let (guard, id, fresh) = timeout_at(deadline, transfer.reserve(pool))
+            .await
+            .map_err(|_| Error::Unverified)??;
         if self.reply.is_closed() {
             return Err(Error::Conflict);
         }

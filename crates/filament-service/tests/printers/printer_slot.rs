@@ -20,6 +20,19 @@ fn slot_path(tag: &str) -> String {
 }
 
 #[tokio::test]
+async fn standalone_has_no_printer_slot_or_live_tag_discovery() {
+    let service = support::standalone().await;
+    assert_eq!(service.fetch(&slot_path(TAG)).await.status(), 404);
+    assert_eq!(
+        service
+            .fetch("/api/filament/rfid-tags/unlinked")
+            .await
+            .status(),
+        404
+    );
+}
+
+#[tokio::test]
 async fn a_slot_added_as_a_spool_is_found_by_its_rfid_tag() {
     let service = service().await;
     let before = service.get(&slot_path(TAG)).await;

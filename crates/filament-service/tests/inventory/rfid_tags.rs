@@ -67,15 +67,8 @@ fn codes(answer: &Value, list: &str) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn standalone_omits_printer_discovery_and_refuses_to_add_a_spool_by_rfid() {
+async fn standalone_refuses_to_add_or_link_a_spool_by_printer_rfid() {
     let service = support::standalone().await;
-    for path in [
-        "/api/filament/printer-slot",
-        "/api/filament/rfid-tags/unlinked",
-    ] {
-        assert_eq!(service.fetch(path).await.status(), 404, "{path}");
-    }
-
     let form = new_spool(in_ams(TAG, 3));
     let (status, answer) = service.post("/api/filament/spools", form).await;
     assert_eq!(status, 422, "{answer}");

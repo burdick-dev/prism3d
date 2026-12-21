@@ -218,6 +218,28 @@ async fn recorded(change: &mut Change<'_>, id: Uuid, mode: Mode) -> Result<Movin
         .await
 }
 
+/// Preserve the references that prevent already recorded usage from being charged again.
+async fn move_usage_records(
+    change: &mut Change<'_>,
+    from: Uuid,
+    to: Uuid,
+    mode: Mode,
+) -> Result<(), sqlx::Error> {
+    if mode.has_printers() {
+        sqlx::query("update job_events set spool_id = $2 where spool_id = $1")
+            .bind(from)
+            .bind(to)
+            .execute(&mut **change)
+            .await?;
+    }
+    sqlx::query("update client_usage_reports set spool_id = $2 where spool_id = $1")
+        .bind(from)
+        .bind(to)
+        .execute(&mut **change)
+        .await?;
+    Ok(())
+}
+
 /// Moves what the spool `code` has recorded to `target`.
 async fn move_to(
     change: &mut Change<'_>,
@@ -272,18 +294,7 @@ async fn move_to(
         .bind(spool.id)
         .execute(&mut **change)
         .await?;
-    if mode.has_printers() {
-        sqlx::query("update job_events set spool_id = $2 where spool_id = $1")
-            .bind(spool.id)
-            .bind(target.id)
-            .execute(&mut **change)
-            .await?;
-    }
-    sqlx::query("update client_usage_reports set spool_id = $2 where spool_id = $1")
-        .bind(spool.id)
-        .bind(target.id)
-        .execute(&mut **change)
-        .await?;
+    move_usage_records(change, spool.id, target.id, mode).await?;
     // A used-up replacement holds no tag, so the tags it takes are let go.
     sqlx::query(
         "update spool_tags set spool_id = $2, released_at = case when $3 \

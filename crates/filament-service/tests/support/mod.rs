@@ -47,7 +47,6 @@ pub async fn service() -> Service {
     service_on(test_support::migrated_by_prism3d().await).await
 }
 
-#[allow(dead_code)]
 pub async fn standalone() -> Service {
     let postgres = test_support::postgres().await;
     let mut settings = settings(&postgres.url, test_support::catalog().to_path_buf());

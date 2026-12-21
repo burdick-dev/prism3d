@@ -2,6 +2,7 @@
 //! spool that was there goes to Holding, as it does when the printer reads another tag in that
 //! spot. Its home stays, so Return still puts it back on its shelf.
 
+use chrono::{DateTime, Utc};
 use filament::place::Destination;
 use serde::Deserialize;
 use serde_json::json;
@@ -11,6 +12,7 @@ use crate::Failure;
 use crate::history::Change;
 use crate::moving::spot_text;
 use crate::places;
+use crate::printer_moves::report_place;
 
 /// The Places picker confirms a particular replacement. A move from the spool page or
 /// an older client without this field still uses the usual unconditional move.
@@ -25,6 +27,8 @@ pub struct Confirmed<T> {
 pub struct Expected {
     place: String,
     occupants: Vec<String>,
+    /// The printer report the person saw. Remaining percentage alone doesn't change it.
+    seen_at: Option<DateTime<Utc>>,
 }
 
 /// A position may be empty, so locking just the occupant would not serialize assignments.
@@ -40,6 +44,9 @@ impl Expected {
     pub async fn check(&self, change: &mut Change<'_>, to: &Destination) -> Result<(), Failure> {
         let place = places::known(&mut **change, &self.place).await?;
         lock(change, place).await?;
+        if let Some(seen) = self.seen_at {
+            check_reading(change, place, to.position, seen).await?;
+        }
         let occupants: Vec<String> = sqlx::query_scalar(
             "select code from spools where place_id = $1 and position is not distinct from $2 \
              and archived_at is null order by number for update",
@@ -56,6 +63,31 @@ impl Expected {
         }
         Ok(())
     }
+}
+
+/// An unassigned position can change filament while still having the same (empty) occupant list.
+async fn check_reading(
+    change: &mut Change<'_>,
+    place: Uuid,
+    position: Option<i32>,
+    seen: DateTime<Utc>,
+) -> Result<(), Failure> {
+    let current: Option<DateTime<Utc>> = sqlx::query_scalar(concat!(
+        "select pp.seen_at from printer_positions pp ",
+        report_place!(),
+        " where p.id = $1 and pp.attached and not pp.unreported and pp.position = coalesce($2, 1) \
+         order by pp.seen_at desc limit 1 for share of pp",
+    ))
+    .bind(place)
+    .bind(position)
+    .fetch_optional(&mut **change)
+    .await?;
+    if current != Some(seen) {
+        return Err(Failure::Conflict(
+            "The printer report changed. Close the dialog and choose again.".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// Sends every spool but `keep` out of the position `position` of the place `place`, of kind

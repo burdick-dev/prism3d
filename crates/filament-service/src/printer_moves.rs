@@ -104,7 +104,7 @@ pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
          from printer_positions pp join printers pr on pr.id = pp.printer_id ",
         report_place!(),
         " left join printer_reports_applied a on a.place_id = p.id and a.position = pp.position \
-         where pp.attached and (a.seen_at is null or pp.seen_at > a.seen_at) \
+         where pp.attached and not pp.unreported and (a.seen_at is null or pp.seen_at > a.seen_at) \
          order by pp.seen_at, p.id, pp.position",
     ))
     .fetch_all(&mut *tx)

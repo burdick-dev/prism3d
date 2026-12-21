@@ -122,6 +122,40 @@ test("linked cards use the private binding when local or cloud readings lead, ev
   expect(successfulPrinterList()).toEqual([{ ...local, status: "unavailable" }]);
 });
 
+test("a PrusaLink camera replaces the cloud photo across layouts and status fallback", async () => {
+  const { api, click, stream } = open(linked, [local]);
+  await screen.findByText(/PrusaLink \+ Prusa Connect · synced/);
+  await click(view.name);
+  const url = await photoUrl();
+  const withCamera = { ...local, camera: { kind: "rtsp", shown: "rtsp://camera.local/live" } };
+  await act(async () => stream.send("printer", withCamera));
+  await screen.findByRole("button", { name: `Camera on ${local.name}` });
+  expect(resolveObjectURL(url)).toBeUndefined();
+  expect(screen.queryByRole("img", image)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh snapshot" })).toBeNull();
+  expect(screen.queryByText("Private · Prusa Connect")).toBeNull();
+  await click("Compact");
+  expect(screen.queryByRole("button", view)).toBeNull();
+  await click("Cameras");
+  expect(screen.queryByRole("button", view)).toBeNull();
+  await click("Cards");
+  await act(async () => stream.send("printer", { ...withCamera, status: "unavailable" }));
+  await screen.findByText(/Prusa Connect only · synced/);
+  expect(screen.queryByRole("button", view)).toBeNull();
+  await act(async () => stream.send("printer", local));
+  await screen.findByRole("button", view);
+  expect(screen.queryByRole("img", image)).toBeNull();
+  expect(api.sent("POST", photo)).toHaveLength(1);
+});
+
+test("a linked PrusaLink camera suppresses cloud snapshots even with a private Buddy3D override", async () => {
+  const { api } = open({ ...linked, ...buddy }, [{ ...local, camera: { kind: "mjpeg", shown: "" } }]);
+  await screen.findByRole("button", { name: `Camera on ${local.name}` });
+  await screen.findByText(/PrusaLink \+ Prusa Connect/);
+  expect(screen.queryAllByRole("button", view)).toHaveLength(0);
+  expect(api.sent("POST", photo)).toEqual([]);
+});
+
 test("a failed Buddy3D stream leaves a distinct manual choice, not an automatic cloud fallback", async () => {
   const { api, click } = open({ ...linked, ...buddy }, [local]);
   await click(`Camera on ${local.name}`);

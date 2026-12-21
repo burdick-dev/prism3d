@@ -119,7 +119,9 @@ If PrusaLink stops answering, **Prusa Connect only** means monitoring is read-on
 
 ### Prusa Connect snapshots
 
-On a printer connected to your Prusa account, choose **View snapshot** to request the last picture uploaded to Prusa Connect. No camera IP is needed. The picture is private to your profile. Check its age: **Stale** means the picture is at least five minutes old. **Refresh snapshot** asks for the latest upload, not a new capture.
+On a printer connected to your Prusa account, choose **View snapshot** to request the last picture uploaded to Prusa Connect. No camera IP is needed. If a linked PrusaLink printer has a camera configured, Prism3D hides the Connect picture and its controls, even while PrusaLink is offline.
+
+The picture is private to your profile. Check its age: **Stale** means the picture is at least five minutes old. **Refresh snapshot** asks for the latest upload, not a new capture.
 
 Choose **Close** to discard the picture. To turn off the option for a printer, open **… → Edit printer** (or **Manage Prusa Connect** on a linked printer), clear **Prusa Connect snapshots** and save. This does not change your local video feed or the camera's uploads to Prusa.
 

@@ -154,6 +154,11 @@ pub async fn add_spools(
 ) -> Result<Vec<Added>, Failure> {
     let mut ready = prepared(state, form).await?;
     if ready.spools.rfid_tag.is_some() {
+        if !state.mode.has_printers() {
+            return Err(Failure::Refused(
+                "An RFID slot requires a workshop printer.".into(),
+            ));
+        }
         printer_places::sync(&state.pool).await?;
     }
     let mut transaction = state.pool.begin().await?;

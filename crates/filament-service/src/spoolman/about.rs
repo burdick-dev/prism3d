@@ -11,7 +11,6 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use serde_json::Value;
 use serde_json::json;
-use sqlx::PgPool;
 
 use super::message;
 use super::spools::invalid;
@@ -48,8 +47,8 @@ pub async fn health() -> Json<Value> {
 }
 
 /// Each place's name, in the workshop's order, as one name a client may give a spool.
-async fn names(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
-    let places = places::named(pool).await?;
+async fn names(state: &AppState) -> Result<Vec<String>, sqlx::Error> {
+    let places = places::named(state).await?;
     let mut names: Vec<String> = Vec::new();
     for (_, name) in places {
         if !names.contains(&name) {
@@ -62,13 +61,13 @@ async fn names(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
 /// The code of the place a client's `location` names, case ignored: `None` for no location,
 /// which takes a spool out of every place, or the 400 for a name no place, or several, has.
 pub async fn place_named(
-    pool: &PgPool,
+    state: &AppState,
     location: Option<&str>,
 ) -> Result<Result<Option<String>, Response>, sqlx::Error> {
     let Some(name) = location.map(str::trim).filter(|name| !name.is_empty()) else {
         return Ok(Ok(None));
     };
-    let places = places::named(pool).await?;
+    let places = places::named(state).await?;
     let codes: Vec<&String> = places
         .iter()
         .filter(|(_, place)| place.trim().to_lowercase() == name.to_lowercase())
@@ -91,7 +90,7 @@ pub async fn place_named(
 }
 
 pub async fn locations(State(state): State<AppState>) -> Result<Json<Value>, Failure> {
-    Ok(Json(json!(names(&state.pool).await?)))
+    Ok(Json(json!(names(&state).await?)))
 }
 
 /// The extra fields of vendors, filaments or spools: none, since Prism3D defines none.
@@ -109,7 +108,7 @@ pub async fn setting(
     Path(key): Path<String>,
 ) -> Result<Response, Failure> {
     if key == "locations" {
-        let value = json!(names(&state.pool).await?).to_string();
+        let value = json!(names(&state).await?).to_string();
         let answer = json!({ "value": value, "is_set": true, "type": "array" });
         return Ok(Json(answer).into_response());
     }

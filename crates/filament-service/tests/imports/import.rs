@@ -72,8 +72,7 @@ const FILE: &str = r##"[
      "color": "Galaxy Black", "rgb": "#111111"}
 ]"##;
 
-/// Rack A, and the printer H3C with its AMS. Answers the codes of Rack A and the AMS.
-async fn workshop(service: &Service) -> (String, String) {
+async fn rack_a(service: &Service) -> String {
     let (status, rack) = service
         .post(
             "/api/filament/places",
@@ -81,6 +80,14 @@ async fn workshop(service: &Service) -> (String, String) {
         )
         .await;
     assert_eq!(status, 201, "{rack}");
+    let code = rack["code"].as_str().unwrap_or_default();
+    assert_eq!(code.len(), 3, "{rack}");
+    code.to_string()
+}
+
+/// Rack A, and the printer H3C with its AMS. Answers the codes of Rack A and the AMS.
+async fn workshop(service: &Service) -> (String, String) {
+    let rack = rack_a(service).await;
     for statement in [
         "insert into printers (id, name, model) values \
          ('00000000-0000-0000-0000-000000000001', 'H3C', 'H3C')",
@@ -96,9 +103,7 @@ async fn workshop(service: &Service) -> (String, String) {
     // Reading the places adds the printer's External holder now, before a test counts what is
     // stored, rather than whenever the service's background watch gets to it.
     service.get("/api/filament/places").await;
-    let code = rack["code"].as_str().unwrap_or_default();
-    assert_eq!(code.len(), 3, "{rack}");
-    (code.to_string(), "HAM".to_string())
+    (rack, "HAM".to_string())
 }
 
 async fn preview(service: &Service, file: &str) -> Value {
@@ -579,6 +584,17 @@ const CHOSEN: &str = r##"[
 async fn unmapped_locations_default_to_holding_not_the_busiest_shelf() {
     let service = service().await;
     let (rack, _) = workshop(&service).await;
+    check_import_locations(&service, &rack, "on_printer").await;
+}
+
+#[tokio::test]
+async fn standalone_previews_and_imports_locations_without_a_printer_list() {
+    let service = support::standalone().await;
+    let rack = rack_a(&service).await;
+    check_import_locations(&service, &rack, "new").await;
+}
+
+async fn check_import_locations(service: &Service, rack: &str, h3c_kind: &str) {
     service
         .add(json!({
             "color_id": JADE_WHITE, "starting_weight_grams": 250, "bought_as": "spool",
@@ -590,15 +606,23 @@ async fn unmapped_locations_default_to_holding_not_the_busiest_shelf() {
         moss("b", json!({ "location": "Shelf: Rack" })),
         moss("c", json!({ "location": "Shelf: Garage" })),
         moss("d", json!({ "location": "Shelf: AMS 1" })),
+        moss("h", json!({ "location": "Shelf: H3C" })),
         moss("e", json!({})),
     ]);
-    let (status, answer) = import(&service, &file, json!({})).await;
+    let shown = preview(service, &file).await;
+    let locations = &shown["places"]["locations"];
+    assert_eq!(locations[0]["place"]["code"], rack);
+    assert_eq!(locations[3]["kind"], "on_printer", "AMS in the file");
+    assert_eq!(locations[4]["text"], "H3C");
+    assert_eq!(locations[4]["kind"], h3c_kind);
+
+    let (status, answer) = import(service, &file, json!({})).await;
     assert_eq!(status, 201, "{answer}");
     assert_eq!(answer["places_created"], 0);
-    let spools = spools(&service).await;
+    let spools = spools(service).await;
     assert_eq!(spools[1]["place"], "Rack A");
     let held: Vec<&Value> = spools[2..].iter().map(|spool| &spool["place"]).collect();
-    assert_eq!(held, [&Value::Null; 4]);
+    assert_eq!(held, [&Value::Null; 5]);
 }
 
 #[tokio::test]

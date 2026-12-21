@@ -65,14 +65,34 @@ fn codes(page: &Value) -> Vec<String> {
 
 #[tokio::test]
 async fn only_a_token_with_places_read_reads_places() {
-    let service = service().await;
+    check_places_scope(service().await).await;
+}
+
+#[tokio::test]
+async fn standalone_only_lists_and_opens_places_with_places_read() {
+    check_places_scope(support::standalone().await).await;
+}
+
+async fn check_places_scope(service: Service) {
+    let shelf = add(&service, json!({ "name": "Shelf A", "kind": "shelf" })).await;
+    let path = format!("/places/{shelf}");
     let other = public::client(&service, &["spools:read"]).await;
     let (status, _) = public::get(&service, None, LIST, LIST).await;
     assert_eq!(status, 401);
     let (status, problem) = public::get(&service, Some(&other.token), LIST, LIST).await;
     assert_eq!(status, 403, "{problem}");
-    let (status, _) = public::get(&service, Some(&other.token), ONE, "/places/AM2").await;
+    let (status, _) = public::get(&service, Some(&other.token), ONE, &path).await;
     assert_eq!(status, 403);
+
+    let reader = public::client(&service, &["places:read"]).await;
+    let (status, page) = public::get(&service, Some(&reader.token), LIST, LIST).await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(codes(&page), [shelf]);
+    let (status, place) = public::get(&service, Some(&reader.token), ONE, &path).await;
+    assert_eq!(status, 200, "{place}");
+    assert_eq!(place, page["items"][0]);
+    assert_eq!(place["name"], "Shelf A");
+    assert_eq!(place["printer"], Value::Null);
 }
 
 /// A shelf with one spool, a cabinet with a dehumidifier and a dryer, put in the order dryer,

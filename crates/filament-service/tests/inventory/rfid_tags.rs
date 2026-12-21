@@ -67,6 +67,34 @@ fn codes(answer: &Value, list: &str) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn standalone_omits_printer_discovery_and_refuses_to_add_a_spool_by_rfid() {
+    let service = support::standalone().await;
+    for path in [
+        "/api/filament/printer-slot",
+        "/api/filament/rfid-tags/unlinked",
+    ] {
+        assert_eq!(service.fetch(path).await.status(), 404, "{path}");
+    }
+
+    let form = new_spool(in_ams(TAG, 3));
+    let (status, answer) = service.post("/api/filament/spools", form).await;
+    assert_eq!(status, 422, "{answer}");
+    assert_eq!(count(&service).await, 0);
+    assert_eq!(
+        service.get("/api/filament/places").await["places"],
+        json!([])
+    );
+
+    let code = spool(&service, BASIC_RED).await;
+    let path = format!("/api/filament/spools/{code}");
+    let before = service.get(&path).await;
+    assert_eq!(before["tags"], json!([]));
+    let (status, answer) = link(&service, &code, in_ams(TAG, 3)).await;
+    assert_eq!(status, 404, "{answer}");
+    assert_eq!(service.get(&path).await, before);
+}
+
+#[tokio::test]
 async fn a_new_spool_takes_a_tag_only_while_the_printer_reads_it_in_that_slot() {
     let service = service().await;
     service.reads(H2D, "ams:0", 3, Some(TAG)).await;

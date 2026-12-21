@@ -24,7 +24,6 @@ use crate::Failure;
 use crate::details::Stored;
 use crate::details::entry;
 use crate::details::stored;
-use crate::printer_moves;
 
 /// A spool is running low below this share of its starting weight.
 const RUNNING_LOW: f64 = 0.25;
@@ -291,13 +290,13 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
 /// Guest reads use the last committed reports from the background watcher.
 /// Never reconcile a printer or expose purchase fields on their behalf.
 pub async fn visible_rows(
-    pool: &PgPool,
+    state: &AppState,
     access: crate::access::Inventory,
 ) -> Result<Vec<Row>, Failure> {
     if access.can_edit {
-        printer_moves::apply(pool).await?;
+        state.reconcile_moves().await?;
     }
-    let mut rows = rows(pool).await?;
+    let mut rows = rows(&state.pool).await?;
     if !access.can_edit {
         for row in &mut rows {
             row.seller = None;
@@ -311,7 +310,7 @@ pub async fn list(
     State(state): State<AppState>,
     axum::Extension(access): axum::Extension<crate::access::Inventory>,
 ) -> Result<Response, Failure> {
-    let rows = visible_rows(&state.pool, access).await?;
+    let rows = visible_rows(&state, access).await?;
     let mut shelf = shelf(rows, &state.catalog);
     let (used_up, on_order): (i64, i64) = sqlx::query_as(
         "select count(*) filter (where archived_at is not null and removed_at is null), \

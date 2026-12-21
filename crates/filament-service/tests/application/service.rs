@@ -1,6 +1,6 @@
 //! The filament service against a disposable Postgres.
 
-use filament_service::Settings;
+use filament_service::{Mode, Settings};
 use sqlx::PgPool;
 
 async fn table_exists(pool: &PgPool, name: &str) -> bool {
@@ -13,6 +13,7 @@ async fn table_exists(pool: &PgPool, name: &str) -> bool {
 
 fn settings(database_url: &str) -> Settings {
     Settings {
+        mode: Mode::Bundled,
         database_url: database_url.to_string(),
         public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
@@ -142,6 +143,17 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise(
     assert_eq!(chosen.catalog, std::path::Path::new("/data/catalog"));
     assert_eq!(chosen.web_root, std::path::Path::new("/srv/filament"));
     assert_eq!(chosen.tailscale_api, "http://127.0.0.1:9100");
+}
+
+#[tokio::test]
+async fn standalone_refuses_a_public_listener_before_opening_the_database() {
+    let mut standalone = settings("postgres://unused");
+    standalone.mode = Mode::Standalone;
+    standalone.bind = "0.0.0.0:8080".parse().unwrap();
+    assert_eq!(
+        filament_service::start(&standalone).await.unwrap_err(),
+        "standalone FILAMENT_BIND must be a loopback address"
+    );
 }
 
 #[tokio::test]

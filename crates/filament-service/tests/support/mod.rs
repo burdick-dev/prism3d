@@ -47,6 +47,14 @@ pub async fn service() -> Service {
     service_on(test_support::migrated_by_prism3d().await).await
 }
 
+#[allow(dead_code)]
+pub async fn standalone() -> Service {
+    let postgres = test_support::postgres().await;
+    let mut settings = settings(&postgres.url, test_support::catalog().to_path_buf());
+    settings.mode = filament_service::Mode::Standalone;
+    started(postgres, settings).await
+}
+
 /// The service on a database a test prepared, such as one holding rows an older migration left.
 pub async fn service_on(postgres: test_support::Postgres) -> Service {
     service_with(postgres, test_support::catalog().to_path_buf()).await
@@ -86,6 +94,7 @@ async fn started(postgres: test_support::Postgres, settings: Settings) -> Servic
 
 fn settings(url: &str, catalog: std::path::PathBuf) -> Settings {
     Settings {
+        mode: filament_service::Mode::Bundled,
         database_url: url.to_string(),
         public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),

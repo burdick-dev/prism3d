@@ -21,6 +21,7 @@ struct Service {
 async fn service() -> Service {
     let postgres = test_support::migrated_by_prism3d().await;
     let settings = Settings {
+        mode: filament_service::Mode::Bundled,
         database_url: postgres.url.clone(),
         public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),

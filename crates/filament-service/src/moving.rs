@@ -278,6 +278,11 @@ pub async fn put(
     let Json(Confirmed { form, expected }) = form?;
     let mut change = state.pool.begin().await?;
     if let Some(expected) = expected {
+        if !state.mode.has_printers() && expected.requires_printer() {
+            return Err(Failure::Refused(
+                "This move requires a workshop printer.".into(),
+            ));
+        }
         expected.check(&mut change, &form, &code).await?;
     }
     move_to(&mut change, &code, &form).await?;

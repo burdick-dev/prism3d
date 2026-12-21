@@ -218,6 +218,6 @@ pub async fn link(
         .collect::<Result<Vec<_>, _>>()?;
     store_links(&mut change, form.color_id, &links).await?;
     change.commit().await?;
-    let spools = one_spool::load_many(&state.pool, &codes).await?;
+    let spools = one_spool::load_many(&state, &codes).await?;
     Ok(Json(json!({ "spools": spools })).into_response())
 }

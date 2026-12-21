@@ -10,9 +10,9 @@ use filament::details::Details;
 use filament::details::MeasurementDetails;
 use serde::Serialize;
 use sqlx::PgConnection;
-use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::stored;
@@ -166,13 +166,13 @@ pub struct Spool {
 }
 
 /// The spool with `code`, or `None` when no spool has it.
-pub async fn load(pool: &PgPool, code: &str) -> Result<Option<Spool>, Failure> {
-    Ok(load_many(pool, &[code]).await?.pop())
+pub async fn load(state: &AppState, code: &str) -> Result<Option<Spool>, Failure> {
+    Ok(load_many(state, &[code]).await?.pop())
 }
 
 /// The existing spools with these codes, once each in the order they were added, from one snapshot.
-pub async fn load_many(pool: &PgPool, codes: &[&str]) -> Result<Vec<Spool>, Failure> {
-    let mut tx = pool.begin().await?;
+pub async fn load_many(state: &AppState, codes: &[&str]) -> Result<Vec<Spool>, Failure> {
+    let mut tx = state.pool.begin().await?;
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
         .await?;
@@ -199,8 +199,8 @@ pub async fn load_many(pool: &PgPool, codes: &[&str]) -> Result<Vec<Spool>, Fail
         .fetch_all(&mut *tx)
         .await?,
     );
-    let mut drying = drying::runs(&mut tx, &ids).await?;
-    let mut prints = recent_prints::recent(&mut tx, &ids).await?;
+    let mut drying = drying::runs(&mut tx, &ids, state.mode).await?;
+    let mut prints = recent_prints::recent(&mut tx, &ids, state.mode).await?;
     tx.commit().await?;
     Ok(rows
         .into_iter()

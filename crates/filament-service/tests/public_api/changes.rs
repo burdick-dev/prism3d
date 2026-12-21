@@ -81,6 +81,30 @@ impl Stream {
             }
         }
     }
+
+    /// Position reports invalidate all places. The worker may also create an
+    /// AMS or holder, which announces just its code in a separate batch.
+    async fn next_position_event(&mut self) -> String {
+        loop {
+            let (name, data) = self.next().await;
+            if name == "places" && data.get("ids").is_none() {
+                assert_eq!(data, json!({}));
+                return name;
+            }
+            if name == "test-end" {
+                return name;
+            }
+        }
+    }
+
+    // The stream groups notices by kind in sorted order. This marker follows
+    // every places notice committed before it, even within the same batch.
+    async fn mark_report(service: &Service) {
+        sqlx::query("select pg_notify('filament_changes', 'test-end:')")
+            .execute(&service.pool)
+            .await
+            .expect("mark the end of the report");
+    }
 }
 
 /// An event block's name and data; `None` for a comment.
@@ -145,8 +169,10 @@ async fn places_is_refreshed_when_a_report_changes_without_moving_a_spool() {
     service.reads(printer, "ams:0", 1, None).await;
     service.get("/api/filament/places").await;
     let mut stream = Stream::open(&service).await;
+    Stream::mark_report(&service).await;
+    stream.next_of("test-end").await;
     service.reads(printer, "ams:0", 1, Some("AABB")).await;
-    assert_eq!(stream.next_of("places").await, json!({}));
+    assert_eq!(stream.next_position_event().await, "places");
     for attached in [false, true] {
         sqlx::query("update printer_positions set attached = $1 where printer_id = $2")
             .bind(attached)
@@ -154,7 +180,7 @@ async fn places_is_refreshed_when_a_report_changes_without_moving_a_spool() {
             .execute(&service.pool)
             .await
             .expect("change attachment");
-        assert_eq!(stream.next_of("places").await, json!({}));
+        assert_eq!(stream.next_position_event().await, "places");
     }
 }
 
@@ -337,15 +363,11 @@ async fn a_position_note_that_appears_or_goes_with_its_unit_is_announced_and_a_r
     };
 
     write(true).await;
-    stream.next_of("places").await;
-    // A report that changes nothing, then the unit unplugged: only the unplug is announced.
+    assert_eq!(stream.next_position_event().await, "places");
+    // A repeat cannot hide in the unplug's batch or pass merely because the listener is slow.
     write(true).await;
+    Stream::mark_report(&service).await;
+    assert_eq!(stream.next_position_event().await, "test-end");
     write(false).await;
-    stream.next_of("places").await;
-    assert!(
-        tokio::time::timeout(Duration::from_millis(500), stream.next())
-            .await
-            .is_err(),
-        "an unchanged report was announced"
-    );
+    assert_eq!(stream.next_position_event().await, "places");
 }

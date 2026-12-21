@@ -77,6 +77,16 @@ async fn detach(service: &Service, id: &str, binding: &Value) -> (u16, Value) {
 }
 
 #[tokio::test]
+async fn standalone_does_not_offer_workshop_climate_bindings() {
+    let service = support::standalone().await;
+    let shelf = place(&service, "shelf").await;
+    assert_eq!(service.fetch(CLIMATE).await.status(), 404);
+    assert_eq!(put(&service, &shelf, device()).await.0, 404);
+    let binding = json!({ "revision": Uuid::new_v4() });
+    assert_eq!(detach(&service, &shelf, &binding).await.0, 404);
+}
+
+#[tokio::test]
 async fn monitoring_links_readings_without_exposing_device_configuration() {
     let service = connected_service().await;
     let shelf = place(&service, "shelf").await;

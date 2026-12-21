@@ -18,7 +18,6 @@ use super::problem::FieldError;
 use super::problem::Problem;
 use super::tagged;
 use crate::AppState;
-use crate::printer_moves;
 use crate::printer_places::shown_holder;
 
 const SCOPE: &str = "places:read";
@@ -40,7 +39,20 @@ struct Row {
 
 /// The places a client reads, in the workshop's order, then by name: all of them, or the one
 /// with `code`.
-async fn rows(pool: &sqlx::PgPool, code: Option<&str>) -> Result<Vec<Row>, sqlx::Error> {
+async fn rows(state: &AppState, code: Option<&str>) -> Result<Vec<Row>, sqlx::Error> {
+    state.reconcile_moves().await?;
+    if !state.mode.has_printers() {
+        return sqlx::query_as(
+            "select p.code, p.name, p.kind, p.column_count, p.row_count, p.position_count, \
+             p.dehumidifier, p.printer_id, null::text as printer_name, \
+             (select count(*) from spools s where s.place_id = p.id and s.archived_at is null) \
+             as spool_count from places p where ($1::text is null or p.code = $1) \
+             and p.kind in ('shelf', 'cabinet', 'dryer') order by p.position, lower(p.name), p.id",
+        )
+        .bind(code)
+        .fetch_all(&state.pool)
+        .await;
+    }
     sqlx::query_as(concat!(
         "select p.code, place_name(p.name, p.label, pr.name) as name, p.kind, p.column_count, \
          p.row_count, p.position_count, p.dehumidifier, p.printer_id, pr.name as printer_name, \
@@ -53,15 +65,14 @@ async fn rows(pool: &sqlx::PgPool, code: Option<&str>) -> Result<Vec<Row>, sqlx:
         ")) order by p.position, lower(place_name(p.name, p.label, pr.name)), p.id",
     ))
     .bind(code)
-    .fetch_all(pool)
+    .fetch_all(&state.pool)
     .await
 }
 
 /// Each place a client may name, as its code and name, in the workshop's order: the places the
 /// list answers, for the Spoolman-compatible API's locations (ADR 0014).
-pub(crate) async fn named(pool: &sqlx::PgPool) -> Result<Vec<(String, String)>, sqlx::Error> {
-    printer_moves::apply(pool).await?;
-    let places = rows(pool, None).await?;
+pub(crate) async fn named(state: &AppState) -> Result<Vec<(String, String)>, sqlx::Error> {
+    let places = rows(state, None).await?;
     Ok(places.into_iter().map(|row| (row.code, row.name)).collect())
 }
 
@@ -106,8 +117,7 @@ pub async fn list(
     if !errors.is_empty() {
         return Err(Problem::invalid(errors));
     }
-    printer_moves::apply(&state.pool).await?;
-    let places: Vec<Row> = rows(&state.pool, None)
+    let places: Vec<Row> = rows(&state, None)
         .await?
         .into_iter()
         .filter(|row| kind.is_none_or(|kind| row.kind == kind))
@@ -128,9 +138,8 @@ pub async fn one(
     Path(code): Path<String>,
 ) -> Result<Response, Problem> {
     caller.needs(SCOPE)?;
-    printer_moves::apply(&state.pool).await?;
     let code = crate::places::normal(&code);
-    let place = rows(&state.pool, Some(&code))
+    let place = rows(&state, Some(&code))
         .await?
         .pop()
         .ok_or_else(|| Problem::not_found(format!("No place has the code {code}.")))?;

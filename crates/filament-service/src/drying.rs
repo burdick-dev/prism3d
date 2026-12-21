@@ -309,32 +309,44 @@ pub struct RunPlace {
     name: String,
 }
 
+// Only the bundled query may reference the workshop's AMS reports.
+macro_rules! runs_with_unit {
+    ($unit:literal) => {
+        concat!(
+            "select e.id, p.code as place_code, p.name as place_name, e.started_at, e.temperature_celsius, \
+             e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
+             e.ams_spot_id is not null as from_ams, ",
+            $unit,
+            " as unit, array_agg(des.spool_id) filter (where des.spool_id = any($1)) as requested_spools, \
+             array_agg(s.code order by s.number) as codes, array_agg(",
+            stored!(),
+            " order by s.number) as details \
+             from drying_entries e join drying_entry_spools des on des.drying_entry_id = e.id \
+             join spools s on s.id = des.spool_id \
+             left join places p on p.id = e.place_id \
+             where e.id in (select drying_entry_id from drying_entry_spools where spool_id = any($1)) \
+             group by e.id, p.code, p.name order by e.started_at desc, e.id",
+        )
+    };
+}
+
 /// Each requested spool's runs, newest first. Each run still names all its spools.
 pub async fn runs(
     connection: &mut PgConnection,
     spools: &[Uuid],
+    mode: crate::Mode,
 ) -> Result<HashMap<Uuid, Vec<Run>>, sqlx::Error> {
-    let rows: Vec<RunRow> = sqlx::query_as(concat!(
-        "select e.id, p.code as place_code, p.name as place_name, e.started_at, e.temperature_celsius, \
-         e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
-         e.ams_spot_id is not null as from_ams, r.unit_name as unit, \
-         array_agg(des.spool_id) filter (where des.spool_id = any($1)) as requested_spools, \
-         array_agg(s.code order by s.number) as codes, \
-         array_agg(",
-        stored!(),
-        " order by s.number) as details \
-         from drying_entries e \
-         join drying_entry_spools des on des.drying_entry_id = e.id \
-         join spools s on s.id = des.spool_id \
-         left join places p on p.id = e.place_id \
-         left join ams_drying_spots ads on ads.id = e.ams_spot_id \
-         left join ams_drying_runs r on r.id = ads.run_id \
-         where e.id in (select drying_entry_id from drying_entry_spools where spool_id = any($1)) \
-         group by e.id, p.code, p.name, r.unit_name order by e.started_at desc, e.id",
-    ))
-    .bind(spools)
-    .fetch_all(&mut *connection)
-    .await?;
+    let query = match mode {
+        crate::Mode::Standalone => runs_with_unit!("null::text"),
+        crate::Mode::Bundled => runs_with_unit!(
+            "(select r.unit_name from ams_drying_spots ads \
+             join ams_drying_runs r on r.id = ads.run_id where ads.id = e.ams_spot_id)"
+        ),
+    };
+    let rows: Vec<RunRow> = sqlx::query_as(query)
+        .bind(spools)
+        .fetch_all(&mut *connection)
+        .await?;
     let mut grouped: HashMap<_, Vec<_>> = HashMap::new();
     for row in rows {
         let run = Run {

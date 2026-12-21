@@ -196,7 +196,7 @@ pub async fn add(State(state): State<AppState>, body: Bytes) -> Result<Response,
         let said = format!("No filament with ID {} found.", asked.filament);
         return Ok(message(StatusCode::BAD_REQUEST, &said));
     };
-    let place = match place_named(&state.pool, asked.location.as_deref()).await? {
+    let place = match place_named(&state, asked.location.as_deref()).await? {
         Ok(place) => place,
         Err(refused) => return Ok(refused),
     };

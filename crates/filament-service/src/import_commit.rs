@@ -82,7 +82,7 @@ async fn apply(
     spools: &[ImportedSpool],
 ) -> Result<Added, Failure> {
     only_import(transaction).await?;
-    let yours = yours(transaction, form.source).await?;
+    let yours = yours(transaction, form.source, state.mode).await?;
     let preview = preview(form.source, spools, &state.catalog, &yours)?;
     let commit = commit(spools, &preview, &form.choices, &yours, &state.catalog)?;
     store(transaction, form.source, &commit).await

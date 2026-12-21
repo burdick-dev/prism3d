@@ -181,19 +181,23 @@ async fn join(client: &Client, base: &str, code: &str) -> String {
     cookie(&done).to_owned()
 }
 
-async fn host(
-    db: &test_support::Postgres,
-    key: cookie::SessionKey,
-    providers: Vec<prism3d_identity::Provider>,
-) -> String {
-    let mut settings = Settings::from_lookup(|name| match name {
+fn settings(db: &test_support::Postgres) -> Settings {
+    Settings::from_lookup(|name| match name {
         "DATABASE_URL" => Some(db.url.clone()),
         "PRISM3D_PUBLIC_URL" => Some("http://localhost:18080".into()),
         "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
         "FILAMENT_CATALOG" | "FILAMENT_WEB_ROOT" => Some("/nonexistent".into()),
         _ => None,
     })
-    .unwrap();
+    .unwrap()
+}
+
+async fn host(
+    db: &test_support::Postgres,
+    key: cookie::SessionKey,
+    providers: Vec<prism3d_identity::Provider>,
+) -> String {
+    let mut settings = settings(db);
     assert!(start_with_identity(&settings, key, vec![]).await.is_err());
     settings.mode = Mode::Standalone;
     let (listener, router) = start_with_identity(&settings, key, providers)
@@ -208,6 +212,81 @@ fn session_key() -> cookie::SessionKey {
     let mut key = [0; 32];
     getrandom::fill(&mut key).unwrap();
     key
+}
+
+#[tokio::test]
+async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
+    let db = test_support::postgres().await;
+    let mut settings = settings(&db);
+    settings.mode = Mode::Standalone;
+    settings.web_root = super::web::build();
+    let (listener, router) = start_with_identity(&settings, session_key(), vec![provider().await])
+        .await
+        .unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(filament_service::serve(listener, router));
+    let client = Client::builder().redirect(Policy::none()).build().unwrap();
+    for path in [
+        "/login",
+        "/filament",
+        "/filament/places",
+        "/filament/s/K7Q2M",
+    ] {
+        let response = client.get(format!("{base}{path}")).send().await.unwrap();
+        assert_eq!(response.status(), 200, "{path}");
+        let body = response.text().await.unwrap();
+        assert!(
+            body.contains(r#"data-filament-host="standalone""#),
+            "{path}"
+        );
+        assert!(body.contains("<title>Filament by Prism3D</title>"));
+    }
+    let url = format!("{base}/settings?category=filament");
+    let denied = client
+        .get(&url)
+        .header("x-prism3d-role", "admin")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), 303);
+    assert_eq!(
+        denied.headers()[header::LOCATION],
+        "/login?next=%2Fsettings%3Fcategory%3Dfilament"
+    );
+
+    let code = profiles::setup_code(&db.pool).await.unwrap().unwrap();
+    let session = join(&client, &base, &code).await;
+    let allowed = client
+        .get(&url)
+        .header(header::COOKIE, session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(allowed.status(), 200);
+    assert_eq!(
+        allowed.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
+    assert!(
+        allowed
+            .text()
+            .await
+            .unwrap()
+            .contains(r#"data-filament-host="standalone""#)
+    );
+
+    let index = settings.web_root.join("index.html");
+    std::fs::write(&index, "<title>Old build</title>").unwrap();
+    let error = start_with_identity(&settings, session_key(), vec![])
+        .await
+        .unwrap_err();
+    assert!(error.contains("host marker"));
+    std::fs::write(index, [0xff]).unwrap();
+    let error = start_with_identity(&settings, session_key(), vec![])
+        .await
+        .unwrap_err();
+    assert!(error.contains("cannot read Filament index"));
+    std::fs::remove_dir_all(settings.web_root).unwrap();
 }
 
 #[tokio::test]

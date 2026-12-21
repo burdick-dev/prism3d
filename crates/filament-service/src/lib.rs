@@ -331,10 +331,12 @@ fn app(state: AppState, web_root: &Path, host: Option<prism3d_identity::Host>) -
     let clients =
         api_clients::routes().route_layer(axum::middleware::from_fn(access::administration));
     let public = api_token::routes().merge(public_api::routes());
-    let pages = web::pages(web_root, state.clone());
     let routes = match host {
-        Some(host) => standalone::routes(host, private, clients, public, pages),
-        None => private.merge(clients).merge(public).merge(pages),
+        Some(host) => standalone::routes(host, private, clients, public, state.clone()),
+        None => private
+            .merge(clients)
+            .merge(public)
+            .merge(web::bundled(web_root, state.clone())),
     };
     routes
         // Don't let a cache reuse a Member's purchase details or an Admin's settings.

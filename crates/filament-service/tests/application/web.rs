@@ -7,12 +7,12 @@ use filament::catalog::Catalog;
 use sqlx::PgPool;
 
 /// A build as Vite writes it: the page, and its hashed assets.
-fn build() -> PathBuf {
+pub(super) fn build() -> PathBuf {
     let root = std::env::temp_dir().join(format!("filament-web-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(root.join("assets")).expect("assets");
     std::fs::write(
         root.join("index.html"),
-        "<!doctype html><title>Filament</title>",
+        r#"<!doctype html><html data-filament-host="bundled"><title>Filament · Prism3D</title><div id="root"></div></html>"#,
     )
     .expect("page");
     std::fs::write(root.join("assets/app-1a2b.js"), "console.log('filament')").expect("script");
@@ -62,7 +62,8 @@ async fn every_page_of_the_app_is_its_index_and_assets_are_files() {
         let (status, kind, body) = get(&address, page).await;
         assert_eq!(status, 200, "{page}");
         assert!(kind.starts_with("text/html"), "{page}: {kind}");
-        assert!(body.contains("<title>Filament</title>"), "{page}");
+        assert!(body.contains(r#"data-filament-host="bundled""#), "{page}");
+        assert!(body.contains("<title>Filament · Prism3D</title>"), "{page}");
     }
     let (status, kind, body) = get(&address, "/filament/assets/app-1a2b.js").await;
     assert_eq!((status, body.as_str()), (200, "console.log('filament')"));
@@ -72,6 +73,8 @@ async fn every_page_of_the_app_is_its_index_and_assets_are_files() {
     assert_eq!(get(&address, "/filament/assets/gone.js").await.0, 404);
     // Nothing outside /filament is served from the build.
     assert_eq!(get(&address, "/index.html").await.0, 404);
+    assert_eq!(get(&address, "/settings").await.0, 404);
+    assert_eq!(get(&address, "/login").await.0, 404);
     std::fs::remove_dir_all(root).expect("clean up");
 }
 

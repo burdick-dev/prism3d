@@ -24,6 +24,7 @@ jpeg-encoder = "0.7.1"
 jsonwebtoken = { version = "12.0", features = ["rust_crypto"] }
 miniz_oxide = "0.9.1"
 openh264 = "0.9.10"
+prism3d-identity = { path = "../identity" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots", "stream"] }
 retina = "0.4.22"
 roxmltree = "0.21"

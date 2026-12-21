@@ -3,9 +3,8 @@
 //! registered, and kept only as a hash. A client belongs to the workshop, not to whoever registered
 //! it, and anyone who can change settings can revoke it.
 //!
-//! While the workshop runs without sign-in there are no clients to register or list: the proxy
-//! lets these routes through only with a signed-in person's profile, and this service refuses a
-//! request that arrives without one.
+//! The proxy requires workshop-wide sign-in and the shared administration middleware
+//! verifies the forwarded Admin identity for all three routes.
 
 mod scope;
 pub mod secret;
@@ -16,7 +15,6 @@ use axum::Router;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
@@ -31,9 +29,6 @@ use crate::Failure;
 pub use scope::SCOPES;
 pub use scope::parse as parse_scopes;
 
-/// The header the proxy sets to the signed-in person's profile, after removing any the caller sent.
-const PROFILE: &str = "x-prism3d-profile";
-
 /// The longest name a client may have.
 const NAME_LIMIT: usize = 80;
 
@@ -43,26 +38,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/filament/clients/{id}", delete(revoke))
 }
 
-/// Refuses a request the proxy did not let through for a signed-in person.
-fn signed_in(headers: &HeaderMap) -> Result<(), Response> {
-    let profile = headers
-        .get(PROFILE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| Uuid::parse_str(value).ok());
-    match profile {
-        Some(_) => Ok(()),
-        None => Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "Turn on sign-in to register API clients." })),
-        )
-            .into_response()),
-    }
-}
-
-async fn list(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, Failure> {
-    if let Err(refused) = signed_in(&headers) {
-        return Ok(refused);
-    }
+async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     let clients = store::list(&state.pool).await?;
     Ok(Json(json!({ "clients": clients, "scopes": SCOPES })).into_response())
 }
@@ -94,12 +70,8 @@ fn checked(registration: &Registration) -> Result<(String, Vec<String>), Failure
 
 async fn register(
     State(state): State<AppState>,
-    headers: HeaderMap,
     registration: Result<Json<Registration>, JsonRejection>,
 ) -> Result<Response, Failure> {
-    if let Err(refused) = signed_in(&headers) {
-        return Ok(refused);
-    }
     let Json(registration) = registration?;
     let (name, scopes) = checked(&registration)?;
     let (secret, secret_hash) = secret::fresh();
@@ -111,14 +83,7 @@ async fn register(
     Ok((StatusCode::CREATED, Json(answer)).into_response())
 }
 
-async fn revoke(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(id): Path<Uuid>,
-) -> Result<Response, Failure> {
-    if let Err(refused) = signed_in(&headers) {
-        return Ok(refused);
-    }
+async fn revoke(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {
     if store::revoke(&state.pool, id).await? {
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {

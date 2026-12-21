@@ -7,9 +7,10 @@ use reqwest::{Client, Response, StatusCode, multipart};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{request, with_key};
+use super::{request, u1_metadata, with_key};
 use crate::printers::protocol::Target;
 use crate::production::Error;
+use crate::production::u1::{Blocker, Slice};
 
 pub(in crate::printers) struct FileTransfer<'a> {
     http: Client,
@@ -40,12 +41,26 @@ impl<'a> FileTransfer<'a> {
         Ok(Self { http, target })
     }
 
-    pub(in crate::printers) async fn check_idle(&self) -> Result<(), Error> {
-        let url = format!(
+    pub(in crate::printers) async fn check_idle(&self, slice: Option<&Slice>) -> Result<(), Error> {
+        let mut url = format!(
             "{}/printer/objects/query?webhooks&print_stats&virtual_sdcard",
             self.target.address
         );
+        if slice.is_some() {
+            // Monitoring can use a stale product cache and fallback sizes.
+            // For staging require a fresh U1 report and live per-head data.
+            u1_metadata::product(self.target.address, self.target.secret)
+                .await
+                .and_then(|product| product.firmware)
+                .ok_or(Blocker::Machine)?;
+            url.push_str(
+                "&print_task_config=extruder_map_table,filament_type,filament_exist\
+                          &extruder=nozzle_diameter&extruder1=nozzle_diameter\
+                          &extruder2=nozzle_diameter&extruder3=nozzle_diameter",
+            );
+        }
         let response = request(&self.http, &url, self.target.secret)
+            .header("Cache-Control", "no-cache")
             .send()
             .await
             .map_err(|_| Error::Unavailable)?;
@@ -56,6 +71,9 @@ impl<'a> FileTransfer<'a> {
             || status["virtual_sdcard"]["is_active"] != false
         {
             return Err(Error::Conflict);
+        }
+        if let Some(slice) = slice {
+            check_u1(status, slice)?;
         }
         Ok(())
     }
@@ -115,6 +133,33 @@ impl<'a> FileTransfer<'a> {
         }
         Ok(())
     }
+}
+
+fn check_u1(status: &Value, slice: &Slice) -> Result<(), Blocker> {
+    let feeds = &status["print_task_config"];
+    // U1 has 32 logical extruders and four physical feeds. Never substitute
+    // a different head just because the material on it happens to match.
+    let mapping = feeds["extruder_map_table"]
+        .as_array()
+        .ok_or(Blocker::Mapping)?;
+    if mapping.len() != 32 || mapping[slice.tool].as_u64() != Some(slice.tool as u64) {
+        return Err(Blocker::Mapping);
+    }
+    let name = ["extruder", "extruder1", "extruder2", "extruder3"][slice.tool];
+    let diameter = u1_metadata::diameter(&status[name]["nozzle_diameter"]);
+    if diameter != Some(f64::from(slice.nozzle_microns.get()) / 1000.0) {
+        return Err(Blocker::Nozzle);
+    }
+    let loaded = feeds["filament_exist"].as_array().filter(|v| v.len() == 4);
+    let kinds = feeds["filament_type"].as_array().filter(|v| v.len() == 4);
+    if !loaded.is_some_and(|v| v[slice.tool] == true)
+        || !kinds
+            .and_then(|v| v[slice.tool].as_str())
+            .is_some_and(|kind| kind.trim().eq_ignore_ascii_case(&slice.material))
+    {
+        return Err(Blocker::Filament);
+    }
+    Ok(())
 }
 
 fn filename(id: Uuid) -> String {

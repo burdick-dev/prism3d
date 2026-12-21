@@ -1,5 +1,8 @@
 //! Authorize a transfer of the exact claimed original. The workflow owns
 //! the durable destination; only the printer session may contact the device.
+#[cfg(unix)]
+pub(super) mod bed;
+
 use axum::http::HeaderMap;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
@@ -26,7 +29,7 @@ pub(crate) enum Receipt {
     UnexpectedPrint,
 }
 
-#[derive(sqlx::FromRow, PartialEq)]
+#[derive(Clone, sqlx::FromRow, PartialEq)]
 struct Input {
     submitter: Uuid,
     request_id: Uuid,
@@ -46,10 +49,14 @@ struct Reservation {
     demand: jobs::Demand,
     transfer_id: Option<Uuid>,
     transfer_receipt: Option<Receipt>,
+    #[sqlx(skip)]
+    bed_revision: Uuid,
 }
 
 pub(crate) struct Transfer {
     selection: Selection,
+    #[cfg(unix)]
+    review: Option<bed::BedReview>,
     pub bytes: Bytes,
     pub checksum: String,
 }
@@ -60,6 +67,8 @@ pub(super) struct Selection {
     input: Input,
     #[cfg(unix)]
     pub(super) staging: Option<super::ArtifactStaging>,
+    #[cfg(unix)]
+    verified: Option<Uuid>,
 }
 
 /// Trusted workflow only. Supply the inspected, authorized Projects original
@@ -73,7 +82,9 @@ pub async fn stage_gcode(
 ) -> Result<Staged, Error> {
     Selection::load(state, headers, job)
         .await?
-        .send(state, bytes)
+        .transfer(bytes)
+        .await?
+        .send(state)
         .await
 }
 
@@ -84,7 +95,16 @@ impl Selection {
         job: Uuid,
     ) -> Result<Self, Error> {
         let (mut tx, caller) = begin(state, headers, Action::Submit).await?;
-        let input = Reservation::lock(&mut tx, job, &caller).await?.input;
+        let row = Reservation::lock(&mut tx, job, &caller).await?;
+        Self::from_locked(job, caller, row)
+    }
+
+    fn from_locked(
+        job: Uuid,
+        caller: AuthenticatedSession,
+        row: Reservation,
+    ) -> Result<Self, Error> {
+        let input = row.input;
         if input.requirements.format != super::Format::Gcode
             || input.requirements.model.is_none()
             || input.requirements.model != input.printer_model
@@ -98,6 +118,10 @@ impl Selection {
             input,
             #[cfg(unix)]
             staging: None,
+            #[cfg(unix)]
+            verified: row
+                .transfer_id
+                .filter(|_| row.transfer_receipt == Some(Receipt::Verified)),
         })
     }
 
@@ -114,15 +138,15 @@ impl Selection {
         })
     }
 
-    pub(super) async fn send(self, state: &AppState, bytes: Bytes) -> Result<Staged, Error> {
+    pub(super) async fn transfer(self, bytes: Bytes) -> Result<Transfer, Error> {
         let checksum = checked_digest(bytes.clone(), self.input.original_sha256.as_deref()).await?;
-        let printer = self.input.printer_id;
-        let transfer = Transfer {
+        Ok(Transfer {
             selection: self,
+            #[cfg(unix)]
+            review: None,
             bytes,
             checksum,
-        };
-        state.sessions.stage(printer, transfer).await
+        })
     }
 }
 
@@ -147,7 +171,7 @@ impl Reservation {
         job: Uuid,
         caller: &AuthenticatedSession,
     ) -> Result<Self, Error> {
-        let row = sqlx::query_as::<_, Self>(
+        let mut row = sqlx::query_as::<_, Self>(
             "select j.request_id,j.printer_id,j.printer_revision,j.printer_model,j.transfer_id,j.transfer_receipt,
                     r.artifact_id,r.original_sha256,r.requirements,r.assigned_printer,r.copies,
                     s.submitter,s.grant_version
@@ -163,6 +187,7 @@ impl Reservation {
         let current = printers::lock_idle(tx, printer)
             .await?
             .ok_or(Error::Conflict)?;
+        row.bed_revision = current.bed_revision;
         row.demand.authorize(tx, caller, printer).await?;
         if row.transfer_receipt == Some(Receipt::UnexpectedPrint) {
             return Err(Error::UnexpectedPrint);
@@ -178,6 +203,13 @@ impl Reservation {
 }
 
 impl Transfer {
+    pub(super) async fn send(self, state: &AppState) -> Result<Staged, Error> {
+        state
+            .sessions
+            .stage(self.selection.input.printer_id, self)
+            .await
+    }
+
     pub(crate) async fn inspect_u1(&self) -> Result<super::u1::Slice, Error> {
         let bytes = self.bytes.clone();
         let slice = tokio::task::spawn_blocking(move || super::u1::Slice::inspect(&bytes))
@@ -219,6 +251,12 @@ impl Transfer {
             }
         }
         let (mut tx, existing) = self.lock(pool).await?;
+        // Confirming the physical bed is strictly read-only at the device.
+        // Losing a receipt can never turn a confirmation into an upload.
+        #[cfg(unix)]
+        if let Some(review) = &self.review {
+            review.check(&existing)?;
+        }
         if let Some(id) = existing.transfer_id {
             if existing.transfer_receipt != Some(Receipt::Verified) {
                 return Err(Error::ReconciliationRequired);

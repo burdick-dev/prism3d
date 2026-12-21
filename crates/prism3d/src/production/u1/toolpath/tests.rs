@@ -4,6 +4,7 @@ use rust_decimal::Decimal;
 const SETUP: &str =
     "PRINT_START\nG28 X Y\nG90\nM83\nM104 T0 S140\nT0\nM190 S60\nM109 S225\nG0 X10 Y1 Z0.2";
 const CONFIG: &str = "; CONFIG_BLOCK_START\n; printer_model = Snapmaker U1\n\
+    ; curr_bed_type = Textured PEI Plate\n\
     ; filament_type = PLA\n; nozzle_diameter = 0.4\n; CONFIG_BLOCK_END";
 
 fn inspect(commands: &str) -> Result<Slice, Blocker> {

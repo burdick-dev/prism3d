@@ -9,6 +9,9 @@ use tokio::fs;
 
 use super::*;
 
+#[path = "bed.rs"]
+mod bed;
+
 struct Projects {
     db: test_support::Postgres,
     directory: tempfile::TempDir,
@@ -169,6 +172,10 @@ async fn desktop_upload_and_preparation_are_not_transfers_and_retries_only_verif
     let stage = || staging.stage(&w.app.state, &w.member, job.id);
     assert_eq!(stage().await.unwrap(), Staged::Uploaded);
     assert_eq!(device.stored.lock().unwrap().as_ref().unwrap().1, ORIGINAL);
+    assert!(matches!(
+        staging.review_bed(&w.app.state, &w.member, job.id).await,
+        Err(Error::Unsupported)
+    ));
     assert_eq!(prepare().await.unwrap(), job);
     assert_eq!(stage().await.unwrap(), Staged::Present);
     let hold = Reference {

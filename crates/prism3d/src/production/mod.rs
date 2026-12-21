@@ -20,6 +20,8 @@ pub use jobs::{Claim, Outcome, claim, decide};
 pub use projects::{ArtifactStaging, DesktopPlate};
 pub(crate) use queue::routes;
 pub use submit::{Format, Plate, Requirements, Source, submit};
+#[cfg(unix)]
+pub use transfer::bed::{BedCheck, BedReview};
 pub(crate) use transfer::{Receipt, Transfer};
 pub use transfer::{Staged, stage_gcode};
 
@@ -37,6 +39,10 @@ pub enum Error {
     Missing,
     #[error("the decision conflicts with existing work")]
     Conflict,
+    #[error("inspect the installed plate and confirm that the bed is clear")]
+    BedNotClear,
+    #[error("review the exact verified transfer and inspect the bed again")]
+    ReviewRequired,
     #[error("this machine or file does not support staging")]
     Unsupported,
     #[error("the printer is not available for transfer")]

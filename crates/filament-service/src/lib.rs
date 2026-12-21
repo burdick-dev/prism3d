@@ -2,9 +2,9 @@
 //! and answers the filament catalog bundled into the image (ADR 0018). It is the only writer of
 //! the spool tables, and never writes to the catalog.
 //!
-//! It is reached only through the proxy, which asks `prism3d` whether the caller is let in before
-//! it forwards anything under `/filament` or `/api/filament/`. This service has no sign-in, session
-//! key or identity provider, and does not read the identity tables. The public API under
+//! It is reached only through a trusted proxy, which checks admission before forwarding anything
+//! under `/filament` or `/api/filament/`. In the bundle `prism3d` answers that check. Standalone
+//! mode separates inventory from printers; it does not provide sign-in. The public API under
 //! `/api/filament/v1/` is the exception: its callers are integrations, which bring access tokens
 //! this service issued to the clients registered in settings (ADR 0021). The proxy forwards it only
 //! while sign-in is required.
@@ -37,6 +37,8 @@ mod label_preview;
 mod labels;
 mod link_suggest;
 mod linking;
+mod migrations;
+mod mode;
 mod moving;
 pub mod my_spools;
 mod network;
@@ -80,10 +82,13 @@ use tokio::net::TcpListener;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use failure::Failure;
+pub use migrations::{MIGRATION_HISTORY, migrate, migrate_standalone};
+pub use mode::Mode;
 
 /// What every request handler shares.
 #[derive(Clone)]
 pub struct AppState {
+    pub mode: Mode,
     pub pool: PgPool,
     pub catalog: Arc<Catalog>,
     /// Prism3D's address as people reach it, such as `https://prism3d.example`, for the links
@@ -94,9 +99,6 @@ pub struct AppState {
     /// Tailscale's API, asked only while Settings keeps a credential (ADR 0025).
     pub tailscale: tailscale::api::Api,
 }
-
-/// This service's migration history. `prism3d` records its own in `_sqlx_migrations`.
-pub const MIGRATION_HISTORY: &str = "_filament_migrations";
 
 /// Where the service listens unless `FILAMENT_BIND` says otherwise. Only the proxy connects.
 const DEFAULT_BIND: SocketAddr =
@@ -116,6 +118,7 @@ pub use tailscale::api::DEFAULT_API as DEFAULT_TAILSCALE_API;
 /// Everything the service reads from its environment, checked before anything starts.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Settings {
+    pub mode: Mode,
     pub database_url: String,
     pub public_url: String,
     pub bind: SocketAddr,
@@ -144,6 +147,7 @@ impl Settings {
         let tailscale_api =
             lookup("TAILSCALE_API_URL").unwrap_or_else(|| DEFAULT_TAILSCALE_API.into());
         Ok(Self {
+            mode: Mode::Bundled,
             database_url,
             public_url,
             bind,
@@ -170,13 +174,6 @@ fn public_origin(value: &str) -> Option<String> {
     (bare && scheme).then(|| trimmed.to_string())
 }
 
-/// Applies this service's pending migrations. A failure here must stop startup.
-pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    let mut migrator = sqlx::migrate!();
-    migrator.dangerous_set_table_name(MIGRATION_HISTORY);
-    migrator.run(pool).await
-}
-
 /// `prism3d`'s first migration created the tables this service's migrations change (ADR 0015), so
 /// the service waits for `prism3d` by refusing to start, and is restarted, until they exist.
 async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
@@ -194,23 +191,32 @@ async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
 
 /// Reads the catalog, connects, migrates, brings spools' copies of the catalog up to date and
 /// binds, in that order, so a failure in any of them stops startup before the service answers
-/// anything. Then it starts applying the moves printers
-/// report (ADR 0019), whether or not anyone has the app open.
+/// anything. Only the bundle applies the moves printers report (ADR 0019).
 pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String> {
+    // Until standalone has an authenticated ingress, only a local proxy may reach this listener.
+    if settings.mode == Mode::Standalone && !settings.bind.ip().is_loopback() {
+        return Err("standalone FILAMENT_BIND must be a loopback address".into());
+    }
     let catalog = catalog::load(&settings.catalog)?;
     let pool = PgPool::connect(&settings.database_url)
         .await
         .map_err(|error| format!("database connection failed: {error}"))?;
-    workshop_tables_exist(&pool).await?;
-    migrate(&pool)
-        .await
-        .map_err(|error| format!("database migration failed: {error}"))?;
+    match settings.mode {
+        Mode::Bundled => {
+            workshop_tables_exist(&pool).await?;
+            migrate(&pool).await
+        }
+        Mode::Standalone => migrate_standalone(&pool).await,
+    }
+    .map_err(|error| format!("database migration failed: {error}"))?;
     let refreshed = details::refresh(&pool, &catalog).await?;
     tracing::info!(refreshed, "spool details refreshed from the catalog");
     let listener = TcpListener::bind(settings.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
-    tokio::spawn(printer_moves::watch(pool.clone()));
+    if settings.mode.has_printers() {
+        tokio::spawn(printer_moves::watch(pool.clone()));
+    }
     let tailscale = tailscale::api::Api::new(&settings.tailscale_api);
     tokio::spawn(tailscale::watch(pool.clone(), tailscale.clone()));
     let changes = changes::Changes::default();
@@ -222,15 +228,15 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
         .await
         .map_err(|error| format!("listening for changes failed: {error}"))?;
     tokio::spawn(changes::watch(listener_pool, changes.clone(), listening));
-    let router = app(
+    let state = AppState {
+        mode: settings.mode,
         pool,
-        catalog,
-        &settings.web_root,
-        &settings.public_url,
+        catalog: Arc::new(catalog),
+        public_url: settings.public_url.as_str().into(),
         changes,
         tailscale,
-    );
-    Ok((listener, router))
+    };
+    Ok((listener, app(state, &settings.web_root)))
 }
 
 /// Opens the catalog in `folder` as startup does, and refuses a missing one, or one with an
@@ -271,31 +277,18 @@ pub async fn serve(listener: TcpListener, router: Router) -> Result<(), String> 
 
 /// The service's routes, with a change stream that nothing feeds: for a test of the routes alone.
 pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str) -> Router {
-    app(
-        pool,
-        catalog,
-        web_root,
-        public_url,
-        changes::Changes::default(),
-        tailscale::api::Api::new(tailscale::api::DEFAULT_API),
-    )
-}
-
-fn app(
-    pool: PgPool,
-    catalog: Catalog,
-    web_root: &Path,
-    public_url: &str,
-    changes: changes::Changes,
-    tailscale: tailscale::api::Api,
-) -> Router {
     let state = AppState {
+        mode: Mode::Bundled,
         pool,
         catalog: Arc::new(catalog),
         public_url: public_url.into(),
-        changes,
-        tailscale,
+        changes: changes::Changes::default(),
+        tailscale: tailscale::api::Api::new(tailscale::api::DEFAULT_API),
     };
+    app(state, web_root)
+}
+
+fn app(state: AppState, web_root: &Path) -> Router {
     let inventory = Router::new()
         .merge(catalog::routes())
         .merge(changes::routes())
@@ -304,11 +297,16 @@ fn app(
         .merge(invoice_review::routes())
         .merge(purchases::routes())
         .merge(labels::routes())
-        .merge(place_climate::routes())
-        .merge(spools::routes())
-        .merge(printer_slot::routes())
-        .merge(rfid_tags::routes())
-        .route_layer(axum::middleware::from_fn(access::inventory));
+        .merge(spools::routes());
+    let inventory = if state.mode.has_printers() {
+        inventory
+            .merge(printer_slot::routes())
+            .merge(rfid_tags::routes())
+            // These bindings currently require the workshop's Home Assistant source (#492).
+            .merge(place_climate::routes())
+    } else {
+        inventory
+    };
     let settings = Router::new()
         .merge(api_clients::routes())
         .merge(spoolman::addresses::routes())
@@ -316,6 +314,7 @@ fn app(
         .merge(tailscale::routes())
         .route_layer(axum::middleware::from_fn(access::administration));
     inventory
+        .route_layer(axum::middleware::from_fn(access::inventory))
         .merge(settings)
         // The proxy strips cookies. Don't let a cache reuse a Member's
         // purchase details or an Admin's settings for another visitor.

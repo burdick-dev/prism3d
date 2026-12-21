@@ -7,7 +7,7 @@ use filament::spool_code::SpoolCode;
 
 use super::{Spool, load};
 use crate::access::Inventory;
-use crate::{AppState, Failure, ams_drying, print_usage, printer_moves};
+use crate::{AppState, Failure};
 
 pub async fn one(
     State(state): State<AppState>,
@@ -15,11 +15,9 @@ pub async fn one(
     Extension(access): Extension<Inventory>,
 ) -> Result<Response, Failure> {
     if access.can_edit {
-        printer_moves::apply(&state.pool).await?;
-        print_usage::apply(&state.pool).await?;
-        ams_drying::apply(&state.pool).await?;
+        state.reconcile_prints().await?;
     }
-    let Some(mut spool) = load(&state.pool, &code).await? else {
+    let Some(mut spool) = load(&state, &code).await? else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
     if !access.can_edit {

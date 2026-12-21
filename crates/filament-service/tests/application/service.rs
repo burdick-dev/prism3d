@@ -1,6 +1,6 @@
 //! The filament service against a disposable Postgres.
 
-use filament_service::Settings;
+use filament_service::{Mode, Settings};
 use sqlx::PgPool;
 
 async fn table_exists(pool: &PgPool, name: &str) -> bool {
@@ -13,6 +13,7 @@ async fn table_exists(pool: &PgPool, name: &str) -> bool {
 
 fn settings(database_url: &str) -> Settings {
     Settings {
+        mode: Mode::Bundled,
         database_url: database_url.to_string(),
         public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
@@ -145,6 +146,17 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise(
 }
 
 #[tokio::test]
+async fn standalone_refuses_a_public_listener_before_opening_the_database() {
+    let mut standalone = settings("postgres://unused");
+    standalone.mode = Mode::Standalone;
+    standalone.bind = "0.0.0.0:8080".parse().unwrap();
+    assert_eq!(
+        filament_service::start(&standalone).await.unwrap_err(),
+        "standalone FILAMENT_BIND must be a loopback address"
+    );
+}
+
+#[tokio::test]
 async fn it_refuses_to_start_when_the_database_url_is_unusable() {
     let refused = filament_service::start(&settings("not a database url")).await;
     let message = refused.expect_err("refused");
@@ -176,6 +188,20 @@ async fn it_refuses_to_start_until_prism3d_has_created_the_spool_tables() {
         "the spool tables do not exist yet: prism3d creates them, so start it first"
     );
     assert!(!table_exists(&postgres.pool, filament_service::MIGRATION_HISTORY).await);
+}
+
+#[tokio::test]
+async fn bundled_startup_refuses_a_standalone_database() {
+    let postgres = test_support::postgres().await;
+    filament_service::migrate_standalone(&postgres.pool)
+        .await
+        .expect("standalone database");
+    let refused = filament_service::start(&settings(&postgres.url)).await;
+    let message = refused.expect_err("must not serve standalone");
+    assert!(
+        message.starts_with("database migration failed"),
+        "{message}"
+    );
 }
 
 #[tokio::test]

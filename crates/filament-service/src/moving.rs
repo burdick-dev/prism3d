@@ -65,9 +65,8 @@ pub(crate) async fn spot_text(
     position: Option<i32>,
 ) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(
-        "select spot_text(place_name(p.name, p.label, pr.name), p.column_count, p.row_count, \
-         $2::int, $3::int, $4::int) from places p left join printers pr on pr.id = p.printer_id \
-         where p.id = $1",
+        "select spot_text(name, column_count, row_count, $2::int, $3::int, $4::int) \
+         from filament_places where id = $1",
     )
     .bind(place)
     .bind(spot.map(|spot| spot.column))
@@ -279,6 +278,11 @@ pub async fn put(
     let Json(Confirmed { form, expected }) = form?;
     let mut change = state.pool.begin().await?;
     if let Some(expected) = expected {
+        if !state.mode.has_printers() && expected.requires_printer() {
+            return Err(Failure::Refused(
+                "This move requires a workshop printer.".into(),
+            ));
+        }
         expected.check(&mut change, &form, &code).await?;
     }
     move_to(&mut change, &code, &form).await?;

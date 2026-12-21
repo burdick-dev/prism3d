@@ -44,6 +44,10 @@ pub(crate) async fn lock(change: &mut Change<'_>, place: Uuid) -> Result<(), sql
 }
 
 impl Expected {
+    pub fn requires_printer(&self) -> bool {
+        self.seen_at.is_some() || self.from_place.is_some()
+    }
+
     pub async fn check(
         &self,
         change: &mut Change<'_>,

@@ -28,9 +28,6 @@ use super::spool_reads::Read;
 use super::tagged;
 use super::units::Units;
 use crate::AppState;
-use crate::ams_drying;
-use crate::print_usage;
-use crate::printer_moves;
 
 const SCOPE: &str = "spools:read";
 
@@ -163,14 +160,6 @@ fn state(row: &spool_reads::Row) -> &'static str {
     }
 }
 
-/// Brings what printers reported into the spools before they are read, as the app's pages do.
-async fn caught_up(state: &AppState) -> Result<(), Problem> {
-    printer_moves::apply(&state.pool).await?;
-    print_usage::apply(&state.pool).await?;
-    ams_drying::apply(&state.pool).await?;
-    Ok(())
-}
-
 /// The states a spool can be in.
 const STATES: [&str; 3] = ["in_stock", "on_order", "used_up"];
 
@@ -222,7 +211,7 @@ pub async fn list(
     caller.needs(SCOPE)?;
     let params = Params(params);
     let (filter, page, units) = filter_of(&params)?;
-    caught_up(&state).await?;
+    state.reconcile_prints().await?;
     let codes = spool_reads::codes(&state.pool, &filter).await?;
     let wanted: Vec<String> = codes
         .iter()
@@ -244,7 +233,7 @@ pub async fn one(
 ) -> Result<Response, Problem> {
     caller.needs(SCOPE)?;
     let units = Params(params).only_units()?;
-    caught_up(&state).await?;
+    state.reconcile_prints().await?;
     answered(&state, &code, units).await
 }
 

@@ -71,12 +71,11 @@ async fn rows(
     sqlx::query_as(
         "select e.id, e.ams_spot_id is not null as from_ams, e.started_at, \
          e.duration_seconds::int8 as duration_seconds, e.temperature_celsius, \
-         p.code as place_code, place_name(p.name, p.label, pr.name) as place_name, e.notes, \
+         p.code as place_code, p.name as place_name, e.notes, \
          e.updated_at, array(select s.code from drying_entry_spools des \
            join spools s on s.id = des.spool_id where des.drying_entry_id = e.id \
            order by s.number) as spools, count(*) over () as total \
-         from drying_entries e left join places p on p.id = e.place_id \
-         left join printers pr on pr.id = p.printer_id \
+         from drying_entries e left join filament_places p on p.id = e.place_id \
          where ($1::uuid is null or e.id = $1) \
          and ($2::text is null or exists (select 1 from drying_entry_spools des \
            join spools s on s.id = des.spool_id where des.drying_entry_id = e.id and s.code = $2)) \

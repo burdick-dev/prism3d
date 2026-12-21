@@ -5,6 +5,7 @@
 //! printer while sign-in is off.
 
 mod bambu_setup;
+mod creation;
 
 use axum::Json;
 use axum::Router;
@@ -12,13 +13,11 @@ use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::routing::post;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::Model;
 use super::camera;
 use super::controls;
 use super::events;
@@ -37,6 +36,7 @@ use super::protocol::{BambuControls, Target};
 use super::recovery;
 use super::store;
 use super::view::PrinterView;
+use super::{Model, NewPrinter, Protocol};
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
@@ -92,7 +92,7 @@ async fn list(
     State(state): State<AppState>,
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
 ) -> ApiResult<Json<Vec<PrinterView>>> {
-    let admin = access.allows(crate::permissions::Action::Administer);
+    use crate::permissions::Access;
     let printers = store::list(&state.pool)
         .await
         .map_err(internal("printer list"))?;
@@ -100,7 +100,11 @@ async fn list(
         printers
             .into_iter()
             .map(|printer| PrinterView::shown(printer, &state.filaments, &state.sessions))
-            .map(|view| if admin { view } else { view.monitoring() })
+            .map(|view| match access {
+                Access::Admin { .. } => view,
+                Access::Member { .. } => view.monitoring(true),
+                Access::Guest => view.monitoring(false),
+            })
             .collect(),
     ))
 }
@@ -138,25 +142,26 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
     };
     let access =
         bambu_setup::verify_save(&state, model.protocol, target, body.bambu_controls).await?;
-    let (id, revision) = store::insert(&state.pool, name, location, target, model, access)
+    let printer = NewPrinter {
+        name,
+        location,
+        target,
+        model,
+    };
+    if model.protocol == Protocol::PrusaLink {
+        let _gate = state.sessions.configuration().lock().await;
+        let tx = state
+            .pool
+            .begin()
+            .await
+            .map_err(internal("printer insert"))?;
+        return printer.save_prusalink(&state, tx, None).await;
+    }
+    let connection = printer
+        .insert(&state.pool, access, None)
         .await
         .map_err(internal("printer insert"))?;
-    state.sessions.watch(
-        state.http.clone(),
-        state.pool.clone(),
-        store::Connection {
-            id,
-            revision,
-            bambu_observation_version: 0,
-            protocol: model.protocol,
-            address: address.clone(),
-            username: target.username.map(str::to_string),
-            token: target.secret.map(str::to_string),
-            serial: target.serial.map(str::to_string),
-            model,
-        },
-    );
-    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response())
+    Ok(creation::watch(&state, connection, None))
 }
 
 #[derive(Deserialize)]
@@ -207,6 +212,19 @@ async fn edit(
         .protocol
         .normalize_address(&body.address)
         .map_err(|_| ApiError::Refused("address"))?;
+    // Older PrusaLink rows can spell the same origin with host capitals
+    // or an explicit default port. A label edit must not clear their history.
+    let address = if existing.protocol == Protocol::PrusaLink
+        && existing
+            .protocol
+            .normalize_address(&existing.address)
+            .as_ref()
+            == Ok(&address)
+    {
+        existing.address.clone()
+    } else {
+        address
+    };
     let token = bambu_setup::edit_token(
         &existing,
         &address,
@@ -292,6 +310,9 @@ async fn apply_edit(
 async fn save(pool: &sqlx::PgPool, id: Uuid, changes: store::Changes<'_>) -> ApiResult<bool> {
     let reconnect = changes.reconnect;
     let mut tx = pool.begin().await.map_err(internal("printer update"))?;
+    if reconnect && changes.model.protocol == Protocol::PrusaLink {
+        store::prusalink_match(&mut tx, changes.target.address, None, Some(id)).await?;
+    }
     let saved = store::update(&mut *tx, id, changes)
         .await
         .map_err(internal("printer update"))?;

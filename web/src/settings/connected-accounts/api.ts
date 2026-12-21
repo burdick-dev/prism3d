@@ -29,10 +29,12 @@ export type Printer = {
 
 export type Discovery = { printers: Printer[]; truncated: boolean };
 export type Change = { action: "test" | "disconnect" | "printers"; account: Connection };
-type Check = { status: "passed"; proof: string } | { status: "offline" | "unavailable" | "already_added" };
+export type LocalTarget = { id: string; name: string };
+type Pass = { proof: string; local?: LocalTarget };
+export type Check = ({ status: "passed" } & Pass) | { status: "offline" | "unavailable" | "already_added" };
 export type Checks = Map<Printer, Check>;
-export type Passed = Printer & { proof: string };
-export type Enrollment = Pick<Passed, "id" | "organization_id" | "name" | "proof"> & { location: string | null };
+export type Passed = Pick<Printer, "id" | "organization_id" | "name"> & Pass;
+export type Enrollment = Omit<Passed, "local"> & { location: string | null; local_id?: string };
 
 export class PrusaError extends Error {
   constructor(
@@ -74,11 +76,25 @@ export async function readAccounts(signal: AbortSignal): Promise<Accounts> {
   };
 }
 
-function validPrinter({ id, organization_id, name, model, online, state, already_added }: Printer) {
-  if (typeof id !== "string" || typeof name !== "string") return false;
+// Prusa's printer and organization keys are 1–128 printable ASCII bytes, without spaces.
+function validKey(value: unknown) {
+  return typeof value === "string" && /^[!-~]{1,128}$/.test(value);
+}
+
+function nonempty(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim();
+}
+
+function validPrinterIdentity({ id, organization_id, name }: Printer) {
+  return validKey(id) && (organization_id === null || validKey(organization_id)) && nonempty(name);
+}
+
+function validPrinter(printer: Printer) {
+  if (!validPrinterIdentity(printer)) return false;
+  const { model, online, state, already_added } = printer;
   if (online !== null && typeof online !== "boolean") return false;
   if (already_added !== undefined && typeof already_added !== "boolean") return false;
-  return [organization_id, model, state].every((field) => field === null || typeof field === "string");
+  return [model, state].every((field) => field === null || typeof field === "string");
 }
 
 async function post(action: string, body: object, signal: AbortSignal) {
@@ -133,8 +149,16 @@ export function printerKey({ id, organization_id }: Pick<Printer, "id" | "organi
   return JSON.stringify([organization_id, id]);
 }
 
-function checked({ status, proof }: { status: unknown; proof?: unknown }): Check {
-  if (status === "passed" && typeof proof === "string" && proof) return { status, proof };
+function passedCheck(proof: unknown, id: unknown, name: unknown): Check {
+  if (!nonempty(proof)) throw new PrusaError(200);
+  if (id === undefined && name === undefined) return { status: "passed", proof };
+  if (typeof id !== "string" || !uuid.test(id) || !nonempty(name)) throw new PrusaError(200);
+  return { status: "passed", proof, local: { id, name } };
+}
+
+function checked({ status, proof, local_id, local_name }: Record<string, unknown>): Check {
+  if (status === "passed") return passedCheck(proof, local_id, local_name);
+  if (proof !== undefined || local_id !== undefined || local_name !== undefined) throw new PrusaError(200);
   if (status === "offline" || status === "unavailable" || status === "already_added") return { status };
   throw new PrusaError(200);
 }

@@ -84,7 +84,7 @@ async fn authentication_outages_and_malformed_handshakes_stop_verification() {
     );
     assert_eq!(
         check(vec![StatusCode::TOO_MANY_REQUESTS.into_response()]).await,
-        Err(Failure::Limited)
+        Err(Failure::Limited(0))
     );
     let mut wrong_version = hello();
     wrong_version["result"]["protocolVersion"] = json!("unsupported");
@@ -294,7 +294,7 @@ async fn identity_replies_obey_the_same_transport_and_rpc_limits() {
     for (status, expected) in [
         (StatusCode::UNAUTHORIZED, Failure::Reconnect),
         (StatusCode::FORBIDDEN, Failure::Rejected),
-        (StatusCode::TOO_MANY_REQUESTS, Failure::Limited),
+        (StatusCode::TOO_MANY_REQUESTS, Failure::Limited(0)),
     ] {
         assert_eq!(verify(status.into_response()).await, Err(expected));
     }

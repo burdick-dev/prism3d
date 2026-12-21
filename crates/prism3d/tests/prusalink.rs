@@ -242,6 +242,17 @@ async fn core_one(app: &App, address: &str) -> String {
     created["id"].as_str().unwrap().to_string()
 }
 
+async fn edit(app: &App, id: &str, mut body: Value) -> reqwest::Response {
+    body["name"] = json!("Renamed");
+    body["model"] = json!("prusa-core-one");
+    reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}", app.url))
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+}
+
 async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
     for _ in 0..40 {
         let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
@@ -291,13 +302,8 @@ async fn the_nozzle_lookup_also_identifies_the_printer_without_disclosing_its_se
     assert_eq!(stored_serial, None);
     assert_eq!(hardware(&db).await, Some(hardware_digest()));
 
-    let edit = |address: &str| {
-        reqwest::Client::new()
-            .post(format!("{}/api/printers/{id}", app.url))
-            .json(&json!({"name": "Renamed", "model": "prusa-core-one", "address": address}))
-            .send()
-    };
-    assert_eq!(edit(&address).await.unwrap().status(), 204);
+    let same = edit(&app, &id, json!({"address": format!("http://{address}/")})).await;
+    assert_eq!(same.status(), 204);
     *prusa.state.lock().unwrap() = "PRINTING";
     listed_when(&app, |p| p["job_state"] == "printing").await;
     // One unauthenticated rejection and one successful read, not another pair per poll.
@@ -308,18 +314,88 @@ async fn the_nozzle_lookup_also_identifies_the_printer_without_disclosing_its_se
     assert_eq!(hardware(&db).await, Some(hardware_digest()));
 
     // A successful probe but no readings: the edit itself must forget the old identity.
-    let other = fake(&Prusa::new("IDLE")).route(
+    let mut replacement = Prusa::new("IDLE");
+    replacement.password = "replacement-key";
+    let other = fake(&replacement).route(
         "/api/v1/status",
         any(|| async { StatusCode::SERVICE_UNAVAILABLE }),
     );
     let other = common::serve_fake(other).await;
-    assert_eq!(edit(&other).await.unwrap().status(), 204);
+    let changed = edit(
+        &app,
+        &id,
+        json!({"address":other, "token":replacement.password}),
+    )
+    .await;
+    assert_eq!(changed.status(), 204);
     listed_when(&app, |p| p["status"] == "unavailable").await;
     assert_eq!(hardware(&db).await, None);
 }
 
 #[tokio::test]
-async fn reconnecting_while_info_is_unavailable_keeps_the_known_hardware() {
+async fn changing_address_never_probes_with_the_saved_key() {
+    let (_db, app, address) = workshop(&Prusa::new("IDLE")).await;
+    let id = core_one(&app, &address).await;
+    let probes = Arc::new(Mutex::new(Vec::new()));
+    let seen = probes.clone();
+    let open = Prusa::with(Auth::Open, "IDLE");
+    let other = fake(&open).route(
+        "/api/version",
+        any(move |headers: HeaderMap| async move {
+            seen.lock().unwrap().push(headers);
+            StatusCode::OK
+        }),
+    );
+    let other = common::serve_fake(other).await;
+    for body in [
+        json!({"address":other}),
+        json!({"address":other, "token":"  "}),
+    ] {
+        let refused = edit(&app, &id, body).await;
+        assert_eq!(refused.status(), 422);
+        assert_eq!(
+            refused.text().await.unwrap(),
+            r#"{"error":"new_prusalink_key"}"#
+        );
+    }
+    assert!(probes.lock().unwrap().is_empty());
+    let saved = listed_when(&app, |p| p["job_state"] == "standby").await;
+    assert_eq!(saved["address"], format!("http://{address}"));
+    assert_eq!(saved["has_token"], true);
+
+    let refused = edit(&app, &id, json!({"address":address, "forget_token":true})).await;
+    assert_eq!(refused.status(), 422);
+    assert_eq!(
+        refused.text().await.unwrap(),
+        r#"{"error":"prusalink_key_required"}"#
+    );
+    let protected = fake(&open).route("/api/version", any(|| async { StatusCode::FORBIDDEN }));
+    let protected = common::serve_fake(protected).await;
+    let refused = edit(&app, &id, json!({"address":protected, "forget_token":true})).await;
+    assert_eq!(
+        refused.text().await.unwrap(),
+        r#"{"error":"prusalink_key_required"}"#
+    );
+
+    let forgotten = edit(&app, &id, json!({"address":other, "forget_token":true})).await;
+    assert_eq!(forgotten.status(), 204);
+    let saved = listed_when(&app, |p| p["address"] == format!("http://{other}")).await;
+    assert_eq!(saved["has_token"], false);
+    {
+        let probes = probes.lock().unwrap();
+        assert_eq!(probes.len(), 1);
+        assert!(!probes[0].contains_key("x-api-key"));
+        assert!(!probes[0].contains_key("authorization"));
+    }
+
+    // With no key left to protect, a further move needs no explicit forget.
+    let next = common::serve_fake(fake(&open)).await;
+    let moved = edit(&app, &id, json!({"address":next})).await;
+    assert_eq!(moved.status(), 204);
+}
+
+#[tokio::test]
+async fn reconnecting_without_authenticated_info_does_not_reuse_a_hardware_match() {
     let mut prusa = Prusa::new("IDLE");
     prusa.info["serial"] = json!(SERIAL);
     let (db, app, address) = workshop(&prusa).await;
@@ -329,10 +405,19 @@ async fn reconnecting_while_info_is_unavailable_keeps_the_known_hardware() {
 
     *prusa.state.lock().unwrap() = "OFFLINE";
     listed_when(&app, |p| p["status"] == "unavailable").await;
+    assert_eq!(hardware(&db).await, Some(hardware_digest()));
     prusa.info_fails.store(true, Ordering::Relaxed);
     *prusa.state.lock().unwrap() = "PRINTING";
-    listed_when(&app, |p| p["job_state"] == "printing").await;
+    let recovered = listed_when(&app, |p| p["job_state"] == "printing").await;
     assert_eq!(prusa.info_requests.lock().unwrap().len(), 4);
+    assert_eq!(hardware(&db).await, None);
+    assert!(recovered.get("connection_revision").is_none());
+
+    *prusa.state.lock().unwrap() = "OFFLINE";
+    listed_when(&app, |p| p["status"] == "unavailable").await;
+    prusa.info_fails.store(false, Ordering::Relaxed);
+    *prusa.state.lock().unwrap() = "IDLE";
+    listed_when(&app, |p| p["connection_revision"].is_string()).await;
     assert_eq!(hardware(&db).await, Some(hardware_digest()));
 }
 
@@ -361,7 +446,12 @@ async fn a_redirected_info_reply_does_not_identify_the_saved_printer() {
         )
         .route(
             "/other",
-            any(|| async { axum::Json(json!({"serial": SERIAL, "nozzle_diameter": 0.6})) }),
+            any(|headers: HeaderMap| async move {
+                if headers.contains_key("x-api-key") || headers.contains_key("authorization") {
+                    return StatusCode::FORBIDDEN.into_response();
+                }
+                axum::Json(json!({"serial": SERIAL, "nozzle_diameter": 0.6})).into_response()
+            }),
         );
     let address = common::serve_fake(router).await;
     let (db, app) = common::serve_with_database().await;
@@ -369,6 +459,46 @@ async fn a_redirected_info_reply_does_not_identify_the_saved_printer() {
     let listed = listed_when(&app, |p| p["job_state"] == "standby").await;
     assert_eq!(listed["toolheads"][0]["nozzle"]["diameter"], 0.6);
     assert_eq!(hardware(&db).await, None);
+}
+
+#[tokio::test]
+async fn neither_a_keyed_probe_nor_a_live_poll_follows_a_redirect_to_another_origin() {
+    let contacted = Arc::new(AtomicBool::new(false));
+    let seen = contacted.clone();
+    let other = common::serve_fake(axum::Router::new().fallback(move || async move {
+        seen.store(true, Ordering::Relaxed);
+        StatusCode::OK
+    }))
+    .await;
+    let redirect = move || async move {
+        axum::response::Redirect::temporary(&format!("http://{other}/other"))
+    };
+    // A challenge must not switch the signed retry back to the shared client.
+    let signed = redirect.clone();
+    let challenge_then_redirect = move |headers: HeaderMap| async move {
+        if headers.contains_key("authorization") {
+            signed().await.into_response()
+        } else {
+            challenge(&Prusa::with(Auth::Digest, "IDLE"))
+        }
+    };
+    let printer = Prusa::new("IDLE");
+    let (_db, app) = common::serve_with_database().await;
+    for probe in [any(redirect.clone()), any(challenge_then_redirect)] {
+        let address = common::serve_fake(fake(&printer).route("/api/version", probe)).await;
+        let body = json!({
+            "name":"Core", "address":address, "model":"prusa-core-one", "token":printer.password
+        });
+        let refused = add(&app, body).await;
+        assert_eq!(refused.status(), 422);
+        assert_eq!(refused.text().await.unwrap(), r#"{"error":"unreachable"}"#);
+        assert!(!contacted.load(Ordering::Relaxed));
+    }
+
+    let address = common::serve_fake(fake(&printer).route("/api/v1/status", any(redirect))).await;
+    core_one(&app, &address).await;
+    listed_when(&app, |p| p["status"] == "unavailable").await;
+    assert!(!contacted.load(Ordering::Relaxed));
 }
 
 #[tokio::test]

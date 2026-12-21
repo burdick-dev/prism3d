@@ -32,10 +32,9 @@ pub(super) async fn stream(
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let receiver = state.changes.sender.subscribe();
-    let admin = access.allows(crate::permissions::Action::Administer);
     let events = messages(receiver, Instant::now() + LIFETIME)
-        .take_until(super::access::revoked(state, headers, access))
-        .flat_map(move |message| stream::iter(events(message, admin).into_iter().map(Ok)));
+        .take_until(super::access::revoked(state, headers, access.clone()))
+        .flat_map(move |message| stream::iter(events(message, &access).into_iter().map(Ok)));
     // A comment first, so the browser and the proxy see the stream open at once.
     let opened = stream::once(async { Ok(Event::default().comment("open")) });
     Sse::new(opened.chain(events)).keep_alive(KeepAlive::new().interval(HEARTBEAT))
@@ -57,17 +56,18 @@ fn messages(receiver: broadcast::Receiver<Message>, end: Instant) -> impl Stream
     })
 }
 
-fn events(message: Message, admin: bool) -> Vec<Event> {
+fn events(message: Message, access: &crate::permissions::Access) -> Vec<Event> {
+    use crate::permissions::Access;
     let Message::Changed { printers, sampled } = message else {
         return vec![Event::default().event("reset").data("{}")];
     };
     let mut events: Vec<Event> = printers
         .into_iter()
         .map(|(id, view)| match view {
-            Some(view) => Event::default().event("printer").data(if admin {
-                &view.admin
-            } else {
-                &view.monitoring
+            Some(view) => Event::default().event("printer").data(match access {
+                Access::Admin { .. } => &view.admin,
+                Access::Member { .. } => view.linked.as_ref().unwrap_or(&view.monitoring),
+                Access::Guest => &view.monitoring,
             }),
             None => Event::default()
                 .event("removed")

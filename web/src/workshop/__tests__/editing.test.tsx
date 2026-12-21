@@ -87,6 +87,31 @@ describe("editing and removing a printer", () => {
 });
 
 describe("editing a Prusa", () => {
+  test("changing address asks for a new key and lets an open printer be saved without one", async () => {
+    const api = workshop([printer({ name: "Core", model: coreOneModel, has_token: true })]);
+    api.route("POST /api/printers/1", { status: 422, body: { error: "new_prusalink_key" } });
+    const user = userEvent.setup();
+    render(<WorkshopScreen />);
+    await user.click(await screen.findByRole("button", { name: "Actions for Core" }));
+    await user.click(screen.getByRole("button", { name: "Edit printer" }));
+    const address = screen.getByLabelText("Address");
+    await user.clear(address);
+    await user.type(address, "other.local");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Enter the PrusaLink API key for the new address or forget the saved key.",
+    );
+    await user.click(screen.getByRole("button", { name: "Forget the saved key" }));
+    api.route("POST /api/printers/1", { status: 204 });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    expect(api.sent("POST", "/api/printers/1")[1].body).toMatchObject({
+      address: "other.local",
+      forget_token: true,
+      token: "",
+    });
+  });
+
   test("editing a Prusa offers only Prusa models", async () => {
     fakeApi({
       "GET /api/printers": { body: [printer({ name: "Core", model: coreOneModel })] },

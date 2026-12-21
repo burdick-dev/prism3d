@@ -55,7 +55,7 @@ pub(in crate::printers) async fn record(
              slots = CASE WHEN $6 THEN $12 ELSE slots END,
              light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
              details = CASE WHEN $6 THEN $15 ELSE details END,
-             prusa_hardware = coalesce($23, prusa_hardware),
+             prusa_hardware = CASE WHEN $19 THEN $23 ELSE prusa_hardware END,
              errors = CASE WHEN $19 THEN $20 ELSE errors END,
              door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END,
              developer_mode = CASE WHEN NOT $19 THEN 'unverified' ELSE developer_mode END,
@@ -110,7 +110,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_recovered_poll_keeps_hardware_until_info_reports_a_new_serial() {
+    async fn an_outage_keeps_the_match_but_recovery_requires_fresh_identity() {
         let postgres = test_support::postgres().await;
         let pool = &postgres.pool;
         crate::migrate(pool).await.unwrap();
@@ -127,10 +127,12 @@ mod tests {
                 .await
                 .unwrap()
         );
-        // Status has recovered but the optional info lookup is still backing off.
+        // Offline fallback can still identify the last known machine.
+        assert_eq!(hardware(pool, id).await, Some(vec![42; 32]));
+        // Reachability alone cannot establish that the same printer answered.
         poll.readings.as_mut().unwrap().hardware = None;
         assert!(record(pool, &printer, &poll).await.unwrap());
-        assert_eq!(hardware(pool, id).await, Some(vec![42; 32]));
+        assert_eq!(hardware(pool, id).await, None);
 
         poll.readings.as_mut().unwrap().hardware = Some([43; 32]);
         assert!(record(pool, &printer, &poll).await.unwrap());

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::Failure;
-use super::discovery::printers::PrinterPage;
+use super::discovery::printers::{DetailTarget, PrinterPage};
 use super::store::{self, Accounts, Action, Check, Destination, NO_KEY, STALE};
 use crate::ai::key_check;
 use crate::app::AppState;
@@ -19,6 +19,8 @@ use crate::error::{ApiError, ApiResult, internal};
 use crate::sign_in::current_profile;
 
 mod fleet;
+mod local;
+mod poll;
 pub(crate) use fleet::buddy_camera;
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -31,8 +33,13 @@ pub(crate) fn routes() -> Router<AppState> {
         .route(&format!("{base}/printers"), post(printers))
         .route(&format!("{base}/cancel"), post(cancel))
         .route(&format!("{base}/disconnect"), post(disconnect))
+        .route("/api/printers/prusa-connect/poll", post(poll::poll))
         .layer(DefaultBodyLimit::max(1024))
         .merge(fleet::routes(base))
+        .route(
+            "/api/printers/prusa-connect/add-local",
+            post(local::add).layer(DefaultBodyLimit::max(8192)),
+        )
         .merge(crate::printers::buddy_camera_routes())
         .layer(middleware::map_response(private))
 }
@@ -71,7 +78,7 @@ impl FromRequestParts<AppState> for Profile {
 
 pub(super) fn provider_error(failure: Failure) -> ApiError {
     match failure {
-        Failure::Limited => ApiError::Status(StatusCode::TOO_MANY_REQUESTS),
+        Failure::Limited(_) => ApiError::Status(StatusCode::TOO_MANY_REQUESTS),
         Failure::Reconnect => ApiError::CodedConflict {
             code: "prusa_reconnect",
             reason: "Reconnect your Prusa account.",
@@ -288,11 +295,11 @@ async fn printers(
     check(&state, profile, action, Some(fleet::Request::Discover)).await
 }
 
-async fn probe<F: Future<Output = Result<(), Failure>>>(
+async fn probe<F: Future<Output = Result<bool, Failure>>>(
     grant: &mut super::Grant,
     subject: &[u8],
-    request: Option<&fleet::Request>,
-    active: impl Fn() -> F,
+    request: Option<&fleet::Request<'_>>,
+    active: impl Fn(Option<DetailTarget>) -> F,
 ) -> Result<Option<PrinterPage>, Failure> {
     if let Some(request) = request {
         return grant
@@ -310,38 +317,59 @@ async fn check(
     state: &AppState,
     profile: Uuid,
     action: Action,
-    request: Option<fleet::Request>,
+    request: Option<fleet::Request<'_>>,
 ) -> ApiResult {
     let account = accounts(state, profile, false).await?;
     let check = Uuid::new_v4();
     let saved = account.checkout(action, check).await?;
+    run_check(&account, action, check, saved, request).await
+}
+
+async fn run_check(
+    account: &Accounts<'_>,
+    action: Action,
+    check: Uuid,
+    saved: store::Saved,
+    request: Option<fleet::Request<'_>>,
+) -> ApiResult {
     let mut grant = account.open(&saved).ok_or(STALE)?;
     let result = match grant.ensure_current().await {
         Ok(renewed) => {
             if renewed {
                 // Rotation can invalidate the old credential immediately.
                 // Persist the new one before a slow probe or a browser disconnect.
-                account
+                let tx = account
                     .checked(&saved, check, Some(&grant.tokens), Check::Renewed)
                     .await?;
+                store::commit(tx).await?;
             }
-            let active = || account.active(saved.id, check);
-            probe(&mut grant, &saved.subject_hash, request.as_ref(), active).await
+            let current = request.as_ref();
+            let active = |target: Option<DetailTarget>| async move {
+                account.active(action.id, check).await?;
+                if let Some(fleet::Request::Poll(poll)) = current {
+                    return poll.active(account, action, target).await;
+                }
+                Ok(true)
+            };
+            probe(&mut grant, &saved.subject_hash, current, active).await
         }
         Err(failure) => Err(failure),
     };
+    poll::confirm_viewer(request.as_ref(), account, action, check).await?;
     let tokens = (!matches!(result, Err(Failure::Reconnect))).then_some(&grant.tokens);
-    let outcome = if result.is_ok() {
-        Check::Verified
-    } else {
-        Check::Failed
+    let outcome = match &result {
+        Err(error) => Check::Failed(error),
+        Ok(_) if matches!(request, Some(fleet::Request::Poll(_))) => Check::Polled,
+        Ok(_) => Check::Verified,
     };
-    account.checked(&saved, check, tokens, outcome).await?;
-    // Do not release the response until we have confirmed that the selected
-    // profile, grant and revision survived the entire request.
-    match (request, result.map_err(provider_error)?) {
-        (Some(request), Some(page)) => request.finish(&account, action, check, page).await,
-        _ => Ok(StatusCode::NO_CONTENT.into_response()),
+    let tx = account.checked(&saved, check, tokens, outcome).await?;
+    match (request, result) {
+        (Some(request), Ok(Some(page))) => request.finish(account, action, check, page, tx).await,
+        (_, result) => {
+            store::commit(tx).await?;
+            result.map_err(provider_error)?;
+            Ok(StatusCode::NO_CONTENT.into_response())
+        }
     }
 }
 

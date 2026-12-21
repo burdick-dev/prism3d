@@ -43,7 +43,7 @@ pub(super) struct PrinterView {
     developer_mode: Option<DeveloperMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bambu_controls: Option<BambuControls>,
-    /// The binding a Bambu setup draft saw, not a credential.
+    /// Identifies the current local connection, never a cloud binding or credential.
     #[serde(skip_serializing_if = "Option::is_none")]
     connection_revision: Option<Uuid>,
     details: Details,
@@ -86,16 +86,23 @@ fn shown(model: &Model, details: Details) -> Details {
 }
 
 impl PrinterView {
-    /// Keep camera playback and telemetry, not configuration or device identifiers.
-    pub(super) fn monitoring(mut self) -> Self {
+    /// Members need the opaque local revision to pair a verified PrusaLink
+    /// with their own cloud snapshot. Guests never receive a connection ID.
+    pub(super) fn monitoring(mut self, member: bool) -> Self {
         self.address.clear();
         self.serial = None;
         self.has_token = false;
-        self.connection_revision = None;
+        if !member || !self.has_link_revision() {
+            self.connection_revision = None;
+        }
         if let Some(camera) = &mut self.camera {
             camera.shown.clear();
         }
         self
+    }
+
+    pub(super) fn has_link_revision(&self) -> bool {
+        self.connection_revision.is_some() && self.model.protocol == super::Protocol::PrusaLink
     }
 
     /// The printer as the card shows it, with the plate image and finish photo its session keeps.
@@ -164,7 +171,7 @@ impl PrinterView {
             developer_mode,
             bambu_controls: developer_mode
                 .map(|mode| BambuControls::effective(mode, printer.bambu_manual)),
-            connection_revision: developer_mode.map(|_| printer.connection_revision),
+            connection_revision: printer.connection_revision,
             details,
             errors,
             settable,

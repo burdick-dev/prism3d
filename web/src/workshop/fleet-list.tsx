@@ -5,6 +5,7 @@ import { Button } from "../ui";
 import { CameraFleetItem } from "./cameras/camera-fleet-item";
 import { FleetCard, type FleetCardData } from "./card/fleet-card";
 import type { CardActions } from "./card/printer-card";
+import { useWorkshopId } from "./card/prusa-connections";
 import { canOperate } from "./data/access";
 import type { CameraPlayback } from "./data/camera-fleet";
 import { duration } from "./data/card-text";
@@ -168,6 +169,7 @@ function Cards({
 }: CardsProps & { shown: FleetPrinter[] }) {
   const access = useAccess();
   const grid = useRef<HTMLElement>(null);
+  const workshopId = useWorkshopId();
   // A layout switch can replace every child without changing the printer IDs.
   useMasonry(grid, `${display.layout}:${shown.map((printer) => printer.id).join(" ")}`);
   return (
@@ -184,8 +186,8 @@ function Cards({
             : {
                 printer,
                 printTotal: showPrintTotals ? totalLabel(printer) : undefined,
-                actions: canOperate(access, printer) ? actionsFor(printer) : undefined,
-                powerReading: readings?.get(printer.id),
+                actions: canOperate(access, printer, workshopId(printer.id)) ? actionsFor(printer) : undefined,
+                powerReading: readings?.get(workshopId(printer.id)),
                 refreshPower,
               };
         return cameras ? (

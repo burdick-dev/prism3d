@@ -103,6 +103,10 @@ function EditFields({ printer, models }: { printer: Printer; models: PrinterMode
   const type = typeOf(printer.model.protocol);
   const key = type?.key ?? { label: "API key (optional)", required: false, hint: "" };
   const saved = key.saved ?? savedKey;
+  const isPrusaLink = printer.model.protocol === "prusalink";
+  const savedHint = isPrusaLink
+    ? "Leave empty to keep the key at this address. If the address changes, enter the PrusaLink API key again or forget the saved key."
+    : saved.hint;
   return (
     <>
       <div className="fixed-type">
@@ -129,14 +133,11 @@ function EditFields({ printer, models }: { printer: Printer; models: PrinterMode
         type="password"
         autoComplete="off"
         placeholder={keySaved ? saved.placeholder : ""}
-        hint={keySaved ? saved.hint : key.hint}
+        hint={keySaved ? savedHint : key.hint}
       />
-      {/* A printer that requires its key cannot work without one, so it is not offered. */}
-      {printer.has_token && !key.required ? <ForgetKey forget={forget} onChange={setForget} /> : null}
+      {printer.has_token && (!key.required || isPrusaLink) ? <ForgetKey forget={forget} onChange={setForget} /> : null}
       {/* Bambu uses the built-in camera, not a configurable URL. */}
-      {printer.model.protocol === "bambu" ? null : (
-        <CameraField saved={printer.camera} prusa={printer.model.protocol === "prusalink"} />
-      )}
+      {printer.model.protocol === "bambu" ? null : <CameraField saved={printer.camera} prusa={isPrusaLink} />}
       {models?.length ? (
         <ModelPicker models={models} initial={printer.model.id} />
       ) : (

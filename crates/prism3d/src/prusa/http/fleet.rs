@@ -44,6 +44,7 @@ pub(super) struct Draft {
     id: String,
     organization_id: Option<String>,
     proof: String,
+    local_id: Option<Uuid>,
     name: String,
     location: Option<String>,
 }
@@ -233,11 +234,12 @@ async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(super) enum Request {
+pub(super) enum Request<'a> {
     Discover,
     Test(Vec<Key>),
     Enroll(Vec<Draft>),
     Refresh(Uuid, Key),
+    Poll(super::poll::Poll<'a>),
 }
 
 fn status(printer: Option<&Printer>) -> &'static str {
@@ -263,6 +265,9 @@ async fn save_selection(
             .filter(|p| status(Some(p)) == "passed")
             .ok_or(STALE)?;
         access.require_proof(action, printer, &draft.proof)?;
+        if draft.local_id != printer.local.as_ref().map(|m| m.id) {
+            return Err(STALE);
+        }
         batch
             .insert(printer, &draft.name, draft.location.as_deref())
             .await?;
@@ -282,17 +287,22 @@ fn test_result(
     let mut result = json!({"id":key.id, "organization_id":key.organization_id, "status":status});
     if let Some(p) = printer.filter(|_| status == "passed") {
         result["proof"] = json!(access.proof(action, p)?);
+        if let Some(local) = &p.local {
+            result["local_id"] = json!(local.id);
+            result["local_name"] = json!(local.name);
+        }
     }
     Ok(result)
 }
 
-impl Request {
+impl Request<'_> {
     pub(super) fn selection(&self) -> Vec<Key> {
         match self {
             Self::Discover => vec![],
             Self::Test(keys) => keys.clone(),
             Self::Enroll(drafts) => drafts.iter().map(Draft::key).collect(),
             Self::Refresh(_, key) => vec![key.clone()],
+            Self::Poll(poll) => poll.batch.keys(),
         }
     }
 
@@ -302,8 +312,11 @@ impl Request {
         action: Action,
         check: Uuid,
         mut page: PrinterPage,
+        tx: sqlx::Transaction<'_, sqlx::Postgres>,
     ) -> ApiResult {
-        let mut change = fleet::Change::begin(access, action, check, &mut page).await?;
+        let polling = matches!(self, Self::Poll(_));
+        let mut change =
+            fleet::Change::begin(access, action, check, &mut page, tx, polling).await?;
         // Commit loss of access even when enrollment or refresh fails.
         let reply = match self {
             Self::Discover => Ok(Json(&page).into_response()),
@@ -316,6 +329,10 @@ impl Request {
             }
             Self::Enroll(drafts) => {
                 save_selection(&mut change, access, action, &page, drafts).await
+            }
+            Self::Poll(poll) => {
+                change.poll(poll.batch, &page).await?;
+                Ok(StatusCode::NO_CONTENT.into_response())
             }
             Self::Refresh(id, key) => match page.find(&key) {
                 Some(p) if p.tested => change

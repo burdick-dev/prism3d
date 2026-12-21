@@ -19,18 +19,13 @@ use uuid::Uuid;
 use super::camera::Cameras;
 use super::drying::Drying;
 use super::errors;
-use super::finish_photo;
-use super::finish_photo::Finish;
-use super::history;
-use super::history::History;
-use super::history::unix_now;
+use super::finish_photo::{self, Finish};
+use super::history::{self, History, unix_now};
 use super::jobs::Jobs;
-use super::pictures::Image;
-use super::pictures::Pictures;
+use super::pictures::{Image, Pictures};
 use super::plate_image::Fetched;
 use super::positions::Positions;
-use super::protocol::Live;
-use super::protocol::StatusError;
+use super::protocol::{Live, StatusError};
 use super::status::PrinterStatus;
 use super::store;
 use crate::BambuTrust;
@@ -81,7 +76,7 @@ impl Sessions {
 
     /// Serialize binding changes and session replacement with Bambu observations and publishing.
     /// No caller holds this while waiting for a status report over the network.
-    pub(super) fn configuration(&self) -> &tokio::sync::Mutex<()> {
+    pub(crate) fn configuration(&self) -> &tokio::sync::Mutex<()> {
         &self.configuration
     }
 
@@ -157,7 +152,7 @@ impl Sessions {
         if reconnect {
             self.forget_readings(printer.id);
         }
-        self.watch(http, pool, printer);
+        self.watch(http, pool, printer, None);
     }
 
     fn end(&self, id: Uuid) {
@@ -189,7 +184,13 @@ impl Sessions {
     }
 
     /// Starts the session for one printer, unless it already has one.
-    pub(crate) fn watch(&self, http: reqwest::Client, pool: PgPool, printer: store::Connection) {
+    pub(crate) fn watch(
+        &self,
+        http: reqwest::Client,
+        pool: PgPool,
+        printer: store::Connection,
+        verified: Option<[u8; 32]>,
+    ) {
         let id = printer.id;
         let mut tasks = self.tasks.lock().expect("printer sessions");
         if tasks.contains_key(&id) {
@@ -197,6 +198,10 @@ impl Sessions {
         }
         let (commands, inbox) = mpsc::channel(8);
         let mut live = printer.protocol.live(self.bambu_trust.clone());
+        if let Live::PrusaLink(link) = &mut live {
+            // Only a just-completed setup can seed identity. Never restore it from storage.
+            link.hardware = verified;
+        }
         live.record_bambu_mode_with(self.mode_recorder(&pool, &printer));
         if let Some(port) = self.bambu_files {
             live.reach_bambu_files_on(port);
@@ -382,7 +387,7 @@ pub async fn resume(
 ) -> Result<(), sqlx::Error> {
     store::reset_modes(pool).await?;
     for printer in store::connections(pool).await? {
-        sessions.watch(http.clone(), pool.clone(), printer);
+        sessions.watch(http.clone(), pool.clone(), printer, None);
     }
     Ok(())
 }

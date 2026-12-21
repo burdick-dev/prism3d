@@ -44,6 +44,7 @@ pub(super) enum Message {
 #[derive(Debug)]
 pub(super) struct Views {
     pub admin: String,
+    pub linked: Option<String>,
     pub monitoring: String,
 }
 
@@ -259,9 +260,17 @@ impl Source {
         };
         let view = PrinterView::shown(printer, &self.filaments, &self.sessions);
         let admin = serde_json::to_string(&view).expect("a printer view serializes");
+        let view = view.monitoring(true);
+        let linked = view
+            .has_link_revision()
+            .then(|| serde_json::to_string(&view).expect("a printer view serializes"));
         let monitoring =
-            serde_json::to_string(&view.monitoring()).expect("a printer view serializes");
-        Ok(Some(Arc::new(Views { admin, monitoring })))
+            serde_json::to_string(&view.monitoring(false)).expect("a printer view serializes");
+        Ok(Some(Arc::new(Views {
+            admin,
+            linked,
+            monitoring,
+        })))
     }
 }
 

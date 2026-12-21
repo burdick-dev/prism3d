@@ -230,6 +230,24 @@ async fn a_missing_digest_challenge_cannot_trigger_an_http_key_fallback() {
     w.no_local().await;
 }
 
+async fn assert_monitoring_views(w: &Workshop, revision: &Value) {
+    let member = common::add_profile(&w.pool, "Member").await;
+    for cookie in [None, Some(w.cookie(member).await)] {
+        let mut request = common::client().get(w.shared_url());
+        if let Some(value) = &cookie {
+            request = request.header(header::COOKIE, value);
+        }
+        let list = request.send().await.unwrap().json::<Value>().await.unwrap();
+        assert_eq!(list[0]["address"], "");
+        assert_eq!(list[0]["has_token"], false);
+        if cookie.is_some() {
+            assert_eq!(&list[0]["connection_revision"], revision);
+        } else {
+            assert!(list[0].get("connection_revision").is_none());
+        }
+    }
+}
+
 #[tokio::test]
 async fn only_the_confirmed_labels_and_local_connection_are_shared() {
     let db = common::database().await;
@@ -262,21 +280,7 @@ async fn only_the_confirmed_labels_and_local_connection_are_shared() {
     let linked = &w.fleet(ada).await[0];
     assert_eq!(linked["local_id"], id);
     assert_eq!(linked["local_revision"], printer["connection_revision"]);
-    let member = common::add_profile(&db.pool, "Member").await;
-    for cookie in [None, Some(w.cookie(member).await)] {
-        let mut request = common::client().get(w.shared_url());
-        if let Some(value) = &cookie {
-            request = request.header(header::COOKIE, value);
-        }
-        let list = request.send().await.unwrap().json::<Value>().await.unwrap();
-        assert_eq!(list[0]["address"], "");
-        assert_eq!(list[0]["has_token"], false);
-        if cookie.is_some() {
-            assert_eq!(list[0]["connection_revision"], linked["local_revision"]);
-        } else {
-            assert!(list[0].get("connection_revision").is_none());
-        }
-    }
+    assert_monitoring_views(&w, &linked["local_revision"]).await;
     assert_eq!(linked["camera"], private["camera"]);
     assert_eq!(linked["can_add_local"], false);
     assert_eq!(printer["address"], format!("http://{address}"));

@@ -343,6 +343,20 @@ For example, saves of 10, 20 and 10 bytes where the last repeats the first contr
 
 Both calculations read a consistent database snapshot and verify package manifests. They work offline and exclude working directories, uncommitted uploads and leftover objects. Pins, snapshots and production holds protect existing records without charging their bytes again. Neither `payload_bytes - shared_bytes` nor any usage report measures reclaimable space or authorizes deletion. See [production reference protection](#production-reference-protection).
 
+### Preview removal without deleting anything
+
+`project_service::accounting::preview(pool, profile, target)` answers a hypothetical question inside Projects: which selected payloads would lose their last committed reference? It is **not a browser API**. Never return these counts to members: a change could reveal that another profile saved identical bytes. Use [referenced storage usage](#referenced-storage-usage) for member reports.
+
+- `Removal::Branch` requires a writer and a current non-root tip in the specified project. Unlike branch usage, this selects only edits back to, but **not including**, the nearest fork or original. A sibling keeps its full ancestry. With no fork, the original still remains.
+- `Removal::Project` considers all saved revisions. It requires write access and reports a blocker if another member remains.
+- `Removal::Artifact` requires the submitting profile and selects the entire standalone file, not one plate.
+
+`Preview::Blocked` lists reasons, not identities. Pins, snapshot entries, surviving dependents (including copied origins), artifact attachments, outstanding production references and recorded prints block the selection as a whole. Links between two selected revisions do not by themselves block removing both.
+
+Otherwise `Preview::Impact` partitions the selected objects at the current managed location. `still_referenced` has at least one surviving revision or artifact. `last_reference` has none. Each digest counts once, even when several selected revisions use it. `shared_bytes` in either total describes sharing **before** removal.
+
+The preview neither authorizes deletion nor predicts freed disk space. It does not alter files, receipts, memberships, holds or history. A move, new reference or late print record can invalidate the result. A future removal must recheck access, retention and reachability under write coordination, account for in-flight transfers and preserve retry and late-event handling. Do not pass the preview to a cleanup worker.
+
 ### Production reference protection
 
 Only the submitting profile can `GET /api/projects/artifacts/{id}/pin` for `{"pinned":false,"protected":true}` or `PUT` the same path with `{"pinned":true}` or `{"pinned":false}`. The write returns the pin value. A pin, an attachment to a revision or an outstanding production reference protects the artifact. The response never identifies another project, job or submitter. Unpinning does not cancel work.

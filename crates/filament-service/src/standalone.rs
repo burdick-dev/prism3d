@@ -45,9 +45,9 @@ pub async fn host(
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|error| format!("http client failed: {error}"))?;
-    if let Some(code) = sign_in::setup_code(&pool)
+    if let Some(code) = sign_in::prepare(&pool, &providers)
         .await
-        .map_err(|error| format!("setup code failed: {error}"))?
+        .map_err(|error| format!("sign-in startup failed: {error}"))?
     {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
@@ -57,7 +57,8 @@ pub async fn host(
         public_url: settings.public_url.clone(),
         providers: Arc::new(providers),
         http,
-        web_index: std::fs::read_to_string(settings.web_root.join("index.html"))
+        web_index: tokio::fs::read_to_string(settings.web_root.join("index.html"))
+            .await
             .ok()
             .map(Into::into),
     })

@@ -42,6 +42,20 @@ pub use provider_file::read_providers_file;
 pub use session::admitted;
 pub use session::{Target, allow_public_api, authorize, current_profile, current_session};
 
+/// Run once on the migrated local host, before serving. A provider removed
+/// from the deployment must not revive old sessions if later restored. Keep
+/// the issuer/subject mapping so the person can sign in again.
+pub async fn prepare(
+    pool: &sqlx::PgPool,
+    providers: &[Provider],
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query("update profile_sign_ins set link_id=gen_random_uuid() where not (issuer=any($1))")
+        .bind(people::issuers(providers))
+        .execute(pool)
+        .await?;
+    setup_code(pool).await
+}
+
 /// Only the local sign-in host mounts these routes. People and Settings also
 /// check the actor's authority, regardless of whether admission is open.
 pub fn routes(host: Host) -> Router {

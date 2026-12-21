@@ -8,7 +8,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use filament_service::{Mode, Settings, start_with_identity};
-use prism3d_identity::{Secrets, profiles};
+use prism3d_identity::{Secrets, cookie, profiles, sign_in};
 use reqwest::{Client, Response, Url, header, redirect::Policy};
 use serde_json::{Value, json};
 
@@ -181,9 +181,11 @@ async fn join(client: &Client, base: &str, code: &str) -> String {
     cookie(&done).to_owned()
 }
 
-#[tokio::test]
-async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
-    let db = test_support::postgres().await;
+async fn host(
+    db: &test_support::Postgres,
+    key: cookie::SessionKey,
+    providers: Vec<prism3d_identity::Provider>,
+) -> String {
     let mut settings = Settings::from_lookup(|name| match name {
         "DATABASE_URL" => Some(db.url.clone()),
         "PRISM3D_PUBLIC_URL" => Some("http://localhost:18080".into()),
@@ -192,15 +194,67 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
         _ => None,
     })
     .unwrap();
-    let mut key = [0; 32];
-    getrandom::fill(&mut key).unwrap();
     assert!(start_with_identity(&settings, key, vec![]).await.is_err());
     settings.mode = Mode::Standalone;
-    let (listener, router) = start_with_identity(&settings, key, vec![provider().await])
+    let (listener, router) = start_with_identity(&settings, key, providers)
         .await
         .unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(filament_service::serve(listener, router));
+    base
+}
+
+fn session_key() -> cookie::SessionKey {
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).unwrap();
+    key
+}
+
+#[tokio::test]
+async fn standalone_expired_admin_session_is_never_a_grant() {
+    let db = test_support::postgres().await;
+    let key = session_key();
+    let base = host(&db, key, vec![provider().await]).await;
+    let client = Client::builder().redirect(Policy::none()).build().unwrap();
+    let code = profiles::setup_code(&db.pool).await.unwrap().unwrap();
+    let live = join(&client, &base, &code).await;
+    let (name, value) = live.split_once('=').unwrap();
+    let mut expired = cookie::open_session(&key, value).unwrap();
+    expired.exp = 0;
+    let stale = format!("{name}={}", expired.sealed(&key));
+    let places = format!("{base}/api/filament/places");
+    for (required, read, write) in [(false, 200, 403), (true, 401, 401)] {
+        let response = client
+            .post(format!("{base}/api/sign-in-policy"))
+            .header(header::COOKIE, &live)
+            .json(&json!({"required":required}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 204);
+        let get = client
+            .get(&places)
+            .header(header::COOKIE, &stale)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(get.status(), read);
+        let post = client
+            .post(&places)
+            .header(header::COOKIE, &stale)
+            .json(&json!({"kind":"shelf","name":"Store"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(post.status(), write);
+    }
+}
+
+#[tokio::test]
+async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
+    let db = test_support::postgres().await;
+    let providers = vec![provider().await];
+    let base = host(&db, session_key(), providers.clone()).await;
     let client = Client::builder().redirect(Policy::none()).build().unwrap();
     let root = client.get(&base).send().await.unwrap();
     assert_eq!(root.headers()[header::LOCATION], "/filament");
@@ -236,10 +290,19 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
             .status(),
         404
     );
-    sqlx::query("delete from profile_sign_ins")
-        .execute(&db.pool)
+    // A restored issuer keeps the existing account, not its revoked session.
+    assert!(sign_in::prepare(&db.pool, &[]).await.unwrap().is_none());
+    assert!(
+        sign_in::prepare(&db.pool, &providers)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let subject: String = sqlx::query_scalar("select subject from profile_sign_ins")
+        .fetch_one(&db.pool)
         .await
         .unwrap();
+    assert_eq!(subject, "local-ada");
     assert_eq!(
         page()
             .header(header::COOKIE, &session)

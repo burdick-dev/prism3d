@@ -30,6 +30,11 @@ pub struct Session {
 }
 
 impl Session {
+    /// Seal this session without resetting its original expiry.
+    pub fn sealed(&self, key: &SessionKey) -> String {
+        seal(key, self)
+    }
+
     pub fn expired(&self) -> bool {
         self.exp <= now()
     }
@@ -83,7 +88,7 @@ pub fn way_cookie(key: &SessionKey, way: Way, profile_id: Uuid, version: i64) ->
         version,
         exp: now() + SESSION_SECONDS,
     };
-    seal(key, &session)
+    session.sealed(key)
 }
 
 /// Checks the sealed value and expiry. The host must still validate the profile,

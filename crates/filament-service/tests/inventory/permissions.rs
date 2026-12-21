@@ -1,11 +1,50 @@
-use crate::support::{BASIC_RED, service, workshop_client};
+use crate::support::{BASIC_RED, service, standalone, workshop_client};
 use reqwest::{Client, Method};
 use serde_json::json;
 
 #[tokio::test]
+async fn monitoring_requires_an_explicit_unambiguous_proxy_decision() {
+    let client = Client::new();
+    let role = "x-prism3d-role";
+    let profile = "x-prism3d-profile";
+    let id = uuid::Uuid::new_v4().to_string();
+    for backend in [service().await, standalone().await] {
+        let stock = backend.url("/api/filament/spools");
+        let read = || client.get(&stock);
+        for request in [
+            read(),
+            read().header(role, "admin"),
+            read().header(profile, &id),
+            read().header(role, "guest").header(profile, &id),
+            read().header(role, "owner").header(profile, &id),
+            read().header(role, "member").header(profile, "invalid"),
+            read().header(role, "guest").header(role, "guest"),
+            read()
+                .header(role, "admin")
+                .header(profile, &id)
+                .header(profile, &id),
+        ] {
+            assert_eq!(request.send().await.unwrap().status(), 403);
+        }
+        assert_eq!(
+            read().header(role, "guest").send().await.unwrap().status(),
+            200
+        );
+
+        let clients = backend.url("/api/filament/clients");
+        let duplicate = client
+            .get(clients)
+            .header(role, "admin")
+            .header(profile, &id)
+            .header(profile, &id);
+        assert_eq!(duplicate.send().await.unwrap().status(), 403);
+    }
+}
+
+#[tokio::test]
 async fn visitors_browse_but_only_members_change_inventory() {
     let service = service().await;
-    let guest = Client::new();
+    let guest = workshop_client("guest");
     let member = workshop_client("member");
     let stock = service.url("/api/filament/places");
     let body = json!({"kind":"shelf","name":"Studio"});
@@ -70,7 +109,7 @@ async fn private_stock_and_settings_are_not_cached_for_the_next_visitor() {
 #[tokio::test]
 async fn only_admins_manage_workshop_settings() {
     let service = service().await;
-    let guest = Client::new();
+    let guest = workshop_client("guest");
     let member = workshop_client("member");
     for (method, path) in [
         (Method::GET, "trusted-proxies"),
@@ -97,7 +136,7 @@ async fn only_admins_manage_workshop_settings() {
 #[tokio::test]
 async fn monitoring_stock_excludes_private_purchase_and_edit_data() {
     let service = service().await;
-    let guest = Client::new();
+    let guest = workshop_client("guest");
     let form = json!({"color_id":BASIC_RED,"starting_weight_grams":1000,"bought_as":"spool",
         "empty_spool_weight_grams":145, "seller":"Private merchant", "order_number":"Private order",
         "notes":"Private notes", "price":23.47,"currency":"USD"});

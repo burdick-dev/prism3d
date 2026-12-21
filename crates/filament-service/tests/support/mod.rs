@@ -14,10 +14,12 @@ pub fn workshop_client(role: &'static str) -> reqwest::Client {
         "x-prism3d-role",
         reqwest::header::HeaderValue::from_static(role),
     );
-    headers.insert(
-        "x-prism3d-profile",
-        uuid::Uuid::new_v4().to_string().parse().unwrap(),
-    );
+    if role != "guest" {
+        headers.insert(
+            "x-prism3d-profile",
+            uuid::Uuid::new_v4().to_string().parse().unwrap(),
+        );
+    }
     reqwest::Client::builder()
         .default_headers(headers)
         .build()
@@ -151,7 +153,7 @@ impl Service {
             .expect("request")
     }
 
-    /// The answer to `path` as a browser first gets it, without following a redirect: its status,
+    /// The answer to `path` for an admitted Guest, without following a redirect: its status,
     /// and where it sends the browser. Only the spool code tests use it.
     #[allow(dead_code)]
     pub async fn visit(&self, path: &str) -> (u16, Option<String>) {
@@ -161,6 +163,7 @@ impl Service {
             .expect("client");
         let response = client
             .get(format!("http://{}{path}", self.address))
+            .header("x-prism3d-role", "guest")
             .send()
             .await
             .expect("request");

@@ -17,7 +17,7 @@ RUN set -eu; \
     done; \
     cargo build --release --locked -p prism3d -p filament-service; \
     cargo build --release --locked -p project-service; \
-    cargo clean --release -p prism3d -p filament -p filament-service -p project-service; \
+    cargo clean --release -p prism3d -p prism3d-identity -p filament -p filament-service -p project-service; \
     rm -r crates
 
 # Cargo parses every workspace member even when building only one service.
@@ -31,14 +31,14 @@ RUN set -eu; \
     done
 
 # Select the same packages as the dependency build to preserve Cargo's feature
-# resolution. --bin needs only that service's sources and the shared library.
+# resolution. --bin needs only that service's sources and the shared libraries.
 FROM rust-source AS printer-rust
-COPY --parents --exclude=crates/*/tests crates/prism3d crates/filament ./
+COPY --parents --exclude=crates/*/tests crates/prism3d crates/identity crates/filament ./
 RUN cargo build --release --locked -p prism3d -p filament-service --bin prism3d
 
 FROM rust-source AS filament-rust
 COPY --parents --exclude=crates/*/tests --exclude=crates/filament-service/api \
-    crates/filament-service crates/filament ./
+    crates/filament-service crates/identity crates/filament ./
 RUN cargo build --release --locked -p prism3d -p filament-service --bin filament-service
 
 # Projects enables another rustls provider. Keep its feature set separate.

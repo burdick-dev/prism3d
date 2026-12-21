@@ -113,6 +113,12 @@ async fn query(State(device): State<Arc<Device>>, uri: Uri) -> Json<Value> {
     if probe && let Some(report) = device.u1.lock().unwrap().as_ref() {
         assert!(uri.query().unwrap().contains("print_task_config"));
         assert!(uri.query().unwrap().contains("extruder2=nozzle_diameter"));
+        assert!(
+            uri.query()
+                .unwrap()
+                .contains("toolhead=axis_minimum,axis_maximum")
+        );
+        assert!(uri.query().unwrap().contains("configfile=settings"));
         status
             .as_object_mut()
             .unwrap()

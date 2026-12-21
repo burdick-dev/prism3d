@@ -94,6 +94,33 @@ test("a local command always addresses the actual workshop printer, never the li
   expect(api.sent("POST", `${path}/refresh`)).toHaveLength(0);
 });
 
+test("the shared external spool stays with the local ID even using the private camera or cloud readings", async () => {
+  const { api, stream } = open();
+  const slot = "/api/filament/printer-slot";
+  api.route(`GET ${slot}`, ({ query }) => {
+    const params = new URLSearchParams(query);
+    if (params.get("printer") !== local.id || params.get("holder") !== "external") return { status: 404 };
+    return {
+      body: {
+        place: { code: "place-p", name: "Core External", position: null },
+        spool: null,
+        placed: { code: "RED01", material: "PLA", hex: "#FF0000", color_name: "Red", remaining_weight_grams: 520 },
+      },
+    };
+  });
+  await screen.findByText(/Prusa Connect on standby/);
+  expect(await screen.findByRole("button", { name: /RED01/ })).toBeTruthy();
+  await act(async () => stream.send("printer", { ...local, status: "unavailable" }));
+  await screen.findByText(/Cloud monitoring only/);
+  await userEvent.setup().click(await screen.findByRole("button", { name: /RED01/ }));
+  expect(await screen.findByText(/Filament details are read-only/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Assign a different spool/ })).toBeNull();
+  await act(async () => stream.send("removed", { id: local.id }));
+  await screen.findByRole("heading", { name: cloud.name });
+  expect(screen.queryByRole("heading", { name: "Filament" })).toBeNull();
+  for (const { query } of api.sent("GET", slot)) expect(new URLSearchParams(query).get("printer")).toBe(local.id);
+});
+
 test("a Member can manage their cloud link but not the shared printer on either connection", async () => {
   const { stream } = open(member);
   const user = userEvent.setup();

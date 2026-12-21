@@ -22,8 +22,8 @@ function identity({ reading, report }: ReturnType<typeof destination>) {
 }
 
 /** Don't turn a newly arrived printer report into a replacement the person didn't confirm. */
-export function changed(target: Target, places: Places): boolean {
-  const place = places.places.find((p) => p.code === target.place.code);
+export function changed(target: Target, places: PlaceCard[]): boolean {
+  const place = places.find((p) => p.code === target.place.code);
   if (!place) return true;
   if (place.kind === "dryer") return false;
   const now = destination({ place, position: target.position });
@@ -37,13 +37,16 @@ export function changed(target: Target, places: Places): boolean {
   );
 }
 
-export type Choice = { chip: Chip; from: string };
+export type Choice = { chip: Chip; from: string; fromPlace?: string };
 
 /** Submit only the replacement that was confirmed. A dryer never displaces its other spools. */
-export async function assignSpool(target: Target, code: string, link: boolean) {
+export async function assignSpool(target: Target, { chip: { code }, fromPlace }: Choice, link: boolean) {
   const { report, occupants, reading } = destination(target);
   const { place, position } = target;
-  const expected = place.kind === "dryer" ? undefined : { place: place.code, occupants, seen_at: reading?.seen_at };
+  const expected =
+    place.kind === "dryer"
+      ? undefined
+      : { place: place.code, occupants, seen_at: reading?.seen_at, from_place: fromPlace };
   const spot = position === null ? null : { position };
   const result =
     link && report?.rfid_tag

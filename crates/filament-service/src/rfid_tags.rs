@@ -116,7 +116,7 @@ async fn link(
     let mut change = state.pool.begin().await?;
     let destination = reported(&mut change, &tag).await?;
     if let Some(expected) = expected {
-        expected.check(&mut change, &destination).await?;
+        expected.check(&mut change, &destination, &code).await?;
     }
     let spool = history::current(&mut change, &code).await?;
     spool.in_use()?;

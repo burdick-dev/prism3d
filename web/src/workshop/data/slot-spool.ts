@@ -2,8 +2,10 @@
 // tag, and the place the slot is: its AMS and position, or its external holder (#12, ADR 0019,
 // Figma 222:1219). Also where Add a spool opens filled in from a slot no spool has.
 
-import { useEffect, useRef, useState } from "react";
+import { skipToken, useQuery } from "@tanstack/react-query";
+import { holderPoll } from "./holder-changes";
 import type { Slot } from "./printers";
+import { keys, refresh, workshopClient } from "./query";
 
 /** A spool as the filament service names it for a slot. */
 export type TaggedSpool = {
@@ -68,10 +70,11 @@ function askedOf(slot: Slot, printerId: string, unit: SlotUnit): string | null {
 }
 
 /** What the filament service says about a slot: its spool, by tag or as put in its place, and its place. */
-async function readAnswer(asked: string, tagged: boolean): Promise<SlotAnswer> {
+async function readAnswer(asked: string, tagged: boolean, signal: AbortSignal): Promise<SlotAnswer> {
   const response = await fetch(`/api/filament/printer-slot?${asked}`, {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
+    signal,
   });
   if (!response.ok) throw new Error(String(response.status));
   const body = (await response.json()) as {
@@ -83,37 +86,24 @@ async function readAnswer(asked: string, tagged: boolean): Promise<SlotAnswer> {
   return { spool: known ? { state: "found", spool: known } : { state: "none" }, place: body.place ?? null };
 }
 
-/**
- * The spool with the slot's tag, or for a slot with none the spool you put in its place, and the
- * place the slot is, read when the slot's details open, and again when `again` changes.
- */
-export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit, again = 0): SlotAnswer {
-  const [answer, setAnswer] = useState<SlotAnswer>({ spool: { state: "reading" }, place: null });
+/** Manual holders share one answer with their open details. Sensor slots read only on opening. */
+export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit = {}) {
   const asked = askedOf(slot, printerId, unit);
-  const tagged = Boolean(slot.tag);
-  const key = `${asked}|${tagged}`;
-  const now = useRef({ key, started: 0, applied: 0 });
-  now.current.key = key;
-  // Asking about another slot starts over; asking again about this one keeps the answer shown.
-  useEffect(() => {
-    setAnswer({ spool: { state: asked ? "reading" : "none" }, place: null });
-  }, [asked, tagged]);
-  useEffect(() => {
-    if (!asked) return;
-    const mine = ++now.current.started;
-    const wanted = `${asked}|${tagged}`;
-    // A read still under way when another begins is not given up: the newest answer to arrive wins.
-    const fresh = () => now.current.key === wanted && now.current.applied < mine;
-    readAnswer(asked, tagged)
-      .then((read) => {
-        if (!fresh()) return;
-        now.current.applied = mine;
-        setAnswer(read);
-      })
-      .catch(() => {
-        if (fresh())
-          setAnswer((was) => (was.spool.state === "reading" ? { spool: { state: "unread" }, place: null } : was));
-      });
-  }, [asked, tagged, again]);
-  return answer;
+  const key = slot.unreported ? [...keys.holders, asked] : ["sensor-slot", asked];
+  const query = useQuery(
+    {
+      queryKey: key,
+      queryFn: asked ? ({ signal }) => readAnswer(asked, Boolean(slot.tag), signal) : skipToken,
+      // A card may have been collapsed while no stream was listening. Recheck on mount.
+      staleTime: 0,
+      refetchInterval: slot.unreported ? holderPoll : false,
+    },
+    workshopClient,
+  );
+  return { query, asked, reload: () => void refresh(key) };
+}
+
+/** A missing slot address needs no lookup; a failed lookup isn't an empty slot. */
+export function slotAnswer({ query, asked }: ReturnType<typeof useSlotSpool>): SlotAnswer {
+  return query.data ?? { spool: { state: !asked ? "none" : query.isError ? "unread" : "reading" }, place: null };
 }

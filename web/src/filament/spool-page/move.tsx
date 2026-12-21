@@ -18,7 +18,10 @@ import { PositionPicker, SpotPicker } from "./spot-picker";
  */
 function placeOptions(places: PlaceCard[]) {
   const { storage, printers, detached } = layout(places);
-  const printed = [...printers.flatMap((group) => [...group.units, ...group.holders]), ...detached];
+  const printed = [
+    ...printers.flatMap((group) => [...group.units, ...group.holders]),
+    ...detached.filter((place) => place.kind === "ams"),
+  ];
   return [
     ...storage.map((place) => ({ place, detail: kindParts({ ...place, dehumidifier: false }).join(" · ") })),
     ...printed.map((place) => ({ place, detail: printerDetail(place) })),

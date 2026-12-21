@@ -3,6 +3,7 @@ import type { PlaceCard } from "../data/places";
 import {
   amsDetail,
   detachedSummary,
+  manualHolder,
   noPosition,
   noteAt,
   type Position,
@@ -15,6 +16,7 @@ import { StockChange } from "../frame";
 import { Link } from "../link";
 import { useAssign } from "./assign-spool";
 import { PlaceClimate } from "./climate";
+import { FormerHolder } from "./former-holder";
 import { Head, placeHref } from "./place-card";
 import { Chips } from "./place-grid";
 import { SlotContents } from "./slot-contents";
@@ -143,10 +145,12 @@ export function DetachedCard({
   place,
   climate,
   onRename,
+  holders,
 }: {
   place: PlaceCard;
   climate?: Climate;
   onRename: (place: PlaceCard) => void;
+  holders: PlaceCard[];
 }) {
   const links =
     place.kind === "ams" ? (
@@ -170,7 +174,7 @@ export function DetachedCard({
       {place.kind === "ams" ? (
         <Positions place={place} cells={positionsOf(place, false)} />
       ) : (
-        <Chips spools={place.spools} />
+        <FormerHolder place={place} holders={holders} />
       )}
     </section>
   );
@@ -193,6 +197,7 @@ export function PrintersColumn({
   narrow: boolean;
   onRename: (place: PlaceCard) => void;
 }) {
+  const holders = printers.flatMap((group) => group.holders.filter(manualHolder));
   return (
     <div className="places-column">
       <h2 className="places-label">Printers</h2>
@@ -200,7 +205,13 @@ export function PrintersColumn({
         <PrinterCard key={group.printer.id} group={group} climate={climate} />
       ))}
       {detached.map((place) => (
-        <DetachedCard key={place.code} place={place} climate={climate.get(place.code)} onRename={onRename} />
+        <DetachedCard
+          key={place.code}
+          place={place}
+          climate={climate.get(place.code)}
+          onRename={onRename}
+          holders={holders}
+        />
       ))}
       {narrow ? null : <p className="place-note">{PRINTERS_NOTE}</p>}
     </div>

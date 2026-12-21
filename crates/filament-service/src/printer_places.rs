@@ -180,17 +180,26 @@ macro_rules! attached {
 }
 pub(crate) use attached;
 
-/// SQL for whether the external holder `p` (joined to its printer as `pr`) is shown: it holds
-/// spools, or its printer reports it, or it is the "External" holder of a printer that reports no
-/// position at all.
-macro_rules! shown_holder {
+/// The physical holder a printer card can address. A printer with no reported positions
+/// gets one default external holder. An old holder with stock is not an active destination.
+macro_rules! current_holder {
     () => {
-        "(exists (select 1 from spools s \
-         where s.place_id = p.id and s.archived_at is null) \
-     or (pr.id is not null and (exists (select 1 from printer_positions pp \
+        "(p.kind = 'external' and pr.id is not null and (exists (select 1 from printer_positions pp \
              where pp.printer_id = p.printer_id and pp.holder = p.holder and pp.attached) \
          or (p.holder = 'external' and not exists (select 1 from printer_positions pp \
-             where pp.printer_id = p.printer_id and pp.attached)))))"
+             where pp.printer_id = p.printer_id and pp.attached))))"
+    };
+}
+pub(crate) use current_holder;
+
+/// Keep a former holder visible until the last spool is moved off it.
+macro_rules! shown_holder {
+    () => {
+        concat!(
+            "(exists (select 1 from spools s where s.place_id = p.id and s.archived_at is null) or ",
+            $crate::printer_places::current_holder!(),
+            ")"
+        )
     };
 }
 pub(crate) use shown_holder;

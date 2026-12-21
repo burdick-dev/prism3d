@@ -81,15 +81,23 @@ impl Service {
 
     /// Adds a place of `kind` named `name` and answers its code.
     async fn place(&self, kind: &str, name: &str) -> String {
-        // An external holder belongs to a printer; this one's printer is not in the workshop.
+        if kind == "external" {
+            let printer: uuid::Uuid = sqlx::query_scalar(
+                "insert into printers (id, name) values (gen_random_uuid(), $1) returning id",
+            )
+            .bind(name)
+            .fetch_one(&self.pool)
+            .await
+            .expect("printer");
+            let (_, slot) = self
+                .get(&format!("/api/filament/printer-slot?printer={printer}"))
+                .await;
+            return slot["place"]["code"].as_str().unwrap().to_string();
+        }
         sqlx::query_scalar(
-            "insert into places (id, kind, name, column_count, row_count, printer_id, holder, \
-             label) values (gen_random_uuid(), $1, $2, \
-             case when $1 in ('shelf', 'cabinet') then 1 end, \
-             case when $1 in ('shelf', 'cabinet') then 1 end, \
-             case when $1 = 'external' then gen_random_uuid() end, \
-             case when $1 = 'external' then 'external' end, \
-             case when $1 = 'external' then 'External' end) returning code",
+            "insert into places (id, kind, name, column_count, row_count) values \
+             (gen_random_uuid(), $1, $2, case when $1 in ('shelf', 'cabinet') then 1 end, \
+              case when $1 in ('shelf', 'cabinet') then 1 end) returning code",
         )
         .bind(kind)
         .bind(name)

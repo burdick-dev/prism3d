@@ -4,10 +4,28 @@ import { aboutSlot, aboutUnit, type PrinterError } from "../data/errors";
 import type { Slot } from "../data/printers";
 import type { SlotUnit } from "../data/slot-spool";
 import { SlotWithDetails } from "./filament-details";
-import { HeldSlot } from "./held-slot";
+import { HeldSlot, manualHolder } from "./held-slot";
 import { CautionMark, PlaceMessage } from "./place-message";
 import { CardSection } from "./section";
 import { SlotContent } from "./slot-content";
+
+type FilamentProps = {
+  printerId: string;
+  slots: Slot[];
+  units: Unit[];
+  ranOut?: Slot | null;
+  messages?: PrinterError[];
+};
+
+/** A linked cloud view can show inventory but not stale local sensor readings. */
+export function CardFilament({ manualOnly, ...props }: FilamentProps & { manualOnly?: boolean }) {
+  const { slots, units, printerId } = props;
+  if (!units.length && (!slots.length || (slots.length === 1 && manualHolder(slots[0])))) {
+    return <HeldSlot printerId={printerId} slot={slots[0]} standalone />;
+  }
+  if (!slots.length || manualOnly) return null;
+  return <ReportedFilament {...props} />;
+}
 
 /**
  * The loaded filament. A printer with units, such as Bambu AMS units, shows each unit with its
@@ -16,20 +34,7 @@ import { SlotContent } from "./slot-content";
  * message is about gets a caution mark (Figma, Printer messages): a slot's details say what is
  * wrong, and a unit, which has no details to open, shows the message under its header.
  */
-export function CardFilament({
-  printerId,
-  slots,
-  units,
-  ranOut,
-  messages = [],
-}: {
-  printerId: string;
-  slots: Slot[];
-  units: Unit[];
-  ranOut?: Slot | null;
-  messages?: PrinterError[];
-}) {
-  if (slots.length === 0) return null;
+function ReportedFilament({ printerId, slots, units, ranOut, messages = [] }: FilamentProps) {
   const external = slots.filter((slot) => slot.external);
   const loose = slots.filter((slot) => !slot.external && slot.unit == null);
   return (
@@ -163,9 +168,7 @@ function OneSlot({
   message: PrinterError | null;
 }) {
   if (ranOut) return <RanOut slot={slot} />;
-  if (slot.unreported && slot.holder && !slot.loaded) {
-    return <HeldSlot slot={slot} printerId={printerId} unit={unit} message={message} />;
-  }
+  if (manualHolder(slot)) return <HeldSlot slot={slot} printerId={printerId} />;
   const content = <SlotContent slot={slot} message={message} />;
   if (!slot.loaded) return <p className="slot empty-slot">{content}</p>;
   return (

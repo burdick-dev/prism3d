@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { searched } from "../../spool-search";
 import { Button } from "../../ui";
+import { filamentTitle } from "../data/filament";
 import type { Slot } from "../data/printers";
 import { type Candidate, useCandidates } from "../data/slot-assign";
 import { matches } from "../data/slot-match";
@@ -103,6 +104,14 @@ function Choosing({
 
 /** What the slot reports, so the spools can be told from it. */
 function Reported({ slot }: { slot: Slot }) {
+  if (slot.unreported) {
+    return (
+      <p className="assign-reported">
+        {slot.loaded ? "From your inventory: " : null}
+        {filamentTitle(slot)}.
+      </p>
+    );
+  }
   return (
     <p className="assign-reported">
       {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}

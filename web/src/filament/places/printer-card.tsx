@@ -9,8 +9,7 @@ import {
   type PrinterGroup,
   positionsOf,
   printerSummary,
-  reportedAt,
-  reportedLine,
+  slotState,
 } from "../data/printer-places";
 import { StockChange } from "../frame";
 import { Link } from "../link";
@@ -18,30 +17,13 @@ import { useAssign } from "./assign-spool";
 import { PlaceClimate } from "./climate";
 import { Head, placeHref } from "./place-card";
 import { Chips } from "./place-grid";
+import { SlotContents } from "./slot-contents";
 
 /** What the printers column says under its cards (Figma 230:2625). */
 const PRINTERS_NOTE =
-  "Each AMS is a place of its own and keeps its spools when it is unplugged. A printer records only the moves it " +
-  "sees: a spool it reads by its RFID tag is placed here by itself, and a spool taken out goes to Holding.";
+  "Swatch, material and % come from the printer. Name, code and grams come from your inventory, once a spool is assigned. A reported color is not an assignment.";
 
 type PlaceClimates = ReadonlyMap<string, Climate>;
-
-/** An unassigned slot still reports its contents to a read-only visitor. */
-function SlotLabel({ name, report, choose }: { name: string; report?: string; choose?: () => void }) {
-  const className = report ? "place-reported" : "place-empty";
-  const label = report ?? "Empty";
-  if (!choose) return <span className={className}>{label}</span>;
-  return (
-    <button
-      type="button"
-      className={className}
-      aria-label={report ? undefined : `Assign a spool to ${name}`}
-      onClick={choose}
-    >
-      {label}
-    </button>
-  );
-}
 
 /**
  * One spot under a printer: an AMS position, or an external holder, which opens its place page.
@@ -65,14 +47,20 @@ function Cell({
   position?: number | null;
 }) {
   const choose = useAssign(place, position);
-  const reported = place && reportedAt(place, position);
   const note = place && noteAt(place, position);
+  const state = place && slotState(place, position);
   return (
     <section className="place-spot" aria-label={name}>
-      <h4 className="place-spot-label">{href ? <Link href={href}>{label}</Link> : label}</h4>
+      <h4 className="place-spot-label">
+        {href ? <Link href={href}>{label}</Link> : label}
+        {state ? <span className={state === "Mismatch" ? "slot-warning" : undefined}>{state}</span> : null}
+      </h4>
       <PlaceClimate climate={climate} />
-      {spools.length ? <Chips spools={spools} /> : <SlotLabel name={name} choose={choose} />}
-      {reported ? <SlotLabel name={name} report={reportedLine(reported)} choose={choose} /> : null}
+      {place ? (
+        <SlotContents place={place} position={position} name={name} spools={spools} choose={choose} />
+      ) : (
+        <Chips spools={spools} />
+      )}
       {note ? <p className="place-note">{note}</p> : null}
     </section>
   );

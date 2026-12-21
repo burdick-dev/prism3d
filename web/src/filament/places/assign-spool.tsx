@@ -28,9 +28,21 @@ export function Assignments({ places, children }: { places: Places; children: Re
 }
 
 function introduction(target: Target) {
-  const { name, report } = destination(target);
+  const { name, report, reading } = destination(target);
   if (target.place.kind === "dryer") {
     return { title: `Add a spool to ${name}`, detail: "Moving a spool here does not record a drying run." };
+  }
+  if (reading?.linked_code) {
+    return {
+      title: `Put ${reading.linked_code} in ${name}?`,
+      detail: "The printer read this spool’s RFID tag. Check its recorded location before moving it.",
+    };
+  }
+  if (reading?.loaded) {
+    return {
+      title: `Which spool is in ${name}?`,
+      detail: "The printer reports this position as loaded. Choose the spool from your stock.",
+    };
   }
   if (report) {
     return {

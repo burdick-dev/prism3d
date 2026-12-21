@@ -26,12 +26,10 @@ use crate::my_spools::Row;
 use crate::my_spools::rows;
 use crate::my_spools::running_low;
 use crate::my_spools::shelf;
-use crate::position_notes;
-use crate::position_notes::Note;
 use crate::printer_places::attached;
 use crate::printer_places::shown_holder;
 use crate::reported;
-use crate::reported::Reported;
+use crate::reported::PrinterSlots;
 
 /// A spool as a place card shows it.
 #[derive(Debug, Serialize)]
@@ -81,6 +79,7 @@ struct PlaceRow {
     position_count: Option<i32>,
     attached: bool,
     printer_offline: Option<bool>,
+    job_state: Option<String>,
 }
 
 /// The printer an AMS or external holder is part of: attached to now, or for an AMS that is not
@@ -92,6 +91,8 @@ pub struct Printer {
     model: Option<String>,
     /// Whether the printer service last found it offline.
     offline: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    job_state: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -117,11 +118,8 @@ pub struct PlaceCard {
     attached: bool,
     /// For a dryer, when its latest drying run started.
     last_dried: Option<DateTime<Utc>>,
-    /// For an AMS or external holder, the spots whose printer reports something other than the
-    /// spool without a tag placed there.
-    reported: Vec<Reported>,
-    /// For an AMS or external holder, what its printer's report cannot settle about a spot.
-    notes: Vec<Note>,
+    #[serde(flatten)]
+    slots: PrinterSlots,
     spools: Vec<Chip>,
 }
 
@@ -160,7 +158,7 @@ async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
          p.column_count, p.row_count, p.dehumidifier, p.position, p.printer_id, pr.name as printer_name, \
          pr.model as printer_model, p.label, p.unit_model, p.position_count, ",
         attached!(),
-        " as attached, pr.offline_since is not null as printer_offline \
+        " as attached, pr.status is not distinct from 'unavailable' as printer_offline, pr.job_state \
          from places p left join printers pr on pr.id = p.printer_id \
          where p.kind in ('shelf', 'cabinet', 'dryer', 'ams') or (p.kind = 'external' and ",
         shown_holder!(),
@@ -179,8 +177,7 @@ pub async fn overview(
         crate::printer_moves::apply(&state.pool).await?;
     }
     let places = place_rows(&state.pool).await?;
-    let mut reported = reported::by_place(&state.pool, &state.catalog).await?;
-    let mut notes = position_notes::by_place(&state.pool).await?;
+    let mut slots = reported::by_place(&state.pool, &state.catalog).await?;
     let last_dried = drying::last_dried(&state.pool).await?;
     let mut by_place: HashMap<Uuid, Vec<Chip>> = HashMap::new();
     let mut not_placed = Vec::new();
@@ -196,8 +193,7 @@ pub async fn overview(
         .map(|place| PlaceCard {
             spools: by_place.remove(&place.id).unwrap_or_default(),
             last_dried: last_dried.get(&place.id).copied(),
-            reported: reported.remove(&place.id).unwrap_or_default(),
-            notes: notes.remove(&place.id).unwrap_or_default(),
+            slots: slots.remove(&place.id).unwrap_or_default(),
             printer: printer(&place),
             code: place.code,
             name: place.name,
@@ -221,6 +217,7 @@ fn printer(place: &PlaceRow) -> Option<Printer> {
         name: place.printer_name.clone()?,
         model: place.printer_model.clone(),
         offline: place.printer_offline.unwrap_or(false),
+        job_state: place.job_state.clone(),
     })
 }
 

@@ -4,6 +4,7 @@
 import { read } from "./catalog";
 import { shortDay } from "./drying";
 import { counted, grams } from "./format";
+import type { PrinterReading } from "./printer-places";
 import type { RfidTag } from "./rfid-tags";
 import { send } from "./spool-changes";
 import type { FilamentName, Group, Shelf, Spool, SpoolColor } from "./spools";
@@ -35,17 +36,13 @@ export type Chip = {
 export type StoredKind = "shelf" | "cabinet" | "dryer";
 
 /** The printer an AMS or external holder is on, or for an AMS not attached, the one it was last on. */
-export type PlacePrinter = { id: string; name: string; model: string | null; offline: boolean };
+export type PlacePrinter = { id: string; name: string; model: string | null; offline: boolean; job_state?: string };
 
 /** A mismatch or an unclaimed tag, verified again by the service when linked. */
 export type Reported = { position: number | null; filament: string; rfid_tag?: RfidTag };
 
 /** What a printer's report cannot settle about a spot, as a code the app words. */
-export type PositionNote = {
-  /** The AMS position, or null on an external holder. */
-  position: number | null;
-  note: string;
-};
+export type PositionNote = { position: number | null; note: string };
 
 export type PlaceCard = {
   /** Its three-character code, which names it in every request and answer, its page address and label: "R7K". */
@@ -69,6 +66,8 @@ export type PlaceCard = {
   attached: boolean;
   /** For a dryer, when its latest drying run started. */
   last_dried: string | null;
+  /** Independent of inventory and of any discrepancy the printer reports. */
+  readings?: PrinterReading[];
   /** For an AMS or external holder, the spots whose report differs from the spool placed there. */
   reported: Reported[];
   /** For an AMS or external holder, what its printer's report cannot settle about a spot. */
@@ -120,7 +119,7 @@ export const orderPlaces = (codes: string[]) => send<null>("PUT", "/api/filament
 
 /** A spot a move asks for; `column` is left out in a place with one column. An AMS has positions instead. */
 export type SpotChoice = { column?: number; row?: number; position?: number };
-export type Expected = { place: string; occupants: string[] };
+export type Expected = { place: string; occupants: string[]; seen_at?: string };
 
 /** Moves the spool to the place with code `place`; null takes it out of every place, and no spot leaves it at none. */
 export const moveSpool = (code: string, place: string | null, spot: SpotChoice | null = null, expected?: Expected) =>

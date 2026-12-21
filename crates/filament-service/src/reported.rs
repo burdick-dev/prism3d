@@ -1,11 +1,10 @@
-//! What a printer reports in a spot that differs from the spool placed there (ADR 0019; Figma
-//! 230:2426, "Reported Orange PETG here"). A spool without a tag the printer reads cannot be moved
-//! by a report, so when the printer reports a different material or color in its spot, nothing
-//! moves and Places shows what the printer reported. It is worked out when Places is read, never
-//! stored.
+//! Places shows each printer reading independently of which inventory spool is assigned there.
+//! RFID identifies a spool, not its material, color or weight. A disagreement is shown to the
+//! person, not used to change the spool's own values (ADR 0019).
 
 use std::collections::HashMap;
 
+use chrono::{DateTime, Utc};
 use filament::catalog::CLOSE;
 use filament::catalog::Catalog;
 use filament::catalog::Family;
@@ -21,9 +20,36 @@ use crate::details::Stored;
 use crate::details::stored;
 use crate::printer_moves::report_place;
 
-/// A spot whose report differs from the spool placed there, or that has none.
+#[derive(Debug, Default, Serialize)]
+pub struct PrinterSlots {
+    readings: Vec<Reading>,
+    reported: Vec<Reported>,
+    notes: Vec<Note>,
+}
+
+/// The same slot values as the printer card, including loaded positions with no filament details.
 #[derive(Debug, Serialize)]
-pub struct Reported {
+struct Reading {
+    position: Option<i32>,
+    seen_at: DateTime<Utc>,
+    loaded: bool,
+    material: Option<String>,
+    color: Option<String>,
+    remaining: Option<f64>,
+    /// The RFID owner, even when a later manual move superseded the printer reading.
+    linked_code: Option<String>,
+}
+
+/// A qualification such as the H3C's first tool possibly using the external holder.
+#[derive(Debug, Serialize)]
+struct Note {
+    position: Option<i32>,
+    note: String,
+}
+
+/// A spot whose report differs from the spool placed there, or that has an unclaimed tag.
+#[derive(Debug, Serialize)]
+struct Reported {
     /// The AMS position, or `null` on an external holder.
     position: Option<i32>,
     /// What the printer reports, as a person reads it: "Orange PETG".
@@ -36,31 +62,33 @@ pub struct Reported {
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
     place_id: Uuid,
-    kind: String,
-    position: i32,
+    position: Option<i32>,
+    seen_at: DateTime<Utc>,
+    loaded: bool,
     material: Option<String>,
     color: Option<String>,
+    remaining: Option<f64>,
+    note: Option<String>,
+    linked_code: Option<String>,
     brand: Option<String>,
     product: Option<String>,
     rfid_tag: Option<serde_json::Value>,
-    /// The spools without a printer's tag placed in the spot, each with its values.
+    /// Compare against actual inventory values, even for a spool that has an RFID tag.
     spools: Vec<sqlx::types::Json<Stored>>,
-    /// Whether a spool with a printer's tag is placed in the spot, which the printer's report
-    /// not naming that tag does not doubt.
-    tagged_here: bool,
 }
 
-/// Each AMS or external holder's spots whose report differs from every untagged spool placed
-/// there or with none, by place.
+/// Use one snapshot for readings, mismatches and notes. The place and position are physical,
+/// not the printer's display order or the tool currently feeding the job.
 pub async fn by_place(
     pool: &PgPool,
     catalog: &Catalog,
-) -> Result<HashMap<Uuid, Vec<Reported>>, Failure> {
-    // A spot reporting a spool without a tag, or with one no spool here has, and the untagged
-    // spools placed in it.
+) -> Result<HashMap<Uuid, PrinterSlots>, Failure> {
     let rows: Vec<Row> = sqlx::query_as(concat!(
-        "select p.id as place_id, p.kind, pp.position, pp.material, pp.color, pp.brand, \
-         pp.product, case when pp.tag_kind is not null and btrim(pp.tag) <> '' then \
+        "select distinct on (p.id, pp.position) p.id as place_id, pp.seen_at, \
+         case when p.kind = 'ams' then pp.position end as position, \
+         pp.loaded, pp.material, pp.color, pp.remaining, pp.brand, pp.product, pp.note, \
+         owner.code as linked_code, \
+         case when owner.id is null and pp.tag_kind is not null and btrim(pp.tag) <> '' then \
            jsonb_strip_nulls(jsonb_build_object('printer', pp.printer_id, 'kind', pp.tag_kind, \
              'value', upper(btrim(pp.tag)), 'unit_id', pp.unit_id, \
              'slot', case when pp.unit_id is not null then pp.position end, \
@@ -70,43 +98,59 @@ pub async fn by_place(
         " from spools s where s.place_id = p.id and s.archived_at is null \
              and (s.catalog_id is not null or s.details is not null) \
              and s.position is not distinct from (case when p.kind = 'ams' then pp.position end) \
-             and not exists (select 1 from spool_tags t where t.spool_id = s.id \
-                 and t.released_at is null and t.kind <> 'nfc') \
-             order by s.number) as spools, \
-         exists (select 1 from spools s join spool_tags t on t.spool_id = s.id \
-             where s.place_id = p.id and s.archived_at is null \
-             and s.position is not distinct from (case when p.kind = 'ams' then pp.position end) \
-             and t.released_at is null and t.kind <> 'nfc') as tagged_here \
+             order by s.number) as spools \
          from printer_positions pp ",
         report_place!(),
-        " where pp.attached and pp.loaded and not exists (select 1 from spool_tags t \
-             join spools s on s.id = t.spool_id where t.kind = pp.tag_kind \
+        " left join spool_tags t on pp.loaded and t.kind = pp.tag_kind \
              and t.value = upper(btrim(pp.tag)) and t.released_at is null \
-             and s.archived_at is null) \
-         order by p.id, pp.position",
+         left join spools owner on owner.id = t.spool_id and owner.archived_at is null \
+         where pp.attached and not pp.unreported \
+         order by p.id, pp.position, pp.seen_at desc, pp.printer_id",
     ))
     .fetch_all(pool)
     .await?;
-    let mut found: HashMap<Uuid, Vec<Reported>> = HashMap::new();
+    let mut found: HashMap<Uuid, PrinterSlots> = HashMap::new();
     for row in rows {
-        // Even matching material and color cannot identify which physical spool has this tag.
-        if row.rfid_tag.is_none()
-            && ((row.spools.is_empty() && row.tagged_here) || matches_one(&row))
-        {
-            continue;
-        }
-        let filament = match filament(catalog, &row)? {
-            Some(name) => name,
-            None if row.rfid_tag.is_some() => "an unknown RFID tag".to_string(),
-            None => continue,
-        };
-        found.entry(row.place_id).or_default().push(Reported {
-            position: (row.kind == "ams").then_some(row.position),
-            filament,
-            rfid_tag: row.rfid_tag,
-        });
+        found.entry(row.place_id).or_default().add(catalog, row)?;
     }
     Ok(found)
+}
+
+impl PrinterSlots {
+    fn add(&mut self, catalog: &Catalog, row: Row) -> Result<(), Failure> {
+        let position = row.position;
+        if let Some(filament) = discrepancy(catalog, &row)? {
+            self.reported.push(Reported {
+                position,
+                filament,
+                rfid_tag: row.rfid_tag,
+            });
+        }
+        if let Some(note) = row.note {
+            self.notes.push(Note { position, note });
+        }
+        self.readings.push(Reading {
+            position,
+            seen_at: row.seen_at,
+            loaded: row.loaded,
+            material: row.material,
+            color: row.color,
+            remaining: row.remaining,
+            linked_code: row.linked_code,
+        });
+        Ok(())
+    }
+}
+
+fn discrepancy(catalog: &Catalog, row: &Row) -> Result<Option<String>, Failure> {
+    if !row.loaded || (row.rfid_tag.is_none() && matches_one(row)) {
+        return Ok(None);
+    }
+    Ok(filament(catalog, row)?.or_else(|| {
+        row.rfid_tag
+            .as_ref()
+            .map(|_| "an unknown RFID tag".to_string())
+    }))
 }
 
 /// Whether the report could be one of the spools placed in its spot: the same material, when it

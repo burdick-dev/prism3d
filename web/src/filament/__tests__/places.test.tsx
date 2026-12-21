@@ -219,9 +219,7 @@ describe("Printers on Places", () => {
 
     expect(
       screen.getByText(
-        "Each AMS is a place of its own and keeps its spools when it is unplugged. A printer records only the " +
-          "moves it sees: a spool it reads by its RFID tag is placed here by itself, and a spool taken out goes to " +
-          "Holding.",
+        "Swatch, material and % come from the printer. Name, code and grams come from your inventory, once a spool is assigned. A reported color is not an assignment.",
       ),
     ).toBeTruthy();
   });
@@ -235,7 +233,7 @@ describe("Printers on Places", () => {
       .map((region) => region.getAttribute("aria-label"))
       .filter((name) => ["Holding", "H2D Workshop", "H2D Workshop B", "Reusable spools"].includes(name ?? ""));
     expect(cards).toEqual(["Holding", "H2D Workshop", "H2D Workshop B", "Reusable spools"]);
-    expect(screen.queryByText(/^Each AMS is a place of its own/)).toBeNull();
+    expect(screen.queryByText(/^Swatch, material and %/)).toBeNull();
   });
 
   test("with no printers, storage takes the page alone", async () => {

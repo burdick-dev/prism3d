@@ -4,6 +4,20 @@
 import { counted } from "./format";
 import type { Chip, PlaceCard, PlacePrinter } from "./places";
 
+/** A printer's last reading, independent of the inventory spool recorded in its place. */
+export type PrinterReading = {
+  position: number | null;
+  seen_at: string;
+  loaded: boolean;
+  color: string | null;
+  material: string | null;
+  remaining: number | null;
+  linked_code: string | null;
+};
+
+export const readingAt = (place: PlaceCard, position: number | null) =>
+  place.readings?.find((reading) => reading.position === position);
+
 /** A printer with the AMS units attached to it and its external holders, in your order. */
 export type PrinterGroup = { printer: PlacePrinter; units: PlaceCard[]; holders: PlaceCard[] };
 
@@ -30,10 +44,20 @@ export function layout(places: PlaceCard[]): Layout {
   };
 }
 
-/** "Bambu Lab H2D · 4 spools": every spool in its AMS units and on its holders. */
+function printerState(printer: PlacePrinter) {
+  if (printer.offline) return "Offline · last reported";
+  if (printer.job_state === "printing") return "Printing";
+  if (printer.job_state === "paused") return "Paused";
+  return "Online";
+}
+
 export function printerSummary(group: PrinterGroup): string {
-  const spools = [...group.units, ...group.holders].reduce((sum, place) => sum + place.spools.length, 0);
-  return [group.printer.model, counted(spools, "spool", "spools")].filter(Boolean).join(" · ");
+  const places = [...group.units, ...group.holders];
+  const assigned = places.reduce((sum, place) => sum + place.spools.length, 0);
+  const summary = places.some((place) => place.readings?.length)
+    ? printerState(group.printer)
+    : counted(assigned, "spool", "spools");
+  return [group.printer.model, summary].filter(Boolean).join(" · ");
 }
 
 /** "AMS HT · not attached · last on H2D Workshop", for an AMS no printer reports now. */
@@ -43,8 +67,26 @@ export function detachedSummary(place: PlaceCard): string {
   return [kind, place.kind === "ams" ? "not attached" : "printer removed", ...last].join(" · ");
 }
 
-/** "AMS 2 Pro · printer offline": an attached AMS's model, and whether its printer is offline. */
+/** A sensor and a stock record answer different questions. Never infer one from the other. */
+export function slotState(place: PlaceCard, position: number | null) {
+  const reading = readingAt(place, position);
+  const assigned = place.spools.filter((s) => s.position === position);
+  if (!reading) return null;
+  if (!assigned.length) return reading.loaded ? "Not assigned" : null;
+  if (!reading.loaded || reportedAt(place, position)) return "Mismatch";
+  if (reading.linked_code && !assigned.some((s) => s.code === reading.linked_code)) return "Mismatch";
+  return "Assigned";
+}
+
+/** Count occupied positions, not inventory records or unpositioned spools. */
 export function amsDetail(place: PlaceCard): string {
+  if (place.readings?.length) {
+    const loaded = place.readings.filter((r) => r.loaded).length;
+    const assigned = positionsOf(place, false);
+    const review = assigned.filter((cell) => slotState(place, cell.position) === "Mismatch").length;
+    const counts = `${loaded} loaded · ${assigned.length} assigned`;
+    return [place.unit_model, counts, review ? `${review} to review` : null].filter(Boolean).join(" · ");
+  }
   const offline = place.printer?.offline ? ["printer offline"] : [];
   return [...(place.unit_model ? [place.unit_model] : []), ...offline].join(" · ");
 }

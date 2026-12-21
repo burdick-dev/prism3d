@@ -82,6 +82,34 @@ fn last_of_each(reported: &[Position]) -> Vec<&Position> {
         .collect()
 }
 
+// `seen_at` dates a report that can move a spool. A new percentage or loss of reporting
+// is not a move. Once reporting resumes, even an empty slot is a new observation.
+const UPSERT: &str = "
+    insert into printer_positions as previous
+        (printer_id, holder, unit_id, unit_serial, unit_model, label, position, attached,
+         loaded, material, color, brand, product, tag_kind, tag, note, remaining, unreported)
+    select $1, * from unnest(
+        $2::text[], $3::int[], $4::text[], $5::text[], $6::text[], $7::int[], $8::bool[],
+        $9::bool[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[],
+        $15::text[], $16::text[], $17::float8[], $18::bool[])
+    on conflict (printer_id, holder, position) do update set
+        unit_id = excluded.unit_id, unit_serial = excluded.unit_serial,
+        unit_model = excluded.unit_model, label = excluded.label, attached = true,
+        loaded = excluded.loaded, material = excluded.material, color = excluded.color,
+        brand = excluded.brand, product = excluded.product, tag_kind = excluded.tag_kind,
+        tag = excluded.tag, note = excluded.note, remaining = excluded.remaining,
+        unreported = excluded.unreported,
+        seen_at = case
+            when excluded.unreported then previous.seen_at
+            when previous.unreported or
+                (previous.loaded, previous.material, previous.color, previous.brand,
+                 previous.product, previous.tag_kind, previous.tag)
+                is distinct from
+                (excluded.loaded, excluded.material, excluded.color, excluded.brand,
+                 excluded.product, excluded.tag_kind, excluded.tag)
+            then now()
+            else previous.seen_at end";
+
 /// Upserts the reported positions in one statement.
 async fn upsert(
     tx: &mut sqlx::PgConnection,
@@ -89,74 +117,67 @@ async fn upsert(
     reported: &[Position],
 ) -> Result<(), sqlx::Error> {
     let sent = last_of_each(reported);
-    sqlx::query(
-        "insert into printer_positions (printer_id, holder, unit_id, unit_serial, unit_model, \
-         label, position, attached, loaded, material, color, brand, product, tag_kind, tag, note) \
-         select $1, * from unnest($2::text[], $3::int[], $4::text[], $5::text[], $6::text[], \
-         $7::int[], $8::bool[], $9::bool[], $10::text[], $11::text[], $12::text[], $13::text[], \
-         $14::text[], $15::text[], $16::text[]) \
-         on conflict (printer_id, holder, position) do update set \
-         unit_id = excluded.unit_id, unit_serial = excluded.unit_serial, \
-         unit_model = excluded.unit_model, label = excluded.label, attached = true, \
-         loaded = excluded.loaded, material = excluded.material, color = excluded.color, \
-         brand = excluded.brand, product = excluded.product, tag_kind = excluded.tag_kind, \
-         tag = excluded.tag, note = excluded.note, seen_at = case when \
-         (printer_positions.loaded, printer_positions.material, printer_positions.color, \
-          printer_positions.brand, printer_positions.product, printer_positions.tag_kind, \
-          printer_positions.tag) is distinct from (excluded.loaded, excluded.material, \
-          excluded.color, excluded.brand, excluded.product, excluded.tag_kind, excluded.tag) \
-         then now() else printer_positions.seen_at end",
-    )
-    .bind(printer)
-    .bind(sent.iter().map(|p| p.holder.as_str()).collect::<Vec<_>>())
-    .bind(sent.iter().map(|p| p.unit_id).collect::<Vec<_>>())
-    .bind(
-        sent.iter()
-            .map(|p| p.unit_serial.as_deref())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        sent.iter()
-            .map(|p| p.unit_model.as_deref())
-            .collect::<Vec<_>>(),
-    )
-    .bind(sent.iter().map(|p| p.label.as_deref()).collect::<Vec<_>>())
-    .bind(sent.iter().map(|p| p.position).collect::<Vec<_>>())
-    .bind(vec![true; sent.len()])
-    .bind(sent.iter().map(|p| p.slot.loaded).collect::<Vec<_>>())
-    .bind(
-        sent.iter()
-            .map(|p| p.slot.material.as_deref().filter(|_| p.slot.loaded))
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        sent.iter()
-            .map(|p| p.slot.color.as_deref().filter(|_| p.slot.loaded))
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        sent.iter()
-            .map(|p| held_filament(p).and_then(|f| f.brand.as_deref()))
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        sent.iter()
-            .map(|p| held_filament(p).and_then(|f| f.name.as_deref()))
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        sent.iter()
-            .map(|p| held_tag(p).map(|t| t.kind.as_str()))
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        sent.iter()
-            .map(|p| held_tag(p).map(|t| t.value.as_str()))
-            .collect::<Vec<_>>(),
-    )
-    .bind(sent.iter().map(|p| p.note.as_deref()).collect::<Vec<_>>())
-    .execute(tx)
-    .await?;
+    sqlx::query(UPSERT)
+        .bind(printer)
+        .bind(sent.iter().map(|p| p.holder.as_str()).collect::<Vec<_>>())
+        .bind(sent.iter().map(|p| p.unit_id).collect::<Vec<_>>())
+        .bind(
+            sent.iter()
+                .map(|p| p.unit_serial.as_deref())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            sent.iter()
+                .map(|p| p.unit_model.as_deref())
+                .collect::<Vec<_>>(),
+        )
+        .bind(sent.iter().map(|p| p.label.as_deref()).collect::<Vec<_>>())
+        .bind(sent.iter().map(|p| p.position).collect::<Vec<_>>())
+        .bind(vec![true; sent.len()])
+        .bind(sent.iter().map(|p| p.slot.loaded).collect::<Vec<_>>())
+        .bind(
+            sent.iter()
+                .map(|p| p.slot.material.as_deref().filter(|_| p.slot.loaded))
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            sent.iter()
+                .map(|p| p.slot.color.as_deref().filter(|_| p.slot.loaded))
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            sent.iter()
+                .map(|p| held_filament(p).and_then(|f| f.brand.as_deref()))
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            sent.iter()
+                .map(|p| held_filament(p).and_then(|f| f.name.as_deref()))
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            sent.iter()
+                .map(|p| held_tag(p).map(|t| t.kind.as_str()))
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            sent.iter()
+                .map(|p| held_tag(p).map(|t| t.value.as_str()))
+                .collect::<Vec<_>>(),
+        )
+        .bind(sent.iter().map(|p| p.note.as_deref()).collect::<Vec<_>>())
+        .bind(
+            sent.iter()
+                .map(|p| {
+                    p.slot
+                        .remaining
+                        .filter(|_| p.slot.loaded && !p.slot.unreported)
+                })
+                .collect::<Vec<_>>(),
+        )
+        .bind(sent.iter().map(|p| p.slot.unreported).collect::<Vec<_>>())
+        .execute(tx)
+        .await?;
     Ok(())
 }
 

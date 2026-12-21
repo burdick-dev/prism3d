@@ -5,6 +5,9 @@ use prism3d::production::{BedCheck, BedReview};
 
 use super::*;
 
+#[path = "start.rs"]
+mod start;
+
 struct Fixture {
     w: Workshop,
     device: Arc<Device>,

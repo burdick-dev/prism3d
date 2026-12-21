@@ -1,5 +1,5 @@
-//! Production accounts for plate copies. Only the trusted workflow can write;
-//! neither a request nor a claimed job is an instruction to a printer.
+//! Only a separate operator confirmation creates a start instruction.
+//! The trusted workflow owns writes; shared queue views remain read-only.
 mod jobs;
 #[cfg(unix)]
 mod projects;
@@ -21,7 +21,10 @@ pub use projects::{ArtifactStaging, DesktopPlate};
 pub(crate) use queue::routes;
 pub use submit::{Format, Plate, Requirements, Source, submit};
 #[cfg(unix)]
+pub use transfer::bed::start::StartAuthorization;
+#[cfg(unix)]
 pub use transfer::bed::{BedCheck, BedReview};
+pub use transfer::recovery::{StartResult, StartState, reconcile_start, start_state};
 pub(crate) use transfer::{Receipt, Transfer};
 pub use transfer::{Staged, stage_gcode};
 
@@ -43,6 +46,10 @@ pub enum Error {
     BedNotClear,
     #[error("review the exact verified transfer and inspect the bed again")]
     ReviewRequired,
+    #[error(
+        "this job already crossed the start boundary; reconcile it before recording an outcome"
+    )]
+    StartAttempted,
     #[error("this machine or file does not support staging")]
     Unsupported,
     #[error("the printer is not available for transfer")]

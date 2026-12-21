@@ -91,7 +91,7 @@ async fn answered(
         return Err(StatusCode::UNAUTHORIZED.into_response());
     }
     let (chosen, backup) = chosen(state, profile, role).await?;
-    let found = model::read(state, profile, &chosen, &content)
+    let found = model::read(state, profile, headers, &chosen, &content)
         .await
         .map_err(|failed| failed.response(backup))?;
     Ok(found_response(&found))

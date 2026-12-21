@@ -16,6 +16,7 @@ use super::sign_in::Refusal;
 use crate::ai::reach::Answer;
 use crate::ai::reach::Destination;
 use crate::ai::reach::Failure;
+use crate::ai::reach::Network;
 use crate::ai::reach::Reach;
 use crate::ai::reach::Sending;
 use crate::ai::reach::answered;
@@ -108,7 +109,7 @@ pub async fn revoke(reach: &Reach, client_id: &str, refresh: &str) -> Result<(),
     ];
     let to = Destination {
         url: &endpoint,
-        any_address: true,
+        network: Network::Trusted,
     };
     let answer = reach
         .ask(&to, HeaderMap::new(), Sending::Form(&form))
@@ -122,7 +123,7 @@ async fn revocation_endpoint(reach: &Reach) -> Result<String, Failure> {
     let url = format!("{auth}/.well-known/openid-configuration");
     let to = Destination {
         url: &url,
-        any_address: true,
+        network: Network::Trusted,
     };
     let discovery = reach.get_json(&to, HeaderMap::new()).await?;
     let endpoint = discovery.get("revocation_endpoint").and_then(Value::as_str);
@@ -151,7 +152,7 @@ async fn post(reach: &Reach, form: &[(&str, &str)]) -> Result<Answer, Failure> {
     let url = format!("{}/api/accounts/oauth/token", reach.endpoints.chatgpt_auth);
     let to = Destination {
         url: &url,
-        any_address: true,
+        network: Network::Trusted,
     };
     reach.ask(&to, HeaderMap::new(), Sending::Form(form)).await
 }
@@ -209,7 +210,7 @@ async fn keys(reach: &Reach, issuer: &str) -> Result<Jwks, Failure> {
     let url = format!("{issuer}/.well-known/jwks.json");
     let to = Destination {
         url: &url,
-        any_address: true,
+        network: Network::Trusted,
     };
     let answer = reach.get_json(&to, HeaderMap::new()).await?;
     serde_json::from_value(answer).map_err(|_| Failure::Answer)

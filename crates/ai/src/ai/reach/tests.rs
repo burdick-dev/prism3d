@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use url::Url;
 
 use super::Failure;
+use super::Network;
 use super::Reach;
 use super::allowed;
 use super::plain_http_allowed;
@@ -17,7 +18,7 @@ fn at(text: &str) -> SocketAddr {
 #[test]
 fn a_public_name_may_not_lead_to_a_private_address() {
     let public = [at("93.184.216.34:443"), at("[2606:2800:220:1::1]:443")];
-    assert_eq!(allowed(&public, false), Ok(()));
+    assert_eq!(allowed(&public, Network::Public), Ok(()));
     for private in [
         "10.0.0.5:443",
         "127.0.0.1:443",
@@ -28,9 +29,29 @@ fn a_public_name_may_not_lead_to_a_private_address() {
         "[::]:443",
     ] {
         let found = [at("93.184.216.34:443"), at(private)];
-        assert_eq!(allowed(&found, false), Err(Failure::Private), "{private}");
-        assert_eq!(allowed(&found, true), Ok(()), "{private}");
+        assert_eq!(
+            allowed(&found, Network::Public),
+            Err(Failure::Private),
+            "{private}"
+        );
+        assert_eq!(allowed(&found, Network::Trusted), Ok(()), "{private}");
     }
+}
+
+#[test]
+fn shared_model_discovery_and_execution_stay_local_even_over_https() {
+    let shared = Network::provider(true, None);
+    let private = at("192.168.1.20:443");
+    let public = at("93.184.216.34:443");
+    assert_eq!(allowed(&[private, at("[fd00::1]:443")], shared), Ok(()));
+    assert_eq!(allowed(&[], shared), Err(Failure::Unreachable));
+    assert_eq!(allowed(&[public], shared), Err(Failure::NotLocal));
+    assert_eq!(allowed(&[private, public], shared), Err(Failure::NotLocal));
+    assert_eq!(allowed(&[public], Network::provider(false, None)), Ok(()));
+    assert_eq!(
+        allowed(&[private], Network::provider(true, Some("fixture"))),
+        Ok(())
+    );
 }
 
 #[test]
@@ -72,6 +93,7 @@ fn each_failure_has_its_own_code_and_a_message() {
         Failure::Redirect,
         Failure::Private,
         Failure::PublicHttp,
+        Failure::NotLocal,
         Failure::Key,
         Failure::Status,
         Failure::Answer,

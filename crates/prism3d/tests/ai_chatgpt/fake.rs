@@ -50,6 +50,9 @@ pub struct Accounts {
     pub base: String,
     started: Arc<Mutex<HashMap<String, Started>>>,
     refreshes: Arc<AtomicUsize>,
+    pub refreshing: Arc<tokio::sync::Notify>,
+    pub resume: Arc<tokio::sync::Notify>,
+    pub reads: Arc<AtomicUsize>,
     revoked: Arc<Mutex<Vec<String>>>,
     /// Whether discovery names a revocation endpoint on another host, which is never reached.
     pub elsewhere: Arc<std::sync::atomic::AtomicBool>,
@@ -252,8 +255,13 @@ fn issued(accounts: &Accounts, form: &TokenForm, code: &str, started: &Started) 
 /// Refreshes slowly enough that a second request for the same sign-in arrives meanwhile.
 async fn refresh(accounts: &Accounts, form: &TokenForm) -> Response {
     accounts.refreshes.fetch_add(1, Ordering::SeqCst);
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let refresh_token = form.refresh_token.as_deref().expect("a refresh token");
+    if refresh_token.contains("paused") {
+        accounts.refreshing.notify_one();
+        accounts.resume.notified().await;
+    } else {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
     if refresh_token.contains("revoked") {
         return refused("refresh_token_reused");
     }
@@ -316,7 +324,12 @@ async fn models(headers: HeaderMap) -> Response {
 }
 
 /// A model reading a file through the plan: only streamed, never stored, as the route requires.
-async fn responses(headers: HeaderMap, Json(body): Json<Value>) -> Response {
+async fn responses(
+    State(accounts): State<Accounts>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    accounts.reads.fetch_add(1, Ordering::SeqCst);
     let bearer = headers
         .get("authorization")
         .and_then(|value| value.to_str().ok())

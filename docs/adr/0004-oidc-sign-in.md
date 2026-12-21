@@ -44,7 +44,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 - Prism3D does not make or install certificates.
 - A passkey works only at the domain name it was made at. A workshop that moves to a new domain name keeps answering at the old one until each person has added a passkey at the new one, with an "Add a device" code made at the old one, and has signed in there with it. A provider sign-in is linked by issuer and subject, not by address, so it works at the new one once the deployment's public address and the provider's return address are changed together. A provider that gives each return address its own subject is the exception: there the person signs in another way and links the provider again.
 - Whether sign-in is required is one workshop setting, not one for each address. A new workshop starts open, and while it is open its screens say so: anyone who can reach it can operate it.
-- The switch that requires sign-in can be turned on only from settings opened at an address where browsers offer passkeys. Opened at any other address, settings shows the switch as it is stored, does not let it be turned on, says why, and links the guide to giving the workshop such an address: a reverse proxy with a certificate, a Tailscale HTTPS name, or the Home Assistant add-on's address.
+- The switch that requires sign-in can be turned on only from settings opened at an address where browsers offer passkeys. Opened at any other address, settings shows the switch as it is stored, does not let it be turned on, says why, and links the guide to giving the workshop such an address: a reverse proxy with a certificate or a Tailscale HTTPS name.
 - Only a signed-in person can turn the switch on, so a workshop is never closed with no one who can sign in. The first person makes their profile with the setup code while the workshop is still open, then turns it on. So sign-in and entering a code work while the workshop is open too: an open workshop lets everyone in, but does not stop anyone signing in.
 - Once sign-in is required, it is required at every address the workshop answers on. People sign in, with a passkey or a provider, only at an address where browsers offer passkeys, so a session never travels over plain HTTP to another machine. At any other address the login screen signs no one in, and links to the workshop's public address.
 
@@ -72,8 +72,16 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 - A shared device, such as a tablet by the printers, is just another device: each person signs in on it. A device that stays signed in as the workshop rather than a person is a later decision.
 
 **Across the bundle:**
-- One sign-in covers everything Prism3D serves on its origin, the bundled filament app included: moving from the workshop to filament never asks again ([ADR 0022](0022-filament-product.md)). Bundled, the profiles are Prism3D's. The filament app run on its own keeps its own profiles, with the same code and its own configuration.
+- One sign-in covers everything Prism3D serves on its origin, the bundled filament app included: moving from the workshop to filament never asks again ([ADR 0022](0022-filament-product.md)). Bundled, the profiles are Prism3D's. On Compose and Helm, standalone Filament keeps its own profiles, with the same code and its own configuration.
 - Sign-in protects the web app and its API. It does not decide whether a desktop slicer can reach a printer. The server still owns the printer connection. Integrations that call the public filament API do not sign in as people; they use client credentials the filament service issues ([ADR 0021](0021-public-filament-api.md)).
+
+### Home Assistant Apps
+
+For all three [Home Assistant Apps](0006-helm-and-compose.md#product-and-distribution-are-separate-choices), Home Assistant replaces local authentication, not authorization. There is no local setup, sign-in or sign-out, passkey, invite, People administration, recovery flow or open mode. A manual Home Assistant connection in a Compose or Helm installation does **not** select this policy.
+
+Accept human requests only through trusted Supervisor ingress. Discard caller-supplied internal identity headers and never expose the private listener. Use the verified stable Home Assistant user ID for personal data, not a display name. Map verified administrators to Admin and regular users to Member. Enforce current grants and resource ownership on the server. Neither access to a sidebar panel nor the App's Core API credential proves a person's authority.
+
+Require a supported Supervisor identity and group contract. Reject direct, missing, duplicate or unverifiable identity and unavailable authorization rather than silently admitting a Guest or Admin. Verify role changes, disabled accounts and expired ingress sessions against fixtures. Home Assistant owns recovery. [Integration clients](0021-public-filament-api.md) never inherit a human session.
 
 ### Consequences
 

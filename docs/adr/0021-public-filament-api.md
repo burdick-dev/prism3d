@@ -36,7 +36,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 
 **Who may call it:**
 - The filament service issues the API's tokens itself: it is a small OAuth authorization server for this API, whichever provider people sign in with, bundled or on its own.
-- A signed-in person registers a client in the workshop's settings, under Filament, with a name, such as "Home Assistant", and the scopes it may have. The client's secret is shown once and stored hashed. A client can be revoked.
+- Only an Admin can register, list or revoke clients, and only when human authentication is required. A [Home Assistant App](0004-oidc-sign-in.md#home-assistant-apps) requires authentication at ingress and is not an open workshop. Settings → Filament takes a name, such as "Home Assistant", and the scopes the client may have. The client's secret is shown once and stored hashed.
 - A client belongs to the workshop, not to the person who registered it. It records no profile, anyone who can change settings can revoke it, and removing a profile ([ADR 0004](0004-oidc-sign-in.md)) leaves every client working.
 - Where a deployment runs without sign-in ([ADR 0004](0004-oidc-sign-in.md)), the public API is not available: there is no Developers page, no client can be registered or listed in settings, and every request to `/api/filament/v1`, the token endpoint included, is refused. Clients registered before keep their registrations and work again once sign-in is back.
 - A client gets a short-lived access token from `POST /api/filament/v1/token` with the OAuth client-credentials grant, and sends it in `Authorization: Bearer`. A token in a URL is refused.
@@ -115,7 +115,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 **The Developers page:**
 - Each person can turn on "Show developer tools" in their own settings, kept with their profile ([ADR 0004](0004-oidc-sign-in.md)). The filament service stores the setting.
 - With it on, the filament app shows a Developers page: the API reference drawn from the document, the document to download, the scopes, and how to point a Spoolman client at `/spoolman` (the server address, and where a spool's Spoolman id is shown). It links to settings for registering clients and for the allowlist; it changes neither.
-- API clients and the `/spoolman` allowlist are workshop settings. They are in settings for anyone who can change settings, whether or not developer tools are on.
+- API clients and the `/spoolman` allowlist are Admin settings, independent of the developer tools preference. The allowlist remains available in open mode. Never allowlist the Supervisor as a substitute for identifying the actual Spoolman client.
 
 ### Consequences
 

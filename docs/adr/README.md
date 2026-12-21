@@ -23,7 +23,7 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0003 Build the services from crates, and load no plugins at runtime](0003-compile-time-crates.md)
 - [0004 The web app signs in with passkeys on local profiles](0004-oidc-sign-in.md)
 - [0005 Test owned infrastructure for real and other protocols from fixtures](0005-testing-trophy.md)
-- [0006 Run the same service with Helm or Docker Compose](0006-helm-and-compose.md)
+- [0006 Distribute three applications through Compose, Helm and Home Assistant](0006-helm-and-compose.md)
 - [0007 Keep one Postgres schema and migrate it with SQLx](0007-schema-migrations.md)
 - [0008 Offer the workshop as frontends on one origin](0008-frontend-composition.md)
 - [0009 Hand a sliced file to the print workflow with an event](0009-sliced-file-event.md)
@@ -45,3 +45,4 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0025 Follow a caller's address back through trusted proxies, and join the tailnet](0025-trusted-proxies-and-tailscale.md)
 - [0026 Add spools from an invoice, an order email or a photo](0026-spools-from-invoices.md)
 - [0027 Keep AI accounts personal and share credential-free local models](0027-one-ai-provider.md)
+- [0028 Observe and guide drying without operating the dryer](0028-drying-sessions.md)

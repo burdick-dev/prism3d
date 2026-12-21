@@ -1,4 +1,5 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { deniedAi, emptyAi, invoiceFlow } from "./standalone-ai";
 import { adminSettings, guestNavigation, memberSettings, watchAbsentServices } from "./standalone-shell";
 
 const permissions = "/api/session/permissions";
@@ -53,6 +54,7 @@ async function setup(page: Page, code: string) {
   await adminSettings(page);
   const admin = await (await page.request.get(permissions)).json();
   expect(admin.role).toBe("admin");
+  await emptyAi(page);
   expect((await page.request.get(clients)).status()).toBe(403);
   expect((await page.request.get("/api/filament/v1/spools")).status()).toBe(404);
   return admin.profile as string;
@@ -86,6 +88,7 @@ async function monitor(guest: Page, code: string, adminProfile: string) {
   const headers = forged(adminProfile);
   const access = await guest.request.get(permissions, { headers });
   expect(await access.json()).toEqual({ role: "guest" });
+  await deniedAi(guest, headers);
   const spool = `${spools}/${code}`;
   for (const path of [spools, spool]) {
     const read = await guest.request.get(path, { headers });
@@ -109,6 +112,10 @@ async function monitor(guest: Page, code: string, adminProfile: string) {
   await expect(guest.getByRole("region", { name: "Weight" })).toContainText("1,000 g left");
   await expect(guest.getByRole("form", { name: "Update weight" })).toHaveCount(0);
   await expect(guest.getByRole("region", { name: "Purchase details" })).toHaveCount(0);
+  await guest.goto("/filament/invoice");
+  await expect(guest.getByRole("main").getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(guest.getByRole("group", { name: "Invoice file" })).toHaveCount(0);
+  await expect(guest.getByRole("link", { name: /model|invoice reading settings/i })).toHaveCount(0);
 }
 
 async function requireSignIn(admin: Page, guest: Page, code: string, adminProfile: string) {
@@ -135,9 +142,14 @@ async function joinAndWeigh(member: Page, admin: APIRequestContext, code: string
   const invite = await admin.post("/api/people/invites");
   expect(invite.status()).toBe(201);
   await passkeys(member);
-  await member.goto(`/filament/spools/${code}`);
+  const settings = "/settings?category=filament";
+  await member.goto(settings);
+  expect(new URL(member.url()).searchParams.get("next")).toBe(settings);
   await member.getByText("Have an invite code?").click();
   await enroll(member, "Join", "Grace", (await invite.json()).code);
+  await expect(member).toHaveURL(settings);
+  await expect(member.getByRole("heading", { name: "Invoice reading" })).toBeVisible();
+  await member.goto(`/filament/spools/${code}`);
   const form = member.getByRole("form", { name: "Update weight" });
   await form.getByLabel(/what is left/i).fill("640");
   await form.getByRole("button", { name: "Save" }).click();
@@ -158,7 +170,9 @@ async function joinAndWeigh(member: Page, admin: APIRequestContext, code: string
   const access = await (await member.request.get(permissions, { headers })).json();
   expect(access.role).toBe("member");
   expect(access.profile).not.toBe(adminProfile);
+  await emptyAi(member);
   expect((await member.request.get(clients, { headers })).status()).toBe(403);
+  expect((await member.request.get("/api/filament/spoolman/addresses", { headers })).status()).toBe(403);
   const reopen = await member.request.post(policy, { headers, data: { required: false } });
   expect(reopen.status()).toBe(403);
   return access;
@@ -188,6 +202,7 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
     const member = await test.step("join as a Member and maintain stock without administering the service", () =>
       joinAndWeigh(other, page.request, code, admin));
     await test.step("open personal settings from the phone menu", () => memberSettings(other));
+    await invoiceFlow(page, other);
     checkAdmin();
     checkMember();
     await test.step("suspend the Member and deny the existing session", async () => {
@@ -197,6 +212,7 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
       expect(suspend.status()).toBe(204);
       const read = await other.request.get(`${spools}/${code}`, { headers: forged(admin), maxRedirects: 0 });
       expect(read.status()).toBe(401);
+      await deniedAi(other, forged(admin));
       // The existing tab may already be redirecting after a background 401.
       // Use the same suspended session to follow a bookmark in a fresh tab.
       const bookmark = await visitor.newPage();

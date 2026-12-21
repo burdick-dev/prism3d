@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { startAppearance } from "../appearance";
 import favicon from "../brand/favicon.svg";
 import { FilamentRoot } from "./app";
-import { StandaloneFilament } from "./host";
+import { FilamentHost, selfHosted, workshop } from "./host";
 import "@fontsource-variable/figtree";
 import "../tokens.css";
 import "../styles.css";
@@ -18,8 +18,8 @@ const root = document.getElementById("root");
 if (!root) throw new Error("missing root");
 createRoot(root).render(
   <StrictMode>
-    <StandaloneFilament value={document.documentElement.dataset.filamentHost === "standalone"}>
+    <FilamentHost value={document.documentElement.dataset.filamentHost === "standalone" ? selfHosted : workshop}>
       <FilamentRoot />
-    </StandaloneFilament>
+    </FilamentHost>
   </StrictMode>,
 );

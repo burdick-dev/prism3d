@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { settingsKeyHelp } from "../ai-providers/api";
 import type { Result } from "../home-assistant/api";
 import { type Model, readModels } from "./api";
 
@@ -6,11 +7,20 @@ import { type Model, readModels } from "./api";
 export type Listing =
   | { state: "reading" }
   | { state: "listed"; models: Model[] }
-  | { state: "failed"; refused: boolean };
+  | { state: "failed"; manage: string | null };
 
 function listing(result: Result<Model[]>): Listing {
   if (result.ok) return { state: "listed", models: result.data };
-  return { state: "failed", refused: result.code === "key_refused" };
+  return { state: "failed", manage: connectionProblem(result) };
+}
+
+/** Only temporary discovery failures can be resolved by retrying the same request. */
+function connectionProblem({ status, code }: Extract<Result<Model[]>, { ok: false }>) {
+  if (status === 404) return "This provider is no longer available. Connect a provider in General.";
+  if (status === 409) return settingsKeyHelp;
+  if (code === "sign_in_again" || code === "plan_not_shared") return "Sign in again or connect another provider.";
+  if (code === "key_refused") return "The provider refused the saved key, so its models are not listed.";
+  return null;
 }
 
 /** The model lists of the connections `ids`, read while `enabled`; each failed one can be read again. */

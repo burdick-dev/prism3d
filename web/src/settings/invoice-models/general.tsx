@@ -6,7 +6,7 @@ import { settingsPath } from "../paths";
  * in place, as the category links do; a click that opens a new tab is left to the browser.
  */
 export function GeneralLink({ className, children }: { className?: string; children: ReactNode }) {
-  const href = settingsPath("workshop");
+  const href = settingsPath("providers");
   function follow(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();

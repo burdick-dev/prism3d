@@ -26,9 +26,10 @@ to change it. **Settings** always requires a profile, even when the
 inventory is open. A link such as `/settings?category=filament` returns
 to that tab after sign-in for an Admin.
 
-Use **General** for appearance and personal devices. Admins also manage
-sign-in, People, trusted proxies and Tailscale there. **Filament** holds
-API clients and the Spoolman allowlist. Unavailable integrations have no
+Use **General** for appearance, personal devices and AI providers. Admins
+also manage sign-in, People, trusted proxies and Tailscale there.
+**Filament** holds personal invoice model choices and, for Admins, API
+clients and the Spoolman allowlist. Unavailable integrations have no
 controls or background requests. The self-hosted app does not require a
 printer, Library or Workspace.
 
@@ -61,6 +62,82 @@ Replace the example image and origin before deployment. Route the entire HTTPS
 origin to `filament-<release>` on port 80, preserving the host. This ClusterIP
 reaches only Caddy. Filament listens on pod loopback. Read the setup code from
 the `filament` container's log. Probe `/api/filament/health` through Caddy.
+
+## Optional settings key for AI providers
+
+Manual entry and supported vendor invoices work without AI. For photos and
+other invoices, connect a provider under **Settings → General → AI providers**.
+Only an Admin can add a confirmed local service without credentials; everyone
+signed in can use it. A provider with a key is private to its owner, even at a
+local address. Choose a preferred model and optionally a different backup
+under **Settings → Filament → Invoice reading**. Choices are personal.
+
+If no vendor parser recognizes a file, choosing it sends it to your selected
+model and, if that model fails, to your configured backup. Filament does not
+store the file. Review the purchase before importing it into shared stock.
+If you leave to set up a provider or model, choose the file again afterwards.
+
+Without `PRISM3D_SETTINGS_KEY_FILE`, Filament can use only local models that
+need no credentials. To save personal AI keys or subscription sign-ins,
+generate a **separate settings key for each installation**. Never reuse the
+session key or a workshop key. Each person connects their own providers;
+do not copy credentials or encrypted records between installations.
+
+Generate the file once outside the checkout, in a private directory. Back it
+up securely, separate from Postgres. Do not print it, commit it or put its
+contents in environment variables or Helm values.
+
+```sh
+(umask 077; set -C; openssl rand -hex 32 > "$HOME/filament-settings-key")
+```
+
+Mount it read-only on `filament`, never on the proxy. The file must be
+readable by UID 10001 and contain 64 hex digits. A configured file that's
+missing, unreadable or malformed prevents startup; an empty path is not
+the same as omitting the variable.
+
+**Compose:** Grant UID 10001 read access to the file on the host (for
+example with a file ACL). Save this override as `$HOME/filament-settings.yaml`:
+
+```yaml
+# filament-settings.yaml
+services:
+  filament:
+    environment:
+      PRISM3D_SETTINGS_KEY_FILE: /run/secrets/filament-settings-key
+    secrets: [filament-settings-key]
+secrets:
+  filament-settings-key:
+    file: ${FILAMENT_STANDALONE_SETTINGS_KEY_FILE:?Set the host settings key path}
+```
+
+Keep the session key from the sandbox instructions. Include the override
+on subsequent commands, alongside any sign-in provider override:
+
+```sh
+export FILAMENT_STANDALONE_SETTINGS_KEY_FILE="$HOME/filament-settings-key"
+docker compose -f compose.filament.yaml -f "$HOME/filament-settings.yaml" config --quiet
+docker compose -f compose.filament.yaml -f "$HOME/filament-settings.yaml" up -d --wait
+```
+
+**Helm:** Provision a separate Secret with the file under `key`. Add
+`--set settingsKeySecret=filament-settings` to the render example, replacing
+`filament-settings` with the Secret's name. The chart mounts only `key` at
+`/run/filament/settings/key` and sets `PRISM3D_SETTINGS_KEY_FILE` to that path.
+
+**Recovery:** If a different key was mounted while credentials were saved,
+Filament refuses to save new credentials. Restore the original key and
+restart Filament. A database backup alone cannot recover saved credentials.
+Only if the original key is permanently lost, stop all Filament instances
+using that database, mount a new key and start one instance once with
+`PRISM3D_SETTINGS_KEY_REPLACE=true`. This removes provider connections whose
+credentials cannot be decrypted, across all profiles. For Compose, prefix the
+`up` command above with `FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE=true`;
+for Helm, set `settingsKeyReplace: true`. Immediately recreate Filament with
+the new key and replacement **off** (repeat `up` without the prefix or set
+`settingsKeyReplace: false`). Otherwise a later wrong mount can discard
+credentials again. Restart any other instances with the same new key and
+have each person reconnect their own accounts.
 
 ## Providers and access
 

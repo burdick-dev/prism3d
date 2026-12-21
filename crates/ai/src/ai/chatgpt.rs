@@ -11,6 +11,7 @@ use axum::Json;
 use axum::Router;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
+use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::post;
@@ -43,6 +44,7 @@ use crate::app::AppState;
 use crate::error;
 use crate::error::ApiError;
 use crate::error::ApiResult;
+use crate::permissions::{self, Action};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -99,12 +101,15 @@ struct Finish {
 async fn finish(
     State(state): State<AppState>,
     SignedIn(profile): SignedIn,
+    headers: HeaderMap,
     form: Result<Json<Finish>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
     let (pending, credential) = redeemed(&state, profile, &form.address).await?;
     listed(&state, &credential.access_token).await?;
-    saved_sign_in(&state, profile, &pending, &credential).await
+    // Revalidate after the two external requests, not while holding a lock over them.
+    let change = permissions::begin(&state, &headers, Action::Personal(profile)).await?;
+    saved_sign_in(&state, profile, &pending, &credential, change).await
 }
 
 /// The sign-in `profile` started that the pasted address finishes, and the sign-in it redeems.
@@ -172,6 +177,7 @@ async fn saved_sign_in(
     profile: Uuid,
     pending: &Pending,
     credential: &Credential,
+    change: sqlx::PgTransaction<'static>,
 ) -> ApiResult {
     let id = pending
         .replaces
@@ -198,7 +204,7 @@ async fn saved_sign_in(
         client_id: &credential.client_id,
         writing: &writing,
     };
-    let outcome = store::save(&state.pool, &saving)
+    let outcome = store::save(change, &saving)
         .await
         .map_err(error::internal("save a ChatGPT sign-in"))?;
     let status = pending

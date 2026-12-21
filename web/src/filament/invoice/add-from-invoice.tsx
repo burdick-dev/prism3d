@@ -99,6 +99,23 @@ function stepTitle(step: Step) {
  * Nothing is stored: the file is never kept, and the review only shows what an import would add.
  */
 export function AddFromInvoice() {
+  // A trip to Settings can put this page in the back/forward cache without unmounting React.
+  // Drop the entire import (including the retry file) and start fresh on return.
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const hide = () => setAway(true);
+    const restore = () => setAway(false);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, []);
+  return away ? null : <InvoiceVisit />;
+}
+
+function InvoiceVisit() {
   const allowAi = useFilamentCapabilities().invoiceAi;
   const [step, setStep] = useState<Step>({ kind: "choose" });
   // A screen the review opens names the page; null is the step's own title.

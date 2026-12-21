@@ -1,8 +1,8 @@
 // Add from invoice with the person's own models (#361, ADR 0026, ADR 0027): a file no parser reads
-// goes to prism3d, which asks the preferred model and, only when it fails, the backup. The import
+// goes to the host, which asks the preferred model and, only when it fails, the backup. The import
 // never names a model or a provider. The answers are invented.
 import { expect, test } from "bun:test";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { Sent } from "../../__tests__/fake-api";
 import { choose, open, REVIEW, review } from "./invoice-fixtures";
 
@@ -66,7 +66,7 @@ test("a photo no parser reads is read by the preferred model and reviewed as rea
 
 test("while the preferred model reads, the page says AI is reading and Stop reading lets the file go", async () => {
   let answer: (reply: Reply) => void = () => {};
-  await readPhoto(() => new Promise((resolve) => (answer = resolve)));
+  const { user } = await readPhoto(() => new Promise((resolve) => (answer = resolve)));
 
   expect(await screen.findByRole("heading", { level: 1, name: "Reading your invoice" })).toBeTruthy();
   expect(screen.getByText("Receipt photo · receipt.jpg")).toBeTruthy();
@@ -74,7 +74,7 @@ test("while the preferred model reads, the page says AI is reading and Stop read
   expect(screen.getByRole("status").textContent).toBe(
     "Reading your invoice with AI. This can take a minute or two. No spools are saved while it reads.",
   );
-  screen.getByRole("button", { name: "Stop reading" }).click();
+  await user.click(screen.getByRole("button", { name: "Stop reading" }));
   answer({ body: { found } });
 
   expect(await screen.findByRole("group", { name: "Invoice file" })).toBeTruthy();
@@ -152,7 +152,7 @@ test("a refused key is fixed in Settings → General, and another file can be ch
   expect(screen.getByRole("alert").textContent).toBe(
     "Your provider refused the saved key, so this file could not be read. Nothing was imported, and the file was not sent anywhere else.",
   );
-  expect(screen.getByRole("link", { name: "Manage provider" }).getAttribute("href")).toBe("/settings");
+  expect(screen.getByRole("link", { name: "Manage provider" }).getAttribute("href")).toBe("/settings#ai-providers");
   await user.click(screen.getByRole("button", { name: "Choose another file" }));
   expect(await screen.findByRole("group", { name: "Invoice file" })).toBeTruthy();
 });
@@ -181,6 +181,19 @@ test("an unreachable provider can be tried again with the same file", async () =
   expect(api.sent("POST", "/api/filament/invoices/review")).toHaveLength(1);
 });
 
+test("leaving for Settings discards the file even if Back restores the invoice page", async () => {
+  const { api } = await readPhoto(models(failed("unreachable", "Could not connect.")));
+  await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByRole("link", { name: "Choose another model" }).getAttribute("href")).toBe(
+    "/settings?category=filament",
+  );
+  fireEvent(window, new Event("pagehide"));
+  fireEvent(window, new Event("pageshow"));
+  await screen.findByRole("group", { name: "Invoice file" });
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(api.sent("POST", "/api/ai/invoices/read")).toHaveLength(1);
+});
+
 test("another failure is said in the provider's words, with Try again", async () => {
   await readPhoto(models(failed("usage_limit", "Your ChatGPT plan's usage limit for Prism3D is reached.")));
 
@@ -189,7 +202,9 @@ test("another failure is said in the provider's words, with Try again", async ()
 });
 
 test("with no model chosen, nothing is sent and a model is chosen in Settings", async () => {
-  await readPhoto(models({ status: 409, body: { code: "no_model", error: "Choose a model." } }));
+  await readPhoto(models({ status: 409, body: { code: "no_model", error: "Choose a model." } }), {
+    "GET /api/ai/providers": { body: { providers: [{ id: "p" }], keeps_keys: true } },
+  });
 
   expect(await screen.findByRole("heading", { level: 1, name: "Choose a model to read this invoice" })).toBeTruthy();
   expect(screen.getByText("No model chosen")).toBeTruthy();

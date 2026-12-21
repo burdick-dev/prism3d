@@ -624,19 +624,19 @@ test("an order email dropped on Add from invoice comes back as a review, and not
 });
 
 // A photo no parser reads goes, through the proxy, to prism3d's reader (#361, ADR 0027). With no
-// model chosen it reaches no provider, and the page says to choose one in Settings → Filament.
-test("a photo with no model chosen asks for one, and nothing is sent", async ({ page }) => {
+// connected provider the page offers the provider settings, not an empty model picker.
+test("a photo without a provider links to the provider card in General", async ({ page }) => {
   await signIn(page);
   await page.goto("/filament/invoice");
   await expect(page.getByText("No model chosen for reading invoices yet.")).toBeVisible();
   const photo = Buffer.from("\x89PNG\r\n\x1a\n an invented receipt", "binary");
   await page.getByLabel("Choose file").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: photo });
 
-  await expect(page.getByRole("heading", { level: 1, name: "Choose a model to read this invoice" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Choose a model" })).toHaveAttribute(
-    "href",
-    "/settings?category=filament",
-  );
+  await expect(page.getByRole("heading", { level: 1, name: "A provider is needed" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No file sent to AI" })).toBeVisible();
+  await page.getByRole("link", { name: "Connect a provider" }).press("Enter");
+  await expect(page).toHaveURL("/settings#ai-providers");
+  await expect(page.getByRole("region", { name: "AI providers" })).toBeInViewport();
 });
 
 // On order (#361): each row opens its spool, and nothing else on the page does. Two spools are added

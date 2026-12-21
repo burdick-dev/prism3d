@@ -66,6 +66,7 @@ pub enum Failure {
     Redirect,
     Private,
     PublicHttp,
+    NotLocal,
     Key,
     Status,
     Answer,
@@ -89,6 +90,7 @@ impl Failure {
             Self::Redirect => "redirect",
             Self::Private => "private_address",
             Self::PublicHttp => "public_http",
+            Self::NotLocal => "not_local",
             Self::Key => "key_refused",
             Self::Status => "provider_error",
             Self::Answer => "answer",
@@ -103,12 +105,11 @@ impl Failure {
     pub fn message(self) -> &'static str {
         match self {
             Self::Unreachable => {
-                "Prism3D could not reach this address. Check the address and your connection."
+                "This address could not be reached. Check the address and your connection."
             }
             Self::Timeout => "The provider did not answer in time.",
             Self::Redirect => {
-                "The provider sent Prism3D to another host, or from HTTPS to HTTP. It was not \
-                 followed."
+                "The provider redirected to another host, or from HTTPS to HTTP. The redirect was not followed."
             }
             Self::Private => {
                 "This address leads to a private network address, so it was not contacted. If the \
@@ -118,6 +119,7 @@ impl Failure {
                 "This address leads to a public network address, so it was not contacted over \
                  plain HTTP. Use HTTPS."
             }
+            Self::NotLocal => "A shared local service must resolve only to private addresses.",
             Self::Key => "The provider refused this key. Check the key and enter it again.",
             Self::Status => "The provider answered with an error.",
             Self::Answer => "The provider's answer was not a list of models.",
@@ -130,12 +132,27 @@ impl Failure {
     }
 }
 
-/// Where a request goes. `any_address` is true for an address the person confirmed on their
-/// network and for the native providers' own addresses; otherwise every address the name resolves
-/// to must be public.
+/// A confirmed host may only be shared if it stays local, even over HTTPS.
+#[derive(Clone, Copy)]
+pub enum Network {
+    Public,
+    SharedLocal,
+    Trusted,
+}
+
+impl Network {
+    pub fn provider(allow_private: bool, key: Option<&str>) -> Self {
+        match (allow_private, key) {
+            (false, _) => Self::Public,
+            (true, None) => Self::SharedLocal,
+            (true, Some(_)) => Self::Trusted,
+        }
+    }
+}
+
 pub struct Destination<'a> {
     pub url: &'a str,
-    pub any_address: bool,
+    pub network: Network,
 }
 
 /// What a request sends: a GET, or a form or JSON, which is never sent on to a redirect.
@@ -207,7 +224,7 @@ impl Reach {
         sending: Sending<'_>,
     ) -> Result<Answer, Failure> {
         let mut url = Url::parse(to.url).map_err(|_| Failure::Unreachable)?;
-        let client = pinned_client(&url, to.any_address).await?;
+        let client = pinned_client(&url, to.network).await?;
         for _ in 0..=MOST_REDIRECTS {
             let response = request(&client, &url, headers.clone(), sending)
                 .send()
@@ -237,9 +254,9 @@ fn request(
 }
 
 /// A client that connects only to the addresses `url`'s host resolved to now, once checked.
-async fn pinned_client(url: &Url, any_address: bool) -> Result<reqwest::Client, Failure> {
+async fn pinned_client(url: &Url, network: Network) -> Result<reqwest::Client, Failure> {
     let (name, found) = addresses(url).await?;
-    allowed(&found, any_address)?;
+    allowed(&found, network)?;
     plain_http_allowed(url, &found)?;
     let builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -270,17 +287,21 @@ async fn resolve(name: &str, port: u16) -> Result<Vec<SocketAddr>, Failure> {
     Ok(found.collect())
 }
 
-/// Every address must be public unless any address is allowed; one that is not public refuses
-/// them all, so no connection falls back to it.
-pub fn allowed(found: &[SocketAddr], any_address: bool) -> Result<(), Failure> {
+/// Check every result before pinning the client, not just the first address.
+fn allowed(found: &[SocketAddr], network: Network) -> Result<(), Failure> {
+    if found.is_empty() {
+        return Err(Failure::Unreachable);
+    }
     let public = |at: &SocketAddr| {
         let ip = at.ip().to_canonical();
         !(private_ip(ip) || ip.is_unspecified() || ip.is_multicast())
     };
-    if any_address || found.iter().all(public) {
-        Ok(())
-    } else {
-        Err(Failure::Private)
+    match network {
+        Network::Public if !found.iter().all(public) => Err(Failure::Private),
+        Network::SharedLocal if !found.iter().all(|at| private_ip(at.ip())) => {
+            Err(Failure::NotLocal)
+        }
+        _ => Ok(()),
     }
 }
 

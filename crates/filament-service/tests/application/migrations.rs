@@ -1,4 +1,4 @@
-//! Inventory migrations are shared. Each host provisions its own local identities.
+//! Inventory migrations are shared. Each host provisions its own identities and AI settings.
 
 use std::collections::BTreeSet;
 
@@ -62,14 +62,30 @@ async fn tables(pool: &PgPool) -> BTreeSet<String> {
 
 // Compare the tables with independent baselines. Other inventory tables come
 // from identical migrations. The workshop adds fleet preferences to profiles.
+const HOST_TABLES: &[&str] = &[
+    "places",
+    "spools",
+    "drying_entries",
+    "drying_entry_spools",
+    "login_attempts",
+    "sign_in_policy",
+    "profiles",
+    "profile_sign_ins",
+    "passkeys",
+    "join_codes",
+    "workshop_admin_bootstrap",
+    "ai_providers",
+    "ai_model_choices",
+    "ai_settings_key_check",
+    "ai_chatgpt_sign_ins",
+    "ai_chatgpt_host",
+];
+
 async fn definitions(pool: &PgPool) -> Vec<(String, String)> {
     sqlx::query_as(
         "with original as (
             select oid, relname::text as name from pg_class
-            where relnamespace = 'public'::regnamespace
-              and relname in ('places', 'spools', 'drying_entries', 'drying_entry_spools',
-                              'login_attempts', 'sign_in_policy', 'profiles', 'profile_sign_ins',
-                              'passkeys', 'join_codes', 'workshop_admin_bootstrap')
+            where relnamespace = 'public'::regnamespace and relname::text = any($1)
          )
          select t.name, concat_ws(' ', attname, format_type(atttypid, atttypmod), attnotnull,
                                   pg_get_expr(adbin, adrelid))
@@ -86,51 +102,106 @@ async fn definitions(pool: &PgPool) -> Vec<(String, String)> {
          from original t join pg_index i on i.indrelid = t.oid
          order by 1, 2",
     )
+    .bind(HOST_TABLES)
     .fetch_all(pool)
     .await
     .expect("columns, constraints and indexes")
 }
 
+async fn assert_empty_ai_settings(pool: &PgPool) {
+    let rows: i64 = sqlx::query_scalar(
+        "select (select count(*) from ai_providers) + (select count(*) from ai_model_choices)
+              + (select count(*) from ai_settings_key_check) + (select count(*) from ai_chatgpt_host)
+              + (select count(*) from ai_chatgpt_sign_ins)",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("read local AI settings");
+    assert_eq!(rows, 0);
+}
+
 #[tokio::test]
-async fn standalone_has_only_inventory_and_local_identity_with_the_same_shared_checksums() {
+async fn standalone_matches_bundled_inventory_identity_and_ai_without_workshop_tables() {
     let bundled = test_support::migrated_by_prism3d().await;
     let mut workshop = tables(&bundled.pool).await;
-    for table in ["places", "spools", "drying_entries", "drying_entry_spools"] {
+    for &table in HOST_TABLES {
         assert!(workshop.remove(table));
     }
+    sqlx::query("insert into ai_settings_key_check (sealed) values ('bundled')")
+        .execute(&bundled.pool)
+        .await
+        .unwrap();
     migrate(&bundled.pool).await.expect("bundled");
+    let sealed: Vec<u8> = sqlx::query_scalar("select sealed from ai_settings_key_check")
+        .fetch_one(&bundled.pool)
+        .await
+        .unwrap();
+    assert_eq!(sealed, b"bundled");
     let standalone = test_support::postgres().await;
     migrate_standalone(&standalone.pool)
         .await
         .expect("standalone");
-    // In particular, no _sqlx_migrations, printers, jobs or job_usage.
-    let mut expected = &tables(&bundled.pool).await - &workshop;
-    expected.extend(
-        [
-            "login_attempts",
-            "sign_in_policy",
-            "profiles",
-            "profile_sign_ins",
-            "passkeys",
-            "join_codes",
-            "workshop_admin_bootstrap",
-        ]
-        .map(String::from),
-    );
+    // In particular, no _sqlx_migrations, printers, Prusa accounts, jobs or job_usage.
+    let expected = &tables(&bundled.pool).await - &workshop;
     assert_eq!(tables(&standalone.pool).await, expected);
     assert_eq!(
         definitions(&standalone.pool).await,
         definitions(&bundled.pool).await
     );
+    assert_empty_ai_settings(&standalone.pool).await;
 
     let mut standalone_history = history(&standalone.pool).await;
     assert_eq!(standalone_history.remove(0).0, 0);
-    assert!(standalone_history.iter().any(|(version, _)| *version == 33));
-    standalone_history.retain(|(version, _)| *version != 33);
+    for local in [33, 34] {
+        assert!(
+            standalone_history
+                .iter()
+                .any(|(version, _)| *version == local)
+        );
+        standalone_history.retain(|(version, _)| *version != local);
+    }
     let mut bundled_history = history(&bundled.pool).await;
     assert!(bundled_history.iter().any(|(version, _)| *version == 12));
     bundled_history.retain(|(version, _)| *version != 12);
     assert_eq!(standalone_history, bundled_history);
+}
+
+#[tokio::test]
+async fn standalone_ai_upgrade_rejects_foreign_settings_then_resumes() -> sqlx::Result<()> {
+    let db = test_support::postgres().await;
+    let pool = &db.pool;
+    let mut baseline = sqlx::migrate!("./migrations/standalone");
+    baseline.dangerous_set_table_name(MIGRATION_HISTORY);
+    baseline.run_to(0, pool).await.unwrap();
+    // A foreign table must stop the upgrade, leaving the previous release's schema intact.
+    sqlx::query("create table ai_chatgpt_host (host_id uuid)")
+        .execute(pool)
+        .await?;
+    assert!(matches!(
+        migrate_standalone(pool).await,
+        Err(MigrateError::ExecuteMigration(_, 34))
+    ));
+    let before = history(pool).await;
+    // A later shared migration must not run ahead of a pending local migration.
+    assert_eq!(before.last().unwrap().0, 33);
+    sqlx::raw_sql(
+        "alter table ai_chatgpt_host rename to unrelated_host;
+         insert into profiles (id, name) values (gen_random_uuid(), 'Ada');
+         insert into spools (id, remaining_weight_grams, starting_weight_grams, bought_as)
+            values (gen_random_uuid(), 720, 1000, 'spool')",
+    )
+    .execute(pool)
+    .await?;
+
+    migrate_standalone(pool).await.expect("upgrade from 0033");
+    assert!(history(pool).await.starts_with(&before));
+    let saved: (String, i32) =
+        sqlx::query_as("select name, remaining_weight_grams::int from profiles cross join spools")
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(saved, ("Ada".into(), 720));
+    assert_empty_ai_settings(pool).await;
+    Ok(())
 }
 
 #[test]
@@ -216,7 +287,7 @@ async fn both_paths_reject_changed_migrations_including_the_product_specific_one
     let standalone = test_support::postgres().await;
     let pool = &standalone.pool;
     migrate_standalone(pool).await.expect("standalone");
-    for version in [33, 13, 0] {
+    for version in [34, 33, 13, 0] {
         corrupt_checksum(pool, version).await;
         assert!(matches!(
             migrate_standalone(pool).await,

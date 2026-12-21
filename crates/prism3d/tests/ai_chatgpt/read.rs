@@ -24,6 +24,39 @@ async fn read(workshop: &crate::Workshop, cookie: &str) -> (StatusCode, Value) {
 }
 
 #[tokio::test]
+async fn revocation_during_refresh_stops_the_invoice_before_dispatch() {
+    let (_db, workshop, ada) = crate::signed_in().await;
+    let connected = workshop.connected(&ada, "short-paused").await;
+    let picks = json!({ "preferred": { "provider": connected["id"], "model":"gpt-5.5" } });
+    let (status, _) = workshop
+        .send(&ada, Method::PUT, "/models/invoice", Some(picks))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let revoke = async {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            workshop.accounts.refreshing.notified(),
+        )
+        .await
+        .expect("the provider was asked to refresh");
+        sqlx::query("delete from profile_sign_ins")
+            .execute(&workshop.pool)
+            .await
+            .unwrap();
+        workshop.accounts.resume.notify_one();
+    };
+    let ((status, _), ()) = tokio::join!(read(&workshop, &ada), revoke);
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        workshop
+            .accounts
+            .reads
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+}
+
+#[tokio::test]
 async fn a_plans_model_reads_an_invoice_until_its_usage_is_used_up() {
     let (_db, workshop, ada) = crate::signed_in().await;
     let connected = workshop.connected(&ada, "plan").await;

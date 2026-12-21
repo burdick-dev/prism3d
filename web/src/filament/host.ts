@@ -1,17 +1,23 @@
 import { createContext, useContext } from "react";
 
+type Capabilities = {
+  product: "prism3d" | "filament";
+  printers: boolean;
+  climate: boolean;
+  invoiceAi: boolean;
+};
+
+// The host installs the AI routes independently of whether it can keep credentials.
+export const workshop: Capabilities = { product: "prism3d", printers: true, climate: true, invoiceAi: true };
+export const selfHosted: Capabilities = { product: "filament", printers: false, climate: false, invoiceAi: true };
+
 /** The deployment selects the shell. An unavailable workshop API never changes the host. */
-export const StandaloneFilament = createContext(false);
-
-export function useStandaloneFilament() {
-  return useContext(StandaloneFilament);
-}
-
-// A local deployment has inventory and sign-in today. Climate (#492) and
-// personal AI (#493) can be added independently of the printer integration.
-const workshop = { product: "prism3d", printers: true, climate: true, invoiceAi: true } as const;
-const selfHosted = { product: "filament", printers: false, climate: false, invoiceAi: false } as const;
+export const FilamentHost = createContext(workshop);
 
 export function useFilamentCapabilities() {
-  return useStandaloneFilament() ? selfHosted : workshop;
+  return useContext(FilamentHost);
+}
+
+export function useStandaloneFilament() {
+  return useFilamentCapabilities().product === "filament";
 }

@@ -1,9 +1,10 @@
-import { useCallback } from "react";
+import { useEffect, useRef } from "react";
 import { Banner, Button } from "../../ui";
 import { SettingsHeading } from "../heading";
 import { useResource } from "../home-assistant/use-resource";
+import { focusSettingsTarget } from "../location";
 import { signInToSettings } from "../paths";
-import { kindLabel, type Provider, type Providers, providerName, readProviders } from "./api";
+import { kindLabel, type Provider, type Providers, providerName, readProviders, settingsKeyHelp } from "./api";
 import { ChatgptSignIn } from "./chatgpt";
 import { ChooseKind } from "./choose-kind";
 import { ConfirmHost, ConnectForm, Connecting } from "./connect-form";
@@ -11,11 +12,14 @@ import { ProviderDetails } from "./provider";
 import { useProviders } from "./use-providers";
 import "./ai-providers.css";
 
-export function AiProviders() {
-  const read = useCallback((signal: AbortSignal) => readProviders(signal), []);
-  const { result, retry } = useResource(read);
+export function AiProviders({ targeted = false }: { targeted?: boolean }) {
+  const { result, retry } = useResource(readProviders);
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (targeted && card.current) return focusSettingsTarget(card.current, "start");
+  }, [targeted]);
   return (
-    <section className="settings-card ai-settings" aria-label="AI providers">
+    <section ref={card} id="ai-providers" tabIndex={-1} className="settings-card ai-settings" aria-label="AI providers">
       <SettingsHeading title="AI providers" scope="Your profile">
         Private to your profile · only you use these. A shared local service is marked.
       </SettingsHeading>
@@ -144,11 +148,7 @@ function ProviderList({
     <div className="ai-panel">
       {stale ? <StaleList why={stale} busy={busy} onRetry={onRetry} /> : null}
       <Connections providers={providers} busy={busy} onOpen={onOpen} />
-      {keeps_keys ? null : (
-        <p className="ai-warning">
-          This server has no settings key, so it cannot keep a provider key. Its log says how to set one.
-        </p>
-      )}
+      {keeps_keys ? null : <p className="ai-warning">{settingsKeyHelp}</p>}
       <div className="actions">
         <Button type="button" disabled={busy} onClick={onAdd}>
           Add a provider

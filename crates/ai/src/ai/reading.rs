@@ -85,8 +85,13 @@ async fn answered(
 ) -> Result<Response, Response> {
     octet_stream(headers)?;
     let content = content_of(file).await?;
+    // The initial check precedes the upload. Don't spend a revoked profile's
+    // credits if sign-in expired during upload or document conversion.
+    if crate::sign_in::current_profile(state, headers).await != Some(profile) {
+        return Err(StatusCode::UNAUTHORIZED.into_response());
+    }
     let (chosen, backup) = chosen(state, profile, role).await?;
-    let found = model::read(state, profile, &chosen, &content)
+    let found = model::read(state, profile, headers, &chosen, &content)
         .await
         .map_err(|failed| failed.response(backup))?;
     Ok(found_response(&found))

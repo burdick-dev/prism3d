@@ -95,6 +95,7 @@ test("a host on the network is connected only after it is allowed, with the host
   expect(screen.getByText(ollama.address as string)).toBeTruthy();
   expect(screen.getByText("Shared local service · everyone in the workshop can use it")).toBeTruthy();
   expect(screen.getByText(/Confirming adds this as a shared local service/)).toBeTruthy();
+  expect(screen.getByText(/Only an Admin can add or remove it/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Confirm host & connect" }));
 
   await screen.findByText("Saved after a successful check");

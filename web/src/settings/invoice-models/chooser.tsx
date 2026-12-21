@@ -81,8 +81,8 @@ function Lists({ role, choices, providers, listings, busy, onPick, onRetry }: Li
         {failed ? ` · ${failed} ${failed === 1 ? "provider" : "providers"} could not be read` : ""}
       </p>
       <p>
-        This is the list your own providers and the shared local service give. Nobody else’s providers appear here.
-        Prism3D does not sort or filter it by what a model can do.
+        This is the list your own providers and the shared local service give. Nobody else’s providers appear here. The
+        list isn’t sorted or filtered by what a model can do.
       </p>
       <None role={role} choices={choices} backup={backupName(choices, listings)} busy={busy} onPick={onPick} />
       {providers.map((provider) => (
@@ -163,7 +163,7 @@ function Group({
       </p>
       {provider.address ? <p className="ai-address quiet">{provider.address}</p> : null}
       {listing?.state === "failed" ? (
-        <Failed provider={provider} name={name} refused={listing.refused} onRetry={onRetry} />
+        <Failed provider={provider} name={name} manage={listing.manage} onRetry={onRetry} />
       ) : (
         <ul className="ai-list">
           {modelsOf(listing).map((model) => (

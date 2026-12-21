@@ -4,12 +4,14 @@ set -eu
 cd "$(dirname "$0")/.."
 
 compose() {
-  docker compose --env-file /dev/null -f compose.filament.yaml config --format json
+  docker compose --env-file /dev/null -f compose.filament.yaml "$@" config --format json
 }
 
 # A workshop key in the environment must never satisfy the standalone requirement.
 unset COMPOSE_PROJECT_NAME FILAMENT_STANDALONE_PORT FILAMENT_STANDALONE_PUBLIC_URL FILAMENT_STANDALONE_PROVIDERS_FILE
+unset FILAMENT_STANDALONE_SETTINGS_KEY_FILE FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE
 export FILAMENT_STANDALONE_SESSION_KEY='' PRISM3D_SESSION_KEY=workshop
+export PRISM3D_SETTINGS_KEY_FILE=/workshop/key PRISM3D_SETTINGS_KEY_REPLACE=true
 if compose >/dev/null 2>&1; then
   echo "Compose accepted a missing standalone session key" >&2
   exit 1
@@ -23,30 +25,81 @@ proxy_image=$(compose | jq -er '
     (.postgres.networks | keys == ["database"]) and (.proxy.networks | keys == ["default"]) and
     (.proxy.ports | length == 1 and .[0].host_ip == "127.0.0.1" and .[0].published == "18080") and
     .filament.build.target == "filament" and
+    .filament.secrets == null and
     (.filament.environment | .FILAMENT_MODE == "standalone" and .FILAMENT_BIND == "0.0.0.0:8080" and
       .PRISM3D_PUBLIC_URL == "http://localhost:18080" and
+      (has("PRISM3D_SETTINGS_KEY_FILE") | not) and .PRISM3D_SETTINGS_KEY_REPLACE == "false" and
       .PRISM3D_SESSION_KEY == env.FILAMENT_STANDALONE_SESSION_KEY)) |
   .proxy.image')
 
+# Check the actual opt-in override from the guide, not a second example.
+fixture=$(mktemp -d)
+trap 'rm -rf "$fixture"' EXIT
+override="$fixture/settings.yaml"
+awk '/^# filament-settings.yaml$/ {copy=1} copy && /^```$/ {exit} copy' docs/guides/filament-standalone.md >"$override"
+if compose -f "$override" >/dev/null 2>&1; then
+  echo "Compose accepted a settings key override without a standalone file path" >&2
+  exit 1
+fi
+export FILAMENT_STANDALONE_SETTINGS_KEY_FILE="$fixture/key"
+openssl rand -hex 32 >"$fixture/key"
+for replace in false true; do
+  FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE=$replace compose -f "$override" |
+    jq -e --rawfile key "$fixture/key" --arg replace "$replace" '
+      (tostring | contains($key | rtrimstr("\n")) | not) and
+      .secrets["filament-settings-key"].file == env.FILAMENT_STANDALONE_SETTINGS_KEY_FILE and
+      (.services | .postgres.secrets == null and .proxy.secrets == null and
+        (.proxy.volumes | map(.target) == ["/etc/caddy/Caddyfile"]) and
+        (.proxy.environment.PRISM3D_SETTINGS_KEY_FILE == null) and
+        (.filament.secrets | map(.source) == ["filament-settings-key"]) and
+        .filament.environment.PRISM3D_SETTINGS_KEY_FILE == "/run/secrets/filament-settings-key" and
+        .filament.environment.PRISM3D_SETTINGS_KEY_REPLACE == $replace and
+        .filament.environment.PRISM3D_SESSION_KEY == env.FILAMENT_STANDALONE_SESSION_KEY)' >/dev/null
+done
+
 values=image=prism3d-filament:local,publicUrl=https://filament.example.org,existingSecret=filament-auth
 helm lint docker/filament --set "$values"
-helm template sandbox docker/filament --set "$values,providersSecret=providers" |
-  yq -o=json '.' - |
-  jq -se --rawfile policy docker/filament/Caddyfile --arg image "$proxy_image" '
+if helm template sandbox docker/filament --set "$values,settingsKeyReplace=true" >/dev/null 2>&1; then
+  echo "Helm accepted replacement without a settings key Secret" >&2
+  exit 1
+fi
+check_chart() {
+  printf '%s\n' "$1" | helm template sandbox docker/filament --set "$values" -f - |
+    yq -o=json '.' - |
+    jq -se --rawfile policy docker/filament/Caddyfile --arg image "$proxy_image" --argjson options "$1" '
     INDEX(.kind) |
     .Deployment.spec.template.spec as $pod |
     ($pod.containers | INDEX(.name)) as $containers |
     ($containers.filament.env | INDEX(.name)) as $env |
+    ($containers.filament.volumeMounts // [] | INDEX(.name)) as $mounts |
+    ($pod.volumes | INDEX(.name)) as $volumes |
     .ConfigMap.data.Caddyfile == $policy and
     .Service.spec.type == "ClusterIP" and (.Service.spec.ports | map(.targetPort) == ["proxy"]) and
-    ($pod.volumes | any(.secret.secretName == "providers")) and
     ($containers | keys == ["filament", "proxy"]) and $containers.proxy.image == $image and
-    ($containers.proxy.env | any(.name == "FILAMENT_UPSTREAM" and .value == "127.0.0.1:8080")) and
+    ($containers.proxy.volumeMounts | map(.name) == ["ingress"]) and
+    $containers.proxy.env == [{name:"FILAMENT_UPSTREAM", value:"127.0.0.1:8080"}] and
     $env.FILAMENT_BIND.value == "127.0.0.1:8080" and $env.FILAMENT_MODE.value == "standalone" and
     $env.PRISM3D_PUBLIC_URL.value == "https://filament.example.org" and
     $env.DATABASE_URL.valueFrom.secretKeyRef == {name:"filament-auth",key:"DATABASE_URL"} and
     $env.PRISM3D_SESSION_KEY.valueFrom.secretKeyRef == {name:"filament-auth",key:"PRISM3D_SESSION_KEY"} and
-    $env.PRISM3D_PROVIDERS_FILE.value == "/run/filament/providers/providers.toml"' >/dev/null
+    (if $options.providersSecret then
+      $volumes.providers.secret.secretName == $options.providersSecret and
+      $mounts.providers.readOnly and $mounts.providers.mountPath == "/run/filament/providers" and
+      $env.PRISM3D_PROVIDERS_FILE.value == "/run/filament/providers/providers.toml"
+    else $env.PRISM3D_PROVIDERS_FILE == null and $mounts.providers == null end) and
+    (if $options.settingsKeySecret then
+      $volumes["settings-key"].secret == {secretName:$options.settingsKeySecret,items:[{key:"key",path:"key"}]} and
+      $mounts["settings-key"].readOnly and $mounts["settings-key"].mountPath == "/run/filament/settings" and
+      $env.PRISM3D_SETTINGS_KEY_FILE.value == "/run/filament/settings/key"
+    else $env.PRISM3D_SETTINGS_KEY_FILE == null and $mounts["settings-key"] == null and
+      $volumes["settings-key"] == null end) and
+    (if $options.settingsKeyReplace then $env.PRISM3D_SETTINGS_KEY_REPLACE.value == "true"
+    else $env.PRISM3D_SETTINGS_KEY_REPLACE == null end)' >/dev/null
+}
+check_chart '{}'
+check_chart '{"providersSecret":"providers"}'
+check_chart '{"settingsKeySecret":"filament-settings"}'
+check_chart '{"providersSecret":"providers","settingsKeySecret":"filament-settings","settingsKeyReplace":true}'
 
 # Echo what Filament would see, inside a single network-isolated Caddy container.
 docker run --rm -i --network none -e FILAMENT_UPSTREAM=127.0.0.1:8080 \

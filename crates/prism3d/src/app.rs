@@ -61,8 +61,13 @@ fn resolve_web_root(configured: Option<&str>, compiled: &std::path::Path) -> std
 pub fn router(state: AppState) -> Router {
     let assets = state.web_root.join("assets");
     // Profile-only routes check the session themselves, regardless of whether the workshop is open.
+    let ai = prism3d_ai::routes(
+        state.host.clone(),
+        state.settings_key.clone(),
+        state.ai_reach.clone(),
+    );
     let profile_only = printers::profile_preference_routes()
-        .merge(crate::ai::routes())
+        .merge(ai.with_state(()))
         .merge(crate::production::routes())
         .merge(crate::prusa::routes());
     let equipment = Router::new()

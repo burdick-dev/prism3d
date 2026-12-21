@@ -38,7 +38,7 @@ function wording(kind: Kind, editing?: Provider) {
   return {
     heading: kind === "openai_compatible" ? "Connect to a compatible server" : `Connect to ${label}`,
     intro:
-      "Prism3D checks the connection and saves the provider only if the check works. The key is never shown again.",
+      "The connection is checked, and the provider is saved only if the check works. The key is never shown again.",
     submit: "Connect",
     back: "Change provider",
   };
@@ -152,8 +152,8 @@ export function Connecting({ label, editing, onStop }: { label: string; editing:
       <h3>{`Connecting to ${label}…`}</h3>
       <p role="status">
         {editing
-          ? "Prism3D is checking the connection. The working connection is left as it is unless the check works."
-          : "Prism3D is checking the connection with the key you entered. Nothing is saved yet."}
+          ? "Checking the connection. The working connection is left as it is unless the check works."
+          : "Checking the connection. Nothing is saved yet."}
       </p>
       <div className="actions">
         <Button type="button" variant="secondary" onClick={onStop}>
@@ -183,10 +183,20 @@ export function ConfirmHost({
   if (shared && !admin) {
     return (
       <div className="ai-panel">
-        <Banner>Only Admins can connect a local service without a key. Enter a key to keep it personal.</Banner>
-        <Button type="button" onClick={onCancel}>
-          Back to connection
-        </Button>
+        <p className="ai-eyebrow">Private network / Admin only</p>
+        <h3>Ask an Admin to add this</h3>
+        <p className="ai-address">{address}</p>
+        <p className="quiet">Shared local service · set up by an Admin</p>
+        <p className="ai-warning">
+          A local service with no key is shared with everyone in the workshop, so only an Admin can add it. Once an
+          Admin has, you can choose its models like anyone else. A service that needs a key stays private to your
+          profile, and you can connect that yourself.
+        </p>
+        <div className="actions">
+          <Button type="button" variant="secondary" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
       </div>
     );
   }
@@ -199,8 +209,8 @@ export function ConfirmHost({
         <p>Only allow a host you control. HTTP is unencrypted and only permitted for a confirmed private address.</p>
         {shared ? (
           <p>
-            Confirming adds this as a shared local service: everyone in the workshop can choose its models. A service
-            that needs a key is never shared and stays private to your profile.
+            Confirming adds this as a shared local service: everyone in the workshop can choose its models. Only an
+            Admin can add or remove it. A service that needs a key is never shared and stays private to your profile.
           </p>
         ) : null}
       </div>

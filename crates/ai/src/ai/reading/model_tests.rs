@@ -9,6 +9,29 @@ use crate::ai::provider::Kind;
 use crate::ai::reach::Answer;
 use crate::ai::reach::Failure;
 
+#[test]
+fn a_moved_shared_provider_no_longer_matches_the_selected_model() {
+    let chosen = super::Held {
+        role: "preferred".into(),
+        provider: uuid::Uuid::new_v4(),
+        kind: Kind::OpenaiCompatible,
+        address: Some("http://original/v1".into()),
+        shared: true,
+        model: "reader".into(),
+    };
+    let moved = super::Saved {
+        id: chosen.provider,
+        owner: None,
+        kind: chosen.kind,
+        address: Some("http://replacement/v1".into()),
+        confirmed_host: Some("replacement".into()),
+        sealed_key: None,
+        updated_at: sqlx::types::chrono::Utc::now(),
+    };
+    let stopped = super::selected_provider(&chosen, Some(moved)).unwrap_err();
+    assert_eq!(stopped.response(true).status(), StatusCode::CONFLICT);
+}
+
 fn photo() -> Content {
     Content::Image {
         media_type: "image/png",

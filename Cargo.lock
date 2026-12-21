@@ -2288,6 +2288,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "jsonschema",
+ "prism3d-ai",
  "prism3d-identity",
  "reqwest 0.12.28",
  "resvg 0.50.0",
@@ -4839,12 +4840,10 @@ dependencies = [
 name = "prism3d"
 version = "0.1.0"
 dependencies = [
- "aes-gcm",
  "axum 0.8.9",
  "base64 0.23.1",
  "bytes",
  "digest_auth",
- "filament",
  "futures",
  "getrandom 0.4.4",
  "httpdate",
@@ -4854,6 +4853,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "openh264",
  "p256",
+ "prism3d-ai",
  "prism3d-identity",
  "project-service",
  "rcgen",
@@ -4886,6 +4886,28 @@ dependencies = [
  "urlencoding",
  "uuid",
  "x509-parser 0.18.1",
+]
+
+[[package]]
+name = "prism3d-ai"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "axum 0.8.9",
+ "base64 0.23.1",
+ "chrono",
+ "filament",
+ "getrandom 0.4.4",
+ "jsonwebtoken",
+ "prism3d-identity",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
 ]
 
 [[package]]

@@ -83,7 +83,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 pub use failure::Failure;
 pub use migrations::{MIGRATION_HISTORY, migrate, migrate_standalone};
 pub use mode::Mode;
-pub use standalone::permissions_command;
+pub use standalone::{LocalConfig, permissions_command};
 
 /// What every request handler shares.
 #[derive(Clone)]
@@ -184,18 +184,35 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
     Ok((listener, app(state, &settings.web_root, None)))
 }
 
-/// Mount local authentication only on a standalone database. Never install a
-/// second login on the workshop or trust browser-supplied identity headers.
+/// Start a local host with no settings key. Confirmed keyless local models
+/// still work; personal provider credentials require `start_standalone`.
 pub async fn start_with_identity(
     settings: &Settings,
     key: SessionKey,
     providers: Vec<Provider>,
 ) -> Result<(TcpListener, Router), String> {
+    start_standalone(
+        settings,
+        LocalConfig {
+            session_key: key,
+            providers,
+            settings_key: None,
+            replace_settings_key: false,
+        },
+    )
+    .await
+}
+
+/// Mount local authentication and AI only on a standalone database.
+pub async fn start_standalone(
+    settings: &Settings,
+    config: LocalConfig,
+) -> Result<(TcpListener, Router), String> {
     if settings.mode != Mode::Standalone {
         return Err("bundled Filament uses Prism3D sign-in".into());
     }
     let (listener, state) = prepare(settings).await?;
-    let host = standalone::host(settings, state.pool.clone(), key, providers).await?;
+    let host = standalone::host(settings, state.pool.clone(), config).await?;
     Ok((listener, app(state, &settings.web_root, Some(host))))
 }
 
@@ -270,10 +287,7 @@ pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), String> 
     let settings = Settings::from_lookup(&lookup)?;
     let (listener, router) = match settings.mode {
         Mode::Bundled => start(&settings).await?,
-        Mode::Standalone => {
-            let (key, providers) = standalone::configuration(lookup)?;
-            start_with_identity(&settings, key, providers).await?
-        }
+        Mode::Standalone => start_standalone(&settings, standalone::configuration(lookup)?).await?,
     };
     serve(listener, router).await
 }
@@ -326,7 +340,7 @@ fn private_routes(state: &AppState) -> Router<AppState> {
         .merge(settings)
 }
 
-fn app(state: AppState, web_root: &Path, host: Option<prism3d_identity::Host>) -> Router {
+fn app(state: AppState, web_root: &Path, host: Option<standalone::LocalHost>) -> Router {
     let private = private_routes(&state);
     let clients =
         api_clients::routes().route_layer(axum::middleware::from_fn(access::administration));

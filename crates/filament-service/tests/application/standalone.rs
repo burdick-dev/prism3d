@@ -14,31 +14,44 @@ use serde_json::{Value, json};
 
 #[tokio::test]
 async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecting() {
-    let run = |key: Option<String>, file: Option<String>| {
-        filament_service::run(move |name| match name {
-            "FILAMENT_MODE" => Some("standalone".into()),
-            "DATABASE_URL" => Some("not a database url".into()),
-            "PRISM3D_PUBLIC_URL" => Some("http://localhost:18080".into()),
-            "PRISM3D_SESSION_KEY" => key.clone(),
-            "PRISM3D_PROVIDERS_FILE" => file.clone(),
-            _ => None,
-        })
-    };
+    let run =
+        |key: Option<String>, file: Option<String>, settings_key: Option<&str>, replace: bool| {
+            let settings_key = settings_key.map(str::to_owned);
+            filament_service::run(move |name| match name {
+                "FILAMENT_MODE" => Some("standalone".into()),
+                "DATABASE_URL" => Some("not a database url".into()),
+                "PRISM3D_PUBLIC_URL" => Some("http://localhost:18080".into()),
+                "PRISM3D_SESSION_KEY" => key.clone(),
+                "PRISM3D_PROVIDERS_FILE" => file.clone(),
+                "PRISM3D_SETTINGS_KEY_FILE" => settings_key.clone(),
+                "PRISM3D_SETTINGS_KEY_REPLACE" => Some(replace.to_string()),
+                _ => None,
+            })
+        };
     for key in [None, Some(STANDARD.encode([0; 31])), Some("bad".into())] {
         assert!(
-            run(key, None)
+            run(key, None, None, false)
                 .await
                 .unwrap_err()
                 .starts_with("PRISM3D_SESSION_KEY")
         );
     }
     let key = Some(STANDARD.encode([0; 32]));
-    let error = run(key.clone(), Some("/nonexistent/providers.toml".into()))
-        .await
-        .unwrap_err();
+    let error = run(
+        key.clone(),
+        Some("/nonexistent/providers.toml".into()),
+        None,
+        false,
+    )
+    .await
+    .unwrap_err();
     assert!(error.starts_with("PRISM3D_PROVIDERS_FILE"));
+    for (file, replace) in [(Some("/nonexistent/settings-key"), false), (None, true)] {
+        let error = run(key.clone(), None, file, replace).await.unwrap_err();
+        assert!(error.starts_with("PRISM3D_SETTINGS_KEY"), "{error}");
+    }
     assert!(
-        run(key, None)
+        run(key, None, None, false)
             .await
             .unwrap_err()
             .starts_with("database connection failed")

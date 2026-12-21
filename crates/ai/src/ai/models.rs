@@ -13,6 +13,7 @@ use super::reach::Answer;
 use super::reach::Destination;
 use super::reach::Endpoints;
 use super::reach::Failure;
+use super::reach::Network;
 use super::reach::Reach;
 use super::reach::Sending;
 use super::reach::answered;
@@ -41,11 +42,11 @@ pub struct Asking<'a> {
 
 /// The provider's models, in its own order.
 pub async fn list(reach: &Reach, asking: &Asking<'_>) -> Result<Vec<Model>, Failure> {
-    let (url, any_address) = list_url(reach, asking)?;
+    let (url, allow_private) = list_url(reach, asking)?;
     let headers = headers(asking.kind, asking.key)?;
     let to = Destination {
         url: &url,
-        any_address,
+        network: Network::provider(allow_private, asking.key),
     };
     let answer = reach.ask(&to, headers, Sending::Get).await?;
     refused(asking.kind, &answer)?;

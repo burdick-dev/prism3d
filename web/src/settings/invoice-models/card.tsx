@@ -92,12 +92,15 @@ function ChoiceRow({
   busy: boolean;
   onOpen: () => void;
 }) {
-  const model = choice ? listed(listings[choice.provider], choice.model) : undefined;
+  const listing = choice ? listings[choice.provider] : undefined;
+  const model = choice ? listed(listing, choice.model) : undefined;
   return (
     <button type="button" className="ai-row" disabled={busy} onClick={onOpen}>
       <span>{label} ›</span>
       {choice === null ? (
         <span className="quiet">None · Optional</span>
+      ) : listing?.state === "failed" && listing.manage ? (
+        <span className="ai-gone">{choice.model} · Connection unavailable · Choose another</span>
       ) : model === null ? (
         <span className="ai-gone">
           {choice.model} · {kindLabel[choice.kind]} no longer lists this model · Choose another

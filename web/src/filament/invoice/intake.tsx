@@ -62,7 +62,7 @@ export function Choose({ onFile }: { onFile: (file: File) => void }) {
           <p className="invoice-note">
             {allowAi ? (
               <>
-                Photos and documents Prism3D doesn’t recognize are read with AI,{" "}
+                Photos and documents that aren’t recognized are read with AI,{" "}
                 {chosen === false
                   ? "once you choose a model in Settings → Filament."
                   : "using the models you chose in Settings → Filament."}{" "}
@@ -146,7 +146,7 @@ const problems: Record<InvoiceProblem["code"], [string, string, string?]> = {
     "Use one invoice PDF, image or saved .eml. Outlook .msg, links and multiple files aren’t supported.",
     PARSERS,
   ],
-  failed: ["The file wasn’t read", "Prism3D couldn’t reach the filament service. Try again.", "Try again."],
+  failed: ["The file wasn’t read", "Couldn’t reach the filament service. Try again.", "Try again."],
 };
 
 /** Try another document (Figma 729:208–729:215): why, and how to recover. */

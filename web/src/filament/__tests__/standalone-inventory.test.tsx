@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { render, screen, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
-import { StandaloneFilament } from "../host";
+import { FilamentHost, selfHosted } from "../host";
 import { charcoalPage, polyterra } from "./fixtures";
 import { FILE, IMPORT, PREVIEW, preview } from "./import-fixtures";
 import { choose, REVIEW, review } from "./invoice-fixtures";
@@ -11,13 +11,13 @@ import { oceanPage, routes } from "./on-order-fixtures";
 import { AMS, places, SHELF_A } from "./place-fixtures";
 import { shelf, spool12 } from "./spool-fixtures";
 
-function open(path: string, routes: Parameters<typeof fakeApi>[0] = {}) {
+function open(path: string, routes: Parameters<typeof fakeApi>[0] = {}, host = selfHosted) {
   window.history.replaceState(null, "", `/filament/${path}`);
   const api = fakeApi(routes);
   render(
-    <StandaloneFilament value={true}>
+    <FilamentHost value={host}>
       <FilamentApp />
-    </StandaloneFilament>,
+    </FilamentHost>,
   );
   return { api, user: userEvent.setup() };
 }
@@ -75,11 +75,15 @@ test("a standalone link to a printer place cannot open an AMS editor", async () 
 });
 
 test("a standalone slot link opens manual add without looking up a printer or its RFID tag", async () => {
-  const { api } = open("spools/new?printer=p&slot=2&tag_kind=bambu_rfid&tag=123");
+  const { api } = open(
+    "spools/new?printer=p&slot=2&tag_kind=bambu_rfid&tag=123",
+    {},
+    { ...selfHosted, invoiceAi: false },
+  );
   expect(api.sent("GET", "/api/filament/printer-slot")).toEqual([]);
   expect(api.sent("GET", "/api/filament/spools/untagged")).toEqual([]);
   expect(screen.getByRole("link", { name: /Choose from catalog/ })).toBeTruthy();
-  expect(screen.getByRole("link", { name: /Add from invoice/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Add from invoice.*PDF or order email/ })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "← Printers" })).toBeNull();
 });
 
@@ -124,15 +128,63 @@ test("a standalone spool returns to My spools and offers storage moves and NFC, 
   expect(api.sent("GET", "/api/filament/rfid-tags/unlinked")).toEqual([]);
 });
 
-test("standalone never sends a document to AI; a parser can still import another file", async () => {
+const noParser = { status: 422, body: { code: "no_parser", kind: "image", error: "No parser" } };
+const receipt = () => new File(["receipt"], "order.jpg", { type: "image/jpeg" });
+const read = "POST /api/ai/invoices/read";
+const importPurchase = {
+  "GET /api/filament/places": { body: places },
+  "POST /api/filament/invoices/import": {
+    status: 201,
+    body: { spools: ["J4DWT", "P7Q3K", "D4GKR", "B3XR9", "M2FZC"].map((code) => ({ code })) },
+  },
+};
+
+test("standalone recovery offers manual entry, personal model choices and a way to fix a revoked sign-in", async () => {
   const { api, user } = open("invoice", {
-    [REVIEW]: { status: 422, body: { code: "no_parser", kind: "pdf", error: "no parser" } },
-    "GET /api/filament/places": { body: places },
-    "POST /api/filament/invoices/import": {
-      status: 201,
-      body: { spools: ["J4DWT", "P7Q3K", "D4GKR", "B3XR9", "M2FZC"].map((code) => ({ code })) },
-    },
+    "GET /api/ai/models/invoice": { body: { preferred: null, backup: null } },
+    "GET /api/ai/providers": { body: { providers: [], keeps_keys: false } },
+    [REVIEW]: noParser,
+    [read]: { status: 409, body: { code: "no_model" } },
   });
+  await screen.findByText(/No model chosen for reading invoices/);
+  expect(screen.getByText(/Photos and documents that aren’t recognized/)).toBeTruthy();
+  await choose(user, receipt());
+  const connect = await screen.findByRole("link", { name: "Connect a provider" });
+  expect(connect.getAttribute("href")).toBe("/settings#ai-providers");
+  expect(screen.getByText(/discards this file/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Add a spool" }).getAttribute("href")).toStartWith("/filament/catalog");
+  await user.click(screen.getByRole("button", { name: "Choose another file" }));
+  api.route(read, { status: 502, body: { code: "sign_in_again", error: "Sign in again." } });
+  await choose(user, receipt());
+  const manage = await screen.findByRole("link", { name: "Manage provider" });
+  expect(manage.getAttribute("href")).toBe("/settings#ai-providers");
+  expect(api.sent("POST", "/api/filament/invoices/import")).toEqual([]);
+});
+
+test("standalone shows why the backup read a photo and imports only the reviewed purchase", async () => {
+  const { api, user } = open("invoice", {
+    ...importPurchase,
+    [REVIEW]: noParser,
+    [read]: ({ query }) =>
+      query === "?model=preferred"
+        ? { status: 502, body: { code: "timeout", error: "Timed out.", backup: true } }
+        : { body: { found: { purchase: true } } },
+    "POST /api/filament/invoices/review/found": { body: { ...review, vendor: null } },
+  });
+  await choose(user, receipt());
+  await screen.findByText("Read with your backup model. Your preferred model failed: Timed out.");
+  expect(screen.getByRole("heading", { name: "Read with AI · order.jpg" })).toBeTruthy();
+  expect(api.sent("POST", "/api/filament/invoices/import")).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Choose arrival" }));
+  await user.click(screen.getByRole("button", { name: /^On order/ }));
+  await user.click(screen.getByRole("button", { name: "Import on order" }));
+  await screen.findByRole("heading", { name: "Waiting for delivery" });
+  expect(api.sent("POST", "/api/filament/invoices/import")[0].body).toMatchObject({ on_order: true });
+});
+
+test("a host without AI never sends it a document; a parser can still import another file", async () => {
+  const pdf = { status: 422, body: { code: "no_parser", kind: "pdf", error: "no parser" } };
+  const { api, user } = open("invoice", { ...importPurchase, [REVIEW]: pdf }, { ...selfHosted, invoiceAi: false });
   expect(api.sent("GET", "/api/ai/models/invoice")).toEqual([]);
   expect(screen.queryByRole("link", { name: /model|invoice reading settings/i })).toBeNull();
   expect(screen.queryByText(/with AI|photo/i)).toBeNull();
@@ -154,6 +206,7 @@ test("standalone never sends a document to AI; a parser can still import another
   expect(api.sent("POST", "/api/filament/invoices/import")[0].body).toMatchObject({ on_order: true });
   expect(api.sent("GET", "/api/ai/models/invoice")).toEqual([]);
   expect(api.sent("POST", "/api/ai/invoices/read")).toEqual([]);
+  expect(api.sent("GET", "/api/ai/providers")).toEqual([]);
 });
 
 test("receiving a standalone order keeps the manual match but offers no AMS positions", async () => {

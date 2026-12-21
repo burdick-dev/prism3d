@@ -121,8 +121,10 @@ pub struct Saving<'a> {
 /// Saves a finished sign-in with the client id it was issued, together or not at all. It is
 /// saved only while ChatGPT is as the person saw it when they started: not connected, or the
 /// connection they replace, unchanged.
-pub async fn save(pool: &PgPool, saving: &Saving<'_>) -> Result<Outcome, sqlx::Error> {
-    let mut change = pool.begin().await?;
+pub async fn save(
+    mut change: sqlx::PgTransaction<'_>,
+    saving: &Saving<'_>,
+) -> Result<Outcome, sqlx::Error> {
     if let Some(refused) = refusal(&mut change, saving.writing).await? {
         return Ok(refused);
     }

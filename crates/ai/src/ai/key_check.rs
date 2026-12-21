@@ -21,6 +21,18 @@ pub async fn checked(
     key: Option<SettingsKey>,
     replace: bool,
 ) -> Result<Option<SettingsKey>, sqlx::Error> {
+    checked_with(pool, key, replace, async |_, _| Ok(true)).await
+}
+
+/// If the host seals other credentials with this key, it must approve a key
+/// change and clear any affected state in the same transaction. Returning
+/// false refuses the change and rolls back all cleanup.
+pub async fn checked_with(
+    pool: &PgPool,
+    key: Option<SettingsKey>,
+    replace: bool,
+    approve_change: impl AsyncFnOnce(&mut PgConnection, bool) -> Result<bool, sqlx::Error>,
+) -> Result<Option<SettingsKey>, sqlx::Error> {
     let Some(key) = key else {
         return Ok(None);
     };
@@ -29,11 +41,12 @@ pub async fn checked(
         change.commit().await?;
         return Ok(Some(key));
     }
-    if !replace && keys_saved(&mut change).await? {
+    if (!replace && keys_saved(&mut change).await?) || !approve_change(&mut change, replace).await?
+    {
         tracing::error!(
-            "PRISM3D_SETTINGS_KEY_FILE holds a key other than the one saved AI keys or Prusa grants \
-             were sealed with. Restore that file, or set PRISM3D_SETTINGS_KEY_REPLACE=true to \
-             remove affected providers and Prusa connections. Until then no new key is saved."
+            "PRISM3D_SETTINGS_KEY_FILE does not match saved credentials. Restore that file, \
+             or set PRISM3D_SETTINGS_KEY_REPLACE=true to remove affected connections. \
+             Until then no new key is saved."
         );
         return Ok(None);
     }
@@ -61,12 +74,9 @@ async fn claim(change: &mut PgConnection, key: &SettingsKey) -> Result<bool, sql
 }
 
 async fn keys_saved(change: &mut PgConnection) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "select exists (select 1 from ai_providers where sealed_key is not null)
-             or exists (select 1 from prusa_accounts where sealed_grant is not null)",
-    )
-    .fetch_one(change)
-    .await
+    sqlx::query_scalar("select exists (select 1 from ai_providers where sealed_key is not null)")
+        .fetch_one(change)
+        .await
 }
 
 /// Makes `key` the one the database names, removing every provider whose key it does not open.
@@ -83,13 +93,6 @@ async fn adopt(change: &mut PgConnection, key: &SettingsKey) -> Result<(), sqlx:
     }
     sqlx::query("delete from ai_providers where id = any($1)")
         .bind(&lost)
-        .execute(&mut *change)
-        .await?;
-    // All Prusa grants use the previous settings key. Cancel incomplete logins too.
-    sqlx::query("delete from prusa_sign_ins")
-        .execute(&mut *change)
-        .await?;
-    sqlx::query("delete from prusa_accounts")
         .execute(&mut *change)
         .await?;
     sqlx::query("update ai_settings_key_check set sealed = $1")

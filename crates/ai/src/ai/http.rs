@@ -65,7 +65,8 @@ const SCOPE: ApiError = ApiError::Refused(
 const SIGNS_IN: ApiError = ApiError::Refused("Connect ChatGPT by signing in with ChatGPT.");
 
 pub(super) const NO_SETTINGS_KEY: &str = "This server cannot keep a provider key: it has no settings key, or \
-                               not the one saved keys were sealed with. Its log says which.";
+    not the one saved keys were sealed with. An Admin can fix this; the server’s log says which. \
+    A shared local service that needs no key still works.";
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()

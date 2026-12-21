@@ -63,7 +63,9 @@ cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
 
 `docker compose up` is the throwaway workshop. It uses real services, Postgres, and a private RustFS bucket, with no mocks. `e2e/run.sh` starts that same file plus `e2e/compose.yaml`, runs Playwright, and removes the sandbox. The extra file serves the Mock Service Worker handlers. It is not a substitute for `cargo test`, which uses its own disposable Postgres and object store.
 
-After installing the Playwright dependencies and Chromium in `e2e/`, run `sh e2e/run-standalone.sh` from the repository root to check standalone Filament on `localhost:18080`. It uses a separate Compose project, key and database, then removes the sandbox. CI sets `FILAMENT_E2E_IMAGE` to reuse the bundled build. The standalone scenario uses a virtual passkey to set up the first Admin, require sign-in, invite a Member and revoke access. It also checks desktop and phone navigation, Guest and Member restrictions, Settings deep links, draft retention and the absence of requests to uninstalled services. Run `sh scripts/check-filament-deployment.sh` to check [Compose, Helm and the shared Caddy policy](../guides/filament-standalone.md).
+After installing the Playwright dependencies and Chromium in `e2e/`, run `sh e2e/run-standalone.sh` from the repository root to check standalone Filament on `localhost:18080`. It uses a separate Compose project, key and database, then removes the sandbox. CI sets `FILAMENT_E2E_IMAGE` to reuse the bundled build. The standalone scenario uses a virtual passkey to set up the first Admin, require sign-in, invite a Member and revoke access. It also checks desktop and phone navigation, Guest and Member restrictions, Settings deep links, draft retention and the absence of requests to uninstalled services. The [test overlay](../../e2e/standalone.yaml) adds a private OpenAI-compatible fixture: the first model fails and the backup returns an invented purchase. Provider setup, model choices, review and import use the real service. Never use personal credentials or a live model in these tests.
+
+Run `sh scripts/check-filament-deployment.sh` to check [Compose, Helm and the shared Caddy policy](../guides/filament-standalone.md).
 
 A test must not talk to a live workshop.
 
@@ -93,7 +95,7 @@ The `e2e` job gets the image names and targets from `docker compose ... build --
 | `project-service` source, build script or migrations | Projects only |
 | `prism3d` source, build script or migrations | Printer only |
 | `filament-service` source, build script or migrations | Filament service only |
-| Shared `prism3d-identity` or `filament` library source or fonts | Printer and filament services only |
+| Shared `prism3d-identity`, `prism3d-ai` or `filament` library source or fonts | Printer and filament services only |
 | Web assets, `crates/*/tests/`, filament API documents or test-support source | None |
 | Workspace or crate manifests, `Cargo.lock` or `rust-toolchain.toml` | All three, including the shared dependency layer |
 

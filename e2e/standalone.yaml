@@ -1,0 +1,13 @@
+# One disposable OpenAI-compatible provider, reachable only within this sandbox.
+services:
+  invoice-reader:
+    image: oven/bun:1
+    user: bun
+    command: ["bun", "/fixtures/invoice-reader.ts"]
+    volumes:
+      - ./e2e/invoice-reader.ts:/fixtures/invoice-reader.ts:ro
+    healthcheck:
+      test: ["CMD", "bun", "-e", "if (!(await fetch('http://127.0.0.1:11434/v1/models')).ok) process.exit(1)"]
+      interval: 2s
+      timeout: 5s
+      retries: 15

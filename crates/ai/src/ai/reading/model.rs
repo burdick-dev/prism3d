@@ -19,6 +19,7 @@ use crate::ai::provider::Kind;
 use crate::ai::reach::Answer;
 use crate::ai::reach::Destination;
 use crate::ai::reach::Failure;
+use crate::ai::reach::Network;
 use crate::ai::reach::Sending;
 use crate::ai::store;
 use crate::ai::store::Saved;
@@ -74,16 +75,31 @@ impl From<ApiError> for Failed {
 pub async fn read(
     state: &AppState,
     profile: Uuid,
+    session: &axum::http::HeaderMap,
     chosen: &Held,
     content: &Content,
 ) -> Result<Found, Failed> {
     let saved = store::one(&state.pool, profile, chosen.provider)
         .await
-        .map_err(|error| ApiError::internal("read an AI provider", error))?
-        .ok_or_else(|| Failed::Stopped(super::no_model()))?;
+        .map_err(|error| ApiError::internal("read an AI provider", error))?;
+    let saved = selected_provider(chosen, saved)?;
     let key = key(state, &saved).await?;
+    // A plan refresh can wait on a database lock or an external exchange.
+    if saved.kind.signs_in()
+        && crate::sign_in::current_profile(state, session).await != Some(profile)
+    {
+        return Err(ApiError::Status(StatusCode::UNAUTHORIZED).into());
+    }
     let text = ask(state, &saved, &chosen.model, key.as_deref(), content).await?;
     found(&text).ok_or(Failed::Model(Failure::Reply))
+}
+
+/// Moving a connection clears choices but preserves its ID. Never send the
+/// file to a replacement address on a selection read before the move.
+fn selected_provider(chosen: &Held, saved: Option<Saved>) -> Result<Saved, Failed> {
+    saved
+        .filter(|saved| saved.address == chosen.address)
+        .ok_or_else(|| Failed::Stopped(super::no_model()))
 }
 
 /// The connection's key, or ChatGPT's access token; a native provider has one.
@@ -108,11 +124,11 @@ async fn ask(
 ) -> Result<String, Failure> {
     let reach = &state.ai_reach;
     let target = Target::of(saved);
-    let (url, any_address) = asks::url(&reach.endpoints, saved.kind, target.address, model)?;
+    let (url, allow_private) = asks::url(&reach.endpoints, saved.kind, target.address, model)?;
     let body = asks::body(saved.kind, model, content)?;
     let to = Destination {
         url: &url,
-        any_address,
+        network: Network::provider(allow_private, key),
     };
     let answer = reach
         .ask_reading(&to, headers(saved.kind, key)?, Sending::Json(&body))

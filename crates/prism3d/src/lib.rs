@@ -1,7 +1,7 @@
+use prism3d_ai as ai;
 use prism3d_identity::{error, sign_in};
 use sqlx::PgPool;
 
-mod ai;
 mod app;
 mod home_assistant;
 mod jpeg;
@@ -15,7 +15,6 @@ pub mod prusa;
 pub use ai::Endpoints as AiEndpoints;
 pub use ai::Reach as AiReach;
 pub use ai::SettingsKey;
-pub use ai::checked_settings_key;
 pub use app::AppState;
 pub use app::router;
 pub use app::web_root;
@@ -34,6 +33,15 @@ pub use sign_in::read_providers;
 pub use sign_in::read_providers_file;
 pub use sign_in::session_cookie;
 pub use sign_in::setup_code;
+
+/// The workshop settings key also protects Prusa grants.
+pub async fn checked_settings_key(
+    pool: &PgPool,
+    key: Option<SettingsKey>,
+    replace: bool,
+) -> Result<Option<SettingsKey>, sqlx::Error> {
+    ai::key_check::checked_with(pool, key, replace, prusa::approve_key_change).await
+}
 
 /// Applies pending SQL migrations. A failure here must stop startup.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {

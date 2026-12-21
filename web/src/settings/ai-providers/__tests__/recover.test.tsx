@@ -36,7 +36,7 @@ test("a stopped check keeps the card busy until the list has been read again", a
   let answer = (_: ReturnType<typeof listed>) => {};
   api.route(`GET ${path}`, () => new Promise((resolve) => (answer = resolve)));
   await user.click(await screen.findByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("status").textContent).toContain("checking the connection");
+  expect(screen.getByRole("status").textContent).toContain("Checking the connection");
   expect(screen.queryByRole("button", { name: "Check and save" })).toBeNull();
 
   answer(listed(moved));

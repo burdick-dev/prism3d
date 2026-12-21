@@ -7,8 +7,9 @@ FILAMENT_STANDALONE_SESSION_KEY=$(openssl rand -base64 32)
 export FILAMENT_STANDALONE_SESSION_KEY
 export FILAMENT_STANDALONE_PORT=18080 FILAMENT_STANDALONE_PUBLIC_URL=http://localhost:18080
 export FILAMENT_STANDALONE_PROVIDERS_FILE=''
+export FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE=false
 compose() {
-  docker compose --env-file /dev/null -p "$project" -f compose.filament.yaml "$@"
+  docker compose --env-file /dev/null -p "$project" -f compose.filament.yaml -f e2e/standalone.yaml "$@"
 }
 if [ -n "$(compose ps -aq)" ]; then
   echo "Refusing to reuse an existing standalone sandbox" >&2

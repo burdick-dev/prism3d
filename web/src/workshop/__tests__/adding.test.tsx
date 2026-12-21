@@ -22,6 +22,7 @@ describe("adding a printer", () => {
       name: "Bench",
       location: "Workshop",
       address: "bench.local",
+      camera_source: "automatic",
       token: "",
     });
   });

@@ -49,6 +49,39 @@ async fn camera(state: &AppState, id: Uuid) -> Result<Source, ApiError> {
         .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
 }
 
+/// The admin can disable or replace a feed while its first frame is pending.
+async fn still_selected(state: &AppState, id: Uuid, source: &Source) -> ApiResult<()> {
+    let current = camera(state, id).await?;
+    let salt = Uuid::new_v4();
+    if current.key(salt) != source.key(salt) {
+        return Err(ApiError::Status(StatusCode::NOT_FOUND));
+    }
+    Ok(())
+}
+
+/// A viewer that ignores the workshop change stream must not keep watching
+/// after the admin disables a camera or Moonraker removes it.
+async fn revoked(
+    state: AppState,
+    headers: HeaderMap,
+    access: crate::permissions::Access,
+    id: Uuid,
+    source: Source,
+) {
+    let changed = async {
+        loop {
+            tokio::time::sleep(super::WAIT).await;
+            if still_selected(&state, id, &source).await.is_err() {
+                return;
+            }
+        }
+    };
+    tokio::select! {
+        () = changed => {},
+        () = crate::printers::access::revoked(state.clone(), headers, access) => {},
+    }
+}
+
 /// A browser sends cookies with a WebSocket from any page, so only this site's own pages may open
 /// one. A caller that is not a browser sends no `Origin`.
 fn same_origin(headers: &HeaderMap) -> Result<(), ApiError> {
@@ -88,7 +121,7 @@ async fn stream(
     Ok(upgrade.on_upgrade(move |socket| async move {
         tokio::select! {
             () = relay(socket,viewer) => {},
-            () = crate::printers::access::revoked(state,headers,access) => {},
+            () = revoked(state, headers, access, id, source) => {},
         }
     }))
 }
@@ -168,7 +201,9 @@ fn failure_body(failure: Failure) -> axum::Json<serde_json::Value> {
 /// the camera cannot give one.
 async fn snapshot(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
     let source = camera(&state, id).await?;
-    Ok(snapshot_response(state.cameras.snapshot(&source).await))
+    let picture = state.cameras.snapshot(&source).await;
+    still_selected(&state, id, &source).await?;
+    Ok(snapshot_response(picture))
 }
 
 pub(super) fn snapshot_response(snapshot: Result<Bytes, Failure>) -> Response {
@@ -204,9 +239,12 @@ async fn mjpeg(
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
     let mut viewer = state.cameras.watch(&source);
-    let first = next_frame(&mut viewer)
-        .await
-        .ok_or(ApiError::Status(StatusCode::BAD_GATEWAY))?;
+    let mut revoked = Box::pin(revoked(state.clone(), headers, access, id, source.clone()));
+    let first = tokio::select! {
+        () = &mut revoked => return Err(ApiError::Status(StatusCode::FORBIDDEN)),
+        frame = next_frame(&mut viewer) => frame.ok_or(ApiError::Status(StatusCode::BAD_GATEWAY))?,
+    };
+    still_selected(&state, id, &source).await?;
     let frames = futures::stream::unfold((Some(first), viewer), |(first, mut viewer)| async move {
         let jpeg = match first {
             Some(jpeg) => jpeg,
@@ -220,8 +258,6 @@ async fn mjpeg(
             format!("multipart/x-mixed-replace; boundary={BOUNDARY}"),
         )
         .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from_stream(frames.take_until(
-            crate::printers::access::revoked(state, headers, access),
-        )))
+        .body(Body::from_stream(frames.take_until(revoked)))
         .map_err(internal("camera response"))
 }

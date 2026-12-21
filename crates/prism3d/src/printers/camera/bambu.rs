@@ -72,6 +72,7 @@ pub fn view(model: &str, address: &str) -> Option<View> {
     Some(View {
         kind: transport.kind(),
         shown: shown(&url),
+        orientation: None,
     })
 }
 

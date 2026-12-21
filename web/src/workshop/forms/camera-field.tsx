@@ -6,13 +6,22 @@ import type { Camera } from "../data/printers";
  * The printer's camera address (Figma frame 25). Left empty, a saved camera is kept; the saved
  * address shows without its password, which stays on the server.
  */
-export function CameraField({ saved, prusa = false }: { saved: Camera | null | undefined; prusa?: boolean }) {
+export function CameraField({
+  saved,
+  prusa = false,
+  required = false,
+}: {
+  saved: Camera | null | undefined;
+  prusa?: boolean;
+  required?: boolean;
+}) {
   const [forget, setForget] = useState(false);
   const kept = saved && !forget ? saved : null;
   return (
     <>
       <Field
-        label="Camera URL (optional)"
+        label={required ? "Camera URL" : "Camera URL (optional)"}
+        required={required}
         name="camera"
         inputMode="url"
         spellCheck={false}

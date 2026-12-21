@@ -1,0 +1,166 @@
+import { useState } from "react";
+import { CameraSurface } from "../card/camera";
+import type { Camera, DetectedCamera } from "../data/camera";
+import type { Printer } from "../data/printers";
+import { CameraField } from "./camera-field";
+import "./moonraker-camera.css";
+
+function capability(camera: DetectedCamera) {
+  if (!camera.enabled) return "Turned off on the printer";
+  if (camera.service.startsWith("webrtc")) {
+    return camera.kind ? "Listed as WebRTC. Using its MJPEG video instead." : "WebRTC only. Can’t be shown yet.";
+  }
+  if (camera.service === "snapshot") return "Snapshots only. Can’t be shown yet.";
+  if (!camera.kind) return "No supported local stream";
+  return `Live video · ${camera.kind.toUpperCase()}`;
+}
+
+function automaticHint(editing: boolean, selected: boolean, automatic?: DetectedCamera) {
+  if (!editing) return "After you add the printer, Prism3D uses the first enabled camera it can show.";
+  if (!automatic)
+    return "No compatible cameras found. Prism3D checks again on reconnect and every minute. Monitoring is not affected.";
+  return `Uses the first enabled camera Prism3D can show. ${selected ? "Now" : "Would use"}: ${automatic.name}.`;
+}
+
+function Preview({ id, camera }: { id: string; camera: Camera }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div>
+      <button type="button" className="link" aria-expanded={show} onClick={() => setShow(!show)}>
+        {show ? "Hide preview" : "Show preview"}
+      </button>
+      {show ? (
+        <CameraSurface printerId={id} camera={camera} zoomable={false} />
+      ) : (
+        <p className="hint">Nothing loads here until you ask.</p>
+      )}
+    </div>
+  );
+}
+
+function savedChoices(printer?: Printer) {
+  const choices = printer?.camera_choices;
+  const saved = choices?.source ?? (printer?.camera ? "custom" : "automatic");
+  const cameras = choices?.cameras ?? [];
+  const automatic = cameras.find((item) => item.uid === choices?.automatic && item.kind);
+  const custom = saved === "custom" ? printer?.camera : null;
+  return { saved, cameras, automatic, custom };
+}
+
+/** Only a saved source can be previewed. Discovery never takes a draft URL or a printer key. */
+export function MoonrakerCamera({ printer }: { printer?: Printer }) {
+  const { saved, cameras, automatic, custom } = savedChoices(printer);
+  const [initial] = useState(saved);
+  const [source, choose] = useState(saved);
+  const specific = source.startsWith("uid:");
+  const uid = specific ? source.slice(4) : undefined;
+  const [typed, setTyped] = useState(false);
+  const option = (value: string, title: string, help: string, disabled = false) => (
+    <div>
+      <label>
+        <input
+          type="radio"
+          name="camera_source"
+          value={value}
+          disabled={disabled}
+          checked={value === "specific" ? specific : source === value}
+          onChange={() => choose(value === "specific" ? `uid:${automatic?.uid}` : value)}
+        />
+        {title}
+      </label>
+      <p className="hint">{help}</p>
+    </div>
+  );
+  return (
+    <fieldset className="moonraker-camera">
+      <legend>Camera</legend>
+      {option("automatic", "Automatic", automaticHint(!!printer, source === "automatic", automatic))}
+      {printer && (
+        <>
+          <input type="hidden" name="initial_camera_source" value={initial} />
+          {option("specific", "A specific camera", specificHint(cameras, uid), !automatic && !specific)}
+          <CameraList
+            cameras={cameras}
+            uid={uid}
+            automatic={source === "automatic" ? automatic?.uid : undefined}
+            choose={choose}
+          />
+        </>
+      )}
+      {option("custom", "Custom URL", "Use a camera address instead of the cameras the printer lists.")}
+      {source === "custom" && (
+        <div className="camera-custom" onChange={() => setTyped(true)}>
+          <CameraField saved={custom} required={!custom} />
+        </div>
+      )}
+      {option("disabled", "Disabled", "Prism3D won’t use a camera for this printer until you change this setting.")}
+      {source !== "disabled" && <Visibility printer={printer} saved={saved === source && !typed} />}
+    </fieldset>
+  );
+}
+
+function Visibility({ printer, saved }: { printer?: Printer; saved: boolean }) {
+  return (
+    <>
+      <p className="hint">
+        Anyone in this workshop who can see this printer can see its camera. Camera addresses aren’t shown to viewers.
+      </p>
+      {printer?.camera && saved && <Preview id={printer.id} camera={printer.camera} />}
+    </>
+  );
+}
+
+function specificHint(cameras: readonly DetectedCamera[], uid?: string) {
+  if (uid && !cameras.some((item) => item.uid === uid && item.kind))
+    return "The saved camera is unavailable. Prism3D hasn’t switched to another camera.";
+  if (!cameras.length) return "No cameras to choose from.";
+  return "Stays on this camera even if the printer reorders its list.";
+}
+
+function CameraList({
+  cameras,
+  uid,
+  automatic,
+  choose,
+}: {
+  cameras: readonly DetectedCamera[];
+  uid?: string;
+  automatic?: string;
+  choose: (source: string) => void;
+}) {
+  if (!cameras.length && !uid) return null;
+  const missing = uid && !cameras.some((item) => item.uid === uid);
+  return (
+    <div className="camera-options">
+      {missing && (
+        <p className="hint">
+          No longer listed by the printer
+          <input type="hidden" name="camera_uid" value={uid} />
+        </p>
+      )}
+      {cameras.map((item) => (
+        <div key={item.uid}>
+          {uid ? (
+            <label>
+              <input
+                type="radio"
+                name="camera_uid"
+                value={item.uid}
+                checked={uid === item.uid}
+                disabled={!item.kind && item.uid !== uid}
+                onChange={() => choose(`uid:${item.uid}`)}
+              />
+              {item.name}
+            </label>
+          ) : (
+            <span>{item.name}</span>
+          )}
+          <span className="hint">
+            {capability(item)}
+            {automatic === item.uid && " · In use"}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}

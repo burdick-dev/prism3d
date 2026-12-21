@@ -6,6 +6,7 @@ mod observation;
 mod pictures;
 mod recovery;
 mod transfer;
+mod webcams;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -273,8 +274,9 @@ impl Session {
     ) {
         let mut jobs = Jobs::new(self.id);
         let mut previous_failure = None;
+        let mut webcams = webcams::Refresh::default();
         loop {
-            let polled = self.poll().await;
+            let polled = self.poll(&mut webcams).await;
             let failure = polled.as_ref().err().copied();
             self.note_reachability(previous_failure, failure);
             previous_failure = failure;
@@ -327,12 +329,14 @@ impl Session {
         }
     }
 
-    async fn poll(&mut self) -> Result<PrinterStatus, StatusError> {
+    async fn poll(&mut self, webcams: &mut webcams::Refresh) -> Result<PrinterStatus, StatusError> {
         let model = self.printer.model;
-        self.live
+        let result = self
+            .live
             .status(&self.http, self.printer.target(), model)
-            .await
-            .map(|status| errors::with_door(status, model.door_sensor))
+            .await;
+        webcams.check(self, result.is_ok()).await;
+        result.map(|status| errors::with_door(status, model.door_sensor))
     }
 
     /// Logs when the connection recovers or the reason it cannot be used changes.
@@ -388,6 +392,7 @@ pub async fn resume(
     sessions: &Sessions,
 ) -> Result<(), sqlx::Error> {
     store::reset_modes(pool).await?;
+    store::reset_webcams(pool).await?;
     for printer in store::connections(pool).await? {
         sessions.watch(http.clone(), pool.clone(), printer, None);
     }

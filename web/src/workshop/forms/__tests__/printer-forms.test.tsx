@@ -29,6 +29,19 @@ test.each(["Add", "Edit"])("%s goes from Printer name to Location to Address whe
 });
 
 describe("the add printer form", () => {
+  test("Moonraker defaults to Automatic and only asks for a URL in Custom", async () => {
+    const user = userEvent.setup();
+    render(<AddPrinter models={[u1Model]} notice={null} onCancel={noop} onSubmit={noop} />);
+    expect(posted().camera_source).toBe("automatic");
+    expect(screen.queryByRole("radio", { name: "A specific camera" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show preview" })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Custom URL" }));
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: /Camera URL/ }).required).toBe(true);
+    await user.click(screen.getByRole("radio", { name: "Disabled" }));
+    expect(posted().camera_source).toBe("disabled");
+    expect(posted().camera).toBeUndefined();
+  });
+
   test("accepts at most 80 characters in Location", async () => {
     const user = userEvent.setup();
     render(<AddPrinter models={[u1Model]} notice={null} onCancel={noop} onSubmit={noop} />);

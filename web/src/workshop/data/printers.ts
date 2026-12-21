@@ -1,4 +1,5 @@
 import { materialName } from "../../material";
+import type { Camera, CameraChoices } from "./camera";
 import type { Details, NozzleInfo } from "./details";
 import { needsPerson, type PrinterError } from "./errors";
 import type { FleetPrinter } from "./fleet-printer";
@@ -60,15 +61,7 @@ export type Filament = {
   cataloged?: boolean;
 };
 
-/** A printer's camera as the card sees it: never its password. */
-export type Camera = {
-  /** `unsupported` is an address Prism3D saves but cannot show yet: RTSPS or HLS. */
-  kind: "rtsp" | "mjpeg" | "unsupported";
-  /** The address without its user name, password, or query. */
-  shown: string;
-  /** Private camera routes use the binding and source IDs, never a LAN address. */
-  buddy?: { printerId: string; cameraId: string };
-};
+export type { Camera } from "./camera";
 
 export type DeveloperMode = "on" | "off" | "unverified";
 export type BambuControls = "verified" | "monitoring_only" | "manual";
@@ -107,6 +100,7 @@ export type Printer = {
   /** The heaters a person can set: toolhead labels, `bed`, and `chamber`. */
   settable?: string[];
   camera?: Camera | null;
+  camera_choices?: CameraChoices;
   /** When Prism3D saw the last job end, in Unix seconds; null when it did not see it end. */
   job_ended_at?: number | null;
   /** Whether a person has said the plate is clear since the last job ended. */

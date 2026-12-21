@@ -10,6 +10,7 @@ mod readings;
 mod snapmaker_u1;
 mod thumbnail;
 mod u1_metadata;
+pub(super) mod webcams;
 
 pub use control::control;
 pub(super) use file_transfer::FileTransfer;

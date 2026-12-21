@@ -125,7 +125,9 @@ pub struct Arrival<'a> {
     pub name: &'a str,
 }
 
-/// Whose profile an arrival signs in as.
+/// A profile lookup, not session authorization. For both `Linked` and `Joined`,
+/// the host must call [`linked_session`] before issuing a cookie: even a suspended
+/// profile can have a provider link.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Admission {
     /// The identity is linked to this profile. A code it brought stays unused.

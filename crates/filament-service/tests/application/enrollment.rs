@@ -4,7 +4,7 @@
 use filament_service::migrate_standalone;
 use prism3d_identity::profiles::{self, Admission, Arrival};
 use prism3d_identity::{PermissionError, bootstrap, device_codes};
-use sqlx::PgPool;
+use sqlx::{PgPool, PgTransaction};
 use uuid::Uuid;
 
 fn arrival(subject: &str, code: Option<Uuid>) -> Arrival<'_> {
@@ -94,6 +94,12 @@ async fn standalone_invite_rechecks_issuer_and_only_creates_a_member() -> sqlx::
         .execute(pool)
         .await?;
     assert_eq!(profiles::admit(pool, &guest).await?, Admission::CodeGone);
+    let ada = arrival("Ada", None);
+    assert_eq!(profiles::admit(pool, &ada).await?, Admission::Linked(admin));
+    assert!(matches!(
+        profiles::linked_session(pool, admin, ada.issuer, ada.subject).await,
+        Err(sqlx::Error::RowNotFound)
+    ));
     Ok(())
 }
 
@@ -131,27 +137,78 @@ async fn standalone_admin_recovery_does_not_take_over_an_identity() -> sqlx::Res
     Ok(())
 }
 
+async fn lock_owner(pool: &PgPool, owner: Uuid) -> sqlx::Result<PgTransaction<'_>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("select id from profiles where id=$1 and not suspended for update")
+        .bind(owner)
+        .fetch_one(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+#[tokio::test]
+async fn standalone_device_codes_are_short_lived_owner_only_and_single_use() -> sqlx::Result<()> {
+    use device_codes::Kind::Device;
+
+    let db = test_support::postgres().await;
+    let pool = &db.pool;
+    let owner = enroll(pool, "Ada", setup(pool).await?).await?;
+    let mut tx = lock_owner(pool, owner).await?;
+    let first = device_codes::make(&mut tx, Device, owner).await?;
+    let second = device_codes::make(&mut tx, Device, owner).await?;
+    let ten_minutes: bool = sqlx::query_scalar(
+        "select $1::timestamptz between now() + interval '10 minutes'
+            and clock_timestamp() + interval '10 minutes'",
+    )
+    .bind(first.expires_at.expect("device code must expire"))
+    .fetch_one(&mut *tx)
+    .await?;
+    assert!(ten_minutes);
+    tx.commit().await?;
+
+    assert!(profiles::good_code(pool, &first.code).await?.is_none());
+    let good = device_codes::good(pool, &first.code).await?.unwrap();
+    assert_eq!(good.profile, owner);
+    let mut tx = lock_owner(pool, owner).await?;
+    assert_eq!(
+        device_codes::use_up(&mut tx, good.id, Uuid::new_v4()).await?,
+        None
+    );
+    assert_eq!(
+        device_codes::use_up(&mut tx, good.id, owner).await?,
+        Some(Device)
+    );
+    tx.commit().await?;
+    assert!(device_codes::good(pool, &first.code).await?.is_none());
+
+    let pending = device_codes::good(pool, &second.code).await?.unwrap();
+    sqlx::query("update join_codes set expires_at=now()-interval '1 second' where id=$1")
+        .bind(pending.id)
+        .execute(pool)
+        .await?;
+    assert!(device_codes::good(pool, &second.code).await?.is_none());
+    let mut tx = lock_owner(pool, owner).await?;
+    assert_eq!(device_codes::use_up(&mut tx, good.id, owner).await?, None);
+    assert_eq!(
+        device_codes::use_up(&mut tx, pending.id, owner).await?,
+        None
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn standalone_personal_recovery_rolls_back_with_failed_enrollment() -> sqlx::Result<()> {
     let db = test_support::postgres().await;
     let pool = &db.pool;
     let owner = enroll(pool, "Ada", setup(pool).await?).await?;
-    let mut tx = pool.begin().await?;
-    sqlx::query("select id from profiles where id=$1 for update")
-        .bind(owner)
-        .execute(&mut *tx)
-        .await?;
+    let mut tx = lock_owner(pool, owner).await?;
     let backup = device_codes::make(&mut tx, device_codes::Kind::Recovery, owner).await?;
     tx.commit().await?;
     assert!(profiles::good_code(pool, &backup.code).await?.is_none());
     let good = device_codes::good(pool, &backup.code).await?.unwrap();
     assert_eq!(good.profile, owner);
 
-    let mut tx = pool.begin().await?;
-    sqlx::query("select id from profiles where id=$1 and not suspended for update")
-        .bind(owner)
-        .fetch_one(&mut *tx)
-        .await?;
+    let mut tx = lock_owner(pool, owner).await?;
     assert_eq!(
         device_codes::use_up(&mut tx, good.id, owner).await?,
         Some(device_codes::Kind::Recovery)

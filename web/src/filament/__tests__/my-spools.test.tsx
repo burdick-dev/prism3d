@@ -5,7 +5,7 @@ import type { GlobalWindow } from "happy-dom";
 import { render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
-import { StandaloneFilament } from "../host";
+import { FilamentHost, selfHosted } from "../host";
 import { overview } from "./fixtures";
 import { ordered, routes } from "./on-order-fixtures";
 import { shelf, spool12 } from "./spool-fixtures";
@@ -106,9 +106,9 @@ describe("my spools", () => {
 describe("standalone inventory", () => {
   const start = "Start your filament inventory";
   const standalone = (
-    <StandaloneFilament value={true}>
+    <FilamentHost value={selfHosted}>
       <FilamentApp />
-    </StandaloneFilament>
+    </FilamentHost>
   );
 
   test("the first spool can start in the catalog, an export file or the custom form", async () => {

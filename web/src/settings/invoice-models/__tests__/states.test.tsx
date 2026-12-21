@@ -65,7 +65,8 @@ test("a hidden card reads no provider's list", async () => {
       <InvoiceModels />
     </DialogVisibility>,
   );
-  await screen.findByRole("button", { name: /^Preferred model/ });
+  expect(screen.getByRole("status").textContent).toBe("Loading your model choice…");
+  expect(api.sent("GET", choicesPath)).toEqual([]);
   expect(api.sent("GET", modelsPath(anthropic))).toEqual([]);
 });
 
@@ -89,8 +90,8 @@ test("a list that can't be read is said so in its group, and the rest stay choos
   const manage = within(screen.getByRole("region", { name: "Anthropic" })).getByRole("link", {
     name: /^Manage provider/,
   });
-  expect(manage.textContent).toContain("Anthropic refused the saved key, so its models are not listed.");
-  expect(manage.getAttribute("href")).toBe("/settings");
+  expect(manage.textContent).toContain("The provider refused the saved key, so its models are not listed.");
+  expect(manage.getAttribute("href")).toBe("/settings#ai-providers");
   const local = screen.getByRole("region", { name: /^OpenAI-compatible/ });
   expect(local.textContent).toContain("Could not reach OpenAI-compatible, so its models are not listed.");
   expect(local.textContent).toContain(ollama.address ?? "");
@@ -101,6 +102,21 @@ test("a list that can't be read is said so in its group, and the rest stay choos
   expect(
     screen.getByText("Your providers and the shared local service · 1 model · 1 provider could not be read"),
   ).toBeTruthy();
+});
+
+test.each([
+  [404, "", /no longer available/],
+  [409, "", /An Admin can fix this/],
+  [502, "sign_in_again", /Sign in again/],
+] as const)("a provider refusal (%i %s) points to General instead of retrying discovery", async (status, code, why) => {
+  const api = invoiceApi([anthropic], { preferred: on(anthropic, "claude-sonnet-5-5"), backup: null });
+  api.route(`GET ${modelsPath(anthropic)}`, { status, body: { code } });
+  const user = userEvent.setup();
+  render(<InvoiceModels />);
+  await user.click(await screen.findByRole("button", { name: /Preferred model.*Connection unavailable/ }));
+  const manage = await screen.findByRole("link", { name: /^Manage provider/ });
+  expect(manage.textContent).toMatch(why);
+  expect(manage.getAttribute("href")).toBe("/settings#ai-providers");
 });
 
 test("when neither model is listed any more, the card does not offer the backup", async () => {

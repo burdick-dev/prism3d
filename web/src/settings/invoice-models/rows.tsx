@@ -3,23 +3,23 @@ import type { Choice, Choices, Model, Pick } from "./api";
 import type { Role } from "./card";
 import { GeneralLink } from "./general";
 
-/** A provider whose list could not be read: manage it when its key was refused, else try again. */
+/** A provider whose list could not be read: repair the connection or try again. */
 export function Failed({
   provider,
   name,
-  refused,
+  manage,
   onRetry,
 }: {
   provider: Provider;
   name: string;
-  refused: boolean;
+  manage: string | null;
   onRetry: (id: string) => void;
 }) {
-  if (refused)
+  if (manage)
     return (
       <GeneralLink className="ai-row">
         <span>Manage provider ›</span>
-        <span className="ai-gone">{name} refused the saved key, so its models are not listed.</span>
+        <span className="ai-gone">{manage}</span>
       </GeneralLink>
     );
   return (

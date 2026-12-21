@@ -2,16 +2,16 @@ import { expect, test } from "bun:test";
 import { render, screen, waitFor } from "@testing-library/react";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentRoot } from "../app";
-import { StandaloneFilament } from "../host";
+import { FilamentHost, selfHosted } from "../host";
 import { spool12 } from "./spool-fixtures";
 
 const spool = "/filament/spools/K7Q2M?from=label";
 
 function standalone() {
   return render(
-    <StandaloneFilament value={true}>
+    <FilamentHost value={selfHosted}>
       <FilamentRoot />
-    </StandaloneFilament>,
+    </FilamentHost>,
   );
 }
 
@@ -23,6 +23,17 @@ test("standalone Settings requires a profile even when inventory is open and pre
   await waitFor(() => expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(next)}`]));
   expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
   expect(api.sent("GET", "/api/people")).toEqual([]);
+  expect(api.sent("GET", "/api/ai/providers")).toEqual([]);
+  expect(api.sent("GET", "/api/ai/models/invoice")).toEqual([]);
+});
+
+test("Guest cannot open an invoice or load the profile’s model choices", async () => {
+  window.history.replaceState(null, "", "/filament/invoice");
+  const api = fakeApi({ "GET /api/session/permissions": { body: { role: "guest" } } });
+  standalone();
+  await screen.findByText(/to change filament inventory/);
+  expect(screen.queryByRole("group", { name: "Invoice file" })).toBeNull();
+  expect(api.sent("GET", "/api/ai/models/invoice")).toEqual([]);
 });
 
 test("a signed-in profile opens standalone Settings without starting the inventory app", async () => {

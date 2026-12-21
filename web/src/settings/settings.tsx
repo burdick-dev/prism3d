@@ -28,7 +28,7 @@ import { TrustedProxies } from "./trusted-proxies/section";
 import "./settings-page.css";
 
 function resolveView(requested: SettingsView, missing: Record<Category, boolean>) {
-  const category = requested === "accounts" ? "workshop" : requested;
+  const category = requested === "accounts" || requested === "providers" ? "workshop" : requested;
   const active = missing[category] ? "workshop" : category;
   const unavailable = active !== category ? categories.find(({ key }) => key === category) : undefined;
   return { active, unavailable };
@@ -51,7 +51,7 @@ export function Settings() {
       )}
       <SettingsAvailability value={report}>
         <CategoryPane active={active} category="workshop">
-          <GeneralSettings admin={admin} omitted={omitted} targeted={requested === "accounts"} onPolicy={setPolicy} />
+          <GeneralSettings admin={admin} omitted={omitted} requested={requested} onPolicy={setPolicy} />
         </CategoryPane>
         {supported.printers && (
           <CategoryPane active={active} category="printers">
@@ -118,9 +118,9 @@ type Sections = { admin: boolean; omitted: ReturnType<typeof useSettingsAvailabi
 function GeneralSettings({
   admin,
   omitted,
-  targeted,
+  requested,
   onPolicy,
-}: Sections & { targeted: boolean; onPolicy: (policy: SignInPolicy) => void }) {
+}: Sections & { requested: SettingsView; onPolicy: (policy: SignInPolicy) => void }) {
   const standalone = useStandaloneFilament();
   return (
     <>
@@ -128,8 +128,8 @@ function GeneralSettings({
         {admin && <SignInSettings onPolicy={standalone ? onPolicy : undefined} />}
         <Appearance />
         <People />
-        <PersonalIntegrations admin={admin} />
-        {!standalone && <WorkshopAccounts targeted={targeted} />}
+        <PersonalIntegrations admin={admin} targeted={requested === "providers"} />
+        {!standalone && <WorkshopAccounts targeted={requested === "accounts"} />}
         {admin && <Network omitted={omitted} />}
       </SettingsColumns>
       {standalone && <FilamentRoleNote />}
@@ -137,12 +137,12 @@ function GeneralSettings({
   );
 }
 
-function PersonalIntegrations({ admin }: { admin: boolean }) {
+function PersonalIntegrations({ admin, targeted }: { admin: boolean; targeted: boolean }) {
   const { climate, invoiceAi } = useFilamentCapabilities();
   return (
     <>
       {admin && climate && <HomeAssistant />}
-      {invoiceAi && <AiProviders />}
+      {invoiceAi && <AiProviders targeted={targeted} />}
     </>
   );
 }
@@ -179,11 +179,13 @@ function WorkshopAccounts({ targeted }: { targeted: boolean }) {
 function FilamentSettings({ admin, omitted, policy }: Sections & { policy: SignInPolicy }) {
   const standalone = useStandaloneFilament();
   const { invoiceAi } = useFilamentCapabilities();
+  const models = invoiceAi && <InvoiceModels />;
   return (
     <SettingsColumns layoutKey={`${policy}:${omitted.clients}:${omitted.spoolman}`}>
+      {standalone && models}
       {admin && <ApiClients policy={standalone ? policy : undefined} />}
       {admin && <SpoolmanAccess />}
-      {invoiceAi && <InvoiceModels />}
+      {!standalone && models}
     </SettingsColumns>
   );
 }

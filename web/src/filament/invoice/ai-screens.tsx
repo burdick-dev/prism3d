@@ -33,7 +33,7 @@ export function ContextCard({ id, title, children }: { id: string; title: string
   );
 }
 
-export type Card = { title: string; sub: string; notice: ReactNode; actions: ReactNode; busy?: boolean };
+export type Card = { title: string; sub?: string; notice: ReactNode; actions: ReactNode; busy?: boolean };
 
 /** A step's card: what was sent, which models, what happened, and what to do. */
 export function AiCard({ title, sub, notice, actions, busy }: Card) {
@@ -51,7 +51,7 @@ export function AiCard({ title, sub, notice, actions, busy }: Card) {
       ) : (
         <>
           <h2 id="invoice-ai">{title}</h2>
-          <p>{sub}</p>
+          {sub && <p>{sub}</p>}
         </>
       )}
       <p className="invoice-warning" role={busy ? "status" : "alert"}>

@@ -1,9 +1,18 @@
 import { expect, test } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { WorkshopAccess } from "../../access";
-import { StandaloneFilament } from "../../filament/host";
+import { FilamentHost, selfHosted } from "../../filament/host";
+import {
+  anthropic,
+  choicesPath,
+  localModels,
+  modelsPath,
+  none,
+  ollama,
+  on,
+} from "../invoice-models/__tests__/fixtures";
 import { Settings } from "../settings";
 
 const filament = "/settings?category=filament";
@@ -21,7 +30,7 @@ const member = {
 };
 const admin = { ...member, id: "ada", name: "Ada", workshop_role: "admin" };
 
-function open({ path = "/settings", required = true, person = admin } = {}) {
+function open({ path = "/settings", required = true, person = admin, host = selfHosted } = {}) {
   const api = fakeApi({
     "GET /api/session/permissions": {
       body: { role: person.workshop_role, profile: person.id, version: person.access_version, printer_ids: null },
@@ -33,16 +42,18 @@ function open({ path = "/settings", required = true, person = admin } = {}) {
     "GET /api/filament/trusted-proxies": { body: { proxies: [] } },
     "GET /api/filament/tailscale": { body: { connection: null } },
     "GET /api/filament/tailscale/devices": { body: { devices: null } },
+    "GET /api/ai/providers": { body: { providers: [], keeps_keys: true } },
+    [`GET ${choicesPath}`]: { body: none },
     [`GET ${clients}`]: { body: { clients: [] } },
     [`GET ${addresses}`]: { body: { addresses: [] } },
   });
   window.history.replaceState(null, "", path);
   render(
-    <StandaloneFilament value={true}>
+    <FilamentHost value={host}>
       <WorkshopAccess requireProfile>
         <Settings />
       </WorkshopAccess>
-    </StandaloneFilament>,
+    </FilamentHost>,
   );
   return { api, user: userEvent.setup() };
 }
@@ -55,8 +66,6 @@ function expectNoWorkshopServices(api: ReturnType<typeof fakeApi>) {
     "/api/printers/recording-policy",
     "/api/connected-accounts/prusa",
     "/api/settings/home-assistant",
-    "/api/ai/providers",
-    "/api/ai/models/invoice",
     "/api/projects/discover/settings",
     "/api/projects/storage/settings",
     "/api/projects/community-accounts/myminifactory",
@@ -64,7 +73,7 @@ function expectNoWorkshopServices(api: ReturnType<typeof fakeApi>) {
   ]) {
     expect(api.sent("GET", path)).toEqual([]);
   }
-  const unavailable = /printer|camera|fleet|library|connected accounts|home assistant|invoice/i;
+  const unavailable = /printer|camera|fleet|library|connected accounts|home assistant/i;
   expect(screen.queryAllByText(unavailable).map((item) => item.textContent)).toEqual([]);
 }
 
@@ -102,14 +111,23 @@ test("standalone Admin can change a role without loading printers or granting ac
 });
 
 test("standalone Member's Filament bookmark opens personal settings without Admin or workshop requests", async () => {
-  const { api } = open({ person: member, path: filament });
+  const { api, user } = open({ person: member, path: filament });
+  await screen.findByRole("heading", { name: "Invoice reading" });
+  expect(categoryNames()).toEqual(["General", "Filament"]);
+  expect(within(screen.getByRole("region", { name: "Invoice reading" })).getByText("Your profile")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: /API clients|Spoolman/ })).toBeNull();
+  const connect = await screen.findByRole("link", { name: "Connect a provider" });
+  expect(connect.getAttribute("href")).toBe("/settings#ai-providers");
+  connect.focus();
+  await user.keyboard("{Enter}");
+  const providers = screen.getByRole("region", { name: "AI providers" });
+  expect(document.activeElement).toBe(providers);
+  expect(within(providers).getByText("Your profile")).toBeTruthy();
   await screen.findByRole("button", { name: "Recovery code" });
   expect(screen.getByRole("heading", { name: "My devices" })).toBeTruthy();
-  expect(screen.getByText("Your profile")).toBeTruthy();
   expect(screen.getByText(/Passkeys and recovery codes for your own profile/)).toBeTruthy();
   expect(screen.getByText(/set up by a Filament Admin/)).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
-  expect(categoryNames()).toEqual(["General"]);
   expect(screen.queryAllByText(/Ada|Change access|Create invite code|^Member$/)).toHaveLength(0);
   for (const path of [
     "/api/sign-in-policy",
@@ -126,9 +144,82 @@ test("standalone Member's Filament bookmark opens personal settings without Admi
   expectNoWorkshopServices(api);
 });
 
+test("a profile change discards the previous Member’s provider draft and model choices", async () => {
+  const { api, user } = open({ person: member, path: filament });
+  api.route("GET /api/ai/providers", { body: { providers: [ollama], keeps_keys: true } });
+  api.route(`GET ${choicesPath}`, { body: { preferred: on(ollama, "qwen3-vl"), backup: null } });
+  api.route(`GET ${modelsPath(ollama)}`, { body: { models: localModels } });
+  await screen.findByText("qwen3-vl");
+  await user.click(categories().getByRole("link", { name: "General" }));
+  await user.click(screen.getByRole("button", { name: "Add a provider" }));
+  await user.click(screen.getByRole("button", { name: /^Anthropic/ }));
+  await user.type(screen.getByLabelText("API key"), "example-draft");
+  api.route("GET /api/session/permissions", {
+    body: { role: "member", profile: "lin", version: member.access_version, printer_ids: null },
+  });
+  fireEvent(window, new Event("pageshow"));
+  await waitFor(() => expect(screen.queryByLabelText("API key") === null).toBe(true));
+  expect(screen.queryByText("qwen3-vl")).toBeNull();
+  expect(api.sent("POST", "/api/ai/providers")).toEqual([]);
+});
+
+test("a Member on a host without AI has no empty Filament category or provider requests", async () => {
+  const { api } = open({ person: member, path: filament, host: { ...selfHosted, invoiceAi: false } });
+  await screen.findByRole("heading", { name: "My devices" });
+  expect(categoryNames()).toEqual(["General"]);
+  expect(screen.queryByRole("region", { name: "AI providers" })).toBeNull();
+  expect(api.sent("GET", "/api/ai/providers")).toEqual([]);
+  expect(api.sent("GET", choicesPath)).toEqual([]);
+});
+
+test("a Member can choose a shared service without a settings key, but cannot edit it", async () => {
+  const { api, user } = open({ person: member });
+  api.route("GET /api/ai/providers", { body: { providers: [ollama], keeps_keys: false } });
+  api.route(`GET ${modelsPath(ollama)}`, { body: { models: localModels } });
+  api.route(`PUT ${choicesPath}`, { body: { preferred: on(ollama, "qwen3-vl"), backup: null } });
+  expect(await screen.findByText(/no settings key.*Admin/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /Shared local service/ }));
+  expect(screen.queryByRole("button", { name: /Edit connection|Remove provider/ })).toBeNull();
+  await user.click(categories().getByRole("link", { name: "Filament" }));
+  await user.click(await screen.findByRole("button", { name: "Choose a model" }));
+  await user.click(await screen.findByRole("button", { name: /^qwen3-vl/ }));
+  await screen.findByRole("button", { name: /^Preferred model.*qwen3-vl/ });
+  expect(api.sent("PUT", choicesPath)[0].body).toEqual({ preferred: { provider: ollama.id, model: "qwen3-vl" } });
+});
+
+test("a provider draft survives navigation, and the invoice picker sees a connection added or removed here", async () => {
+  const { api, user } = open({ person: member, path: filament });
+  await user.click(await screen.findByRole("link", { name: "Connect a provider" }));
+  await user.click(screen.getByRole("button", { name: "Add a provider" }));
+  await user.click(screen.getByRole("button", { name: /^Anthropic/ }));
+  await user.type(screen.getByLabelText("API key"), "example-draft");
+  await user.click(categories().getByRole("link", { name: "Filament" }));
+  await user.click(await screen.findByRole("link", { name: "Connect a provider" }));
+  expect(screen.getByLabelText<HTMLInputElement>("API key").value).toBe("example-draft");
+  api.route("POST /api/ai/providers", { status: 201, body: anthropic });
+  api.route("GET /api/ai/providers", { body: { providers: [anthropic], keeps_keys: true } });
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await screen.findByText("Saved after a successful check");
+  await user.click(categories().getByRole("link", { name: "Filament" }));
+  await screen.findByRole("button", { name: "Choose a model" });
+  await user.click(categories().getByRole("link", { name: "General" }));
+  api.route(`DELETE /api/ai/providers/${anthropic.id}`, { status: 204 });
+  api.route("GET /api/ai/providers", { body: { providers: [], keeps_keys: true } });
+  await user.click(screen.getByRole("button", { name: "Remove provider" }));
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove provider" }));
+  await screen.findByText(/No AI provider is connected/);
+  await user.click(categories().getByRole("link", { name: "Filament" }));
+  await screen.findByRole("link", { name: "Connect a provider" });
+});
+
 test("standalone Admin opens Filament directly and keeps a client draft across keyboard navigation", async () => {
   const { api, user } = open({ path: filament });
   await user.click(await screen.findByRole("button", { name: "Register a client" }));
+  expect(screen.getAllByRole("heading", { level: 2 }).map((item) => item.textContent)).toEqual([
+    "Invoice reading",
+    "Filament API clients",
+    "Spoolman-compatible API",
+  ]);
   await user.type(screen.getByRole("textbox", { name: "Name" }), "Scale");
   await user.click(screen.getByRole("checkbox", { name: "Spools: read" }));
   categories().getByRole("link", { name: "General" }).focus();

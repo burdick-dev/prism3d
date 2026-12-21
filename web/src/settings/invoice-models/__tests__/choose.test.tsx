@@ -16,7 +16,7 @@ test("with no provider to use, the card says where to connect one and offers no 
   await screen.findByRole("heading", { name: "No provider you can use" });
   expect(screen.queryByRole("button", { name: "Choose a model" })).toBeNull();
   const connect = screen.getByRole("link", { name: "Connect a provider" });
-  expect(connect.getAttribute("href")).toBe("/settings");
+  expect(connect.getAttribute("href")).toBe("/settings#ai-providers");
   let moved = "";
   window.addEventListener("popstate", () => (moved = window.location.pathname + window.location.search), {
     once: true,

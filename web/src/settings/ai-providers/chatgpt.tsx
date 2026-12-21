@@ -128,7 +128,7 @@ function Open({ signIn, replacing, onBack }: { signIn: SignIn; replacing?: Provi
       </p>
       <p className="quiet">
         Opening sign-in starts a new tab at ChatGPT. After you approve Prism3D there, the browser is sent to an address
-        on its own computer, which won’t load because Prism3D runs on your server. You copy that address back here to
+        on its own computer, which won’t load because the app runs on your server. You copy that address back here to
         finish. Nothing is saved until the sign-in completes. This is separate from an OpenAI API key connection. Both
         can be connected.
       </p>
@@ -219,7 +219,7 @@ function Finishing({ onCancel }: { onCancel: () => void }) {
       <p className="ai-eyebrow">Signing in / Nothing saved yet</p>
       <h3 role="status">Signing in to ChatGPT…</h3>
       <p className="quiet">Your profile</p>
-      <p>Prism3D is finishing the sign-in with the address you pasted. Nothing is saved yet.</p>
+      <p>Finishing the sign-in with the address you pasted. Nothing is saved yet.</p>
       <div className="actions">
         <Button type="button" onClick={onCancel}>
           Cancel

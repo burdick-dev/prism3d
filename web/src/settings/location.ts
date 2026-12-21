@@ -12,6 +12,7 @@ function readView(): SettingsView {
   ) {
     return "accounts";
   }
+  if (hash === "#ai-providers") return "providers";
   const key = params.get("category");
   return categories.find((category) => category.key === key)?.key ?? "workshop";
 }
@@ -95,7 +96,7 @@ export function useSettingsLocation() {
     if (!followedHistory.current) return;
     followedHistory.current = false;
     // A dialog in the previous category must release focus before history restores it.
-    if (requested !== "accounts") focusCurrentLink();
+    if (requested !== "accounts" && requested !== "providers") focusCurrentLink();
   }, [focusCurrentLink, requested]);
 
   function follow(event: MouseEvent<HTMLAnchorElement>, category: SettingsView) {

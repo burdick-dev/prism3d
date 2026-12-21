@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi, type Sent } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
-import { StandaloneFilament } from "../host";
+import { FilamentHost, selfHosted } from "../host";
 import { card, overview, page } from "./fixtures";
 
 const SEARCH = "GET /api/filament/catalog/filaments";
@@ -128,9 +128,9 @@ describe("when the catalog has nothing to show", () => {
     window.history.replaceState(null, "", "/filament/catalog?q=zzz");
     fakeApi({ "GET /api/filament/catalog": { body: overview }, [SEARCH]: { body: page([], 0) } });
     guest(
-      <StandaloneFilament value={true}>
+      <FilamentHost value={selfHosted}>
         <FilamentApp />
-      </StandaloneFilament>,
+      </FilamentHost>,
     );
     await screen.findByText("No filament matches. Try fewer filters.");
     expect(screen.queryByRole("link", { name: "Add a custom spool" })).toBeNull();

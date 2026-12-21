@@ -40,9 +40,11 @@ test("a Member cannot confirm a keyless shared host after the server classifies 
   await user.click(screen.getByRole("button", { name: /^OpenAI-compatible/ }));
   await user.click(screen.getByRole("button", { name: /^Ollama/ }));
   await user.click(screen.getByRole("button", { name: "Connect" }));
-  await screen.findByText(/Only Admins can connect a local service/);
+  await screen.findByRole("heading", { name: "Ask an Admin to add this" });
+  expect(screen.getByText("Shared local service · set up by an Admin")).toBeTruthy();
+  expect(screen.getByText("http://ollama:11434/v1")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Confirm host & connect" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Back to connection" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.getByLabelText("API key (optional)")).toBeTruthy();
   expect(api.sent("POST", path)).toHaveLength(1);
 });

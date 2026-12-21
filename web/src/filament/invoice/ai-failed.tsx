@@ -47,7 +47,7 @@ function refused(file: FileKind): FailedScreen {
     },
     context: [
       "Why this happened",
-      "Prism3D lists every model a provider offers and does not check in advance what each can do. Your choice is saved in Filament settings, under Invoice reading.",
+      "The list includes every model a provider offers, without checking in advance what each can do. Your choice is saved in Filament settings, under Invoice reading.",
     ],
   };
 }
@@ -89,7 +89,7 @@ function oneFailed(file: FileKind, failure: AiFailure, actions: FailedActions): 
   if (failure.code === "file_refused") return withActions(refused(file), [<AnotherModel key="m" primary />]);
   if (KEY_CODES.includes(failure.code)) {
     const manage = (
-      <a key="p" className="pill secondary" href={settingsPath("workshop")}>
+      <a key="p" className="pill secondary" href={settingsPath("providers")}>
         Manage provider
       </a>
     );
@@ -124,6 +124,36 @@ function bothFailed(file: FileKind, preferred: AiFailure, backup: AiFailure): Fa
   );
 }
 
+function noProvider(actions: FailedActions): FailedScreen {
+  return {
+    heading: "A provider is needed",
+    card: {
+      title: "No file sent to AI",
+      notice:
+        "This document needs an AI reader. Bambu Lab and Prusa invoices and order emails can be read without AI. Photos always require an image-capable model.",
+      actions: (
+        <>
+          <a className="pill primary" href={settingsPath("providers")}>
+            Connect a provider
+          </a>
+          <button type="button" className="pill secondary" onClick={actions.onAgain}>
+            Choose another file
+          </button>
+        </>
+      ),
+    },
+    context: [
+      "Optional",
+      <>
+        You can always enter a spool by hand. Leaving for Settings discards this file; choose it again afterwards.{" "}
+        <Link className="text-link" href={catalogAddress()}>
+          Add a spool
+        </Link>
+      </>,
+    ],
+  };
+}
+
 function noModel(file: FileKind, actions: FailedActions): FailedScreen {
   const notice =
     "This file needs an AI reader, and you have not chosen a model for reading invoices yet. Nothing was sent.";
@@ -141,7 +171,7 @@ function noModel(file: FileKind, actions: FailedActions): FailedScreen {
     card: { title: fileLabels[file], sub: "No model chosen", notice, actions: buttons },
     context: [
       "Optional",
-      "Bambu Lab and Prusa invoices and order emails are read without AI. You can always add a spool by hand.",
+      "Bambu Lab and Prusa invoices and order emails are read without AI. You can always add a spool by hand. Leaving for Settings discards this file; choose it again afterwards.",
     ],
   };
 }
@@ -169,7 +199,7 @@ function nothing(code: "no_purchase" | "no_items", actions: FailedActions): Fail
   const screen = {
     heading: "Nothing to import",
     card,
-    context: ["Nothing saved", "Prism3D does not keep or log the file."],
+    context: ["Nothing saved", "The file is never saved or logged."],
   };
   return withActions(screen as FailedScreen, purchase ? [again] : [again, spool]);
 }
@@ -177,6 +207,8 @@ function nothing(code: "no_purchase" | "no_items", actions: FailedActions): Fail
 /** The screen for `outcome`. */
 export function failedScreen(file: FileKind, outcome: AiOutcome, actions: FailedActions): FailedScreen {
   switch (outcome.kind) {
+    case "no_provider":
+      return noProvider(actions);
     case "no_model":
       return noModel(file, actions);
     case "nothing":

@@ -1,11 +1,13 @@
 // The AI reader's order (ADR 0026): the preferred model reads the file; only when it fails, and
 // the person has a backup, the backup reads it. A model that read the file and found no purchase is
 // not a failure, and the backup is not asked.
+import { readProviders } from "../../settings/ai-providers/api";
 import { type AiAnswer, type AiFailure, readWithAi, reviewFound } from "../data/ai-reading";
 import type { InvoiceProblem, InvoiceReview } from "../data/invoice";
 
 /** Why no model gave a review. */
 export type AiOutcome =
+  | { kind: "no_provider" }
   | { kind: "no_model" }
   | { kind: "nothing"; code: "no_purchase" | "no_items" }
   | { kind: "one"; failure: AiFailure }
@@ -31,6 +33,12 @@ async function resultOf(answer: AiAnswer, note: string | null, signal: AbortSign
     }
     case "failed":
       return { kind: "failed", outcome: { kind: "one", failure: answer.failure } };
+    case "no_model": {
+      // A connection may have been removed since upload. Only offer setup when the list confirms it.
+      const providers = await readProviders(signal);
+      const empty = providers.ok && providers.data.providers.length === 0;
+      return { kind: "failed", outcome: empty ? { kind: "no_provider" } : answer };
+    }
     case "problem":
       return answer;
     default:

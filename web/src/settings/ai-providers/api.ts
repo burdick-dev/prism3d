@@ -23,6 +23,9 @@ export function audience(shared: boolean) {
 
 export type Providers = { providers: Provider[]; keeps_keys: boolean };
 
+export const settingsKeyHelp =
+  "This server cannot keep a provider key: it has no settings key, or not the one saved keys were sealed with. An Admin can fix this; the server’s log says which. A shared local service that needs no key still works.";
+
 /**
  * What Connect or Check and save sends. An edit leaves out the kind, which never changes, and names the provider's
  * `updated_at` as its revision, so the server refuses it if someone changed the provider meanwhile.

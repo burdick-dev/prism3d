@@ -1,5 +1,5 @@
 // Reading an invoice no parser reads with the person's own model (ADR 0026, ADR 0027): the page
-// sends the file to prism3d, which asks the preferred or backup model, and takes what the model
+// sends the file to the host, which asks the preferred or backup model, and takes what the model
 // found to the filament service's review. See docs/development/README.md for the fields.
 import { loginPath } from "../../sign-in/flow";
 import { SignedOut } from "./catalog";

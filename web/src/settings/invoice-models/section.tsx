@@ -1,5 +1,6 @@
-import { useCallback, useContext, useState } from "react";
+import { useContext, useState } from "react";
 import { DialogVisibility } from "../../dialog-visibility";
+import { useStandaloneFilament } from "../../filament/host";
 import { Banner, Button } from "../../ui";
 import { SettingsHeading } from "../heading";
 import { useResource } from "../home-assistant/use-resource";
@@ -12,11 +13,11 @@ import { useListings } from "./listings";
 import "../ai-providers/ai-providers.css";
 import "./invoice-models.css";
 
-const title = "Model for reading invoices";
-
 export function InvoiceModels() {
-  const read = useCallback((signal: AbortSignal) => readSetup(signal), []);
-  const { result, retry } = useResource(read);
+  const title = useStandaloneFilament() ? "Invoice reading" : "Model for reading invoices";
+  // General may have added, moved or removed a connection since the last visit.
+  const visible = useContext(DialogVisibility);
+  const { result, retry, update } = useResource(readSetup, visible);
   const signedOut = result?.ok === false && result.status === 401;
   // One card throughout, so the settings columns keep measuring it as its content changes.
   return (
@@ -27,7 +28,7 @@ export function InvoiceModels() {
           Loading your model choice…
         </p>
       ) : result.ok ? (
-        <Choosing setup={result.data} />
+        <Choosing setup={result.data} onSaved={(choices) => update((setup) => ({ ...setup, choices }))} />
       ) : signedOut ? (
         <SignedOut />
       ) : (
@@ -77,8 +78,7 @@ function hasPreferred(choices: Choices): choices is Choices & { preferred: Choic
   return choices.preferred !== null;
 }
 
-function Choosing({ setup: { providers, choices: initial } }: { setup: Setup }) {
-  const [choices, setChoices] = useState(initial);
+function Choosing({ setup: { providers, choices }, onSaved }: { setup: Setup; onSaved: (choices: Choices) => void }) {
   const [choosing, setChoosing] = useState<Role | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +93,7 @@ function Choosing({ setup: { providers, choices: initial } }: { setup: Setup }) 
     const saved = await changeChoices(change);
     setPending(false);
     if (!saved.ok) return setError(saved.error);
-    setChoices(saved.data);
+    onSaved(saved.data);
     setChoosing(null);
   }
   function choose(role: Role) {

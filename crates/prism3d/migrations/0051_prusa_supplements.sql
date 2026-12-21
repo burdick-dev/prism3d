@@ -1,3 +1,7 @@
+-- Legacy snapshots have a save time but no evidence of when the read began.
+-- Never infer their job from checked_at, which can be later than a job change.
+alter table prusa_printers add column observed_at timestamptz;
+
 -- Keep the existing cloud-only and outage policy, including prompt fallback
 -- on loss of local connectivity. Only healthy matches use the second path.
 alter view prusa_poll_due rename to prusa_fallback_due;
@@ -16,6 +20,13 @@ join prusa_local_matches l on l.prusa_hardware = p.hardware
 join printers s on s.id = l.id
 where (p.poll_retry_at is null or p.poll_retry_at <= now())
   and l.status = 'connected' and l.seen_at is not null
+  -- A provider limit aborts the entire batch. Publish fallback readings
+  -- before attempting any optional detail on the same verified account.
+  and not exists (
+      select from prusa_fallback_due f
+      where f.profile_id = p.profile_id and f.account_id = p.account_id
+        and f.verified_revision = p.verified_revision
+  )
   and s.job_state in ('printing','paused','standby','complete','cancelled','error')
   and p.checked_at + case
       when s.bed_temp is not null and s.details->>'bed_target' is not null

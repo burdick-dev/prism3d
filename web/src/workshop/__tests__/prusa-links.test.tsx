@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { render as member } from "../../__tests__/as-member";
@@ -110,7 +110,8 @@ function linkedCard(changes: Partial<typeof local>, snapshot = {}) {
   const shared = { ...local, ...changes };
   const api = workshop([shared]);
   const stream = api.stream(STREAM);
-  const personal = { ...cloud, checked_at: new Date().toISOString(), telemetry: readings, ...snapshot };
+  const checked = new Date().toISOString();
+  const personal = { ...cloud, checked_at: checked, observed_at: checked, telemetry: readings, ...snapshot };
   api.route(`GET ${path}`, { body: { printers: [personal] } });
   render(<WorkshopScreen />);
   return { api, stream, shared, personal };
@@ -143,9 +144,7 @@ test("Connect fills only missing values, identifies the source and never enters 
   });
   const user = userEvent.setup();
   const sync = await screen.findByRole("button", { name: /PrusaLink \+ Prusa Connect · synced/ });
-  expect(sync.querySelector("time")?.dateTime).toBe(personal.checked_at);
-  expect(sync.querySelectorAll("svg")).toHaveLength(1);
-  expect(document.querySelectorAll(".temps svg, .job-block svg")).toHaveLength(0);
+  expect(within(sync).getByText(clockAt(Date.parse(personal.checked_at) / 1000))).toBeTruthy();
   await user.click(sync);
   const panel = within(screen.getByRole("dialog", { name: "Reading sources" }));
   expect(panel.getByText(/Printer status · Nozzle temperature · Nozzle target · Bed temperature/)).toBeTruthy();
@@ -211,7 +210,7 @@ test.each([{ stale: true }, { online: false }, { checked_at: "2020-01-01T00:00:0
       snapshot,
     );
     const pill = await screen.findByRole("button", { name: /PrusaLink · Prusa Connect last synced/ });
-    expect(pill.querySelector("time")?.dateTime).toBe(personal.checked_at);
+    expect(within(pill).getByText(clockAt(Date.parse(personal.checked_at) / 1000))).toBeTruthy();
     expect(screen.getByText("target not reported")).toBeTruthy();
     expect(screen.getByText("finish time not reported")).toBeTruthy();
     expect(screen.queryByText(/54%|30 m left|220°|Firmware 6.4.1/)).toBeNull();
@@ -221,7 +220,7 @@ test.each([{ stale: true }, { online: false }, { checked_at: "2020-01-01T00:00:0
 test("a linked printer without a successful check has no sync time or Connect readings", async () => {
   linkedCard({ job_progress: null }, { checked_at: null });
   const sync = await screen.findByRole("button", { name: "PrusaLink · Prusa Connect not synced yet" });
-  expect(sync.querySelector("time")).toBeNull();
+  expect(sync.textContent).toBe("PrusaLink · Prusa Connect not synced yet");
   expect(screen.queryByText(/54%|Firmware 6.4.1/)).toBeNull();
   await userEvent.setup().click(sync);
   expect(screen.getByText("No current readings")).toBeTruthy();
@@ -234,7 +233,8 @@ test.each([
 ] as const)("live %s fields expire independently of hardware", (job_state, state, seconds) => {
   const now = Date.now();
   const shared = { ...local, job_state, job_started_at: now / 1000 - 120 };
-  const snapshot = { ...cloud, state, checked_at: new Date(now).toISOString(), telemetry: readings };
+  const checked = new Date(now).toISOString();
+  const snapshot = { ...cloud, state, checked_at: checked, observed_at: checked, telemetry: readings };
   const at = (ms: number) => combineFleet([shared], [snapshot], null, now + ms);
   const before = at(seconds * 1000 - 1);
   expect(before.expires).toBe(now + seconds * 1000);
@@ -246,6 +246,27 @@ test.each([
   expect(link.extra?.hardware).toContain("Firmware 6.4.1");
   expect(expired.expires).toBe(now + 86_400_000);
   expect([...at(86_400_000).links.values()][0].extra).toBeUndefined();
+});
+
+test("an unchanged mounted fleet drops expired live readings but keeps hardware without a refresh", async () => {
+  jest.useFakeTimers();
+  try {
+    const checked = new Date(Date.now() - 29_000).toISOString();
+    const { api } = linkedCard(
+      { job_started_at: Date.now() / 1000 - 300, job_progress: null, bed_temp: 52 },
+      { checked_at: checked, observed_at: checked },
+    );
+    await screen.findByText("54%");
+    expect(screen.getByText("30 m left")).toBeTruthy();
+    await act(async () => jest.advanceTimersByTime(1100));
+    expect(screen.getByText(/Prusa Connect last synced/)).toBeTruthy();
+    expect(screen.queryByText(/54%|30 m left|60°/)).toBeNull();
+    expect(screen.getByText(/Firmware 6.4.1/)).toBeTruthy();
+    expect(api.sent("GET", path)).toHaveLength(1);
+    expect(api.sent("POST", `${path}/poll`)).toHaveLength(0);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("a paused fallback keeps Resume disabled and expires after one minute", async () => {
@@ -284,14 +305,22 @@ test("a previous Connect check cannot override newer local evidence on disconnec
   expect(screen.queryByText(/54%|30 m left/)).toBeNull();
 });
 
-test("a snapshot predating the current job supplies hardware only", async () => {
-  linkedCard(
-    { job_started_at: Date.now() / 1000, job_progress: null },
-    { checked_at: new Date(Date.now() - 5000).toISOString() },
-  );
-  await screen.findByText(/Firmware 6.4.1/);
-  expect(screen.queryByText(/54%|30 m left|220°/)).toBeNull();
-});
+test.each([undefined, null, "invalid", "earlier"])(
+  "a late save without current job evidence (%s) supplies hardware only",
+  async (evidence) => {
+    const observed_at = evidence === "earlier" ? new Date(Date.now() - 5000).toISOString() : evidence;
+    const { shared, personal } = linkedCard(
+      { job_started_at: Date.now() / 1000 - 2, job_progress: null },
+      { observed_at },
+    );
+    await screen.findByText(/Firmware 6.4.1/);
+    expect(screen.queryByText(/54%|30 m left|220°/)).toBeNull();
+    expect(combineFleet([shared], [personal], null).fleet[0]).toMatchObject({
+      job_progress: null,
+      remaining_seconds: null,
+    });
+  },
+);
 
 test("a matching print can use a Connect finish time without inventing remaining seconds", async () => {
   const finish = new Date(Date.now() + 1_800_000).toISOString();
@@ -300,7 +329,16 @@ test("a matching print can use a Connect finish time without inventing remaining
     { telemetry: { estimated_end: finish, bed_target_temperature_c: 0 } },
   );
   await screen.findByText(/Est. finish/);
-  expect(screen.getByText(/Est. finish/).querySelector("time")?.dateTime).toBe(finish);
+  expect(
+    screen.getByText(
+      new Date(finish).toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+    ),
+  ).toBeTruthy();
   expect(screen.getByText("38%")).toBeTruthy();
   expect(screen.queryByText(/m left/)).toBeNull();
   await act(async () => stream.send("printer", { ...shared, job_state: "paused" }));

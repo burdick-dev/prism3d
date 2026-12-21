@@ -4,6 +4,7 @@
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use sqlx::types::chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::enrollment::{SERIAL, draft};
@@ -165,6 +166,7 @@ async fn even_daily_metadata_waits_for_a_local_poll_with_a_known_job_state() {
 async fn backed_off(w: &Workshop, owner: Uuid, account: &Account, original: &Value) {
     let blocked = &w.fleet(owner).await[0];
     assert_eq!(blocked["checked_at"], original["checked_at"]);
+    assert_eq!(blocked["observed_at"], original["observed_at"]);
     assert_eq!(blocked["stale"], true);
     assert!(blocked.get("supplement_due").is_none());
     let calls = w.prusa.calls();
@@ -212,6 +214,51 @@ async fn throttling_and_bad_details_leave_a_stale_snapshot_without_requesting_re
 }
 
 #[tokio::test]
+async fn fallback_is_published_before_a_separate_supplement_can_throttle_the_account() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let (owner, account) = enroll(&w, json!([draft("A"), {"id":"b","name":"B"}])).await;
+    link(&db.pool).await;
+    // The daily supplement is older, but B has no working local connection.
+    sqlx::query(
+        "update prusa_printers set checked_at = now() -
+         case when provider_id = 'a' then interval '2 days' else interval '1 hour' end",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    w.prusa
+        .detail("b", json!({"id":"b","online":true,"state":"PRINTING"}));
+    let pending = w.fleet(owner).await;
+    assert!(pending.iter().all(|p| p.get("supplement_due").is_none()));
+    let before = w.prusa.calls().details.len();
+    assert_eq!(poll(&w, owner, &account).await, StatusCode::NO_CONTENT);
+    assert_eq!(
+        &w.prusa.calls().details[before..],
+        &[json!({"printer_id":"b"})]
+    );
+    let fleet = w.fleet(owner).await;
+    assert_eq!(fleet[0]["name"], "B");
+    assert_eq!(fleet[0]["state"], "PRINTING");
+    assert_eq!(fleet[1]["supplement_due"], true);
+
+    w.prusa.reject_detail(StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        poll(&w, owner, &account).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(w.fleet(owner).await[0], fleet[0]);
+    // Retry-After is still account-wide, even if A subsequently loses its local link.
+    sqlx::query("update printers set status = 'unavailable'")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let calls = w.prusa.calls();
+    assert_eq!(poll(&w, owner, &account).await, StatusCode::NO_CONTENT);
+    assert_eq!(w.prusa.calls(), calls);
+}
+
+#[tokio::test]
 async fn local_recovery_during_listing_cancels_the_supplement() {
     let db = common::database().await;
     let w = Workshop::new(&db.pool).await;
@@ -239,4 +286,57 @@ async fn local_recovery_during_listing_cancels_the_supplement() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(w.prusa.calls().details, before.details);
     check(&w, owner, &account, false).await;
+}
+
+async fn start_job(pool: &PgPool, name: &str) -> DateTime<Utc> {
+    sqlx::query("update printers set job_state = 'printing', job_name = $1")
+        .bind(name)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query_scalar(
+        "insert into jobs (id, printer_id, name, printer_name)
+         select gen_random_uuid(), id, job_name, name from printers returning started_at",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn job_switch_during_detail_keeps_observation_before_the_new_job() {
+    let db = common::database().await;
+    let w = Workshop::new(&db.pool).await;
+    let (owner, account) = paired(&w).await;
+    let first = start_job(&db.pool, "A").await;
+    age(&db.pool, 30).await;
+    assert_eq!(w.fleet(owner).await[0]["supplement_due"], true);
+    w.prusa.detail(
+        "a",
+        json!({"id":"a","organization_id":42,"serial":SERIAL,"online":true,
+               "state":"PRINTING","progress_percent":85,"time_remaining_seconds":90}),
+    );
+    w.prusa.pause_next_detail();
+    let switch = async {
+        waiting(&w).await;
+        // The provider has captured A. B is also printing with missing
+        // progress, so the same binding remains eligible at save time.
+        sqlx::query("update jobs set ended_at = now()")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        let second = start_job(&db.pool, "B").await;
+        w.prusa.resume.notify_one();
+        second
+    };
+    let (status, second) = tokio::join!(poll(&w, owner, &account), switch);
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let saved = &w.fleet(owner).await[0];
+    assert_eq!(saved["telemetry"]["progress_percent"], 85.0);
+    assert_eq!(saved["telemetry"]["time_remaining_seconds"], 90);
+    let checked: DateTime<Utc> = serde_json::from_value(saved["checked_at"].clone()).unwrap();
+    assert!(checked > second);
+    let observed: DateTime<Utc> = serde_json::from_value(saved["observed_at"].clone()).unwrap();
+    assert!(first <= observed && observed < second);
+    assert!(saved.get("supplement_due").is_none());
 }

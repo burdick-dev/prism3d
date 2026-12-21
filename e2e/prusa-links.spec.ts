@@ -91,6 +91,7 @@ for (const width of [390, 1356]) {
   test(`Connect fills missing readings without replacing live PrusaLink values at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const now = Date.now();
+    await page.clock.install({ time: new Date(now) });
     const shared = {
       ...local,
       status: "connected",
@@ -117,6 +118,7 @@ for (const width of [390, 1356]) {
               online: true,
               state: "PRINTING",
               checked_at: new Date(polls ? now : now - 120_000).toISOString(),
+              observed_at: new Date(polls ? now - 500 : now - 120_500).toISOString(),
               stale: !polls,
               supplement_due: !polls,
               telemetry: {
@@ -145,6 +147,7 @@ for (const width of [390, 1356]) {
     await expect(card).toContainText("Firmware 6.4.1");
     const sync = card.getByRole("button", { name: /PrusaLink \+ Prusa Connect · synced/ });
     await expect(sync.locator("svg")).toHaveCount(1);
+    await expect(card.locator(".temps svg, .job-block svg")).toHaveCount(0);
     await expect(sync.locator("time")).toHaveAttribute("datetime", new Date(now).toISOString());
     await sync.click();
     const sources = page.getByRole("dialog", { name: "Reading sources" });
@@ -161,6 +164,12 @@ for (const width of [390, 1356]) {
     await expect(bed).toBeVisible();
     await bed.click();
     await expect(page.getByText("Target from Prusa Connect", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.clock.fastForward(30_000);
+    await expect(card).toContainText("Prusa Connect last synced");
+    await expect(card).toContainText("Firmware 6.4.1");
+    await expect(card).toContainText("39%");
+    await expect(card).not.toContainText(/30 m left|Est. finish|60°/);
     expect(polls).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });

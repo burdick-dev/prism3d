@@ -32,6 +32,8 @@ export type PrusaPrinter = {
   state: string | null;
   online: boolean | null;
   checked_at: string | null;
+  /** Conservative lower bound on observation, distinct from the completed sync. */
+  observed_at?: string | null;
   stale?: boolean;
   supplement_due?: boolean;
   telemetry?: Telemetry | null;

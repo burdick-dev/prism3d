@@ -14,13 +14,20 @@ export type Supplements = {
 };
 
 function currentState(local: Printer, cloud: PersonalPrinter, checked: number) {
+  const stamp = cloud.snapshot.observed_at;
+  const observed = typeof stamp === "string" ? Date.parse(stamp) / 1000 : NaN;
+  // A batch can be saved after a new job starts. Save time alone is not evidence.
+  if (!Number.isFinite(observed) || observed > checked) return false;
   const state = reach(local);
   if (!local.job_state || state !== cloud.reading.tone) return false;
-  if (state !== "printing" && state !== "paused") return checked >= (local.job_ended_at ?? 0);
-  // A recent check for the previous job is not evidence about this one.
+  if (state !== "printing" && state !== "paused") return observed >= (local.job_ended_at ?? 0);
+  return currentJob(local, observed);
+}
+
+function currentJob(local: Printer, observed: number) {
   const start = local.job_started_at;
-  if (start == null || checked < start) return false;
-  return checked >= Math.max(local.paused_at ?? 0, local.resumed_at ?? 0);
+  if (start == null || observed < start) return false;
+  return observed >= Math.max(local.paused_at ?? 0, local.resumed_at ?? 0);
 }
 
 function supplementJob(result: Supplements, local: Printer, cloud: PersonalPrinter) {

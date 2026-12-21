@@ -364,7 +364,7 @@ async fn run_check(
     };
     let tx = account.checked(&saved, check, tokens, outcome).await?;
     match (request, result) {
-        (Some(request), Ok(Some(page))) => request.finish(account, action, check, page, tx).await,
+        (Some(request), Ok(Some(page))) => request.finish(account, &saved, check, page, tx).await,
         (_, result) => {
             store::commit(tx).await?;
             result.map_err(provider_error)?;

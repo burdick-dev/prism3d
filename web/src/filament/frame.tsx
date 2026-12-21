@@ -27,7 +27,7 @@ const sections = () => [
  * The filament app's sections. A list's own chip keeps the address it shows now, since what it
  * remembers is saved only after it is drawn.
  */
-export function Sections({ current }: { current: string }) {
+export function Sections({ current }: { current?: string }) {
   return (
     <nav className="sections" aria-label="Filament">
       {sections().map((section) => (

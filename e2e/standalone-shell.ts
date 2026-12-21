@@ -46,9 +46,35 @@ export async function guestNavigation(page: Page) {
   await page.setViewportSize(desktop);
 }
 
+async function phoneImport(page: Page) {
+  await page.setViewportSize(phone);
+  const start = page.getByRole("region", { name: "Start your filament inventory" });
+  await start.getByRole("link", { name: "Import spools" }).click();
+  await page.getByRole("radio", { name: /^3D Filament Profiles/ }).check();
+  await page.getByLabel("Choose a file", { exact: true }).setInputFiles({
+    name: "collection-of-filaments-from-the-old-inventory.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      "short_code,brand,material,material_type,color,location,remaining_grams\n" +
+        "abc,Acme,PLA,Matte,Moss,Shelf: Collection of samples from suppliers,640\n",
+    ),
+  });
+  for (const [index, name] of ["Next: filaments", "Next: places", "Next: check", "Import 1 spool"].entries()) {
+    const action = page.getByRole("button", { name, exact: true });
+    await expect(action).toBeEnabled();
+    await expect(page.getByText(`${index + 1} of 4 ·`, { exact: false })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), name).toBe(true);
+    if (index < 3) await action.click();
+  }
+  await page.getByRole("link", { name: "← My spools" }).click();
+  await expect(page.getByRole("heading", { name: "Start your filament inventory" })).toBeVisible();
+  await page.setViewportSize(desktop);
+}
+
 export async function adminSettings(page: Page) {
   await expect(page.getByText("Start your filament inventory", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Add a custom spool" })).toBeVisible();
+  await phoneImport(page);
   await page.goto("/filament/invoice");
   await expect(page.getByRole("heading", { name: "Choose one purchase document" })).toBeVisible();
   await expect(page.getByText(/with AI|invoice reading settings/i)).toHaveCount(0);

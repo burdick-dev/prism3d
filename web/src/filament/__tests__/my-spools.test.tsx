@@ -157,6 +157,9 @@ describe("standalone inventory", () => {
         await screen.findByRole("heading", { name: start });
         expect(screen.getByRole("link", { name: "+ Add" })).toBeTruthy();
         expect(screen.getByRole("link", { name: "Import spools" }).getAttribute("href")).toBe("/filament/import");
+        await userEvent.setup().click(screen.getByRole("link", { name: "Import spools" }));
+        expect(await screen.findByText("1 of 4 · File")).toBeTruthy();
+        expect(screen.getByRole("link", { name: "My spools" }).getAttribute("href")).toBe("/filament/spools");
       }
     } finally {
       happyDOM.setViewport({ width: innerWidth });

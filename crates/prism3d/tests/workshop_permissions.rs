@@ -60,7 +60,17 @@ async fn open_admission_does_not_hide_an_unavailable_credential_store() {
             .headers(headers(&cookie))
             .send()
     };
-    let duplicate = check(format!("{ada}; {ada}")).await.unwrap();
+    let ambiguous = format!("{ada}; {ada}");
+    assert_eq!(
+        check(ambiguous.clone()).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    sqlx::query("update sign_in_policy set required=false")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let duplicate = check(ambiguous).await.unwrap();
+    assert_eq!(duplicate.status(), StatusCode::NO_CONTENT);
     assert_eq!(duplicate.headers()["x-prism3d-role"], "guest");
     assert!(!duplicate.headers().contains_key("x-prism3d-profile"));
     sqlx::query("alter table passkeys rename to unavailable_passkeys")

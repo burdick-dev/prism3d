@@ -59,7 +59,10 @@ async fn a_license_link_alone_labels_the_initial_save_without_becoming_license_t
 
     let path = format!("/{}/project.json", case.id);
     let manifest = response_json(case.api.get(&path, Some(writer)).await, 200).await;
-    assert_eq!(manifest["license"], terms);
+    // Retrying publication must reproduce the existing schema-v1 baseline.
+    assert_eq!(manifest.get("license"), Some(&Value::Null));
+    let entry = file(&manifest, &initial["id"]);
+    assert_eq!(&entry["attribution"]["user"], claims);
     let snapshot = snapshot_export::snapshot(&case.api, case.id, writer).await;
     let path = format!("/{}/snapshots/{snapshot}", case.id);
     let captured = response_json(case.api.get(&path, Some(writer)).await, 200).await;

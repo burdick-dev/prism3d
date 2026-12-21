@@ -218,7 +218,7 @@ Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by ea
 
 ### Per-revision credit
 
-The project summary's `license` describes **only the initial revision**. Prefer supplied license text, then embedded license text, then the supplied `license_url`. Return null if none is known. The URL is display text, not a request to fetch it or a substitute for the listing URL. New snapshots and newly published working manifests use the same summary. The revision's `attribution` keeps the claims separate.
+The project summary's `license` describes **only the initial revision**. Prefer supplied license text, then embedded license text, then the supplied `license_url`. Return null if none is known. The URL is display text, not a request to fetch it or a substitute for the listing URL. New snapshots capture this summary. Keep the working `project.json` top-level `license` text-only so a retry reproduces the same generation's bytes. Look up a license URL in the revision's `attribution`, not the working summary.
 
 When a new project's initial file has a listing, the plan can include optional `discovery` with `title`, `snippet` and `thumbnail_url` from that search result. These are presentation fallbacks, not author or license claims. The browser omits them when the initial listing is cleared or changed. The service limits each field to 4,096 UTF-8 bytes, keeps only trusted Brave previews and includes the normalized fallback in retry identity. Old plans without this field keep the same fingerprint. An existing project keeps its presentation.
 

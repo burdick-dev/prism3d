@@ -129,7 +129,7 @@ pub async fn serve_with_cookie(pool: &PgPool, options: Options, cookie: Option<S
             .expect("listen for printer changes");
     let state = AppState {
         pool: pool.clone(),
-        session_key: Arc::new(session_key().to_vec()),
+        session_key: Arc::new(*session_key()),
         // Browsers offer passkeys at localhost, never at a bare IP address.
         public_url: if options.bare_address {
             url.clone()

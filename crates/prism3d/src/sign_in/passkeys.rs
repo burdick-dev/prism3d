@@ -13,6 +13,7 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::post;
+use prism3d_identity::cookie_headers::{CEREMONY_COOKIE, ceremony_cookie};
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
@@ -37,9 +38,6 @@ use super::relying_party::relying_party;
 use super::session::named_cookie;
 use super::session::set_session;
 use crate::app::AppState;
-
-const CEREMONY_COOKIE: &str = "prism3d_passkey";
-const CEREMONY_PATH: &str = "/login/passkey";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -306,19 +304,13 @@ pub(super) async fn ceremony(state: &AppState, headers: &HeaderMap) -> Option<Ce
 /// The options for the browser, with the ceremony sealed in a cookie only these routes receive.
 fn begun(state: &AppState, ceremony: &Ceremony, options: impl IntoResponse) -> Response {
     let sealed = seal_brief(&state.session_key, ceremony);
-    let cookie = format!(
-        "{CEREMONY_COOKIE}={sealed}; HttpOnly; SameSite=Strict; Path={CEREMONY_PATH}; Max-Age=300{}",
-        secure(&state.public_url)
-    );
+    let cookie = ceremony_cookie(Some(&sealed), &state.public_url);
     with_cookies(options.into_response(), &[cookie])
 }
 
 pub(super) fn signed_in(state: &AppState, way: Way, profile: Uuid, version: i64) -> Response {
     let session = way_cookie(&state.session_key, way, profile, version);
-    let done = format!(
-        "{CEREMONY_COOKIE}=; HttpOnly; SameSite=Strict; Path={CEREMONY_PATH}; Max-Age=0{}",
-        secure(&state.public_url)
-    );
+    let done = ceremony_cookie(None, &state.public_url);
     with_cookies(
         StatusCode::NO_CONTENT.into_response(),
         &[set_session(&session, &state.public_url), done],
@@ -332,14 +324,6 @@ fn with_cookies(mut response: Response, cookies: &[String]) -> Response {
         }
     }
     response
-}
-
-fn secure(public_url: &str) -> &'static str {
-    if public_url.starts_with("https://") {
-        "; Secure"
-    } else {
-        ""
-    }
 }
 
 /// A refusal the sign-in screen can explain: `error` is one word, such as `code` or `denied`.
@@ -357,13 +341,6 @@ mod tests {
     use axum::http::StatusCode;
 
     use super::failed;
-    use super::secure;
-
-    #[test]
-    fn the_ceremony_cookie_is_secure_only_over_https() {
-        assert_eq!(secure("https://workshop.example"), "; Secure");
-        assert_eq!(secure("http://localhost:8080"), "");
-    }
 
     #[test]
     fn a_failure_behind_a_ceremony_says_only_that_it_is_unavailable() {

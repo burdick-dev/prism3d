@@ -128,18 +128,20 @@ pub async fn serve_with_cookie(pool: &PgPool, options: Options, cookie: Option<S
             .await
             .expect("listen for printer changes");
     let state = AppState {
-        pool: pool.clone(),
-        session_key: Arc::new(*session_key()),
-        // Browsers offer passkeys at localhost, never at a bare IP address.
-        public_url: if options.bare_address {
-            url.clone()
-        } else {
-            url.replace("127.0.0.1", "localhost")
+        host: prism3d_identity::Host {
+            pool: pool.clone(),
+            session_key: Arc::new(*session_key()),
+            // Browsers offer passkeys at localhost, never at a bare IP address.
+            public_url: if options.bare_address {
+                url.clone()
+            } else {
+                url.replace("127.0.0.1", "localhost")
+            },
+            providers: Arc::new(options.providers),
+            http: reqwest::Client::new(),
+            web_index: options.workshop_index.map(Into::into),
         },
-        providers: Arc::new(options.providers),
-        http: reqwest::Client::new(),
         sessions,
-        workshop_index: options.workshop_index,
         web_root: options.web_root,
         filaments: options.filaments,
         cameras,

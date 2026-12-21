@@ -1,15 +1,16 @@
+use prism3d_identity::{error, sign_in};
 use sqlx::PgPool;
 
 mod ai;
 mod app;
-mod error;
 mod home_assistant;
 mod jpeg;
 mod pages;
+#[cfg(test)]
+mod permission_tests;
 mod printers;
 pub mod production;
 pub mod prusa;
-mod sign_in;
 
 pub use ai::Endpoints as AiEndpoints;
 pub use ai::Reach as AiReach;

@@ -130,17 +130,21 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|_| "Home Assistant settings could not be loaded")?;
     let state = AppState {
-        pool,
-        session_key: Arc::new(config.session_key),
-        public_url: config.public_url,
-        providers: Arc::new(config.providers),
-        http: reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
-            .build()
-            .map_err(|error| format!("http client failed: {error}"))?,
+        host: prism3d_identity::Host {
+            pool,
+            session_key: Arc::new(config.session_key),
+            public_url: config.public_url,
+            providers: Arc::new(config.providers),
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+                .map_err(|error| format!("http client failed: {error}"))?,
+            web_index: std::fs::read_to_string(web_root.join("index.html"))
+                .ok()
+                .map(Into::into),
+        },
         sessions,
         cameras,
-        workshop_index: std::fs::read_to_string(web_root.join("index.html")).ok(),
         web_root,
         filaments,
         changes,

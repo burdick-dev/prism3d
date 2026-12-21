@@ -51,6 +51,39 @@ async fn login(app: &common::App, key: &mut Authenticator) -> String {
 }
 
 #[tokio::test]
+async fn open_admission_does_not_hide_an_unavailable_credential_store() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let check = |cookie: String| {
+        common::client()
+            .get(format!("{}/api/session/check", app.url))
+            .headers(headers(&cookie))
+            .send()
+    };
+    let ambiguous = format!("{ada}; {ada}");
+    assert_eq!(
+        check(ambiguous.clone()).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    sqlx::query("update sign_in_policy set required=false")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let duplicate = check(ambiguous).await.unwrap();
+    assert_eq!(duplicate.status(), StatusCode::NO_CONTENT);
+    assert_eq!(duplicate.headers()["x-prism3d-role"], "guest");
+    assert!(!duplicate.headers().contains_key("x-prism3d-profile"));
+    sqlx::query("alter table passkeys rename to unavailable_passkeys")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let failed = check(ada).await.unwrap();
+    assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(!failed.headers().contains_key("x-prism3d-role"));
+    assert!(!failed.headers().contains_key("x-prism3d-profile"));
+}
+
+#[tokio::test]
 async fn session_decisions_and_private_workshop_data_are_not_reused_between_visitors() {
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;

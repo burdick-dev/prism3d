@@ -17,11 +17,11 @@ use super::{cookie::Session, passkey_store, policy, session};
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
 
+pub use crate::PermissionError as Error;
+pub(super) use crate::bootstrap::confirm;
+pub use crate::bootstrap::{nominate, recovery_code, roster};
 pub(super) use grants::can_remove;
 pub use grants::{Grant, change};
-pub use prism3d_identity::PermissionError as Error;
-pub(super) use prism3d_identity::bootstrap::confirm;
-pub use prism3d_identity::bootstrap::{nominate, recovery_code, roster};
 
 /// Only the server constructs an access decision. Neither a cookie nor an
 /// inbound profile header carries a role or printer scope.
@@ -150,7 +150,7 @@ async fn update(
     }
 }
 
-pub(crate) async fn begin(
+pub async fn begin(
     state: &AppState,
     headers: &HeaderMap,
     action: Action,
@@ -185,7 +185,7 @@ async fn preview(
 
 /// A signed-out visitor is a guest only in an open workshop.
 pub async fn current(state: &AppState, headers: &HeaderMap) -> Result<Option<Access>, sqlx::Error> {
-    let Some(session) = session::current_session(state, headers).await else {
+    let Some(session) = session::checked_session(state, headers).await? else {
         return Ok((!policy::required(&state.pool).await?).then_some(Access::Guest));
     };
     let mut db = state.pool.acquire().await?;
@@ -194,7 +194,7 @@ pub async fn current(state: &AppState, headers: &HeaderMap) -> Result<Option<Acc
 
 /// Equipment probes and configuration locks can outlast the Admin's grant.
 /// Start this only after those waits, and write through the returned transaction.
-pub(crate) async fn admin_write(
+pub async fn admin_write(
     state: &AppState,
     headers: &HeaderMap,
 ) -> ApiResult<sqlx::PgTransaction<'static>> {
@@ -214,7 +214,7 @@ pub(crate) async fn admin_write(
 
 /// Recheck an already authenticated request on the write transaction.
 /// Don't take another pool connection while this one is held.
-pub(crate) async fn recheck(
+pub async fn recheck(
     state: &AppState,
     headers: &HeaderMap,
     db: &mut PgConnection,
@@ -230,7 +230,7 @@ pub(crate) async fn recheck(
 
 /// Profile first, then the exact credential. Both locks outlive the
 /// decision so the write and a concurrent revocation are serialized.
-pub(crate) async fn hold(
+pub async fn hold(
     db: &mut PgConnection,
     caller: &Session,
     action: Action,
@@ -240,7 +240,7 @@ pub(crate) async fn hold(
 
 /// Workers can see newer job state at dispatch. Keep the verified grant
 /// available for that decision without another database lookup.
-pub(crate) async fn hold_grant(
+pub async fn hold_grant(
     db: &mut PgConnection,
     caller: &Session,
     action: Action,
@@ -257,7 +257,7 @@ pub(crate) async fn hold_grant(
     .then_some(actor))
 }
 
-pub(crate) async fn hold_observed_print(
+pub async fn hold_observed_print(
     db: &mut PgConnection,
     caller: &Session,
     printer: Uuid,
@@ -267,7 +267,7 @@ pub(crate) async fn hold_observed_print(
 
 /// The first check rejects unauthorized operators before their request can reach a printer
 /// session. A write also holds this same operation's authorization through enqueue.
-pub(crate) async fn observed_print_caller(
+pub async fn observed_print_caller(
     state: &AppState,
     headers: &HeaderMap,
     printer: Uuid,
@@ -297,7 +297,7 @@ fn observed_print(printer: Uuid) -> Action {
     }
 }
 
-pub(crate) async fn access(
+pub async fn access(
     db: &mut PgConnection,
     profile: Uuid,
     version: i64,
@@ -326,6 +326,3 @@ pub(super) async fn version(pool: &PgPool, profile: Uuid) -> Result<Option<i64>,
         .fetch_optional(pool)
         .await
 }
-
-#[cfg(test)]
-mod tests;

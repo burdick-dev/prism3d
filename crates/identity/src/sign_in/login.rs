@@ -82,7 +82,7 @@ async fn login(
     if let Some(start) = straight_to(providers, &query, setup || passkeys, &next) {
         return see_other(&start, None);
     }
-    if let Some(index) = &state.workshop_index {
+    if let Some(index) = &state.web_index {
         return Html(crate::pages::login_shell(index, &next)).into_response();
     }
     Html(plain_login(providers, query.error.as_deref(), setup, &next)).into_response()

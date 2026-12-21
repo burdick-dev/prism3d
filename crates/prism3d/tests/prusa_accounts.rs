@@ -100,7 +100,7 @@ impl Workshop {
         let app = common::serve_with(pool, options).await;
         Self {
             url: format!("{}{API}", app.url),
-            origin: app.state.public_url,
+            origin: app.state.host.public_url,
             provider: id,
             pool: pool.clone(),
             cookies: Default::default(),

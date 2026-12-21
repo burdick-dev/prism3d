@@ -17,6 +17,7 @@ pub(super) struct Open {
     pub printer_job_id: Option<String>,
     pub name: Option<String>,
     pub paused: bool,
+    pub awaiting_flow: bool,
 }
 
 /// Evidence supplied only by an active history entry matching the live
@@ -69,6 +70,7 @@ pub(super) async fn correlate(
 pub(super) async fn open_job(pool: &PgPool, printer: Uuid) -> Result<Option<Open>, sqlx::Error> {
     sqlx::query_as(
         "select id, printer_job_id, name,
+                recording_threshold is not distinct from 'first_flow' and recorded_at is null as awaiting_flow,
                 coalesce((select kind = 'paused' from job_events
                           where job_id = jobs.id and kind in ('paused', 'resumed')
                           order by occurred_at desc, created_at desc limit 1), false) as paused
@@ -76,6 +78,24 @@ pub(super) async fn open_job(pool: &PgPool, printer: Uuid) -> Result<Option<Open
     )
     .bind(printer)
     .fetch_optional(pool)
+    .await
+}
+
+/// A late report from a known, ended job must not reopen it or replace a
+/// newer running job. Never deduplicate by filename alone or across bindings.
+pub(super) async fn already_ended(
+    pool: &PgPool,
+    printer: Uuid,
+    native: &str,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "select exists(select from jobs j join printers p on p.id=j.printer_id
+         where j.printer_id=$1 and j.printer_job_id=$2 and j.ended_at is not null
+           and j.observed_binding=p.connection_revision)",
+    )
+    .bind(printer)
+    .bind(native)
+    .fetch_one(pool)
     .await
 }
 
@@ -87,15 +107,23 @@ pub(super) async fn insert_job(
 ) -> Result<Open, sqlx::Error> {
     let id = Uuid::new_v4();
     let mut tx = pool.begin().await?;
-    sqlx::query(
-        "insert into jobs (id, printer_id, name, printer_job_id, printer_name)
-         values ($1, $2, $3, $4, (select name from printers where id = $2))",
+    // A running or paused job is evidence of printer acceptance, including
+    // a print started elsewhere. Opening and qualification are one commit.
+    let awaiting_flow = sqlx::query_scalar(
+        "insert into jobs (id, printer_id, name, printer_job_id, printer_name,
+                           observed_printer_id, observed_binding, recording_threshold, recorded_at)
+         select $1, p.id, $3, $4, p.name, p.id, p.connection_revision, threshold,
+                case when threshold='acceptance' or (threshold='first_flow' and $5) then now() end
+         from printers p cross join print_recording_policy policy where p.id=$2 and singleton
+         for share of policy
+         returning recording_threshold='first_flow' and recorded_at is null",
     )
     .bind(id)
     .bind(printer)
     .bind(&update.job_name)
     .bind(&update.job_id)
-    .execute(&mut *tx)
+    .bind(update.filament_flowed)
+    .fetch_one(&mut *tx)
     .await?;
     insert_event(&mut tx, id, "started").await?;
     // A door already open when the job starts is timed from the start, not from an earlier job.
@@ -116,7 +144,21 @@ pub(super) async fn insert_job(
         printer_job_id: update.job_id.clone(),
         name: update.job_name.clone(),
         paused,
+        awaiting_flow,
     })
+}
+
+/// Preserve the first observation even if the device resets its counter
+/// during a pause, disconnect or cancellation.
+pub(super) async fn first_flow(pool: &PgPool, job: Uuid) -> sqlx::Result<()> {
+    sqlx::query(
+        "update jobs set recorded_at=now()
+         where id=$1 and recording_threshold='first_flow' and recorded_at is null",
+    )
+    .bind(job)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 pub(super) async fn event(pool: &PgPool, job: Uuid, kind: &str) -> Result<(), sqlx::Error> {
@@ -131,10 +173,15 @@ pub(super) async fn close(pool: &PgPool, job: Uuid, end: Option<&str>) -> Result
     if let Some(kind) = end {
         insert_event(&mut tx, job, kind).await?;
     }
-    sqlx::query("update jobs set ended_at = now() where id = $1")
-        .bind(job)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "update jobs set ended_at=now(), recorded_at=case
+           when recording_threshold='completion' and $2 then now() else recorded_at end
+         where id=$1",
+    )
+    .bind(job)
+    .bind(end == Some("finished"))
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await
 }
 
@@ -188,7 +235,9 @@ async fn insert_event(
 /// reports as ended used.
 pub(super) async fn last_ended(pool: &PgPool, printer: Uuid) -> Result<Option<Open>, sqlx::Error> {
     sqlx::query_as(
-        "select id, printer_job_id, name, false as paused from jobs \
+        "select id, printer_job_id, name, false as paused,
+                recording_threshold is not distinct from 'first_flow' and recorded_at is null as awaiting_flow
+         from jobs \
          where printer_id = $1 and ended_at is not null order by ended_at desc limit 1",
     )
     .bind(printer)

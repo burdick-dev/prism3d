@@ -19,6 +19,9 @@ use uuid::Uuid;
 mod anonymous;
 use anonymous::equipment as common;
 
+#[path = "jobs/recording.rs"]
+mod recording;
+
 /// What the fake printer is doing: its print state, file, and history job id. `None` for the
 /// state means it does not answer.
 #[derive(Clone, Default)]
@@ -30,6 +33,7 @@ struct Print {
     lag: Option<&'static str>,
     /// Klipper's message, which it sets when a print ends on an error.
     message: &'static str,
+    filament_used: Value,
 }
 
 type Printer = Arc<Mutex<Print>>;
@@ -64,7 +68,8 @@ async fn fake_moonraker(printer: Printer) -> String {
                     return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();
                 };
                 axum::Json(json!({"result": {"status": {
-                    "print_stats": {"state": state, "filename": print.file, "print_duration": 60.0, "message": print.message},
+                    "print_stats": {"state": state, "filename": print.file, "print_duration": 60.0,
+                                    "filament_used":print.filament_used,"message": print.message},
                     "virtual_sdcard": {"progress": 0.5}
                 }}}))
                 .into_response()

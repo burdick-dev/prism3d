@@ -3,6 +3,7 @@
 //! short cookie, and the second checks what the browser's passkey signed. These routes are open,
 //! because they are how a caller gets a session.
 
+use crate::cookie_headers::{CEREMONY_COOKIE, ceremony_cookie};
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
@@ -13,7 +14,6 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::post;
-use prism3d_identity::cookie_headers::{CEREMONY_COOKIE, ceremony_cookie};
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;

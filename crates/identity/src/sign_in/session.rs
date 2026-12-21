@@ -1,5 +1,9 @@
 //! Who is calling: the session cookie, and whether the workshop lets them in.
 
+use crate::ForwardedIdentity;
+pub(super) use crate::cookie_headers::{
+    LOGIN_COOKIE, SESSION_COOKIE, clear_session, named_cookie, set_login, set_session,
+};
 use axum::Router;
 use axum::extract::Query;
 use axum::extract::State;
@@ -9,10 +13,6 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
-use prism3d_identity::ForwardedIdentity;
-pub(super) use prism3d_identity::cookie_headers::{
-    LOGIN_COOKIE, SESSION_COOKIE, clear_session, named_cookie, set_login, set_session,
-};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -38,9 +38,19 @@ pub fn routes() -> Router<AppState> {
 /// the filament service's own tokens rather than a session (ADR 0015, ADR 0021). The public API is
 /// offered only while sign-in is required. Otherwise the proxy hands the caller this answer, in the
 /// problem format the public API uses.
-async fn public_api(State(state): State<AppState>) -> Result<Response, StatusCode> {
-    if sign_in_required(&state).await? {
-        return Ok(StatusCode::NO_CONTENT.into_response());
+async fn public_api(State(state): State<AppState>) -> Result<StatusCode, Response> {
+    allow_public_api(&state).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The public API never uses a browser session. Only a required-sign-in
+/// deployment may pass requests on to the integration token handlers.
+pub async fn allow_public_api(state: &AppState) -> Result<(), Response> {
+    if sign_in_required(state)
+        .await
+        .map_err(IntoResponse::into_response)?
+    {
+        return Ok(());
     }
     let problem = json!({
         "type": "urn:prism3d:problem:unavailable",
@@ -50,7 +60,7 @@ async fn public_api(State(state): State<AppState>) -> Result<Response, StatusCod
         "instance": null,
         "errors": null,
     });
-    Ok((
+    Err((
         StatusCode::NOT_FOUND,
         [(header::CONTENT_TYPE, "application/problem+json")],
         problem.to_string(),
@@ -71,10 +81,12 @@ async fn check(
     Query(check): Query<Check>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, HeaderMap), StatusCode> {
-    if check.require_profile && !sign_in_required(&state).await? {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    forward(&state, &headers, false, check.require_profile).await
+    let target = if check.require_profile {
+        Target::Clients
+    } else {
+        Target::Inventory
+    };
+    forward(&state, &headers, target).await
 }
 
 /// Projects always belongs to a profile. Signing in is possible even when
@@ -83,30 +95,51 @@ async fn profile(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, HeaderMap), StatusCode> {
-    forward(&state, &headers, true, false).await
+    forward(&state, &headers, Target::Projects).await
+}
+
+#[derive(Clone, Copy)]
+pub enum Target {
+    Inventory,
+    Clients,
+    Projects,
 }
 
 async fn forward(
     state: &AppState,
     headers: &HeaderMap,
-    require_profile: bool,
-    require_admin: bool,
+    target: Target,
 ) -> Result<(StatusCode, HeaderMap), StatusCode> {
+    let identity = authorize(state, headers, target).await?;
+    Ok((StatusCode::NO_CONTENT, identity.headers()))
+}
+
+/// Same admission decision for the bundled proxy and the local Filament router.
+pub async fn authorize(
+    state: &AppState,
+    headers: &HeaderMap,
+    target: Target,
+) -> Result<ForwardedIdentity, StatusCode> {
     use permissions::Access;
+    if matches!(target, Target::Clients) && !sign_in_required(state).await? {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let access = permissions::current(state, headers)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    if require_admin && !access.allows(permissions::Action::Administer) {
+    if matches!(target, Target::Clients) && !access.allows(permissions::Action::Administer) {
         return Err(StatusCode::FORBIDDEN);
     }
     let identity = match access {
-        Access::Guest if require_profile => return Err(StatusCode::UNAUTHORIZED),
+        Access::Guest if matches!(target, Target::Projects) => {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
         Access::Guest => ForwardedIdentity::Guest,
         Access::Member { profile, .. } => ForwardedIdentity::Member(profile),
         Access::Admin { profile, .. } => ForwardedIdentity::Admin(profile),
     };
-    Ok((StatusCode::NO_CONTENT, identity.headers()))
+    Ok(identity)
 }
 
 /// True when sign-in is off, or the caller has a session for a profile that still exists, through
@@ -131,28 +164,37 @@ pub async fn current_profile(state: &AppState, headers: &HeaderMap) -> Option<Uu
 
 /// The caller's session, while its profile exists and keeps the way in the session used.
 pub async fn current_session(state: &AppState, headers: &HeaderMap) -> Option<Session> {
-    let value = named_cookie(headers, SESSION_COOKIE)?;
-    let session = open_session(&state.session_key, &value)?;
+    checked_session(state, headers).await.ok().flatten()
+}
+
+/// A missing or revoked credential is signed out. A storage failure must
+/// never be mistaken for a Guest admission on an open installation.
+pub(super) async fn checked_session(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Option<Session>, sqlx::Error> {
+    let Some(session) = named_cookie(headers, SESSION_COOKIE)
+        .and_then(|value| open_session(&state.session_key, &value))
+    else {
+        return Ok(None);
+    };
     let way_in = match session.way {
         Way::Linked { provider, link } => {
-            let issuer = configured(&state.providers, provider)?.issuer();
+            let Some(provider) = configured(&state.providers, provider) else {
+                return Ok(None);
+            };
             sqlx::query_scalar(
                 "select exists(select from profile_sign_ins
                  where profile_id=$1 and link_id=$2 and issuer=$3)",
             )
             .bind(session.profile_id)
             .bind(link)
-            .bind(issuer)
+            .bind(provider.issuer())
             .fetch_one(&state.pool)
-            .await
-            .unwrap_or(false)
+            .await?
         }
-        Way::Passkey(id) => passkey_of(&state.pool, id, session.profile_id)
-            .await
-            .unwrap_or(false),
+        Way::Passkey(id) => passkey_of(&state.pool, id, session.profile_id).await?,
     };
-    let version = permissions::version(&state.pool, session.profile_id)
-        .await
-        .ok()??;
-    (way_in && session.version == version).then_some(session)
+    let version = permissions::version(&state.pool, session.profile_id).await?;
+    Ok((way_in && Some(session.version) == version && !session.expired()).then_some(session))
 }

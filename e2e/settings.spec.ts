@@ -70,7 +70,7 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
 });
 
 for (const [category, names] of [
-  ["Printers", ["Fleet display", "Cameras view"]],
+  ["Printers", ["Fleet display", "Cameras view", "Print history"]],
   ["Filament", ["Filament API clients", "Spoolman-compatible API", "Model for reading invoices"]],
 ] as const) {
   test(`${category} settings share the desktop columns and stack on a phone`, async ({ page }) => {
@@ -84,6 +84,30 @@ for (const [category, names] of [
     await expectStacked(cards);
   });
 }
+
+test("an Admin's print history threshold survives a reload", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/settings?category=printers");
+  const card = page.getByRole("region", { name: "Print history" });
+  const choice = card.getByRole("combobox", { name: "Record a print at" });
+  await expect(card.getByText("Workshop", { exact: true })).toBeVisible();
+  await expect(choice).toHaveValue("first_flow");
+  const path = "/api/printers/recording-policy";
+  const saved = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === path && response.request().method() === "PUT",
+  );
+  await choice.selectOption({ label: "Printer acceptance" });
+  const response = await saved;
+  expect(response.ok()).toBe(true);
+  const { revision } = await response.json();
+  try {
+    await page.reload();
+    await expect(choice).toHaveValue("acceptance");
+  } finally {
+    const restored = await page.request.put(path, { data: { threshold: "first_flow", revision } });
+    expect(restored.ok()).toBe(true);
+  }
+});
 
 test("Library packs each card separately after Discover settings load", async ({ page }) => {
   await page.setViewportSize({ width: 1356, height: 844 });

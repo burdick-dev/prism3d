@@ -134,6 +134,7 @@ mod tests {
             job_id: None,
             job_progress: None,
             print_duration: None,
+            filament_flowed: false,
             remaining_seconds: None,
             readings: None,
         }

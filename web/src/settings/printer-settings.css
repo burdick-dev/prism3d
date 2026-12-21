@@ -1,13 +1,13 @@
-.camera-view-settings > .section-head {
+.printer-settings > .section-head {
   margin-block-end: 0.75rem;
 }
 
-.camera-view-controls {
+.printer-settings-controls {
   display: grid;
   gap: 0.75rem;
 }
 
-.camera-view-controls > label,
+.printer-settings-controls > label,
 .camera-view-toggle {
   display: flex;
   flex-wrap: wrap;
@@ -18,7 +18,7 @@
   font: var(--type-body);
 }
 
-.camera-view-controls select {
+.printer-settings-controls select {
   max-inline-size: 100%;
   min-height: 2.5rem;
   margin-inline-start: auto;
@@ -29,11 +29,11 @@
   color: var(--ink);
 }
 
-.camera-view-controls select:disabled {
+.printer-settings-controls select:disabled {
   color: var(--muted);
 }
 
-.camera-view-controls :is(select, .switch):focus-visible {
+.printer-settings-controls :is(select, .switch):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -42,6 +42,6 @@
   background: var(--ink);
 }
 
-.camera-view-help {
+.printer-settings-help {
   margin-block-start: 0.75rem;
 }

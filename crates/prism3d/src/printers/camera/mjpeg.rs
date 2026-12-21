@@ -175,7 +175,7 @@ fn find(data: &[u8], marker: [u8; 2]) -> Option<usize> {
 
 /// The first whole JPEG in `buffer`, taken out with everything before it. A frame cut short, whose
 /// next start marker comes before its end marker, is dropped.
-fn take_frame(buffer: &mut BytesMut) -> Option<Bytes> {
+pub(super) fn take_frame(buffer: &mut BytesMut) -> Option<Bytes> {
     loop {
         let start = find(buffer, [0xFF, 0xD8])?;
         buffer.advance(start);

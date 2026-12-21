@@ -21,6 +21,7 @@ use super::queue::Reader;
 use super::source::Key;
 use super::source::Source;
 use super::still::Still;
+use super::usb::Mode;
 use crate::BambuTrust;
 
 /// One person watching a camera.
@@ -89,6 +90,7 @@ struct Inner {
     open: Mutex<HashMap<Key, Open>>,
     linger: Duration,
     fixture: Option<std::net::SocketAddr>,
+    usb: Mode,
     /// The port every Bambu printer's camera is reached on, in place of its model's own.
     bambu_port: Option<u16>,
     bambu_trust: BambuTrust,
@@ -111,27 +113,59 @@ impl Cameras {
     /// Cameras that stay open for `linger` after their last viewer leaves, so a person who
     /// closes and reopens the camera does not wait for it to connect again.
     pub fn new(linger: Duration) -> Self {
-        Self::reaching(linger, None, BambuTrust::default(), None)
+        Self::reaching(linger, None, BambuTrust::default(), None, Mode::Off)
     }
 
     /// An in-process fixture may resolve camera.invalid on exactly its
     /// listener port. No environment variable or request can enable this.
     pub fn with_fixture(linger: Duration, address: std::net::SocketAddr) -> Self {
         assert!(address.ip().is_loopback());
-        Self::reaching(linger, None, BambuTrust::default(), Some(address))
+        Self::reaching(
+            linger,
+            None,
+            BambuTrust::default(),
+            Some(address),
+            Mode::Off,
+        )
     }
 
     /// Cameras as `new` gives them, but reaching every Bambu printer's camera, of either kind, on
     /// `bambu_port`, as a test's fake printer serves it.
     pub fn with_bambu_port(linger: Duration, bambu_port: u16) -> Self {
-        Self::reaching(linger, Some(bambu_port), BambuTrust::default(), None)
+        Self::reaching(
+            linger,
+            Some(bambu_port),
+            BambuTrust::default(),
+            None,
+            Mode::Off,
+        )
     }
 
     /// A camera registry sharing `trust` with the printer sessions. It starts without any
     /// feeds or failures from the previous trust policy.
     #[must_use]
     pub fn trusting_bambu(self, trust: BambuTrust) -> Self {
-        Self::reaching(self.0.linger, self.0.bambu_port, trust, self.0.fixture)
+        Self::reaching(
+            self.0.linger,
+            self.0.bambu_port,
+            trust,
+            self.0.fixture,
+            self.0.usb,
+        )
+    }
+
+    pub(super) fn usb(&self) -> Mode {
+        self.0.usb
+    }
+
+    pub(super) fn with_usb(self, usb: Mode) -> Self {
+        Self::reaching(
+            self.0.linger,
+            self.0.bambu_port,
+            self.0.bambu_trust.clone(),
+            self.0.fixture,
+            usb,
+        )
     }
 
     fn reaching(
@@ -139,6 +173,7 @@ impl Cameras {
         bambu_port: Option<u16>,
         bambu_trust: BambuTrust,
         fixture: Option<std::net::SocketAddr>,
+        usb: Mode,
     ) -> Self {
         Self(Arc::new(Inner {
             open: Mutex::new(HashMap::new()),
@@ -146,6 +181,7 @@ impl Cameras {
             bambu_port,
             bambu_trust,
             fixture,
+            usb,
             salt: Uuid::new_v4(),
             failures: Mutex::new(HashMap::new()),
         }))
@@ -216,10 +252,17 @@ impl Cameras {
         let cameras = self.clone();
         let reading = feed.clone();
         let private = matches!(source, Source::Buddy { .. });
-        let no_linger = private || source.discovered() || source.kind() == super::Kind::Snapshot;
+        let no_linger = private
+            || source.discovered()
+            || matches!(source.kind(), super::Kind::Snapshot | super::Kind::Usb);
         let task = tokio::spawn(async move {
             let failure = source
-                .read(cameras.0.fixture, &cameras.0.bambu_trust, &reading)
+                .read(
+                    cameras.0.fixture,
+                    &cameras.0.bambu_trust,
+                    cameras.usb(),
+                    &reading,
+                )
                 .await;
             if !private {
                 cameras
@@ -304,40 +347,8 @@ mod tests {
         Source::Entered(url.clone(), crate::printers::camera::kind(&url))
     }
 
-    /// Cameras with one open `source` that reads nothing, so only viewers decide when it closes.
-    fn open_camera(linger: Duration, source: &Source) -> (Cameras, Arc<Feed>) {
-        let cameras = Cameras::new(linger);
-        let feed = Arc::new(Feed::new());
-        let task = tokio::spawn(std::future::pending::<()>()).abort_handle();
-        let entry = Open {
-            feed: feed.clone(),
-            viewers: 0,
-            no_linger: false,
-            lingers: 0,
-            task,
-        };
-        cameras
-            .0
-            .open
-            .lock()
-            .unwrap()
-            .insert(source.key(cameras.0.salt), entry);
-        (cameras, feed)
-    }
-
-    fn is_open(cameras: &Cameras, source: &Source) -> bool {
-        cameras
-            .0
-            .open
-            .lock()
-            .unwrap()
-            .contains_key(&source.key(cameras.0.salt))
-    }
-
-    fn failed(cameras: &Cameras, source: &Source, failure: Failure) {
-        let mut failures = cameras.0.failures.lock().unwrap();
-        failures.insert(source.key(cameras.0.salt), failure);
-    }
+    mod fixtures;
+    use fixtures::*;
 
     #[tokio::test]
     async fn why_a_camera_failed_outlasts_opening_it_again() {

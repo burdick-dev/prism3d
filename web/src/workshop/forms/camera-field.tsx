@@ -2,35 +2,59 @@ import { useState } from "react";
 import { Field, Select } from "../../ui";
 import type { CameraConfig } from "../data/camera";
 import type { Camera, Printer } from "../data/printers";
+import { CameraOption, UsbCameraOption } from "./camera-source";
 
 /** These are shared printer settings, never a personal Prusa Connect camera. */
 export function LocalCamera({ protocol, printer }: { protocol?: string; printer?: Printer }) {
   if (protocol !== "prusalink" && protocol !== "bambu") return null;
-  const custom = printer?.camera_config?.custom ?? protocol === "prusalink";
+  return <LocalSources key={protocol} printer={printer} builtIn={protocol === "bambu"} />;
+}
+
+function LocalSources({ printer, builtIn }: { printer?: Printer; builtIn: boolean }) {
+  const config = printer?.camera_config;
+  const [initial] = useState(config?.usb_id ? `usb:${config.usb_id}` : "local");
+  const [source, choose] = useState(initial);
+  const local = source === "local";
   return (
-    <>
-      <CameraField
-        key={protocol}
-        saved={custom ? printer?.camera : null}
-        config={printer?.camera_config}
-        builtIn={protocol === "bambu"}
+    <fieldset className="camera-sources">
+      <legend>Camera</legend>
+      <input type="hidden" name="initial_camera_source" value={initial} />
+      <CameraOption
+        value="local"
+        label={builtIn ? "Built-in camera or URL" : "Camera URL"}
+        checked={local}
+        onChange={() => choose("local")}
+        hint={local && initial !== source ? "Saving will remove the USB camera from this printer." : undefined}
       />
-      {protocol === "prusalink" && (
+      {local && <LocalAddress printer={printer} builtIn={builtIn} changed={source !== initial} />}
+      <UsbCameraOption initial={initial} source={source} choose={choose} />
+      {!local && <SnapshotField key={source} saved={config?.snapshot} changed={source !== initial} />}
+      <CameraSharing />
+    </fieldset>
+  );
+}
+
+function LocalAddress({ printer, builtIn, changed }: { printer?: Printer; builtIn: boolean; changed: boolean }) {
+  const config = printer?.camera_config;
+  const custom = config?.custom ?? !builtIn;
+  return (
+    <div className="camera-custom">
+      <CameraField saved={custom ? printer?.camera : null} config={config} builtIn={builtIn} changed={changed} />
+      {!builtIn && (
         <p className="hint">
           For Buddy3D, use <code>rtsp://192.168.1.72/live</code> with the camera’s own IP, not the printer’s. Local RTSP
           is unencrypted. This feed is shared with the workshop.
         </p>
       )}
-      <CameraSharing />
-    </>
+    </div>
   );
 }
 
 export function CameraSharing() {
   return (
     <p className="hint">
-      Anyone in this workshop who can see this printer can see its camera. JPEGs from URLs you enter may be shared as
-      finish photos. Camera addresses aren’t shown to viewers.
+      Anyone in this workshop who can see this printer can see its camera. Images from USB cameras and URLs you enter
+      may be shared as finish photos. Camera addresses aren’t shown to viewers.
     </p>
   );
 }
@@ -139,10 +163,14 @@ function cameraHint(saved?: Camera | null, builtIn?: boolean) {
 
 type SnapshotProps = { saved?: string; changed?: boolean; jpeg?: boolean; onEdit?: () => void };
 
+export function SnapshotWarning() {
+  return <p className="hint">Changing the camera clears the saved snapshot URL.</p>;
+}
+
 export function SnapshotField({ saved, changed, jpeg, onEdit }: SnapshotProps) {
   return (
     <>
-      {saved && (jpeg || changed) && <p className="hint">Changing the camera clears the saved snapshot URL.</p>}
+      {saved && (jpeg || changed) && <SnapshotWarning />}
       {!jpeg && <SnapshotAddress saved={changed ? undefined : saved} onEdit={onEdit} />}
     </>
   );

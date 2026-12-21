@@ -115,8 +115,9 @@ async fn run() -> Result<(), String> {
     }
     let web_root = prism3d::web_root();
     let bambu = prism3d::BambuTrust::default();
-    let cameras =
-        prism3d::Cameras::new(std::time::Duration::from_secs(10)).trusting_bambu(bambu.clone());
+    let cameras = prism3d::Cameras::new(std::time::Duration::from_secs(10))
+        .trusting_bambu(bambu.clone())
+        .with_usb_mode(&env::var("PRISM3D_USB_CAMERAS").unwrap_or_default())?;
     let sessions = prism3d::Sessions::default()
         .trusting_bambu(bambu)
         .seeing(cameras.clone());

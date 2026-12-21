@@ -22,6 +22,7 @@ mod snapshot;
 mod source;
 mod still;
 mod target;
+mod usb;
 
 use std::time::Duration;
 
@@ -72,6 +73,7 @@ pub enum Kind {
     Mjpeg,
     Snapshot,
     Webrtc,
+    Usb,
     /// An address Prism3D can save but not yet show: RTSP over TLS entered by hand, or an HLS
     /// playlist.
     Unsupported,

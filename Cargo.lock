@@ -4865,6 +4865,7 @@ dependencies = [
  "rumqttc",
  "rumqttd",
  "rust_decimal",
+ "rustix",
  "rustls",
  "sdp-types",
  "serde",

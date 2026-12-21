@@ -127,6 +127,33 @@ As a workshop admin, use **Add printer** or **Printers → … → Edit printer*
 
 Use an address reachable from the Prism3D server, not `localhost`. Manual camera addresses cannot use loopback, link-local or cloud metadata destinations. Enter the final address, not a redirect. For a protected JPEG, use HTTPS and include the camera's own credentials in its URL; Prism3D does not copy the printer key or live camera password to the separate URL.
 
+### USB cameras on the Prism3D host
+
+Use a webcam connected to the **server**, not the phone or laptop displaying Prism3D. The default Compose stack has no camera devices. Choose one of the two optional setups below, not both. Keep any other Compose files your workshop normally uses in the command. Changing the printer service restarts monitoring, so do this between jobs.
+
+**Try it without a webcam.** The [test-pattern overlay](../../compose.camera-test.yaml) supplies moving color bars from FFmpeg without opening a camera. This also works on a Mac running Linux containers:
+
+```sh
+docker compose -f compose.yaml -f compose.camera-test.yaml up -d --build prism3d
+```
+
+**Use a real USB webcam on Linux.** Connect a standard USB Video Class (UVC) camera to the Docker host. Find its primary capture device and substitute its actual name below. `stat -L` gets the device's group number, not the symlink owner's group.
+
+```sh
+ls -l /dev/v4l/by-id/*-video-index0
+export USB_CAMERA_DEVICE=/dev/v4l/by-id/usb-EXAMPLE-video-index0
+export USB_CAMERA_GID=$(stat -Lc '%g' "$USB_CAMERA_DEVICE")
+docker compose -f compose.yaml -f compose.usb-camera.yaml up -d --build prism3d
+```
+
+The [USB overlay](../../compose.usb-camera.yaml) grants the non-root printer service access to that one device. For more cameras, map each additional capture device to a distinct `/dev/videoN` in the container and add its group if needed. Do not mount all of `/dev` or enable privileged mode. On macOS and Windows a webcam must first be available as a Linux video device in Docker's VM. Otherwise use a [network camera URL](#shared-camera-and-snapshot-urls).
+
+**Choose the camera.** As an admin, open **Add printer** or **Printers → … → Edit printer** on a shared Moonraker, PrusaLink or Bambu printer. Choose **USB camera** and select a **USB device** (or **USB test pattern**). Save, then open the camera on the printer card. This replaces the printer's own camera. Anyone who can view the printer can see this feed and finish photos. A separate **Snapshot URL** overrides USB for stills and finish photos only.
+
+**If a camera disappears**, Prism3D keeps your choice rather than showing a different camera. Reconnect it to the same port, check permissions and close other camera apps. If Linux assigned a new video number, recreate the printer container with the same device mapping, then use **Refresh** in the editor or **Try again** in the viewer. Moving to another port may require selecting the camera again. Identical cameras without unique serial numbers are distinguished by port; check the view after swapping hardware.
+
+To stop using USB or the test pattern, first choose another source and save. For Moonraker you can also choose **Disabled**. Recreate the service without the camera overlay to remove device access.
+
 ### Prusa Connect snapshots
 
 On a printer connected to your Prusa account, choose **View snapshot** to request the last picture uploaded to Prusa Connect. No camera IP is needed. If a linked PrusaLink printer has a camera configured, Prism3D hides the Connect picture and its controls, even while PrusaLink is offline.

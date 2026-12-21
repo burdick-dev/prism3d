@@ -69,6 +69,18 @@ async fn a_license_link_alone_labels_the_initial_save_without_becoming_license_t
     assert_eq!(captured["license"], terms);
 }
 
+async fn import_for_retry(api: &Api, writer: Uuid, plan: &Value) -> (Uuid, Value) {
+    let receipt = submit(api, writer, plan, 201).await;
+    let list = response_json(api.get("", Some(writer)).await, 200).await;
+    let projects = list["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 1);
+    let id = project_id(&projects[0]);
+    assert_eq!(receipt["project_id"], json!(id));
+    let status = working::status(api, id, writer).await;
+    assert_eq!(status["ready"], true);
+    (id, status)
+}
+
 // Simulate interruption between writing project.json and committing the receipt.
 async fn forget_publication(api: &Api, id: Uuid) {
     sqlx::query("delete from project_working_directories where project_id=$1")
@@ -84,9 +96,7 @@ async fn retry_recovers_only_exact_published_license_variants_without_rewriting_
     let (api, writer, mut plan) = start(&storage).await;
     let terms = "https://example.org/terms";
     plan["entries"][0]["attribution"] = json!({"license_url": terms});
-    let receipt = submit(&api, writer, &plan, 201).await;
-    let id = uuid(&receipt["project_id"]);
-    let status = working::status(&api, id, writer).await;
+    let (id, status) = import_for_retry(&api, writer, &plan).await;
     let directory = status["directory"].as_str().unwrap();
     let key = format!("{directory}/project.json");
     let original =
@@ -122,9 +132,7 @@ async fn retry_never_accepts_a_url_in_place_of_license_text() {
     let (api, writer, mut plan) = start(&storage).await;
     let terms = "https://example.org/terms";
     plan["entries"][0]["attribution"]["license_url"] = json!(terms);
-    let receipt = submit(&api, writer, &plan, 201).await;
-    let id = uuid(&receipt["project_id"]);
-    let status = working::status(&api, id, writer).await;
+    let (id, status) = import_for_retry(&api, writer, &plan).await;
     let directory = status["directory"].as_str().unwrap();
     let original =
         String::from_utf8(working::object(&storage, directory, "project.json").await).unwrap();

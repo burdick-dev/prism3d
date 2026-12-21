@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useAccess } from "../access";
 import { catalogAddress, mySpoolsAddress } from "./data/remembered-search";
-import { useStandaloneFilament } from "./host";
+import { useFilamentCapabilities, useStandaloneFilament } from "./host";
 import { Link } from "./link";
 
 export function StockChange({ children }: { children: ReactNode }) {
@@ -10,7 +10,7 @@ export function StockChange({ children }: { children: ReactNode }) {
 
 /** Printer-specific instructions don't apply to an inventory without printer integration. */
 export function WithPrinters({ children }: { children: ReactNode }) {
-  return useStandaloneFilament() ? null : children;
+  return useFilamentCapabilities().printers ? children : null;
 }
 
 export function ProductName() {

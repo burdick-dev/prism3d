@@ -5,7 +5,7 @@ import { useInvoiceModelChosen } from "../data/invoice-models";
 import { mySpoolsAddress } from "../data/remembered-search";
 import { useNarrow } from "../data/use-narrow";
 import { ProductName } from "../frame";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { Link } from "../link";
 import { INVOICE_READING } from "./ai-screens";
 
@@ -40,7 +40,7 @@ function notOneFile(files: ArrayLike<File>, hasFolder: boolean, allowAi: boolean
 /** 01 Document (Figma 729:202, 729:203): one purchase document. */
 export function Choose({ onFile }: { onFile: (file: File) => void }) {
   const narrow = useNarrow();
-  const allowAi = !useStandaloneFilament();
+  const allowAi = useFilamentCapabilities().invoiceAi;
   const chosen = useInvoiceModelChosen(allowAi);
   const detail = allowAi ? "One PDF, image or .eml file" : "One PDF or .eml file";
   const prompt = allowAi ? "Choose a file or take a photo" : "Choose a file";
@@ -151,7 +151,7 @@ const problems: Record<InvoiceProblem["code"], [string, string, string?]> = {
 
 /** Try another document (Figma 729:208–729:215): why, and how to recover. */
 export function Problem({ problem, onAgain }: { problem: InvoiceProblem; onAgain: () => void }) {
-  const standalone = useStandaloneFilament();
+  const { invoiceAi } = useFilamentCapabilities();
   const [title, recovery, parserOnly] = problems[problem.code];
   return (
     <Columns
@@ -159,7 +159,7 @@ export function Problem({ problem, onAgain }: { problem: InvoiceProblem; onAgain
         <section className="invoice-card" aria-labelledby="invoice-problem">
           <p className="invoice-eyebrow">Try another document</p>
           <h2 id="invoice-problem">{title}</h2>
-          <p role="alert">{standalone && parserOnly ? parserOnly : recovery}</p>
+          <p role="alert">{!invoiceAi && parserOnly ? parserOnly : recovery}</p>
           <div className="invoice-actions">
             <button type="button" className="pill primary" onClick={onAgain}>
               Choose another file

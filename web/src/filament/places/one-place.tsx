@@ -9,7 +9,7 @@ import { keys, refresh, useRead } from "../data/query";
 import { gridOf } from "../data/spots";
 import { unreadSpools } from "../data/use-spools";
 import { RecordDrying } from "../drying/record-drying";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { Link } from "../link";
 import { OnePlaceHeader } from "./one-place-header";
 import { type Change, Count, Opened, Results, ShowChips, Tools } from "./one-place-parts";
@@ -25,7 +25,7 @@ import "./places.css";
 function usePlace(which: string) {
   const { value, error } = useRead<Answer>(keys.place(which), () => getPlace(which));
   const reload = () => void refresh(keys.place(which));
-  if (useStandaloneFilament() && value && inPrinter(value.place)) {
+  if (!useFilamentCapabilities().printers && value && inPrinter(value.place)) {
     return { answer: null, error: "Place not found.", reload };
   }
   return { answer: value, error: error ? unreadSpools : null, reload };

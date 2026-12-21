@@ -8,7 +8,7 @@ import type { Spool as SpoolType } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useSpool } from "../data/use-spools";
 import { StockChange } from "../frame";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { LabelCard } from "../label-card";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
@@ -33,7 +33,7 @@ import "../places/places.css";
 
 /** The way back: Printers is the workshop's page, outside the filament app, so the browser opens it. */
 function BackLink({ printers }: { printers: boolean }) {
-  if (!useStandaloneFilament() && printers) {
+  if (useFilamentCapabilities().printers && printers) {
     return (
       <a className="back" href="/">
         ← Printers

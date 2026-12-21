@@ -1,6 +1,6 @@
 import { useArrivalFocus } from "../data/location";
 import { catalogAddress, mySpoolsAddress } from "../data/remembered-search";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { ADD_FROM_INVOICE } from "../invoice/add-from-invoice";
 import { Link } from "../link";
 import "../invoice/invoice.css";
@@ -11,7 +11,7 @@ import "../invoice/invoice.css";
  */
 export function ChooseStart() {
   const heading = useArrivalFocus<HTMLHeadingElement>();
-  const documents = useStandaloneFilament() ? "PDF or order email" : "PDF, receipt image or order email";
+  const documents = useFilamentCapabilities().invoiceAi ? "PDF, receipt image or order email" : "PDF or order email";
   return (
     <div className="add-from-invoice">
       <header className="filament-header">

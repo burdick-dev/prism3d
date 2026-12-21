@@ -1,6 +1,6 @@
 import { noFilters, outOfStock, type PlaceGroup, type SpoolFilters } from "../data/spool-filters";
 import type { Counts } from "../data/spools";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 
 export type Change = (next: Partial<SpoolFilters>, replace?: boolean) => void;
 
@@ -31,11 +31,11 @@ const narrowed = (filters: SpoolFilters) =>
  * Choosing the selected tile again shows every spool.
  */
 export function CountTiles({ counts, filters, change }: { counts: Counts; filters: SpoolFilters; change: Change }) {
-  const standalone = useStandaloneFilament();
+  const { printers } = useFilamentCapabilities();
   return (
     <div className="spool-counts">
       {tiles.map((tile) => {
-        if (standalone && tile.in === "printers") return null;
+        if (!printers && tile.in === "printers") return null;
         const on = !narrowed(filters) && chosen(tile, filters);
         return (
           <button

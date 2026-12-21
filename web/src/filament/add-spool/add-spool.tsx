@@ -1,7 +1,7 @@
 import { Banner } from "../../ui";
 import { useArrivalFocus } from "../data/location";
 import { useFilament } from "../data/use-catalog";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { Link } from "../link";
 import { Adding } from "./adding";
 import { ChooseStart } from "./choose-start";
@@ -32,12 +32,12 @@ export function addSpoolHref(filament: string, color: string, from = ""): string
  */
 export function AddSpool({ search }: { search: string }) {
   const params = new URLSearchParams(search);
-  const standalone = useStandaloneFilament();
+  const { printers } = useFilamentCapabilities();
   if (params.size === 0) return <ChooseStart />;
-  if (!standalone && params.has("printer")) return <AddFromSlot params={params} />;
+  if (printers && params.has("printer")) return <AddFromSlot params={params} />;
   if (params.has("custom")) return <CustomSpool params={params} />;
   if (params.has("like")) return <AddLike params={params} />;
-  if (standalone && !params.has("filament")) return <ChooseStart />;
+  if (!printers && !params.has("filament")) return <ChooseStart />;
   return <AddFromCatalog params={params} />;
 }
 

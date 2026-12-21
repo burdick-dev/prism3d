@@ -10,7 +10,7 @@ import { usePlaces } from "../data/use-places";
 import { unreadSpools } from "../data/use-spools";
 import { RecordDrying } from "../drying/record-drying";
 import { Sections, StockChange } from "../frame";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { Assignments } from "./assign-spool";
 import { EditOrder } from "./edit-order";
 import { NotPlacedCard } from "./not-placed";
@@ -168,9 +168,9 @@ function PlacesHeader({
   onAdd: () => void;
 }) {
   const heading = useArrivalFocus<HTMLHeadingElement>();
-  const detail = useStandaloneFilament()
-    ? "Where every spool is: shelves, cabinets and dryers."
-    : "Where every spool is: shelves, cabinets, dryers, AMS units and printers.";
+  const detail = useFilamentCapabilities().printers
+    ? "Where every spool is: shelves, cabinets, dryers, AMS units and printers."
+    : "Where every spool is: shelves, cabinets and dryers.";
   return (
     <header className="filament-header spools-header">
       <div>

@@ -1,7 +1,7 @@
 import { Chip } from "../catalog/filters";
 import { outOfStock, type SpoolFilters } from "../data/spool-filters";
 import type { Counts } from "../data/spools";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { type Change, everySpool, showsEverySpool } from "./counts";
 
 type Choice = {
@@ -70,9 +70,9 @@ export function ShowRow({
   narrow: boolean;
   change: Change;
 }) {
-  const standalone = useStandaloneFilament();
+  const { printers } = useFilamentCapabilities();
   const shown = choices(filters).filter(
-    (choice) => !(standalone && choice.count === "in_printers") && counts[choice.count] > 0 && !(narrow && choice.wide),
+    (choice) => (printers || choice.count !== "in_printers") && counts[choice.count] > 0 && !(narrow && choice.wide),
   );
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.

@@ -2,7 +2,7 @@ import { Banner } from "../../ui";
 import { counted } from "../data/format";
 import { MY_SPOOLS } from "../data/remembered-search";
 import { ProductName, WithPrinters } from "../frame";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { Link } from "../link";
 import { LabelLink } from "../receive/label-link";
 import { Discard, type Order, OrderAside } from "./arrival";
@@ -176,9 +176,9 @@ function InStock({ added, place }: { added: Added; place: string }) {
 
 /** Added on order (Figma 729:275): waiting for delivery, out of stock until received. */
 function Waiting({ added }: { added: Added }) {
-  const note = useStandaloneFilament()
-    ? "No place, stock, drying or usage until receipt."
-    : "No place, stock, drying, usage or AMS matching until receipt.";
+  const note = useFilamentCapabilities().printers
+    ? "No place, stock, drying, usage or AMS matching until receipt."
+    : "No place, stock, drying or usage until receipt.";
   return (
     <section className="invoice-card" aria-labelledby="invoice-added">
       <h2 id="invoice-added">Waiting for delivery</h2>

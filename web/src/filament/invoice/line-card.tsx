@@ -1,6 +1,6 @@
 import { counted, weight } from "../data/format";
 import { type InvoiceColor, type InvoiceLine, money } from "../data/invoice";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { Swatch } from "../swatch";
 import type { Screen } from "./edits";
 
@@ -13,7 +13,7 @@ type Props = { at: number; line: InvoiceLine; currency: string | null; onScreen:
  * changed about it. A bundle is a `BundleCard`.
  */
 export function LineCard({ at, line, currency, onScreen }: Props) {
-  const withPrinters = !useStandaloneFilament();
+  const withPrinters = useFilamentCapabilities().printers;
   const { match } = line;
   const label = `${twoDigits(at)} / ${eyebrow(line)}`;
   return (

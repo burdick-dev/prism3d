@@ -6,3 +6,12 @@ export const StandaloneFilament = createContext(false);
 export function useStandaloneFilament() {
   return useContext(StandaloneFilament);
 }
+
+// A local deployment has inventory and sign-in today. Climate (#492) and
+// personal AI (#493) can be added independently of the printer integration.
+const workshop = { printers: true, climate: true, invoiceAi: true };
+const selfHosted = { printers: false, climate: false, invoiceAi: false };
+
+export function useFilamentCapabilities() {
+  return useStandaloneFilament() ? selfHosted : workshop;
+}

@@ -9,7 +9,7 @@ import {
   readInvoice,
 } from "../data/invoice";
 import { useArrivalFocus } from "../data/location";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { AiFailed, failedScreen } from "./ai-failed";
 import { type AiOutcome, type AiResult, readWithModels } from "./ai-flow";
 import { AiReading } from "./ai-screens";
@@ -99,7 +99,7 @@ function stepTitle(step: Step) {
  * Nothing is stored: the file is never kept, and the review only shows what an import would add.
  */
 export function AddFromInvoice() {
-  const allowAi = !useStandaloneFilament();
+  const allowAi = useFilamentCapabilities().invoiceAi;
   const [step, setStep] = useState<Step>({ kind: "choose" });
   // A screen the review opens names the page; null is the step's own title.
   const [title, setTitle] = useState<string | null>(null);

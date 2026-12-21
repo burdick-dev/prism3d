@@ -3,7 +3,7 @@ import { Banner } from "../../ui";
 import { day } from "../data/format";
 import { addTag, removeTag } from "../data/spool-changes";
 import type { Spool, SpoolTag } from "../data/spools";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { SpoolDialog } from "./dialog";
 
 /** "6A1F…C2D0": a long ID's start and end, as a phone or a Bambu tray shows it. */
@@ -33,9 +33,9 @@ export function Tags({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const archived = spool.archived_at !== null;
-  const standalone = useStandaloneFilament();
-  const tags = standalone ? spool.tags.filter((tag) => tag.kind === "nfc") : spool.tags;
-  const untagged = !standalone && !archived && !tags.some((tag) => tag.kind !== "nfc" && !tag.released_at);
+  const { printers } = useFilamentCapabilities();
+  const tags = printers ? spool.tags : spool.tags.filter((tag) => tag.kind === "nfc");
+  const untagged = printers && !archived && !tags.some((tag) => tag.kind !== "nfc" && !tag.released_at);
   const remove = async (tag: SpoolTag) => {
     setBusy(true);
     const changed = await removeTag(spool.code, tag.id);
@@ -158,9 +158,9 @@ export function AddTag({
     <SpoolDialog
       title="Add a tag"
       detail={
-        useStandaloneFilament()
-          ? "An NFC tag stuck on this spool."
-          : "An NFC tag stuck on this spool. RFID tags are linked by the printer when the spool is loaded."
+        useFilamentCapabilities().printers
+          ? "An NFC tag stuck on this spool. RFID tags are linked by the printer when the spool is loaded."
+          : "An NFC tag stuck on this spool."
       }
       className="add-tag"
       onClose={close}

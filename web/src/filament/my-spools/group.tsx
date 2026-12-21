@@ -4,7 +4,7 @@ import { materialName } from "../../material";
 import { counted, grams, weight } from "../data/format";
 import { type Group, groupKey, HOLDING, type ListedSpool } from "../data/spools";
 import { StockChange } from "../frame";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { Link } from "../link";
 import { ListedCode } from "../listed-code";
 import { Meter } from "../meter";
@@ -43,7 +43,7 @@ function heading(group: Group): [string, string] {
 /** One filament's spools on My spools (Figma 729:267 for spools whose filament is to be chosen). */
 export function SpoolGroup({ group }: { group: Group }) {
   const [name, meta] = heading(group);
-  const hideMatching = useStandaloneFilament() && group.to_choose;
+  const hideMatching = !useFilamentCapabilities().printers && group.to_choose;
   return (
     <section className="spool-group" aria-label={name}>
       <header>

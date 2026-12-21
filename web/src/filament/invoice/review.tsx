@@ -2,7 +2,7 @@ import { useState } from "react";
 import { counted } from "../data/format";
 import { dayOf, type InvoiceLine, type InvoiceReview, money } from "../data/invoice";
 import { mySpoolsAddress } from "../data/remembered-search";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { Link } from "../link";
 import { BundleCard } from "./bundle-card";
 import { type Edit, type Edits, editedLines, isBundle, type Screen, spoolsOf, totalOf, withCount } from "./edits";
@@ -17,9 +17,9 @@ const readers: Record<NonNullable<InvoiceReview["vendor"]>, string> = {
 };
 
 /** Who read the file: a vendor's parser, or the person's model. */
-function readerOf(vendor: InvoiceReview["vendor"], standalone: boolean) {
+function readerOf(vendor: InvoiceReview["vendor"], invoiceAi: boolean) {
   if (!vendor) return "Read with AI";
-  return standalone ? readers[vendor] : `${readers[vendor]} · No AI`;
+  return invoiceAi ? `${readers[vendor]} · No AI` : readers[vendor];
 }
 
 type Props = {
@@ -94,7 +94,7 @@ type LinesProps = {
 };
 
 function Lines({ name, review, note, lines, edits, open, onAgain, onOpen, onScreen, onImport }: LinesProps) {
-  const reader = readerOf(review.vendor, useStandaloneFilament());
+  const reader = readerOf(review.vendor, useFilamentCapabilities().invoiceAi);
   const currency = review.order.currency;
   const card = (line: InvoiceLine, at: number) =>
     isBundle(line) ? (

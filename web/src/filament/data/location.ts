@@ -2,7 +2,7 @@
 // move between them.
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { CATALOG, MY_SPOOLS } from "./remembered-search";
 
 export type Place = { path: string; search: string };
@@ -36,7 +36,7 @@ export function usePlace(): Place {
   const current = useSyncExternalStore(subscribe, href);
   const url = new URL(current, window.location.origin);
   const path = url.pathname.replace(/\/+$/, "");
-  if (useStandaloneFilament()) {
+  if (!useFilamentCapabilities().printers) {
     // Don't remember a hidden filter or carry a printer slot through the catalog.
     if ((path === "/filament" || path === MY_SPOOLS) && url.searchParams.get("in") === "printers") {
       url.searchParams.delete("in");

@@ -3,7 +3,7 @@ import { Chip } from "../catalog/filters";
 import { brandsOf, sameBrand } from "../data/spool-brands";
 import { materialsOf, outOfStock, placeOptions, type SpoolFilters } from "../data/spool-filters";
 import type { Shelf } from "../data/spools";
-import { useStandaloneFilament } from "../host";
+import { useFilamentCapabilities } from "../host";
 import { Menu } from "../menu";
 import type { Change } from "./counts";
 
@@ -25,8 +25,8 @@ export function ChipRows({ narrow, ...props }: RowProps & { narrow: boolean }) {
 
 /** Keep all occupied places available even when another filter hides their spools. */
 function PlaceFilter({ shelf, filters, change }: RowProps) {
-  const standalone = useStandaloneFilament();
-  const places = placeOptions(shelf.groups).filter((option) => !standalone || option.group !== "printers");
+  const { printers } = useFilamentCapabilities();
+  const places = placeOptions(shelf.groups).filter((option) => printers || option.group !== "printers");
   const { place } = filters;
   const missing = place && !places.some(({ code }) => code === place);
   function pick(code: string) {

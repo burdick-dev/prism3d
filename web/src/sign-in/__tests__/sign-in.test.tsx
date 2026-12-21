@@ -23,7 +23,7 @@ describe("sign-in for personal projects", () => {
       { id: "p2", name: "Other" },
     ]);
     render(<SignIn />);
-    expect(screen.getByText(new RegExp(`${destination} requires sign-in`))).toBeTruthy();
+    expect(screen.getByText(`${destination} requires sign-in`, { exact: false })).toBeTruthy();
     const provider = await screen.findByRole("link", { name: "Continue with Workshop" });
     expect(new URL((provider as HTMLAnchorElement).href).searchParams.get("next")).toBe(next);
   });

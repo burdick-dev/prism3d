@@ -71,8 +71,25 @@ function follow(document: Node, schema: Node, pointer: string, needed: boolean):
 
 /** Whether `template`, such as `/field/{entity_type}`, names `path`, such as `/field/spool`. */
 function names(template: string, path: string): boolean {
-  const pattern = template.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{[^/}]+\}/g, "[^/]+");
-  return new RegExp(`^${pattern}$`).test(path);
+  const segments = template.split("/");
+  const values = path.split("/");
+  return segments.length === values.length && segments.every((segment, i) => matchesSegment(segment, values[i]));
+}
+
+/** Each parameter consumes at least one character. Match the literals around it in order. */
+function matchesSegment(template: string, value: string): boolean {
+  const parts = template.split(/\{[^{}]+\}/);
+  if (parts.length === 1) return template === value;
+  const prefix = parts[0];
+  const suffix = parts[parts.length - 1];
+  if (!value.startsWith(prefix) || !value.endsWith(suffix)) return false;
+  let end = prefix.length;
+  for (const literal of parts.slice(1, -1)) {
+    const next = value.indexOf(literal, end + 1);
+    if (next === -1) return false;
+    end = next + literal.length;
+  }
+  return end < value.length - suffix.length;
 }
 
 /** The path item a call's path reaches: its own, or else a template that names it. */

@@ -170,7 +170,7 @@ async fn live(listener: TcpListener) {
 
 async fn websocket(cameras: Cameras, id: Uuid, url: Url, allowed: Arc<AtomicBool>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
+    let port = listener.local_addr().unwrap().port();
     let route = get(move |upgrade: WebSocketUpgrade| async move {
         upgrade.on_upgrade(move |socket| async move {
             let check = || {
@@ -186,7 +186,7 @@ async fn websocket(cameras: Cameras, id: Uuid, url: Url, allowed: Arc<AtomicBool
     });
     let app = Router::new().route("/", route);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    format!("ws://{address}/")
+    format!("ws://127.0.0.1:{port}/")
 }
 
 async fn reject_changed_snapshot(cameras: &Cameras, id: Uuid, url: &Url, revoked: bool) {

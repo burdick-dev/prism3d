@@ -27,6 +27,60 @@ async fn attach(api: &Api, writer: Uuid, plan: &Value) -> Response {
 }
 
 #[tokio::test]
+async fn numbered_revision_holds_use_only_the_exact_attachments_inspected_plates() {
+    use project_service::retention::{Change, Error, Reference, State, Target};
+
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let api = &case.api;
+    let bytes = package(&[("Metadata/plate_3.gcode", TOOLPATH)]);
+    let source = stage(api, case.writer, &case.imported, FILE_NAME, &bytes).await;
+    let plan = intent(&case.imported, &source);
+    let saved = response_json(attach(api, case.writer, &plan).await, 201).await;
+    let revision = uuid(&saved["entries"][0]["revision_id"]);
+    let reference = |revision, number| Reference {
+        id: Uuid::new_v4(),
+        profile: case.writer,
+        target: Target::RevisionPlate {
+            project: case.id,
+            revision,
+            number,
+        },
+    };
+    let pool = api.pool();
+    let inspected = reference(revision, 3);
+    assert_eq!(inspected.acquire(pool).await.unwrap(), State::Pending);
+    assert!(matches!(
+        reference(revision, 1).acquire(pool).await,
+        Err(Error::Unavailable)
+    ));
+    let whole = Reference {
+        target: Target::Revision {
+            project: case.id,
+            revision,
+        },
+        ..inspected
+    };
+    assert!(matches!(
+        whole.apply(pool, Change::Cancel).await,
+        Err(Error::Unavailable)
+    ));
+    // An edit can share the same filename, file kind and bytes without having
+    // gone through artifact inspection. Do not inherit the parent's plate list.
+    let edit = revisions::upload(Uuid::new_v4(), FILE_NAME, &bytes, Some(revision));
+    let child = case.save(edit, 201).await;
+    let uninspected = reference(uuid(&child["revision_id"]), 3);
+    assert!(matches!(
+        uninspected.acquire(pool).await,
+        Err(Error::Unavailable)
+    ));
+    assert_eq!(
+        inspected.apply(pool, Change::Start).await.unwrap(),
+        State::Live
+    );
+}
+
+#[tokio::test]
 async fn a_confirmed_plate_starts_one_sliced_history_with_private_provenance() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;

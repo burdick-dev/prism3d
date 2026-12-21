@@ -7,8 +7,22 @@ use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Target {
-    Revision { project: Uuid, revision: Uuid },
+    Revision {
+        project: Uuid,
+        revision: Uuid,
+    },
     Artifact(Uuid),
+    /// A numbered toolpath on this exact inspected Library attachment.
+    RevisionPlate {
+        project: Uuid,
+        revision: Uuid,
+        number: u32,
+    },
+    /// A numbered toolpath in the submitter's inspected standalone package.
+    ArtifactPlate {
+        artifact: Uuid,
+        number: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -69,34 +83,59 @@ impl State {
 impl Target {
     fn ids(self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
         match self {
-            Self::Revision { project, revision } => (Some(project), Some(revision), None),
-            Self::Artifact(id) => (None, None, Some(id)),
+            Self::Revision { project, revision }
+            | Self::RevisionPlate {
+                project, revision, ..
+            } => (Some(project), Some(revision), None),
+            Self::Artifact(id) | Self::ArtifactPlate { artifact: id, .. } => (None, None, Some(id)),
+        }
+    }
+
+    fn plate_number(self) -> Option<i64> {
+        match self {
+            Self::RevisionPlate { number, .. } | Self::ArtifactPlate { number, .. } => {
+                Some(number.into())
+            }
+            Self::Revision { .. } | Self::Artifact(_) => None,
         }
     }
 
     async fn authorize(self, tx: &mut PgTransaction<'_>, profile: Uuid) -> Result<(), Error> {
         let row = match self {
-            Self::Revision { project, revision } => {
+            Self::Revision { project, revision }
+            | Self::RevisionPlate {
+                project, revision, ..
+            } => {
                 sqlx::query(
                     "select r.id from projects p
                      join project_members m on m.project_id=p.id
                      join project_files f on f.project_id=p.id
                      join project_file_revisions r on r.file_id=f.id
                      where p.id=$1 and r.id=$2 and m.profile_id=$3 and m.access='write'
-                       and r.original is not null for share of p,m",
+                       and r.original is not null
+                       and ($4::bigint is null or exists (
+                           select from project_artifacts a where a.id=r.source_artifact_id
+                             and a.kind='sliced_3mf' and a.original=r.original
+                             and a.plates @> jsonb_build_array(jsonb_build_object('number',$4))))
+                     for share of p,m",
                 )
                 .bind(project)
                 .bind(revision)
                 .bind(profile)
+                .bind(self.plate_number())
                 .fetch_optional(&mut **tx)
                 .await?
             }
-            Self::Artifact(id) => {
+            Self::Artifact(id) | Self::ArtifactPlate { artifact: id, .. } => {
                 sqlx::query(
-                    "select id from project_artifacts where id=$1 and profile_id=$2 for share",
+                    "select id from project_artifacts where id=$1 and profile_id=$2
+                       and ($3::bigint is null or (kind='sliced_3mf'
+                         and plates @> jsonb_build_array(jsonb_build_object('number',$3))))
+                     for share",
                 )
                 .bind(id)
                 .bind(profile)
+                .bind(self.plate_number())
                 .fetch_optional(&mut **tx)
                 .await?
             }
@@ -119,14 +158,16 @@ impl Reference {
         self.target.authorize(tx, self.profile).await?;
         let (project, revision, artifact) = self.target.ids();
         sqlx::query(
-            "insert into project_production_references(id,profile_id,project_id,revision_id,artifact_id)
-             values ($1,$2,$3,$4,$5) on conflict (id) do nothing",
+            "insert into project_production_references
+             (id,profile_id,project_id,revision_id,artifact_id,plate_number)
+             values ($1,$2,$3,$4,$5,$6) on conflict (id) do nothing",
         )
         .bind(self.id)
         .bind(self.profile)
         .bind(project)
         .bind(revision)
         .bind(artifact)
+        .bind(self.target.plate_number())
         .execute(&mut **tx)
         .await?;
         self.lock(tx).await?.ok_or(Error::Conflict)
@@ -140,13 +181,15 @@ impl Reference {
         sqlx::query_scalar(
             "select state from project_production_references where id=$1 and profile_id=$2
              and project_id is not distinct from $3 and revision_id is not distinct from $4
-             and artifact_id is not distinct from $5 for update",
+             and artifact_id is not distinct from $5
+             and plate_number is not distinct from $6 for update",
         )
         .bind(self.id)
         .bind(self.profile)
         .bind(project)
         .bind(revision)
         .bind(artifact)
+        .bind(self.target.plate_number())
         .fetch_optional(&mut **tx)
         .await
     }

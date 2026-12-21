@@ -227,7 +227,7 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
     tokio::spawn(filament_service::serve(listener, router));
     let client = Client::builder().redirect(Policy::none()).build().unwrap();
     for path in [
-        "/login",
+        "/login?next=/library",
         "/filament",
         "/filament/places",
         "/filament/s/K7Q2M",
@@ -240,6 +240,10 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
             "{path}"
         );
         assert!(body.contains("<title>Filament by Prism3D</title>"));
+        if path.starts_with("/login") {
+            assert!(body.contains("Back to Filament"));
+            assert!(!body.contains("Library"));
+        }
     }
     let url = format!("{base}/settings?category=filament");
     let denied = client

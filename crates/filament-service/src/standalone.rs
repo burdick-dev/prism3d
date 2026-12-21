@@ -55,6 +55,7 @@ pub async fn host(
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
     Ok(Host {
+        product: prism3d_identity::Product::Filament,
         pool,
         session_key: Arc::new(key),
         public_url: settings.public_url.clone(),

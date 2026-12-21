@@ -93,7 +93,7 @@ async fn change_sign_in_policy(
         .begin()
         .await
         .map_err(internal("sign-in policy change"))?;
-    let passkeys = relying_party(&state.public_url).is_some();
+    let passkeys = relying_party(&state).is_some();
     check_policy_change(&mut tx, caller.as_ref(), body.required, passkeys).await?;
     policy::set_required(&mut tx, body.required)
         .await

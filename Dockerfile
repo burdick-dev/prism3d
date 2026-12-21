@@ -17,7 +17,7 @@ RUN set -eu; \
     done; \
     cargo build --release --locked -p prism3d -p filament-service; \
     cargo build --release --locked -p project-service; \
-    cargo clean --release -p prism3d -p filament -p filament-service -p project-service; \
+    cargo clean --release -p prism3d -p prism3d-identity -p filament -p filament-service -p project-service; \
     rm -r crates
 
 # Cargo parses every workspace member even when building only one service.
@@ -36,7 +36,7 @@ RUN set -eu; \
 # with their service. Integration tests and test-support don't ship.
 FROM rust-source AS rust
 COPY --parents --exclude=crates/*/tests --exclude=crates/filament-service/api \
-    crates/prism3d crates/filament crates/filament-service ./
+    crates/prism3d crates/identity crates/filament crates/filament-service ./
 RUN cargo build --release --locked -p prism3d -p filament-service
 
 FROM rust-source AS project-rust

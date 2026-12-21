@@ -1,0 +1,80 @@
+//! The identity a host forwards to its private services after admission (ADR 0015).
+//! These headers are not credentials. Only read them behind a proxy that removes
+//! client-supplied values and forwards the session check's decision.
+
+use http::{HeaderMap, HeaderValue};
+use uuid::Uuid;
+
+const ROLE: &str = "x-prism3d-role";
+const PROFILE: &str = "x-prism3d-profile";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForwardedIdentity {
+    Guest,
+    Member(Uuid),
+    Admin(Uuid),
+}
+
+impl ForwardedIdentity {
+    /// Create a fresh set of identity headers, never copying the browser's headers.
+    pub fn headers(self) -> HeaderMap {
+        let (role, profile) = match self {
+            Self::Guest => ("guest", None),
+            Self::Member(id) => ("member", Some(id)),
+            Self::Admin(id) => ("admin", Some(id)),
+        };
+        let mut headers = HeaderMap::new();
+        headers.insert(ROLE, HeaderValue::from_static(role));
+        if let Some(id) = profile {
+            headers.insert(
+                PROFILE,
+                id.to_string().parse().expect("UUID is a header value"),
+            );
+        }
+        headers
+    }
+
+    /// Guest is an explicit admission decision. Missing or ambiguous headers
+    /// are not a decision, even when the request would only read inventory.
+    pub fn from_headers(headers: &HeaderMap) -> Option<Self> {
+        let profile = || Uuid::parse_str(one(headers, PROFILE)?).ok();
+        match one(headers, ROLE)? {
+            "guest" if !headers.contains_key(PROFILE) => Some(Self::Guest),
+            "member" => Some(Self::Member(profile()?)),
+            "admin" => Some(Self::Admin(profile()?)),
+            _ => None,
+        }
+    }
+}
+
+fn one<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?.to_str().ok()?;
+    values.next().is_none().then_some(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn admission_round_trips_only_the_role_and_applicable_profile() {
+        let id = Uuid::from_u128(42);
+        for caller in [
+            ForwardedIdentity::Guest,
+            ForwardedIdentity::Member(id),
+            ForwardedIdentity::Admin(id),
+        ] {
+            let headers = caller.headers();
+            assert_eq!(ForwardedIdentity::from_headers(&headers), Some(caller));
+            assert_eq!(
+                headers.len(),
+                if caller == ForwardedIdentity::Guest {
+                    1
+                } else {
+                    2
+                }
+            );
+        }
+    }
+}

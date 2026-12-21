@@ -46,13 +46,15 @@ async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_p
     assert_eq!(response.text().await.expect("body"), "ok");
 
     // With no catalog it still starts, and its catalog is empty.
-    let overview: serde_json::Value =
-        reqwest::get(format!("http://{address}/api/filament/catalog"))
-            .await
-            .expect("request")
-            .json()
-            .await
-            .expect("json");
+    let overview: serde_json::Value = reqwest::Client::new()
+        .get(format!("http://{address}/api/filament/catalog"))
+        .header("x-prism3d-role", "guest")
+        .send()
+        .await
+        .expect("request")
+        .json()
+        .await
+        .expect("json");
     assert_eq!(overview["filament_count"], 0);
     assert_eq!(overview["version"], serde_json::Value::Null);
 
@@ -190,7 +192,10 @@ async fn standalone_starts_on_empty_postgres_and_never_falls_back_to_a_workshop(
     let (listener, router) = filament_service::start(&config).await.expect("start");
     let address = listener.local_addr().unwrap();
     tokio::spawn(filament_service::serve(listener, router));
-    let response = reqwest::get(format!("http://{address}/api/filament/places"))
+    let response = reqwest::Client::new()
+        .get(format!("http://{address}/api/filament/places"))
+        .header("x-prism3d-role", "guest")
+        .send()
         .await
         .expect("places");
     assert_eq!(response.status(), 200);

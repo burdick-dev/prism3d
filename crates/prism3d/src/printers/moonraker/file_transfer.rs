@@ -7,10 +7,14 @@ use reqwest::{Client, Response, StatusCode, multipart};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{request, u1_metadata, with_key};
+use super::{details, request, u1_metadata, with_key};
 use crate::printers::protocol::Target;
 use crate::production::Error;
-use crate::production::u1::{Blocker, Slice};
+use crate::production::u1::{Blocker, Slice, Span};
+
+const SMALL_RESPONSE: usize = 64 * 1024;
+const U1_SETTINGS_RESPONSE: usize = 1024 * 1024;
+const EXTRUDERS: [&str; 4] = ["extruder", "extruder1", "extruder2", "extruder3"];
 
 pub(in crate::printers) struct FileTransfer<'a> {
     http: Client,
@@ -56,7 +60,8 @@ impl<'a> FileTransfer<'a> {
             url.push_str(
                 "&print_task_config=extruder_map_table,filament_type,filament_exist\
                           &extruder=nozzle_diameter&extruder1=nozzle_diameter\
-                          &extruder2=nozzle_diameter&extruder3=nozzle_diameter",
+                          &extruder2=nozzle_diameter&extruder3=nozzle_diameter\
+                          &toolhead=axis_minimum,axis_maximum&configfile=settings",
             );
         }
         let response = request(&self.http, &url, self.target.secret)
@@ -64,7 +69,14 @@ impl<'a> FileTransfer<'a> {
             .send()
             .await
             .map_err(|_| Error::Unavailable)?;
-        let body = json(response, StatusCode::OK).await?;
+        // Klipper settings include the entire configuration, not just heaters.
+        // They never leave this probe or change the upload receipt budget.
+        let limit = if slice.is_some() {
+            U1_SETTINGS_RESPONSE
+        } else {
+            SMALL_RESPONSE
+        };
+        let body = json(response, StatusCode::OK, limit).await?;
         let status = &body["result"]["status"];
         if status["webhooks"]["state"] != "ready"
             || status["print_stats"]["state"] != "standby"
@@ -101,7 +113,7 @@ impl<'a> FileTransfer<'a> {
             .send()
             .await
             .map_err(|_| Error::Unverified)?;
-        let receipt = json(response, StatusCode::CREATED).await?;
+        let receipt = json(response, StatusCode::CREATED, SMALL_RESPONSE).await?;
         check_receipt(&receipt, &filename, size)
     }
 
@@ -145,7 +157,7 @@ fn check_u1(status: &Value, slice: &Slice) -> Result<(), Blocker> {
     if mapping.len() != 32 || mapping[slice.tool].as_u64() != Some(slice.tool as u64) {
         return Err(Blocker::Mapping);
     }
-    let name = ["extruder", "extruder1", "extruder2", "extruder3"][slice.tool];
+    let name = EXTRUDERS[slice.tool];
     let diameter = u1_metadata::diameter(&status[name]["nozzle_diameter"]);
     if diameter != Some(f64::from(slice.nozzle_microns.get()) / 1000.0) {
         return Err(Blocker::Nozzle);
@@ -158,6 +170,48 @@ fn check_u1(status: &Value, slice: &Slice) -> Result<(), Blocker> {
             .is_some_and(|kind| kind.trim().eq_ignore_ascii_case(&slice.material))
     {
         return Err(Blocker::Filament);
+    }
+    check_limits(status, slice)
+}
+
+fn check_limits(status: &Value, slice: &Slice) -> Result<(), Blocker> {
+    let motion = details::motion(status).ok_or(Blocker::Limits)?;
+    let low = motion.minimum.ok_or(Blocker::Limits)?;
+    let high = motion.maximum.ok_or(Blocker::Limits)?;
+    for (axis, span) in slice.envelope.xyz.iter().enumerate() {
+        if !span.fits(low[axis], high[axis])? {
+            return Err(Blocker::Volume);
+        }
+    }
+    let settings = &status["configfile"]["settings"];
+    check_heater(&settings["heater_bed"], slice.envelope.bed, Blocker::Bed)?;
+    for (index, targets) in slice.envelope.nozzles.iter().enumerate() {
+        if targets.is_some() {
+            check_heater(&settings[EXTRUDERS[index]], *targets, Blocker::Hotend)?;
+        }
+    }
+    let selected = &settings[EXTRUDERS[slice.tool]];
+    let floor = selected["min_extrude_temp"]
+        .as_f64()
+        .filter(|v| *v > 0.0)
+        .ok_or(Blocker::Limits)?;
+    let maximum = selected["max_temp"].as_f64().ok_or(Blocker::Limits)?;
+    if !slice.envelope.extrusion.fits(floor, maximum)? {
+        return Err(Blocker::Hotend);
+    }
+    Ok(())
+}
+
+fn check_heater(section: &Value, targets: Option<Span>, blocker: Blocker) -> Result<(), Blocker> {
+    let min = section["min_temp"].as_f64().ok_or(Blocker::Limits)?;
+    let max = section["max_temp"].as_f64().ok_or(Blocker::Limits)?;
+    if min >= max || max <= 0.0 {
+        return Err(Blocker::Limits);
+    }
+    if let Some(span) = targets
+        && !span.fits(min, max)?
+    {
+        return Err(blocker);
     }
     Ok(())
 }
@@ -185,13 +239,13 @@ fn check_receipt(receipt: &Value, filename: &str, size: u64) -> Result<(), Error
     Ok(())
 }
 
-async fn json(mut response: Response, status: StatusCode) -> Result<Value, Error> {
+async fn json(mut response: Response, status: StatusCode, limit: usize) -> Result<Value, Error> {
     if response.status() != status {
         return Err(Error::Unverified);
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| Error::Unverified)? {
-        if body.len() + chunk.len() > 64 * 1024 {
+        if body.len() + chunk.len() > limit {
             return Err(Error::Unverified);
         }
         body.extend_from_slice(&chunk);

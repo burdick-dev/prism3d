@@ -2288,6 +2288,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "jsonschema",
+ "prism3d-identity",
  "reqwest 0.12.28",
  "resvg 0.50.0",
  "rqrr",
@@ -4852,6 +4853,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "openh264",
  "p256",
+ "prism3d-identity",
  "project-service",
  "rcgen",
  "reqwest 0.12.28",
@@ -4884,6 +4886,14 @@ dependencies = [
  "uuid",
  "webauthn-rs",
  "x509-parser 0.18.1",
+]
+
+[[package]]
+name = "prism3d-identity"
+version = "0.1.0"
+dependencies = [
+ "http 1.6.0",
+ "uuid",
 ]
 
 [[package]]

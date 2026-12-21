@@ -34,17 +34,10 @@ pub(super) async fn read(http: &reqwest::Client, url: &Url, feed: &Feed) -> Fail
 /// Unlike a manually entered page, only request the validated stream itself.
 /// No proxy, redirects, credentials, sibling guesses or logged URL.
 pub(super) async fn discovered(url: &Url, peer: std::net::IpAddr, feed: &Feed) -> Failure {
-    let Some(host) = url.host_str() else {
+    let Some(client) = super::pinned_http(url, peer) else {
         return Failure::Unsupported;
     };
-    // Keep the configured Host / certificate name, but never resolve it
-    // again. IP literals were already compared to this same direct peer.
-    let Ok(http) = reqwest::Client::builder()
-        .no_proxy()
-        .resolve(host, (peer, 0).into())
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-    else {
+    let Ok(http) = client.build() else {
         return Failure::Unreachable;
     };
     let Ok(response) = get(&http, url.clone(), None).await else {
@@ -225,6 +218,30 @@ mod tests {
             Some(&b"\xFF\xD8whole\xFF\xD9"[..])
         );
         assert!(buffer.is_empty());
+    }
+
+    #[tokio::test]
+    async fn discovered_streams_still_relay_frames_but_do_not_follow_redirects() {
+        use axum::{Router, response::Redirect, routing::get};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let peer = listener.local_addr().unwrap();
+        let stream = get(|| async {
+            (
+                [("content-type", "multipart/x-mixed-replace; boundary=frame")],
+                &b"--frame\r\n\r\n\xff\xd8frame\xff\xd9"[..],
+            )
+        });
+        let app = Router::new().route("/webcam/stream.mjpg", stream).route(
+            "/redirect",
+            get(|| async { Redirect::temporary("/webcam/stream.mjpg") }),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        for (path, shows) in [("/webcam/stream.mjpg", true), ("/redirect", false)] {
+            let feed = Feed::new();
+            let url = Url::parse(&format!("http://{peer}{path}")).unwrap();
+            discovered(&url, peer.ip(), &feed).await;
+            assert_eq!(feed.showing(), shows);
+        }
     }
 
     /// A camera that answers as MJPEG but sends only part headers, a chunk a second.

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { cameraCertificateMessage, cameraFailure, type FeedState, playStream } from "../data/camera-stream";
+import { cameraCertificateMessage, cameraFailure, cameraPath, type FeedState, playStream } from "../data/camera-stream";
 import type { Camera } from "../data/printers";
 import type { useZoom } from "./zoom";
 
@@ -52,12 +52,14 @@ function zoomAttributes(zoom: AttemptProps["zoom"]) {
 /** One playback attempt; retry remounts these frames without replacing the fullscreen surface. */
 export function CameraFrames({ camera, state, ...attempt }: AttemptProps & { camera: Camera; state: FeedState }) {
   const visible = state === "connecting" || state === "live";
-  if (camera.kind === "rtsp") return <RtspFrames {...attempt} visible={visible} buddy={camera.buddy} />;
   if (camera.kind === "mjpeg") return <MjpegFrames {...attempt} visible={visible} />;
+  if (visible && (camera.kind === "rtsp" || camera.kind === "webrtc")) {
+    return <StreamFrames {...attempt} buddy={camera.buddy} />;
+  }
   return null;
 }
 
-function RtspFrames({ printerId, visible, onState, zoom, buddy }: FrameProps & { buddy?: Camera["buddy"] }) {
+function StreamFrames({ printerId, onState, zoom, buddy }: AttemptProps & { buddy?: Camera["buddy"] }) {
   const video = useRef<HTMLVideoElement>(null);
   const binding = buddy?.printerId;
   const camera = buddy?.cameraId;
@@ -68,7 +70,6 @@ function RtspFrames({ printerId, visible, onState, zoom, buddy }: FrameProps & {
     return playStream(printerId, video.current, onState, source);
   }, [printerId, onState, binding, camera]);
 
-  if (!visible) return null;
   return <video ref={video} muted autoPlay playsInline aria-label="Live camera" {...zoomAttributes(zoom)} />;
 }
 
@@ -78,13 +79,15 @@ function MjpegFrames({ printerId, visible, onState, zoom }: FrameProps) {
 
   useEffect(() => {
     const shown = image.current;
+    if (!shown) return;
     current.current = true;
+    shown.src = `${cameraPath(printerId)}/mjpeg`;
     return () => {
       current.current = false;
       // Taking an image out of the page doesn't stop the browser's request; clearing the source does.
-      shown?.removeAttribute("src");
+      shown.removeAttribute("src");
     };
-  }, []);
+  }, [printerId]);
 
   function diagnoseFailure() {
     onState("unreachable");
@@ -98,7 +101,6 @@ function MjpegFrames({ printerId, visible, onState, zoom }: FrameProps) {
   return (
     <img
       ref={image}
-      src={`/api/printers/${encodeURIComponent(printerId)}/camera/mjpeg`}
       alt="Live camera"
       draggable={false}
       {...zoomAttributes(zoom)}

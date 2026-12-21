@@ -5,7 +5,7 @@ use serde::Serialize;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use super::{Kind, View, kind, parse};
+use super::{Kind, View, kind, parse, source::Source};
 use crate::printers::moonraker::webcams::Webcam;
 
 #[derive(Clone, Debug, sqlx::FromRow)]
@@ -30,6 +30,21 @@ struct Choice {
     service: String,
     enabled: bool,
     kind: Option<Kind>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    mjpeg_fallback: bool,
+}
+
+impl Webcam {
+    fn kind(&self) -> Option<Kind> {
+        if self.signaling.is_some() {
+            return Some(Kind::Webrtc);
+        }
+        self.url.as_deref().and_then(parse).map(|url| kind(&url))
+    }
+
+    fn mjpeg_fallback(&self) -> bool {
+        self.signaling.is_some() && self.url.is_some()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -56,12 +71,21 @@ impl Discovery {
         self.devices()
             .iter()
             .enumerate()
-            .find(|(_, camera)| camera.uid == uid && camera.enabled && camera.url.is_some())
+            .find(|(_, camera)| camera.uid == uid && camera.playable())
     }
 
-    pub fn source(&self) -> Option<super::source::Source> {
+    pub fn source(&self) -> Option<Source> {
         let (_, camera) = self.selected()?;
-        Some(super::source::Source::Discovered {
+        if let Some(endpoint) = &camera.signaling {
+            return Some(Source::Webrtc {
+                endpoint: endpoint.clone(),
+                peer: camera.peer,
+                revision: self.webcam_revision,
+                uid: camera.uid.clone(),
+                fallback: camera.url.as_deref().and_then(parse),
+            });
+        }
+        Some(Source::Discovered {
             url: parse(camera.url.as_deref()?)?,
             peer: camera.peer,
         })
@@ -70,7 +94,8 @@ impl Discovery {
     pub fn view(&self) -> Option<View> {
         let (index, camera) = self.selected()?;
         Some(View {
-            kind: kind(&parse(camera.url.as_deref()?)?),
+            kind: camera.kind()?,
+            mjpeg_fallback: camera.mjpeg_fallback(),
             shown: camera.name.clone(),
             orientation: Some(Orientation {
                 rotation: camera.rotation,
@@ -89,11 +114,12 @@ impl Discovery {
             .unwrap_or_default()
             .into_iter()
             .map(|camera| Choice {
+                kind: camera.kind(),
+                mjpeg_fallback: camera.mjpeg_fallback(),
                 uid: camera.uid,
                 name: camera.name,
                 service: camera.service,
                 enabled: camera.enabled,
-                kind: camera.url.as_deref().and_then(parse).map(|url| kind(&url)),
             })
             .collect();
         Choices {

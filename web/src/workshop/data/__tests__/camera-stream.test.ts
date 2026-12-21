@@ -4,10 +4,12 @@ import { type FeedState, playStream } from "../camera-stream";
 /** A browser WebSocket stand-in that the test speaks through. */
 class FakeSocket {
   static last: FakeSocket;
+  static blocked = false;
   binaryType = "blob";
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
   constructor() {
+    if (FakeSocket.blocked) throw new DOMException("Blocked", "SecurityError");
     FakeSocket.last = this;
   }
   close() {}
@@ -34,6 +36,7 @@ class FakeBuffer extends EventTarget {
 
 class FakeMediaSource extends EventTarget {
   static buffer: FakeBuffer;
+  static full = false;
   static isTypeSupported() {
     return true;
   }
@@ -42,6 +45,7 @@ class FakeMediaSource extends EventTarget {
     queueMicrotask(() => this.dispatchEvent(new Event("sourceopen")));
   }
   addSourceBuffer() {
+    if (FakeMediaSource.full) throw new DOMException("No source buffers available", "QuotaExceededError");
     FakeMediaSource.buffer = new FakeBuffer();
     return FakeMediaSource.buffer;
   }
@@ -51,6 +55,8 @@ const scope = globalThis as unknown as Record<string, unknown>;
 const saved = { WebSocket: scope.WebSocket, MediaSource: scope.MediaSource, objectUrl: URL.createObjectURL };
 
 beforeEach(() => {
+  FakeSocket.blocked = false;
+  FakeMediaSource.full = false;
   scope.WebSocket = FakeSocket;
   scope.MediaSource = FakeMediaSource;
   URL.createObjectURL = () => "blob:camera";
@@ -82,4 +88,48 @@ test("a full buffer drops what was played and then takes the frame it refused", 
   expect(buffer.removed).toEqual([[0, 24]]);
   expect(buffer.appended).toEqual([frame]);
   expect(states).not.toContain("unplayable");
+});
+
+test("a browser that blocks the relay reports a playback failure", () => {
+  FakeSocket.blocked = true;
+  const states: FeedState[] = [];
+  const stop = playStream("1", playedVideo(), (state) => states.push(state));
+  expect(states).toEqual(["unplayable"]);
+  stop();
+});
+
+test("an unreadable relay response ends playback instead of waiting for a codec", () => {
+  const states: FeedState[] = [];
+  const stop = playStream("1", playedVideo(), (state) => states.push(state));
+  FakeSocket.last.say("not JSON");
+  expect(states).toEqual(["unplayable"]);
+  stop();
+});
+
+test("a browser that cannot allocate a source buffer reports a playback failure", async () => {
+  FakeMediaSource.full = true;
+  const states: FeedState[] = [];
+  const stop = playStream("1", playedVideo(), (state) => states.push(state));
+  FakeSocket.last.say(JSON.stringify({ codec: "avc1.42C00A" }));
+  await Promise.resolve();
+  expect(states).toEqual(["unplayable"]);
+  stop();
+});
+
+test("only the active buffer can fail the feed and an old playing event cannot revive it", async () => {
+  const states: FeedState[] = [];
+  const video = playedVideo();
+  const stop = playStream("1", video, (state) => states.push(state));
+  FakeSocket.last.say(JSON.stringify({ codec: "avc1.42C00A" }));
+  await Promise.resolve();
+  const old = FakeMediaSource.buffer;
+  FakeSocket.last.say(JSON.stringify({ codec: "avc1.42C01F" }));
+  await Promise.resolve();
+  old.dispatchEvent(new Event("error"));
+  expect(states).toEqual([]);
+  FakeMediaSource.buffer.dispatchEvent(new Event("error"));
+  video.dispatchEvent(new Event("playing"));
+  FakeSocket.last.onclose?.();
+  expect(states).toEqual(["unplayable"]);
+  stop();
 });

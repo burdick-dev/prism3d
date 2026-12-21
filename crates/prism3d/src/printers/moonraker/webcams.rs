@@ -23,12 +23,20 @@ pub(in crate::printers) struct Webcam {
     pub name: String,
     pub service: String,
     pub enabled: bool,
+    /// Direct media (including a U1's MJPEG alternative), never a signaling URL.
     pub url: Option<String>,
+    pub signaling: Option<webrtc::Endpoint>,
     pub peer: IpAddr,
     pub rotation: u16,
     pub flip_horizontal: bool,
     pub flip_vertical: bool,
     pub aspect_ratio: Option<String>,
+}
+
+impl Webcam {
+    pub fn playable(&self) -> bool {
+        self.enabled && (self.url.is_some() || self.signaling.is_some())
+    }
 }
 
 /// `None` means no trustworthy report. Only an explicit empty list means
@@ -177,12 +185,14 @@ impl Printer {
         } else {
             None
         };
+        let signaling = self.signaling(&entry);
         Some(Webcam {
             uid: entry.uid,
             name: entry.name,
             service,
             enabled: entry.enabled,
             url,
+            signaling,
             peer: self.peer.ip(),
             rotation: match entry.rotation {
                 Some(degrees @ (90 | 180 | 270)) => degrees as u16,
@@ -194,11 +204,13 @@ impl Printer {
         })
     }
 
+    fn verified_stream(&self, stream: &str) -> Option<Url> {
+        let url = resolve(&self.web, stream)?;
+        self.same_printer(&url).then_some(url)
+    }
+
     fn playable(&self, service: &str, stream: &str) -> Option<String> {
-        let mut url = resolve(&self.web, stream)?;
-        if !self.same_printer(&url) {
-            return None;
-        }
+        let mut url = self.verified_stream(stream)?;
         match (service, camera::kind(&url)) {
             // RTSP has no HTTP Host header or TLS name to preserve.
             ("rtsp", camera::Kind::Rtsp) => url.set_ip_host(self.peer.ip()).ok()?,
@@ -309,3 +321,5 @@ fn still_or_player(url: &Url) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+pub(in crate::printers) mod webrtc;

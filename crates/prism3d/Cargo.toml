@@ -27,10 +27,13 @@ openh264 = "0.9.10"
 prism3d-identity = { path = "../identity" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots", "stream"] }
 retina = "0.4.22"
+# webrtc-rs's sans-I/O core: the relay owns and constrains every ICE datagram.
+rtc = "0.21.4"
 roxmltree = "0.21"
 rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
 rust_decimal = { version = "1.43.0", features = ["db-postgres"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+sdp-types = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

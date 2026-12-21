@@ -51,6 +51,7 @@ fn preserves_order_identity_and_orientation_without_using_disabled_or_unsupporte
             service: "mjpeg".to_owned(),
             enabled: true,
             url: Some("http://printer.local/webcam/live.mjpg".to_owned()),
+            signaling: None,
             peer: "192.168.1.7".parse().unwrap(),
             rotation: 270,
             flip_horizontal: true,
@@ -61,6 +62,8 @@ fn preserves_order_identity_and_orientation_without_using_disabled_or_unsupporte
     assert!(!cameras[1].enabled);
     assert_eq!(cameras[2].service, "snapshot");
     assert_eq!(cameras[3].service, "webrtc-camerastreamer");
+    assert!(cameras[3].signaling.is_some());
+    assert!(cameras[3].playable());
     assert_eq!(cameras[4].service, "novel");
     assert!(cameras[1..6].iter().all(|camera| camera.url.is_none()));
     assert_eq!(cameras[6].uid, "front_2");

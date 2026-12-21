@@ -1,5 +1,5 @@
 /**
- * Plays an RTSP camera that Prism3D passes on as fragmented MP4 over a WebSocket: first the codec
+ * Plays RTSP and WebRTC cameras relayed by Prism3D as fragmented MP4 over a WebSocket: first the codec
  * as JSON text, then the init segment and one fragment per frame as binary messages. The video is
  * kept close to live by jumping ahead when it falls behind.
  */
@@ -64,6 +64,34 @@ export function streamUrl(printerId: string, buddy?: Camera["buddy"]) {
   return `${scheme}://${window.location.host}${cameraPath(printerId, buddy)}/stream`;
 }
 
+/** Drops video already played, keeping a second; says whether there was any to drop. */
+function makeRoom(video: HTMLVideoElement, buffer: SourceBuffer) {
+  const ranges = video.buffered;
+  if (ranges.length === 0 || video.currentTime - ranges.start(0) <= 1) return false;
+  buffer.remove(ranges.start(0), video.currentTime - 1);
+  return true;
+}
+
+/** Jumps ahead when the video lags, and drops what was played long ago. */
+function keepUp(video: HTMLVideoElement, buffer: SourceBuffer) {
+  const ranges = video.buffered;
+  if (ranges.length === 0) return;
+  const newest = ranges.end(ranges.length - 1);
+  if (newest - video.currentTime > MOST_BEHIND) video.currentTime = newest - 0.3;
+  const oldest = ranges.start(0);
+  if (video.currentTime - oldest > KEPT * 1.5) buffer.remove(oldest, video.currentTime - KEPT);
+}
+
+function openSocket(printerId: string, buddy?: Camera["buddy"]) {
+  try {
+    const socket = new WebSocket(streamUrl(printerId, buddy));
+    socket.binaryType = "arraybuffer";
+    return socket;
+  } catch {
+    return null;
+  }
+}
+
 /** Plays printer `printerId`'s camera in `video`, saying how it goes. Returns what stops it. */
 export function playStream(
   printerId: string,
@@ -72,23 +100,24 @@ export function playStream(
   buddy?: Camera["buddy"],
 ) {
   const Source = mediaSource();
-  if (!Source) {
+  const socket = Source && openSocket(printerId, buddy);
+  if (!Source || !socket) {
     onState("unplayable");
     return () => {};
   }
-  const socket = new WebSocket(streamUrl(printerId, buddy));
-  socket.binaryType = "arraybuffer";
   const queue: ArrayBuffer[] = [];
   let buffer: SourceBuffer | null = null;
   let objectUrl: string | null = null;
   let over = false;
 
-  function fail(state: FeedState) {
+  const fail = (state: FeedState) => {
     if (over) return;
     over = true;
     onState(state);
     socket.close();
-  }
+  };
+
+  const unplayable = () => fail("unplayable");
 
   function append() {
     if (!buffer || buffer.updating || queue.length === 0) return;
@@ -97,27 +126,28 @@ export function playStream(
       buffer.appendBuffer(piece);
     } catch (error) {
       // A full buffer makes room by dropping what was played, then takes the piece again.
-      if ((error as DOMException).name !== "QuotaExceededError" || !makeRoom()) return fail("unplayable");
+      if ((error as DOMException).name !== "QuotaExceededError" || !makeRoom(video, buffer)) return unplayable();
       queue.unshift(piece);
     }
   }
 
-  /** Drops video already played, keeping a second; says whether there was any to drop. */
-  function makeRoom() {
-    const ranges = video.buffered;
-    if (!buffer || ranges.length === 0 || video.currentTime - ranges.start(0) <= 1) return false;
-    buffer.remove(ranges.start(0), video.currentTime - 1);
-    return true;
-  }
-
-  /** Jumps ahead when the video lags, and drops what was played long ago. */
-  function keepUp() {
-    const ranges = video.buffered;
-    if (!buffer || ranges.length === 0) return;
-    const newest = ranges.end(ranges.length - 1);
-    if (newest - video.currentTime > MOST_BEHIND) video.currentTime = newest - 0.3;
-    const oldest = ranges.start(0);
-    if (video.currentTime - oldest > KEPT * 1.5) buffer.remove(oldest, video.currentTime - KEPT);
+  function openBuffer(source: MediaSource, type: string) {
+    let opened: SourceBuffer;
+    try {
+      opened = source.addSourceBuffer(type);
+    } catch {
+      return unplayable();
+    }
+    opened.addEventListener("error", () => {
+      if (buffer === opened) unplayable();
+    });
+    opened.addEventListener("updateend", () => {
+      if (over || buffer !== opened) return;
+      keepUp(video, opened);
+      append();
+    });
+    buffer = opened;
+    append();
   }
 
   /** Starts, or restarts after the camera's settings change, a source for `codec`. */
@@ -128,45 +158,49 @@ export function playStream(
     buffer = null;
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     const source = new Source();
-    objectUrl = URL.createObjectURL(source);
+    const url = URL.createObjectURL(source);
+    objectUrl = url;
     // Needed for ManagedMediaSource; harmless for MediaSource.
     video.disableRemotePlayback = true;
     video.src = objectUrl;
     source.addEventListener(
       "sourceopen",
       () => {
-        const opened = source.addSourceBuffer(type);
-        opened.addEventListener("updateend", () => {
-          keepUp();
-          append();
-        });
-        buffer = opened;
-        append();
+        if (over || url !== objectUrl) return;
+        openBuffer(source, type);
       },
       { once: true },
     );
   }
 
   socket.onmessage = (event: MessageEvent) => {
+    if (over) return;
     if (typeof event.data !== "string") {
       queue.push(event.data as ArrayBuffer);
       return append();
     }
-    const message = JSON.parse(event.data) as { codec?: string; error?: string };
-    if (message.error) return fail(failedAs(message.error));
-    if (message.codec) start(message.codec);
+    try {
+      const message = JSON.parse(event.data) as { codec?: string; error?: string };
+      if (message.error) return fail(failedAs(message.error));
+      if (message.codec) start(message.codec);
+    } catch {
+      unplayable();
+    }
   };
   socket.onclose = () => fail("unreachable");
   const playing = () => {
     if (!over) onState("live");
   };
   video.addEventListener("playing", playing);
+  video.addEventListener("error", unplayable);
 
   return () => {
     over = true;
     socket.onclose = null;
+    socket.onmessage = null;
     socket.close();
     video.removeEventListener("playing", playing);
+    video.removeEventListener("error", unplayable);
     video.removeAttribute("src");
     video.load();
     if (objectUrl) URL.revokeObjectURL(objectUrl);

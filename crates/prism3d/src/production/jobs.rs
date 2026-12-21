@@ -192,9 +192,7 @@ pub async fn decide(
     if prior.is_some() && !(prior == Some(Outcome::Accepted) && outcome == Outcome::Rejected) {
         return Err(Error::Conflict);
     }
-    if let Some(attempt) = super::transfer::recovery::attempted(&mut tx, job).await? {
-        attempt.require_outcome(outcome)?;
-    }
+    super::transfer::recovery::require_outcome(&mut tx, job, outcome).await?;
     sqlx::query(
         "update production_jobs set outcome=$2,rejection_reason=$3,decided_at=clock_timestamp()
          where id=$1",

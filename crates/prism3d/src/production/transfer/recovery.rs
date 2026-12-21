@@ -64,17 +64,22 @@ pub(in crate::production) struct Attempt {
     result: Option<StartResult>,
 }
 
-impl Attempt {
-    /// Losing access or recording an ordinary outcome cannot reconcile
-    /// an unknown start. A known non-start produced no plate to inspect.
-    pub(in crate::production) fn require_outcome(&self, outcome: Outcome) -> Result<(), Error> {
-        match (self.result, outcome) {
-            (None, _) => Err(Error::StartAttempted),
-            (Some(StartResult::NotStarted), Outcome::Accepted | Outcome::Rejected) => {
-                Err(Error::Conflict)
-            }
-            _ => Ok(()),
+/// Losing access or recording an ordinary outcome cannot reconcile an
+/// unknown start. A known non-start produced no plate to inspect.
+pub(in crate::production) async fn require_outcome(
+    db: &mut PgConnection,
+    job: Uuid,
+    outcome: Outcome,
+) -> Result<(), Error> {
+    let Some(attempt) = attempted(db, job).await? else {
+        return Ok(());
+    };
+    match (attempt.result, outcome) {
+        (None, _) => Err(Error::StartAttempted),
+        (Some(StartResult::NotStarted), Outcome::Accepted | Outcome::Rejected) => {
+            Err(Error::Conflict)
         }
+        _ => Ok(()),
     }
 }
 

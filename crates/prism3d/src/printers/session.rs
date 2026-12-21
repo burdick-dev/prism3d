@@ -197,7 +197,6 @@ impl Sessions {
         if tasks.contains_key(&id) {
             return;
         }
-        let (commands, inbox) = mpsc::channel(8);
         let mut live = printer.protocol.live(self.bambu_trust.clone());
         if let Live::PrusaLink(link) = &mut live {
             // Only a just-completed setup can seed identity. Never restore it from storage.
@@ -231,14 +230,14 @@ impl Sessions {
             drying: Drying::default(),
             recovery: self.recovery.clone(),
         };
-        let task = tokio::spawn(session.run(inbox, Jobs::new(id)));
-        tasks.insert(id, Handle { task, commands });
+        tasks.insert(id, session.spawn());
     }
 }
 
 struct Handle {
     task: JoinHandle<()>,
     commands: mpsc::Sender<Command>,
+    transfers: mpsc::Sender<transfer::Command>,
 }
 
 type Tasks = Arc<std::sync::Mutex<HashMap<Uuid, Handle>>>;
@@ -267,7 +266,12 @@ struct Session {
 impl Session {
     /// After a control is sent, the next poll runs at once so the card shows its effect. A poll
     /// that was saved also moves the printer's job along.
-    async fn run(mut self, mut inbox: mpsc::Receiver<Command>, mut jobs: Jobs) {
+    async fn run(
+        mut self,
+        mut inbox: mpsc::Receiver<Command>,
+        mut transfers: mpsc::Receiver<transfer::Command>,
+    ) {
+        let mut jobs = Jobs::new(self.id);
         let mut previous_failure = None;
         loop {
             let polled = self.poll().await;
@@ -294,10 +298,7 @@ impl Session {
                 self.obey(command).await;
                 continue;
             }
-            tokio::select! {
-                () = tokio::time::sleep(self.every) => {}
-                Some(command) = inbox.recv() => self.obey(command).await,
-            }
+            self.wait_for_work(&mut inbox, &mut transfers).await;
         }
     }
 

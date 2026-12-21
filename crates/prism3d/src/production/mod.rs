@@ -15,7 +15,7 @@ use crate::sign_in::{AuthenticatedSession, current_session};
 pub use jobs::{Claim, Outcome, claim, decide};
 pub(crate) use queue::routes;
 pub use submit::{Format, Plate, Requirements, Source, submit};
-pub(crate) use transfer::Transfer;
+pub(crate) use transfer::{Receipt, Transfer};
 pub use transfer::{Staged, stage_gcode};
 
 #[derive(Debug, thiserror::Error)]
@@ -36,6 +36,8 @@ pub enum Error {
     Unavailable,
     #[error("the file on the printer could not be verified")]
     Unverified,
+    #[error("the previous transfer has no confirmed receipt; reconcile the job")]
+    ReconciliationRequired,
     #[error("the printer reported an unexpected start or enqueue; reconcile the job")]
     UnexpectedPrint,
     #[error("production storage failed")]

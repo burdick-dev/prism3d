@@ -1,12 +1,15 @@
-//! Serialize file transfer with polls and controls on the selected printer.
+//! One transfer at a time per printer. Keep serving controls in the same
+//! session task so a slow file server cannot hold up an operator's Stop.
 use std::time::Duration;
 
-use tokio::sync::oneshot;
+use sqlx::PgPool;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
 use super::{Session, Sessions, commands};
-use crate::printers::{moonraker, protocol::Live};
-use crate::production::{Error, Staged, Transfer};
+use crate::printers::{Protocol, moonraker, store::Connection};
+use crate::production::{Error, Receipt, Staged, Transfer};
 
 pub(super) struct Command {
     transfer: Transfer,
@@ -15,60 +18,91 @@ pub(super) struct Command {
 
 impl Sessions {
     pub(crate) async fn stage(&self, id: Uuid, transfer: Transfer) -> Result<Staged, Error> {
-        let commands = self.commands(id).map_err(|_| Error::Unavailable)?;
         let (reply, answer) = oneshot::channel();
-        commands
-            .try_send(commands::Command::Stage(Command { transfer, reply }))
+        self.tasks
+            .lock()
+            .map_err(|_| Error::Unavailable)?
+            .get(&id)
+            .ok_or(Error::Unavailable)?
+            .transfers
+            .try_send(Command { transfer, reply })
             .map_err(|_| Error::Unavailable)?;
         answer.await.map_err(|_| Error::Unverified)?
     }
 }
 
 impl Session {
-    pub(super) async fn obey_stage(&self, command: Command) {
-        let result = tokio::time::timeout(Duration::from_secs(30), self.stage_file(&command))
-            .await
-            .unwrap_or(Err(Error::Unverified));
-        let _ = command.reply.send(result);
+    pub(super) async fn obey_stage(
+        &mut self,
+        command: Command,
+        inbox: &mut mpsc::Receiver<commands::Command>,
+    ) {
+        let (printer, pool) = (self.printer.clone(), self.pool.clone());
+        let mut file = std::pin::pin!(command.run(&printer, &pool));
+        loop {
+            let control = tokio::select! {
+                () = &mut file => return,
+                Some(control) = inbox.recv() => control,
+            };
+            // Keep driving both futures; do not cancel an authorized control
+            // when the file finishes, or stall the file's database commit.
+            let mut operation = std::pin::pin!(self.obey(control));
+            tokio::select! {
+                () = &mut operation => {}
+                () = &mut file => return operation.await,
+            }
+        }
+    }
+}
+
+impl Command {
+    async fn run(self, printer: &Connection, pool: &PgPool) {
+        let result = self.stage_file(printer, pool).await;
+        let _ = self.reply.send(result);
     }
 
-    async fn stage_file(&self, command: &Command) -> Result<Staged, Error> {
-        let transfer = &command.transfer;
-        if command.reply.is_closed()
-            || !transfer.matches(self.printer.revision, self.printer.model.id)
-        {
+    async fn stage_file(&self, printer: &Connection, pool: &PgPool) -> Result<Staged, Error> {
+        let transfer = &self.transfer;
+        if self.reply.is_closed() || !transfer.matches(printer.revision, printer.model.id) {
             return Err(Error::Conflict);
         }
-        let Live::Moonraker(_) = &self.live else {
+        if printer.protocol != Protocol::Moonraker {
             return Err(Error::Unsupported);
-        };
-        let device = moonraker::FileTransfer::new(self.printer.target())?;
+        }
+        let device = moonraker::FileTransfer::new(printer.target())?;
+        let deadline = Instant::now() + Duration::from_secs(30);
         // Don't block revocation during the live probe. Check the session,
         // job and grants again after it returns and before the network write.
-        device.check_idle().await?;
-        if command.reply.is_closed() {
+        timeout_at(deadline, device.check_idle())
+            .await
+            .map_err(|_| Error::Unavailable)??;
+        if self.reply.is_closed() {
             return Err(Error::Conflict);
         }
-        let (guard, id, fresh) = transfer.reserve(&self.pool).await?;
-        if command.reply.is_closed() {
+        let (guard, id, fresh) = transfer.reserve(pool).await?;
+        if self.reply.is_closed() {
             return Err(Error::Conflict);
         }
         if fresh {
-            let result = device
-                .upload(id, transfer.bytes.clone(), &transfer.checksum)
-                .await;
+            let upload = device.upload(id, transfer.bytes.clone(), &transfer.checksum);
+            let result = timeout_at(deadline, upload)
+                .await
+                .map_err(|_| Error::Unverified)?;
             if matches!(result, Err(Error::UnexpectedPrint)) {
-                transfer.flag_unexpected_print(guard).await?;
+                transfer
+                    .record_receipt(guard, Receipt::UnexpectedPrint)
+                    .await?;
                 return Err(Error::UnexpectedPrint);
             }
             result?;
         }
-        device.verify(id, &transfer.bytes).await?;
-        drop(guard);
-        Ok(if fresh {
-            Staged::Uploaded
-        } else {
-            Staged::Present
-        })
+        timeout_at(deadline, device.verify(id, &transfer.bytes))
+            .await
+            .map_err(|_| Error::Unverified)??;
+        if !fresh {
+            return Ok(Staged::Present);
+        }
+        transfer.record_receipt(guard, Receipt::Verified).await?;
+        Ok(Staged::Uploaded)
     }
 }

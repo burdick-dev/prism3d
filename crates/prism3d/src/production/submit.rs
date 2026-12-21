@@ -164,7 +164,7 @@ async fn replay(
     db: &mut PgConnection,
     profile: Uuid,
     key: Uuid,
-    rows: Vec<Selection>,
+    mut rows: Vec<Selection>,
 ) -> Result<Uuid, Error> {
     let id = sqlx::query_scalar(
         "select id from production_submissions where submitter=$1 and submission_key=$2",
@@ -180,6 +180,13 @@ async fn replay(
     .bind(id)
     .fetch_all(db)
     .await?;
+    // Pre-0054 submissions never recorded a digest. Compare exactly the
+    // fields they did record, without backfilling from an untrusted retry.
+    for (retry, saved) in rows.iter_mut().zip(&original) {
+        if saved.original_sha256.is_none() {
+            retry.original_sha256 = None;
+        }
+    }
     if rows != original {
         return Err(Error::Conflict);
     }

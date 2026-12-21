@@ -18,6 +18,17 @@ pub(in crate::printers) struct FileTransfer<'a> {
 
 impl<'a> FileTransfer<'a> {
     pub(in crate::printers) fn new(target: Target<'a>) -> Result<Self, Error> {
+        // Existing LAN monitoring can use HTTP. A private toolpath may only
+        // leave this host over authenticated TLS, even on a private subnet.
+        let origin = url::Url::parse(target.address).map_err(|_| Error::Unsupported)?;
+        let loopback = match origin.host() {
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            _ => false,
+        };
+        if origin.scheme() != "https" && !(origin.scheme() == "http" && loopback) {
+            return Err(Error::Unsupported);
+        }
         let http = Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -141,4 +152,31 @@ async fn json(mut response: Response, status: StatusCode) -> Result<Value, Error
         body.extend_from_slice(&chunk);
     }
     serde_json::from_slice(&body).map_err(|_| Error::Unverified)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_transfers_require_tls_off_loopback() {
+        for (address, allowed) in [
+            ("https://moonraker.example:7125", true),
+            ("http://127.0.0.1:7125", true),
+            ("http://[::1]:7125", true),
+            ("http://192.168.1.2:7125", false),
+            ("http://[fd00::1]:7125", false),
+            ("http://127.0.0.1.example:7125", false),
+            ("ftp://127.0.0.1", false),
+            ("invalid", false),
+        ] {
+            let target = Target {
+                address,
+                username: None,
+                secret: None,
+                serial: None,
+            };
+            assert_eq!(FileTransfer::new(target).is_ok(), allowed, "{address}");
+        }
+    }
 }

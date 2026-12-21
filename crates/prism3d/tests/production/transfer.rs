@@ -1,5 +1,5 @@
 //! Drive real job reservations, grant checks and printer sessions against
-//! a loopback Moonraker file server. No printer command endpoint is needed.
+//! a loopback Moonraker file server. Stop is the only supported control.
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
@@ -44,6 +44,7 @@ struct Device {
     reply: Mutex<Reply>,
     stored: Mutex<Option<(String, Bytes)>>,
     writes: AtomicUsize,
+    stops: AtomicUsize,
     unexpected: AtomicUsize,
     probing: Notify,
     resume: Notify,
@@ -69,6 +70,13 @@ impl Device {
             )
             .route("/server/files/upload", post(upload))
             .route("/server/files/gcodes/{name}", get(download))
+            .route(
+                "/printer/print/cancel",
+                post(async |State(device): State<Arc<Device>>| {
+                    device.stops.fetch_add(1, Ordering::SeqCst);
+                    StatusCode::OK
+                }),
+            )
             .fallback(async |State(device): State<Arc<Device>>| {
                 device.unexpected.fetch_add(1, Ordering::SeqCst);
                 StatusCode::NOT_FOUND
@@ -240,13 +248,32 @@ async fn one_transfer_survives_concurrent_requests_and_never_starts_or_queues_a_
 }
 
 #[tokio::test]
-async fn lost_receipt_and_restart_recheck_exact_bytes_without_another_write() {
+async fn lost_receipt_stays_unresolved_across_restart_even_when_bytes_match() {
     let mut w = Workshop::new().await;
     let printer = w.printer().await;
     let device = connect(&w, printer).await;
     let job = reserve(&w, printer, original()).await;
     *device.reply.lock().unwrap() = Reply::Lost;
     assert!(matches!(stage(&w, job).await, Err(Error::Unverified)));
+    w.app.state.sessions.stop(printer);
+    w.app = serve(&w.db).await;
+    prism3d::resume(&w.db.pool, &w.app.state.http, &w.app.state.sessions)
+        .await
+        .unwrap();
+    assert!(matches!(
+        stage(&w, job).await,
+        Err(Error::ReconciliationRequired)
+    ));
+    device.assert_transfers(1);
+}
+
+#[tokio::test]
+async fn confirmed_upload_rechecks_exact_bytes_after_restart_without_another_write() {
+    let mut w = Workshop::new().await;
+    let printer = w.printer().await;
+    let device = connect(&w, printer).await;
+    let job = reserve(&w, printer, original()).await;
+    assert_eq!(stage(&w, job).await.unwrap(), Staged::Uploaded);
     w.app.state.sessions.stop(printer);
     w.app = serve(&w.db).await;
     prism3d::resume(&w.db.pool, &w.app.state.http, &w.app.state.sessions)
@@ -413,6 +440,124 @@ async fn a_slow_transfer_does_not_block_another_printer_on_the_same_request() {
     assert_eq!(two.unwrap(), Staged::Uploaded);
     slow.assert_transfers(1);
     other.assert_transfers(1);
+}
+
+async fn receipt_waiter(barrier: &mut sqlx::PgConnection) {
+    while !sqlx::query_scalar::<_, bool>(
+        "select exists(select from pg_stat_activity where datname=current_database()
+         and pg_backend_pid()=any(pg_blocking_pids(pid)))",
+    )
+    .fetch_one(&mut *barrier)
+    .await
+    .unwrap()
+    {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn network_deadline_cannot_cancel_a_reported_start_during_commit() {
+    let w = Workshop::new().await;
+    let printer = w.printer().await;
+    let device = connect(&w, printer).await;
+    let job = reserve(&w, printer, original()).await;
+    *device.reply.lock().unwrap() = Reply::Started;
+    // Block the receipt commit, not the earlier reservation. Once Postgres
+    // sees a waiter, the printer response has already reached the worker.
+    sqlx::raw_sql(
+        "create function delay_receipt() returns trigger language plpgsql as $$
+           begin perform pg_advisory_xact_lock(31054); return new; end $$;
+         create constraint trigger delay_receipt after update on production_jobs
+           deferrable initially deferred for each row when (old.transfer_id is not null)
+           execute function delay_receipt();",
+    )
+    .execute(&w.db.pool)
+    .await
+    .unwrap();
+    let mut barrier = w.db.pool.begin().await.unwrap();
+    sqlx::query("select pg_advisory_xact_lock(31054)")
+        .execute(&mut *barrier)
+        .await
+        .unwrap();
+    let unblock = async {
+        tokio::time::timeout(Duration::from_secs(5), receipt_waiter(&mut barrier))
+            .await
+            .expect("receipt commit did not reach the barrier");
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(31)).await;
+        tokio::time::resume();
+        barrier.commit().await.unwrap();
+    };
+    let (result, ()) = tokio::join!(stage(&w, job), unblock);
+    assert!(matches!(result, Err(Error::UnexpectedPrint)));
+    assert!(matches!(stage(&w, job).await, Err(Error::UnexpectedPrint)));
+    device.assert_transfers(1);
+}
+
+#[tokio::test]
+async fn a_failed_receipt_commit_leaves_the_job_blocked() {
+    let mut w = Workshop::new().await;
+    let printer = w.printer().await;
+    let device = connect(&w, printer).await;
+    let job = reserve(&w, printer, original()).await;
+    // Fail at COMMIT, not when the destination is first reserved.
+    sqlx::raw_sql(
+        "create function fail_receipt() returns trigger language plpgsql as $$
+           begin raise exception 'fixture receipt commit failed'; end $$;
+         create constraint trigger fail_receipt after update on production_jobs
+           deferrable initially deferred for each row when (old.transfer_id is not null)
+           execute function fail_receipt();",
+    )
+    .execute(&w.db.pool)
+    .await
+    .unwrap();
+    *device.reply.lock().unwrap() = Reply::Started;
+    assert!(matches!(stage(&w, job).await, Err(Error::Database(_))));
+    w.app.state.sessions.stop(printer);
+    sqlx::query("drop trigger fail_receipt on production_jobs")
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    w.app = serve(&w.db).await;
+    prism3d::resume(&w.db.pool, &w.app.state.http, &w.app.state.sessions)
+        .await
+        .unwrap();
+    assert!(matches!(
+        stage(&w, job).await,
+        Err(Error::ReconciliationRequired)
+    ));
+    device.assert_transfers(1);
+}
+
+#[tokio::test]
+async fn admin_stop_is_not_queued_behind_a_slow_upload() {
+    let w = Workshop::new().await;
+    let printer = w.printer().await;
+    let device = connect(&w, printer).await;
+    let job = reserve(&w, printer, original()).await;
+    *device.reply.lock().unwrap() = Reply::PauseUpload;
+    let stop = async {
+        device.probing.notified().await;
+        for (caller, expected) in [(&w.other, 403), (&w.admin, 204)] {
+            let response = common::client()
+                .post(format!("{}/api/printers/{printer}/controls", w.app.url))
+                .headers(caller.clone())
+                .json(&json!({"control":"stop"}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+        }
+        assert_eq!(device.stops.load(Ordering::SeqCst), 1);
+        device.resume.notify_one();
+    };
+    let (staged, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(stage(&w, job), stop)
+    })
+    .await
+    .expect("Stop must reach the printer before upload completes");
+    assert_eq!(staged.unwrap(), Staged::Uploaded);
+    device.assert_transfers(1);
 }
 
 #[tokio::test]

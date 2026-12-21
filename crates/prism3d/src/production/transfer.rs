@@ -13,8 +13,15 @@ use crate::printers;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Staged {
     Uploaded,
-    /// The original write may have lost its reply. No new upload was sent.
+    /// A previously verified transfer still matches. No new upload was sent.
     Present,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "production_transfer_receipt", rename_all = "snake_case")]
+pub(crate) enum Receipt {
+    Verified,
+    UnexpectedPrint,
 }
 
 #[derive(sqlx::FromRow, PartialEq)]
@@ -35,7 +42,7 @@ struct Reservation {
     #[sqlx(flatten)]
     demand: jobs::Demand,
     transfer_id: Option<Uuid>,
-    transfer_alert: bool,
+    transfer_receipt: Option<Receipt>,
 }
 
 pub(crate) struct Transfer {
@@ -98,7 +105,7 @@ impl Reservation {
         caller: &AuthenticatedSession,
     ) -> Result<Self, Error> {
         let row = sqlx::query_as::<_, Self>(
-            "select j.request_id,j.printer_id,j.printer_revision,j.printer_model,j.transfer_id,j.transfer_alert,
+            "select j.request_id,j.printer_id,j.printer_revision,j.printer_model,j.transfer_id,j.transfer_receipt,
                     r.original_sha256,r.requirements->>'format' as format,
                     r.requirements->>'model' as target_model,r.assigned_printer,r.copies,
                     s.submitter,s.grant_version
@@ -115,7 +122,7 @@ impl Reservation {
             .await?
             .ok_or(Error::Conflict)?;
         row.demand.authorize(tx, caller, printer).await?;
-        if row.transfer_alert {
+        if row.transfer_receipt == Some(Receipt::UnexpectedPrint) {
             return Err(Error::UnexpectedPrint);
         }
         if row.demand.assigned_printer.is_some_and(|id| id != printer)
@@ -136,13 +143,13 @@ impl Transfer {
 
     /// Serialize with revocation, reconfiguration and outcome reporting.
     /// A command waiting in the session inbox holds no connection or grant.
-    async fn lock(&self, pool: &PgPool) -> Result<(PgTransaction<'static>, Option<Uuid>), Error> {
+    async fn lock(&self, pool: &PgPool) -> Result<(PgTransaction<'static>, Reservation), Error> {
         let mut tx = pool.begin().await?;
         let row = Reservation::lock(&mut tx, self.job, &self.caller).await?;
         if row.input != self.input {
             return Err(Error::Conflict);
         }
-        Ok((tx, row.transfer_id))
+        Ok((tx, row))
     }
 
     /// Commit before writing to the device. Even a crash after the first
@@ -152,7 +159,10 @@ impl Transfer {
         pool: &PgPool,
     ) -> Result<(PgTransaction<'static>, Uuid, bool), Error> {
         let (mut tx, existing) = self.lock(pool).await?;
-        if let Some(id) = existing {
+        if let Some(id) = existing.transfer_id {
+            if existing.transfer_receipt != Some(Receipt::Verified) {
+                return Err(Error::ReconciliationRequired);
+            }
             return Ok((tx, id, false));
         }
         let id = sqlx::query_scalar(
@@ -163,18 +173,22 @@ impl Transfer {
         .await?;
         tx.commit().await?;
         let (guard, current) = self.lock(pool).await?;
-        if current != Some(id) {
+        if current.transfer_id != Some(id) {
             return Err(Error::Conflict);
         }
         Ok((guard, id, true))
     }
 
-    pub(crate) async fn flag_unexpected_print(
+    /// No network deadline covers this transaction. Until it commits, even
+    /// an exact readback is insufficient to classify the upload as safe.
+    pub(crate) async fn record_receipt(
         &self,
         mut guard: PgTransaction<'_>,
+        receipt: Receipt,
     ) -> Result<(), Error> {
-        sqlx::query("update production_jobs set transfer_alert=true where id=$1")
+        sqlx::query("update production_jobs set transfer_receipt=$2 where id=$1")
             .bind(self.job)
+            .bind(receipt)
             .execute(&mut *guard)
             .await?;
         guard.commit().await?;

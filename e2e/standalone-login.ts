@@ -173,7 +173,8 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
   }
   const admin = await test.step("bootstrap the first Admin with a passkey", () => setup(page, setupCode));
   const code = await addSpool(page.request);
-  const other = await browser.newPage({ baseURL });
+  const visitor = await browser.newContext({ baseURL });
+  const other = await visitor.newPage();
   try {
     await test.step("monitor stock as a Guest without seeing purchases or changing weight", () =>
       monitor(other, code, admin));
@@ -188,11 +189,14 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
       expect(suspend.status()).toBe(204);
       const read = await other.request.get(`${spools}/${code}`, { headers: forged(admin), maxRedirects: 0 });
       expect(read.status()).toBe(401);
-      await other.goto(`/filament/spools/${code}`);
-      await expect(other.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
-      await expect(other.getByRole("heading", { name: "Moss" })).toHaveCount(0);
+      // The existing tab may already be redirecting after a background 401.
+      // Use the same suspended session to follow a bookmark in a fresh tab.
+      const bookmark = await visitor.newPage();
+      await bookmark.goto(`/filament/spools/${code}`);
+      await expect(bookmark.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
+      await expect(bookmark.getByRole("heading", { name: "Moss" })).toHaveCount(0);
     });
   } finally {
-    await other.close();
+    await visitor.close();
   }
 });

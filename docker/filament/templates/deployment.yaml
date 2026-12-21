@@ -42,11 +42,31 @@ spec:
             {{- if .Values.providersSecret }}
             - name: PRISM3D_PROVIDERS_FILE
               value: /run/filament/providers/providers.toml
+            {{- end }}
+            {{- if .Values.settingsKeySecret }}
+            - name: PRISM3D_SETTINGS_KEY_FILE
+              value: /run/filament/settings/key
+            {{- end }}
+            {{- if eq .Values.settingsKeyReplace true }}
+            {{- if not .Values.settingsKeySecret }}
+            {{- fail "settingsKeyReplace requires settingsKeySecret" }}
+            {{- end }}
+            - name: PRISM3D_SETTINGS_KEY_REPLACE
+              value: "true"
+            {{- end }}
+          {{- if or .Values.providersSecret .Values.settingsKeySecret }}
           volumeMounts:
+            {{- if .Values.providersSecret }}
             - name: providers
               mountPath: /run/filament/providers
               readOnly: true
             {{- end }}
+            {{- if .Values.settingsKeySecret }}
+            - name: settings-key
+              mountPath: /run/filament/settings
+              readOnly: true
+            {{- end }}
+          {{- end }}
         - name: proxy
           image: caddy:2-alpine
           env:
@@ -71,4 +91,12 @@ spec:
         - name: providers
           secret:
             secretName: {{ .Values.providersSecret | quote }}
+        {{- end }}
+        {{- if .Values.settingsKeySecret }}
+        - name: settings-key
+          secret:
+            secretName: {{ .Values.settingsKeySecret | quote }}
+            items:
+              - key: key
+                path: key
         {{- end }}

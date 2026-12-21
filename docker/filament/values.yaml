@@ -7,3 +7,8 @@ existingSecret: ""
 
 # Optional, separate Secret with providers.toml and its referenced client secret files.
 providersSecret: ""
+
+# Optional existing Secret with a "key" file (64 hex digits) unique to this install.
+settingsKeySecret: ""
+# Recovery only: discard unreadable provider credentials on one start.
+settingsKeyReplace: false

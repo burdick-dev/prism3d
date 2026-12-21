@@ -3,7 +3,7 @@
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::Error;
+use crate::production::{Error, Outcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "production_start_result", rename_all = "snake_case")]
@@ -61,7 +61,21 @@ pub async fn start_state(pool: &PgPool, job: Uuid) -> Result<Option<StartState>,
 
 #[derive(sqlx::FromRow)]
 pub(in crate::production) struct Attempt {
-    pub result: Option<StartResult>,
+    result: Option<StartResult>,
+}
+
+impl Attempt {
+    /// Losing access or recording an ordinary outcome cannot reconcile
+    /// an unknown start. A known non-start produced no plate to inspect.
+    pub(in crate::production) fn require_outcome(&self, outcome: Outcome) -> Result<(), Error> {
+        match (self.result, outcome) {
+            (None, _) => Err(Error::StartAttempted),
+            (Some(StartResult::NotStarted), Outcome::Accepted | Outcome::Rejected) => {
+                Err(Error::Conflict)
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Only after locking the job. A NULL result on an existing attempt means

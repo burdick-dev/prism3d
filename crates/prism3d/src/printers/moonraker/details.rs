@@ -50,7 +50,7 @@ fn fan_label(name: &str) -> String {
 
 /// Klipper's homed axes, position, and limits from `toolhead`, and whether the active extruder
 /// is hot enough to extrude (`can_extrude`, against its configured `min_extrude_temp`).
-fn motion(status: &Value) -> Option<Motion> {
+pub(super) fn motion(status: &Value) -> Option<Motion> {
     let toolhead = status.get("toolhead")?;
     let triple = |key: &str| -> Option<[f64; 3]> {
         let values = toolhead.get(key)?.as_array()?;

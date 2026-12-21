@@ -1,4 +1,4 @@
-//! The camera routes. An RTSP camera is watched over a WebSocket that sends the codec as text and
+//! The camera routes. RTSP and WebRTC use a WebSocket that sends the codec as text and
 //! then the init segment and frames as binary messages; an MJPEG camera is passed on as MJPEG.
 
 use std::convert::Infallible;
@@ -117,7 +117,8 @@ async fn stream(
 ) -> ApiResult<Response> {
     same_origin(&headers)?;
     let source = camera(&state, id).await?;
-    let viewer = (source.kind() == Kind::Rtsp).then(|| state.cameras.watch(&source));
+    let viewer =
+        matches!(source.kind(), Kind::Rtsp | Kind::Webrtc).then(|| state.cameras.watch(&source));
     Ok(upgrade.on_upgrade(move |socket| async move {
         tokio::select! {
             () = relay(socket,viewer) => {},
@@ -186,7 +187,10 @@ fn part(jpeg: &Bytes) -> Bytes {
 /// when it has not failed since it was last opened.
 async fn failure(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
     let source = camera(&state, id).await?;
-    let response = match state.cameras.failure(&source) {
+    // WebSocket errors travel in-band. A failed image needs the error
+    // from its own MJPEG attempt, not the preceding WebRTC negotiation.
+    let media = source.fallback().unwrap_or(source);
+    let response = match state.cameras.failure(&media) {
         Some(failure) => failure_body(failure).into_response(),
         None => StatusCode::NO_CONTENT.into_response(),
     };
@@ -201,7 +205,13 @@ fn failure_body(failure: Failure) -> axum::Json<serde_json::Value> {
 /// the camera cannot give one.
 async fn snapshot(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
     let source = camera(&state, id).await?;
-    let picture = state.cameras.snapshot(&source).await;
+    let mut picture = state.cameras.snapshot(&source).await;
+    if picture.is_err()
+        && let Some(fallback) = source.fallback()
+    {
+        still_selected(&state, id, &source).await?;
+        picture = state.cameras.snapshot(&fallback).await;
+    }
     still_selected(&state, id, &source).await?;
     Ok(snapshot_response(picture))
 }
@@ -235,10 +245,14 @@ async fn mjpeg(
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
 ) -> ApiResult<Response> {
     let source = camera(&state, id).await?;
-    if source.kind() != Kind::Mjpeg {
+    // Watch only the selected device's alternative. Recheck the original
+    // binding rather than mistaking the fallback for a selection change.
+    let fallback = source.fallback();
+    let media = fallback.as_ref().unwrap_or(&source);
+    if media.kind() != Kind::Mjpeg {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
-    let mut viewer = state.cameras.watch(&source);
+    let mut viewer = state.cameras.watch(media);
     let mut revoked = Box::pin(revoked(state.clone(), headers, access, id, source.clone()));
     let first = tokio::select! {
         () = &mut revoked => return Err(ApiError::Status(StatusCode::FORBIDDEN)),

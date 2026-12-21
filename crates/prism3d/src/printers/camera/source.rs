@@ -17,6 +17,7 @@ use super::parse;
 use super::pieces::Feed;
 use super::rtsp;
 use crate::BambuTrust;
+use crate::printers::moonraker::webcams::webrtc::Endpoint;
 use crate::printers::store;
 
 #[derive(Clone)]
@@ -25,6 +26,13 @@ pub(in crate::printers) enum Source {
     Discovered {
         url: Url,
         peer: std::net::IpAddr,
+    },
+    Webrtc {
+        endpoint: Endpoint,
+        peer: std::net::IpAddr,
+        revision: Uuid,
+        uid: String,
+        fallback: Option<Url>,
     },
     Buddy {
         id: Uuid,
@@ -41,13 +49,29 @@ pub(in crate::printers) enum Source {
 pub(super) type Key = [u8; 32];
 
 impl Source {
-    /// Discovery grants interactive viewing, not automatic photography.
-    pub(in crate::printers) fn allows_finish_photo(&self) -> bool {
-        !matches!(self, Self::Discovered { .. })
+    /// Discovery grants interactive viewing, not lingering or automatic photography.
+    pub(in crate::printers) fn discovered(&self) -> bool {
+        matches!(self, Self::Discovered { .. } | Self::Webrtc { .. })
+    }
+
+    pub(super) fn fallback(&self) -> Option<Self> {
+        let Self::Webrtc {
+            fallback: Some(url),
+            peer,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        Some(Self::Discovered {
+            url: url.clone(),
+            peer: *peer,
+        })
     }
 
     pub(super) fn kind(&self) -> Kind {
         match self {
+            Self::Webrtc { .. } => Kind::Webrtc,
             Self::Entered(url) | Self::Discovered { url, .. } => kind(url),
             Self::Buddy { .. } => Kind::Rtsp,
             Self::Bambu { camera, .. } => camera.transport.kind(),
@@ -57,6 +81,11 @@ impl Source {
     pub(super) fn key(&self, salt: Uuid) -> Key {
         let hash = Sha256::new().chain_update(salt.as_bytes());
         let hash = match self {
+            // A fresh revision is issued whenever the private report changes.
+            Self::Webrtc { revision, uid, .. } => hash
+                .chain_update([4])
+                .chain_update(revision.as_bytes())
+                .chain_update(uid),
             Self::Entered(url) => hash.chain_update([0]).chain_update(url.as_str()),
             Self::Discovered { url, peer } => hash
                 .chain_update([3])
@@ -92,15 +121,16 @@ impl Source {
     ) -> Failure {
         match self {
             Self::Buddy { url, .. } => rtsp::private(url, feed).await,
+            Self::Webrtc { endpoint, peer, .. } => endpoint.read(*peer, feed).await,
             Self::Discovered { url, peer } => match self.kind() {
                 Kind::Rtsp => rtsp::private(url, feed).await,
                 Kind::Mjpeg => mjpeg::discovered(url, *peer, feed).await,
-                Kind::Unsupported => Failure::Unsupported,
+                Kind::Unsupported | Kind::Webrtc => Failure::Unsupported,
             },
             Self::Entered(url) => match self.kind() {
                 Kind::Rtsp => rtsp::read(url, feed, None).await,
                 Kind::Mjpeg => mjpeg::read(http, url, feed).await,
-                Kind::Unsupported => Failure::Unsupported,
+                Kind::Unsupported | Kind::Webrtc => Failure::Unsupported,
             },
             Self::Bambu {
                 camera,

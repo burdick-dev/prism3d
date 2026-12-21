@@ -1,5 +1,5 @@
 //! Printer cameras. Prism3D opens each camera once, however many people watch it, and passes it
-//! on: an RTSP camera, or a Bambu printer's own camera over TLS, as fragmented MP4 over a
+//! on: WebRTC, RTSP or a Bambu printer's own camera over TLS as fragmented MP4 over a
 //! WebSocket, and an MJPEG camera as MJPEG. The camera's address, which may hold its password,
 //! stays on the server.
 
@@ -10,6 +10,7 @@ mod discovery;
 mod failure;
 mod feed;
 mod fmp4;
+mod h264;
 mod http;
 mod mjpeg;
 mod pieces;
@@ -26,13 +27,37 @@ use url::Url;
 
 pub(crate) use buddy::routes as buddy_camera_routes;
 pub(super) use discovery::{Choices, Discovery};
+pub(super) use failure::Failure;
 pub use feed::Cameras;
+pub(super) use h264::Video;
 pub use http::routes;
+pub(super) use pieces::Feed;
 pub(super) use source::of_printer;
 
 /// How long a camera may take to answer, and to send its next frame, before it counts as
 /// unreachable.
 const WAIT: Duration = Duration::from_secs(10);
+
+/// Discovery checked this URL against the direct Moonraker peer. Keep the
+/// original Host and TLS name without a second DNS lookup. A literal would
+/// bypass reqwest's resolver, so it must already name that peer.
+pub(super) fn pinned_http(url: &Url, peer: std::net::IpAddr) -> Option<reqwest::ClientBuilder> {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none());
+    match url.host()? {
+        url::Host::Domain(host) => Some(client.resolve(host, (peer, 0).into())),
+        url::Host::Ipv4(ip) if ip == peer => Some(client),
+        url::Host::Ipv6(ip) if ip == peer => Some(client),
+        _ => None,
+    }
+}
 
 /// How Prism3D shows a camera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -40,6 +65,7 @@ const WAIT: Duration = Duration::from_secs(10);
 pub enum Kind {
     Rtsp,
     Mjpeg,
+    Webrtc,
     /// An address Prism3D can save but not yet show: RTSP over TLS entered by hand, or an HLS
     /// playlist.
     Unsupported,
@@ -80,6 +106,8 @@ pub fn kind(url: &Url) -> Kind {
 pub struct View {
     pub kind: Kind,
     pub shown: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    mjpeg_fallback: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     orientation: Option<discovery::Orientation>,
 }
@@ -89,6 +117,7 @@ pub fn view(saved: &str) -> Option<View> {
     Some(View {
         kind: kind(&url),
         shown: shown(&url),
+        mjpeg_fallback: false,
         orientation: None,
     })
 }

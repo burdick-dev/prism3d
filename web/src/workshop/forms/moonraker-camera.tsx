@@ -7,8 +7,11 @@ import "./moonraker-camera.css";
 
 function capability(camera: DetectedCamera) {
   if (!camera.enabled) return "Turned off on the printer";
-  if (camera.service.startsWith("webrtc")) {
-    return camera.kind ? "Listed as WebRTC. Using its MJPEG video instead." : "WebRTC only. Can’t be shown yet.";
+  if (camera.kind === "webrtc") {
+    return camera.mjpeg_fallback ? "Live video · WebRTC · MJPEG fallback" : "Live video · WebRTC";
+  }
+  if (camera.kind === "mjpeg" && camera.service.startsWith("webrtc")) {
+    return "Listed as WebRTC. Using its MJPEG video instead.";
   }
   if (camera.service === "snapshot") return "Snapshots only. Can’t be shown yet.";
   if (!camera.kind) return "No supported local stream";
@@ -30,7 +33,7 @@ function Preview({ id, camera }: { id: string; camera: Camera }) {
         {show ? "Hide preview" : "Show preview"}
       </button>
       {show ? (
-        <CameraSurface printerId={id} camera={camera} zoomable={false} />
+        <CameraSurface printerId={id} camera={camera} zoomable={false} showFooter={camera.kind === "webrtc"} />
       ) : (
         <p className="hint">Nothing loads here until you ask.</p>
       )}

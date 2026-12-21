@@ -363,7 +363,7 @@ async fn damaged_original_and_missing_service_do_not_consume_the_upload_attempt(
 async fn the_staging_socket_is_not_a_second_public_projects_api() {
     let projects = Projects::new().await;
     let client = common::client();
-    for operation in ["prepare", "original", "check"] {
+    for operation in ["prepare", "original", "check", "activate", "uncertain"] {
         let response = client
             .post(format!("{}/gcode/{operation}", projects.api))
             .header("X-Prism3D-Profile", Uuid::new_v4().to_string())

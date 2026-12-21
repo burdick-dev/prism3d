@@ -1,4 +1,4 @@
-//! Private, transfer-only handoff. Projects owns inspection, the two storage
+//! Private production handoff. Projects owns inspection, the two storage
 //! references and the original. No browser DTO, object key or storage client.
 use std::path::Path;
 use std::time::Duration;

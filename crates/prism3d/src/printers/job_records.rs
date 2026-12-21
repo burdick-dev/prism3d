@@ -19,6 +19,52 @@ pub(super) struct Open {
     pub paused: bool,
 }
 
+/// Evidence supplied only by an active history entry matching the live
+/// device report. Neither an opaque file name nor an acknowledgement is
+/// enough to assign a physical observation to a production job.
+pub(super) struct DispatchEvidence {
+    pub file: String,
+    pub transfer: Uuid,
+    pub started: f64,
+    pub size: i64,
+    pub native_id: String,
+}
+
+pub(super) async fn correlate(
+    pool: &PgPool,
+    printer: &super::store::Connection,
+    evidence: &DispatchEvidence,
+) -> sqlx::Result<()> {
+    // Require the exact next native ID in the accepted dispatch window.
+    // Clock skew, reprinted files, reused IDs and ambiguous history stay
+    // unlinked. A repeated observation must never claim another job.
+    sqlx::query(
+        "update jobs j set dispatch_review_id=a.review_id
+         from production_start_authorizations a
+         join production_bed_reviews b on b.id=a.review_id
+         where b.printer_id=$1 and b.printer_revision=$2 and b.transfer_id=$3
+           and a.result='started' and a.expected_printer_job=$4 and a.original_size=$5
+           and $6::float8 between extract(epoch from a.sending_at)::float8
+                              and extract(epoch from a.acknowledged_at)::float8 + 2
+           and j.printer_id=b.printer_id and j.printer_job_id=a.expected_printer_job
+           and j.name=$7 and j.started_at >= a.sending_at and j.ended_at is null
+           and j.dispatch_review_id is null
+           and not exists(select from jobs prior where prior.dispatch_review_id=a.review_id)
+           and not exists(select from jobs other where other.printer_id=$1
+                          and other.printer_job_id=$4 and other.id<>j.id)",
+    )
+    .bind(printer.id)
+    .bind(printer.revision)
+    .bind(evidence.transfer)
+    .bind(&evidence.native_id)
+    .bind(evidence.size)
+    .bind(evidence.started)
+    .bind(&evidence.file)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// The printer's job that an earlier session left open, with whether it was last paused.
 pub(super) async fn open_job(pool: &PgPool, printer: Uuid) -> Result<Option<Open>, sqlx::Error> {
     sqlx::query_as(

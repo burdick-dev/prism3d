@@ -35,6 +35,7 @@ enum Reply {
     Normal,
     Busy,
     PauseProbe,
+    PauseHistory,
     PauseUpload,
     Rewritten,
     WrongPath,
@@ -49,6 +50,13 @@ enum Reply {
 #[derive(Default)]
 struct Device {
     u1: Mutex<Option<Value>>,
+    starts: AtomicUsize,
+    start_reply: Mutex<u1::StartReply>,
+    history: Mutex<Option<Value>>,
+    history_read: Notify,
+    active: Mutex<Option<String>>,
+    starting: Notify,
+    continue_start: Notify,
     reply: Mutex<Reply>,
     stored: Mutex<Option<(String, Bytes)>>,
     writes: AtomicUsize,
@@ -123,6 +131,10 @@ async fn query(State(device): State<Arc<Device>>, uri: Uri) -> Json<Value> {
             .as_object_mut()
             .unwrap()
             .extend(report.as_object().unwrap().clone());
+    }
+    if !probe && let Some(name) = device.active.lock().unwrap().as_ref() {
+        status["print_stats"] = json!({"state":"printing","filename":name});
+        status["virtual_sdcard"] = json!({"is_active":true,"progress":0.2});
     }
     Json(json!({"result":{"status":status}}))
 }

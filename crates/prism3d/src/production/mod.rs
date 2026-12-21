@@ -21,6 +21,8 @@ pub use projects::{ArtifactStaging, DesktopPlate};
 pub(crate) use queue::routes;
 pub use submit::{Format, Plate, Requirements, Source, submit};
 #[cfg(unix)]
+pub(crate) use transfer::bed::start::Dispatch;
+#[cfg(unix)]
 pub use transfer::bed::start::StartAuthorization;
 #[cfg(unix)]
 pub use transfer::bed::{BedCheck, BedReview};
@@ -50,6 +52,8 @@ pub enum Error {
         "this job already crossed the start boundary; reconcile it before recording an outcome"
     )]
     StartAttempted,
+    #[error("the start was not confirmed; reconcile the attempt without resending it")]
+    StartUncertain,
     #[error("this machine or file does not support staging")]
     Unsupported,
     #[error("the printer is not available for transfer")]

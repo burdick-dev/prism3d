@@ -9,6 +9,8 @@ use uuid::Uuid;
 
 use super::{Session, Sessions, commands};
 use crate::printers::{Protocol, moonraker, store::Connection};
+#[cfg(unix)]
+use crate::production::Dispatch;
 use crate::production::{Error, Receipt, Staged, Transfer};
 
 pub(super) struct Command {
@@ -123,7 +125,10 @@ impl Command {
         }
         #[cfg(unix)]
         if verified {
-            transfer.record_verification(guard).await?;
+            if let Some(attempt) = transfer.record_verification(guard).await? {
+                self.dispatch(attempt, pool, &device, id, slice.as_ref())
+                    .await?;
+            }
             return Ok(Staged::Present);
         }
         if fresh {
@@ -147,5 +152,43 @@ impl Command {
         }
         transfer.record_receipt(guard, Receipt::Verified).await?;
         Ok(Staged::Uploaded)
+    }
+
+    /// No automatic retry beyond the committed attempt. A dropped client
+    /// before the POST cancels the send, not the durable reservation.
+    #[cfg(unix)]
+    async fn dispatch(
+        &self,
+        attempt: Dispatch<'_>,
+        pool: &PgPool,
+        device: &moonraker::FileTransfer<'_>,
+        id: Uuid,
+        slice: Option<&crate::production::u1::Slice>,
+    ) -> Result<(), Error> {
+        let send = async {
+            let slice = slice.ok_or(Error::Unsupported)?;
+            attempt.protect("activate").await?;
+            let expected = device.next_job().await?;
+            // A hold promotion or history query may have stalled. Repeat
+            // device checks and reacquire authority after the commit gap.
+            device.check_idle(Some(slice)).await?;
+            device.verify(id, &self.transfer.bytes).await?;
+            let guard = attempt.guard(pool).await?;
+            if self.reply.is_closed() {
+                return Err(Error::Conflict);
+            }
+            device.start(id).await?;
+            attempt.accepted(guard, &expected).await
+        };
+        if matches!(
+            tokio::time::timeout(Duration::from_secs(30), send).await,
+            Ok(Ok(()))
+        ) {
+            return Ok(());
+        }
+        // A lost notification leaves the live reference protected. The
+        // workshop's unresolved marker already prevents replay or release.
+        let _ = tokio::time::timeout(Duration::from_secs(3), attempt.protect("uncertain")).await;
+        Err(Error::StartUncertain)
     }
 }

@@ -36,7 +36,7 @@ pub enum BedCheck {
 enum Step {
     Clear,
     Confirm,
-    Consume,
+    Dispatch,
 }
 
 pub(super) struct Verification {
@@ -177,7 +177,7 @@ impl BedReview {
                 .await?
             }
             Step::Confirm => start::request(&mut tx, self.id).await?,
-            Step::Consume => start::claim(&mut tx, self.id).await?,
+            Step::Dispatch => start::claim(&mut tx, self.id).await?,
         };
         if changed.rows_affected() != 1 {
             return Err(Error::ReviewRequired);
@@ -226,7 +226,7 @@ impl Transfer {
     pub(crate) fn checks_start(&self) -> bool {
         self.review
             .as_ref()
-            .is_some_and(|check| matches!(check.step, Step::Confirm | Step::Consume))
+            .is_some_and(|check| matches!(check.step, Step::Confirm | Step::Dispatch))
     }
 
     /// Each verification may only read the previously verified destination.
@@ -248,7 +248,7 @@ impl Transfer {
     pub(crate) async fn record_verification(
         &self,
         mut guard: PgTransaction<'_>,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<start::Dispatch<'_>>, Error> {
         let review = self.review.as_ref().ok_or(Error::ReviewRequired)?;
         let id = review.bed.id;
         let changed = match review.step {
@@ -262,12 +262,12 @@ impl Transfer {
             .execute(&mut *guard)
             .await?,
             Step::Confirm => start::authorize(&mut guard, id).await?,
-            Step::Consume => start::consume(&mut guard, id).await?,
+            Step::Dispatch => start::consume(&mut guard, id).await?,
         };
         if changed.rows_affected() != 1 {
             return Err(Error::ReviewRequired);
         }
         guard.commit().await?;
-        Ok(())
+        Ok(matches!(review.step, Step::Dispatch).then(|| start::Dispatch(self)))
     }
 }

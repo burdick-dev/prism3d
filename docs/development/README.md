@@ -485,7 +485,7 @@ An AMS or external holder has `readings` for its attached, reporting positions, 
 
 The picker sends `expected: {place, occupants, seen_at}` (place code, spool codes in stock order, and the report time when available). Both writes check that the user is still replacing the same occupants and that the report hasn't changed, returning 409 if not. A percentage update refreshes the display but does not change `seen_at`, replay a move, or overwrite inventory grams. A displaced spool keeps its home. These actions never operate a printer.
 
-Run the printer service's migration `0049_position_reports.sql` before updating the filament service. Existing reports gain their percentages on the next successful poll.
+Run the printer service's migration `0050_position_reports.sql` before updating the filament service. Existing reports gain their percentages on the next successful poll.
 
 ## AI provider
 

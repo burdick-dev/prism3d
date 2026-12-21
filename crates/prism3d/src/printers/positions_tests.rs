@@ -65,7 +65,7 @@ async fn database() -> (test_support::Postgres, Uuid) {
 async fn upgrading_marks_existing_prusalink_holders_unreported_before_the_next_poll() {
     let postgres = test_support::postgres().await;
     let pool = &postgres.pool;
-    sqlx::migrate!().run_to(48, pool).await.unwrap();
+    sqlx::migrate!().run_to(49, pool).await.unwrap();
     sqlx::query(
         "insert into printers (id, name, protocol) values \
          (gen_random_uuid(), 'Core One', 'prusalink'), (gen_random_uuid(), 'X1C', 'bambu')",

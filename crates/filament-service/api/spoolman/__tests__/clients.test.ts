@@ -106,6 +106,19 @@ describe("holding a contract against the document", () => {
     expect(misfits(document(), contract)).toEqual(["Moonraker: GET /setting/currency/history is not served"]);
   });
 
+  test("matches literals exactly and requires a nonempty value for every path parameter", () => {
+    const api = { paths: { "/v1.0+/{name}-{version}.json": { get: {} } } };
+    const contract = moonraker();
+    const check = (path: string) => {
+      contract.calls = [{ what: "Reads", method: "get", path, answers: {} }];
+      return misfits(api, contract);
+    };
+    expect(check("/v1.0+/a-b-c.json")).toEqual([]);
+    for (const path of ["/v1.0+/-c.json", "/v1.0+/a-.json", "/v1.0+/a.json", "/v100+/a-b.json", "/v1.0+/a/b-c.json"]) {
+      expect(check(path)).toEqual([`Moonraker: GET ${path} is not served`]);
+    }
+  });
+
   test("follows a field into any one of several answers", () => {
     const contract = moonraker();
     contract.calls = [{ what: "Watches", websocket: "/", answers: { "299": { reads: ["/payload/filament", "/payload/name"] } } }];

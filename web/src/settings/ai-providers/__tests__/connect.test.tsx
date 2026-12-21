@@ -8,7 +8,7 @@ async function choose(kind: string) {
   const user = userEvent.setup();
   render(<AiProviders />);
   await user.click(await screen.findByRole("button", { name: "Add a provider" }));
-  await user.click(screen.getByRole("button", { name: new RegExp(`^${kind}(?!-)`) }));
+  await user.click(screen.getByRole("button", { name: (label) => label === kind || label.startsWith(`${kind} `) }));
   return user;
 }
 

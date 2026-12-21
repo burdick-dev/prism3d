@@ -23,6 +23,11 @@ use x509_parser::prelude::{FromDer, X509Certificate};
 
 #[cfg(test)]
 mod tests;
+mod v1;
+#[cfg(test)]
+mod v1_tests;
+#[cfg(test)]
+pub(crate) use v1_tests::legacy_acceptor;
 
 const CA_BUNDLE: &[u8] = include_bytes!("printer-ca.pem");
 const MAX_INTERMEDIATES: usize = 32;
@@ -36,6 +41,7 @@ pub struct BambuTrust(Arc<Cas>);
 #[derive(Debug)]
 struct Cas {
     roots: RootCertStore,
+    anchors: Vec<CertificateDer<'static>>,
     bundled: Vec<CertificateDer<'static>>,
     cached: Mutex<VecDeque<CertificateDer<'static>>>,
 }
@@ -71,15 +77,17 @@ impl BambuTrust {
         anchors: impl IntoIterator<Item = CertificateDer<'static>>,
         bundled: Vec<CertificateDer<'static>>,
     ) -> Result<Self, Error> {
+        let anchors: Vec<_> = anchors.into_iter().collect();
         let mut roots = RootCertStore::empty();
-        for anchor in anchors {
-            roots.add(anchor)?;
+        for anchor in &anchors {
+            roots.add(anchor.clone())?;
         }
         if roots.is_empty() {
             return Err(Error::General("no Bambu trust anchors".into()));
         }
         Ok(Self(Arc::new(Cas {
             roots,
+            anchors,
             bundled,
             cached: Mutex::new(VecDeque::new()),
         })))
@@ -197,9 +205,14 @@ impl Cas {
     }
 }
 
-fn check_serial(leaf: &CertificateDer<'_>, expected: &str) -> Result<(), Error> {
-    let (_, certificate) = X509Certificate::from_der(leaf)
-        .map_err(|_| Error::InvalidCertificate(CertificateError::BadEncoding))?;
+fn parse<'a>(leaf: &'a CertificateDer<'_>) -> Result<X509Certificate<'a>, Error> {
+    match X509Certificate::from_der(leaf) {
+        Ok(([], certificate)) => Ok(certificate),
+        _ => Err(Error::InvalidCertificate(CertificateError::BadEncoding)),
+    }
+}
+
+fn check_serial(certificate: &X509Certificate<'_>, expected: &str) -> Result<(), Error> {
     // Bambu LAN certificates identify printers by one exact serial in the subject CN, not by
     // their address or the TLS server name. Reject a missing or ambiguous identity.
     let mut names = certificate.subject().iter_common_name();
@@ -219,12 +232,17 @@ impl ServerCertVerifier for BambuCertificate {
         _ocsp_response: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        check_serial(end_entity, &self.serial)?;
-        self.check_chain(
-            &ParsedCertificate::try_from(end_entity)?,
-            intermediates,
-            now,
-        )?;
+        let leaf = parse(end_entity)?;
+        check_serial(&leaf, &self.serial)?;
+        if v1::is(&leaf) {
+            v1::check(&leaf, &self.trust.0.anchors, now, self.algorithms.all)?;
+        } else {
+            self.check_chain(
+                &ParsedCertificate::try_from(end_entity)?,
+                intermediates,
+                now,
+            )?;
+        }
         Ok(ServerCertVerified::assertion())
     }
 
@@ -234,7 +252,10 @@ impl ServerCertVerifier for BambuCertificate {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.algorithms)
+        match v1::public_key(cert) {
+            Some(key) => v1::verify_tls12_signature(message, &key, dss, &self.algorithms),
+            None => rustls::crypto::verify_tls12_signature(message, cert, dss, &self.algorithms),
+        }
     }
 
     fn verify_tls13_signature(
@@ -243,7 +264,15 @@ impl ServerCertVerifier for BambuCertificate {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.algorithms)
+        match v1::public_key(cert) {
+            Some(key) => rustls::crypto::verify_tls13_signature_with_raw_key(
+                message,
+                &key,
+                dss,
+                &self.algorithms,
+            ),
+            None => rustls::crypto::verify_tls13_signature(message, cert, dss, &self.algorithms),
+        }
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {

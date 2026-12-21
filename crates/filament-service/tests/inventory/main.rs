@@ -12,6 +12,6 @@ mod spool_removal;
 mod spools;
 mod standalone_permissions;
 #[path = "../support/mod.rs"]
-mod support;
+pub mod support;
 mod tags;
 mod to_choose;

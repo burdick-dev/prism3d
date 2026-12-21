@@ -54,8 +54,6 @@ pub async fn standalone() -> Service {
     local::with_member().await.0
 }
 
-/// Only permission and integration-client tests need additional sessions or a policy change.
-#[allow(dead_code)]
 pub mod local;
 
 /// The service on a database a test prepared, such as one holding rows an older migration left.

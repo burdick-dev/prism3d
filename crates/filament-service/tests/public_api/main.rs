@@ -9,6 +9,6 @@ mod public_spool_actions;
 mod public_spool_lifecycle;
 mod public_spools;
 #[path = "../support/mod.rs"]
-mod support;
+pub mod support;
 mod tailscale;
 mod trusted_proxies;

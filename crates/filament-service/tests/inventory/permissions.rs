@@ -165,7 +165,16 @@ async fn check_monitoring(service: Service, guest: Client) {
         .execute(&service.pool)
         .await
         .unwrap();
-    for suffix in ["", "/on-order", "/used-up", &format!("/{code}")] {
+    check_guest_responses(&service, &guest, &code).await;
+    for suffix in ["details", "deleting", "link", "choices"] {
+        let url = service.url(&format!("/api/filament/spools/{code}/{suffix}"));
+        assert_eq!(guest.get(url).send().await.unwrap().status(), 403);
+    }
+}
+
+async fn check_guest_responses(service: &Service, guest: &Client, code: &str) {
+    let detail_path = format!("/{code}");
+    for suffix in ["", "/on-order", "/used-up", &detail_path] {
         let path = format!("/api/filament/spools{suffix}");
         assert!(
             service
@@ -183,22 +192,18 @@ async fn check_monitoring(service: Service, guest: Client) {
             .unwrap();
         let stock = answer.text().await.unwrap();
         assert!(stock.contains("1000"));
-        if suffix == format!("/{code}") {
+        if suffix == detail_path {
             let detail: serde_json::Value = serde_json::from_str(&stock).unwrap();
             assert!(detail["bought_as"].is_null());
             assert!(detail["lot"].is_null());
             assert_eq!(
                 detail["history"][0]["detail"],
-                json!({"grams":1000,"remaining_grams":1000})
+                json!({"grams":1000.0,"remaining_grams":1000.0})
             );
         }
         assert!(
             !stock.contains("Private") && !stock.contains("23.47"),
             "{path}"
         );
-    }
-    for suffix in ["details", "deleting", "link", "choices"] {
-        let url = service.url(&format!("/api/filament/spools/{code}/{suffix}"));
-        assert_eq!(guest.get(url).send().await.unwrap().status(), 403);
     }
 }

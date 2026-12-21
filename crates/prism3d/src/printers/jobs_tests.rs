@@ -11,6 +11,7 @@ fn poll(state: Option<&str>, name: &str, id: Option<&str>) -> PrinterStatus {
         job_id: id.map(str::to_string),
         job_progress: None,
         print_duration: None,
+        filament_flowed: false,
         remaining_seconds: None,
         readings: None,
     }
@@ -20,6 +21,7 @@ fn open(name: &str, id: Option<&str>, paused: bool) -> Open {
     Open {
         id: Uuid::nil(),
         printer_job_id: id.map(str::to_string),
+        awaiting_flow: false,
         name: Some(name.to_string()),
         paused,
     }

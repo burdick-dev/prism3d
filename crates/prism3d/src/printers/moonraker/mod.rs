@@ -174,6 +174,10 @@ async fn status(
         job_name: stats.as_ref().and_then(|stats| stats.filename.clone()),
         job_id: None,
         job_progress: progress,
+        filament_flowed: stats
+            .as_ref()
+            .and_then(|stats| stats.filament_used.as_f64())
+            .is_some_and(|mm| mm > 0.0),
         print_duration: stats.as_ref().and_then(|stats| stats.print_duration),
         remaining_seconds: None,
         readings: readings::readings(http, address, token, model.is_snapmaker_u1()).await,
@@ -219,6 +223,9 @@ struct PrintStats {
     state: Option<String>,
     filename: Option<String>,
     print_duration: Option<f64>,
+    // A malformed optional counter must not break the entire device poll.
+    #[serde(default)]
+    filament_used: Value,
     /// Klipper's words for why a print ended on an error.
     message: Option<String>,
     /// A Snapmaker extension. Unexpected shapes must not break the ordinary Moonraker poll.
@@ -262,6 +269,7 @@ mod tests {
             state: Some(state.to_string()),
             filename: None,
             print_duration: None,
+            filament_used: serde_json::Value::Null,
             message: Some(message.to_string()),
             exception: None,
         };

@@ -209,7 +209,7 @@ impl Cameras {
         let cameras = self.clone();
         let reading = feed.clone();
         let private = matches!(source, Source::Buddy { .. });
-        let no_linger = private || matches!(source, Source::Discovered { .. });
+        let no_linger = private || source.discovered();
         let task = tokio::spawn(async move {
             let failure = source
                 .read(&cameras.0.http, &cameras.0.bambu_trust, &reading)

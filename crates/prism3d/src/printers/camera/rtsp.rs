@@ -4,7 +4,6 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use bytes::Bytes;
 use futures::StreamExt;
 use retina::client::Credentials;
 use retina::client::Demuxed;
@@ -14,7 +13,6 @@ use retina::client::SessionOptions;
 use retina::client::SetupOptions;
 use retina::codec::CodecItem;
 use retina::codec::FrameFormat;
-use retina::codec::ParametersRef;
 use rustls::ClientConfig;
 use url::Url;
 
@@ -23,20 +21,10 @@ use super::bambu;
 use super::credentials;
 use super::failure::Failure;
 use super::failure::Problem;
-use super::fmp4;
+use super::h264::Output;
 use super::pieces::Feed;
-use super::pieces::Keep;
-use super::pieces::Piece;
 use super::relay;
 use super::relay::Relay;
-use super::still;
-use super::still::Still;
-
-/// The most frames kept after a key frame for viewers yet to come. A camera that sends key frames
-/// further apart than this makes a new viewer wait for the next one.
-const KEPT_FRAMES: usize = 300;
-/// The codec and the init segment, which a new viewer always gets first.
-const PRELUDE: usize = 2;
 
 pub(super) struct BambuLogin<'a> {
     pub tls: Arc<ClientConfig>,
@@ -75,38 +63,6 @@ async fn waited<T, E: std::fmt::Display>(
             format!("{what}: no answer in {WAIT:?}"),
         )),
     }
-}
-
-/// A frame waiting for the next one, which gives its duration.
-struct Pending {
-    timestamp: i64,
-    decode_time: u64,
-    key: bool,
-    data: Vec<u8>,
-}
-
-/// Sends the codec and the init segment for the stream's current parameters, which a viewer needs
-/// before any frame, and gives the parameters a snapshot decodes a key frame with.
-fn announce(
-    parameters: Option<ParametersRef<'_>>,
-    timescale: u32,
-    feed: &Feed,
-) -> Result<Option<(Bytes, usize)>, Problem> {
-    let Some(ParametersRef::Video(video)) = parameters else {
-        return Err(Problem::new(Failure::Unsupported, "no video parameters"));
-    };
-    let entry = video
-        .mp4_sample_entry()
-        .build()
-        .map_err(|error| Problem::new(Failure::Unsupported, error))?;
-    let (width, height) = video.pixel_dimensions();
-    let codec = serde_json::json!({
-        "codec": video.rfc6381_codec(), "width": width, "height": height
-    });
-    feed.send(Piece::Codec(codec.to_string().into()), Keep::After(0));
-    let init = fmp4::init(&entry, width, height, timescale);
-    feed.send(Piece::Init(init.into()), Keep::After(1));
-    Ok(still::parameters(video.extra_data()))
 }
 
 /// The camera's first H.264 video, playing.
@@ -190,10 +146,7 @@ async fn stream(url: &Url, feed: &Feed, bambu: Option<BambuLogin<'_>>) -> Result
         _relay,
     } = play(url, bambu).await?;
     let mut announced = false;
-    let mut pending: Option<Pending> = None;
-    let mut sequence = 0u32;
-    let mut kept = 0usize;
-    let mut decoding = None;
+    let mut output = Output::default();
     loop {
         let item = waited("the next frame", async {
             frames.next().await.ok_or("the stream ended")
@@ -204,57 +157,18 @@ async fn stream(url: &Url, feed: &Feed, bambu: Option<BambuLogin<'_>>) -> Result
             Ok(_) => continue,
             Err(error) => return Err(Problem::new(Failure::Unreachable, error)),
         };
-        let timestamp = frame.timestamp();
+        let elapsed = frame.timestamp().elapsed();
         let key = frame.is_random_access_point();
-        if let Some(last) = pending.take() {
-            // A frame shown before the one decoded ahead of it is a B-frame. The fragments carry
-            // no composition offsets, so such a stream would play out of order.
-            if timestamp.timestamp() < last.timestamp {
-                return Err(Problem::new(
-                    Failure::Unsupported,
-                    "B-frames (reordered timestamps)",
-                ));
-            }
-            let duration = u32::try_from(timestamp.timestamp() - last.timestamp)
-                .unwrap_or(1)
-                .max(1);
-            sequence = sequence.wrapping_add(1);
-            let bytes = fmp4::fragment(sequence, last.decode_time, duration, last.key, &last.data);
-            let keep = match (last.key, kept < KEPT_FRAMES) {
-                (true, _) => Keep::After(PRELUDE),
-                (false, true) => Keep::Appended,
-                (false, false) => Keep::First(PRELUDE),
-            };
-            kept = if last.key { 1 } else { kept + 1 };
-            feed.send(
-                Piece::Frame {
-                    bytes: bytes.into(),
-                    key: last.key,
-                },
-                keep,
-            );
-        }
+        output.finish(feed, elapsed)?;
         if !announced || frame.has_new_parameters() {
             if !key {
                 // Nothing can be decoded before a key frame with these parameters.
                 announced = false;
                 continue;
             }
-            decoding = announce(frames.streams()[index].parameters(), timescale, feed)?;
+            output.announce(feed, frames.streams()[index].parameters(), timescale)?;
             announced = true;
         }
-        if key && let Some((parameters, length)) = &decoding {
-            feed.keep_still(Still::H264 {
-                parameters: parameters.clone(),
-                length: *length,
-                frame: Bytes::copy_from_slice(frame.data()),
-            });
-        }
-        pending = Some(Pending {
-            timestamp: timestamp.timestamp(),
-            decode_time: u64::try_from(timestamp.elapsed()).unwrap_or(0),
-            key,
-            data: frame.into_data(),
-        });
+        output.hold(feed, elapsed, key, frame.into_data());
     }
 }

@@ -32,7 +32,8 @@ pub(in crate::printers) async fn save_camera(
         "update printers set camera_source = $2, camera_url = $3
          where id = $1 and ($4::text is null or camera_source = $2 or exists (
              select from jsonb_array_elements(webcams) as device
-             where device->>'uid' = $4 and device->>'url' is not null
+             where device->>'uid' = $4 and device->>'enabled' = 'true'
+               and (device->>'url' is not null or device->>'signaling' is not null)
          ))",
     )
     .bind(id)
@@ -65,7 +66,7 @@ pub(in crate::printers) async fn record_webcams(
     let playable: Vec<_> = report
         .iter()
         .flatten()
-        .filter(|camera| camera.enabled && camera.url.is_some())
+        .filter(|camera| camera.playable())
         .map(|camera| camera.uid.as_str())
         .collect();
     sqlx::query(

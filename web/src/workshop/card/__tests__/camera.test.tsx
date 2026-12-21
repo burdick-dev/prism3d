@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
+import { StrictMode } from "react";
 import { fakeApi } from "../../../__tests__/fake-api";
 import type { Camera } from "../../data/printers";
 import * as cameras from "../camera";
@@ -61,6 +62,28 @@ describe("a camera Prism3D cannot show", () => {
 });
 
 describe("the feed", () => {
+  test("without MediaSource, fallback follows the current camera's capability, not a previous feed", () => {
+    const camera: Camera = { kind: "webrtc", shown: "Chamber" };
+    const renderCamera = (source: Camera) => (
+      <StrictMode>
+        <CameraView printerId="1" camera={source} light={null} />
+      </StrictMode>
+    );
+    const { rerender } = render(renderCamera({ ...camera, mjpeg_fallback: true }));
+    const image = screen.getByRole("img", { name: "Live camera" });
+    expect(image.getAttribute("src")).toBe("/api/printers/1/camera/mjpeg");
+    fireEvent.load(image);
+    expect(screen.getByText("MJPEG · through Prism3D")).toBeTruthy();
+    rerender(renderCamera(camera));
+    expect(image.getAttribute("src")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("This browser can't play");
+    expect(screen.getByText("WebRTC · through Prism3D")).toBeTruthy();
+    expect(screen.queryByRole("img")).toBeNull();
+    rerender(renderCamera({ kind: "rtsp", shown: "Rear", mjpeg_fallback: true }));
+    expect(screen.getByRole("alert").textContent).toContain("This browser can't play");
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
   test("the first image marks the camera live without replacing the stream", () => {
     view(mjpeg);
     const picture = screen.getByRole("img", { name: "Live camera" });

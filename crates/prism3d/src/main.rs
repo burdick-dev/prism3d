@@ -16,10 +16,13 @@ async fn main() -> ExitCode {
     tracing_subscriber::registry()
         // Tungstenite logs frame payloads, close reasons and raw handshake
         // headers (including Moonraker keys). Keep them out of trace logs.
+        // WebRTC protocol traces can contain SDP, ICE credentials and media.
         // This filter applies even when RUST_LOG requests protocol tracing.
         .with(tracing_subscriber::filter::filter_fn(|metadata| {
             !metadata.target().starts_with("tungstenite::protocol")
                 && !metadata.target().starts_with("tungstenite::handshake")
+                && !metadata.target().starts_with("rtc::")
+                && !metadata.target().starts_with("rtc_")
         }))
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()

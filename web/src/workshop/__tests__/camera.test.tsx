@@ -10,6 +10,12 @@ import { coreOneModel, printer, u1Model, x1cModel } from "./fixtures";
 
 const mjpeg: Camera = { kind: "mjpeg", shown: "http://u1.local/webcam/" };
 const rtsp: Camera = { kind: "rtsp", shown: "rtsp://192.168.1.20/stream" };
+const webrtc: Camera = {
+  kind: "webrtc",
+  shown: "Chamber",
+  orientation: { rotation: 90, flip_horizontal: true, flip_vertical: false, aspect_ratio: "4:3", revision: "a" },
+};
+const chamber = { ...webrtc, mjpeg_fallback: true };
 
 /** Stands in for the browser's WebSocket, so a test can answer as Prism3D would. */
 class FakeSocket {
@@ -164,6 +170,80 @@ describe("the camera feed", () => {
     expect(feed.getByRole("alert").textContent).toBe("Prism3D can't show this kind of camera yet (HLS).");
     expect(FakeSocket.opened).toEqual([]);
     expect(feed.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+describe("Moonraker WebRTC playback", () => {
+  test("plays through Prism3D on demand and releases the relay when the card closes", async () => {
+    workshop({ camera: chamber });
+    await screen.findByRole("button", { name: "Camera on U1" });
+    expect(FakeSocket.opened).toEqual([]);
+    const { user, feed } = await openCamera();
+    const [stream] = FakeSocket.opened;
+    expect(stream.url).toBe("ws://localhost/api/printers/1/camera/stream");
+    const video = feed.getByLabelText("Live camera");
+    fireEvent.playing(video);
+    expect(feed.getByText("Live")).toBeTruthy();
+    expect(feed.getByText("WebRTC · through Prism3D")).toBeTruthy();
+    expect(feed.queryByRole("img", { name: "Live camera" })).toBeNull();
+    expect(stream.closed).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Camera on U1" }));
+    expect(stream.closed).toBe(true);
+    expect(video.isConnected).toBe(false);
+  });
+
+  test("a failed relay switches only the media, keeping zoom, orientation and controls until closed", async () => {
+    workshop({ id: "chamber 2", camera: chamber });
+    const { user, feed } = await openCamera();
+    const zoom = feed.getByRole("button", { name: "Zoom in" });
+    await user.click(zoom);
+    const video = feed.getByLabelText("Live camera");
+    fireEvent.playing(video);
+    const [stream] = FakeSocket.opened;
+    stream.say(JSON.stringify({ error: "unsupported" }));
+    expect(stream.closed).toBe(true);
+    expect(video.isConnected).toBe(false);
+    expect(feed.queryByText("Live")).toBeNull();
+    expect(feed.getByRole("status").textContent).toBe("Connecting to the camera…");
+    const picture = feed.getByRole("img", { name: "Live camera" });
+    expect(picture.getAttribute("src")).toBe("/api/printers/chamber%202/camera/mjpeg");
+    expect(picture.style.transform).toContain("scale(1.25) var(--camera-transform)");
+    expect(feed.getByRole("button", { name: "Zoom in" })).toBe(zoom);
+    fireEvent.load(picture);
+    expect(feed.getByText("Live")).toBeTruthy();
+    expect(feed.getByText("MJPEG · through Prism3D")).toBeTruthy();
+    expect(feed.queryByText(/WebRTC/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Camera on U1" }));
+    expect(picture.getAttribute("src")).toBeNull();
+  });
+
+  test("a decode error uses the fallback once; if that fails, Retry starts with WebRTC", async () => {
+    const api = workshop({ camera: chamber });
+    api.route("GET /api/printers/1/camera/failure", { status: 204 });
+    const { user, feed } = await openCamera();
+    fireEvent.error(feed.getByLabelText("Live camera"));
+    const picture = feed.getByRole("img", { name: "Live camera" });
+    fireEvent.error(picture);
+    expect((await feed.findByRole("alert")).textContent).toContain("could not be reached");
+    await user.click(feed.getByRole("button", { name: "Try again" }));
+    expect(picture.getAttribute("src")).toBeNull();
+    expect(feed.getByText("WebRTC · through Prism3D")).toBeTruthy();
+    expect(FakeSocket.opened[1].url).toBe("ws://localhost/api/printers/1/camera/stream");
+    fireEvent.playing(feed.getByLabelText("Live camera"));
+    expect(feed.getByText("Live")).toBeTruthy();
+    expect(feed.queryByRole("alert")).toBeNull();
+  });
+
+  test("without a fallback a dropped connection offers Retry, not an image", async () => {
+    workshop({ camera: webrtc });
+    const { user, feed } = await openCamera();
+    act(() => FakeSocket.opened[0].onclose?.());
+    expect(feed.getByRole("alert").textContent).toContain("could not be reached");
+    expect(feed.queryByRole("img", { name: "Live camera" })).toBeNull();
+    await user.click(feed.getByRole("button", { name: "Try again" }));
+    fireEvent.playing(feed.getByLabelText("Live camera"));
+    expect(feed.getByText("Live")).toBeTruthy();
+    expect(feed.getByText("WebRTC · through Prism3D")).toBeTruthy();
   });
 });
 
@@ -344,19 +424,44 @@ describe("Moonraker camera selection", () => {
     });
     expect(screen.getByText(/Anyone in this workshop/)).toBeTruthy();
     expect(screen.getByText(/Using its MJPEG/)).toBeTruthy();
-    expect(screen.getByText(/WebRTC only/)).toBeTruthy();
+    expect(screen.getByText("No supported local stream")).toBeTruthy();
     expect(screen.getByText(/Snapshots only/)).toBeTruthy();
     expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show preview" }));
     expect(screen.getByRole("img", { name: "Live camera" })).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: "A specific camera" }));
     expect(screen.getByRole<HTMLInputElement>("radio", { name: "Side" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: "Rear" }).disabled).toBe(true);
     await user.click(screen.getByRole("radio", { name: "Overhead" }));
     expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
     const body = api.sent("POST", "/api/printers/1")[0].body;
     expect(body).toMatchObject({ camera_source: "uid:top" });
+    expect(body).not.toHaveProperty("camera");
+  });
+
+  test("labels playable WebRTC choices and previews only the saved feed, including its fallback", async () => {
+    const front = { ...cameras[0], kind: "webrtc", mjpeg_fallback: true } as const;
+    const rear = { ...cameras[3], kind: "webrtc" } as const;
+    const { api, user } = await edit({
+      camera: chamber,
+      camera_choices: { source: "automatic", automatic: "front", cameras: [front, rear] },
+    });
+    expect(screen.getByText("Live video · WebRTC · MJPEG fallback · In use")).toBeTruthy();
+    expect(screen.getByText("Live video · WebRTC")).toBeTruthy();
+    expect(FakeSocket.opened).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Show preview" }));
+    FakeSocket.opened[0].say(JSON.stringify({ error: "unreachable" }));
+    const picture = screen.getByRole("img", { name: "Live camera" });
+    expect(screen.getByText("MJPEG · through Prism3D")).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "A specific camera" }));
+    expect(picture.getAttribute("src")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Rear" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    const body = api.sent("POST", "/api/printers/1")[0].body;
+    expect(body).toMatchObject({ camera_source: "uid:other" });
     expect(body).not.toHaveProperty("camera");
   });
 

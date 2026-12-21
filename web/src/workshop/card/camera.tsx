@@ -1,5 +1,5 @@
 import "./camera.css";
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { cameraLayout } from "../data/camera";
 import type { FeedState } from "../data/camera-stream";
 import type { Camera } from "../data/printers";
@@ -33,6 +33,7 @@ export function CameraButton({ name, pressed, onToggle }: { name: string; presse
 
 const footers: Record<Camera["kind"], string> = {
   rtsp: "RTSP · through Prism3D · about a second behind",
+  webrtc: "WebRTC · through Prism3D",
   mjpeg: "MJPEG · through Prism3D",
   unsupported: "Not shown yet",
 };
@@ -52,21 +53,19 @@ export function CameraView({
   onFloat?: () => void;
 }) {
   return (
-    <>
-      <CameraSurface
-        printerId={printerId}
-        camera={camera}
-        overlay={({ zoom, feed }, state) => (
-          <>
-            {state === "live" ? <span className="camera-live">Live</span> : null}
-            {state === "connecting" || state === "live" ? (
-              <FeedControls zoom={zoom} light={light} onFloat={onFloat} feed={feed} />
-            ) : null}
-          </>
-        )}
-      />
-      <p className="camera-footer">{camera.buddy ? "Buddy3D · Local RTSP through Prism3D" : footers[camera.kind]}</p>
-    </>
+    <CameraSurface
+      printerId={printerId}
+      camera={camera}
+      showFooter
+      overlay={({ zoom, feed }, state) => (
+        <>
+          {state === "live" ? <span className="camera-live">Live</span> : null}
+          {state === "connecting" || state === "live" ? (
+            <FeedControls zoom={zoom} light={light} onFloat={onFloat} feed={feed} />
+          ) : null}
+        </>
+      )}
+    />
   );
 }
 
@@ -77,12 +76,14 @@ type CameraSurfaceProps = {
   camera: Camera;
   overlay?: (view: CameraOverlayView, state: FeedState) => ReactNode;
   zoomable?: boolean;
+  showFooter?: boolean;
 };
 
 /** The media and its connecting/error/retry state, without any default card chrome. */
 export function CameraSurface(props: CameraSurfaceProps) {
   const { printerId, camera } = props;
-  return <CameraFeed key={`${printerId} ${camera.kind} ${camera.orientation?.revision ?? camera.shown}`} {...props} />;
+  const revision = camera.orientation?.revision ?? camera.shown;
+  return <CameraFeed key={`${printerId} ${camera.kind} ${camera.mjpeg_fallback === true} ${revision}`} {...props} />;
 }
 
 /** Turns the wheel over the feed into zoom, which the page would otherwise scroll by. */
@@ -99,38 +100,63 @@ function useWheelZoom(feed: RefObject<HTMLDivElement | null>, wheel: ((event: Wh
   }, [feed, wheel]);
 }
 
-function CameraFeed({ printerId, camera, overlay, zoomable = true }: CameraSurfaceProps) {
+function usePlayback(camera: Camera) {
+  const [state, setState] = useState<FeedState>(camera.kind === "unsupported" ? "unsupported" : "connecting");
+  const [attempt, setAttempt] = useState(0);
+  const [kind, setKind] = useState(camera.kind);
+  const canFallBack = kind === "webrtc" && camera.mjpeg_fallback === true;
+  const onState = useCallback(
+    (next: FeedState) => {
+      if (canFallBack && next !== "live" && next !== "connecting") {
+        setKind("mjpeg");
+        setState("connecting");
+      } else {
+        setState(next);
+      }
+    },
+    [canFallBack],
+  );
+
+  function retry() {
+    setKind(camera.kind);
+    setState("connecting");
+    setAttempt((value) => value + 1);
+  }
+  return { state, attempt, kind, onState, retry };
+}
+
+function CameraFeed({ printerId, camera, overlay, zoomable = true, showFooter }: CameraSurfaceProps) {
   const feed = useRef<HTMLDivElement>(null);
   const zoom = useZoom();
   const mediaZoom = camera.orientation ? { ...zoom, transform: `${zoom.transform} var(--camera-transform)` } : zoom;
   useWheelZoom(feed, zoomable ? zoom.wheel : null);
-  const [state, setState] = useState<FeedState>(camera.kind === "unsupported" ? "unsupported" : "connecting");
-  const [attempt, setAttempt] = useState(0);
-  function retry() {
-    setState("connecting");
-    setAttempt((value) => value + 1);
-  }
+  const { state, attempt, kind, onState, retry } = usePlayback(camera);
 
   return (
-    <div
-      ref={feed}
-      className="camera-feed"
-      style={cameraLayout(camera)}
-      data-oriented={!!camera.orientation}
-      data-zoomable={zoomable}
-      aria-busy={state === "connecting"}
-    >
-      {/* The status sits behind the picture, so the first frame covers it in any browser. */}
-      <FeedStatus state={state} camera={camera} onRetry={retry} />
-      <CameraFrames
-        key={attempt}
-        printerId={printerId}
-        camera={camera}
-        state={state}
-        onState={setState}
-        zoom={zoomable ? mediaZoom : null}
-      />
-      {overlay?.({ zoom, feed }, state)}
-    </div>
+    <>
+      <div
+        ref={feed}
+        className="camera-feed"
+        style={cameraLayout(camera)}
+        data-oriented={!!camera.orientation}
+        data-zoomable={zoomable}
+        aria-busy={state === "connecting"}
+      >
+        {/* The status sits behind the picture, so the first frame covers it in any browser. */}
+        <FeedStatus state={state} camera={camera} onRetry={retry} />
+        <CameraFrames
+          key={attempt}
+          printerId={printerId}
+          camera={{ ...camera, kind }}
+          state={state}
+          onState={onState}
+          zoom={zoomable ? mediaZoom : null}
+        />
+        {overlay?.({ zoom, feed }, state)}
+      </div>
+      {showFooter && (
+        <p className="camera-footer">{camera.buddy ? "Buddy3D · Local RTSP through Prism3D" : footers[kind]}</p>
+      )}
+    </>
   );
 }

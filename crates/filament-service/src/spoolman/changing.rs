@@ -182,16 +182,14 @@ async fn moved_to(
     if same {
         return Ok(Ok(None));
     }
-    Ok(place_named(&state.pool, location.as_deref())
-        .await?
-        .map(|place| {
-            Some(Destination {
-                place,
-                column: None,
-                row: None,
-                position: None,
-            })
-        }))
+    Ok(place_named(state, location.as_deref()).await?.map(|place| {
+        Some(Destination {
+            place,
+            column: None,
+            row: None,
+            position: None,
+        })
+    }))
 }
 
 /// What the change does, worked out before it starts.

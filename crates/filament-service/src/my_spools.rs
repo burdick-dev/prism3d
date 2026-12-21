@@ -24,7 +24,6 @@ use crate::Failure;
 use crate::details::Stored;
 use crate::details::entry;
 use crate::details::stored;
-use crate::printer_moves;
 
 /// A spool is running low below this share of its starting weight.
 const RUNNING_LOW: f64 = 0.25;
@@ -267,17 +266,16 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
         stored!(),
         " as details, s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, \
-         p.id as place_id, p.code as place_code, place_name(p.name, p.label, pr.name) as place_name, \
-         p.kind as place_kind, spot_text(place_name(p.name, p.label, pr.name), p.column_count, \
+         p.id as place_id, p.code as place_code, p.name as place_name, \
+         p.kind as place_kind, spot_text(p.name, p.column_count, \
          p.row_count, s.spot_column, s.spot_row, s.position) as place_path, \
          s.spot_column, s.spot_row, s.position, \
          exists (select 1 from spool_tags t where t.spool_id = s.id and t.kind <> 'nfc' \
                  and t.released_at is null) as has_rfid, \
          spot_text(h.name, h.column_count, h.row_count, s.home_column, s.home_row, null) as home_path, \
          m.left_from, m.left_at, s.seller, s.order_number \
-         from spools s left join places p on p.id = s.place_id \
+         from spools s left join filament_places p on p.id = s.place_id \
          left join places h on h.id = s.home_place_id \
-         left join printers pr on pr.id = p.printer_id \
          left join lateral (select l.detail->>'from' as left_from, s.placed_at as left_at \
              from (select e.detail from spool_events e \
                    where e.spool_id = s.id and e.kind = 'moved' \
@@ -292,13 +290,13 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
 /// Guest reads use the last committed reports from the background watcher.
 /// Never reconcile a printer or expose purchase fields on their behalf.
 pub async fn visible_rows(
-    pool: &PgPool,
+    state: &AppState,
     access: crate::access::Inventory,
 ) -> Result<Vec<Row>, Failure> {
     if access.can_edit {
-        printer_moves::apply(pool).await?;
+        state.reconcile_moves().await?;
     }
-    let mut rows = rows(pool).await?;
+    let mut rows = rows(&state.pool).await?;
     if !access.can_edit {
         for row in &mut rows {
             row.seller = None;
@@ -312,7 +310,7 @@ pub async fn list(
     State(state): State<AppState>,
     axum::Extension(access): axum::Extension<crate::access::Inventory>,
 ) -> Result<Response, Failure> {
-    let rows = visible_rows(&state.pool, access).await?;
+    let rows = visible_rows(&state, access).await?;
     let mut shelf = shelf(rows, &state.catalog);
     let (used_up, on_order): (i64, i64) = sqlx::query_as(
         "select count(*) filter (where archived_at is not null and removed_at is null), \

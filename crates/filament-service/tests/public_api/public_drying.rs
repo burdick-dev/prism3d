@@ -96,7 +96,15 @@ async fn recorded(service: &Service, token: &str) -> (Answer, String, String) {
 
 #[tokio::test]
 async fn a_run_is_recorded_and_read_in_the_units_asked_for() {
-    let service = service().await;
+    check_drying_run(service().await).await;
+}
+
+#[tokio::test]
+async fn standalone_clients_can_record_and_read_a_dryer_run() {
+    check_drying_run(support::standalone().await).await;
+}
+
+async fn check_drying_run(service: Service) {
     let reader = public::client(&service, &["condition:read"]).await;
     let writer = public::client(&service, &["condition:write"]).await;
     let (denied, ..) = recorded(&service, &reader.token).await;
@@ -119,6 +127,10 @@ async fn a_run_is_recorded_and_read_in_the_units_asked_for() {
         json!(first),
         "in the order they were added"
     );
+
+    let by_place = list(&service, &reader.token, &format!("?place={place}")).await;
+    assert_eq!(by_place.status, 200, "{}", by_place.body);
+    assert_eq!(ids(&by_place.body), [id.as_str()]);
 
     let path = RUN.replace("{run_id}", &id);
     let asked = format!("{path}?units=duration:h,temperature:F");

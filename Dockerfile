@@ -105,7 +105,7 @@ COPY --from=web /src/web/dist-filament /usr/share/filament/web
 COPY crates/filament/fonts/OFL.txt /usr/share/filament/licenses/figtree-OFL.txt
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin filament
 USER filament
-ENV FILAMENT_BIND=0.0.0.0:8080
+# Leave FILAMENT_BIND unset so standalone selects loopback and bundled uses the proxy network.
 ENV FILAMENT_CATALOG=/usr/share/filament/catalog
 EXPOSE 8080
 ENTRYPOINT ["filament-service"]

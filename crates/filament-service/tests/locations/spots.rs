@@ -47,6 +47,73 @@ fn named<'a>(places: &'a Value, name: &str) -> &'a Value {
 }
 
 #[tokio::test]
+async fn standalone_moves_a_spool_through_holding_and_deletes_it_and_its_empty_place() {
+    let service = support::standalone().await;
+    let stock = "/api/filament/spools";
+    let places = "/api/filament/places";
+    assert_eq!(service.get(stock).await["counts"]["spools"], 0);
+    assert_eq!(service.get(places).await["places"], json!([]));
+
+    let shelf = place(
+        &service,
+        json!({ "kind": "shelf", "name": "Shelf", "rows": 2 }),
+    )
+    .await;
+    let code = spool_at(&service, &shelf).await;
+    let path = format!("{stock}/{code}");
+    let home = format!("{places}/{shelf}");
+    let (status, body) = move_to(&service, &code, json!({ "place": shelf, "row": 2 })).await;
+    assert_eq!(status, 200, "{body}");
+    let one = service.get(&home).await;
+    assert_eq!(one["shelf"]["groups"][0]["spools"][0]["code"], code);
+    assert_eq!(service.send(Method::DELETE, &home, None).await.0, 409);
+
+    let (status, body) = move_to(&service, &code, json!({ "place": null })).await;
+    assert_eq!(status, 200, "{body}");
+    let overview = service.get(places).await;
+    assert_eq!(named(&overview, "Shelf")["spools"], json!([]));
+    assert_eq!(overview["not_placed"][0]["code"], code);
+    assert_eq!(
+        overview["not_placed"][0]["taken_out"]["from"],
+        "Shelf, row 2"
+    );
+    let (status, spool) = service.post(&format!("{path}/return"), json!({})).await;
+    assert_eq!(status, 200, "{spool}");
+    assert_eq!(spool["place"]["path"], "Shelf, row 2");
+    assert_eq!(support::kinds(&spool), ["added", "moved", "moved", "moved"]);
+
+    assert_eq!(service.send(Method::DELETE, &path, None).await.0, 204);
+    assert_eq!(service.fetch(&path).await.status(), 404);
+    assert_eq!(service.get(stock).await["counts"]["spools"], 0);
+    assert_eq!(service.send(Method::DELETE, &home, None).await.0, 204);
+    assert_eq!(service.get(places).await["places"], json!([]));
+}
+
+#[tokio::test]
+async fn standalone_refuses_printer_move_guards_without_moving_the_spool_or_recording_history() {
+    let service = support::standalone().await;
+    let shelf = place(&service, json!({ "kind": "shelf", "name": "Shelf" })).await;
+    let dryer = place(&service, json!({ "kind": "dryer", "name": "Dryer" })).await;
+    let code = spool_at(&service, &shelf).await;
+    let path = format!("/api/filament/spools/{code}");
+    let before = service.get(&path).await;
+    assert_eq!(before["place"]["code"], shelf);
+    for (field, value) in [
+        ("seen_at", "2025-01-02T12:00:00Z"),
+        ("from_place", shelf.as_str()),
+    ] {
+        let mut to = json!({ "place": dryer, "expected": { "place": dryer, "occupants": [] } });
+        to["expected"][field] = json!(value);
+        let (status, body) = move_to(&service, &code, to).await;
+        assert_eq!(status, 422, "{field}: {body}");
+        assert_eq!(service.get(&path).await, before, "{field}");
+    }
+    let (status, spool) = move_to(&service, &code, json!({ "place": dryer })).await;
+    assert_eq!(status, 200, "{spool}");
+    assert_eq!(spool["place"]["code"], dryer);
+}
+
+#[tokio::test]
 async fn a_shelf_or_cabinet_has_columns_and_rows_and_a_cabinet_its_dehumidifier() {
     let service = service().await;
     let cube = place(

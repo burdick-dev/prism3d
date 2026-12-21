@@ -1,6 +1,6 @@
 //! The filament service against a disposable Postgres.
 
-use filament_service::Settings;
+use filament_service::{Mode, Settings};
 use sqlx::PgPool;
 
 async fn table_exists(pool: &PgPool, name: &str) -> bool {
@@ -13,6 +13,7 @@ async fn table_exists(pool: &PgPool, name: &str) -> bool {
 
 fn settings(database_url: &str) -> Settings {
     Settings {
+        mode: Mode::Bundled,
         database_url: database_url.to_string(),
         public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
@@ -88,7 +89,8 @@ async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() 
     let bad_bind = filament_service::run(|name| match name {
         "DATABASE_URL" => Some("postgres://unused".to_string()),
         "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".to_string()),
-        _ => Some("port 8080".to_string()),
+        "FILAMENT_BIND" => Some("port 8080".to_string()),
+        _ => None,
     })
     .await;
     assert_eq!(
@@ -117,6 +119,7 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise(
         _ => None,
     })
     .expect("settings");
+    assert_eq!(default.mode, Mode::Bundled);
     assert_eq!(default.public_url, "https://prism3d.example");
     assert_eq!(default.bind.to_string(), "0.0.0.0:8080");
     assert_eq!(
@@ -142,6 +145,82 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise(
     assert_eq!(chosen.catalog, std::path::Path::new("/data/catalog"));
     assert_eq!(chosen.web_root, std::path::Path::new("/srv/filament"));
     assert_eq!(chosen.tailscale_api, "http://127.0.0.1:9100");
+}
+
+fn configured(database: &str, mode: &str) -> Result<Settings, String> {
+    Settings::from_lookup(|key| match key {
+        "DATABASE_URL" => Some(database.into()),
+        "PRISM3D_PUBLIC_URL" => Some("https://stock.example".into()),
+        "FILAMENT_MODE" => Some(mode.into()),
+        _ => None,
+    })
+}
+
+#[test]
+fn standalone_requires_explicit_mode_and_defaults_to_loopback() {
+    let database = "postgres://unused";
+    assert_eq!(configured(database, "bundled").unwrap().mode, Mode::Bundled);
+    for invalid in ["", "auto", "standalon"] {
+        assert_eq!(
+            configured(database, invalid).unwrap_err(),
+            "FILAMENT_MODE must be bundled or standalone"
+        );
+    }
+    let standalone = configured(database, "standalone").unwrap();
+    assert_eq!(standalone.mode, Mode::Standalone);
+    assert_eq!(standalone.bind.to_string(), "127.0.0.1:8080");
+}
+
+#[tokio::test]
+async fn standalone_refuses_a_public_listener_before_opening_the_database() {
+    let mut standalone = settings("postgres://unused");
+    standalone.mode = Mode::Standalone;
+    standalone.bind = "0.0.0.0:8080".parse().unwrap();
+    assert_eq!(
+        filament_service::start(&standalone).await.unwrap_err(),
+        "standalone FILAMENT_BIND must be a loopback address"
+    );
+}
+
+#[tokio::test]
+async fn standalone_starts_on_empty_postgres_and_never_falls_back_to_a_workshop() {
+    let standalone = test_support::postgres().await;
+    let mut config = configured(&standalone.url, "standalone").unwrap();
+    config.bind.set_port(0);
+    let (listener, router) = filament_service::start(&config).await.expect("start");
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(filament_service::serve(listener, router));
+    let response = reqwest::get(format!("http://{address}/api/filament/places"))
+        .await
+        .expect("places");
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "places": [], "not_placed": [] })
+    );
+    for table in ["printers", "printer_positions", "jobs", "_sqlx_migrations"] {
+        assert!(!table_exists(&standalone.pool, table).await, "{table}");
+    }
+    // A spawned printer worker logs failed reads rather than failing HTTP requests.
+    // Check the subscriptions separately from the inventory response.
+    let listeners: Vec<String> = sqlx::query_scalar(
+        "select query from pg_stat_activity where datname = current_database() \
+         and pid <> pg_backend_pid() and query ilike 'listen%'",
+    )
+    .fetch_all(&standalone.pool)
+    .await
+    .expect("active subscriptions");
+    assert!(listeners.iter().any(|q| q.contains("filament_changes")));
+    assert!(!listeners.iter().any(|q| q.contains("printer_positions")));
+
+    let workshop = test_support::migrated_by_prism3d().await;
+    filament_service::migrate(&workshop.pool).await.unwrap();
+    config.database_url.clone_from(&workshop.url);
+    let refused = filament_service::start(&config).await.unwrap_err();
+    assert!(
+        refused.starts_with("database migration failed"),
+        "{refused}"
+    );
 }
 
 #[tokio::test]
@@ -176,6 +255,20 @@ async fn it_refuses_to_start_until_prism3d_has_created_the_spool_tables() {
         "the spool tables do not exist yet: prism3d creates them, so start it first"
     );
     assert!(!table_exists(&postgres.pool, filament_service::MIGRATION_HISTORY).await);
+}
+
+#[tokio::test]
+async fn bundled_startup_refuses_a_standalone_database() {
+    let postgres = test_support::postgres().await;
+    filament_service::migrate_standalone(&postgres.pool)
+        .await
+        .expect("standalone database");
+    let refused = filament_service::start(&settings(&postgres.url)).await;
+    let message = refused.expect_err("must not serve standalone");
+    assert!(
+        message.starts_with("database migration failed"),
+        "{message}"
+    );
 }
 
 #[tokio::test]

@@ -23,7 +23,11 @@ pub fn source_name(source: Source) -> &'static str {
 
 /// Read on `connection`, so the import reads it in the transaction it stores in. A file's tags are
 /// NFC tags, so only your NFC tags are compared with them: an RFID tag is never the same tag.
-pub async fn yours(connection: &mut PgConnection, source: Source) -> Result<Yours, sqlx::Error> {
+pub async fn yours(
+    connection: &mut PgConnection,
+    source: Source,
+    mode: crate::Mode,
+) -> Result<Yours, sqlx::Error> {
     let tags: Vec<(String, String)> = sqlx::query_as(
         "select t.value, s.code from spool_tags t join spools s on s.id = t.spool_id \
          where t.released_at is null and t.kind = 'nfc' order by s.number",
@@ -32,9 +36,13 @@ pub async fn yours(connection: &mut PgConnection, source: Source) -> Result<Your
     .await?;
     Ok(Yours {
         places: places(connection).await?,
-        printers: sqlx::query_scalar("select name from printers order by name")
-            .fetch_all(&mut *connection)
-            .await?,
+        printers: if mode.has_printers() {
+            sqlx::query_scalar("select name from printers order by name")
+                .fetch_all(&mut *connection)
+                .await?
+        } else {
+            Vec::new()
+        },
         imported: sqlx::query_as(
             "select i.source_id, s.code from spool_imports i join spools s on s.id = i.spool_id \
              where i.source = $1",
@@ -64,10 +72,9 @@ struct PlaceRow {
 /// Every place but the used-up one, in your order, named as Places names it.
 async fn places(connection: &mut PgConnection) -> Result<Vec<YourPlace>, sqlx::Error> {
     let rows: Vec<PlaceRow> = sqlx::query_as(
-        "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind \
-         from places p left join printers pr on pr.id = p.printer_id \
-         where p.kind in ('shelf', 'cabinet', 'dryer', 'ams', 'external') \
-         order by p.position, lower(place_name(p.name, p.label, pr.name)), p.id",
+        "select id, code, name, kind from filament_places \
+         where kind in ('shelf', 'cabinet', 'dryer', 'ams', 'external') \
+         order by position, lower(name), id",
     )
     .fetch_all(connection)
     .await?;

@@ -45,7 +45,15 @@ fn remaining(spool: &Value) -> Value {
 
 #[tokio::test]
 async fn a_report_is_counted_once_per_id_and_its_print_is_listed_on_the_spool() {
-    let service = service().await;
+    check_usage_reports(service().await).await;
+}
+
+#[tokio::test]
+async fn standalone_counts_each_report_once_and_shows_client_prints_in_the_app() {
+    check_usage_reports(support::standalone().await).await;
+}
+
+async fn check_usage_reports(service: Service) {
     let code = spool(&service, Some(250)).await;
     let reader = public::client(&service, &["spools:read"]).await;
     let first = public::client(&service, &["condition:write"]).await;
@@ -85,6 +93,10 @@ async fn a_report_is_counted_once_per_id_and_its_print_is_listed_on_the_spool() 
     more["print"]["outcome"] = json!("cancelled");
     post(&service, &first.token, USAGE, &code, more).await;
     let page = service.get(&format!("/api/filament/spools/{code}")).await;
+    assert_reported_prints(&page);
+}
+
+fn assert_reported_prints(page: &Value) {
     let prints: Vec<(Value, Value, Value)> = page["prints"]
         .as_array()
         .expect("prints")
@@ -103,6 +115,7 @@ async fn a_report_is_counted_once_per_id_and_its_print_is_listed_on_the_spool() 
         "one print for each client and print id: {prints:?}"
     );
     assert!(prints.contains(&(json!("Benchy"), json!("failed"), json!(12.365))));
+    assert!(prints.contains(&(json!("Benchy"), json!("finished"), json!(10.365))));
     assert!(prints.contains(&(Value::Null, json!("stopped"), json!(2.0))));
 }
 
@@ -220,35 +233,58 @@ async fn a_weighing_with_the_spool_takes_its_empty_weight_off() {
 
 #[tokio::test]
 async fn a_clients_prints_move_with_a_deleted_spool_and_join_its_print_on_the_replacement() {
-    let service = service().await;
+    check_replacement(service().await).await;
+}
+
+#[tokio::test]
+async fn standalone_moves_client_prints_and_retry_protection_to_the_replacement() {
+    check_replacement(support::standalone().await).await;
+}
+
+async fn check_replacement(service: Service) {
     let client = public::client(&service, &["condition:write"]).await;
     let token = client.token.as_str();
     let mistake = spool(&service, Some(250)).await;
     let replacement = spool(&service, Some(250)).await;
-    let print = json!({ "id": "job-1", "name": "Vase" });
+    let report = |code: &str| {
+        json!({
+            "amount": { "value": 30, "unit": "g" },
+            "report_id": format!("r-{code}"),
+            "print": { "id": "job-1", "name": "Vase" },
+        })
+    };
     for code in [&mistake, &replacement] {
-        let report = json!({ "amount": { "value": 30, "unit": "g" }, "report_id": format!("r-{code}"), "print": print });
-        assert_eq!(post(&service, token, USAGE, code, report).await.status, 200);
+        let used = post(&service, token, USAGE, code, report(code)).await;
+        assert_eq!(used.status, 200, "{}", used.body);
     }
     let plain = json!({ "amount": { "value": 10, "unit": "g" }, "print": { "id": "job-2" } });
     post(&service, token, USAGE, &mistake, plain).await;
 
-    let moving = service
-        .get(&format!("/api/filament/spools/{mistake}/deleting"))
-        .await;
+    let path = format!("/api/filament/spools/{mistake}");
+    let moving = service.get(&format!("{path}/deleting")).await;
     assert_eq!(moving["prints"], 2);
     assert_eq!(moving["grams"], 40.0);
+    let (status, body) = service.send(Method::DELETE, &path, None).await;
+    assert_eq!(status, 409, "{body}");
     let (status, body) = service
         .send(
             Method::DELETE,
-            &format!("/api/filament/spools/{mistake}?replacement={replacement}"),
+            &format!("{path}?replacement={replacement}"),
             None,
         )
         .await;
     assert_eq!(status, 204, "{body}");
+    assert_eq!(service.send(Method::GET, &path, None).await.0, 404);
+
+    let retry = post(&service, token, USAGE, &replacement, report(&mistake)).await;
+    assert_eq!(retry.status, 200, "{}", retry.body);
     let kept = service
         .get(&format!("/api/filament/spools/{replacement}"))
         .await;
+    assert_merged_prints(&kept);
+}
+
+fn assert_merged_prints(kept: &Value) {
     assert_eq!(
         kept["remaining_grams"], 930.0,
         "its 30 g and the moved 40 g"

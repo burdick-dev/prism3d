@@ -29,9 +29,11 @@ export function useSettingsAvailability(admin: boolean) {
 }
 
 function missingCategories(supported: Record<Category, boolean>, omitted: typeof initialOmissions, admin: boolean) {
+  const printerSections = [omitted.fleetDisplay, omitted.camerasView];
+  if (admin) printerSections.push(omitted.printHistory);
   return {
     workshop: false,
-    printers: !supported.printers || (omitted.fleetDisplay && omitted.camerasView && (!admin || omitted.printHistory)),
+    printers: !supported.printers || printerSections.every(Boolean),
     filament: !supported.filament || (omitted.clients && omitted.spoolman),
     projects: !supported.projects || (omitted.projects && omitted.community),
   };

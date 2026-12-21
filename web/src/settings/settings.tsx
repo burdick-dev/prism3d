@@ -122,19 +122,27 @@ function GeneralSettings({
   onPolicy,
 }: Sections & { targeted: boolean; onPolicy: (policy: SignInPolicy) => void }) {
   const standalone = useStandaloneFilament();
-  const { climate, invoiceAi } = useFilamentCapabilities();
   return (
     <>
       <SettingsColumns>
         {admin && <SignInSettings onPolicy={standalone ? onPolicy : undefined} />}
         <Appearance />
         <People />
-        {admin && climate && <HomeAssistant />}
-        {invoiceAi && <AiProviders />}
+        <PersonalIntegrations admin={admin} />
         {!standalone && <WorkshopAccounts targeted={targeted} />}
         {admin && <Network omitted={omitted} />}
       </SettingsColumns>
       {standalone && <FilamentRoleNote />}
+    </>
+  );
+}
+
+function PersonalIntegrations({ admin }: { admin: boolean }) {
+  const { climate, invoiceAi } = useFilamentCapabilities();
+  return (
+    <>
+      {admin && climate && <HomeAssistant />}
+      {invoiceAi && <AiProviders />}
     </>
   );
 }

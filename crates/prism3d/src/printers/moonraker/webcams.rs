@@ -311,12 +311,7 @@ fn absolute(stream: &str) -> Option<Url> {
 
 fn still_or_player(url: &Url) -> bool {
     let path = url.path().trim_end_matches('/').to_ascii_lowercase();
-    [".jpg", ".jpeg", "/snapshot", "/webrtc", "/player"]
-        .iter()
-        .any(|ext| path.ends_with(ext))
-        || url.query_pairs().any(|(name, value)| {
-            name.eq_ignore_ascii_case("action") && value.eq_ignore_ascii_case("snapshot")
-        })
+    camera::snapshot_path(url) || path.ends_with("/webrtc") || path.ends_with("/player")
 }
 
 #[cfg(test)]

@@ -44,6 +44,12 @@
   border-radius: 0.75rem;
 }
 
+.camera-custom {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+
 .camera-options > * {
   display: grid;
   gap: 0.25rem;

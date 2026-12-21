@@ -10,6 +10,9 @@ function notShown(camera: Camera) {
 }
 
 function messageFor(state: FeedState, camera: Camera) {
+  if (camera.kind === "snapshot" && (state === "unsupported" || state === "page")) {
+    return "That address did not return a JPEG. Check the camera URL in Edit printer.";
+  }
   return {
     connecting: "Connecting to the camera…",
     live: null,
@@ -25,10 +28,11 @@ function messageFor(state: FeedState, camera: Camera) {
 export function FeedStatus({ state, camera, onRetry }: { state: FeedState; camera: Camera; onRetry: () => void }) {
   const message = messageFor(state, camera);
   if (!message) return null;
+  const retry = state !== "connecting" && (camera.kind === "snapshot" || (state !== "unsupported" && state !== "page"));
   return (
     <div className="camera-status" role={state === "connecting" ? "status" : "alert"}>
       <p>{message}</p>
-      {state === "unreachable" || state === "unplayable" || state === "liveview" || state === "certificate" ? (
+      {retry ? (
         <button type="button" onClick={onRetry}>
           Try again
         </button>
@@ -43,7 +47,7 @@ type AttemptProps = {
   zoom: ReturnType<typeof useZoom> | null;
 };
 
-type FrameProps = AttemptProps & { visible: boolean };
+type FrameProps = AttemptProps & { visible: boolean; snapshots: boolean };
 
 function zoomAttributes(zoom: AttemptProps["zoom"]) {
   return zoom ? { style: { transform: zoom.transform }, ...zoom.handlers } : undefined;
@@ -52,7 +56,10 @@ function zoomAttributes(zoom: AttemptProps["zoom"]) {
 /** One playback attempt; retry remounts these frames without replacing the fullscreen surface. */
 export function CameraFrames({ camera, state, ...attempt }: AttemptProps & { camera: Camera; state: FeedState }) {
   const visible = state === "connecting" || state === "live";
-  if (camera.kind === "mjpeg") return <MjpegFrames {...attempt} visible={visible} />;
+  // Prism3D polls a JPEG source once for all viewers and relays the frames as MJPEG.
+  if (camera.kind === "mjpeg" || camera.kind === "snapshot") {
+    return <MjpegFrames {...attempt} visible={visible} snapshots={camera.kind === "snapshot"} />;
+  }
   if (visible && (camera.kind === "rtsp" || camera.kind === "webrtc")) {
     return <StreamFrames {...attempt} buddy={camera.buddy} />;
   }
@@ -73,7 +80,7 @@ function StreamFrames({ printerId, onState, zoom, buddy }: AttemptProps & { budd
   return <video ref={video} muted autoPlay playsInline aria-label="Live camera" {...zoomAttributes(zoom)} />;
 }
 
-function MjpegFrames({ printerId, visible, onState, zoom }: FrameProps) {
+function MjpegFrames({ printerId, visible, onState, zoom, snapshots }: FrameProps) {
   const image = useRef<HTMLImageElement>(null);
   const current = useRef(false);
 
@@ -101,7 +108,7 @@ function MjpegFrames({ printerId, visible, onState, zoom }: FrameProps) {
   return (
     <img
       ref={image}
-      alt="Live camera"
+      alt={snapshots ? "Camera snapshots" : "Live camera"}
       draggable={false}
       {...zoomAttributes(zoom)}
       onLoad={() => onState("live")}

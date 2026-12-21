@@ -22,6 +22,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::Kind;
+use super::Purpose;
 use super::failure::Failure;
 use super::feed::Viewer;
 use super::pieces::Piece;
@@ -42,16 +43,21 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// The printer's camera: the one saved for it, or a Bambu printer's own.
-async fn camera(state: &AppState, id: Uuid) -> Result<Source, ApiError> {
-    super::of_printer(&state.pool, &state.cameras, id)
+async fn camera(state: &AppState, id: Uuid, purpose: Purpose) -> Result<Source, ApiError> {
+    super::of_printer(&state.pool, &state.cameras, id, purpose)
         .await
         .map_err(internal("camera lookup"))?
         .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
 }
 
 /// The admin can disable or replace a feed while its first frame is pending.
-async fn still_selected(state: &AppState, id: Uuid, source: &Source) -> ApiResult<()> {
-    let current = camera(state, id).await?;
+async fn still_selected(
+    state: &AppState,
+    id: Uuid,
+    source: &Source,
+    purpose: Purpose,
+) -> ApiResult<()> {
+    let current = camera(state, id, purpose).await?;
     let salt = Uuid::new_v4();
     if current.key(salt) != source.key(salt) {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
@@ -71,7 +77,10 @@ async fn revoked(
     let changed = async {
         loop {
             tokio::time::sleep(super::WAIT).await;
-            if still_selected(&state, id, &source).await.is_err() {
+            if still_selected(&state, id, &source, Purpose::Viewing)
+                .await
+                .is_err()
+            {
                 return;
             }
         }
@@ -116,7 +125,7 @@ async fn stream(
     upgrade: WebSocketUpgrade,
 ) -> ApiResult<Response> {
     same_origin(&headers)?;
-    let source = camera(&state, id).await?;
+    let source = camera(&state, id, Purpose::Viewing).await?;
     let viewer =
         matches!(source.kind(), Kind::Rtsp | Kind::Webrtc).then(|| state.cameras.watch(&source));
     Ok(upgrade.on_upgrade(move |socket| async move {
@@ -186,7 +195,7 @@ fn part(jpeg: &Bytes) -> Bytes {
 /// Why the printer's camera last failed, for an image that cannot say: `{"error": code}`, or 204
 /// when it has not failed since it was last opened.
 async fn failure(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
-    let source = camera(&state, id).await?;
+    let source = camera(&state, id, Purpose::Viewing).await?;
     // WebSocket errors travel in-band. A failed image needs the error
     // from its own MJPEG attempt, not the preceding WebRTC negotiation.
     let media = source.fallback().unwrap_or(source);
@@ -204,15 +213,15 @@ fn failure_body(failure: Failure) -> axum::Json<serde_json::Value> {
 /// The camera's newest picture as a JPEG, for a finish photo or a notification. 502 says why when
 /// the camera cannot give one.
 async fn snapshot(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
-    let source = camera(&state, id).await?;
+    let source = camera(&state, id, Purpose::Still).await?;
     let mut picture = state.cameras.snapshot(&source).await;
     if picture.is_err()
         && let Some(fallback) = source.fallback()
     {
-        still_selected(&state, id, &source).await?;
+        still_selected(&state, id, &source, Purpose::Still).await?;
         picture = state.cameras.snapshot(&fallback).await;
     }
-    still_selected(&state, id, &source).await?;
+    still_selected(&state, id, &source, Purpose::Still).await?;
     Ok(snapshot_response(picture))
 }
 
@@ -244,12 +253,12 @@ async fn mjpeg(
     headers: HeaderMap,
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
 ) -> ApiResult<Response> {
-    let source = camera(&state, id).await?;
+    let source = camera(&state, id, Purpose::Viewing).await?;
     // Watch only the selected device's alternative. Recheck the original
     // binding rather than mistaking the fallback for a selection change.
     let fallback = source.fallback();
     let media = fallback.as_ref().unwrap_or(&source);
-    if media.kind() != Kind::Mjpeg {
+    if !matches!(media.kind(), Kind::Mjpeg | Kind::Snapshot) {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
     let mut viewer = state.cameras.watch(media);
@@ -258,7 +267,7 @@ async fn mjpeg(
         () = &mut revoked => return Err(ApiError::Status(StatusCode::FORBIDDEN)),
         frame = next_frame(&mut viewer) => frame.ok_or(ApiError::Status(StatusCode::BAD_GATEWAY))?,
     };
-    still_selected(&state, id, &source).await?;
+    still_selected(&state, id, &source, Purpose::Viewing).await?;
     let frames = futures::stream::unfold((Some(first), viewer), |(first, mut viewer)| async move {
         let jpeg = match first {
             Some(jpeg) => jpeg,

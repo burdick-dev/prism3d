@@ -461,6 +461,16 @@ These are Prism3D scheduling choices, not provider guarantees. The [MCP terms](h
 
 For discovery failures, enable `prism3d::prusa::discovery=debug` in `RUST_LOG` to identify the request stage, HTTP status, negotiated version and empty stream primers. Do not log provider responses or session headers.
 
+## Shared external cameras
+
+On shared printer add/edit, `camera` sets a manual primary URL. `camera_kind` is `auto` (default for a new address), `mjpeg` or `snapshot`. The latter two apply only to HTTP(S). Auto recognizes JPEG suffixes, `/snapshot` and `action=snapshot`, including queries hidden from the browser. `snapshot_url` supplies an optional separate JPEG source. Omit unchanged fields; `forget_snapshot_url: true` clears the separate endpoint. Replacing the primary, switching sources or forgetting a camera drops its previous still endpoint. Do not supply a secondary with a snapshot-only primary or Disabled. The admin-only `camera_config` describes the saved override, not the effective stream. It contains at most the origin of the separate endpoint.
+
+`/camera/snapshot` and finish photos use the explicit still endpoint in preference to any stream. Without a stream it also supplies the viewer. JPEG cameras share one reader per target and format through `/camera/mjpeg`, with no linger after the last viewer leaves. The reader accepts a single `image/jpeg` per request, at most 8 MiB and 4096 pixels per side, and re-encodes the pixels without metadata. It waits at least one second between request starts. This is separate from the on-demand, profile-only Prusa Connect photo.
+
+`camera.revision` and `camera.still_revision` let viewers discard old frames without seeing the URL. Changing only the separate snapshot address does not restart video. A finish photo is published only if its saved camera selection is still current when the job completes. The admin editor uses `camera_config.auto_snapshot` to warn when switching back to Auto would remove a separate still URL.
+
+Manual cameras must resolve entirely to allowed addresses. The relay rejects loopback, link-local, multicast and known metadata targets, pins the chosen address for the session, and uses neither redirects nor environment proxies for HTTP(S). Existing manual cameras on disallowed addresses need a reachable LAN address. See [shared camera setup](../guides/discover.md#shared-camera-and-snapshot-urls).
+
 ## Moonraker cameras
 
 [Add printer](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1079-51595) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1079-51751)) defaults to **Automatic** for new Moonraker connections. On upgrade, migration `0055` leaves manual URLs in place and existing printers without a URL **Disabled**: the old database cannot distinguish an intentional opt-out from an unconfigured printer. Discovery still lists choices. To share a feed, use **Printers → … → Edit printer → Camera** ([desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1079-52097), [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1079-52269)). All workshop viewers of the printer can watch its selected camera, including guests in an open workshop.

@@ -10,6 +10,7 @@ import { coreOneModel, printer, u1Model, x1cModel } from "./fixtures";
 
 const mjpeg: Camera = { kind: "mjpeg", shown: "http://u1.local/webcam/" };
 const rtsp: Camera = { kind: "rtsp", shown: "rtsp://192.168.1.20/stream" };
+const bambu: Camera = { kind: "rtsp", shown: "rtsps://192.168.19.80:322/streaming/live/1" };
 const webrtc: Camera = {
   kind: "webrtc",
   shown: "Chamber",
@@ -301,8 +302,6 @@ describe("why an MJPEG camera failed", () => {
 });
 
 describe("a Bambu printer's camera", () => {
-  const bambu: Camera = { kind: "rtsp", shown: "rtsps://192.168.19.80:322/streaming/live/1" };
-
   test("an RTSPS certificate failure asks the operator to verify the printer's identity", async () => {
     workshop({ camera: bambu });
     const { feed } = await openCamera();
@@ -374,9 +373,17 @@ describe("a printer's camera address", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(notices.badCamera);
   });
 
-  test("is not asked of a Bambu printer", async () => {
-    await edit({ model: x1cModel, serial: "01S00A000000000" });
-    expect(screen.queryByLabelText("Camera URL (optional)")).toBeNull();
+  test("a built-in Bambu camera can use a separate still but isn't a saved custom address", async () => {
+    const { api, user } = await edit({ camera: bambu, model: x1cModel, serial: "01S00A000000000" });
+    expect(screen.getByLabelText("Camera URL (optional)").getAttribute("placeholder")).not.toBe(bambu.shown);
+    expect(screen.queryByText("Forget the saved camera")).toBeNull();
+    await user.type(screen.getByLabelText("Snapshot URL (optional)"), "https://camera.example/still");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    const body = api.sent("POST", "/api/printers/1")[0].body;
+    expect(body).toMatchObject({ snapshot_url: "https://camera.example/still" });
+    expect(body).not.toHaveProperty("bambu_controls");
+    expect(body).not.toHaveProperty("camera_source");
   });
 });
 

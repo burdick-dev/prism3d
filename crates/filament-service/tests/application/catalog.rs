@@ -26,7 +26,10 @@ fn settings(database_url: &str, catalog: PathBuf) -> Settings {
 }
 
 async fn get(address: &str, path: &str) -> (u16, Value) {
-    let response = reqwest::get(format!("http://{address}{path}"))
+    let response = reqwest::Client::new()
+        .get(format!("http://{address}{path}"))
+        .header("x-prism3d-role", "guest")
+        .send()
         .await
         .expect("request");
     let status = response.status().as_u16();

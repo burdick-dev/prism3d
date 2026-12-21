@@ -75,7 +75,7 @@ async fn standalone_receives_and_labels_stock_without_exposing_the_order_or_tag_
     let path = format!("/api/filament/spools/{code}");
     let tags = format!("{path}/tags");
     let tag = json!({ "value": "04:A2:5B:7C:91:3E:80" });
-    let guest = reqwest::Client::new();
+    let guest = support::workshop_client("guest");
     let denied = guest
         .post(service.url(&tags))
         .json(&tag)

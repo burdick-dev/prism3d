@@ -55,7 +55,7 @@ The `e2e` job gets the image names and targets from `docker compose ... build --
 | Changed input | Rust release builds that should run |
 | --- | --- |
 | `project-service` source, build script or migrations | Projects only |
-| `prism3d`, `filament-service` or `filament` source, build scripts, migrations or fonts | Printer and filament services only |
+| `prism3d`, `prism3d-identity`, `filament-service` or `filament` source, build scripts, migrations or fonts | Printer and filament services only |
 | Web assets, `crates/*/tests/`, filament API documents or test-support source | Neither |
 | Workspace or crate manifests, `Cargo.lock` or `rust-toolchain.toml` | Both, including the shared dependency layer |
 

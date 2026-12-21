@@ -14,10 +14,12 @@ pub fn workshop_client(role: &'static str) -> reqwest::Client {
         "x-prism3d-role",
         reqwest::header::HeaderValue::from_static(role),
     );
-    headers.insert(
-        "x-prism3d-profile",
-        uuid::Uuid::new_v4().to_string().parse().unwrap(),
-    );
+    if role != "guest" {
+        headers.insert(
+            "x-prism3d-profile",
+            uuid::Uuid::new_v4().to_string().parse().unwrap(),
+        );
+    }
     reqwest::Client::builder()
         .default_headers(headers)
         .build()

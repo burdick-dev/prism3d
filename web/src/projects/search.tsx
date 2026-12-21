@@ -21,30 +21,23 @@ export function Search({ settings, initial, catalog, canImport, search }: Search
   const [input, setInput] = useState("");
   const [selected, setSelected] = useState(initial);
   const [excluded, setExcluded] = useState<string[]>([]);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  const picker = useRef<HTMLButtonElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
   const { data: engines, refetch } = catalog;
   const engineIssue = search.engineIssue;
   useEffect(() => {
     if (engineIssue) void refetch();
   }, [engineIssue, refetch]);
   const status = visitProvider(settings, engines, selected, search.blockedProviders);
-  const { name, isDefault, available } = status;
+  const { name, available } = status;
   const domains = communities.filter(({ domain }) => !excluded.includes(domain)).map(({ domain }) => domain);
   const query = input.trim();
   const ready = canSearch(search, query, domains, status);
-  const switchProvider = status.canSwitch ? () => setPickerOpen(true) : undefined;
-
-  function closePicker() {
-    setPickerOpen(false);
-    picker.current?.focus();
-  }
+  const switchProvider = status.canSwitch ? () => picker.current?.focus() : undefined;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ready) return;
-    if (pickerOpen) closePicker();
     search.submit({ provider: selected, query, domains });
   }
 
@@ -70,17 +63,15 @@ export function Search({ settings, initial, catalog, canImport, search }: Search
             value={input}
             onChange={(event) => setInput(event.target.value)}
           />
-          <button
+          <SearchProviderPicker
             ref={picker}
-            type="button"
-            className="project-chip project-search-provider"
-            aria-label={pickerLabel(name, isDefault)}
-            aria-expanded={pickerOpen}
-            aria-controls={pickerOpen ? "discover-provider-picker" : undefined}
-            onClick={() => setPickerOpen(!pickerOpen)}
-          >
-            {name} <span aria-hidden="true">▾</span>
-          </button>
+            choices={settings.providers}
+            available={available}
+            loadingEngines={catalog.isLoading}
+            selected={selected}
+            saved={settings.default_provider}
+            onSelect={setSelected}
+          />
           <Button type="submit" disabled={!ready}>
             Search
           </Button>
@@ -88,17 +79,6 @@ export function Search({ settings, initial, catalog, canImport, search }: Search
         <p>{providerHint(selected, name, engines, status)}</p>
         <SiteChips communities={communities} domains={domains} onToggle={toggleSite} />
       </form>
-      {pickerOpen && (
-        <SearchProviderPicker
-          choices={settings.providers}
-          available={available}
-          loadingEngines={catalog.isLoading}
-          selected={selected}
-          saved={settings.default_provider}
-          onSelect={setSelected}
-          close={closePicker}
-        />
-      )}
       <SetupNotice status={status} engineIssue={engineIssue} switchProvider={switchProvider} />
       <SubmittedResults
         {...{ search, status, settings, selected, canImport, switchProvider, searchAll }}
@@ -106,10 +86,6 @@ export function Search({ settings, initial, catalog, canImport, search }: Search
       />
     </>
   );
-}
-
-function pickerLabel(name: string, saved: boolean) {
-  return `Search with: ${name}${saved ? ", your default" : ""}`;
 }
 
 type ProviderStatus = ReturnType<typeof visitProvider>;

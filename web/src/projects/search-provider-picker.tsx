@@ -1,7 +1,6 @@
-import { useEffect, useRef } from "react";
-import { Button } from "../ui";
+import type { Ref } from "react";
 import type { SearchProviderInfo } from "./data/api";
-import { searchSettings } from "./provider-search-status";
+import { providerName } from "./data/provider";
 
 type PickerProps = {
   choices: SearchProviderInfo[];
@@ -10,8 +9,14 @@ type PickerProps = {
   selected: string;
   saved?: string | null;
   onSelect: (id: string) => void;
-  close: () => void;
+  ref: Ref<HTMLSelectElement>;
 };
+
+function optionLabel(choice: SearchProviderInfo, loading: boolean, available: boolean, isDefault: boolean) {
+  if (loading) return `${choice.name} · Checking engines…`;
+  if (!available) return `${choice.name} · ${choice.has_api_key || isDefault ? "Setup needed" : "Not configured"}`;
+  return isDefault ? `${choice.name} · Your default` : choice.name;
+}
 
 export function SearchProviderPicker({
   choices,
@@ -20,77 +25,33 @@ export function SearchProviderPicker({
   selected,
   saved,
   onSelect,
-  close,
+  ref,
 }: PickerProps) {
-  const list = useRef<HTMLFieldSetElement>(null);
-  useEffect(() => {
-    const target =
-      list.current?.querySelector<HTMLInputElement>("input:checked") ??
-      list.current?.querySelector<HTMLInputElement>("input");
-    target?.focus();
-  }, []);
   return (
-    <fieldset
-      ref={list}
-      id="discover-provider-picker"
-      className="card project-panel project-provider-picker"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") close();
-      }}
-    >
-      <legend>Search with one provider at a time</legend>
-      {choices.map((choice) => (
-        <ProviderChoice
-          key={choice.id}
-          choice={choice}
-          available={available.has(choice.id)}
-          loading={choice.id === "searxng" && loadingEngines}
-          checked={choice.id === selected}
-          isDefault={choice.id === saved}
-          onSelect={onSelect}
-        />
-      ))}
-      <p>
-        Switching here lasts for this visit and searches nothing until you press Search.{" "}
-        <a href={searchSettings}>Change your default in Settings</a>.
-      </p>
-      <Button type="button" className="project-chip" onClick={close}>
-        Done
-      </Button>
-    </fieldset>
-  );
-}
-
-function ProviderChoice({
-  choice,
-  available,
-  loading,
-  checked,
-  isDefault,
-  onSelect,
-}: {
-  choice: SearchProviderInfo;
-  available: boolean;
-  loading: boolean;
-  checked: boolean;
-  isDefault: boolean;
-  onSelect: PickerProps["onSelect"];
-}) {
-  if (loading) return <p>{choice.name} · Checking engines…</p>;
-  const status = choice.id === "searxng" ? "Built in · No key" : "Connected";
-  if (!available) {
-    return (
-      <p>
-        {choice.name} · {choice.has_api_key || isDefault ? "Setup needed" : "Not configured"} ·{" "}
-        <a href={searchSettings}>Open Settings</a>
-      </p>
-    );
-  }
-  return (
-    <label>
-      <input type="radio" name="discover-provider" checked={checked} onChange={() => onSelect(choice.id)} />
-      {choice.name} · {status}
-      {isDefault ? " · Your default" : ""}
-    </label>
+    <div className="project-search-provider">
+      <select
+        ref={ref}
+        aria-label="Search with"
+        value={selected}
+        onChange={(event) => onSelect(event.currentTarget.value)}
+      >
+        {/* A removed default must not make the browser display the first usable provider instead. */}
+        {!choices.some(({ id }) => id === selected) && (
+          <option value={selected} disabled>
+            {providerName(selected)} · Setup needed
+          </option>
+        )}
+        {choices.map((choice) => {
+          const { id } = choice;
+          const loading = id === "searxng" && loadingEngines;
+          const usable = available.has(id);
+          return (
+            <option key={id} value={id} disabled={loading || !usable}>
+              {optionLabel(choice, loading, usable, id === saved)}
+            </option>
+          );
+        })}
+      </select>
+    </div>
   );
 }

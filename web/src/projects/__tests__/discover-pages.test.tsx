@@ -52,14 +52,12 @@ async function open(credentials_available = true) {
   return { user, api, input };
 }
 
-test("bundled search needs no vault and does not offer unavailable hosted connections", async () => {
+test("bundled search needs no vault and disables unavailable hosted connections", async () => {
   const { user, input } = await open(false);
-  await user.click(providerPicker());
-  expect(screen.getAllByRole("radio").map((radio) => radio.parentElement?.textContent)).toEqual([
-    "SearXNG · Built in · No key",
-  ]);
-  await user.keyboard("{Escape}");
-  expect(document.activeElement).toBe(providerPicker());
+  expect(providerPicker().value).toBe("searxng");
+  expect(screen.getByRole("option", { name: "SearXNG" })).toHaveProperty("disabled", false);
+  expect(screen.getByRole("option", { name: "Brave Search · Setup needed" })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("option", { name: "Tavily · Not configured" })).toHaveProperty("disabled", true);
   expect(screen.getByText(/your query is sent to Engine one/i)).toBeTruthy();
   await user.type(input, "clip{Enter}");
   expect(await screen.findByText(/12 results loaded/)).toBeTruthy();
@@ -83,9 +81,8 @@ test("without built-in search the first usable key is selected, not the first ho
   const user = userEvent.setup();
   render(<ProjectsApp />);
   const input = await screen.findByRole<HTMLInputElement>("searchbox");
-  expect(providerPicker().textContent).toContain("Tavily");
-  await user.click(providerPicker());
-  expect(screen.queryByRole("radio", { name: /Brave Search/ })).toBeNull();
+  expect(providerPicker().value).toBe("tavily");
+  expect(screen.getByRole("option", { name: /Brave Search/ })).toHaveProperty("disabled", true);
   await user.type(input, "clip{Enter}");
   expect(await screen.findByText("Tavily: “clip”")).toBeTruthy();
 });
@@ -124,7 +121,7 @@ test("further pages use the submitted scope, keep matches on failure and stop on
   expect((await screen.findByRole("alert")).textContent).toMatch(/could not load more/i);
   expect(screen.getAllByRole("article")).toHaveLength(12);
   await user.click(screen.getByRole("button", { name: "Switch provider" }));
-  expect(document.activeElement).toBe(screen.getByRole("radio", { name: /SearXNG/ }));
+  expect(document.activeElement).toBe(providerPicker());
   await chooseProvider(user, "Brave Search");
   const next = { ...models[0], title: "Snap clip", url: "https://printables.com/model/25" };
   const page = { results: [models[11], next, next], next_page: 3, partial: false, searxng_revision };
@@ -184,8 +181,8 @@ test.each([
     "/settings?category=projects#searxng-engines",
   );
   await user.click(screen.getByRole("button", { name: "Switch provider" }));
-  expect(document.activeElement).toBe(screen.getByRole("radio", { name: /SearXNG/ }));
-  expect(providerPicker().textContent).toContain("SearXNG");
+  expect(document.activeElement).toBe(providerPicker());
+  expect(providerPicker().value).toBe("searxng");
   expect(input.value).toBe("clip");
 });
 
@@ -236,7 +233,7 @@ test.each([
     expect(await screen.findByRole("article", { name: "Fresh result" })).toBeTruthy();
     expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(input.value).toBe("clip modified");
-    expect(providerPicker().textContent).toContain("Brave Search");
+    expect(providerPicker().value).toBe("brave");
   },
 );
 

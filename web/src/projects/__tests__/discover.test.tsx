@@ -131,7 +131,7 @@ test("an empty scoped search can be edited or explicitly retried across all comm
     { provider: "searxng", query: "bracket", domains: ["printables.com", "models.example"] },
   ]);
   expect(await screen.findByRole("heading", { name: "No results found" })).toBeTruthy();
-  expect(providerPicker().textContent).toContain("Brave Search");
+  expect(providerPicker().value).toBe("brave");
   await user.click(screen.getByRole("button", { name: "Search" }));
   expect(await screen.findByText("Brave Search: “bracket”")).toBeTruthy();
 });
@@ -148,7 +148,7 @@ test("an HTTP search error can retry the same submitted search without losing th
   expect(await screen.findByRole("heading", { name: "Built-in search isn’t responding" })).toBeTruthy();
   expect(input.value).toBe("bracket");
   await user.click(screen.getByRole("button", { name: "Switch provider" }));
-  expect(document.activeElement).toBe(screen.getByRole("radio", { name: /SearXNG/ }));
+  expect(document.activeElement).toBe(providerPicker());
   await chooseProvider(user, "Brave Search");
   expect(api.sent("POST", searchPath)).toHaveLength(1);
   api.route(`POST ${searchPath}`, { body: emptyPage });

@@ -63,13 +63,14 @@ test("save a default from Settings, switch for one visit, and clear an unavailab
   expect(searches).toHaveLength(0);
 
   await page.goto("/library/discover");
-  await page.getByRole("button", { name: "Search with: Brave Search, your default" }).click();
-  await page.getByRole("radio", { name: /SearXNG/ }).check();
-  await page.getByRole("button", { name: "Done" }).click();
+  const provider = page.getByRole("combobox", { name: "Search with" });
+  await expect(provider).toHaveValue("brave");
+  await provider.selectOption("searxng");
+  await expect(provider).toHaveValue("searxng");
   expect(searches).toHaveLength(0);
   expect(saves).toHaveLength(1);
   await page.reload();
-  await expect(page.getByRole("button", { name: "Search with: Brave Search, your default" })).toBeVisible();
+  await expect(provider).toHaveValue("brave");
 
   refuse();
   await page.reload();
@@ -81,7 +82,7 @@ test("save a default from Settings, switch for one visit, and clear an unavailab
   await page.getByRole("button", { name: "Clear default" }).click();
   await expect(page.getByRole("button", { name: "Choose default" })).toBeVisible();
   await page.goto("/library/discover");
-  await expect(page.getByRole("button", { name: "Search with: SearXNG" })).toBeVisible();
+  await expect(provider).toHaveValue("searxng");
   expect(saves).toEqual([
     { action: "set_default_provider", default_provider: "brave" },
     { action: "set_default_provider", default_provider: null },

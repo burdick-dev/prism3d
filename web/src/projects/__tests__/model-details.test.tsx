@@ -76,7 +76,7 @@ test("details browse only distinct trusted pictures and keep the original provid
   await user.click(dialog.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement === trigger).toBe(true);
-  expect(providerPicker().textContent).toContain("Brave Search");
+  expect(providerPicker().value).toBe("brave");
   expect(input.value).toBe("spool");
   expect(screen.getByRole("button", { name: "Printables", pressed: false })).toBeTruthy();
 });

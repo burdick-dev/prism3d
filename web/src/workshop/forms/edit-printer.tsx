@@ -3,14 +3,15 @@ import "./forms.css";
 import { Banner, Button, Field, PageHeader } from "../../ui";
 import type { PrinterDraft } from "../data/bambu-setup";
 import type { Printer, PrinterModel } from "../data/printers";
+import { printerDraft } from "../data/requests";
 import { BambuEditControls } from "./bambu-edit-controls";
 import { AllowBambuControls, BambuResult, CheckingBambu } from "./bambu-panels";
-import { CameraField } from "./camera-field";
+import { LocalCamera } from "./camera-field";
 import { LocationField } from "./location-field";
 import { ModelPicker } from "./model-picker";
 import { MoonrakerCamera } from "./moonraker-camera";
 import { savedKey, typeOf } from "./printer-types";
-import { editDraft, useBambuEdit } from "./use-bambu-edit";
+import { useBambuEdit } from "./use-bambu-edit";
 
 export function EditPrinter({
   printer,
@@ -36,12 +37,12 @@ export function EditPrinter({
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const draft = isBambu ? bambu.saveDraft(event.currentTarget) : editDraft(event.currentTarget);
+    const draft = isBambu ? bambu.saveDraft(event.currentTarget) : printerDraft(event.currentTarget);
     onSubmit(draft, draft.bambu_controls ? bambu.refused : undefined);
   }
 
   function recheck() {
-    if (form.current?.reportValidity()) void bambu.recheck(editDraft(form.current));
+    if (form.current?.reportValidity()) void bambu.recheck(printerDraft(form.current));
   }
 
   return (
@@ -137,7 +138,7 @@ function EditFields({ printer, models }: { printer: Printer; models: PrinterMode
         hint={keySaved ? savedHint : key.hint}
       />
       {printer.has_token && (!key.required || isPrusaLink) ? <ForgetKey forget={forget} onChange={setForget} /> : null}
-      {isPrusaLink && <CameraField saved={printer.camera} prusa />}
+      <LocalCamera protocol={printer.model.protocol} printer={printer} />
       {models?.length ? (
         <ModelPicker models={models} initial={printer.model.id} />
       ) : (

@@ -13,7 +13,8 @@ export async function checkBambu(draft: PrinterDraft, signal: AbortSignal, id?: 
       method: "POST",
       credentials: "same-origin",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify(draft),
+      // Camera addresses can contain credentials. Only the save request needs them.
+      body: JSON.stringify(draft, ["model", "name", "location", "address", "serial", "token", "connection_revision"]),
       signal,
     });
     if (response.status === 401) window.location.assign(loginPath(window.location.pathname));

@@ -6,7 +6,62 @@ use uuid::Uuid;
 
 use super::Connection;
 use crate::error::{ApiError, ApiResult, internal};
-use crate::printers::{inputs::CameraEdit, moonraker::webcams::Webcam};
+use crate::printers::camera::{External, Format};
+use crate::printers::inputs::{CameraEdit, Primary};
+use crate::printers::moonraker::webcams::Webcam;
+
+#[derive(sqlx::FromRow)]
+struct Selection {
+    camera_source: String,
+    #[sqlx(flatten)]
+    external: External,
+}
+
+impl Selection {
+    fn apply(&mut self, edit: CameraEdit) -> ApiResult<()> {
+        if let Some(primary) = edit.primary {
+            self.select(primary)?;
+        }
+        self.external.set_format(edit.kind, edit.snapshot)?;
+        if edit.moonraker
+            && self.camera_source == "disabled"
+            && self.external.camera_url.is_none()
+            && self.external.snapshot_url.is_some()
+        {
+            return Err(ApiError::Refused("camera"));
+        }
+        Ok(())
+    }
+
+    fn select(&mut self, primary: Primary) -> ApiResult<()> {
+        let external = &mut self.external;
+        match primary {
+            Primary::Custom(url) => {
+                self.camera_source = "disabled".into();
+                external.camera_url = Some(url.into());
+                external.camera_kind = Format::Auto;
+                external.snapshot_url = None;
+            }
+            Primary::Select(source) => {
+                if external.camera_url.is_some()
+                    || self.camera_source != source
+                    || source == "disabled"
+                {
+                    external.snapshot_url = None;
+                }
+                self.camera_source = source;
+                external.camera_url = None;
+                external.camera_kind = Format::Auto;
+            }
+            Primary::KeepCustom => {
+                if external.camera_url.is_none() {
+                    return Err(ApiError::Refused("camera"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
 
 /// Called after the insert/update has locked this printer. A disappeared
 /// selection can be kept, but cannot be newly selected from a stale form.
@@ -15,21 +70,24 @@ pub(in crate::printers) async fn save_camera(
     id: Uuid,
     change: CameraEdit,
 ) -> ApiResult<()> {
-    let (source, url) = match &change {
-        CameraEdit::Custom(url) => ("disabled", Some(url.as_str())),
-        CameraEdit::Select(source) => (source.as_str(), None),
-        CameraEdit::KeepCustom => {
-            let saved: bool =
-                sqlx::query_scalar("select camera_url is not null from printers where id=$1")
-                    .bind(id)
-                    .fetch_one(db)
-                    .await
-                    .map_err(internal("saved camera"))?;
-            return saved.then_some(()).ok_or(ApiError::Refused("camera"));
-        }
-    };
+    let mut selection = sqlx::query_as::<_, Selection>(
+        "select camera_source, camera_url, camera_kind, snapshot_url, camera_revision, still_revision
+         from printers where id=$1",
+    )
+    .bind(id)
+    .fetch_one(&mut *db)
+    .await
+    .map_err(internal("saved camera"))?;
+    selection.apply(change)?;
+    let source = selection.camera_source;
+    let external = selection.external;
     let changed = sqlx::query(
-        "update printers set camera_source = $2, camera_url = $3
+        "update printers set camera_source = $2, camera_url = $3, camera_kind = $5, snapshot_url = $6,
+             camera_revision = case when (camera_source, camera_url, camera_kind) is distinct from ($2, $3, $5)
+                                    then gen_random_uuid() else camera_revision end,
+             still_revision = case when (camera_source, camera_url, camera_kind, snapshot_url)
+                                       is distinct from ($2, $3, $5, $6)
+                                   then gen_random_uuid() else still_revision end
          where id = $1 and ($4::text is null or camera_source = $2 or exists (
              select from jsonb_array_elements(webcams) as device
              where device->>'uid' = $4 and device->>'enabled' = 'true'
@@ -37,15 +95,27 @@ pub(in crate::printers) async fn save_camera(
          ))",
     )
     .bind(id)
-    .bind(source)
-    .bind(url)
+    .bind(&source)
+    .bind(external.camera_url)
     .bind(source.strip_prefix("uid:"))
+    .bind(external.camera_kind)
+    .bind(external.snapshot_url)
     .execute(db)
     .await
     .map_err(internal("save camera selection"))?;
     (changed.rows_affected() == 1)
         .then_some(())
         .ok_or(ApiError::Refused("camera"))
+}
+
+/// Recheck a pending finish photo under the configuration lock before publishing it.
+pub(in crate::printers) async fn still_current(pool: &PgPool, id: Uuid, revision: Uuid) -> bool {
+    sqlx::query_scalar("select exists(select from printers where id=$1 and still_revision=$2 and address is not null)")
+        .bind(id)
+        .bind(revision)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(false)
 }
 
 /// Never open a discovered target from a previous run before confirming it.

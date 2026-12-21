@@ -550,6 +550,24 @@ async fn neither_a_draft_serial_nor_an_open_endpoint_proves_hardware() {
 }
 
 #[tokio::test]
+async fn a_shared_prusalink_camera_can_be_configured_at_creation() {
+    let (_db, app, address) = workshop(&Prusa::new("IDLE")).await;
+    let saved = add(
+        &app,
+        json!({
+            "name":"Core","address":address,"model":"prusa-core-one","token":"printer-password",
+            "snapshot_url":"https://camera.invalid/frame?token=hidden"
+        }),
+    )
+    .await;
+    assert_eq!(saved.status(), 201);
+    let printer = listed_when(&app, |_| true).await;
+    assert_eq!(printer["camera"]["kind"], "snapshot");
+    assert_eq!(printer["camera"]["shown"], "https://camera.invalid");
+    assert!(!printer.to_string().contains("hidden"));
+}
+
+#[tokio::test]
 async fn a_core_one_is_saved_only_once_prusalink_accepts_its_api_key() {
     let prusa = Prusa::new("PRINTING");
     let (db, app, address) = workshop(&prusa).await;

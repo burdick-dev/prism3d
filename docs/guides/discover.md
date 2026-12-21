@@ -117,9 +117,21 @@ Select **PrusaLink + Prusa Connect** under the printer name to see which reading
 
 If PrusaLink stops answering, **Prusa Connect only** means monitoring is read-only. Your camera remains available. If neither connection has current readings, the card shows **Offline** and the most recent known sighting. Cloud monitoring does not send commands or create workshop job or filament records. When PrusaLink returns, local readings and controls return automatically. **Manage Prusa Connect → Unlink Prusa Connect** removes only your private binding and its camera. **Remove PrusaLink** removes the local connection for the workshop.
 
+### Shared camera and snapshot URLs
+
+As a workshop admin, use **Add printer** or **Printers → … → Edit printer** for a Moonraker, PrusaLink or Bambu printer. For Moonraker, choose **Custom URL** to replace a detected camera. Anyone who can view the printer can see this camera, including guests in an open workshop. Pictures can also appear as finish photos.
+
+- **JPEG camera:** Enter an HTTP or HTTPS address in **Camera URL**. **Auto** recognizes `.jpg`, `.jpeg`, `/snapshot` and `?action=snapshot`. For other still-image addresses choose **Camera format → JPEG snapshots**. The camera view updates about once a second while watched. This is not live video.
+- **Live video with a separate still:** Keep the live source and enter a JPEG address such as `http://camera.local/api/frame.jpeg?src=bench` in **Snapshot URL**. Prism3D uses it for stills and finish photos without opening the live stream. If it fails, Prism3D does not quietly take a photo from another source.
+- **Changing a camera:** Leave saved address fields blank to keep them. Replacing the camera clears its old snapshot URL unless you enter a new one. **Forget the saved snapshot URL** removes just the separate address. On Moonraker, **Disabled** removes both.
+
+Use an address reachable from the Prism3D server, not `localhost`. Manual camera addresses cannot use loopback, link-local or cloud metadata destinations. Enter the final address, not a redirect. For a protected JPEG, use HTTPS and include the camera's own credentials in its URL; Prism3D does not copy the printer key or live camera password to the separate URL.
+
 ### Prusa Connect snapshots
 
-On a printer connected to your Prusa account, choose **View snapshot** to request the last picture uploaded to Prusa Connect. No camera IP is needed. The picture is private to your profile. Check its age: **Stale** means the picture is at least five minutes old. **Refresh snapshot** asks for the latest upload, not a new capture.
+On a printer connected to your Prusa account, choose **View snapshot** to request the last picture uploaded to Prusa Connect. No camera IP is needed. If a linked PrusaLink printer has a camera configured, Prism3D hides the Connect picture and its controls, even while PrusaLink is offline.
+
+The picture is private to your profile. Check its age: **Stale** means the picture is at least five minutes old. **Refresh snapshot** asks for the latest upload, not a new capture.
 
 Choose **Close** to discard the picture. To turn off the option for a printer, open **… → Edit printer** (or **Manage Prusa Connect** on a linked printer), clear **Prusa Connect snapshots** and save. This does not change your local video feed or the camera's uploads to Prusa.
 

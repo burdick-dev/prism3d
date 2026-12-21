@@ -61,6 +61,54 @@ describe("a camera Prism3D cannot show", () => {
   });
 });
 
+test("a new camera revision reopens a redacted feed, but a still-only change leaves it playing", () => {
+  const source = { kind: "snapshot", shown: "", revision: "first" } as const;
+  const { rerender } = view(source);
+  const image = screen.getByRole("img", { name: "Camera snapshots" });
+  fireEvent.load(image);
+  const secondary = { ...source, still_revision: "changed" };
+  rerender(<CameraView printerId="1" camera={secondary} light={null} />);
+  expect(screen.getByRole("img", { name: "Camera snapshots" })).toBe(image);
+  const replacement = { ...source, revision: "second" };
+  rerender(<CameraView printerId="1" camera={replacement} light={null} />);
+  expect(image.getAttribute("src")).toBeNull();
+  expect(screen.getByRole("status").textContent).toContain("Connecting");
+});
+
+test("JPEG snapshots use the shared relay, preserve zoom on retry and never claim to be live", async () => {
+  fakeApi({ "GET /api/printers/1/camera/failure": { body: { error: "unreachable" } } });
+  const user = userEvent.setup();
+  const { unmount } = view({ kind: "snapshot", shown: "https://camera.example" });
+  const picture = screen.getByRole("img", { name: "Camera snapshots" });
+  expect(picture.getAttribute("src")).toBe("/api/printers/1/camera/mjpeg");
+  fireEvent.load(picture);
+  expect(screen.getByText("Snapshots · ~1 s")).toBeTruthy();
+  expect(screen.queryByText("Live")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Zoom in" }));
+  fireEvent.error(picture);
+  expect((await screen.findByRole("alert")).textContent).toContain("could not be reached");
+  expect(screen.queryByText("Snapshots · ~1 s")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  const retry = screen.getByRole("img", { name: "Camera snapshots" });
+  expect(retry.getAttribute("src")).toBe("/api/printers/1/camera/mjpeg");
+  fireEvent.load(retry);
+  expect(retry.style.transform).toContain("scale(1.25)");
+  expect(screen.getByText("Snapshots · ~1 s")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  unmount();
+  expect(retry.getAttribute("src")).toBeNull();
+});
+
+test("a non-JPEG reply prompts a snapshot correction, then allows retry without switching to video", async () => {
+  fakeApi({ "GET /api/printers/1/camera/failure": { body: { error: "page" } } });
+  view({ kind: "snapshot", shown: "https://camera.example" });
+  fireEvent.error(screen.getByRole("img", { name: "Camera snapshots" }));
+  await screen.findByText(/did not return a JPEG/);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+  fireEvent.load(screen.getByRole("img", { name: "Camera snapshots" }));
+  expect(screen.getByText("Snapshots · ~1 s")).toBeTruthy();
+});
+
 describe("the feed", () => {
   test("without MediaSource, fallback follows the current camera's capability, not a previous feed", () => {
     const camera: Camera = { kind: "webrtc", shown: "Chamber" };

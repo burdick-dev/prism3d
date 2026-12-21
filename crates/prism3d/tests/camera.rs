@@ -6,6 +6,8 @@
 mod anonymous;
 #[path = "camera/bambu_identity.rs"]
 mod bambu_identity;
+#[path = "camera/external.rs"]
+mod external;
 use anonymous::equipment as common;
 #[path = "camera/h264.rs"]
 mod h264;
@@ -258,7 +260,19 @@ where
 
 /// The app with one saved printer whose camera is `camera`.
 async fn workshop(db: &common::Database, camera: &str) -> (App, Uuid) {
-    let app = common::serve(&db.pool).await;
+    // Route only the fixture's fake DNS name to its bound listener. Real
+    // loopback URLs are still rejected by the production validation path.
+    let mut options = common::Options::default();
+    let mut camera = camera.to_owned();
+    if let Ok(mut url) = url::Url::parse(&camera)
+        && url.host_str() == Some("127.0.0.1")
+    {
+        let peer = ([127, 0, 0, 1], url.port().unwrap()).into();
+        options.cameras = prism3d::Cameras::with_fixture(Duration::from_millis(50), peer);
+        url.set_host(Some("camera.invalid")).unwrap();
+        camera = url.to_string();
+    }
+    let app = common::serve_with(&db.pool, options).await;
     let id = Uuid::new_v4();
     sqlx::query(
         "insert into printers (id, name, protocol, address, status, model)
@@ -356,7 +370,13 @@ async fn until(ready: impl Fn() -> bool) {
 async fn the_card_sees_the_camera_kind_and_address_but_never_its_password() {
     let db = common::database().await;
     let (app, id) = workshop(&db, "rtsp://maker:s3cret@192.168.1.20:554/stream1?key=abc").await;
-    let printer = listed(&app).await;
+    let mut printer = listed(&app).await;
+    let revision = printer["camera"]
+        .as_object_mut()
+        .unwrap()
+        .remove("revision")
+        .unwrap();
+    assert!(revision.as_str().unwrap().parse::<Uuid>().is_ok());
     assert_eq!(
         printer["camera"],
         json!({"kind": "rtsp", "shown": "rtsp://192.168.1.20:554/stream1"})
@@ -672,10 +692,11 @@ async fn an_address_that_gives_a_single_picture_is_not_a_stream_prism3d_shows() 
             b"\xFF\xD8still\xFF\xD9".to_vec(),
         )
     };
+    // A neutral path selects MJPEG, not a recognized snapshot endpoint.
     let camera =
-        common::serve_fake(axum::Router::new().route("/snapshot.jpg", axum::routing::get(picture)))
+        common::serve_fake(axum::Router::new().route("/picture", axum::routing::get(picture)))
             .await;
-    let (app, id) = workshop(&db, &format!("http://{camera}/snapshot.jpg")).await;
+    let (app, id) = workshop(&db, &format!("http://{camera}/picture")).await;
     assert_eq!(
         image(&app, id).await,
         (502, json!({"error": "unsupported"}))
@@ -721,7 +742,10 @@ async fn a_failed_camera_is_logged_with_why_but_not_its_password() {
     let start = log.0.lock().unwrap().len();
     assert_eq!(image(&app, id).await.1, json!({"error": "page"}));
     let logged = String::from_utf8(log.0.lock().unwrap()[start..].to_vec()).unwrap();
-    let expected = format!("camera=http://{camera}/webcam/webrtc");
+    let expected = format!(
+        "camera=http://camera.invalid:{}/webcam/webrtc",
+        camera.split_once(':').unwrap().1
+    );
     let line = logged
         .lines()
         .find(|line| {

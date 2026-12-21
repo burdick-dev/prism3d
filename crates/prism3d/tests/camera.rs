@@ -370,7 +370,13 @@ async fn until(ready: impl Fn() -> bool) {
 async fn the_card_sees_the_camera_kind_and_address_but_never_its_password() {
     let db = common::database().await;
     let (app, id) = workshop(&db, "rtsp://maker:s3cret@192.168.1.20:554/stream1?key=abc").await;
-    let printer = listed(&app).await;
+    let mut printer = listed(&app).await;
+    let revision = printer["camera"]
+        .as_object_mut()
+        .unwrap()
+        .remove("revision")
+        .unwrap();
+    assert!(revision.as_str().unwrap().parse::<Uuid>().is_ok());
     assert_eq!(
         printer["camera"],
         json!({"kind": "rtsp", "shown": "rtsp://192.168.1.20:554/stream1"})

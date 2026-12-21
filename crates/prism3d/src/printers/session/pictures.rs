@@ -4,6 +4,7 @@ use tokio::sync::mpsc;
 
 use super::Command;
 use super::Session;
+use crate::printers::finish_photo::Candidate;
 use crate::printers::pictures::Image;
 use crate::printers::pictures::Pictures;
 use crate::printers::status::PrinterStatus;
@@ -11,7 +12,7 @@ use crate::printers::status::PrinterStatus;
 impl Session {
     /// Settles the finish photos for this poll, and in a print's last stretch, starts a photo on
     /// a task of its own. Gives back a finished job's photo, kept once the poll is saved.
-    pub(super) fn settle_photos(&mut self, update: &PrinterStatus) -> Option<(String, Image)> {
+    pub(super) fn settle_photos(&mut self, update: &PrinterStatus) -> Option<(String, Candidate)> {
         let camera = self.cameras.as_ref().map(|cameras| (&self.pool, cameras));
         self.finish
             .after_poll(&self.finish_photos, self.id, update, camera)

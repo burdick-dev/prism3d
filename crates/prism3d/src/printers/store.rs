@@ -18,7 +18,7 @@ pub(super) use creation::prusalink_match;
 pub(super) use observation::{record_mode, reset_modes};
 
 pub(super) use poll::record;
-pub(super) use webcams::{record_webcams, reset_webcams, save_camera};
+pub(super) use webcams::{record_webcams, reset_webcams, save_camera, still_current};
 
 use super::errors::Raised;
 use super::protocol::{DeveloperMode, Target};
@@ -86,7 +86,7 @@ macro_rules! printer_columns {
                 serial, CASE WHEN protocol = 'bambu' OR (protocol = 'prusalink' AND prusa_hardware IS NOT NULL)
                     THEN connection_revision END AS connection_revision,
                 CASE WHEN protocol = 'bambu' THEN developer_mode END as developer_mode,
-                bambu_manual, details, errors, camera_url, camera_kind, snapshot_url,
+                bambu_manual, details, errors, camera_url, camera_kind, snapshot_url, camera_revision, still_revision,
                 camera_source, automatic_camera, webcams, webcam_revision,
                 extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared,
                 extract(epoch from offline_since)::float8 as offline_since,
@@ -242,7 +242,7 @@ pub(super) async fn update(
 /// A saved printer's camera address, if it has one.
 pub(super) async fn camera(pool: &PgPool, id: Uuid) -> Result<Option<CameraSource>, sqlx::Error> {
     let source: Option<CameraSource> = sqlx::query_as(
-        "select camera_url, camera_kind, snapshot_url, model, address, serial,
+        "select camera_url, camera_kind, snapshot_url, camera_revision, still_revision, model, address, serial,
                 camera_source, automatic_camera, webcams, webcam_revision,
                 case when trim(access_token) = '' then null else access_token end as secret
          from printers where id = $1 and address is not null",

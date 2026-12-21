@@ -61,6 +61,20 @@ describe("a camera Prism3D cannot show", () => {
   });
 });
 
+test("a new camera revision reopens a redacted feed, but a still-only change leaves it playing", () => {
+  const source = { kind: "snapshot", shown: "", revision: "first" } as const;
+  const { rerender } = view(source);
+  const image = screen.getByRole("img", { name: "Camera snapshots" });
+  fireEvent.load(image);
+  const secondary = { ...source, still_revision: "changed" };
+  rerender(<CameraView printerId="1" camera={secondary} light={null} />);
+  expect(screen.getByRole("img", { name: "Camera snapshots" })).toBe(image);
+  const replacement = { ...source, revision: "second" };
+  rerender(<CameraView printerId="1" camera={replacement} light={null} />);
+  expect(image.getAttribute("src")).toBeNull();
+  expect(screen.getByRole("status").textContent).toContain("Connecting");
+});
+
 test("JPEG snapshots use the shared relay, preserve zoom on retry and never claim to be live", async () => {
   fakeApi({ "GET /api/printers/1/camera/failure": { body: { error: "unreachable" } } });
   const user = userEvent.setup();

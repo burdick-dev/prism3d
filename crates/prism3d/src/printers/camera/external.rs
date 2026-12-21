@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 use url::Url;
+use uuid::Uuid;
 
 use super::{Discovery, Kind, View, bambu, kind, parse, shown, target};
 use crate::error::{ApiError, ApiResult};
@@ -42,6 +43,8 @@ impl Format {
         let kind = self.resolve(&url)?;
         Some(View {
             kind,
+            revision: None,
+            still_revision: None,
             shown: if kind == Kind::Snapshot {
                 url.origin().ascii_serialization()
             } else {
@@ -68,6 +71,8 @@ pub(in crate::printers) struct External {
     pub camera_url: Option<String>,
     pub camera_kind: Format,
     pub snapshot_url: Option<String>,
+    pub camera_revision: Uuid,
+    pub still_revision: Uuid,
 }
 
 /// Only administrators see this. Neither a path nor query from a still
@@ -76,6 +81,8 @@ pub(in crate::printers) struct External {
 pub(in crate::printers) struct Config {
     custom: bool,
     kind: Format,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    auto_snapshot: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     snapshot: Option<String>,
 }
@@ -91,6 +98,12 @@ impl External {
         (custom || snapshot.is_some()).then_some(Config {
             custom,
             kind: self.camera_kind,
+            auto_snapshot: self.camera_kind != Format::Auto
+                && self
+                    .camera_url
+                    .as_deref()
+                    .and_then(parse)
+                    .is_some_and(|url| Format::Auto.resolve(&url) == Some(Kind::Snapshot)),
             snapshot,
         })
     }
@@ -102,14 +115,22 @@ impl External {
         address: &str,
         has_secret: bool,
     ) -> Option<View> {
-        if let Some(saved) = &self.camera_url {
-            return self.camera_kind.view(saved);
+        let mut view = if let Some(saved) = &self.camera_url {
+            let mut primary = self.camera_kind.view(saved)?;
+            primary.revision = Some(self.camera_revision);
+            primary
+        } else {
+            let builtin = || has_secret.then(|| bambu::view(model?, address)).flatten();
+            discovery.view().or_else(builtin).or_else(|| {
+                let mut still = Format::Snapshot.view(self.snapshot_url.as_deref()?)?;
+                still.revision = Some(self.still_revision);
+                Some(still)
+            })?
+        };
+        if self.snapshot_url.is_some() {
+            view.still_revision = Some(self.still_revision);
         }
-        let builtin = || has_secret.then(|| bambu::view(model?, address)).flatten();
-        discovery
-            .view()
-            .or_else(builtin)
-            .or_else(|| Format::Snapshot.view(self.snapshot_url.as_deref()?))
+        Some(view)
     }
 
     /// A change to a snapshot-only format implicitly discards the old

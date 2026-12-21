@@ -465,6 +465,8 @@ On shared printer add/edit, `camera` sets a manual primary URL. `camera_kind` is
 
 `/camera/snapshot` and finish photos use the explicit still endpoint in preference to any stream. Without a stream it also supplies the viewer. JPEG cameras share one reader per target and format through `/camera/mjpeg`, with no linger after the last viewer leaves. The reader accepts a single `image/jpeg` per request, at most 8 MiB and 4096 pixels per side, and re-encodes the pixels without metadata. It waits at least one second between request starts. This is separate from the on-demand, profile-only Prusa Connect photo.
 
+`camera.revision` and `camera.still_revision` let viewers discard old frames without seeing the URL. Changing only the separate snapshot address does not restart video. A finish photo is published only if its saved camera selection is still current when the job completes. The admin editor uses `camera_config.auto_snapshot` to warn when switching back to Auto would remove a separate still URL.
+
 Manual cameras must resolve entirely to allowed addresses. The relay rejects loopback, link-local, multicast and known metadata targets, pins the chosen address for the session, and uses neither redirects nor environment proxies for HTTP(S). Existing manual cameras on disallowed addresses need a reachable LAN address. See [shared camera setup](../guides/discover.md#shared-camera-and-snapshot-urls).
 
 ## Moonraker cameras

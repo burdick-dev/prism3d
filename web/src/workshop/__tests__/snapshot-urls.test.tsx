@@ -136,6 +136,16 @@ test("changing the saved HTTP format to snapshots drops a secondary draft and do
   expect(JSON.stringify(body)).not.toContain(".example");
 });
 
+test("returning to Auto warns when the saved URL implies a snapshot-only camera", async () => {
+  const camera_config = { ...custom, auto_snapshot: true };
+  const { user, save } = await edit({ camera, camera_config });
+  expect(still().placeholder).toBe(snapshot);
+  await user.selectOptions(format(), "auto");
+  expect(screen.queryAllByLabelText(/Snapshot URL/)).toHaveLength(0);
+  expect(screen.getByText(/clears the saved snapshot URL/)).toBeTruthy();
+  expect(await save()).toMatchObject({ camera_kind: "auto" });
+});
+
 test("a saved JPEG override can return to auto without replacing the address", async () => {
   const { user, save } = await edit({
     camera: { ...camera, kind: "snapshot" },

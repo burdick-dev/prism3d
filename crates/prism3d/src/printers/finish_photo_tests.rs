@@ -34,8 +34,11 @@ fn on_layer(layer: u32, total: u32) -> PrinterStatus {
     update
 }
 
-fn photo() -> Image {
-    Image::photo(Bytes::from_static(b"\xff\xd8\xff photo")).unwrap()
+fn photo() -> Candidate {
+    Candidate {
+        revision: Uuid::nil(),
+        image: Image::photo(Bytes::from_static(b"\xff\xd8\xff photo")).unwrap(),
+    }
 }
 
 /// A session's part with `job`'s newest photo taken.
@@ -165,8 +168,8 @@ fn a_reprint_with_its_own_id_never_gets_the_last_ones_photo() {
     let printer = Uuid::nil();
     let first = with_id(status("complete", "lid"), "420");
     let mut finish = taken(&first);
-    let (name, image) = finish.settle(&photos, printer, &first).unwrap();
-    photos.keep(printer, name, image);
+    let (name, candidate) = finish.settle(&photos, printer, &first).unwrap();
+    photos.keep(printer, name, candidate.image);
     // The reprint printed and finished while the printer could not be reached.
     let reprint = with_id(status("complete", "lid"), "421");
     assert_eq!(finish.settle(&photos, printer, &reprint), None);
@@ -184,7 +187,7 @@ fn a_finish_photo_stays_until_another_job_or_none() {
     let photos = Pictures::default();
     let printer = Uuid::nil();
     let mut finish = Finish::new(EVERY);
-    photos.keep(printer, "lid".to_string(), photo());
+    photos.keep(printer, "lid".to_string(), photo().image);
     let mut gone = status("complete", "lid");
     gone.state = "unavailable".to_string();
     finish.settle(&photos, printer, &gone);
@@ -192,7 +195,7 @@ fn a_finish_photo_stays_until_another_job_or_none() {
     assert!(photos.shown(printer, Some("lid")).is_some());
     finish.settle(&photos, printer, &status("printing", "box"));
     assert_eq!(photos.shown(printer, Some("lid")), None);
-    photos.keep(printer, "lid".to_string(), photo());
+    photos.keep(printer, "lid".to_string(), photo().image);
     let mut idle = status("standby", "");
     idle.job_name = None;
     finish.settle(&photos, printer, &idle);

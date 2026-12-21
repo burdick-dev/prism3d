@@ -79,7 +79,7 @@ impl Source {
         }
     }
 
-    pub(in crate::printers) fn key(&self, salt: Uuid) -> Key {
+    pub(super) fn key(&self, salt: Uuid) -> Key {
         let hash = Sha256::new().chain_update(salt.as_bytes());
         let hash = match self {
             // A fresh revision is issued whenever the private report changes.
@@ -207,6 +207,22 @@ pub(in crate::printers) async fn of_printer(
     Ok(store::camera(pool, id)
         .await?
         .and_then(|saved| select(saved, cameras, purpose)))
+}
+
+/// Read the revision and the target from the same database row. Retain
+/// only the revision with the captured image, never its credentials.
+pub(in crate::printers) async fn finish_frame(
+    pool: &sqlx::PgPool,
+    cameras: &Cameras,
+    printer: Uuid,
+) -> Option<(Uuid, bytes::Bytes)> {
+    let saved = store::camera(pool, printer).await.ok()??;
+    let revision = saved.external.still_revision;
+    let source = select(saved, cameras, Purpose::Still)?;
+    if source.discovered() {
+        return None;
+    }
+    Some((revision, cameras.snapshot(&source).await.ok()?))
 }
 
 fn select(saved: store::CameraSource, cameras: &Cameras, purpose: Purpose) -> Option<Source> {

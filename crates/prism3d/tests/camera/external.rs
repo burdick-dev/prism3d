@@ -111,6 +111,8 @@ async fn refused(app: &App, id: Uuid, mut change: Value) {
 async fn a_recognized_still_address_shows_only_its_origin_and_keeps_auto_detection() {
     let db = common::database().await;
     let (app, id) = workshop(&db, "").await;
+    let guest = anonymous::serve(&db.pool).await;
+    let mut last = None;
     for endpoint in [
         "hidden-frame.jpg?key=hidden-key",
         "hidden-frame.jpeg",
@@ -119,10 +121,20 @@ async fn a_recognized_still_address_shows_only_its_origin_and_keeps_auto_detecti
     ] {
         let url = format!("http://hidden-user:hidden-password@camera.test:8080/{endpoint}");
         let printer = saved(&app, id, json!({"camera": url})).await;
+        let revision = printer["camera"]["revision"]
+            .as_str()
+            .unwrap()
+            .parse::<Uuid>()
+            .unwrap();
+        assert_ne!(last.replace(revision), Some(revision));
+        let shared = listed(&guest).await;
+        assert_eq!(
+            shared["camera"],
+            json!({"kind":"snapshot","shown":"","revision":revision})
+        );
         assert_eq!(
             printer["camera"],
-            json!({"kind": "snapshot", "shown": "http://camera.test:8080"}),
-            "{endpoint}"
+            json!({"kind":"snapshot","shown":"http://camera.test:8080","revision":revision})
         );
         assert_eq!(
             printer["camera_config"],
@@ -144,12 +156,16 @@ async fn an_http_camera_can_change_kind_without_reentering_its_address() {
     .await;
     assert_eq!(stream["camera"]["kind"], "mjpeg");
     assert_eq!(stream["camera_config"]["kind"], "mjpeg");
+    assert_eq!(stream["camera_config"]["auto_snapshot"], true);
+    saved(&app, id, json!({"snapshot_url":STILL})).await;
     let auto = saved(&app, id, json!({"camera_kind":"auto"})).await;
     assert_eq!(auto["camera"]["kind"], "snapshot");
     assert_eq!(auto["camera_config"]["kind"], "auto");
+    assert!(auto["camera_config"].get("snapshot").is_none());
 
     let still = saved(&app, id, json!({"camera":STILL,"camera_kind":"snapshot"})).await;
-    assert_eq!(still["camera"], json!({"kind":"snapshot","shown":ORIGIN}));
+    assert_eq!(still["camera"]["kind"], "snapshot");
+    assert_eq!(still["camera"]["shown"], ORIGIN);
     assert_eq!(
         still["camera_config"],
         json!({"custom":true,"kind":"snapshot"})
@@ -168,10 +184,14 @@ async fn a_separate_still_can_be_kept_replaced_and_removed_without_changing_the_
         "rtsp://hidden-user:hidden-pass@live.test/feed?key=hidden-key",
     )
     .await;
+    let original = listed(&app).await;
     let printer = saved(&app, id, json!({"snapshot_url":STILL})).await;
+    let revision = &original["camera"]["revision"];
+    let still = &printer["camera"]["still_revision"];
+    assert!(still.as_str().unwrap().parse::<Uuid>().is_ok());
     assert_eq!(
         printer["camera"],
-        json!({"kind":"rtsp","shown":"rtsp://live.test/feed"})
+        json!({"kind":"rtsp","shown":"rtsp://live.test/feed","revision":revision,"still_revision":still})
     );
     assert_eq!(
         printer["camera_config"],
@@ -188,12 +208,14 @@ async fn a_separate_still_can_be_kept_replaced_and_removed_without_changing_the_
     assert_eq!(kept["camera_config"], printer["camera_config"]);
     let replaced = saved(&app, id, json!({"snapshot_url":"http://other.test/photo"})).await;
     assert_eq!(replaced["camera_config"]["snapshot"], "http://other.test");
+    assert_eq!(replaced["camera"]["revision"], *revision);
+    assert_ne!(replaced["camera"]["still_revision"], *still);
     let removed = saved(&app, id, json!({"forget_snapshot_url":true})).await;
     assert_eq!(
         removed["camera_config"],
         json!({"custom":true,"kind":"auto"})
     );
-    assert_eq!(removed["camera"], printer["camera"]);
+    assert_eq!(removed["camera"], original["camera"]);
 }
 
 #[tokio::test]
@@ -243,7 +265,11 @@ async fn changing_the_live_source_drops_the_old_still_unless_a_replacement_is_su
 }
 
 fn assert_still_only(printer: &Value) {
-    assert_eq!(printer["camera"], json!({"kind":"snapshot","shown":ORIGIN}));
+    let camera = &printer["camera"];
+    assert_eq!(camera["kind"], "snapshot");
+    assert_eq!(camera["shown"], ORIGIN);
+    assert!(camera["revision"].is_string());
+    assert_eq!(camera["revision"], camera["still_revision"]);
     assert_eq!(
         printer["camera_config"],
         json!({"custom":false,"kind":"auto","snapshot":ORIGIN})

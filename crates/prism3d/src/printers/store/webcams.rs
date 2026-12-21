@@ -71,7 +71,8 @@ pub(in crate::printers) async fn save_camera(
     change: CameraEdit,
 ) -> ApiResult<()> {
     let mut selection = sqlx::query_as::<_, Selection>(
-        "select camera_source, camera_url, camera_kind, snapshot_url from printers where id=$1",
+        "select camera_source, camera_url, camera_kind, snapshot_url, camera_revision, still_revision
+         from printers where id=$1",
     )
     .bind(id)
     .fetch_one(&mut *db)
@@ -81,7 +82,12 @@ pub(in crate::printers) async fn save_camera(
     let source = selection.camera_source;
     let external = selection.external;
     let changed = sqlx::query(
-        "update printers set camera_source = $2, camera_url = $3, camera_kind = $5, snapshot_url = $6
+        "update printers set camera_source = $2, camera_url = $3, camera_kind = $5, snapshot_url = $6,
+             camera_revision = case when (camera_source, camera_url, camera_kind) is distinct from ($2, $3, $5)
+                                    then gen_random_uuid() else camera_revision end,
+             still_revision = case when (camera_source, camera_url, camera_kind, snapshot_url)
+                                       is distinct from ($2, $3, $5, $6)
+                                   then gen_random_uuid() else still_revision end
          where id = $1 and ($4::text is null or camera_source = $2 or exists (
              select from jsonb_array_elements(webcams) as device
              where device->>'uid' = $4 and device->>'enabled' = 'true'
@@ -100,6 +106,16 @@ pub(in crate::printers) async fn save_camera(
     (changed.rows_affected() == 1)
         .then_some(())
         .ok_or(ApiError::Refused("camera"))
+}
+
+/// Recheck a pending finish photo under the configuration lock before publishing it.
+pub(in crate::printers) async fn still_current(pool: &PgPool, id: Uuid, revision: Uuid) -> bool {
+    sqlx::query_scalar("select exists(select from printers where id=$1 and still_revision=$2 and address is not null)")
+        .bind(id)
+        .bind(revision)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(false)
 }
 
 /// Never open a discovered target from a previous run before confirming it.

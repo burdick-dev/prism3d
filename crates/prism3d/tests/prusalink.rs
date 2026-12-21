@@ -562,10 +562,8 @@ async fn a_shared_prusalink_camera_can_be_configured_at_creation() {
     .await;
     assert_eq!(saved.status(), 201);
     let printer = listed_when(&app, |_| true).await;
-    assert_eq!(
-        printer["camera"],
-        json!({"kind":"snapshot","shown":"https://camera.invalid"})
-    );
+    assert_eq!(printer["camera"]["kind"], "snapshot");
+    assert_eq!(printer["camera"]["shown"], "https://camera.invalid");
     assert!(!printer.to_string().contains("hidden"));
 }
 

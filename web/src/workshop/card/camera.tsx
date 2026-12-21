@@ -83,7 +83,7 @@ type CameraSurfaceProps = {
 /** The media and its connecting/error/retry state, without any default card chrome. */
 export function CameraSurface(props: CameraSurfaceProps) {
   const { printerId, camera } = props;
-  const revision = camera.orientation?.revision ?? camera.shown;
+  const revision = camera.revision ?? camera.orientation?.revision ?? camera.shown;
   return <CameraFeed key={`${printerId} ${camera.kind} ${camera.mjpeg_fallback === true} ${revision}`} {...props} />;
 }
 

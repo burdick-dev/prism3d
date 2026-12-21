@@ -130,6 +130,19 @@ test("limited playback grants the next tile a live feed when the first collapses
   expect(tile("Lab").getByRole("img", { name: "Live camera" })).toBeTruthy();
 });
 
+test("limited playback discards the previous still as soon as its source changes", async () => {
+  const { api, user, stream } = openFleet({ live_feeds: "limited", max_live_feeds: 1 });
+  const photo = "/api/printers/2/camera/snapshot";
+  api.route(`GET ${photo}`, { body: "frame" });
+  await user.click(await screen.findByRole("button", { name: "Cameras" }));
+  const image = await screen.findByRole("img", { name: "Snapshot from Lab" });
+  api.route(`GET ${photo}`, { status: 502 });
+  act(() => stream.send("printer", { ...lab, camera: { ...camera, still_revision: "replacement" } }));
+  await screen.findByText("Snapshot unavailable");
+  expect(image.isConnected).toBe(false);
+  expect(api.sent("GET", photo)).toHaveLength(2);
+});
+
 test("a failed snapshot explains that it is unavailable without opening another live feed", async () => {
   const { user } = openFleet({ live_feeds: "limited", max_live_feeds: 1 });
   await user.click(await screen.findByRole("button", { name: "Cameras" }));

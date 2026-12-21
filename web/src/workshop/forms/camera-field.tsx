@@ -73,10 +73,13 @@ function useCameraFormat({ saved, config, onEdit }: CameraProps) {
   return { replacing: !!address, kind, initial, showFormat, enter, select };
 }
 
-/** Only the server knows what Auto inferred, and only for an unchanged URL and format. */
-function snapshotsOnly({ replacing, kind, initial }: ReturnType<typeof useCameraFormat>, saved?: Camera | null) {
-  if (replacing || kind !== "auto" || initial !== "auto") return kind === "snapshot";
-  return saved?.kind === "snapshot";
+/** The saved URL's path and query can be secret. Use the server's inference. */
+function snapshotsOnly(
+  { replacing, kind, initial }: ReturnType<typeof useCameraFormat>,
+  { saved, config }: CameraProps,
+) {
+  if (replacing || kind !== "auto") return kind === "snapshot";
+  return initial === "auto" ? saved?.kind === "snapshot" : config?.auto_snapshot === true;
 }
 
 export function CameraField(props: CameraProps) {
@@ -121,7 +124,7 @@ export function CameraField(props: CameraProps) {
       <SnapshotField
         saved={config?.snapshot}
         changed={changed || format.replacing}
-        jpeg={snapshotsOnly(format, saved)}
+        jpeg={snapshotsOnly(format, props)}
         onEdit={onEdit}
       />
     </>

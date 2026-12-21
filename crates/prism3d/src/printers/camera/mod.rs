@@ -37,7 +37,7 @@ pub(super) use h264::Video;
 pub use http::routes;
 pub(super) use pieces::Feed;
 pub(super) use snapshot::allowed as allowed_snapshot;
-pub(super) use source::{Purpose, of_printer};
+pub(super) use source::{Purpose, finish_frame, of_printer};
 
 /// How long a camera may take to answer, and to send its next frame, before it counts as
 /// unreachable.
@@ -98,6 +98,10 @@ pub fn kind(url: &Url) -> Kind {
 pub struct View {
     pub kind: Kind,
     pub shown: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<uuid::Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    still_revision: Option<uuid::Uuid>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     mjpeg_fallback: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

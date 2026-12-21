@@ -20,6 +20,18 @@ on `localhost` are shared across ports. Use the newest setup code and enroll a
 passkey or sign in with a configured provider to create the first Admin. Keep
 the log private. No visitor becomes Admin just by opening the app.
 
+Open `/` to go to **My spools**. Add a custom spool, pick one from the
+catalog or import a collection. Guests can browse stock but must sign in
+to change it. **Settings** always requires a profile, even when the
+inventory is open. A link such as `/settings?category=filament` returns
+to that tab after sign-in for an Admin.
+
+Use **General** for appearance and personal devices. Admins also manage
+sign-in, People, trusted proxies and Tailscale there. **Filament** holds
+API clients and the Spoolman allowlist. Unavailable integrations have no
+controls or background requests. The self-hosted app does not require a
+printer, Library or Workspace.
+
 Only Caddy publishes a port. Postgres trusts its isolated sandbox network;
 do not add other containers to it. `FILAMENT_STANDALONE_PORT` changes both
 the loopback port and the default browser address. Behind a TLS proxy, set

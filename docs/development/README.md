@@ -559,7 +559,9 @@ The Home Assistant upgrade applies migrations at startup even if no connection i
 
 ## Filament backend mode
 
-`FILAMENT_MODE` selects the database and printer integration at startup. Unset or `bundled` keeps the existing workshop behavior. `standalone` starts the inventory backend on a separate, initially empty Postgres schema. Do not point it at a workshop database or change the mode to convert an installation. Unknown modes and incompatible migration histories stop startup.
+`FILAMENT_MODE` selects the database, printer integration and shell at startup. Unset or `bundled` keeps the existing workshop behavior. `standalone` starts the inventory backend on a separate, initially empty Postgres schema. Do not point it at a workshop database or change the mode to convert an installation. Unknown modes and incompatible migration histories stop startup.
+
+The same web build serves both modes. The standalone server sets `data-filament-host="standalone"` on its copy of the HTML entry document for inventory, login and `/settings`. If overriding `FILAMENT_WEB_ROOT`, keep the web build and service versions together. A missing API or failed request never selects the product. Only the standalone service mounts its own Settings page, and that page requires a profile even when inventory is open. In the bundle Prism3D serves the integrated `/settings` page.
 
 Standalone hosts [local sign-in](../guides/filament-standalone.md) with its own `DATABASE_URL`, `PRISM3D_SESSION_KEY`, `PRISM3D_PUBLIC_URL` and optional `PRISM3D_PROVIDERS_FILE`. The public origin is used for login, passkeys and label links. Use the same catalog and web-root configuration as the bundle. `FILAMENT_BIND` defaults to `127.0.0.1:8080` in standalone mode. Keep the listener private behind Caddy, which supplies the verified client address for Spoolman. Only the bundle accepts a proxy's identity decision. See [workshop permissions](workshop-permissions.md).
 

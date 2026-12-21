@@ -29,6 +29,17 @@ In Compose, `ArtifactStaging::connect` uses `/run/project-staging`. Only Project
 
 `cargo test -p prism3d --test production transfer::` uses disposable Postgres and loopback devices, including parallel transfers. On Linux and macOS, `transfer::artifacts` also runs Projects on its own database with temporary managed storage. No hardware support, confirmed dispatch or physical outcome is claimed from these fixtures.
 
+### U1 bed clearance after transfer
+
+The trusted workflow uses two separate `ArtifactStaging` operations. Neither is a browser endpoint or a start instruction.
+
+1. After a verified U1 transfer, the submitter calls `review_bed` with the current session and job ID. Projects supplies the protected original. Prism3D verifies its digest and inspects the [U1 settings](#u1-transfer-preflight) again. Present the job, printer, tool and required surface from the returned `BedReview`. Keep that review on the server. Opening another review supersedes the previous one.
+2. At **that printer**, remove any previous print and debris and check that the installed surface is seated and matches the export. The submitter must explicitly report the observed printer and installed surface to `clear_bed`. Do not preselect the answer from the file. If the bed is not clear, use `BedCheck::NotClear`. If the surface differs, install the matching plate or re-slice.
+
+The operator has two minutes from review to complete the check. The original submitter needs a current session and printer grant, not an Admin's approval. Other profiles, including Admins, cannot answer on the submitter's behalf. The printer session repeats live preflight and verifies the existing file without uploading. Only one matching answer can be recorded; expiry, changed assignments, an intervening observed job or an outage require fresh review. Migration `0056_bed_review.sql` keeps the evidence with the exact file, transfer, operator and machine.
+
+This records a human observation, **not** sensor verification or permission to print. It does not set the printer card's `plate_cleared` flag. A camera image, an idle poll, a previous answer or acknowledging a finished job cannot clear the next bed. A future start still needs separate confirmation and fresh checks. Run `cargo test -p prism3d --test production transfer::artifacts::bed` on Linux or macOS with Docker.
+
 ## Production Queue
 
 Prism3D owns [plate requests](https://github.com/burdick-dev/prism3d/issues/366). One submission groups one or more selected plates. Each request asks for successful **copies of that plate**; a plate containing six objects requested four times needs four accepted jobs, not 24. A production job reserves one copy on one printer. It is neither a second machine history record nor a [dispatch instruction](../adr/0009-sliced-file-event.md#dispatch-requires-confirmation).
@@ -442,11 +453,13 @@ For a printer saved as `snapmaker-u1`, [Moonraker staging](#direct-printing-moon
 
 4. Inspect the original's explicit travel, extrusion and heater commands, not slicer estimates or bounding-box comments. The worker requests fresh `toolhead.axis_minimum`, `toolhead.axis_maximum` and `configfile.settings` in the idle probe. Missing or inconsistent limits block staging. A retry repeats both inspection and the live checks.
 
+**Surface.** Require one `curr_bed_type` in the configuration block. The supported [Snapmaker Orca U1 values](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/PrintConfig.cpp#L897-L903) are `Textured PEI Plate`, `High Temp Plate` (shown as **Smooth PEI Plate**) and `Graphic Effect Plate`. Missing, duplicate, default and unsupported settings require a new export. This includes older files without that setting. The requested surface is not evidence of the installed surface; that requires [operator inspection](#u1-bed-clearance-after-transfer).
+
 **Volume.** Keep all explicit `G0`/`G1` endpoints inside both the live travel limits and the [Orca U1 profile](https://github.com/OrcaSlicer/OrcaSlicer/blob/fdafbc2e665aa0f83d5c2bd2e895c1853c92686e/resources/profiles/Snapmaker/machine/Snapmaker%20U1%20%280.4%20nozzle%29.json) footprint (X 0.5–270.5, Y 1–271 mm), with Z 0–270 mm. The [firmware's extra travel](https://github.com/Snapmaker/u1-klipper/blob/ec74215dee209a47fcde0f5db42894fd1d4f2532/lava/printer.cfg#L151-L205) is not printable bed space. Use explicit positioning modes and space-separated millimetre moves. Relative moves require a known origin for each affected axis. Establish XYZ before extrusion. Use `M83` or `M82` with `G92 E…` to establish absolute extrusion. Disable arc fitting and custom coordinate changes; re-slice instead of editing the export.
 
 **Heat.** Use explicit `M104`/`M109` nozzle and `M140`/`M190` bed targets. Zero turns a heater off; a deliberately unheated bed still needs an explicit zero. The worker checks positive targets, including earlier peaks and the profile's 140 °C preheats, against each heater's configured range and [U1 ratings](https://www.snapmaker.com/en/snapmaker-u1/specs) (300 °C nozzle, 100 °C bed). Every extrusion also requires a nozzle target at or above that head's `min_extrude_temp`. A target is not a measured temperature or evidence the heater has reached it.
 
-This is a conservative transfer filter. It does not simulate firmware macros, check the physical surface or clearance, prove material safety, or authorize a start. Unsupported commands and ambiguous inputs require a new export. `cargo test -p prism3d --lib --test production --test moonraker u1` uses synthetic exports and loopback fixtures, not a physical U1.
+This is a conservative transfer filter. It does not simulate firmware macros, observe the physical bed, prove material safety, or authorize a start. Unsupported commands and ambiguous inputs require a new export. `cargo test -p prism3d --lib --test production --test moonraker u1` uses synthetic exports and loopback fixtures, not a physical U1.
 
 ## Workshop screen
 

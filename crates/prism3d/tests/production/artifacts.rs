@@ -415,4 +415,13 @@ async fn the_staging_socket_is_not_a_second_public_projects_api() {
     );
     assert_eq!(post(profile, "original", job).await.unwrap().status(), 409);
     assert_eq!(projects.holds().await, 0);
+    assert_eq!(post(profile, "activate", job).await.unwrap().status(), 409);
+    assert_eq!(post(profile, "prepare", job).await.unwrap().status(), 200);
+    assert_eq!(post(profile, "uncertain", job).await.unwrap().status(), 409);
+    for operation in ["activate", "activate", "uncertain", "uncertain"] {
+        assert_eq!(post(profile, operation, job).await.unwrap().status(), 200);
+        assert_eq!(projects.holds().await, 1);
+    }
+    assert_eq!(post(profile, "activate", job).await.unwrap().status(), 409);
+    assert_eq!(post(profile, "original", job).await.unwrap().status(), 409);
 }

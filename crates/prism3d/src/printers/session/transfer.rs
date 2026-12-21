@@ -17,6 +17,18 @@ pub(super) struct Command {
 }
 
 impl Sessions {
+    /// The trusted review is in-memory and dies with this session. Unlike
+    /// polls, operator controls can run concurrently with the file worker.
+    #[cfg(unix)]
+    pub(crate) fn bed_changes(&self, id: Uuid) -> Result<tokio::sync::watch::Receiver<()>, Error> {
+        self.tasks
+            .lock()
+            .map_err(|_| Error::Unavailable)?
+            .get(&id)
+            .map(|h| h.bed_changes.subscribe())
+            .ok_or(Error::Unavailable)
+    }
+
     pub(crate) async fn stage(&self, id: Uuid, transfer: Transfer) -> Result<Staged, Error> {
         let (reply, answer) = oneshot::channel();
         self.tasks
@@ -32,6 +44,14 @@ impl Sessions {
 }
 
 impl Session {
+    pub(super) fn invalidate_bed(&self) {
+        if let Ok(tasks) = self.tasks.lock()
+            && let Some(handle) = tasks.get(&self.id)
+        {
+            handle.bed_changes.send_replace(());
+        }
+    }
+
     pub(super) async fn obey_stage(
         &mut self,
         command: Command,
@@ -41,8 +61,9 @@ impl Session {
         let mut file = std::pin::pin!(command.run(&printer, &pool));
         loop {
             let control = tokio::select! {
-                () = &mut file => return,
+                biased;
                 Some(control) = inbox.recv() => control,
+                () = &mut file => return,
             };
             // Keep driving both futures; do not cancel an authorized control
             // when the file finishes, or stall the file's database commit.

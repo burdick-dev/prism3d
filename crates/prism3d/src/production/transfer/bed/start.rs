@@ -65,7 +65,6 @@ impl Dispatch<'_> {
         let review = &self.0.review.as_ref().ok_or(Error::ReviewRequired)?.bed;
         let mut tx = pool.begin().await?;
         let current = Reservation::lock_current(&mut tx, review.job, &review.caller).await?;
-        review.check(&current)?;
         // Acquire the attempt lock before sampling the clock. This later
         // bound excludes jobs which began during the storage handoff.
         let ready = sqlx::query(
@@ -84,7 +83,8 @@ impl Dispatch<'_> {
         .bind(review.job)
         .execute(&mut *tx)
         .await?;
-        if ready.rows_affected() != 1 {
+        review.check(&current)?;
+        if ready.rows_affected() != 1 || review.caller.expired() {
             return Err(Error::ReviewRequired);
         }
         Ok(tx)

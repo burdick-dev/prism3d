@@ -239,6 +239,7 @@ struct Handle {
     task: JoinHandle<()>,
     commands: mpsc::Sender<Command>,
     transfers: mpsc::Sender<transfer::Command>,
+    bed_changes: tokio::sync::watch::Sender<()>,
 }
 
 type Tasks = Arc<std::sync::Mutex<HashMap<Uuid, Handle>>>;

@@ -20,6 +20,7 @@ pub struct BedReview {
     job: Uuid,
     transfer: Uuid,
     bed_revision: Uuid,
+    bed_changes: tokio::sync::watch::Receiver<()>,
     caller: AuthenticatedSession,
     input: Input,
     surface: Surface,
@@ -63,7 +64,8 @@ impl BedReview {
     }
 
     pub(super) fn check(&self, row: &Reservation) -> Result<(), Error> {
-        if row.input != self.input
+        if !matches!(self.bed_changes.has_changed(), Ok(false))
+            || row.input != self.input
             || row.bed_revision != self.bed_revision
             || row.transfer_id != Some(self.transfer)
             || row.transfer_receipt != Some(Receipt::Verified)
@@ -97,6 +99,7 @@ impl ArtifactStaging {
             job,
             transfer: destination,
             bed_revision: row.bed_revision,
+            bed_changes: state.sessions.bed_changes(row.input.printer_id)?,
             input: transfer.selection.input,
             caller: transfer.selection.caller,
             surface: slice.surface,

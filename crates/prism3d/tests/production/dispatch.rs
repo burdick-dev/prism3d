@@ -257,6 +257,35 @@ async fn an_invalid_history_baseline_blocks_the_post_and_preserves_the_marker() 
 }
 
 #[tokio::test]
+async fn an_operator_stop_during_preflight_must_not_be_followed_by_a_start() {
+    let (f, ticket) = Fixture::authorized().await;
+    *f.device.reply.lock().unwrap() = Reply::PauseHistory;
+    let stop = async {
+        f.device.probing.notified().await;
+        let response = common::client()
+            .post(format!(
+                "{}/api/printers/{}/controls",
+                f.w.app.url, f.job.printer_id
+            ))
+            .headers(f.w.admin.clone())
+            .json(&json!({"control":"stop"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 204);
+        assert_eq!(f.device.stops.load(Ordering::SeqCst), 1);
+        f.device.resume.notify_one();
+    };
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(f.consume(&ticket), stop)
+    })
+    .await
+    .unwrap();
+    assert_eq!(f.device.starts.load(Ordering::SeqCst), 0);
+    assert!(matches!(result, Err(Error::StartUncertain)));
+}
+
+#[tokio::test]
 async fn revocation_during_the_handoff_prevents_even_the_first_post() {
     let (f, ticket) = Fixture::authorized().await;
     *f.device.reply.lock().unwrap() = Reply::PauseHistory;

@@ -260,16 +260,15 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
-  # Codecov holds its statuses (manual_trigger in codecov.yml) until this job has sent every
-  # report from a run whose tests passed, so it never judges a pull request on part of its
-  # coverage. A flag whose tests were skipped is carried forward from the base commit.
+  # Only Rust and web produce reports. Publish the complete set while Playwright runs;
+  # Repository still requires both coverage and E2E. Docs-only changes produce no reports.
   coverage:
-    needs: [changes, scripts, lint, rust, web, e2e]
+    needs: [changes, scripts, lint, rust, web]
     if: >-
       !cancelled() && needs.changes.result == 'success'
       && needs.scripts.result == 'success' && needs.lint.result == 'success'
       && needs.rust.result == 'success' && needs.web.result == 'success'
-      && needs.e2e.result == 'success'
+      && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read

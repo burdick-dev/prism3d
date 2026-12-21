@@ -23,11 +23,29 @@ Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vu
 
 `Repository` is the final GitHub Actions check for this workflow. It runs even if a dependency fails and checks every job against the change filter. A failure, cancellation or unexpected skip blocks it. When adding a job, include it in `repository.needs` and account for any intentional skips. CodeQL, CodeRabbit and Repowise checks are independent. Do not weaken any checks to land a change.
 
-A documentation-only change installs neither toolchain. The `rust` and `web` checks still report success, so the pull request can merge. A change under `web/` runs the Bun checks and does not by itself run the Rust toolchain. A workflow or `codecov.yml` change runs both suites, as does an empty diff. Other files run Rust.
+In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the application suites. The `rust` and `web` checks still report success. A change under `web/` selects web tests, not Rust. A workflow, the coverage publishing action, `codecov.yml` or an empty diff selects both suites. Other non-documentation files select Rust. These rules do not determine which tests to run locally.
 
 When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy alongside four `rust-shard` jobs. `rust-build` combines coverage only after all four pass. The `rust` check waits for both lint and the combined report. Main coverage still runs the full workspace in one job and seeds the dependency cache the shards restore. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only` to keep source locations without linking full debug information into each test executable.
 
-Locally:
+## Local preflight
+
+Fetch the base and inspect the full PR diff (`git diff --name-status origin/main...HEAD` for `main`). On every candidate, run `git diff --check origin/main...HEAD` and the [pinned Repowise check](../../AGENTS.md#before-pushing-code). Combine the rows below for mixed changes. After a base merge, check the PR's changes against the new base, not unrelated changes that already landed.
+
+| Changed area | Local checks |
+| --- | --- |
+| Documentation or agent instructions | Verify links, examples and consistency with the behavior described. |
+| GitHub Actions or Codecov configuration | Run actionlint for workflows, validate changed configuration and exercise affected workflow or coverage tests. For job conditions, check success, failure, cancellation and intentional skips. |
+| Dockerfile or Compose | Validate affected Compose configurations, build the affected targets and smoke-test the changed behavior. For caching, check [which builds rerun](#e2e-build-cache) and compare release binaries when they should be unchanged. |
+| Scripts or CI tooling | Run the relevant script tests and linters, such as ShellCheck, `bun test scripts` or `python3 -B -m unittest discover -s scripts/__tests__ -p '*_test.py'`. |
+| Rust or web code | Run affected tests and lint checks, plus type checking for web changes. Collect [LCOV](#coverage) for coverage-eligible code. |
+| Shared libraries, dependencies or build inputs | Check affected consumers. Widen the test selection when the impact cannot be isolated. |
+| Playwright scenarios or browser behavior | Type-check and run the affected scenarios against the disposable sandbox. |
+
+Changes confined to workflows, scripts or container builds do not require full local Rust, web or Playwright runs. Hosted CI still runs its normal checks. For example, changing when coverage uploads start calls for workflow tests, not a fresh workspace LCOV report. If the same PR also changes a Rust handler, test that handler with coverage too.
+
+### Local development commands
+
+Use these broader checks when needed, not as a mandatory sequence for every push:
 
 ```sh
 sh -n .agents/prepare .agents/setup
@@ -100,7 +118,7 @@ The local loop runs sequentially. For CI wall time measure from the first shard 
 
 ## Coverage
 
-On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests send the reports from their existing test jobs to both services after tests pass. A Repowise upload failure warns without failing CI.
+On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests publish once scripts, lint and the selected Rust and web checks pass, without waiting for Playwright. An E2E failure still blocks `Repository` but does not prevent coverage feedback. A Repowise upload failure warns without failing CI.
 
 The `coverage` job checks every expected LCOV file before uploading any of them. It waits for Codecov to merge the `rust` and/or `web` uploads for this commit, run and attempt before calling `send-notifications`. `manual_trigger` keeps Codecov from judging an incomplete upload. Codecov must not wait for other CI checks because `Repository` waits for Codecov.
 
@@ -113,10 +131,14 @@ On PRs, [the coverage check](../../scripts/codecov.ts) uses the PR head SHA, not
 
 Web coverage counts every source file under `web/src`. `bun test --coverage` reports only the files a test imports, so `scripts/web-coverage.ts` adds the rest at zero. A screen without a test lowers coverage rather than disappearing from the report. Integration tests count toward Rust coverage. The Playwright scenarios do not count toward either.
 
-Locally:
+For local patch coverage, use the flags and exclusions in [`codecov.yml`](../../codecov.yml) to identify eligible lines added or changed by the PR. Run the relevant tests with LCOV and compare the changed lines against the reports. At least 95% must be covered. If the selection misses changed code, expand it; a missing report or untested file is not an exemption. A passing test count or Playwright run is not coverage evidence.
+
+If there are no eligible changes, record **patch coverage: not applicable** with the reason. Do not generate application coverage solely for that determination. This does not change either hosted 95% threshold.
+
+To collect full local reports when needed:
 
 ```sh
-cargo llvm-cov --workspace --summary-only
+cargo llvm-cov --workspace --lcov --output-path lcov.info
 cd web && bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage && cd .. \
   && bun scripts/web-coverage.ts web/coverage/lcov.info
 ```

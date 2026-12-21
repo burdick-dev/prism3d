@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect } from "react";
-import { signInHere, useAccess } from "../access";
+import { signInHere, useAccess, WorkshopAccess } from "../access";
 import { Shell } from "../shell";
+import { SignIn } from "../sign-in/sign-in";
 import { ADD_SPOOL, AddSpool } from "./add-spool/add-spool";
 import { Catalog } from "./catalog/catalog";
 import { ColorPage } from "./color-page/color-page";
@@ -20,6 +21,16 @@ import { SpoolPage } from "./spool-page/spool-page";
 export { CATALOG };
 
 const COLORS = `${CATALOG}/colors`;
+
+export function FilamentRoot() {
+  // Only the standalone host serves this build at /login. It must work without a session.
+  if (window.location.pathname === "/login") return <SignIn />;
+  return (
+    <WorkshopAccess>
+      <FilamentApp />
+    </WorkshopAccess>
+  );
+}
 
 /** The filament app at /filament (ADR 0008): your spools, the catalog, each filament's page and places. */
 export function FilamentApp() {

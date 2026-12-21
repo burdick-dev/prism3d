@@ -1,4 +1,4 @@
-//! Both products share the Filament schema, but the bundle has a different migration history.
+//! Inventory migrations are shared. Each host provisions its own local identities.
 
 use std::collections::BTreeSet;
 
@@ -60,14 +60,16 @@ async fn tables(pool: &PgPool) -> BTreeSet<String> {
         .collect()
 }
 
-// Check the actual Postgres definitions, including the constraints and indexes inherited
-// from 0001_workshop. Other Filament tables come from identical migration files.
-async fn original_tables(pool: &PgPool) -> Vec<(String, String)> {
+// Compare the tables with independent baselines. Other inventory tables come
+// from identical migrations. The workshop adds fleet preferences to profiles.
+async fn definitions(pool: &PgPool) -> Vec<(String, String)> {
     sqlx::query_as(
         "with original as (
             select oid, relname::text as name from pg_class
             where relnamespace = 'public'::regnamespace
-              and relname in ('places', 'spools', 'drying_entries', 'drying_entry_spools')
+              and relname in ('places', 'spools', 'drying_entries', 'drying_entry_spools',
+                              'login_attempts', 'sign_in_policy', 'profile_sign_ins',
+                              'passkeys', 'join_codes', 'workshop_admin_bootstrap')
          )
          select t.name, concat_ws(' ', attname, format_type(atttypid, atttypmod), attnotnull,
                                   pg_get_expr(adbin, adrelid))
@@ -88,7 +90,7 @@ async fn original_tables(pool: &PgPool) -> Vec<(String, String)> {
 }
 
 #[tokio::test]
-async fn standalone_has_only_filament_tables_and_the_same_shared_checksums() {
+async fn standalone_has_only_inventory_and_local_identity_with_the_same_shared_checksums() {
     let bundled = test_support::migrated_by_prism3d().await;
     let mut workshop = tables(&bundled.pool).await;
     for table in ["places", "spools", "drying_entries", "drying_entry_spools"] {
@@ -100,21 +102,47 @@ async fn standalone_has_only_filament_tables_and_the_same_shared_checksums() {
         .await
         .expect("standalone");
     // In particular, no _sqlx_migrations, printers, jobs or job_usage.
-    assert_eq!(
-        tables(&standalone.pool).await,
-        &tables(&bundled.pool).await - &workshop
+    let mut expected = &tables(&bundled.pool).await - &workshop;
+    expected.extend(
+        [
+            "login_attempts",
+            "sign_in_policy",
+            "profiles",
+            "profile_sign_ins",
+            "passkeys",
+            "join_codes",
+            "workshop_admin_bootstrap",
+        ]
+        .map(String::from),
     );
+    assert_eq!(tables(&standalone.pool).await, expected);
     assert_eq!(
-        original_tables(&standalone.pool).await,
-        original_tables(&bundled.pool).await
+        definitions(&standalone.pool).await,
+        definitions(&bundled.pool).await
     );
 
     let mut standalone_history = history(&standalone.pool).await;
     assert_eq!(standalone_history.remove(0).0, 0);
+    assert!(standalone_history.iter().any(|(version, _)| *version == 33));
+    standalone_history.retain(|(version, _)| *version != 33);
     let mut bundled_history = history(&bundled.pool).await;
     assert!(bundled_history.iter().any(|(version, _)| *version == 12));
     bundled_history.retain(|(version, _)| *version != 12);
     assert_eq!(standalone_history, bundled_history);
+}
+
+#[test]
+fn every_filament_migration_has_a_unique_version_across_both_folders() {
+    let shared = sqlx::migrate!("./migrations");
+    let standalone = sqlx::migrate!("./migrations/standalone");
+    let mut versions = BTreeSet::new();
+    for migration in shared.iter().chain(standalone.iter()) {
+        assert!(
+            versions.insert(migration.version),
+            "duplicate migration {}",
+            migration.version
+        );
+    }
 }
 
 #[tokio::test]
@@ -152,7 +180,7 @@ async fn standalone_resumes_after_the_baseline() {
     let pool = &postgres.pool;
     let mut baseline = sqlx::migrate!("./migrations/standalone");
     baseline.dangerous_set_table_name(MIGRATION_HISTORY);
-    baseline.run(pool).await.expect("baseline only");
+    baseline.run_to(0, pool).await.expect("baseline only");
     sqlx::query("insert into spools (id, remaining_weight_grams) values (gen_random_uuid(), 400)")
         .execute(pool)
         .await
@@ -186,7 +214,7 @@ async fn both_paths_reject_changed_migrations_including_the_product_specific_one
     let standalone = test_support::postgres().await;
     let pool = &standalone.pool;
     migrate_standalone(pool).await.expect("standalone");
-    for version in [13, 0] {
+    for version in [33, 13, 0] {
         corrupt_checksum(pool, version).await;
         assert!(matches!(
             migrate_standalone(pool).await,

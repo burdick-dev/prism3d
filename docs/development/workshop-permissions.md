@@ -79,7 +79,9 @@ Mirror current capabilities in navigation, Settings and controls. Refresh them o
 
 **Standalone Projects** uses its host's trusted identity and administrative boundary, not a printer-service dependency. The host must protect page and API requests and forward one verified profile. Shared storage settings and workshop/location policies also require exactly one `admin` role. This does not grant access to another profile's designs, projects or staged files. The standalone web build does not implement sign-in.
 
-**The standalone Filament backend is not a complete authenticated deployment.** [Standalone mode](README.md#filament-backend-mode) removes the workshop database dependency, not the need for a trusted proxy. Do not publish its listener, even through a port forward. It trusts the proxy's identity and client address headers and relies on the proxy to enforce admission and the public API policy. [Local sign-in](https://github.com/burdick-dev/prism3d/issues/490) and [Home Assistant ingress identity](https://github.com/burdick-dev/prism3d/issues/491) are separate work. Do not turn an absent workshop service into implicit Admin access.
+**The standalone Filament backend is not a complete authenticated deployment.** [Standalone mode](README.md#filament-backend-mode) creates its own [local identity tables](../../crates/filament-service/migrations/README.md) alongside inventory. A fresh install or inventory-only upgrade starts with no profiles, credentials or Admin nomination. Bundled Filament leaves identity storage to Prism3D.
+
+The private listener still trusts the proxy's identity and client address headers and relies on it to enforce admission and the public API policy. Do not publish it, even through a port forward. Creating tables does not enable [local sign-in](https://github.com/burdick-dev/prism3d/issues/490) or [Home Assistant ingress identity](https://github.com/burdick-dev/prism3d/issues/491). Do not turn an absent workshop service into implicit Admin access.
 
 ## Revocation and dispatch
 

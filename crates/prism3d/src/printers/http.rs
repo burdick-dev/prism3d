@@ -163,7 +163,7 @@ async fn connect(
     if model.protocol == Protocol::PrusaLink {
         let _gate = state.sessions.configuration().lock().await;
         let tx = admin_write(&state, &headers).await?;
-        return printer.save_prusalink(&state, tx, None).await;
+        return printer.save_prusalink(&state, tx, None, camera).await;
     }
     let mut tx = admin_write(&state, &headers).await?;
     let connection = printer

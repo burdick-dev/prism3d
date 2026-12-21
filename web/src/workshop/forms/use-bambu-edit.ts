@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
 import type { PrinterDraft } from "../data/bambu-setup";
 import type { BambuControls, DeveloperMode, Printer } from "../data/printers";
-import { formJson } from "../data/requests";
+import { printerDraft } from "../data/requests";
 import { useBambuCheck } from "./use-bambu-check";
 
 type ControlsDraft = {
@@ -48,7 +48,7 @@ export function useBambuEdit(printer: Printer) {
 
   function change(event: FormEvent<HTMLFormElement>) {
     if (!(event.target instanceof HTMLInputElement) || !connectionFields.includes(event.target.name)) return;
-    const fallback = draftBinding(editDraft(event.currentTarget), binding);
+    const fallback = draftBinding(printerDraft(event.currentTarget), binding);
     setControls(({ fleetMode, fleetVersion, fallback: previous }) => ({
       fleetMode,
       fleetVersion,
@@ -81,7 +81,7 @@ export function useBambuEdit(printer: Printer) {
   }
 
   function saveDraft(form: HTMLFormElement) {
-    const draft = scoped(editDraft(form));
+    const draft = scoped(printerDraft(form));
     // Do not submit the saved controls as a choice; a new connection without a choice starts in monitoring.
     const selected = choice ?? (connectionChanged(draft, binding) ? "monitoring_only" : undefined);
     if (selected) draft.bambu_controls = selected;
@@ -167,16 +167,6 @@ function editStep(step: ReturnType<typeof useBambuCheck>["step"], observed?: Dev
 }
 
 const connectionFields = ["address", "serial", "token"];
-
-export function editDraft(form: HTMLFormElement) {
-  const draft = formJson(form, ["forget_token", "forget_camera"]);
-  if (draft.camera_source === "specific") draft.camera_source = `uid:${draft.camera_uid}`;
-  // An unrelated edit from a stale tab must not turn a disabled feed back on.
-  if (draft.camera_source === draft.initial_camera_source) delete draft.camera_source;
-  delete draft.initial_camera_source;
-  delete draft.camera_uid;
-  return draft;
-}
 
 function connectionChanged(draft: PrinterDraft, saved: Pick<Printer, "address" | "serial">) {
   return (

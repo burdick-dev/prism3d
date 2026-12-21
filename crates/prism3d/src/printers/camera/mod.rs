@@ -7,6 +7,7 @@ mod bambu;
 mod buddy;
 mod chamber;
 mod discovery;
+mod external;
 mod failure;
 mod feed;
 mod fmp4;
@@ -17,8 +18,10 @@ mod pieces;
 mod queue;
 mod relay;
 mod rtsp;
+mod snapshot;
 mod source;
 mod still;
+mod target;
 
 use std::time::Duration;
 
@@ -27,18 +30,20 @@ use url::Url;
 
 pub(crate) use buddy::routes as buddy_camera_routes;
 pub(super) use discovery::{Choices, Discovery};
+pub(super) use external::{Config, External, Format, snapshot_path};
 pub(super) use failure::Failure;
 pub use feed::Cameras;
 pub(super) use h264::Video;
 pub use http::routes;
 pub(super) use pieces::Feed;
-pub(super) use source::of_printer;
+pub(super) use snapshot::allowed as allowed_snapshot;
+pub(super) use source::{Purpose, of_printer};
 
 /// How long a camera may take to answer, and to send its next frame, before it counts as
 /// unreachable.
 const WAIT: Duration = Duration::from_secs(10);
 
-/// Discovery checked this URL against the direct Moonraker peer. Keep the
+/// The caller validated the camera's destination. Keep the
 /// original Host and TLS name without a second DNS lookup. A literal would
 /// bypass reqwest's resolver, so it must already name that peer.
 pub(super) fn pinned_http(url: &Url, peer: std::net::IpAddr) -> Option<reqwest::ClientBuilder> {
@@ -65,6 +70,7 @@ pub(super) fn pinned_http(url: &Url, peer: std::net::IpAddr) -> Option<reqwest::
 pub enum Kind {
     Rtsp,
     Mjpeg,
+    Snapshot,
     Webrtc,
     /// An address Prism3D can save but not yet show: RTSP over TLS entered by hand, or an HLS
     /// playlist.
@@ -76,20 +82,6 @@ pub fn parse(entered: &str) -> Option<Url> {
     let url = Url::parse(entered.trim()).ok()?;
     let known = matches!(url.scheme(), "rtsp" | "rtsps" | "http" | "https");
     (known && url.host_str().is_some_and(|host| !host.is_empty())).then_some(url)
-}
-
-/// What the card shows of a printer's camera, found as `of_printer` finds it.
-pub fn shown_for(
-    saved: Option<&str>,
-    model: Option<&str>,
-    address: &str,
-    has_secret: bool,
-) -> Option<View> {
-    match saved {
-        Some(saved) => view(saved),
-        None if has_secret => bambu::view(model?, address),
-        None => None,
-    }
 }
 
 pub fn kind(url: &Url) -> Kind {
@@ -110,16 +102,6 @@ pub struct View {
     mjpeg_fallback: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     orientation: Option<discovery::Orientation>,
-}
-
-pub fn view(saved: &str) -> Option<View> {
-    let url = parse(saved)?;
-    Some(View {
-        kind: kind(&url),
-        shown: shown(&url),
-        mjpeg_fallback: false,
-        orientation: None,
-    })
 }
 
 /// The address without the user name, password, or query, any of which may hold a secret.
@@ -175,7 +157,9 @@ mod tests {
 
     #[test]
     fn the_card_sees_the_address_without_its_secrets() {
-        let shown = view("rtsp://admin:hunter2@192.168.1.20:554/stream1?token=abc").unwrap();
+        let shown = Format::Auto
+            .view("rtsp://admin:hunter2@192.168.1.20:554/stream1?token=abc")
+            .unwrap();
         assert_eq!(shown.shown, "rtsp://192.168.1.20:554/stream1");
         assert_eq!(shown.kind, Kind::Rtsp);
     }

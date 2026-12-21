@@ -288,6 +288,9 @@ test("cards pack into the columns the window allows, and follow it when it narro
       };
     });
 
+  // The Connect button's last click can land over a filament slot after
+  // resizing. Measure the cards, not a hover panel positioned over them.
+  await page.mouse.move(0, 0);
   // Standard cards at 1900, 1280 and 600; compact ones at 720 and 390.
   for (const [width, columns] of [
     [1900, 3],

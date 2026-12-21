@@ -2,7 +2,7 @@ import { useState } from "react";
 import { CameraSurface } from "../card/camera";
 import type { Camera, DetectedCamera } from "../data/camera";
 import type { Printer } from "../data/printers";
-import { CameraField } from "./camera-field";
+import { CameraField, CameraSharing, SnapshotField } from "./camera-field";
 import "./moonraker-camera.css";
 
 function capability(camera: DetectedCamera) {
@@ -43,10 +43,11 @@ function Preview({ id, camera }: { id: string; camera: Camera }) {
 
 function savedChoices(printer?: Printer) {
   const choices = printer?.camera_choices;
-  const saved = choices?.source ?? (printer?.camera ? "custom" : "automatic");
+  const customUrl = printer?.camera_config?.custom ?? !!printer?.camera;
+  const saved = choices?.source ?? (customUrl ? "custom" : "automatic");
   const cameras = choices?.cameras ?? [];
   const automatic = cameras.find((item) => item.uid === choices?.automatic && item.kind);
-  const custom = saved === "custom" ? printer?.camera : null;
+  const custom = saved === "custom" && customUrl ? printer?.camera : null;
   return { saved, cameras, automatic, custom };
 }
 
@@ -58,6 +59,7 @@ export function MoonrakerCamera({ printer }: { printer?: Printer }) {
   const specific = source.startsWith("uid:");
   const uid = specific ? source.slice(4) : undefined;
   const [typed, setTyped] = useState(false);
+  const edited = () => setTyped(true);
   const option = (value: string, title: string, help: string, disabled = false) => (
     <div>
       <label>
@@ -92,23 +94,46 @@ export function MoonrakerCamera({ printer }: { printer?: Printer }) {
       )}
       {option("custom", "Custom URL", "Use a camera address instead of the cameras the printer lists.")}
       {source === "custom" && (
-        <div className="camera-custom" onChange={() => setTyped(true)}>
-          <CameraField saved={custom} required={!custom} />
+        <div className="camera-custom">
+          <CameraField
+            saved={custom}
+            required={!custom}
+            config={printer?.camera_config}
+            changed={source !== initial}
+            onEdit={edited}
+          />
         </div>
       )}
       {option("disabled", "Disabled", "Prism3D won’t use a camera for this printer until you change this setting.")}
-      {source !== "disabled" && <Visibility printer={printer} saved={saved === source && !typed} />}
+      <SelectedCamera
+        key={source}
+        printer={printer}
+        source={source}
+        changed={source !== initial}
+        preview={saved === source && !typed}
+        onEdit={edited}
+      />
     </fieldset>
   );
 }
 
-function Visibility({ printer, saved }: { printer?: Printer; saved: boolean }) {
+type SelectedProps = {
+  printer?: Printer;
+  source: string;
+  changed: boolean;
+  preview: boolean;
+  onEdit: () => void;
+};
+
+function SelectedCamera({ printer, source, changed, preview, onEdit }: SelectedProps) {
+  if (source === "disabled") return null;
   return (
     <>
-      <p className="hint">
-        Anyone in this workshop who can see this printer can see its camera. Camera addresses aren’t shown to viewers.
-      </p>
-      {printer?.camera && saved && <Preview id={printer.id} camera={printer.camera} />}
+      {source !== "custom" && (
+        <SnapshotField saved={printer?.camera_config?.snapshot} changed={changed} onEdit={onEdit} />
+      )}
+      <CameraSharing />
+      {printer?.camera && preview && <Preview id={printer.id} camera={printer.camera} />}
     </>
   );
 }

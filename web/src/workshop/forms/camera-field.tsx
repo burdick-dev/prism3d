@@ -1,22 +1,97 @@
 import { useState } from "react";
-import { Field } from "../../ui";
-import type { Camera } from "../data/printers";
+import { Field, Select } from "../../ui";
+import type { CameraConfig } from "../data/camera";
+import type { Camera, Printer } from "../data/printers";
 
-/**
- * The printer's camera address (Figma frame 25). Left empty, a saved camera is kept; the saved
- * address shows without its password, which stays on the server.
- */
-export function CameraField({
-  saved,
-  prusa = false,
-  required = false,
-}: {
-  saved: Camera | null | undefined;
-  prusa?: boolean;
+/** These are shared printer settings, never a personal Prusa Connect camera. */
+export function LocalCamera({ protocol, printer }: { protocol?: string; printer?: Printer }) {
+  if (protocol !== "prusalink" && protocol !== "bambu") return null;
+  const custom = printer?.camera_config?.custom ?? protocol === "prusalink";
+  return (
+    <>
+      <CameraField
+        key={protocol}
+        saved={custom ? printer?.camera : null}
+        config={printer?.camera_config}
+        builtIn={protocol === "bambu"}
+      />
+      {protocol === "prusalink" && (
+        <p className="hint">
+          For Buddy3D, use <code>rtsp://192.168.1.72/live</code> with the camera’s own IP, not the printer’s. Local RTSP
+          is unencrypted. This feed is shared with the workshop.
+        </p>
+      )}
+      <CameraSharing />
+    </>
+  );
+}
+
+export function CameraSharing() {
+  return (
+    <p className="hint">
+      Anyone in this workshop who can see this printer can see its camera. JPEGs from URLs you enter may be shared as
+      finish photos. Camera addresses aren’t shown to viewers.
+    </p>
+  );
+}
+
+type CameraProps = {
+  saved?: Camera | null;
+  config?: CameraConfig;
+  builtIn?: boolean;
   required?: boolean;
-}) {
+  changed?: boolean;
+  onEdit?: () => void;
+};
+
+function addressType(value: string) {
+  if (!value.trim()) return null;
+  return /^https?:\/\//i.test(value.trim()) ? "http" : "other";
+}
+
+/** Only the form holds a new address. Keep the saved format separate from the replacement's default. */
+function useCameraFormat({ saved, config, onEdit }: CameraProps) {
+  const [address, setAddress] = useState<ReturnType<typeof addressType>>(null);
+  const [override, setOverride] = useState<string>();
+  const [savedKind] = useState(config?.kind ?? "auto");
+  const initial = address ? "auto" : savedKind;
+  const kind = override ?? initial;
+  const showFormat = (address ?? addressType(saved?.shown ?? "")) === "http";
+
+  function enter(value: string) {
+    const next = addressType(value);
+    if (next !== address) setOverride(undefined);
+    setAddress(next);
+    onEdit?.();
+  }
+
+  function select(kind: string) {
+    setOverride(kind);
+    onEdit?.();
+  }
+
+  return { replacing: !!address, kind, initial, showFormat, enter, select };
+}
+
+/** Only the server knows what Auto inferred, and only for an unchanged URL and format. */
+function snapshotsOnly({ replacing, kind, initial }: ReturnType<typeof useCameraFormat>, saved?: Camera | null) {
+  if (replacing || kind !== "auto" || initial !== "auto") return kind === "snapshot";
+  return saved?.kind === "snapshot";
+}
+
+export function CameraField(props: CameraProps) {
+  const { saved, config, builtIn, required, changed, onEdit } = props;
   const [forget, setForget] = useState(false);
-  const kept = saved && !forget ? saved : null;
+  const format = useCameraFormat(props);
+  if (forget) {
+    return (
+      <p className="forget">
+        <input type="hidden" name="forget_camera" value="1" />
+        <input type="hidden" name="camera" value="" />
+        The saved camera and its snapshot URL will be forgotten when you save. <Keep onClick={() => setForget(false)} />
+      </p>
+    );
+  }
   return (
     <>
       <Field
@@ -26,40 +101,104 @@ export function CameraField({
         inputMode="url"
         spellCheck={false}
         autoComplete="off"
-        placeholder={kept ? kept.shown : "rtsp://camera.local/live"}
-        hint={
-          kept
-            ? "A camera is saved. Leave this empty to keep it, or enter a new address."
-            : "RTSP or MJPEG. A username and password in the URL stay on the server."
-        }
+        placeholder={saved?.shown ?? "rtsp://camera.local/live"}
+        hint={cameraHint(saved, builtIn)}
+        onChange={(event) => format.enter(event.target.value)}
       />
-      {prusa && (
-        <p className="hint">
-          For Buddy3D, use <code>rtsp://192.168.1.72/live</code> with the camera’s own IP, not the printer’s. Local RTSP
-          is unencrypted. This feed is shared with the workshop.
-        </p>
+      {saved && !format.replacing && <Forget label="camera" forget={() => setForget(true)} onEdit={onEdit} />}
+      {format.showFormat && (
+        <Select
+          label="Camera format"
+          name={format.kind !== format.initial ? "camera_kind" : undefined}
+          value={format.kind}
+          onChange={(event) => format.select(event.target.value)}
+        >
+          <option value="auto">Auto (from URL)</option>
+          <option value="snapshot">JPEG snapshots</option>
+          <option value="mjpeg">MJPEG stream</option>
+        </Select>
       )}
-      {saved ? <ForgetCamera forget={forget} onChange={setForget} /> : null}
+      <SnapshotField
+        saved={config?.snapshot}
+        changed={changed || format.replacing}
+        jpeg={snapshotsOnly(format, saved)}
+        onEdit={onEdit}
+      />
     </>
   );
 }
 
-/** Marks the saved camera to be forgotten on save, and takes that back. */
-function ForgetCamera({ forget, onChange }: { forget: boolean; onChange: (forget: boolean) => void }) {
-  if (!forget) {
+function cameraHint(saved?: Camera | null, builtIn?: boolean) {
+  if (saved) return "A camera is saved. Leave this empty to keep it, or enter a new address.";
+  const formats = "RTSP, MJPEG or a JPEG snapshot URL.";
+  return builtIn ? `${formats} Leave empty to use the built-in camera.` : formats;
+}
+
+type SnapshotProps = { saved?: string; changed?: boolean; jpeg?: boolean; onEdit?: () => void };
+
+export function SnapshotField({ saved, changed, jpeg, onEdit }: SnapshotProps) {
+  return (
+    <>
+      {saved && (jpeg || changed) && <p className="hint">Changing the camera clears the saved snapshot URL.</p>}
+      {!jpeg && <SnapshotAddress saved={changed ? undefined : saved} onEdit={onEdit} />}
+    </>
+  );
+}
+
+function SnapshotAddress({ saved, onEdit }: Pick<SnapshotProps, "saved" | "onEdit">) {
+  const [forget, setForget] = useState(false);
+  const [entered, setEntered] = useState(false);
+  if (saved && forget) {
     return (
-      <button type="button" className="link danger" onClick={() => onChange(true)}>
-        Forget the saved camera
-      </button>
+      <p className="forget">
+        <input type="hidden" name="forget_snapshot_url" value="1" />
+        The snapshot URL will be forgotten when you save. <Keep onClick={() => setForget(false)} />
+      </p>
     );
   }
   return (
-    <p className="forget">
-      <input type="hidden" name="forget_camera" value="1" />
-      The saved camera will be forgotten when you save.{" "}
-      <button type="button" className="link" onClick={() => onChange(false)}>
-        Keep it
-      </button>
-    </p>
+    <>
+      <Field
+        label="Snapshot URL (optional)"
+        name="snapshot_url"
+        inputMode="url"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={saved ?? "https://camera.local/snapshot.jpg"}
+        hint={
+          saved
+            ? "Leave empty to keep the saved snapshot URL."
+            : "HTTP or HTTPS JPEG for stills and finish photos. Without a stream, this becomes the camera feed."
+        }
+        onChange={(event) => {
+          setEntered(!!event.target.value.trim());
+          onEdit?.();
+        }}
+      />
+      {saved && !entered && <Forget label="snapshot URL" forget={() => setForget(true)} onEdit={onEdit} />}
+    </>
+  );
+}
+
+function Forget({ label, forget, onEdit }: { label: string; forget: () => void; onEdit?: () => void }) {
+  return (
+    <button
+      type="button"
+      className="link danger"
+      onClick={() => {
+        forget();
+        onEdit?.();
+      }}
+    >
+      Forget the saved {label}
+    </button>
+  );
+}
+
+function Keep({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="link" onClick={onClick}>
+      Keep it
+    </button>
   );
 }

@@ -22,7 +22,7 @@ use crate::printers::store;
 
 #[derive(Clone)]
 pub(in crate::printers) enum Source {
-    Entered(Url),
+    Entered(Url, Kind),
     Discovered {
         url: Url,
         peer: std::net::IpAddr,
@@ -72,13 +72,14 @@ impl Source {
     pub(super) fn kind(&self) -> Kind {
         match self {
             Self::Webrtc { .. } => Kind::Webrtc,
-            Self::Entered(url) | Self::Discovered { url, .. } => kind(url),
+            Self::Entered(_, kind) => *kind,
+            Self::Discovered { url, .. } => kind(url),
             Self::Buddy { .. } => Kind::Rtsp,
             Self::Bambu { camera, .. } => camera.transport.kind(),
         }
     }
 
-    pub(super) fn key(&self, salt: Uuid) -> Key {
+    pub(in crate::printers) fn key(&self, salt: Uuid) -> Key {
         let hash = Sha256::new().chain_update(salt.as_bytes());
         let hash = match self {
             // A fresh revision is issued whenever the private report changes.
@@ -86,7 +87,9 @@ impl Source {
                 .chain_update([4])
                 .chain_update(revision.as_bytes())
                 .chain_update(uid),
-            Self::Entered(url) => hash.chain_update([0]).chain_update(url.as_str()),
+            Self::Entered(url, kind) => hash
+                .chain_update([0, *kind as u8])
+                .chain_update(url.as_str()),
             Self::Discovered { url, peer } => hash
                 .chain_update([3])
                 .chain_update(peer.to_string())
@@ -115,7 +118,7 @@ impl Source {
 
     pub(super) async fn read(
         &self,
-        http: &reqwest::Client,
+        fixture: Option<std::net::SocketAddr>,
         trust: &BambuTrust,
         feed: &Feed,
     ) -> Failure {
@@ -125,13 +128,9 @@ impl Source {
             Self::Discovered { url, peer } => match self.kind() {
                 Kind::Rtsp => rtsp::private(url, feed).await,
                 Kind::Mjpeg => mjpeg::discovered(url, *peer, feed).await,
-                Kind::Unsupported | Kind::Webrtc => Failure::Unsupported,
+                Kind::Unsupported | Kind::Webrtc | Kind::Snapshot => Failure::Unsupported,
             },
-            Self::Entered(url) => match self.kind() {
-                Kind::Rtsp => rtsp::read(url, feed, None).await,
-                Kind::Mjpeg => mjpeg::read(http, url, feed).await,
-                Kind::Unsupported | Kind::Webrtc => Failure::Unsupported,
-            },
+            Self::Entered(url, kind) => manual(url, *kind, fixture, feed).await,
             Self::Bambu {
                 camera,
                 serial,
@@ -155,30 +154,86 @@ impl Source {
     }
 }
 
-/// The camera saved for a printer, or its Bambu camera if there is no override.
+async fn manual(
+    url: &Url,
+    kind: Kind,
+    fixture: Option<std::net::SocketAddr>,
+    feed: &Feed,
+) -> Failure {
+    if kind == Kind::Unsupported {
+        return Failure::Unsupported;
+    }
+    let peer = match super::target::resolve(url, fixture).await {
+        Ok(peer) => peer,
+        Err(error) => return error,
+    };
+    match kind {
+        Kind::Rtsp => {
+            let mut pinned = url.clone();
+            if pinned.set_ip_host(peer).is_err() {
+                return Failure::Unsupported;
+            }
+            rtsp::read(&pinned, feed, None).await
+        }
+        Kind::Mjpeg => {
+            let (bare, _) = super::credentials(url);
+            let Some(client) = super::pinned_http(&bare, peer) else {
+                return Failure::Unsupported;
+            };
+            let Ok(http) = client.connect_timeout(super::WAIT).build() else {
+                return Failure::Unreachable;
+            };
+            mjpeg::read(&http, url, feed).await
+        }
+        Kind::Snapshot => super::snapshot::poll(url, peer, feed).await,
+        _ => Failure::Unsupported,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::printers) enum Purpose {
+    Viewing,
+    Still,
+}
+
+/// An explicit still endpoint owns snapshots even if the live feed is
+/// already playing. Do not fall back to a different source on failure.
 pub(in crate::printers) async fn of_printer(
     pool: &sqlx::PgPool,
     cameras: &Cameras,
     id: Uuid,
+    purpose: Purpose,
 ) -> Result<Option<Source>, sqlx::Error> {
     Ok(store::camera(pool, id)
         .await?
-        .and_then(|source| match source.saved {
-            Some(saved) => parse(&saved).map(Source::Entered),
-            None => {
-                if let Some(camera) = source.discovery.source() {
-                    return Some(camera);
-                }
-                let camera = bambu::place(
-                    source.model.as_deref()?,
-                    &source.address,
-                    cameras.bambu_port(),
-                )?;
-                Some(Source::Bambu {
-                    camera,
-                    serial: source.serial,
-                    access_code: source.secret?,
-                })
-            }
-        }))
+        .and_then(|saved| select(saved, cameras, purpose)))
+}
+
+fn select(saved: store::CameraSource, cameras: &Cameras, purpose: Purpose) -> Option<Source> {
+    let still = || {
+        let url = parse(saved.external.snapshot_url.as_deref()?)?;
+        Some(Source::Entered(url, Kind::Snapshot))
+    };
+    if purpose == Purpose::Still && saved.external.snapshot_url.is_some() {
+        return still();
+    }
+    if let Some(custom) = saved.external.camera_url {
+        let url = parse(&custom)?;
+        let kind = saved.external.camera_kind.resolve(&url)?;
+        return Some(Source::Entered(url, kind));
+    }
+    if let Some(camera) = saved.discovery.source() {
+        return Some(camera);
+    }
+    if let Some(access_code) = saved.secret
+        && let Some(model) = saved.model
+        && let Some(camera) = bambu::place(&model, &saved.address, cameras.bambu_port())
+    {
+        return Some(Source::Bambu {
+            camera,
+            serial: saved.serial,
+            access_code,
+        });
+    }
+    still()
 }

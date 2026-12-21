@@ -1,0 +1,147 @@
+//! Manual workshop cameras. The card and the relay must agree on the
+//! format even when the distinguishing query is hidden from the browser.
+
+use serde::Serialize;
+use url::Url;
+
+use super::{Discovery, Kind, View, bambu, kind, parse, shown, target};
+use crate::error::{ApiError, ApiResult};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+pub(in crate::printers) enum Format {
+    #[default]
+    Auto,
+    Mjpeg,
+    Snapshot,
+}
+
+impl Format {
+    pub(in crate::printers) fn parse(value: &str) -> ApiResult<Self> {
+        match value {
+            "auto" => Ok(Self::Auto),
+            "mjpeg" => Ok(Self::Mjpeg),
+            "snapshot" => Ok(Self::Snapshot),
+            _ => Err(ApiError::Refused("camera")),
+        }
+    }
+
+    pub(in crate::printers) fn resolve(self, url: &Url) -> Option<Kind> {
+        match (self, url.scheme()) {
+            (Self::Mjpeg, "http" | "https") => Some(Kind::Mjpeg),
+            (Self::Snapshot, "http" | "https") => Some(Kind::Snapshot),
+            (Self::Auto, "http" | "https") if snapshot_path(url) => Some(Kind::Snapshot),
+            (Self::Auto, _) => Some(kind(url)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn view(self, saved: &str) -> Option<View> {
+        let url = parse(saved)?;
+        let kind = self.resolve(&url)?;
+        Some(View {
+            kind,
+            shown: if kind == Kind::Snapshot {
+                url.origin().ascii_serialization()
+            } else {
+                shown(&url)
+            },
+            mjpeg_fallback: false,
+            orientation: None,
+        })
+    }
+}
+
+pub(in crate::printers) fn snapshot_path(url: &Url) -> bool {
+    let path = url.path().trim_end_matches('/').to_ascii_lowercase();
+    [".jpg", ".jpeg", "/snapshot"]
+        .iter()
+        .any(|ext| path.ends_with(ext))
+        || url.query_pairs().any(|(name, value)| {
+            name.eq_ignore_ascii_case("action") && value.eq_ignore_ascii_case("snapshot")
+        })
+}
+
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub(in crate::printers) struct External {
+    pub camera_url: Option<String>,
+    pub camera_kind: Format,
+    pub snapshot_url: Option<String>,
+}
+
+/// Only administrators see this. Neither a path nor query from a still
+/// endpoint is safe to display: both can carry an access token.
+#[derive(Serialize)]
+pub(in crate::printers) struct Config {
+    custom: bool,
+    kind: Format,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    snapshot: Option<String>,
+}
+
+impl External {
+    pub(in crate::printers) fn config(&self) -> Option<Config> {
+        let custom = self.camera_url.is_some();
+        let snapshot = self
+            .snapshot_url
+            .as_deref()
+            .and_then(parse)
+            .map(|url| url.origin().ascii_serialization());
+        (custom || snapshot.is_some()).then_some(Config {
+            custom,
+            kind: self.camera_kind,
+            snapshot,
+        })
+    }
+
+    pub(in crate::printers) fn shown_for(
+        &self,
+        discovery: &Discovery,
+        model: Option<&str>,
+        address: &str,
+        has_secret: bool,
+    ) -> Option<View> {
+        if let Some(saved) = &self.camera_url {
+            return self.camera_kind.view(saved);
+        }
+        let builtin = || has_secret.then(|| bambu::view(model?, address)).flatten();
+        discovery
+            .view()
+            .or_else(builtin)
+            .or_else(|| Format::Snapshot.view(self.snapshot_url.as_deref()?))
+    }
+
+    /// A change to a snapshot-only format implicitly discards the old
+    /// secondary address. Two explicitly submitted stills are ambiguous.
+    pub(in crate::printers) fn set_format(
+        &mut self,
+        format: Option<Format>,
+        separate: Option<Option<String>>,
+    ) -> ApiResult<()> {
+        if let Some(kind) = format {
+            self.camera_kind = kind;
+        }
+        if let Some(saved) = &self.camera_url {
+            let url = parse(saved)
+                .filter(target::allowed)
+                .ok_or(ApiError::Refused("camera"))?;
+            let kind = self
+                .camera_kind
+                .resolve(&url)
+                .ok_or(ApiError::Refused("camera"))?;
+            if kind == Kind::Snapshot && matches!(separate, Some(Some(_))) {
+                return Err(ApiError::Refused("camera"));
+            }
+            if kind == Kind::Snapshot {
+                self.snapshot_url = None;
+            }
+        } else if self.camera_kind != Format::Auto {
+            return Err(ApiError::Refused("camera"));
+        }
+        if let Some(url) = separate {
+            self.snapshot_url = url;
+        }
+        Ok(())
+    }
+}

@@ -35,6 +35,7 @@ const footers: Record<Camera["kind"], string> = {
   rtsp: "RTSP · through Prism3D · about a second behind",
   webrtc: "WebRTC · through Prism3D",
   mjpeg: "MJPEG · through Prism3D",
+  snapshot: "JPEG snapshots · through Prism3D",
   unsupported: "Not shown yet",
 };
 
@@ -59,7 +60,7 @@ export function CameraView({
       showFooter
       overlay={({ zoom, feed }, state) => (
         <>
-          {state === "live" ? <span className="camera-live">Live</span> : null}
+          {state === "live" && camera.kind !== "snapshot" && <span className="camera-live">Live</span>}
           {state === "connecting" || state === "live" ? (
             <FeedControls zoom={zoom} light={light} onFloat={onFloat} feed={feed} />
           ) : null}
@@ -152,6 +153,7 @@ function CameraFeed({ printerId, camera, overlay, zoomable = true, showFooter }:
           onState={onState}
           zoom={zoomable ? mediaZoom : null}
         />
+        {state === "live" && kind === "snapshot" && <span className="camera-snapshot-age">Snapshots · ~1 s</span>}
         {overlay?.({ zoom, feed }, state)}
       </div>
       {showFooter && (

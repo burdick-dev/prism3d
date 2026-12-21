@@ -1,4 +1,4 @@
-use image::{Rgb, RgbImage};
+use image::{ImageFormat, Rgb, RgbImage, codecs::jpeg::JpegEncoder};
 use serde_json::json;
 
 use super::*;

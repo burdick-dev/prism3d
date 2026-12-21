@@ -107,9 +107,17 @@ impl Finish {
         if let (Some(job), Some((pool, cameras))) = (self.due(update, Instant::now()), camera) {
             let (pool, cameras) = (pool.clone(), cameras.clone());
             let task = tokio::spawn(async move {
-                let source = camera::of_printer(&pool, &cameras, printer).await.ok()??;
+                let source = camera::of_printer(&pool, &cameras, printer, camera::Purpose::Still)
+                    .await
+                    .ok()??;
                 (!source.discovered()).then_some(())?;
-                Image::photo(cameras.snapshot(&source).await.ok()?)
+                let bytes = cameras.snapshot(&source).await.ok()?;
+                let current = camera::of_printer(&pool, &cameras, printer, camera::Purpose::Still)
+                    .await
+                    .ok()??;
+                let salt = Uuid::new_v4();
+                (source.key(salt) == current.key(salt)).then_some(())?;
+                Image::photo(bytes)
             });
             self.taking = Some(Taking { job, task });
         }

@@ -88,5 +88,5 @@ pub(super) async fn add(
             reason: "PrusaLink reported a different printer. Check the address and try again.",
         });
     }
-    local.save_prusalink(&state, tx, Some(hardware)).await
+    local.save_prusalink(&state, tx, Some(hardware), None).await
 }

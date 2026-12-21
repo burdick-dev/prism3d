@@ -4,6 +4,7 @@ mod ai;
 mod app;
 mod error;
 mod home_assistant;
+mod jpeg;
 mod pages;
 mod printers;
 pub mod production;

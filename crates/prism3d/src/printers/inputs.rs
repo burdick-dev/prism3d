@@ -13,12 +13,24 @@ use crate::error::ApiResult;
 pub(super) struct CameraFields {
     camera_source: Option<String>,
     camera: Option<String>,
+    camera_kind: Option<String>,
+    snapshot_url: Option<String>,
+    #[serde(default)]
+    forget_snapshot_url: bool,
     #[serde(default)]
     forget_camera: bool,
 }
 
 #[derive(Debug, PartialEq)]
-pub(super) enum CameraEdit {
+pub(crate) struct CameraEdit {
+    pub(super) primary: Option<Primary>,
+    pub(super) kind: Option<camera::Format>,
+    pub(super) snapshot: Option<Option<String>>,
+    pub(super) moonraker: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Primary {
     Custom(url::Url),
     KeepCustom,
     Select(String),
@@ -31,24 +43,48 @@ impl CameraFields {
         if source.is_some() && !moonraker {
             return Err(ApiError::Refused("camera"));
         }
-        if let Some(value) = entered(self.camera.as_deref()) {
-            if !matches!(source, None | Some("custom")) || (adding && !moonraker) {
+        let primary = if let Some(value) = entered(self.camera.as_deref()) {
+            if !matches!(source, None | Some("custom")) {
                 return Err(ApiError::Refused("camera"));
             }
             let url = camera::parse(value).ok_or(ApiError::Refused("camera"))?;
-            return Ok(Some(CameraEdit::Custom(url)));
+            Some(Primary::Custom(url))
+        } else {
+            self.selection(adding, moonraker)?
+        };
+        let kind = entered(self.camera_kind.as_deref())
+            .map(camera::Format::parse)
+            .transpose()?;
+        let snapshot = self.snapshot()?;
+        if primary.is_none() && kind.is_none() && snapshot.is_none() {
+            return Ok(None);
         }
-        self.selection(adding, moonraker)
+        Ok(Some(CameraEdit {
+            primary,
+            kind,
+            snapshot,
+            moonraker,
+        }))
     }
 
-    fn selection(&self, adding: bool, moonraker: bool) -> ApiResult<Option<CameraEdit>> {
+    fn snapshot(&self) -> ApiResult<Option<Option<String>>> {
+        let Some(value) = entered(self.snapshot_url.as_deref()) else {
+            return Ok(self.forget_snapshot_url.then_some(None));
+        };
+        let url = camera::parse(value)
+            .filter(camera::allowed_snapshot)
+            .ok_or(ApiError::Refused("camera"))?;
+        Ok(Some(Some(url.into())))
+    }
+
+    fn selection(&self, adding: bool, moonraker: bool) -> ApiResult<Option<Primary>> {
         let selection = match self.camera_source.as_deref() {
             Some("disabled") => "disabled",
             None | Some("custom") if self.forget_camera => "disabled",
             None if adding && moonraker => "automatic",
             None => return Ok(None),
             Some("automatic") => "automatic",
-            Some("custom") if !adding => return Ok(Some(CameraEdit::KeepCustom)),
+            Some("custom") if !adding => return Ok(Some(Primary::KeepCustom)),
             Some(value)
                 if !adding && value.strip_prefix("uid:").is_some_and(webcams::valid_uid) =>
             {
@@ -56,7 +92,7 @@ impl CameraFields {
             }
             _ => return Err(ApiError::Refused("camera")),
         };
-        Ok(Some(CameraEdit::Select(selection.into())))
+        Ok(Some(Primary::Select(selection.into())))
     }
 }
 
@@ -176,8 +212,8 @@ mod tests {
         };
         assert_eq!(edit(None, false).unwrap(), None);
         assert_eq!(
-            edit(Some(" "), true).unwrap(),
-            Some(CameraEdit::Select("disabled".into()))
+            edit(Some(" "), true).unwrap().unwrap().primary,
+            Some(Primary::Select("disabled".into()))
         );
         assert!(edit(Some("not a camera"), false).is_err());
     }

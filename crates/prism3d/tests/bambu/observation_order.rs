@@ -152,7 +152,7 @@ async fn editing_only_metadata_keeps_manual_consent() -> TestResult {
     let before = listed_when(&app, |_| true).await;
     let edit = json!({
         "name": "Renamed", "model": "bambu-x1c", "address": address,
-        "location": "Rack", "camera": "http://127.0.0.1:1/camera"
+        "location": "Rack", "camera": "http://camera.invalid:1/camera"
     });
     assert_eq!(post(&app, &format!("/{id}"), edit).await?.status(), 204);
     let after = listed_when(&app, |printer| printer["name"] == "Renamed").await;

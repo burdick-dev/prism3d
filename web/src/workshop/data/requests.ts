@@ -20,7 +20,8 @@ export const notices = {
   monitoringOnly: "Printer controls are unavailable while this printer is monitoring only.",
   automaticUnavailable: "Automatic printer controls are unavailable until Prism3D verifies Developer Mode.",
   silent: "The printer answered but sent no status. Check the serial number.",
-  badCamera: "Enter a camera address that starts with rtsp://, http://, or https://. Nothing was saved.",
+  badCamera:
+    "Check the camera address and format. Use RTSP, HTTP or HTTPS for a stream and HTTP or HTTPS for JPEG snapshots. Nothing was saved.",
   badLocation: `Enter a location of ${locationMaxLength} characters or fewer. Nothing was saved.`,
   invalid: "Check the name, model, and address. Nothing was saved.",
   lost: "The connection was lost. Check the printer list before trying again.",
@@ -57,6 +58,19 @@ export function formJson(form: HTMLFormElement, booleans: string[] = []) {
     body[key] = booleans.includes(key) ? value === "1" || value === "true" : String(value);
   }
   return body;
+}
+
+/** Send only explicit changes to the printer's saved camera settings. */
+export function printerDraft(form: HTMLFormElement) {
+  const draft = formJson(form, ["forget_token", "forget_camera", "forget_snapshot_url"]);
+  if (!draft.camera && !draft.forget_camera) delete draft.camera;
+  if (!draft.snapshot_url) delete draft.snapshot_url;
+  if (draft.camera_source === "specific") draft.camera_source = `uid:${draft.camera_uid}`;
+  // An unrelated edit from a stale tab must not turn a disabled feed back on.
+  if (draft.camera_source === draft.initial_camera_source) delete draft.camera_source;
+  delete draft.initial_camera_source;
+  delete draft.camera_uid;
+  return draft;
 }
 
 /** Why the service refused to save a printer, by the reason it gave. */

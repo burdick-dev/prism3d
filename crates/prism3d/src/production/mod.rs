@@ -1,0 +1,50 @@
+//! Production accounts for plate copies. Only the trusted workflow can write;
+//! neither a request nor a claimed job is an instruction to a printer.
+mod jobs;
+mod queue;
+mod submit;
+
+use axum::http::HeaderMap;
+use sqlx::PgTransaction;
+
+use crate::app::AppState;
+use crate::permissions::{self, Action};
+use crate::sign_in::{AuthenticatedSession, current_session};
+
+pub use jobs::{Claim, Outcome, claim, decide};
+pub(crate) use queue::routes;
+pub use submit::{Format, Plate, Requirements, Source, submit};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("a current workshop session is required")]
+    Unauthorized,
+    #[error("this profile cannot manage the requested work")]
+    Forbidden,
+    #[error("invalid plate selection or outcome")]
+    Invalid,
+    #[error("the production request or job was not found")]
+    Missing,
+    #[error("the decision conflicts with existing work")]
+    Conflict,
+    #[error("production storage failed")]
+    Database(#[from] sqlx::Error),
+}
+
+async fn begin(
+    state: &AppState,
+    headers: &HeaderMap,
+    action: Action,
+) -> Result<(PgTransaction<'static>, AuthenticatedSession), Error> {
+    let caller = current_session(state, headers)
+        .await
+        .ok_or(Error::Unauthorized)?;
+    let mut tx = state
+        .pool
+        .begin_with("begin isolation level read committed")
+        .await?;
+    if !permissions::hold(&mut tx, &caller, action).await? {
+        return Err(Error::Forbidden);
+    }
+    Ok((tx, caller))
+}

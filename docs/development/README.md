@@ -10,6 +10,20 @@ From the repository root, `bun install` once, then `bun run check` lints and che
 
 The [workshop permission contract](workshop-permissions.md) distinguishes admission from permission to act. In an open workshop, Guests can monitor Printers and Filament, not change inventory or operate equipment. Members can maintain inventory and operate authorized idle printers. Admins manage grants, equipment and shared integrations. Projects checks file access separately. Read the [upgrade procedure](workshop-permissions.md#bootstrap-and-upgrade) before migrating.
 
+## Production Queue
+
+Prism3D owns [plate requests](https://github.com/burdick-dev/prism3d/issues/366). One submission groups one or more selected plates. Each request asks for successful **copies of that plate**; a plate containing six objects requested four times needs four accepted jobs, not 24. A production job reserves one copy on one printer. It is neither a second machine history record nor a [dispatch instruction](../adr/0009-sliced-file-event.md#dispatch-requires-confirmation).
+
+`GET /api/production/queue` is read-only and requires a current Member or Admin session, even in an open workshop. Read up to 50 requests in submission order, then pass the last `position` as `?after=`. Group by `submission_id`. Refresh from the beginning to see changes to earlier requests. Rows include completed work. They expose operational counts and printer IDs, not submitter identities, file identifiers, requirements, downloads or rejection notes.
+
+- `remaining` is `requested - completed`. It includes `claimed`, `unclaimed` (copies not yet attempted) and `needs_replacement`. A claim is a reservation, not evidence that printing started. `claimed_printers` can contain more than one printer. New requests are unassigned at normal priority.
+- `failed`, `cancelled` and `rejected` count past outcomes, including jobs already replaced. A replacement names one unsuccessful predecessor on the same request. It cannot be claimed twice. Rejecting a previously accepted plate requires a reason and removes its credit; it never changes the printer's record.
+- `access_hold` means the submitter is missing, suspended or no longer has the recorded grant version. Reconciliation can still finish. A false value is not proof of current file rights, machine compatibility or safety.
+
+**Integration boundary:** `prism3d::production` exposes Rust operations for a trusted workflow, not browser writes. `submit` derives the submitter from the session and checks the prepared profile. The workflow must first verify production rights and acquire [Projects references](#production-reference-protection) for each exact input. Use each pending reference ID as the request ID. Retry a lost receipt with the same profile-scoped decision key, ordered selections and reference IDs. A deliberate repeat uses a fresh key and holds. Loose G-code and BGCODE have no plate number; sliced 3MF uses the positive number inspected by Projects, not a list index.
+
+`claim` requires a distinct job reference and a compatible, reviewed target. It checks local grants, demand, the saved idle state and competing claims; it does **not** perform live preflight. `decide` records a trusted fulfillment decision by job ID. Neither operation sends commands. There is no HTTP intake, storage adapter, scheduler, upload credential or automatic correlation with observed jobs in this first slice. Do not expose these operations directly to clients. Test with `cargo test -p prism3d --test production` against disposable Postgres.
+
 ## About build metadata
 
 The shared sidebar reads public metadata baked into the web assets. Set `VITE_PRISM3D_VERSION` and/or `VITE_PRISM3D_BUILD` in the environment for `bun run build` (or supply them as Docker `--build-arg` values) when the installed version or build identifier is known. Leave them unset for builds without that metadata.

@@ -66,6 +66,7 @@ pub fn router(state: AppState) -> Router {
     // Profile-only routes check the session themselves, regardless of whether the workshop is open.
     let profile_only = printers::profile_preference_routes()
         .merge(crate::ai::routes())
+        .merge(crate::production::routes())
         .merge(crate::prusa::routes());
     let open = Router::new()
         .merge(pages::routes())

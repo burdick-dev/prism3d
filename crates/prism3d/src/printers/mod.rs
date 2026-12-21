@@ -57,3 +57,4 @@ pub use session::resume;
 pub(crate) use store::NewPrinter;
 pub use store::Printer;
 pub use store::list;
+pub(crate) use store::lock_idle;

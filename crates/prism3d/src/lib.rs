@@ -6,6 +6,7 @@ mod error;
 mod home_assistant;
 mod pages;
 mod printers;
+pub mod production;
 pub mod prusa;
 mod sign_in;
 

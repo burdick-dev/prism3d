@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { render as member } from "../../__tests__/as-member";
 import { STREAM } from "../data/changes";
+import { combineFleet, snapshotSource } from "../data/prusa-links";
 import { successfulPrinterList } from "../data/query";
 import { WorkshopScreen } from "../screen";
 import { coreOneModel, printer } from "./fixtures";
@@ -120,6 +121,13 @@ test("linked cards use the private binding when local or cloud readings lead, ev
   await photoUrl();
   expect(api.sent("POST", photo).map(({ body }) => body)).toEqual([target, target]);
   expect(successfulPrinterList()).toEqual([{ ...local, status: "unavailable" }]);
+});
+
+test("Connect waits for a linked printer's camera settings, but not for an unlinked printer", () => {
+  const standalone = { ...core, id: crypto.randomUUID() };
+  const pending = combineFleet(null, [linked, standalone], null);
+  expect(snapshotSource(pending.fleet[0], pending.links)).toBeUndefined();
+  expect(snapshotSource(pending.fleet[1], pending.links)).toBe(standalone);
 });
 
 test("a PrusaLink camera replaces the cloud photo across layouts and status fallback", async () => {

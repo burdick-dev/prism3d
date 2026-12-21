@@ -18,6 +18,9 @@ export function snapshotSource(printer: FleetPrinter, links?: ReadonlyMap<string
   const link = links?.get(printer.id);
   if (link?.local.camera) return;
   const source = "snapshot" in printer ? printer.snapshot : link?.cloud.snapshot;
+  // Connect can load first. Wait for the matching local revision before
+  // deciding whether this linked printer needs a cloud picture.
+  if (source?.local_id && !link) return;
   return source?.cloud_snapshots === true ? source : undefined;
 }
 

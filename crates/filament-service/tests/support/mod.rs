@@ -49,12 +49,14 @@ pub async fn service() -> Service {
     service_on(test_support::migrated_by_prism3d().await).await
 }
 
+/// An open standalone installation. Service requests carry a local Admin session.
 pub async fn standalone() -> Service {
-    let postgres = test_support::postgres().await;
-    let mut settings = settings(&postgres.url, test_support::catalog().to_path_buf());
-    settings.mode = filament_service::Mode::Standalone;
-    started(postgres, settings).await
+    local::with_member().await.0
 }
+
+/// Only permission and integration-client tests need additional sessions or a policy change.
+#[allow(dead_code)]
+pub mod local;
 
 /// The service on a database a test prepared, such as one holding rows an older migration left.
 pub async fn service_on(postgres: test_support::Postgres) -> Service {
@@ -80,16 +82,23 @@ pub async fn service_asking_tailscale_at(api: &str) -> Service {
 }
 
 async fn started(postgres: test_support::Postgres, settings: Settings) -> Service {
-    let url = postgres.url.clone();
-    let (listener, router) = filament_service::start(&settings).await.expect("start");
+    let server = filament_service::start(&settings).await.expect("start");
+    serving(postgres, server, workshop_client("admin"))
+}
+
+fn serving(
+    postgres: test_support::Postgres,
+    (listener, router): (tokio::net::TcpListener, axum::Router),
+    client: reqwest::Client,
+) -> Service {
     let address = listener.local_addr().expect("address").to_string();
     tokio::spawn(filament_service::serve(listener, router));
     Service {
         pool: postgres.pool.clone(),
+        url: postgres.url.clone(),
         _postgres: postgres,
-        url,
         address,
-        client: workshop_client("admin"),
+        client,
     }
 }
 

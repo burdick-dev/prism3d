@@ -1,44 +1,43 @@
-use crate::support::{BASIC_RED, service, standalone, workshop_client};
+use crate::support::{BASIC_RED, Service, service, standalone, workshop_client};
 use reqwest::{Client, Method};
 use serde_json::json;
 
 #[tokio::test]
-async fn monitoring_requires_an_explicit_unambiguous_proxy_decision() {
+async fn bundled_monitoring_requires_an_explicit_unambiguous_proxy_decision() {
+    let backend = service().await;
     let client = Client::new();
     let role = "x-prism3d-role";
     let profile = "x-prism3d-profile";
     let id = uuid::Uuid::new_v4().to_string();
-    for backend in [service().await, standalone().await] {
-        let stock = backend.url("/api/filament/spools");
-        let read = || client.get(&stock);
-        for request in [
-            read(),
-            read().header(role, "admin"),
-            read().header(profile, &id),
-            read().header(role, "guest").header(profile, &id),
-            read().header(role, "owner").header(profile, &id),
-            read().header(role, "member").header(profile, "invalid"),
-            read().header(role, "guest").header(role, "guest"),
-            read()
-                .header(role, "admin")
-                .header(profile, &id)
-                .header(profile, &id),
-        ] {
-            assert_eq!(request.send().await.unwrap().status(), 403);
-        }
-        assert_eq!(
-            read().header(role, "guest").send().await.unwrap().status(),
-            200
-        );
-
-        let clients = backend.url("/api/filament/clients");
-        let duplicate = client
-            .get(clients)
+    let stock = backend.url("/api/filament/spools");
+    let read = || client.get(&stock);
+    for request in [
+        read(),
+        read().header(role, "admin"),
+        read().header(profile, &id),
+        read().header(role, "guest").header(profile, &id),
+        read().header(role, "owner").header(profile, &id),
+        read().header(role, "member").header(profile, "invalid"),
+        read().header(role, "guest").header(role, "guest"),
+        read()
             .header(role, "admin")
             .header(profile, &id)
-            .header(profile, &id);
-        assert_eq!(duplicate.send().await.unwrap().status(), 403);
+            .header(profile, &id),
+    ] {
+        assert_eq!(request.send().await.unwrap().status(), 403);
     }
+    assert_eq!(
+        read().header(role, "guest").send().await.unwrap().status(),
+        200
+    );
+
+    let clients = backend.url("/api/filament/clients");
+    let duplicate = client
+        .get(clients)
+        .header(role, "admin")
+        .header(profile, &id)
+        .header(profile, &id);
+    assert_eq!(duplicate.send().await.unwrap().status(), 403);
 }
 
 #[tokio::test]
@@ -135,12 +134,26 @@ async fn only_admins_manage_workshop_settings() {
 
 #[tokio::test]
 async fn monitoring_stock_excludes_private_purchase_and_edit_data() {
-    let service = service().await;
-    let guest = workshop_client("guest");
+    check_monitoring(service().await, workshop_client("guest")).await;
+}
+
+#[tokio::test]
+async fn standalone_monitoring_ignores_forged_admin_headers_and_hides_private_data() {
+    check_monitoring(standalone().await, workshop_client("admin")).await;
+}
+
+async fn check_monitoring(service: Service, guest: Client) {
     let form = json!({"color_id":BASIC_RED,"starting_weight_grams":1000,"bought_as":"spool",
         "empty_spool_weight_grams":145, "seller":"Private merchant", "order_number":"Private order",
         "notes":"Private notes", "price":23.47,"currency":"USD"});
     let code = service.add(form.clone()).await;
+    let run = json!({
+        "place": null, "spools": [code], "temperature_celsius": 50, "hours": 8,
+        "started_at": "2025-01-02T12:00:00Z", "notes": "Private drying notes"
+    });
+    assert_eq!(service.post("/api/filament/drying", run).await.0, 201);
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
+    assert_eq!(spool["drying"][0]["notes"], "Private drying notes");
     let mut ordered = form.clone();
     ordered["on_order"] = json!(true);
     service.add(ordered).await;

@@ -24,7 +24,15 @@ async fn main() -> ExitCode {
             }
         };
     }
-    if let Err(message) = filament_service::run(|name| std::env::var(name).ok()).await {
+    let lookup = |name: &str| std::env::var(name).ok();
+    let result = if args.is_empty() {
+        filament_service::run(lookup).await
+    } else {
+        filament_service::permissions_command(&args, lookup)
+            .await
+            .map(|output| println!("{output}"))
+    };
+    if let Err(message) = result {
         tracing::error!("{message}");
         return ExitCode::from(1);
     }

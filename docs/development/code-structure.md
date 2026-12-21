@@ -27,7 +27,7 @@ The server is grouped by domain, and each module has one job.
 | `app` | Shared state, the router, and which routes need a session. No domain logic. |
 | `error` | `ApiError`. A handler returns it instead of building a status, and every 500 is logged where it is created. |
 | `pages` | The screens: the built web app, or a plain fallback page when it has not been built. |
-| `sign_in` | Identity providers, the login flow, the session cookie, and the sign-in policy. |
+| `prism3d_identity::sign_in` | The local host's passkeys, providers, login, profile grants and sign-in policy. Handlers use `prism3d_identity::Host`, never printer state. |
 | `printers` | Printers: their protocol, their session, what they report, how they are stored, and their API. |
 | `production` | Grouped plate requests, queue progress and job reservations. No printer connections, machine history writes or direct access to Projects storage. |
 

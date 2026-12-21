@@ -4876,7 +4876,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite 0.30.0",
- "toml 1.2.3+spec-1.1.0",
  "tower",
  "tower-http 0.7.1",
  "tracing",
@@ -4884,7 +4883,6 @@ dependencies = [
  "url",
  "urlencoding",
  "uuid",
- "webauthn-rs",
  "x509-parser 0.18.1",
 ]
 
@@ -4893,16 +4891,25 @@ name = "prism3d-identity"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "axum 0.8.9",
  "base64 0.23.1",
  "chrono",
  "getrandom 0.4.4",
  "http 1.6.0",
+ "jsonwebtoken",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
  "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
+ "tower-http 0.7.1",
+ "tracing",
+ "url",
+ "urlencoding",
  "uuid",
+ "webauthn-rs",
 ]
 
 [[package]]

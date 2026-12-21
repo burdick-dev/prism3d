@@ -42,15 +42,12 @@ thiserror = "2"
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["logging", "ring", "tls12"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
-toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 tower-http = { version = "0.7", features = ["fs", "set-header"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url = "2"
 urlencoding = "2"
 uuid = { version = "1.29.3", features = ["v4", "v5", "serde"] }
-# Passkeys (ADR 0004). State crosses requests in a sealed cookie, and sign-in needs no username.
-webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation", "conditional-ui"] }
 x509-parser = "0.18"
 
 [dev-dependencies]

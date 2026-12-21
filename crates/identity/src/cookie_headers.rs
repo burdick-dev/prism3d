@@ -9,6 +9,7 @@ pub const LOGIN_COOKIE: &str = "prism3d_login";
 pub const CEREMONY_COOKIE: &str = "prism3d_passkey";
 
 pub fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
+    let mut found = None;
     for value in headers.get_all(header::COOKIE) {
         let Ok(header) = value.to_str() else {
             continue;
@@ -17,12 +18,14 @@ pub fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
             let Some((name, value)) = part.trim().split_once('=') else {
                 continue;
             };
-            if name == cookie_name {
-                return Some(value.to_string());
+            // Neither wire order nor the browser's Path sorting can decide
+            // which of two credentials is authoritative.
+            if name == cookie_name && found.replace(value).is_some() {
+                return None;
             }
         }
     }
-    None
+    found.map(str::to_owned)
 }
 
 pub fn set_login(value: &str, public_url: &str) -> String {
@@ -69,6 +72,21 @@ fn secure(public_url: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credentials_must_be_unique_even_across_cookie_headers() {
+        for name in [SESSION_COOKIE, LOGIN_COOKIE, CEREMONY_COOKIE] {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                header::COOKIE,
+                format!("{name}=a; {name}=b").parse().unwrap(),
+            );
+            assert_eq!(named_cookie(&headers, name), None);
+            headers.insert(header::COOKIE, format!("{name}=a").parse().unwrap());
+            headers.append(header::COOKIE, format!("{name}=a").parse().unwrap());
+            assert_eq!(named_cookie(&headers, name), None);
+        }
+    }
 
     #[test]
     fn cookie_skips_a_part_without_equals() {

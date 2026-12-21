@@ -2,11 +2,18 @@
 //! Only the sign-in host uses the profile store. A bundled service consumes the
 //! forwarded identity, not the host's cookies, credentials or database tables.
 
+mod app;
 pub mod bootstrap;
 pub mod cookie;
 pub mod cookie_headers;
 pub mod device_codes;
+pub mod error;
+mod pages;
 pub mod profiles;
+pub mod sign_in;
+
+pub use app::AppState as Host;
+pub use sign_in::{Provider, Secrets, public_origin, read_providers, read_providers_file};
 
 use http::{HeaderMap, HeaderValue};
 use uuid::Uuid;

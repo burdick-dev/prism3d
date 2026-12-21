@@ -9,6 +9,12 @@ use serde_json::Value;
 use serde_json::json;
 use support::Service;
 use support::service;
+use support::spoolman::PRINTER;
+use support::spoolman::call;
+use support::spoolman::get;
+use support::spoolman::public_spool;
+use support::spoolman::red;
+use support::spoolman::shelf;
 
 const ADDRESSES: &str = "/api/filament/spoolman/addresses";
 /// A route Spoolman itself lacks, so an admitted caller is always told it is not served.
@@ -87,6 +93,47 @@ async fn nothing_reaches_spoolman_until_an_address_is_added() {
     let entries = listed(&service).await;
     assert_eq!(entries.len(), 1);
     assert!(entries[0]["last_request_at"].is_string(), "{entries:?}");
+}
+
+#[tokio::test]
+async fn standalone_allows_a_listed_client_to_read_locations_move_and_use_a_spool() {
+    let service = support::standalone().await;
+    let shelf = shelf(&service, "Shelf A").await;
+    let code = red(&service).await;
+    assert_eq!(get(&service, "/spool").await.0, 403);
+    let (status, entry) = add(&service, PRINTER, "Voron").await;
+    assert_eq!(status, 201, "{entry}");
+
+    assert_eq!(get(&service, "/location").await, (200, json!(["Shelf A"])));
+    let (status, spools) = get(&service, "/spool").await;
+    assert_eq!(status, 200, "{spools}");
+    let id = spools[0]["id"].as_i64().expect("spool id");
+    let path = format!("/spool/{id}");
+    let (status, moved) = call(
+        &service,
+        Method::PATCH,
+        &path,
+        json!({ "location": "Shelf A" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{moved}");
+    assert_eq!(moved["location"], "Shelf A");
+    let (status, used) = call(
+        &service,
+        Method::PUT,
+        &format!("{path}/use"),
+        json!({ "use_weight": 25 }),
+    )
+    .await;
+    assert_eq!(status, 200, "{used}");
+    assert_eq!(used["remaining_weight"], 975.0);
+    let (status, read) = get(&service, &path).await;
+    assert_eq!(status, 200, "{read}");
+    assert_eq!(read["location"], "Shelf A");
+    assert_eq!(read["remaining_weight"], 975.0);
+    let public = public_spool(&service, &code).await;
+    assert_eq!(public["place"]["code"], shelf);
+    assert_eq!(public["amount"]["remaining"]["value"], 975.0);
 }
 
 #[tokio::test]

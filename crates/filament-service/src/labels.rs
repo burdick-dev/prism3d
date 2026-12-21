@@ -121,9 +121,7 @@ async fn spool_facts(
     sqlx::query_as(concat!(
         "select ",
         stored!(),
-        ", place_name(p.name, p.label, pr.name) \
-         from spools s left join places p on p.id = s.home_place_id \
-         left join printers pr on pr.id = p.printer_id where s.code = $1",
+        ", p.name from spools s left join places p on p.id = s.home_place_id where s.code = $1",
     ))
     .bind(code)
     .fetch_optional(pool)
@@ -178,13 +176,10 @@ async fn place_facts(
     pool: &PgPool,
     id: Uuid,
 ) -> Result<Option<(String, String, String)>, sqlx::Error> {
-    sqlx::query_as(
-        "select p.code, p.kind, place_name(p.name, p.label, pr.name) \
-         from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
+    sqlx::query_as("select code, kind, name from filament_places where id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
 }
 
 /// A place code, by the place's code. It has no choices; only `download` is read. Its QR code

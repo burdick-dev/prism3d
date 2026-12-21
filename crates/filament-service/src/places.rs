@@ -13,7 +13,6 @@ use chrono::DateTime;
 use chrono::Utc;
 use serde::Serialize;
 use serde_json::json;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -153,7 +152,18 @@ fn chip(row: &Row) -> Chip {
 
 /// Every place in your order, then by name. An external holder is left out once its printer no
 /// longer reports it and nothing is in it.
-async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
+async fn place_rows(state: &AppState) -> Result<Vec<PlaceRow>, sqlx::Error> {
+    if !state.mode.has_printers() {
+        return sqlx::query_as(
+            "select id, code, name, kind, column_count, row_count, dehumidifier, position, \
+             printer_id, null::text as printer_name, null::text as printer_model, label, \
+             unit_model, position_count, false as attached, false as printer_offline, \
+             null::text as job_state from places where kind in ('shelf', 'cabinet', 'dryer') \
+             order by position, lower(name), id",
+        )
+        .fetch_all(&state.pool)
+        .await;
+    }
     sqlx::query_as(concat!(
         "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind, \
          p.column_count, p.row_count, p.dehumidifier, p.position, p.printer_id, pr.name as printer_name, \
@@ -167,7 +177,7 @@ async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
         shown_holder!(),
         ") order by p.position, lower(place_name(p.name, p.label, pr.name)), p.id",
     ))
-    .fetch_all(pool)
+    .fetch_all(&state.pool)
     .await
 }
 
@@ -177,10 +187,14 @@ pub async fn overview(
     axum::Extension(access): axum::Extension<crate::access::Inventory>,
 ) -> Result<Response, Failure> {
     if access.can_edit {
-        crate::printer_moves::apply(&state.pool).await?;
+        state.reconcile_moves().await?;
     }
-    let places = place_rows(&state.pool).await?;
-    let mut slots = reported::by_place(&state.pool, &state.catalog).await?;
+    let places = place_rows(&state).await?;
+    let mut slots = if state.mode.has_printers() {
+        reported::by_place(&state.pool, &state.catalog).await?
+    } else {
+        HashMap::new()
+    };
     let last_dried = drying::last_dried(&state.pool).await?;
     let mut by_place: HashMap<Uuid, Vec<Chip>> = HashMap::new();
     let mut not_placed = Vec::new();
@@ -268,12 +282,11 @@ pub async fn one(
     Path(code): Path<String>,
     axum::Extension(access): axum::Extension<crate::access::Inventory>,
 ) -> Result<Response, Failure> {
-    let visible = crate::my_spools::visible_rows(&state.pool, access).await?;
+    let visible = crate::my_spools::visible_rows(&state, access).await?;
     let id = known(&state.pool, &code).await?;
     let place: Option<OnePlace> = sqlx::query_as(
-        "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind, \
-         p.column_count, p.row_count, p.dehumidifier \
-         from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
+        "select id, code, name, kind, column_count, row_count, dehumidifier \
+         from filament_places where id = $1",
     )
     .bind(id)
     .fetch_optional(&state.pool)

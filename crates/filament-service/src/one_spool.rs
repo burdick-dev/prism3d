@@ -10,9 +10,9 @@ use filament::details::Details;
 use filament::details::MeasurementDetails;
 use serde::Serialize;
 use sqlx::PgConnection;
-use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::stored;
@@ -166,13 +166,13 @@ pub struct Spool {
 }
 
 /// The spool with `code`, or `None` when no spool has it.
-pub async fn load(pool: &PgPool, code: &str) -> Result<Option<Spool>, Failure> {
-    Ok(load_many(pool, &[code]).await?.pop())
+pub async fn load(state: &AppState, code: &str) -> Result<Option<Spool>, Failure> {
+    Ok(load_many(state, &[code]).await?.pop())
 }
 
 /// The existing spools with these codes, once each in the order they were added, from one snapshot.
-pub async fn load_many(pool: &PgPool, codes: &[&str]) -> Result<Vec<Spool>, Failure> {
-    let mut tx = pool.begin().await?;
+pub async fn load_many(state: &AppState, codes: &[&str]) -> Result<Vec<Spool>, Failure> {
+    let mut tx = state.pool.begin().await?;
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
         .await?;
@@ -199,8 +199,8 @@ pub async fn load_many(pool: &PgPool, codes: &[&str]) -> Result<Vec<Spool>, Fail
         .fetch_all(&mut *tx)
         .await?,
     );
-    let mut drying = drying::runs(&mut tx, &ids).await?;
-    let mut prints = recent_prints::recent(&mut tx, &ids).await?;
+    let mut drying = drying::runs(&mut tx, &ids, state.mode).await?;
+    let mut prints = recent_prints::recent(&mut tx, &ids, state.mode).await?;
     tx.commit().await?;
     Ok(rows
         .into_iter()
@@ -229,15 +229,14 @@ async fn read_rows(connection: &mut PgConnection, codes: &[&str]) -> Result<Vec<
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, s.order_number, \
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
          s.archived_at, s.archive_reason, s.removed_at, s.on_order, p.code as place_code, \
-         place_name(p.name, p.label, pr.name) as place_name, p.kind as place_kind, \
-         spot_text(place_name(p.name, p.label, pr.name), p.column_count, p.row_count, \
+         p.name as place_name, p.kind as place_kind, \
+         spot_text(p.name, p.column_count, p.row_count, \
          s.spot_column, s.spot_row, s.position) as place_path, \
          s.spot_column, s.spot_row, s.position, h.code as home_code, \
          spot_text(h.name, h.column_count, h.row_count, s.home_column, s.home_row, null) as home_path, \
          s.home_column, s.home_row, r.id as reusable_id, r.name as reusable_name, \
          r.empty_weight_grams::float8 as reusable_grams \
-         from spools s left join places p on p.id = s.place_id \
-         left join printers pr on pr.id = p.printer_id \
+         from spools s left join filament_places p on p.id = s.place_id \
          left join places h on h.id = s.home_place_id \
          left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
          where s.code = any($1) order by s.number",

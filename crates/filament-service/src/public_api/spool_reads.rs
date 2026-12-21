@@ -100,11 +100,10 @@ pub async fn read(pool: &PgPool, codes: &[String]) -> Result<Vec<Read>, sqlx::Er
          s.notes, s.created_at, s.archived_at, s.removed_at, s.on_order, \
          greatest(s.created_at, (select max(e.created_at) from spool_events e \
          where e.spool_id = s.id)) as updated_at, \
-         p.code as place_code, place_name(p.name, p.label, pr.name) as place_name, \
+         p.code as place_code, p.name as place_name, \
          s.spot_column, s.spot_row, s.position, h.code as home_code, h.name as home_name, \
          s.home_column, s.home_row \
-         from spools s left join places p on p.id = s.place_id and p.kind <> 'used' \
-         left join printers pr on pr.id = p.printer_id \
+         from spools s left join filament_places p on p.id = s.place_id and p.kind <> 'used' \
          left join places h on h.id = s.home_place_id \
          left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
          where s.code = any($1)",
@@ -123,9 +122,9 @@ pub async fn read(pool: &PgPool, codes: &[String]) -> Result<Vec<Read>, sqlx::Er
     let drying: Vec<Related<Drying>> = sqlx::query_as(
         "select distinct on (d.spool_id) d.spool_id, e.id, e.started_at, e.duration_seconds, \
          e.temperature_celsius, p.code as place_code, \
-         place_name(p.name, p.label, pr.name) as place_name \
+         p.name as place_name \
          from drying_entry_spools d join drying_entries e on e.id = d.drying_entry_id \
-         left join places p on p.id = e.place_id left join printers pr on pr.id = p.printer_id \
+         left join filament_places p on p.id = e.place_id \
          where d.spool_id = any($1) order by d.spool_id, e.started_at desc, e.id desc",
     )
     .bind(&ids)

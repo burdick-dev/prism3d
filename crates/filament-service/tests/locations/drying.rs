@@ -43,6 +43,34 @@ fn codes(run: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn standalone_keeps_manual_drying_history_and_prevents_deleting_the_spool() {
+    let service = support::standalone().await;
+    let place = dryer(&service, "dryer").await;
+    let code = spool(&service).await;
+    let path = format!("/api/filament/spools/{code}");
+    let run = json!({
+        "place": place, "spools": [code], "temperature_celsius": 50, "hours": 8,
+        "started_at": "2025-01-02T12:00:00Z",
+    });
+    let (status, recorded) = service.post("/api/filament/drying", run).await;
+    assert_eq!(status, 201, "{recorded}");
+
+    let moving = service.get(&format!("{path}/deleting")).await;
+    assert_eq!(moving["prints"], 0);
+    assert_eq!(moving["drying_runs"], 1);
+    assert_eq!(service.send(Method::DELETE, &path, None).await.0, 409);
+    let spool = page(&service, &code).await;
+    let saved = &spool["drying"][0];
+    assert_eq!(saved["id"], recorded["id"]);
+    assert_eq!(saved["from_ams"], false);
+    assert_eq!(saved["place"]["code"], place);
+    assert_eq!(codes(saved), [code]);
+    assert_eq!(spool["prints"], json!([]));
+    let dryer = service.get(&format!("/api/filament/places/{place}")).await;
+    assert_eq!(dryer["place"]["last_dried"], "2025-01-02T12:00:00Z");
+}
+
+#[tokio::test]
 async fn a_run_in_a_dryer_shows_on_each_spool_and_the_dryer_without_moving_them() {
     let service = service().await;
     let place = dryer(&service, "dryer").await;

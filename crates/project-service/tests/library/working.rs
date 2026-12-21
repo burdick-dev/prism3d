@@ -163,6 +163,35 @@ async fn working_credit_falls_back_to_revision_ids_when_inline_credit_would_not_
 }
 
 #[tokio::test]
+async fn optional_license_url_cannot_displace_a_valid_working_baseline() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let writer = Uuid::new_v4();
+    let mut plan = credit::selection(local::location(&api, writer).await);
+    let terms = format!("https://example.org/{}", "a".repeat(4000));
+    plan["entries"][0]["attribution"] = json!({"license_url": terms});
+    let receipt = credit::submit(&api, writer, &plan, 201).await;
+    let case = credit::open(api, writer, &receipt).await;
+    seed_models(&case, 15_700).await;
+    case.create_model("Housing", 201).await;
+
+    let info = status(&case.api, case.id, writer).await;
+    assert_eq!(info["ready"], true);
+    let mut published = attachment(&case.api, case.id, writer).await;
+    assert_eq!(published["attribution_source"], "revision_id");
+    assert_eq!(published.get("license"), Some(&Value::Null));
+    // The pretty schema-v1 baseline fits, but adding the URL would exceed 4 MiB.
+    published
+        .as_object_mut()
+        .unwrap()
+        .remove("attribution_source");
+    let limit = 4 * 1024 * 1024;
+    assert!(serde_json::to_vec_pretty(&published).unwrap().len() <= limit);
+    published["license"] = json!(terms);
+    assert!(serde_json::to_vec_pretty(&published).unwrap().len() > limit);
+}
+
+#[tokio::test]
 async fn an_oversized_base_manifest_leaves_the_last_publication_intact() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;

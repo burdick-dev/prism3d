@@ -45,10 +45,12 @@ async fn only_a_verified_complete_directory_can_report_absence() {
     let (dir, backend, receipt) = project().await;
     let path = dir.path().join(DIR);
     let metadata = path.join("project.json");
+    success(backend.verify_manifest(DIR, &receipt).await);
     assert!(success(backend.scan_working(DIR, &receipt).await).is_empty());
     tokio::fs::write(&metadata, manifest(Uuid::new_v4(), 1))
         .await
         .unwrap();
+    super::conflict(backend.verify_manifest(DIR, &receipt).await);
     settled(&path.join("part"), b"abc").await;
     assert_eq!(
         backend

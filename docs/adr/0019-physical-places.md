@@ -40,7 +40,7 @@ Chosen option: "Physical places with a spot inside them, and printers' reports r
 |---|---|---|
 | Shelf | Columns × rows, editable; a climate reading | A person |
 | Cabinet | Columns × rows, editable; whether it has an active dehumidifier; a climate reading | A person |
-| Dryer | Nothing more than today | A person |
+| Dryer | Optional climate and power readings for [drying sessions](0028-drying-sessions.md) | A person places the spools; a meter never moves them |
 | AMS | Its positions (1–4, or 1–2 for an AMS HT), the printer it is attached to now | Added when a printer first reports it; a person can rename it |
 | External holder | Part of a printer, as the printer reports it | Added from the printer's report |
 
@@ -120,7 +120,7 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 
 ~~A climate reading is one humidity and temperature per shelf or cabinet, not per row, from an external sensor (#8).~~
 
-A physical place other than a printer or dryer may bind an external temperature sensor, an external humidity sensor, or both. Show these once per place, not per row or per spool, and separately from any climate sensor built into an AMS. Whether a cabinet has a dehumidifier is descriptive; it does not imply a sensor binding, live readings from the dehumidifier, or that it is running.
+A physical place, including a dryer, may bind an external temperature sensor, an external humidity sensor, or both. Show these once per place, not per row or per spool, and separately from any climate sensor built into an AMS. Whether a cabinet has a dehumidifier is descriptive; it does not imply a sensor binding, live readings from the dehumidifier, or that it is running.
 
 ~~A spool the filament service had in that position before becomes not placed.~~
 

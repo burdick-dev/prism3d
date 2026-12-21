@@ -17,7 +17,7 @@ pub(in crate::library) struct Artifact {
     scope: String,
     pub(super) kind: String,
     pub(super) original: Json<Original>,
-    plates: Json<Vec<Plate>>,
+    pub(super) plates: Json<Vec<Plate>>,
 }
 
 pub(super) async fn get(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Artifact, ApiError> {

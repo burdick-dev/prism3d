@@ -12,7 +12,7 @@ use crate::three_mf::StagedPackage;
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct Plate {
-    number: Option<u32>,
+    pub(super) number: Option<u32>,
     generator: Option<String>,
 }
 

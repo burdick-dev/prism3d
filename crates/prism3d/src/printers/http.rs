@@ -26,7 +26,6 @@ use super::finish_photo;
 use super::history;
 use super::inputs;
 use super::inputs::checked_location;
-use super::inputs::edit_camera;
 use super::inputs::entered;
 use super::inputs::required_name;
 use super::inputs::sent_location;
@@ -117,6 +116,8 @@ async fn list(
 
 #[derive(Deserialize)]
 struct ConnectBody {
+    #[serde(flatten)]
+    camera: inputs::CameraFields,
     name: String,
     location: Option<String>,
     address: String,
@@ -139,6 +140,7 @@ async fn connect(
         Some(id) => models::find(id).ok_or(ApiError::Refused("model"))?,
     };
     let name = required_name(&body.name)?;
+    let camera = body.camera.change(model.protocol, true)?;
     let location = checked_location(body.location.as_deref())?;
     let address = model
         .protocol
@@ -168,6 +170,9 @@ async fn connect(
         .insert(&mut *tx, access, None)
         .await
         .map_err(internal("printer insert"))?;
+    if let Some(change) = camera {
+        store::save_camera(&mut tx, connection.id, change).await?;
+    }
     tx.commit()
         .await
         .map_err(internal("commit printer insert"))?;
@@ -188,11 +193,8 @@ struct EditBody {
     /// Forgets the saved key, unless a new one was entered.
     #[serde(default)]
     forget_token: bool,
-    /// A new camera address. Empty keeps the saved one.
-    camera: Option<String>,
-    /// Forgets the saved camera, unless a new one was entered.
-    #[serde(default)]
-    forget_camera: bool,
+    #[serde(flatten)]
+    camera: inputs::CameraFields,
     bambu_controls: Option<BambuControls>,
     connection_revision: Option<Uuid>,
 }
@@ -218,7 +220,7 @@ async fn edit(
         .as_ref()
         .map(|sent| checked_location(sent.as_deref()))
         .transpose()?;
-    let camera = edit_camera(body.camera.as_deref(), body.forget_camera)?;
+    let camera = body.camera.change(model.protocol, false)?;
     let address = existing
         .protocol
         .normalize_address(&body.address)
@@ -262,9 +264,6 @@ async fn edit(
     )
     .await?;
     let restart = reconnect || permission.is_some() || connection.polling_changed(&existing);
-    let camera = camera
-        .as_ref()
-        .map(|camera| camera.as_ref().map(url::Url::as_str));
     let developer_mode = permission.as_ref().and_then(|change| change.mode);
     let changes = store::Changes {
         name,
@@ -323,15 +322,19 @@ async fn apply_edit(
 async fn save(
     mut tx: sqlx::PgTransaction<'_>,
     id: Uuid,
-    changes: store::Changes<'_>,
+    mut changes: store::Changes<'_>,
 ) -> ApiResult<bool> {
     let reconnect = changes.reconnect;
+    let camera = changes.camera.take();
     if reconnect && changes.model.protocol == Protocol::PrusaLink {
         store::prusalink_match(&mut tx, changes.target.address, None, Some(id)).await?;
     }
     let saved = store::update(&mut *tx, id, changes)
         .await
         .map_err(internal("printer update"))?;
+    if saved && let Some(change) = camera {
+        store::save_camera(&mut tx, id, change).await?;
+    }
     if saved && reconnect {
         history::clear(&mut *tx, id)
             .await

@@ -1,6 +1,8 @@
 //! Production accounts for plate copies. Only the trusted workflow can write;
 //! neither a request nor a claimed job is an instruction to a printer.
 mod jobs;
+#[cfg(unix)]
+mod projects;
 mod queue;
 mod submit;
 mod transfer;
@@ -14,6 +16,8 @@ use crate::permissions::{self, Action};
 use crate::sign_in::{AuthenticatedSession, current_session};
 
 pub use jobs::{Claim, Outcome, claim, decide};
+#[cfg(unix)]
+pub use projects::{ArtifactStaging, DesktopPlate};
 pub(crate) use queue::routes;
 pub use submit::{Format, Plate, Requirements, Source, submit};
 pub(crate) use transfer::{Receipt, Transfer};
@@ -37,6 +41,8 @@ pub enum Error {
     Unsupported,
     #[error("the printer is not available for transfer")]
     Unavailable,
+    #[error("the protected Projects original is unavailable")]
+    OriginalUnavailable,
     #[error("the file on the printer could not be verified")]
     Unverified,
     #[error("the previous transfer has no confirmed receipt; reconcile the job")]

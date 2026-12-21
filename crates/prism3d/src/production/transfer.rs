@@ -9,6 +9,8 @@ use uuid::Uuid;
 use super::{Action, AppState, AuthenticatedSession, Error, begin, jobs};
 use crate::printers;
 
+pub(super) const MAX_GCODE: usize = 64 * 1024 * 1024;
+
 /// Evidence about bytes only. Neither result is a dispatch authorization.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Staged {
@@ -26,7 +28,9 @@ pub(crate) enum Receipt {
 
 #[derive(sqlx::FromRow, PartialEq)]
 struct Input {
+    submitter: Uuid,
     request_id: Uuid,
+    artifact_id: Option<Uuid>,
     printer_id: Uuid,
     printer_revision: Option<Uuid>,
     printer_model: Option<String>,
@@ -48,11 +52,17 @@ struct Reservation {
 }
 
 pub(crate) struct Transfer {
+    selection: Selection,
+    pub bytes: Bytes,
+    pub checksum: String,
+}
+
+pub(super) struct Selection {
     caller: AuthenticatedSession,
     job: Uuid,
     input: Input,
-    pub bytes: Bytes,
-    pub checksum: String,
+    #[cfg(unix)]
+    pub(super) staging: Option<super::ArtifactStaging>,
 }
 
 /// Trusted workflow only. Supply the inspected, authorized Projects original
@@ -64,29 +74,63 @@ pub async fn stage_gcode(
     job: Uuid,
     bytes: Bytes,
 ) -> Result<Staged, Error> {
-    let (mut tx, caller) = begin(state, headers, Action::Submit).await?;
-    let input = Reservation::lock(&mut tx, job, &caller).await?.input;
-    drop(tx);
-    if input.format != "gcode"
-        || input.target_model.is_none()
-        || input.target_model != input.printer_model
-    {
-        return Err(Error::Unsupported);
+    Selection::load(state, headers, job)
+        .await?
+        .send(state, bytes)
+        .await
+}
+
+impl Selection {
+    pub(super) async fn load(
+        state: &AppState,
+        headers: &HeaderMap,
+        job: Uuid,
+    ) -> Result<Self, Error> {
+        let (mut tx, caller) = begin(state, headers, Action::Submit).await?;
+        let input = Reservation::lock(&mut tx, job, &caller).await?.input;
+        if input.format != "gcode"
+            || input.target_model.is_none()
+            || input.target_model != input.printer_model
+            || input.original_sha256.is_none()
+        {
+            return Err(Error::Unsupported);
+        }
+        Ok(Self {
+            caller,
+            job,
+            input,
+            #[cfg(unix)]
+            staging: None,
+        })
     }
-    let checksum = checked_digest(bytes.clone(), input.original_sha256.as_deref()).await?;
-    let printer = input.printer_id;
-    let transfer = Transfer {
-        caller,
-        job,
-        input,
-        bytes,
-        checksum,
-    };
-    state.sessions.stage(printer, transfer).await
+
+    #[cfg(unix)]
+    pub(super) fn artifact(&self) -> Result<super::projects::Binding, Error> {
+        if self.input.submitter != self.caller.profile_id {
+            return Err(Error::Forbidden);
+        }
+        Ok(super::projects::Binding {
+            artifact: self.input.artifact_id.ok_or(Error::Unsupported)?,
+            request: self.input.request_id,
+            job: self.job,
+            profile: self.caller.profile_id,
+        })
+    }
+
+    pub(super) async fn send(self, state: &AppState, bytes: Bytes) -> Result<Staged, Error> {
+        let checksum = checked_digest(bytes.clone(), self.input.original_sha256.as_deref()).await?;
+        let printer = self.input.printer_id;
+        let transfer = Transfer {
+            selection: self,
+            bytes,
+            checksum,
+        };
+        state.sessions.stage(printer, transfer).await
+    }
 }
 
 async fn checked_digest(bytes: Bytes, expected: Option<&[u8]>) -> Result<String, Error> {
-    if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 {
+    if bytes.is_empty() || bytes.len() > MAX_GCODE {
         return Err(Error::Invalid);
     }
     let actual = tokio::task::spawn_blocking(move || Sha256::digest(&bytes))
@@ -108,7 +152,7 @@ impl Reservation {
     ) -> Result<Self, Error> {
         let row = sqlx::query_as::<_, Self>(
             "select j.request_id,j.printer_id,j.printer_revision,j.printer_model,j.transfer_id,j.transfer_receipt,
-                    r.original_sha256,r.requirements->>'format' as format,
+                    r.artifact_id,r.original_sha256,r.requirements->>'format' as format,
                     r.requirements->>'model' as target_model,r.assigned_printer,r.copies,
                     s.submitter,s.grant_version,
                     (r.requirements->>'nozzle_microns')::bigint as nozzle_microns,
@@ -141,16 +185,16 @@ impl Reservation {
 
 impl Transfer {
     pub(crate) fn matches(&self, revision: Uuid, model: &str) -> bool {
-        self.input.printer_revision == Some(revision)
-            && self.input.printer_model.as_deref() == Some(model)
+        self.selection.input.printer_revision == Some(revision)
+            && self.selection.input.printer_model.as_deref() == Some(model)
     }
 
     /// Serialize with revocation, reconfiguration and outcome reporting.
     /// A command waiting in the session inbox holds no connection or grant.
     async fn lock(&self, pool: &PgPool) -> Result<(PgTransaction<'static>, Reservation), Error> {
         let mut tx = pool.begin().await?;
-        let row = Reservation::lock(&mut tx, self.job, &self.caller).await?;
-        if row.input != self.input {
+        let row = Reservation::lock(&mut tx, self.selection.job, &self.selection.caller).await?;
+        if row.input != self.selection.input {
             return Err(Error::Conflict);
         }
         Ok((tx, row))
@@ -163,6 +207,15 @@ impl Transfer {
         pool: &PgPool,
         slice: Option<&super::u1::Slice>,
     ) -> Result<(PgTransaction<'static>, Uuid, bool), Error> {
+        // Storage reads and the live probe can both be slow. Recheck the
+        // existing holds without acquiring new ones or holding workshop locks.
+        #[cfg(unix)]
+        if let Some(staging) = &self.selection.staging {
+            let digest = staging.digest(&self.selection.artifact()?, "check").await?;
+            if self.selection.input.original_sha256.as_deref() != Some(&digest) {
+                return Err(Error::Conflict);
+            }
+        }
         let (mut tx, existing) = self.lock(pool).await?;
         if let Some(slice) = slice {
             slice.compare(existing.input.nozzle_microns, &existing.input.materials)?;
@@ -176,7 +229,7 @@ impl Transfer {
         let id = sqlx::query_scalar(
             "update production_jobs set transfer_id=gen_random_uuid() where id=$1 returning transfer_id",
         )
-        .bind(self.job)
+        .bind(self.selection.job)
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -195,7 +248,7 @@ impl Transfer {
         receipt: Receipt,
     ) -> Result<(), Error> {
         sqlx::query("update production_jobs set transfer_receipt=$2 where id=$1")
-            .bind(self.job)
+            .bind(self.selection.job)
             .bind(receipt)
             .execute(&mut *guard)
             .await?;

@@ -50,6 +50,8 @@ webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation
 x509-parser = "0.18"
 
 [dev-dependencies]
+project-service = { path = "../project-service" }
+tempfile = "3"
 axum = { version = "0.8", features = ["multipart"] }
 tower = { version = "0.5", features = ["util"] }
 test-support = { path = "../test-support" }

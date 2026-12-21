@@ -1,6 +1,7 @@
 import { type ReactNode, useRef } from "react";
 import { CameraSurface } from "../card/camera";
 import type { FeedLight } from "../card/feed-controls";
+import { cameraLayout } from "../data/camera";
 import type { CameraPlayback } from "../data/camera-fleet";
 import { type CameraViews, useCameraViewsHere } from "../data/camera-views";
 import type { FleetPrinter } from "../data/fleet-printer";
@@ -50,7 +51,11 @@ export function CameraTile({
       {playback === "live" ? (
         <CameraSurface printerId={printer.id} camera={camera} zoomable={false} overlay={() => overlay()} />
       ) : (
-        <div className={`camera-feed camera-${playback}`}>
+        <div
+          className={`camera-feed camera-${playback}`}
+          style={cameraLayout(camera)}
+          data-oriented={!!camera.orientation}
+        >
           {overlay(<CameraPlaybackView printer={printer} playback={playback} interval={interval} play={play} />)}
         </div>
       )}

@@ -169,7 +169,13 @@ function editStep(step: ReturnType<typeof useBambuCheck>["step"], observed?: Dev
 const connectionFields = ["address", "serial", "token"];
 
 export function editDraft(form: HTMLFormElement) {
-  return formJson(form, ["forget_token", "forget_camera"]);
+  const draft = formJson(form, ["forget_token", "forget_camera"]);
+  if (draft.camera_source === "specific") draft.camera_source = `uid:${draft.camera_uid}`;
+  // An unrelated edit from a stale tab must not turn a disabled feed back on.
+  if (draft.camera_source === draft.initial_camera_source) delete draft.camera_source;
+  delete draft.initial_camera_source;
+  delete draft.camera_uid;
+  return draft;
 }
 
 function connectionChanged(draft: PrinterDraft, saved: Pick<Printer, "address" | "serial">) {

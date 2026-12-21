@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useStandaloneFilament } from "../../filament/host";
 import { Banner, Button } from "../../ui";
 import { ConfirmChange } from "../address-list/confirm";
 import { Entries } from "../address-list/entries";
@@ -125,6 +126,7 @@ function Asked({
   screen: Screen<Proxies>;
   onClose: () => void;
 }) {
+  const product = useStandaloneFilament() ? "Filament" : "Prism3D";
   if ("serve" in asking) {
     return (
       <ConfirmChange
@@ -134,7 +136,7 @@ function Asked({
         busyConfirm="Trusting…"
         act={() => trustTailscaleServe(screen)}
       >
-        {serveDetail(seenFrom)}
+        {serveDetail(seenFrom, product)}
       </ConfirmChange>
     );
   }
@@ -147,7 +149,7 @@ function Asked({
       act={() => removeAll(proxies, row.ids, screen)}
     >
       Requests through {row.network} are taken to come from it from now on. Devices behind it lose access to the
-      Spoolman-compatible API unless they connect to Prism3D another way.
+      Spoolman-compatible API unless they connect to {product} another way.
     </ConfirmChange>
   );
 }

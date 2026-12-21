@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useAccess } from "../../access";
+import { useStandaloneFilament } from "../../filament/host";
 import { Button } from "../../ui";
 import { AccessEditor } from "./access-editor";
 import { Passkeys } from "./passkeys";
@@ -69,11 +70,12 @@ function PersonRow({
   busy: boolean;
   handlers: Handlers;
 }) {
+  const standalone = useStandaloneFilament();
   const title = (
     <>
       {person.name}
       {you ? <span className="you"> · You</span> : null}
-      <span className="role-badge">{roleName(person)}</span>
+      {(admin || !standalone) && <span className="role-badge">{roleName(person)}</span>}
     </>
   );
   const changes: Change[] = [];

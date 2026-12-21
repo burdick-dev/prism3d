@@ -1,22 +1,25 @@
+import { useStandaloneFilament } from "../../filament/host";
 import { Banner } from "../../ui";
 import { SettingsHeading } from "../heading";
 import type { Read } from "./requests";
 import { httpsGuide, type Provider, protocolLabel, requireText } from "./sign-in";
 import "./sign-in.css";
-import { useSignInSettings } from "./state";
+import { type SignInPolicy, useSignInSettings } from "./state";
 
 /**
  * Whether sign-in is required, and the providers the deployment lists, which are shown but never
  * edited here (ADR 0004). Where browsers offer no passkeys, sign-in cannot be turned on, and the
  * section says why.
  */
-export function SignInSettings() {
-  const { read, notice, busy, toggle } = useSignInSettings();
+export function SignInSettings({ onPolicy }: { onPolicy?: (policy: SignInPolicy) => void }) {
+  const standalone = useStandaloneFilament();
+  const { read, notice, busy, toggle } = useSignInSettings(onPolicy);
   return (
     <section className="settings-card sign-in-settings">
       <SettingsHeading title="Sign-in" scope="Workshop">
-        With sign-in off, anyone who can reach this workshop can view printers, cameras, history and filament inventory.
-        Guests cannot operate equipment or change stock.
+        {standalone
+          ? "With sign-in off, anyone who can reach Filament can view inventory. Guests cannot change stock."
+          : "With sign-in off, anyone who can reach this workshop can view printers, cameras, history and filament inventory. Guests cannot operate equipment or change stock."}
       </SettingsHeading>
       {notice ? <Banner>{notice}</Banner> : null}
       {read ? <Rows read={read} busy={busy} onToggle={() => void toggle(read)} /> : null}
@@ -52,11 +55,12 @@ function ProviderRow({ provider }: { provider: Provider }) {
 
 /** The Require sign-in switch, which cannot be turned on where browsers offer no passkeys. */
 function RequireRow({ read, busy, onToggle }: { read: Read; busy: boolean; onToggle: () => void }) {
+  const standalone = useStandaloneFilament();
   return (
     <article className="provider">
       <div>
         <p className="provider-name">Require sign-in</p>
-        <p>{requireText(read)}</p>
+        <p>{requireText(read, standalone)}</p>
       </div>
       <button
         type="button"

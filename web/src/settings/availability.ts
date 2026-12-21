@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { useStandaloneFilament } from "../filament/host";
 import type { Category } from "./paths";
 
 type Section = keyof typeof initialOmissions;
@@ -16,22 +17,36 @@ const initialOmissions = {
 
 export const SettingsAvailability = createContext<((section: Section, unavailable: boolean) => void) | null>(null);
 
-export function useSettingsAvailability(admin: boolean) {
+export function useSettingsAvailability(admin: boolean, standalone: boolean) {
   const [omitted, setOmitted] = useState(initialOmissions);
   const report = useCallback((section: Section, unavailable: boolean) => {
     setOmitted((previous) => (previous[section] === unavailable ? previous : { ...previous, [section]: unavailable }));
   }, []);
+  // Host and permission determine what mounts. The bundle also omits optional sections after loading.
+  const supported = { workshop: true, printers: !standalone, filament: !standalone || admin, projects: !standalone };
   const missing = {
     workshop: false,
-    printers: omitted.fleetDisplay && omitted.camerasView && (!admin || omitted.printHistory),
-    filament: omitted.clients && omitted.spoolman,
-    projects: omitted.projects && omitted.community,
+    printers: !supported.printers || (omitted.fleetDisplay && omitted.camerasView && (!admin || omitted.printHistory)),
+    filament: !supported.filament || (omitted.clients && omitted.spoolman),
+    projects: !supported.projects || (omitted.projects && omitted.community),
   } satisfies Record<Category, boolean>;
-  return { report, missing, omitted };
+  return { report, supported, missing, omitted };
 }
 
 /** Use the same service result that hides a section; the category makes no extra requests. */
 export function useSectionAvailability(section: Section, unavailable: boolean) {
   const report = useContext(SettingsAvailability);
   useEffect(() => report?.(section, unavailable), [report, section, unavailable]);
+}
+
+/** A 404 can omit an optional integration in the bundle, not a section provided by Filament itself. */
+export function useFilamentSection(unread: string) {
+  const standalone = useStandaloneFilament();
+  const [hidden, setHidden] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hide = useCallback(() => {
+    if (standalone) setError(unread);
+    else setHidden(true);
+  }, [standalone, unread]);
+  return { hidden, hide, error, setError };
 }

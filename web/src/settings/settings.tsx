@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useAccess } from "../access";
 import { DialogVisibility } from "../dialog-visibility";
+import { useStandaloneFilament } from "../filament/host";
 import { PageHeader } from "../ui";
 import { AiProviders } from "./ai-providers/section";
 import { ApiClients } from "./api-clients/section";
@@ -20,6 +21,7 @@ import { PrintHistorySettings } from "./print-history";
 import { PrinterDisplaySettings } from "./printer-display";
 import { ProjectsSettings } from "./projects/section";
 import { SignInSettings } from "./sign-in/section";
+import type { SignInPolicy } from "./sign-in/state";
 import { SpoolmanAccess } from "./spoolman/section";
 import { TailscaleSettings } from "./tailscale/section";
 import { TrustedProxies } from "./trusted-proxies/section";
@@ -34,12 +36,75 @@ function resolveView(requested: SettingsView, missing: Record<Category, boolean>
 
 export function Settings() {
   const admin = useAccess().role === "admin";
-  const { requested, navigation, follow, trackCategoryLink } = useSettingsLocation();
-  const visit = useAccountVisit();
-  const { report, missing, omitted } = useSettingsAvailability(admin);
+  const standalone = useStandaloneFilament();
+  const location = useSettingsLocation();
+  const { requested, follow } = location;
+  const [policy, setPolicy] = useState<SignInPolicy>("loading");
+  const { report, supported, missing, omitted } = useSettingsAvailability(admin, standalone);
   const { active, unavailable } = resolveView(requested, missing);
   return (
     <div className="settings-page">
+      <SettingsHeader location={location} missing={missing} active={active} />
+      {unavailable && supported[unavailable.key] && (
+        <p className="settings-unavailable" role="status">
+          {unavailable.label} settings are not available here.
+        </p>
+      )}
+      <SettingsAvailability value={report}>
+        <CategoryPane active={active} category="workshop">
+          <SettingsColumns>
+            {admin && <SignInSettings onPolicy={standalone ? setPolicy : undefined} />}
+            <Appearance />
+            <People />
+            {!standalone && <WorkshopConnections admin={admin} targeted={requested === "accounts"} />}
+            {admin && (
+              <section
+                className="settings-card settings-network"
+                aria-label="Network"
+                hidden={omitted.proxies && omitted.tailscale}
+              >
+                <SettingsHeading title="Network" scope="Workshop" />
+                <TrustedProxies />
+                <TailscaleSettings />
+              </section>
+            )}
+          </SettingsColumns>
+        </CategoryPane>
+        {supported.printers && (
+          <CategoryPane active={active} category="printers">
+            <PrinterSettings admin={admin} omitted={omitted} />
+          </CategoryPane>
+        )}
+        {supported.filament && (
+          <CategoryPane active={active} category="filament">
+            <SettingsColumns layoutKey={`${policy}:${omitted.clients}:${omitted.spoolman}`}>
+              {admin && <ApiClients policy={standalone ? policy : undefined} />}
+              {admin && <SpoolmanAccess />}
+              {!standalone && <InvoiceModels />}
+            </SettingsColumns>
+          </CategoryPane>
+        )}
+        {supported.projects && (
+          <CategoryPane active={active} category="projects">
+            <ProjectsSettings onOpenAccounts={(event) => follow(event, "accounts")} />
+          </CategoryPane>
+        )}
+      </SettingsAvailability>
+    </div>
+  );
+}
+
+function SettingsHeader({
+  location: { navigation, follow, trackCategoryLink },
+  missing,
+  active,
+}: {
+  location: ReturnType<typeof useSettingsLocation>;
+  missing: Record<Category, boolean>;
+  active: Category;
+}) {
+  return (
+    <>
       <PageHeader
         title="Settings"
         action={
@@ -65,52 +130,18 @@ export function Settings() {
             </a>
           ))}
       </nav>
-      {unavailable && (
-        <p className="settings-unavailable" role="status">
-          {unavailable.label} settings are not available here.
-        </p>
-      )}
-      <SettingsAvailability value={report}>
-        <CategoryPane active={active} category="workshop">
-          <SettingsColumns>
-            {admin && <SignInSettings />}
-            <Appearance />
-            <People />
-            {admin && <HomeAssistant />}
-            <AiProviders />
-            <ConnectedAccounts visit={visit} targeted={requested === "accounts"} />
-            {admin && (
-              <section
-                className="settings-card settings-network"
-                aria-label="Network"
-                hidden={omitted.proxies && omitted.tailscale}
-              >
-                <SettingsHeading title="Network" scope="Workshop" />
-                <TrustedProxies />
-                <TailscaleSettings />
-              </section>
-            )}
-          </SettingsColumns>
-        </CategoryPane>
-        <CategoryPane active={active} category="printers">
-          <PrinterSettings admin={admin} omitted={omitted} />
-        </CategoryPane>
-        <CategoryPane active={active} category="filament">
-          <SettingsColumns layoutKey={`${omitted.clients}:${omitted.spoolman}`}>
-            {admin && (
-              <>
-                <ApiClients />
-                <SpoolmanAccess />
-              </>
-            )}
-            <InvoiceModels />
-          </SettingsColumns>
-        </CategoryPane>
-        <CategoryPane active={active} category="projects">
-          <ProjectsSettings onOpenAccounts={(event) => follow(event, "accounts")} />
-        </CategoryPane>
-      </SettingsAvailability>
-    </div>
+    </>
+  );
+}
+
+function WorkshopConnections({ admin, targeted }: { admin: boolean; targeted: boolean }) {
+  const visit = useAccountVisit();
+  return (
+    <>
+      {admin && <HomeAssistant />}
+      <AiProviders />
+      <ConnectedAccounts visit={visit} targeted={targeted} />
+    </>
   );
 }
 

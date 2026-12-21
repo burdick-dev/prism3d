@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useStandaloneFilament } from "../../filament/host";
 import { Banner, Button, Select } from "../../ui";
 import { signInToSettings } from "../paths";
 import type { Person } from "./people";
@@ -19,8 +20,10 @@ export function AccessEditor(props: Props) {
 }
 
 function Edit({ person, own, onChanged, close }: Props & { close: () => void }) {
+  const standalone = useStandaloneFilament();
   const [role, setRole] = useState<Role>(person.suspended ? "suspended" : person.workshop_role);
-  const [ids, setIds] = useState<string[] | null>(person.printer_ids);
+  // The identity API requires explicit Member scope. Null grants all printers, even future ones.
+  const [ids, setIds] = useState<string[] | null>(standalone ? [] : person.printer_ids);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function save() {
@@ -56,15 +59,11 @@ function Edit({ person, own, onChanged, close }: Props & { close: () => void }) 
         <option value="admin">Admin</option>
         <option value="suspended">Suspended</option>
       </Select>
-      {role === "member" ? (
-        <PrinterScope ids={ids} change={setIds} />
-      ) : (
-        <p>
-          {role === "admin"
-            ? "Can manage people, equipment and all local printers."
-            : "Cannot sign in until access is restored."}
-        </p>
+      {role === "member" && !standalone && <PrinterScope ids={ids} change={setIds} />}
+      {role === "admin" && (
+        <p>{standalone ? "Can manage people and settings." : "Can manage people, equipment and all local printers."}</p>
       )}
+      {role === "suspended" && <p>Cannot sign in until access is restored.</p>}
       <p>Saving signs {own ? "you" : person.name} out and revokes outstanding codes.</p>
       {error && <Banner>{error}</Banner>}
       <div className="row-actions">

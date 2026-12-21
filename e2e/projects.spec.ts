@@ -155,9 +155,7 @@ test("Discover shows a served thumbnail and keeps the original listing if it fai
   const stand = page.getByRole("article", { name: "Globe stand" });
   await expect(stand.getByAltText("")).toHaveCount(0);
   await expect(stand.getByRole("link", { name: /open on site/i })).toBeVisible();
-  await page.getByRole("button", { name: "Search with: SearXNG" }).click();
-  await page.getByRole("radio", { name: /Brave Search/ }).check();
-  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("combobox", { name: "Search with" }).selectOption("brave");
   const trigger = globe.getByRole("button", { name: "Globe", exact: true });
   await trigger.click();
   const details = page.getByRole("dialog", { name: "Model details" });

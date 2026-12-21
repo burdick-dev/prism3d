@@ -1,5 +1,4 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { projectDestination } from "../projects/paths";
 import { Banner } from "../ui";
 import { Elsewhere } from "./elsewhere";
 import {
@@ -12,6 +11,7 @@ import {
   signInError,
   signInStart,
 } from "./flow";
+import { Intro } from "./intro";
 import { addPasskey, joinWithPasskey, type PasskeyResult, signInWithPasskey } from "./passkey";
 import "./sign-in.css";
 
@@ -73,38 +73,12 @@ export function SignInCard({
   return (
     <div className="gate">
       <main className="gate-card">
-        <Intro setup={setup} passkeys={passkeys} />
-        <DestinationNotice next={next} />
+        <Intro setup={setup} passkeys={passkeys} next={next} />
         {error ? <Banner>{error}</Banner> : null}
         {failed ? <Banner>The ways to sign in could not be read.</Banner> : null}
         {choices ? <Choices choices={choices} joining={joining} next={next} /> : null}
       </main>
     </div>
-  );
-}
-
-function DestinationNotice({ next }: { next: string }) {
-  const destination = projectDestination(next);
-  if (!destination) return null;
-  return (
-    <p>
-      {destination} requires sign-in, even when the rest of the workshop is open. <a href="/">Back to workshop</a>
-    </p>
-  );
-}
-
-function Intro({ setup, passkeys }: { setup: boolean; passkeys: boolean }) {
-  const how = passkeys ? "make a passkey on this device" : "sign in with an account you have";
-  return (
-    <>
-      <p className="brand-name">Prism3D</p>
-      <h1>{setup ? "Set up this workshop" : "Sign in"}</h1>
-      <p>
-        {setup
-          ? `Enter the setup code printed in the server's log, choose the name people here will see, and ${how}. This first profile becomes the workshop Admin.`
-          : `Use ${passkeys ? "a passkey or " : ""}an account this workshop already accepts. Prism3D does not keep a password.`}
-      </p>
-    </>
   );
 }
 

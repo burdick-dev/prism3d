@@ -26,7 +26,7 @@
 .camera-feed {
   position: relative;
   display: grid;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: var(--camera-ratio, 16 / 9);
   overflow: hidden;
   background: var(--scrim);
   color: var(--on-scrim);
@@ -34,6 +34,20 @@
 
 .camera-feed > * {
   grid-area: 1 / 1;
+}
+
+/* For a quarter turn the unrotated frame spans height × width. Size
+   containment keeps that frame from enlarging the grid or the page. */
+.camera-feed[data-oriented="true"] {
+  container-type: size;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.camera-feed[data-oriented="true"] :is(video, img) {
+  place-self: center;
+  width: var(--media-width);
+  height: var(--media-height);
+  transform: var(--camera-transform);
 }
 
 .camera-feed video,

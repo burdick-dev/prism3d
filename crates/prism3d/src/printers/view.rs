@@ -52,6 +52,8 @@ pub(super) struct PrinterView {
     /// The heaters a person can set: toolhead labels, `bed`, and `chamber`.
     settable: Vec<String>,
     camera: Option<camera::View>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    camera_choices: Option<camera::Choices>,
     /// When Prism3D saw the last job end, in Unix seconds, or `None` when it did not see it end.
     job_ended_at: Option<f64>,
     /// Whether a person has said the plate is clear since the last job ended.
@@ -92,6 +94,7 @@ impl PrinterView {
         self.address.clear();
         self.serial = None;
         self.has_token = false;
+        self.camera_choices = None;
         if !member || !self.has_link_revision() {
             self.connection_revision = None;
         }
@@ -147,7 +150,10 @@ impl PrinterView {
             printer.model.as_deref(),
             &printer.address,
             printer.has_token,
-        );
+        )
+        .or_else(|| printer.discovery.view());
+        let camera_choices = (model.protocol == super::Protocol::Moonraker)
+            .then(|| printer.discovery.choices(printer.camera_url.is_some()));
         Self {
             id: printer.id,
             name: printer.name,
@@ -176,6 +182,7 @@ impl PrinterView {
             errors,
             settable,
             camera,
+            camera_choices,
             job_ended_at: printer.job_ended_at,
             plate_cleared: printer.plate_cleared,
             offline_since: printer.offline_since.filter(|_| offline),

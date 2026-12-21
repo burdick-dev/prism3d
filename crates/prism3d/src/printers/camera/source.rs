@@ -22,6 +22,10 @@ use crate::printers::store;
 #[derive(Clone)]
 pub(in crate::printers) enum Source {
     Entered(Url),
+    Discovered {
+        url: Url,
+        peer: std::net::IpAddr,
+    },
     Buddy {
         id: Uuid,
         url: Url,
@@ -37,9 +41,14 @@ pub(in crate::printers) enum Source {
 pub(super) type Key = [u8; 32];
 
 impl Source {
+    /// Discovery grants interactive viewing, not automatic photography.
+    pub(in crate::printers) fn allows_finish_photo(&self) -> bool {
+        !matches!(self, Self::Discovered { .. })
+    }
+
     pub(super) fn kind(&self) -> Kind {
         match self {
-            Self::Entered(url) => kind(url),
+            Self::Entered(url) | Self::Discovered { url, .. } => kind(url),
             Self::Buddy { .. } => Kind::Rtsp,
             Self::Bambu { camera, .. } => camera.transport.kind(),
         }
@@ -49,6 +58,10 @@ impl Source {
         let hash = Sha256::new().chain_update(salt.as_bytes());
         let hash = match self {
             Self::Entered(url) => hash.chain_update([0]).chain_update(url.as_str()),
+            Self::Discovered { url, peer } => hash
+                .chain_update([3])
+                .chain_update(peer.to_string())
+                .chain_update(url.as_str()),
             // Never reuse another binding's frames, even at the same LAN address.
             Self::Buddy { id, url } => hash
                 .chain_update([2])
@@ -78,7 +91,12 @@ impl Source {
         feed: &Feed,
     ) -> Failure {
         match self {
-            Self::Buddy { url, .. } => rtsp::buddy(url, feed).await,
+            Self::Buddy { url, .. } => rtsp::private(url, feed).await,
+            Self::Discovered { url, peer } => match self.kind() {
+                Kind::Rtsp => rtsp::private(url, feed).await,
+                Kind::Mjpeg => mjpeg::discovered(url, *peer, feed).await,
+                Kind::Unsupported => Failure::Unsupported,
+            },
             Self::Entered(url) => match self.kind() {
                 Kind::Rtsp => rtsp::read(url, feed, None).await,
                 Kind::Mjpeg => mjpeg::read(http, url, feed).await,
@@ -118,6 +136,9 @@ pub(in crate::printers) async fn of_printer(
         .and_then(|source| match source.saved {
             Some(saved) => parse(&saved).map(Source::Entered),
             None => {
+                if let Some(camera) = source.discovery.source() {
+                    return Some(camera);
+                }
                 let camera = bambu::place(
                     source.model.as_deref()?,
                     &source.address,

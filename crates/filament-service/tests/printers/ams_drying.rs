@@ -111,13 +111,17 @@ async fn spot(pool: &PgPool, run: Uuid, position: i32, hours_ago: f64, tag: Opti
 }
 
 /// The spot's spool was gone, or the run ended, `hours_ago`.
-async fn gone(pool: &PgPool, spot: Uuid, hours_ago: f64) {
+async fn gone(pool: &PgPool, spot: Uuid, hours_ago: f64, temperature: Option<i32>) {
+    // The printer service commits both values together. A watcher that sees an
+    // ended spot freezes that temperature, including an unknown one.
     sqlx::query(
-        "update ams_drying_spots set present_until = timestamptz '2026-12-12 12:00:00+00' - make_interval(secs => $2 * 3600) \
+        "update ams_drying_spots set temperature_celsius = $3, \
+         present_until = timestamptz '2026-12-12 12:00:00+00' - make_interval(secs => $2 * 3600) \
          where id = $1",
     )
     .bind(spot)
     .bind(hours_ago)
+    .bind(temperature)
     .execute(pool)
     .await
     .expect("gone");
@@ -160,8 +164,8 @@ async fn each_dried_spool_shows_its_run_from_the_ams_while_it_runs_and_its_own_t
     assert!(drying(&service, &elsewhere).await.is_empty(), "not dried");
 
     // The run ends an hour ago; the untagged spool was put in an hour after it started.
-    gone(pool, six, 1.0).await;
-    gone(pool, eight, 1.0).await;
+    gone(pool, six, 1.0, Some(55)).await;
+    gone(pool, eight, 1.0, Some(55)).await;
     let ended = &drying(&service, &tagged).await[0];
     assert_eq!(
         (&ended["hours"], &ended["from_ams"]),
@@ -195,7 +199,7 @@ async fn a_spot_with_no_spool_of_yours_when_first_seen_credits_none_put_there_la
     let empty = spot(pool, dried, 6, 2.0, None).await;
     drying(&service, &first).await;
     let later = spool(&service, &ams, 6, None).await;
-    gone(pool, empty, 0.0).await;
+    gone(pool, empty, 0.0, Some(55)).await;
     assert!(drying(&service, &later).await.is_empty());
 }
 
@@ -214,7 +218,7 @@ async fn one_scan_ends_an_existing_entry_and_records_a_new_spool() -> sqlx::Resu
     sqlx::query("select pg_advisory_xact_lock(hashtext('filament: ams drying'))")
         .execute(&mut *pause)
         .await?;
-    gone(pool, there, 1.0).await;
+    gone(pool, there, 1.0, Some(55)).await;
     spot(pool, dried, 8, 1.0, None).await;
     pause.commit().await?;
 
@@ -258,12 +262,7 @@ async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_i
     );
 
     // The spool leaves after 2 h at 55 °C, and the run goes on at 65 °C.
-    gone(pool, there, 1.0).await;
-    sqlx::query("update ams_drying_spots set temperature_celsius = 55 where id = $1")
-        .bind(there)
-        .execute(pool)
-        .await
-        .expect("ended at 55");
+    gone(pool, there, 1.0, Some(55)).await;
     assert_eq!(drying(&service, &tagged).await[0]["hours"], json!(2.0));
     sqlx::query("update ams_drying_runs set temperature_celsius = 65 where id = $1")
         .bind(dried)
@@ -298,12 +297,7 @@ async fn a_spool_that_left_before_the_run_got_hotter_keeps_its_temperature() {
     let there = spot(pool, dried, 6, 3.0, Some(TAG)).await;
     // The printer service ended the spool's time at 55 °C; the run then went on at 65 °C, all
     // before this service read either.
-    gone(pool, there, 1.0).await;
-    sqlx::query("update ams_drying_spots set temperature_celsius = 55 where id = $1")
-        .bind(there)
-        .execute(pool)
-        .await
-        .expect("ended at 55");
+    gone(pool, there, 1.0, Some(55)).await;
     sqlx::query("update ams_drying_runs set temperature_celsius = 65 where id = $1")
         .bind(dried)
         .execute(pool)
@@ -324,7 +318,7 @@ async fn a_spool_that_left_before_the_run_had_a_temperature_never_takes_a_later_
     let dried = run(pool, 3.0).await;
     // The run's temperature was not known when the spool's time ended; it is set to 55 °C after.
     let there = spot(pool, dried, 6, 3.0, Some(TAG)).await;
-    gone(pool, there, 1.0).await;
+    gone(pool, there, 1.0, None).await;
     let entries = drying(&service, &tagged).await;
     assert_eq!(
         (&entries[0]["temperature_celsius"], &entries[0]["hours"]),

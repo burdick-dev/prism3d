@@ -4,6 +4,7 @@ import { CameraView } from "../card/camera";
 import { feedLight } from "../card/feed-controls";
 import { FleetCard, type FleetCardData } from "../card/fleet-card";
 import { PlaceMessage } from "../card/place-message";
+import { cameraLayout } from "../data/camera";
 import type { CameraCardMode, CameraPlayback } from "../data/camera-fleet";
 import { useCameraViewsHere } from "../data/camera-views";
 import { aboutCamera } from "../data/errors";
@@ -161,7 +162,11 @@ function FullCardFeed({
           onFloat={() => views?.floatFromFleet(printer.id)}
         />
       ) : (
-        <div className={`camera-feed camera-${playback}`}>
+        <div
+          className={`camera-feed camera-${playback}`}
+          style={cameraLayout(camera)}
+          data-oriented={!!camera.orientation}
+        >
           <CameraPlaybackView printer={printer} playback={playback} interval={interval} play={play} />
         </div>
       )}

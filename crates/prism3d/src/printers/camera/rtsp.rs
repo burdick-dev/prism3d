@@ -51,8 +51,8 @@ pub(super) async fn read(url: &Url, feed: &Feed, bambu: Option<BambuLogin<'_>>) 
     }
 }
 
-/// A profile's LAN address and the camera's replies don't belong in workshop logs.
-pub(super) async fn buddy(url: &Url, feed: &Feed) -> Failure {
+/// Private and printer-reported addresses and replies don't belong in workshop logs.
+pub(super) async fn private(url: &Url, feed: &Feed) -> Failure {
     match stream(url, feed, None).await {
         Ok(()) => Failure::Unreachable,
         Err(problem) => problem.failure,

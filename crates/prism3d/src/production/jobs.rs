@@ -76,22 +76,36 @@ pub async fn claim(state: &AppState, headers: &HeaderMap, job: Claim) -> Result<
         printer: job.printer_id,
     };
     let (mut tx, caller) = begin(state, headers, assignment).await?;
-    let demand = lock_demand(&mut tx, job.request_id).await?;
-    demand.authorize(&mut tx, &caller, job.printer_id).await?;
-    if job.replayed(&mut tx).await? {
+    let created = reserve(&mut tx, &caller, job, None).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+pub(super) async fn reserve(
+    db: &mut PgConnection,
+    caller: &AuthenticatedSession,
+    job: Claim,
+    expected_model: Option<&str>,
+) -> Result<bool, Error> {
+    let demand = lock_demand(db, job.request_id).await?;
+    demand.authorize(db, caller, job.printer_id).await?;
+    if job.replayed(db).await? {
         return Ok(false);
     }
     if job.id == job.request_id
         || demand
             .assigned_printer
             .is_some_and(|id| id != job.printer_id)
-        || !job.has_capacity(&mut tx, demand.copies).await?
+        || !job.has_capacity(db, demand.copies).await?
     {
         return Err(Error::Conflict);
     }
-    let binding = printers::lock_idle(&mut tx, job.printer_id)
+    let binding = printers::lock_idle(db, job.printer_id)
         .await?
         .ok_or(Error::Conflict)?;
+    if expected_model.is_some() && binding.model.as_deref() != expected_model {
+        return Err(Error::Unsupported);
+    }
     // Different requests can race for the same printer. The partial unique
     // index arbitrates that race, including across processes.
     let saved = sqlx::query(
@@ -104,12 +118,11 @@ pub async fn claim(state: &AppState, headers: &HeaderMap, job: Claim) -> Result<
     .bind(job.replaces)
     .bind(binding.revision)
     .bind(binding.model)
-    .execute(&mut *tx)
+    .execute(db)
     .await?;
     if saved.rows_affected() == 0 {
         return Err(Error::Conflict);
     }
-    tx.commit().await?;
     Ok(true)
 }
 

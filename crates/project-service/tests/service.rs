@@ -43,7 +43,60 @@ fn the_binary_rejects_bad_deployment_settings() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn private_staging_reopens_only_a_stale_socket_in_a_private_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::fs;
+    let postgres = test_support::postgres().await;
+    let private = || async {
+        project_service::start_with_staging(
+            &postgres.url,
+            "127.0.0.1:0".parse().unwrap(),
+            Config::default(),
+        )
+        .await
+        .unwrap()
+        .2
+    };
+    let dir = tempfile::Builder::new().prefix("").tempdir().unwrap();
+    let path = dir.path().join("staging.sock");
+    fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755))
+        .await
+        .unwrap();
+    assert!(private().await.bind(dir.path()).await.is_err());
+    fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
+        .await
+        .unwrap();
+    let listener = private().await.bind(dir.path()).await.unwrap();
+    assert!(private().await.bind(dir.path()).await.is_err());
+    drop(listener);
+    drop(private().await.bind(dir.path()).await.unwrap());
+    fs::remove_file(&path).await.unwrap();
+    fs::write(&path, b"keep").await.unwrap();
+    assert!(private().await.bind(dir.path()).await.is_err());
+    assert_eq!(fs::read(path).await.unwrap(), b"keep");
+}
+
+#[cfg(unix)]
+async fn check_private_listener(directory: &std::path::Path) {
+    let private = reqwest::Client::builder()
+        .unix_socket(directory.join("staging.sock"))
+        .build()
+        .unwrap();
+    assert_eq!(
+        private
+            .post("http://localhost/gcode/prepare")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
+    use std::os::unix::fs::PermissionsExt;
     use std::process::Stdio;
     use std::time::Duration;
 
@@ -54,8 +107,13 @@ async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
     use tokio::time::timeout_at;
 
     let postgres = test_support::postgres().await;
+    let directory = tempfile::Builder::new().prefix("").tempdir().unwrap();
+    tokio::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))
+        .await
+        .unwrap();
     let mut service = tokio::process::Command::new(env!("CARGO_BIN_EXE_project-service"))
         .env("DATABASE_URL", &postgres.url)
+        .env("PROJECT_STAGING_DIR", directory.path())
         .env("PROJECT_BIND", "127.0.0.1:0")
         .env_remove("PROJECT_DISCOVER_KEY")
         .env_remove("PROJECT_DISCOVER_COMMUNITIES")
@@ -88,6 +146,7 @@ async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
         .expect("health request");
     assert_eq!(response.status(), 200);
     assert_eq!(response.text().await.expect("health body"), "ok");
+    check_private_listener(directory.path()).await;
 
     let pid = service.id().expect("project-service PID").to_string();
     let sent = Command::new("kill")

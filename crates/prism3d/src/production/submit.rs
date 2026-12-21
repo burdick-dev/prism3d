@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, types::Json};
 use uuid::Uuid;
 
-use super::{Action, AppState, Error, begin};
+use super::{Action, AppState, AuthenticatedSession, Error, begin};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
@@ -112,6 +112,17 @@ pub async fn submit(
     if caller.profile_id != prepared_for {
         return Err(Error::Forbidden);
     }
+    let id = record(&mut tx, &caller, key, plates).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+pub(super) async fn record(
+    db: &mut PgConnection,
+    caller: &AuthenticatedSession,
+    key: Uuid,
+    plates: Vec<Plate>,
+) -> Result<Uuid, Error> {
     let rows = selections(plates)?;
     let created: Option<Uuid> = sqlx::query_scalar(
         "insert into production_submissions (submitter,grant_version,submission_key)
@@ -120,18 +131,16 @@ pub async fn submit(
     .bind(caller.profile_id)
     .bind(caller.version)
     .bind(key)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *db)
     .await?;
-    let id = if let Some(id) = created {
+    if let Some(id) = created {
         for row in rows {
-            row.save(&mut tx, id).await?;
+            row.save(db, id).await?;
         }
-        id
+        Ok(id)
     } else {
-        replay(&mut tx, caller.profile_id, key, rows).await?
-    };
-    tx.commit().await?;
-    Ok(id)
+        replay(db, caller.profile_id, key, rows).await
+    }
 }
 
 impl Selection {

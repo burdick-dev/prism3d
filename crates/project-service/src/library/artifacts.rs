@@ -1,6 +1,7 @@
 //! A deliberate device upload, independent of Library membership and print jobs.
 mod inspect;
 mod records;
+pub(super) mod staging;
 
 use std::fs::File;
 
@@ -128,7 +129,15 @@ pub(super) async fn original(
     let Path(id) = path.map_err(|_| ApiError::not_found())?;
     let lease = state.begin_transfer()?;
     let artifact = records::get(&state.pool, profile.0, id).await?;
-    let backend = settings::reader(&state, artifact.location_id).await?;
+    serve(&state, artifact, lease).await
+}
+
+async fn serve(
+    state: &Library,
+    artifact: Artifact,
+    lease: super::Lease,
+) -> Result<Response, ApiError> {
+    let backend = settings::reader(state, artifact.location_id).await?;
     let original = artifact.original.0;
     let name = original.file_name.clone();
     let (file, length) = super::original::download(original, &backend, &lease).await?;

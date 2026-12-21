@@ -118,6 +118,7 @@ impl Session {
             task,
             commands,
             transfers,
+            bed_changes: tokio::sync::watch::channel(()).0,
         }
     }
 
@@ -153,6 +154,21 @@ impl Session {
         let target = self.printer.target();
         let Live::Bambu(live) = &mut self.live else {
             let (_guard, scope) = command.authorize(&self.pool, self.id).await?;
+            // Invalidate outstanding U1 reviews before a conflicting control
+            // reaches the wire, even if the printer never replies to it.
+            if self.printer.model.is_snapmaker_u1()
+                && matches!(
+                    command.control,
+                    Control::Stop
+                        | Control::Pause
+                        | Control::Resume
+                        | Control::Home
+                        | Control::Jog { .. }
+                        | Control::SetTemperature { .. }
+                )
+            {
+                self.invalidate_bed();
+            }
             return Ok(self
                 .live
                 .control(&self.http, target, command.control.clone(), scope)
@@ -231,6 +247,7 @@ mod tests {
                 task: tokio::spawn(std::future::pending()),
                 commands,
                 transfers: mpsc::channel(1).0,
+                bed_changes: tokio::sync::watch::channel(()).0,
             },
         );
         let request = sessions.send(id, Control::Stop, false, caller);
@@ -267,6 +284,7 @@ mod tests {
                 task: tokio::spawn(std::future::pending()),
                 commands,
                 transfers: mpsc::channel(1).0,
+                bed_changes: tokio::sync::watch::channel(()).0,
             },
         );
         let tasks = sessions.tasks.clone();

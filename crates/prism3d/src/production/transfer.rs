@@ -172,6 +172,21 @@ impl Reservation {
         job: Uuid,
         caller: &AuthenticatedSession,
     ) -> Result<Self, Error> {
+        let row = Self::lock_current(tx, job, caller).await?;
+        // Separate statement after acquiring the job lock: an earlier
+        // transaction might have committed its attempt while we waited.
+        if recovery::attempted(tx, job).await?.is_some() {
+            return Err(Error::StartAttempted);
+        }
+        Ok(row)
+    }
+
+    /// Dispatch must also check the exact committed, unresolved marker.
+    async fn lock_current(
+        tx: &mut PgTransaction<'_>,
+        job: Uuid,
+        caller: &AuthenticatedSession,
+    ) -> Result<Self, Error> {
         let mut row = sqlx::query_as::<_, Self>(
             "select j.request_id,j.printer_id,j.printer_revision,j.printer_model,j.transfer_id,j.transfer_receipt,
                     r.artifact_id,r.original_sha256,r.requirements,r.assigned_printer,r.copies,
@@ -190,11 +205,6 @@ impl Reservation {
             .ok_or(Error::Conflict)?;
         row.bed_revision = current.bed_revision;
         row.demand.authorize(tx, caller, printer).await?;
-        // Separate statement after acquiring the job lock: an earlier
-        // transaction might have committed its attempt while we waited.
-        if recovery::attempted(tx, job).await?.is_some() {
-            return Err(Error::StartAttempted);
-        }
         if row.transfer_receipt == Some(Receipt::UnexpectedPrint) {
             return Err(Error::UnexpectedPrint);
         }

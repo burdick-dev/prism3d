@@ -20,6 +20,7 @@ pub struct BedReview {
     job: Uuid,
     transfer: Uuid,
     bed_revision: Uuid,
+    bed_changes: tokio::sync::watch::Receiver<()>,
     caller: AuthenticatedSession,
     input: Input,
     surface: Surface,
@@ -36,7 +37,7 @@ pub enum BedCheck {
 enum Step {
     Clear,
     Confirm,
-    Consume,
+    Dispatch,
 }
 
 pub(super) struct Verification {
@@ -63,7 +64,8 @@ impl BedReview {
     }
 
     pub(super) fn check(&self, row: &Reservation) -> Result<(), Error> {
-        if row.input != self.input
+        if !matches!(self.bed_changes.has_changed(), Ok(false))
+            || row.input != self.input
             || row.bed_revision != self.bed_revision
             || row.transfer_id != Some(self.transfer)
             || row.transfer_receipt != Some(Receipt::Verified)
@@ -97,6 +99,7 @@ impl ArtifactStaging {
             job,
             transfer: destination,
             bed_revision: row.bed_revision,
+            bed_changes: state.sessions.bed_changes(row.input.printer_id)?,
             input: transfer.selection.input,
             caller: transfer.selection.caller,
             surface: slice.surface,
@@ -177,7 +180,7 @@ impl BedReview {
                 .await?
             }
             Step::Confirm => start::request(&mut tx, self.id).await?,
-            Step::Consume => start::claim(&mut tx, self.id).await?,
+            Step::Dispatch => start::claim(&mut tx, self.id).await?,
         };
         if changed.rows_affected() != 1 {
             return Err(Error::ReviewRequired);
@@ -226,7 +229,7 @@ impl Transfer {
     pub(crate) fn checks_start(&self) -> bool {
         self.review
             .as_ref()
-            .is_some_and(|check| matches!(check.step, Step::Confirm | Step::Consume))
+            .is_some_and(|check| matches!(check.step, Step::Confirm | Step::Dispatch))
     }
 
     /// Each verification may only read the previously verified destination.
@@ -248,7 +251,7 @@ impl Transfer {
     pub(crate) async fn record_verification(
         &self,
         mut guard: PgTransaction<'_>,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<start::Dispatch<'_>>, Error> {
         let review = self.review.as_ref().ok_or(Error::ReviewRequired)?;
         let id = review.bed.id;
         let changed = match review.step {
@@ -262,12 +265,12 @@ impl Transfer {
             .execute(&mut *guard)
             .await?,
             Step::Confirm => start::authorize(&mut guard, id).await?,
-            Step::Consume => start::consume(&mut guard, id).await?,
+            Step::Dispatch => start::consume(&mut guard, id).await?,
         };
         if changed.rows_affected() != 1 {
             return Err(Error::ReviewRequired);
         }
         guard.commit().await?;
-        Ok(())
+        Ok(matches!(review.step, Step::Dispatch).then(|| start::Dispatch(self)))
     }
 }

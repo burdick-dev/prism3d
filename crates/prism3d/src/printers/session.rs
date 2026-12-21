@@ -239,6 +239,7 @@ struct Handle {
     task: JoinHandle<()>,
     commands: mpsc::Sender<Command>,
     transfers: mpsc::Sender<transfer::Command>,
+    bed_changes: tokio::sync::watch::Sender<()>,
 }
 
 type Tasks = Arc<std::sync::Mutex<HashMap<Uuid, Handle>>>;
@@ -321,12 +322,6 @@ impl Session {
             self.keep_picture(&self.finish_photos, job, image);
         }
         self.fetch_plate_image(update, inbox).await
-    }
-
-    async fn track(&self, jobs: &mut Jobs, update: &PrinterStatus) {
-        if let Err(error) = jobs.observe(&self.pool, update).await {
-            tracing::warn!(printer = %self.id, %error, "printer job was not recorded");
-        }
     }
 
     async fn poll(&mut self, webcams: &mut webcams::Refresh) -> Result<PrinterStatus, StatusError> {

@@ -50,6 +50,8 @@ pub enum Error {
         "this job already crossed the start boundary; reconcile it before recording an outcome"
     )]
     StartAttempted,
+    #[error("the start was not confirmed; reconcile the attempt without resending it")]
+    StartUncertain,
     #[error("this machine or file does not support staging")]
     Unsupported,
     #[error("the printer is not available for transfer")]

@@ -102,6 +102,14 @@ impl Projects {
         }
     }
 
+    fn private_client(&self) -> reqwest::Client {
+        reqwest::Client::builder()
+            .no_proxy()
+            .unix_socket(self.directory.path().join("staging.sock"))
+            .build()
+            .unwrap()
+    }
+
     async fn holds(&self) -> i64 {
         sqlx::query_scalar(
             "select count(*) from project_production_references where state='pending'",
@@ -363,7 +371,7 @@ async fn damaged_original_and_missing_service_do_not_consume_the_upload_attempt(
 async fn the_staging_socket_is_not_a_second_public_projects_api() {
     let projects = Projects::new().await;
     let client = common::client();
-    for operation in ["prepare", "original", "check"] {
+    for operation in ["prepare", "original", "check", "activate", "uncertain"] {
         let response = client
             .post(format!("{}/gcode/{operation}", projects.api))
             .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
@@ -372,11 +380,7 @@ async fn the_staging_socket_is_not_a_second_public_projects_api() {
             .unwrap();
         assert_eq!(response.status(), 404);
     }
-    let private = reqwest::Client::builder()
-        .no_proxy()
-        .unix_socket(projects.directory.path().join("staging.sock"))
-        .build()
-        .unwrap();
+    let private = projects.private_client();
     assert_eq!(
         private
             .get("http://localhost/api/projects/library")
@@ -395,6 +399,12 @@ async fn the_staging_socket_is_not_a_second_public_projects_api() {
             .status(),
         401
     );
+}
+
+#[tokio::test]
+async fn private_hold_transitions_are_bound_to_an_existing_execution_and_never_rearm_it() {
+    let projects = Projects::new().await;
+    let private = projects.private_client();
     let profile = Uuid::new_v4();
     let plate = projects.upload(profile, Uuid::new_v4()).await;
     let post = |actor: Uuid, op: &str, job: Uuid| {
@@ -415,4 +425,13 @@ async fn the_staging_socket_is_not_a_second_public_projects_api() {
     );
     assert_eq!(post(profile, "original", job).await.unwrap().status(), 409);
     assert_eq!(projects.holds().await, 0);
+    assert_eq!(post(profile, "activate", job).await.unwrap().status(), 409);
+    assert_eq!(post(profile, "prepare", job).await.unwrap().status(), 200);
+    assert_eq!(post(profile, "uncertain", job).await.unwrap().status(), 409);
+    for operation in ["activate", "activate", "uncertain", "uncertain"] {
+        assert_eq!(post(profile, operation, job).await.unwrap().status(), 200);
+        assert_eq!(projects.holds().await, 1);
+    }
+    assert_eq!(post(profile, "activate", job).await.unwrap().status(), 409);
+    assert_eq!(post(profile, "original", job).await.unwrap().status(), 409);
 }

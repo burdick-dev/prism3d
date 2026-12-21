@@ -1,5 +1,8 @@
-//! Upload only. Never use a slicer filename, follow a Location header, or
-//! request that Moonraker start or queue the file.
+//! Staging never requests a start. Only a separate authorized dispatch may
+//! start the exact server-named file. Never follow redirects or retry writes.
+#[cfg(unix)]
+mod dispatch;
+
 use std::time::Duration;
 
 use bytes::Bytes;

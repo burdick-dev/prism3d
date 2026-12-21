@@ -1,3 +1,4 @@
+import { rotated } from "./camera";
 import { type FleetPrinter, type PersonalPrinter, personalPrinter } from "./fleet-printer";
 import type { Printer, PrinterModel } from "./printers";
 import { type Supplements, supplements } from "./prusa-supplements";
@@ -97,6 +98,13 @@ function matches(local: Printer, snapshot: PrusaPrinter) {
   );
 }
 
+/** Apply shared rotation before linking. A private Buddy3D override has its own orientation. */
+function sharedView(printer: Printer) {
+  const { camera, camera_rotation } = printer;
+  if (!camera || camera_rotation === undefined) return printer;
+  return { ...printer, camera: rotated(camera, camera_rotation) };
+}
+
 /** Only the server can associate machines. Match the exact local connection
  * revision too: an edit may already have arrived on the workshop stream. */
 export function combineFleet(
@@ -105,7 +113,7 @@ export function combineFleet(
   models: PrinterModel[] | null,
   now = Date.now(),
 ) {
-  const shared = printers ?? [];
+  const shared = (printers ?? []).map(sharedView);
   const fleet: FleetPrinter[] = [...shared];
   const links = new Map<string, PrusaLink>();
   let expires = Infinity;

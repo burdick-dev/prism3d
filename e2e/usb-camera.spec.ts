@@ -95,6 +95,10 @@ if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
     await page.getByLabel("API key").fill("idle-token");
     await page.getByRole("radio", { name: "USB camera" }).check();
     await page.getByRole("combobox", { name: "USB device" }).selectOption({ label: "USB test pattern" });
+    await page.getByRole("button", { name: "Test camera" }).click();
+    await expect(page.getByText(/640 × 360/)).toBeVisible();
+    const rotation = page.getByRole("combobox", { name: "Camera rotation" });
+    await rotation.selectOption("90");
     await page.getByRole("button", { name: "Connect" }).click();
     const camera = page.getByRole("button", { name: "Camera on USB fixture" });
     await camera.click();
@@ -102,6 +106,7 @@ if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
     await expect
       .poll(() => image.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]))
       .toEqual([640, 360]);
+    await expect(image).toHaveCSS("transform", "matrix(0, 1, -1, 0, 0, 0)");
     await expect(page.getByText("USB camera · through Prism3D")).toBeVisible();
     const printers = await (await page.request.get("/api/printers")).json();
     const printer = printers.find((p: { name: string }) => p.name === "USB fixture");
@@ -117,6 +122,7 @@ if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
     await expect.poll(async () => (await frame()).equals(first)).toBe(false);
     await camera.click();
     await edit(page);
+    await expect(rotation).toHaveValue("90");
     await expect(page.getByRole("combobox", { name: "USB device" })).toHaveValue(devices[0].id);
     await page.getByRole("radio", { name: "Disabled" }).check();
     await page.getByRole("button", { name: "Save changes" }).click();

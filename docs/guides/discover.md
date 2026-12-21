@@ -127,6 +127,14 @@ As a workshop admin, use **Add printer** or **Printers → … → Edit printer*
 
 Use an address reachable from the Prism3D server, not `localhost`. Manual camera addresses cannot use loopback, link-local or cloud metadata destinations. Enter the final address, not a redirect. For a protected JPEG, use HTTPS and include the camera's own credentials in its URL; Prism3D does not copy the printer key or live camera password to the separate URL.
 
+### Test and rotate a shared camera
+
+In **Add printer** or **Edit printer**, use **Test camera** to check a URL or selected USB device without saving. In **Edit printer** you can also check a camera the printer lists or the built-in camera on a saved Bambu connection. Use **Test snapshot** to check a separate still address independently. The result describes one frame: its original dimensions, JPEG size and how long the check took. It isn't a frame-rate measurement.
+
+For a built-in Bambu camera, check the printer's power and network if it can't be reached. If the camera port refuses the connection, check **LAN Mode Liveview** on the printer and whether the network allows the displayed port. A refusal alone doesn't prove that Liveview is off. If the port opens but no picture arrives, check the LAN access code and try again. For a certificate error, verify the printer address and serial number.
+
+**Camera rotation** turns the picture clockwise for everyone viewing that printer in Prism3D. Choose **0°**, **90°**, **180°** or **270°**, then save. **Camera default** follows Moonraker's rotation, or uses 0° if none is reported. An explicit **0°** overrides Moonraker; its horizontal and vertical flips still apply. The display setting doesn't change the camera, the downloaded JPEG or stored finish photos.
+
 ### USB cameras on the Prism3D host
 
 Use a webcam connected to the **server**, not the phone or laptop displaying Prism3D. The default Compose stack has no camera devices. Choose one of the two optional setups below, not both. Keep any other Compose files your workshop normally uses in the command. Changing the printer service restarts monitoring, so do this between jobs.

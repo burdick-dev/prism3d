@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
 
@@ -46,6 +47,8 @@ pub struct Feed {
     head: Mutex<Vec<Piece>>,
     /// The newest picture a snapshot can be made from.
     still: Mutex<Option<Still>>,
+    /// A Bambu connection got as far as TCP. A subsequent timeout is not a closed port.
+    connected: AtomicBool,
 }
 
 impl Feed {
@@ -54,7 +57,16 @@ impl Feed {
             queue: Queue::new(BUDGET),
             head: Mutex::new(Vec::new()),
             still: Mutex::new(None),
+            connected: AtomicBool::new(false),
         }
+    }
+
+    pub(super) fn port_opened(&self) {
+        self.connected.store(true, Ordering::Relaxed);
+    }
+
+    pub(super) fn port_open(&self) -> bool {
+        self.connected.load(Ordering::Relaxed)
     }
 
     /// Keeps `still` as the newest picture a snapshot can be made from.

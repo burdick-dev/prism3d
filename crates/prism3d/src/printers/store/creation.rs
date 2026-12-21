@@ -11,6 +11,7 @@ use crate::printers::{Model, Protocol};
 pub(crate) struct NewPrinter<'a> {
     pub(in crate::printers) name: &'a str,
     pub(in crate::printers) location: Option<&'a str>,
+    pub(in crate::printers) camera_rotation: Option<i16>,
     pub(in crate::printers) target: Target<'a>,
     pub(in crate::printers) model: &'static Model,
 }
@@ -25,8 +26,9 @@ impl NewPrinter<'_> {
         let id = Uuid::new_v4();
         let revision = sqlx::query_scalar(
             "insert into printers (id, name, protocol, address, access_token, status, model,
-                                   access_user, serial, location, developer_mode, bambu_manual, prusa_hardware)
-             values ($1, $2, $6, $3, $4, 'connected', $5, $7, $8, $9, coalesce($10, 'unverified'), $11, $12)
+                                   access_user, serial, location, developer_mode, bambu_manual, prusa_hardware,
+                                   camera_rotation)
+             values ($1, $2, $6, $3, $4, 'connected', $5, $7, $8, $9, coalesce($10, 'unverified'), $11, $12, $13)
              returning connection_revision",
         )
         .bind(id)
@@ -41,6 +43,7 @@ impl NewPrinter<'_> {
         .bind(access.map(|(mode, _)| mode.as_str()))
         .bind(access.is_some_and(|(_, controls)| controls == BambuControls::Manual))
         .bind(hardware)
+        .bind(self.camera_rotation)
         .fetch_one(db)
         .await?;
         Ok(Connection {

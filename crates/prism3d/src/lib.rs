@@ -34,6 +34,18 @@ pub use sign_in::read_providers_file;
 pub use sign_in::session_cookie;
 pub use sign_in::setup_code;
 
+/// Protocol logs can include raw handshake headers, SDP, ICE credentials,
+/// media and complete RTSP URLs echoed by cameras (even at warning level).
+/// Keep them out even when RUST_LOG requests protocol tracing.
+pub fn safe_log_target(metadata: &tracing::Metadata<'_>) -> bool {
+    let target = metadata.target();
+    !target.starts_with("tungstenite::protocol")
+        && !target.starts_with("tungstenite::handshake")
+        && !target.starts_with("rtc::")
+        && !target.starts_with("rtc_")
+        && !target.starts_with("retina::")
+}
+
 /// The workshop settings key also protects Prusa grants.
 pub async fn checked_settings_key(
     pool: &PgPool,

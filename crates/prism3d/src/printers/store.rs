@@ -71,6 +71,7 @@ pub struct Printer {
     pub job_started_at: Option<f64>,
     /// When the door opened during the current job, in Unix seconds, while it is open.
     pub door_opened_at: Option<f64>,
+    pub(super) camera_rotation: Option<i16>,
     #[sqlx(flatten)]
     pub(super) external: super::camera::External,
     #[sqlx(flatten)]
@@ -87,7 +88,7 @@ macro_rules! printer_columns {
                     THEN connection_revision END AS connection_revision,
                 CASE WHEN protocol = 'bambu' THEN developer_mode END as developer_mode,
                 bambu_manual, details, errors, camera_url, camera_kind, snapshot_url, camera_revision, still_revision,
-                camera_source, automatic_camera, webcams, webcam_revision,
+                camera_source, automatic_camera, webcams, webcam_revision, camera_rotation,
                 extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared,
                 extract(epoch from offline_since)::float8 as offline_since,
                 CASE WHEN back_at > now() - interval '1 minute'
@@ -166,6 +167,8 @@ pub(super) struct Changes<'a> {
     /// Reached at a new address, key, or serial: perhaps another machine.
     pub reconnect: bool,
     pub camera: Option<super::inputs::CameraEdit>,
+    /// `None` keeps the override; `Some(None)` restores the camera default.
+    pub camera_rotation: Option<Option<i16>>,
     /// The revision whose credentials were used and, if restarting, the new session's revision.
     pub revision: Uuid,
     pub restart_as: Option<Uuid>,
@@ -194,6 +197,7 @@ pub(super) async fn update(
         target,
         reconnect,
         camera: _,
+        camera_rotation,
         revision,
         restart_as,
         observed_bambu_version,
@@ -212,6 +216,7 @@ pub(super) async fn update(
              webcams = CASE WHEN $14::uuid IS NOT NULL THEN NULL ELSE webcams END,
              automatic_camera = CASE WHEN $8 THEN NULL ELSE automatic_camera END,
              location = CASE WHEN $9 THEN $10 ELSE location END,
+             camera_rotation = CASE WHEN $16 THEN $17 ELSE camera_rotation END,
              connection_revision = coalesce($14, connection_revision),
              developer_mode = coalesce($12, developer_mode),
              bambu_manual = coalesce($13, bambu_manual and $14 is null)
@@ -234,6 +239,8 @@ pub(super) async fn update(
     .bind(bambu_manual)
     .bind(restart_as)
     .bind(observed_bambu_version)
+    .bind(camera_rotation.is_some())
+    .bind(camera_rotation.flatten())
     .execute(db)
     .await?;
     Ok(done.rows_affected() > 0)

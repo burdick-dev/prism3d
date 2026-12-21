@@ -43,7 +43,6 @@ mod one_spool;
 mod place_climate;
 mod place_edit;
 mod places;
-mod position_notes;
 mod print_usage;
 mod printer_moves;
 mod printer_places;

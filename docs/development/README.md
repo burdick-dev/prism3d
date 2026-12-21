@@ -483,7 +483,11 @@ The Spoolman-compatible API at `/spoolman` admits only the addresses on its allo
 
 Places uses the same move and RFID-link writes as a spool page. An unclaimed tag is included as `rfid_tag` on the `reported` spot, even if the spool there matches its color. A different RFID tag rules out the previous tagged occupant; only a known tag can identify a replacement automatically. A person can confirm the move without linking the tag. If they link it, the service verifies the loaded slot, links the tag and places the spool in one transaction, even if the report was processed earlier. The same rule applies when adding a spool with a tag.
 
-For an AMS position or external holder the picker sends `expected: {place, occupants}` (place code and spool codes in stock order). Both writes check that the user is still replacing the same occupants, returning 409 if not. A displaced spool keeps its home. These actions never operate a printer.
+An AMS or external holder has `readings` for its attached, reporting positions, independent of the spools recorded there. A reading identifies the `position` (null on a holder), `loaded`, `material`, `color`, `remaining` percentage, `linked_code` if a known RFID tag was read, and `seen_at`. A loaded position can have no details. Only a real empty report means empty; a holder without a sensor has no reading. The printer card and Places both use `printers.status = 'unavailable'` for offline, not `offline_since`, which remains set after recovery.
+
+The picker sends `expected: {place, occupants, seen_at}` (place code, spool codes in stock order, and the report time when available). Both writes check that the user is still replacing the same occupants and that the report hasn't changed, returning 409 if not. A percentage update refreshes the display but does not change `seen_at`, replay a move, or overwrite inventory grams. A displaced spool keeps its home. These actions never operate a printer.
+
+Run the printer service's migration `0050_position_reports.sql` before updating the filament service. Existing reports gain their percentages on the next successful poll.
 
 ## AI provider
 

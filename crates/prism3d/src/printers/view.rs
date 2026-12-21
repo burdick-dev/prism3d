@@ -53,6 +53,8 @@ pub(super) struct PrinterView {
     settable: Vec<String>,
     camera: Option<camera::View>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    camera_config: Option<camera::Config>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     camera_choices: Option<camera::Choices>,
     /// When Prism3D saw the last job end, in Unix seconds, or `None` when it did not see it end.
     job_ended_at: Option<f64>,
@@ -95,6 +97,7 @@ impl PrinterView {
         self.serial = None;
         self.has_token = false;
         self.camera_choices = None;
+        self.camera_config = None;
         if !member || !self.has_link_revision() {
             self.connection_revision = None;
         }
@@ -145,15 +148,18 @@ impl PrinterView {
             slots.iter_mut().for_each(|slot| filaments.describe(slot));
             slots
         });
-        let camera = camera::shown_for(
-            printer.camera_url.as_deref(),
+        let camera = printer.external.shown_for(
+            &printer.discovery,
             printer.model.as_deref(),
             &printer.address,
             printer.has_token,
-        )
-        .or_else(|| printer.discovery.view());
-        let camera_choices = (model.protocol == super::Protocol::Moonraker)
-            .then(|| printer.discovery.choices(printer.camera_url.is_some()));
+        );
+        let camera_config = printer.external.config();
+        let camera_choices = (model.protocol == super::Protocol::Moonraker).then(|| {
+            printer
+                .discovery
+                .choices(printer.external.camera_url.is_some())
+        });
         Self {
             id: printer.id,
             name: printer.name,
@@ -182,6 +188,7 @@ impl PrinterView {
             errors,
             settable,
             camera,
+            camera_config,
             camera_choices,
             job_ended_at: printer.job_ended_at,
             plate_cleared: printer.plate_cleared,

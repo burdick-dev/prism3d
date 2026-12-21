@@ -88,8 +88,7 @@ pub struct Cameras(Arc<Inner>);
 struct Inner {
     open: Mutex<HashMap<Key, Open>>,
     linger: Duration,
-    /// Without an overall timeout, which would cut an MJPEG stream short.
-    http: reqwest::Client,
+    fixture: Option<std::net::SocketAddr>,
     /// The port every Bambu printer's camera is reached on, in place of its model's own.
     bambu_port: Option<u16>,
     bambu_trust: BambuTrust,
@@ -112,33 +111,41 @@ impl Cameras {
     /// Cameras that stay open for `linger` after their last viewer leaves, so a person who
     /// closes and reopens the camera does not wait for it to connect again.
     pub fn new(linger: Duration) -> Self {
-        Self::reaching(linger, None, BambuTrust::default())
+        Self::reaching(linger, None, BambuTrust::default(), None)
+    }
+
+    /// An in-process fixture may resolve camera.invalid on exactly its
+    /// listener port. No environment variable or request can enable this.
+    pub fn with_fixture(linger: Duration, address: std::net::SocketAddr) -> Self {
+        assert!(address.ip().is_loopback());
+        Self::reaching(linger, None, BambuTrust::default(), Some(address))
     }
 
     /// Cameras as `new` gives them, but reaching every Bambu printer's camera, of either kind, on
     /// `bambu_port`, as a test's fake printer serves it.
     pub fn with_bambu_port(linger: Duration, bambu_port: u16) -> Self {
-        Self::reaching(linger, Some(bambu_port), BambuTrust::default())
+        Self::reaching(linger, Some(bambu_port), BambuTrust::default(), None)
     }
 
     /// A camera registry sharing `trust` with the printer sessions. It starts without any
     /// feeds or failures from the previous trust policy.
     #[must_use]
     pub fn trusting_bambu(self, trust: BambuTrust) -> Self {
-        Self::reaching(self.0.linger, self.0.bambu_port, trust)
+        Self::reaching(self.0.linger, self.0.bambu_port, trust, self.0.fixture)
     }
 
-    fn reaching(linger: Duration, bambu_port: Option<u16>, bambu_trust: BambuTrust) -> Self {
-        let http = reqwest::Client::builder()
-            .connect_timeout(WAIT)
-            .build()
-            .unwrap_or_default();
+    fn reaching(
+        linger: Duration,
+        bambu_port: Option<u16>,
+        bambu_trust: BambuTrust,
+        fixture: Option<std::net::SocketAddr>,
+    ) -> Self {
         Self(Arc::new(Inner {
             open: Mutex::new(HashMap::new()),
             linger,
             bambu_port,
             bambu_trust,
-            http,
+            fixture,
             salt: Uuid::new_v4(),
             failures: Mutex::new(HashMap::new()),
         }))
@@ -209,10 +216,10 @@ impl Cameras {
         let cameras = self.clone();
         let reading = feed.clone();
         let private = matches!(source, Source::Buddy { .. });
-        let no_linger = private || source.discovered();
+        let no_linger = private || source.discovered() || source.kind() == super::Kind::Snapshot;
         let task = tokio::spawn(async move {
             let failure = source
-                .read(&cameras.0.http, &cameras.0.bambu_trust, &reading)
+                .read(cameras.0.fixture, &cameras.0.bambu_trust, &reading)
                 .await;
             if !private {
                 cameras
@@ -293,7 +300,8 @@ mod tests {
     use super::*;
 
     fn entered(address: &str) -> Source {
-        Source::Entered(Url::parse(address).unwrap())
+        let url = Url::parse(address).unwrap();
+        Source::Entered(url.clone(), crate::printers::camera::kind(&url))
     }
 
     /// Cameras with one open `source` that reads nothing, so only viewers decide when it closes.

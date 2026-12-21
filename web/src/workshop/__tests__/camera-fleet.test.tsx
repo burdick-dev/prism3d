@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
-import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
+import { act, fireEvent, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { WorkshopScreen } from "../screen";
 import { printer } from "./fixtures";
 import { workshop } from "./workshop-api";
@@ -97,6 +97,26 @@ test("hiding no-camera printers changes the Cameras count but not the fleet filt
   expect(screen.getByRole("heading", { name: "Core" })).toBeTruthy();
 });
 
+test("a JPEG feed stays labelled as snapshots in a tile and floating window, without bypassing playback limits", async () => {
+  const jpeg = { ...lab, camera: { kind: "snapshot", shown: "https://camera.example" } } as const;
+  const { api, user } = openFleet({ live_feeds: "limited", max_live_feeds: 1 }, [atlas, jpeg]);
+  api.route("GET /api/printers/2/camera/snapshot", { body: "frame" });
+  await user.click(await screen.findByRole("button", { name: "Cameras" }));
+  await screen.findByRole("img", { name: "Snapshot from Lab" });
+  expect(tile("Lab").queryByRole("img", { name: "Camera snapshots" })).toBeNull();
+  await user.click(tile("Atlas").getByRole("button", { name: "Collapse camera, Atlas" }));
+  const image = tile("Lab").getByRole("img", { name: "Camera snapshots" });
+  fireEvent.load(image);
+  expect(tile("Lab").getByText("Snapshots · ~1 s")).toBeTruthy();
+  await user.click(tile("Lab").getByRole("button", { name: "Float camera, Lab" }));
+  expect(image.getAttribute("src")).toBeNull();
+  const viewer = within(screen.getByRole("region", { name: "Lab camera" }));
+  fireEvent.load(viewer.getByRole("img", { name: "Camera snapshots" }));
+  expect(viewer.getByText("Snapshots · ~1 s")).toBeTruthy();
+  expect(viewer.getByRole("button", { name: "Full screen" })).toBeTruthy();
+  expect(viewer.queryByText("Live")).toBeNull();
+});
+
 test("limited playback grants the next tile a live feed when the first collapses", async () => {
   const { api, user } = openFleet({ live_feeds: "limited", max_live_feeds: 1 });
   const photo = "/api/printers/2/camera/snapshot";
@@ -108,6 +128,19 @@ test("limited playback grants the next tile a live feed when the first collapses
   expect(tile("Lab").queryByRole("img", { name: "Live camera" })).toBeNull();
   await user.click(tile("Atlas").getByRole("button", { name: "Collapse camera, Atlas" }));
   expect(tile("Lab").getByRole("img", { name: "Live camera" })).toBeTruthy();
+});
+
+test("limited playback discards the previous still as soon as its source changes", async () => {
+  const { api, user, stream } = openFleet({ live_feeds: "limited", max_live_feeds: 1 });
+  const photo = "/api/printers/2/camera/snapshot";
+  api.route(`GET ${photo}`, { body: "frame" });
+  await user.click(await screen.findByRole("button", { name: "Cameras" }));
+  const image = await screen.findByRole("img", { name: "Snapshot from Lab" });
+  api.route(`GET ${photo}`, { status: 502 });
+  act(() => stream.send("printer", { ...lab, camera: { ...camera, still_revision: "replacement" } }));
+  await screen.findByText("Snapshot unavailable");
+  expect(image.isConnected).toBe(false);
+  expect(api.sent("GET", photo)).toHaveLength(2);
 });
 
 test("a failed snapshot explains that it is unavailable without opening another live feed", async () => {

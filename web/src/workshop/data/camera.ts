@@ -2,9 +2,20 @@ import type { CSSProperties } from "react";
 
 type CameraKind = "rtsp" | "mjpeg" | "webrtc";
 
+/** Admin-only editing hints. The secondary URL is represented only by its origin. */
+export type CameraConfig = {
+  custom: boolean;
+  kind: "auto" | "mjpeg" | "snapshot";
+  auto_snapshot?: boolean;
+  snapshot?: string;
+};
+
 /** Media presentation is public to viewers; discovery choices are admin-only. */
 export type Camera = {
-  kind: CameraKind | "unsupported";
+  kind: CameraKind | "snapshot" | "unsupported";
+  /** Opaque source identities; a new separate still need not interrupt video. */
+  revision?: string;
+  still_revision?: string;
   mjpeg_fallback?: boolean;
   /** A discovered name or the saved address without credentials and query. */
   shown: string;

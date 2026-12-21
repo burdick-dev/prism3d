@@ -88,6 +88,7 @@ impl<'a> NewPrinter<'a> {
         state: &AppState,
         mut tx: Transaction<'_, Postgres>,
         hardware: Option<[u8; 32]>,
+        camera: Option<inputs::CameraEdit>,
     ) -> ApiResult {
         if let Some(id) =
             store::prusalink_match(&mut tx, self.target.address, hardware, None).await?
@@ -98,6 +99,9 @@ impl<'a> NewPrinter<'a> {
             .insert(&mut *tx, None, hardware)
             .await
             .map_err(internal("insert PrusaLink printer"))?;
+        if let Some(change) = camera {
+            store::save_camera(&mut tx, connection.id, change).await?;
+        }
         tx.commit()
             .await
             .map_err(internal("commit PrusaLink printer"))?;

@@ -102,17 +102,130 @@ async fn until(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
     panic!("the printer never got there: {}", listed(app).await);
 }
 
+async fn camera_with_still(
+    count: Arc<AtomicUsize>,
+    opened: Arc<AtomicUsize>,
+) -> std::net::SocketAddr {
+    let routes = axum::Router::new()
+        .route(
+            "/live",
+            get(move || async move {
+                opened.fetch_add(1, Ordering::SeqCst);
+                "not the requested camera"
+            }),
+        )
+        .route(
+            "/frame",
+            get(move |headers: axum::http::HeaderMap| async move {
+                assert!(!headers.contains_key("authorization"));
+                count.fetch_add(1, Ordering::SeqCst);
+                let mut jpeg = Vec::new();
+                jpeg_encoder::Encoder::new(&mut jpeg, 85)
+                    .encode(&[90; 20 * 12 * 3], 20, 12, jpeg_encoder::ColorType::Rgb)
+                    .unwrap();
+                ([("content-type", "image/jpeg")], jpeg)
+            }),
+        );
+    common::serve_fake(routes).await.parse().unwrap()
+}
+
+async fn printing_with_still() -> (common::Database, App, Print, Arc<AtomicUsize>) {
+    let print: Print = Arc::new(Mutex::new(("printing", 0.98)));
+    let address = fake_moonraker(print.clone()).await;
+    let stills = Arc::new(AtomicUsize::new(0));
+    let streams = Arc::new(AtomicUsize::new(0));
+    let camera = camera_with_still(stills.clone(), streams.clone()).await;
+    let db = common::database().await;
+    let options = common::Options {
+        sessions: prism3d::Sessions::new(Duration::from_millis(50))
+            .photographing_every(Duration::from_millis(100)),
+        cameras: prism3d::Cameras::with_fixture(Duration::from_secs(10), camera),
+        ..common::Options::default()
+    };
+    let app = common::serve_with(&db.pool, options).await;
+    let port = camera.port();
+    let created = common::client()
+        .post(format!("{}/api/printers", app.url))
+        .json(
+            &json!({"name":"U1","model":"snapmaker-u1","address":address,
+            "camera":format!("http://maker:fixture@camera.invalid:{port}/live"),
+            "snapshot_url":format!("http://camera.invalid:{port}/frame")}),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let printer = until(&app, |_| stills.load(Ordering::SeqCst) >= 2).await;
+    assert_eq!(printer["camera"]["kind"], "mjpeg");
+    (db, app, print, streams)
+}
+
+#[tokio::test]
+async fn disabling_the_camera_discards_an_already_taken_finish_candidate() {
+    let (db, app, print, _) = printing_with_still().await;
+    let printer = listed(&app).await;
+    let id = printer["id"].as_str().unwrap();
+    let response = common::client()
+        .post(format!("{}/api/printers/{id}", app.url))
+        .json(&json!({"name":"U1","model":"snapmaker-u1","address":printer["address"],"camera_source":"disabled"}))
+        .send().await.unwrap();
+    assert_eq!(response.status(), 204);
+    *print.lock().unwrap() = ("complete", 1.0);
+    until(&app, |p| p["job_state"] == "complete").await;
+    // The first complete poll is visible just before the session publishes.
+    // Wait for its successor to prove that publication has finished.
+    wait_for_next_poll(&db).await;
+    assert!(listed(&app).await["finish_photo"].is_null());
+}
+
+#[tokio::test]
+async fn the_separate_jpeg_endpoint_supplies_finish_photos_without_opening_video() {
+    let (_db, app, print, streams) = printing_with_still().await;
+    *print.lock().unwrap() = ("complete", 1.0);
+    let done = until(&app, |p| p["finish_photo"].is_string()).await;
+    let url = format!(
+        "{}/api/printers/{}/finish-photo?image={}",
+        app.url,
+        done["id"].as_str().unwrap(),
+        done["finish_photo"].as_str().unwrap()
+    );
+    let bytes = common::client()
+        .get(url)
+        .send()
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 20);
+    assert_eq!(streams.load(Ordering::SeqCst), 0);
+}
+
+async fn wait_for_next_poll(db: &common::Database) {
+    let seen = || {
+        sqlx::query_scalar::<_, String>("select seen_at::text from printers").fetch_one(&db.pool)
+    };
+    let first = seen().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while seen().await.unwrap() == first {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn a_finished_job_keeps_the_newest_photo_of_its_last_stretch() {
     let print: Print = Arc::new(Mutex::new(("printing", 0.5)));
     let address = fake_moonraker(print.clone()).await;
     let opened = Arc::new(AtomicUsize::new(0));
-    let camera = camera(opened.clone()).await;
+    let camera: std::net::SocketAddr = camera(opened.clone()).await.parse().unwrap();
     let db = common::database().await;
     let options = common::Options {
         sessions: prism3d::Sessions::new(Duration::from_millis(50))
             .photographing_every(Duration::from_millis(100)),
-        cameras: prism3d::Cameras::new(Duration::ZERO),
+        cameras: prism3d::Cameras::with_fixture(Duration::ZERO, camera),
         ..common::Options::default()
     };
     let app = common::serve_with(&db.pool, options).await;
@@ -128,7 +241,7 @@ async fn a_finished_job_keeps_the_newest_photo_of_its_last_stretch() {
         .unwrap();
     let id = created["id"].as_str().unwrap().to_string();
     let mut edited = body.clone();
-    edited["camera"] = json!(format!("http://{camera}/stream"));
+    edited["camera"] = json!(format!("http://camera.invalid:{}/stream", camera.port()));
     let saved = common::client()
         .post(format!("{}/api/printers/{id}", app.url))
         .json(&edited)

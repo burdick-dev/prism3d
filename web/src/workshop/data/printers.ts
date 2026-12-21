@@ -1,5 +1,5 @@
 import { materialName } from "../../material";
-import type { Camera, CameraChoices } from "./camera";
+import type { Camera, CameraChoices, CameraConfig } from "./camera";
 import type { Details, NozzleInfo } from "./details";
 import { needsPerson, type PrinterError } from "./errors";
 import type { FleetPrinter } from "./fleet-printer";
@@ -101,6 +101,7 @@ export type Printer = {
   settable?: string[];
   camera?: Camera | null;
   camera_choices?: CameraChoices;
+  camera_config?: CameraConfig;
   /** When Prism3D saw the last job end, in Unix seconds; null when it did not see it end. */
   job_ended_at?: number | null;
   /** Whether a person has said the plate is clear since the last job ended. */

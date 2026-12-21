@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { render as member } from "../../__tests__/as-member";
 import { STREAM } from "../data/changes";
+import { combineFleet, snapshotSource } from "../data/prusa-links";
 import { successfulPrinterList } from "../data/query";
 import { WorkshopScreen } from "../screen";
 import { coreOneModel, printer } from "./fixtures";
@@ -120,6 +121,47 @@ test("linked cards use the private binding when local or cloud readings lead, ev
   await photoUrl();
   expect(api.sent("POST", photo).map(({ body }) => body)).toEqual([target, target]);
   expect(successfulPrinterList()).toEqual([{ ...local, status: "unavailable" }]);
+});
+
+test("Connect waits for a linked printer's camera settings, but not for an unlinked printer", () => {
+  const standalone = { ...core, id: crypto.randomUUID() };
+  const pending = combineFleet(null, [linked, standalone], null);
+  expect(snapshotSource(pending.fleet[0], pending.links)).toBeUndefined();
+  expect(snapshotSource(pending.fleet[1], pending.links)).toBe(standalone);
+});
+
+test("a PrusaLink camera replaces the cloud photo across layouts and status fallback", async () => {
+  const { api, click, stream } = open(linked, [local]);
+  await screen.findByText(/PrusaLink \+ Prusa Connect · synced/);
+  await click(view.name);
+  const url = await photoUrl();
+  const withCamera = { ...local, camera: { kind: "rtsp", shown: "rtsp://camera.local/live" } };
+  await act(async () => stream.send("printer", withCamera));
+  await screen.findByRole("button", { name: `Camera on ${local.name}` });
+  expect(resolveObjectURL(url)).toBeUndefined();
+  expect(screen.queryByRole("img", image)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh snapshot" })).toBeNull();
+  expect(screen.queryByText("Private · Prusa Connect")).toBeNull();
+  await click("Compact");
+  expect(screen.queryByRole("button", view)).toBeNull();
+  await click("Cameras");
+  expect(screen.queryByRole("button", view)).toBeNull();
+  await click("Cards");
+  await act(async () => stream.send("printer", { ...withCamera, status: "unavailable" }));
+  await screen.findByText(/Prusa Connect only · synced/);
+  expect(screen.queryByRole("button", view)).toBeNull();
+  await act(async () => stream.send("printer", local));
+  await screen.findByRole("button", view);
+  expect(screen.queryByRole("img", image)).toBeNull();
+  expect(api.sent("POST", photo)).toHaveLength(1);
+});
+
+test("a linked PrusaLink camera suppresses cloud snapshots even with a private Buddy3D override", async () => {
+  const { api } = open({ ...linked, ...buddy }, [{ ...local, camera: { kind: "mjpeg", shown: "" } }]);
+  await screen.findByRole("button", { name: `Camera on ${local.name}` });
+  await screen.findByText(/PrusaLink \+ Prusa Connect/);
+  expect(screen.queryAllByRole("button", view)).toHaveLength(0);
+  expect(api.sent("POST", photo)).toEqual([]);
 });
 
 test("a failed Buddy3D stream leaves a distinct manual choice, not an automatic cloud fallback", async () => {

@@ -54,7 +54,10 @@ fn neither_another_binding_nor_a_shared_camera_can_supply_cached_frames() {
         original,
         key(id, Url::parse("rtsp://127.0.0.2/live").unwrap())
     );
-    assert_ne!(original, Source::Entered(url).key(salt));
+    assert_ne!(
+        original,
+        Source::Entered(url, crate::printers::camera::Kind::Rtsp).key(salt)
+    );
 }
 
 #[tokio::test(start_paused = true)]

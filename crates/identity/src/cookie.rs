@@ -245,6 +245,31 @@ mod tests {
     }
 
     #[test]
+    fn truncated_and_malformed_session_cookies_are_rejected() {
+        let key = new_key();
+        for value in ["", "YQ", "not valid base64"] {
+            assert!(open_session(&key, value).is_none());
+        }
+    }
+
+    #[test]
+    fn existing_passkey_sessions_keep_the_credential_and_grant_version() {
+        let key = new_key();
+        let credential = Uuid::new_v4();
+        let profile = Uuid::new_v4();
+        let previous = serde_json::json!({
+            "way": { "Passkey": credential },
+            "profile_id": profile,
+            "version": 8,
+            "exp": super::now() + 300,
+        });
+        let session = open_session(&key, &super::seal(&key, &previous)).unwrap();
+        assert_eq!(session.way, super::Way::Passkey(credential));
+        assert_eq!(session.profile_id, profile);
+        assert_eq!(session.version, 8);
+    }
+
+    #[test]
     fn a_host_key_needs_at_least_32_bytes_and_uses_only_the_first_32() {
         use super::{STANDARD, decode_key};
         use base64::Engine;

@@ -68,6 +68,10 @@ impl Device {
                 "/printer/objects/list",
                 get(async || Json(json!({"result":{"objects":[]}}))),
             )
+            .route(
+                "/server/webcams/list",
+                get(async || Json(json!({"result":{"webcams":[]}}))),
+            )
             .route("/server/files/upload", post(upload))
             .route("/server/files/gcodes/{name}", get(download))
             .route(

@@ -89,11 +89,12 @@ function hasLocationDestination({ external, root }: Partial<StorageLocation>) {
   return (external === null || isDestination(external)) && (root === null || typeof root === "string");
 }
 
-export function useStorageSettings() {
+export function useStorageSettings(enabled = true) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   const query = useQuery(
     {
       queryKey: key,
+      enabled,
       queryFn: ({ signal }) => request({ signal }),
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,

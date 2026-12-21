@@ -71,7 +71,6 @@ async fn slot_place(
     printer: uuid::Uuid,
     slot: &Slot,
 ) -> Result<Option<SlotPlace>, sqlx::Error> {
-    printer_places::sync(pool).await?;
     if let Some(unit) = slot.unit_id {
         // An AMS that was unplugged keeps its printer and unit id, so the one attached wins.
         let ams: Option<(uuid::Uuid, String, String)> = sqlx::query_as(concat!(
@@ -149,7 +148,11 @@ struct Tagged {
 async fn slot(
     State(state): State<AppState>,
     Query(slot): Query<Slot>,
+    axum::Extension(access): axum::Extension<crate::access::Inventory>,
 ) -> Result<Response, Failure> {
+    if access.can_edit && slot.printer.is_some() {
+        printer_places::sync(&state.pool).await?;
+    }
     let tagged = match (slot.tag_kind.as_deref(), slot.tag.as_deref()) {
         (Some(kind), Some(tag)) if !tag.trim().is_empty() => {
             sqlx::query_as::<_, Tagged>(concat!(

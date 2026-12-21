@@ -30,14 +30,34 @@ pub(super) struct Cleared {
 pub(super) async fn cleared(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<Cleared>,
 ) -> ApiResult<StatusCode> {
-    if store::clear_plate(&state.pool, id, body.ended_at)
+    let caller = crate::sign_in::current_session(&state, &headers)
+        .await
+        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let mut tx = state
+        .pool
+        .begin()
+        .await
+        .map_err(internal("begin plate clearance"))?;
+    if super::access::hold_operation(&caller, id, &mut tx)
+        .await
+        .map_err(internal("verify printer access"))?
+        .is_none()
+    {
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
+    }
+    if store::clear_plate(&mut tx, id, body.ended_at)
         .await
         .map_err(internal("plate cleared"))?
     {
+        tx.commit()
+            .await
+            .map_err(internal("commit plate clearance"))?;
         return Ok(StatusCode::NO_CONTENT);
     }
+    drop(tx);
     let saved = store::printer(&state.pool, id)
         .await
         .map_err(internal("printer lookup"))?;

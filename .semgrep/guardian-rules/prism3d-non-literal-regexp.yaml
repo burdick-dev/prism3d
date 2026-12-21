@@ -1,0 +1,26 @@
+rules:
+  - id: prism3d-non-literal-regexp
+    message: >-
+      Semgrep CI flags function arguments used as regular expressions
+      (javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp).
+      Match literal text or use a fixed pattern instead.
+    metadata:
+      source: https://semgrep.dev/r/javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+      license: Semgrep Rules License v1.0
+    severity: WARNING
+    languages: [javascript, typescript]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              function ... (...,$ARG,...) {...}
+          - focus-metavariable: $ARG
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new RegExp($ARG, ...)
+              - pattern: RegExp($ARG, ...)
+          - pattern-not: RegExp("...", ...)
+          - pattern-not: new RegExp("...", ...)
+          - pattern-not: RegExp(/.../, ...)
+          - pattern-not: new RegExp(/.../, ...)

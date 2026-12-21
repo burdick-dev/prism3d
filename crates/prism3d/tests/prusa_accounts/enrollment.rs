@@ -541,6 +541,10 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
     assert_eq!(history.status(), StatusCode::NOT_FOUND);
     let controls = client
         .post(format!("{url}/{id}/controls"))
+        .header(
+            header::COOKIE,
+            common::admin_cookie(&db.pool, w.provider).await,
+        )
         .json(&json!({"control":"pause"}))
         .send()
         .await

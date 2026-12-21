@@ -195,17 +195,19 @@ fn fan_refusal(refusal: fans::Refusal) -> ApiError {
 pub(super) async fn send(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<ControlBody>,
 ) -> ApiResult<StatusCode> {
-    let automatic = body.automatic;
+    let caller = crate::sign_in::current_session(&state, &headers)
+        .await
+        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let automatic = body.automatic != Some(false);
     let control = requested(&state, id, body).await?;
-    let sent = if automatic == Some(false) {
-        state.sessions.send(id, control).await
-    } else {
-        state.sessions.send_automatic(id, control).await
-    };
-    match sent {
+    match state.sessions.send(id, control, automatic, caller).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(SendError::Forbidden | SendError::Control(ControlError::Forbidden)) => {
+            Err(ApiError::Status(StatusCode::FORBIDDEN))
+        }
         Err(SendError::NotWatched) => Err(ApiError::Status(StatusCode::NOT_FOUND)),
         Err(SendError::Control(ControlError::Refused)) => Err(ApiError::Conflict("refused")),
         Err(SendError::Control(ControlError::Unsupported)) => {

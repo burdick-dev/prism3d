@@ -35,7 +35,7 @@ async fn service() -> Service {
         pool: postgres.pool.clone(),
         _postgres: postgres,
         address,
-        client: reqwest::Client::new(),
+        client: crate::support::workshop_client("member"),
     }
 }
 

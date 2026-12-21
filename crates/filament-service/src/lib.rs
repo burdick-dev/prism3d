@@ -9,6 +9,7 @@
 //! this service issued to the clients registered in settings (ADR 0021). The proxy forwards it only
 //! while sign-in is required.
 
+mod access;
 mod ams_drying;
 mod api_clients;
 mod api_token;
@@ -293,10 +294,7 @@ fn app(
         changes,
         tailscale,
     };
-    Router::new()
-        .route("/api/filament/health", get(health))
-        .merge(api_clients::routes())
-        .merge(api_token::routes())
+    let inventory = Router::new()
         .merge(catalog::routes())
         .merge(changes::routes())
         .merge(import_commit::routes())
@@ -306,12 +304,22 @@ fn app(
         .merge(labels::routes())
         .merge(place_climate::routes())
         .merge(spools::routes())
-        .merge(spoolman::routes(state.clone()))
+        .merge(printer_slot::routes())
+        .merge(rfid_tags::routes())
+        .route_layer(axum::middleware::from_fn(access::inventory));
+    let settings = Router::new()
+        .merge(api_clients::routes())
+        .merge(spoolman::addresses::routes())
         .merge(trusted_proxies::routes())
         .merge(tailscale::routes())
-        .merge(printer_slot::routes())
+        .route_layer(axum::middleware::from_fn(access::administration));
+    Router::new()
+        .route("/api/filament/health", get(health))
+        .merge(inventory)
+        .merge(settings)
+        .merge(spoolman::routes(state.clone()))
+        .merge(api_token::routes())
         .merge(public_api::routes())
-        .merge(rfid_tags::routes())
         .merge(web::routes(web_root, state.clone()))
         .with_state(state)
 }

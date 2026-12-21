@@ -47,6 +47,7 @@ impl Sessions {
     async fn recovery_command(&self, id: Uuid, intent: Intent) -> Result<View, Error> {
         let commands = self.commands(id).map_err(|error| match error {
             SendError::NotWatched => Error::NotWatched,
+            SendError::Forbidden => Error::Denied,
             SendError::Control(_) => Error::Unreachable,
         })?;
         let (reply, answer) = oneshot::channel();

@@ -1,5 +1,6 @@
 import "./card.css";
 import { type ReactNode, useId } from "react";
+import { useAccess } from "../../access";
 import { noDetails } from "../data/details";
 import { doorRaised, printerMessages, ranOutSlot } from "../data/errors";
 import type { FleetPrinter } from "../data/fleet-printer";
@@ -23,7 +24,7 @@ import { CardNozzles } from "./readings";
 import { LastTemperatures, Temperatures } from "./temperatures";
 
 export type CardActions = CardControlActions & {
-  onEdit: () => void;
+  onEdit?: () => void;
   onRemove: () => void;
   /** Sets a heater's target; the setter shows a refusal. */
   onSetTemperature?: (heater: string, target: number) => Promise<Outcome>;
@@ -36,6 +37,17 @@ export type CardActions = CardControlActions & {
 };
 
 export type CameraSlot = { feed: ReactNode; open: boolean; onToggle: () => void };
+
+function ViewOnly({ printer }: { printer: Printer }) {
+  const access = useAccess();
+  if (access.role !== "member") return null;
+  const restricted = access.printer_ids !== null && !access.printer_ids.includes(printer.id);
+  return (
+    <p className="quiet">
+      {restricted ? "View only · Printer access restricted" : "View only · No verified print owner"}
+    </p>
+  );
+}
 
 /** Without `actions` the card only shows the printer; with them it offers its menu and controls. */
 export function PrinterCard({
@@ -90,6 +102,7 @@ export function PrinterCard({
         />
       ) : null}
       <ControlAccess printer={printer} onEdit={actions?.onEdit} />
+      {!actions && <ViewOnly printer={printer} />}
       <CardJob
         printer={printer}
         state={state}
@@ -143,11 +156,11 @@ export function PrinterCardFrame({
         </div>
         <div className="card-tools">
           {cameraButton}
-          {menu ? (
+          {menu?.onEdit || connection ? (
             <CardMenu
               name={printer.name}
-              onEdit={menu.onEdit}
-              onRemove={menu.onRemove}
+              onEdit={menu?.onEdit}
+              onRemove={menu?.onEdit && menu.onRemove}
               shared={!!shared}
               connection={connection}
             />

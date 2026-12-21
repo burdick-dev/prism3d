@@ -18,7 +18,7 @@ type Props = {
   position: number | null;
   name: string;
   spools: Chip[];
-  choose: () => void;
+  choose?: () => void;
 };
 
 /** Keep the printer's exact swatch and percentage distinct from the recorded spool and grams. */
@@ -63,11 +63,11 @@ function Mismatch({ reading, spools, choose }: Props & { reading: PrinterReading
         <Link className="place-reported" href={`/filament/spools/${review.code}`}>
           Review mismatch →
         </Link>
-      ) : (
+      ) : choose ? (
         <button type="button" className="place-reported" onClick={choose}>
           {reading.linked_code ? `Use RFID spool ${reading.linked_code}` : "Review mismatch →"}
         </button>
-      )}
+      ) : null}
     </>
   );
 }
@@ -78,6 +78,12 @@ export function SlotContents(props: Props) {
   const reading = readingAt(place, position);
   if (reading && slotState(place, position) === "Mismatch") return <Mismatch {...props} reading={reading} />;
   if (reading?.loaded && !spools.length) {
+    if (!choose)
+      return (
+        <div className="slot-loaded">
+          <ReportTile reading={reading} />
+        </div>
+      );
     return (
       <button type="button" className="slot-loaded" onClick={choose}>
         <ReportTile reading={reading} />
@@ -102,17 +108,21 @@ function ManualHolder({ spools, choose, name }: Props) {
       {spools.length ? (
         <>
           <Chips spools={spools} />
-          <button type="button" className="text-link" onClick={choose}>
-            Change spool
-          </button>
+          {choose ? (
+            <button type="button" className="text-link" onClick={choose}>
+              Change spool
+            </button>
+          ) : null}
         </>
-      ) : (
+      ) : choose ? (
         <button type="button" className="place-empty" aria-label={`Assign a spool to ${name}`} onClick={choose}>
           No spool assigned
         </button>
+      ) : (
+        <span className="place-empty">No spool assigned</span>
       )}
       <p className="place-note">
-        This printer doesn’t report what’s on its holder. Its card shows the spool you assign here.
+        This printer doesn’t report what’s on its holder. Its card shows the spool assigned here.
       </p>
     </>
   );
@@ -124,16 +134,23 @@ function WithoutLoad({ place, position, spools, choose, name }: Props) {
   return (
     <>
       {spools.length ? <Chips spools={spools} /> : null}
-      {reported ? (
+      {reported && choose ? (
         <button type="button" className="place-reported" onClick={choose}>
           {reportedLine(reported)}
         </button>
+      ) : reported ? (
+        <span className="place-reported">{reportedLine(reported)}</span>
       ) : null}
-      {!spools.length && !reported ? (
-        <button type="button" className="place-empty" aria-label={`Assign a spool to ${name}`} onClick={choose}>
-          {unknown ? "Assign a spool" : "Empty"}
-        </button>
-      ) : null}
+      {!spools.length && !reported ? <EmptySlot choose={choose} name={name} unknown={!!unknown} /> : null}
     </>
+  );
+}
+
+function EmptySlot({ choose, name, unknown }: Pick<Props, "choose" | "name"> & { unknown: boolean }) {
+  if (!choose) return <span className="place-empty">{unknown ? "Not reported" : "Empty"}</span>;
+  return (
+    <button type="button" className="place-empty" aria-label={`Assign a spool to ${name}`} onClick={choose}>
+      {unknown ? "Assign a spool" : "Empty"}
+    </button>
   );
 }

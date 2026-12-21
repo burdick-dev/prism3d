@@ -1,6 +1,8 @@
 //! What is on a printer's plate after a job: when Prism3D saw the job end, and Plate cleared.
 
-mod common;
+#[path = "common/mod.rs"]
+mod anonymous;
+use anonymous::equipment as common;
 
 use std::sync::Arc;
 use std::sync::Mutex;

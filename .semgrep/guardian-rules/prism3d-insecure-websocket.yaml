@@ -1,0 +1,15 @@
+rules:
+  - id: prism3d-insecure-websocket
+    message: >-
+      Semgrep CI flags unencrypted WebSocket URLs
+      (javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket).
+      Use WSS for remote connections and an explicit loopback host for local test servers.
+    metadata:
+      source: https://semgrep.dev/r/javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket
+      license: Semgrep Rules License v1.0
+    severity: ERROR
+    languages: [regex]
+    patterns:
+      - pattern-regex: \bws:\/\/
+      - pattern-not-inside: \bws:\/\/localhost.*
+      - pattern-not-inside: \bws:\/\/127.0.0.1.*

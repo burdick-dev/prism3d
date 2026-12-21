@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { render, screen } from "../../../__tests__/as-admin";
 import { AiProviders } from "../section";
 import { anthropic, key, ollama, path, providersApi } from "./fixtures";
 
@@ -8,7 +8,7 @@ async function choose(kind: string) {
   const user = userEvent.setup();
   render(<AiProviders />);
   await user.click(await screen.findByRole("button", { name: "Add a provider" }));
-  await user.click(screen.getByRole("button", { name: new RegExp(`^${kind}(?!-)`) }));
+  await user.click(screen.getByRole("button", { name: (label) => label === kind || label.startsWith(`${kind} `) }));
   return user;
 }
 

@@ -18,7 +18,7 @@ import {
 import type { Shelf } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useShelf } from "../data/use-spools";
-import { Attribution, Sections } from "../frame";
+import { Attribution, Sections, StockChange } from "../frame";
 import { InfoTip } from "../info-tip";
 import { Link } from "../link";
 import { ChipRows } from "./chip-rows";
@@ -56,11 +56,15 @@ export function MySpools({ search }: { search: string }) {
           </h1>
           {narrow ? null : <p>Your spools, where they are, and how much is left.</p>}
         </div>
-        <SpoolsActions narrow={narrow} />
+        <StockChange>
+          <SpoolsActions narrow={narrow} />
+        </StockChange>
       </header>
       <Sections current="My spools" />
       {error ? <Banner>{error}</Banner> : null}
-      <Suggested onLinked={() => refresh(keys.shelf)} />
+      <StockChange>
+        <Suggested onLinked={() => refresh(keys.shelf)} />
+      </StockChange>
       {shelf ? <CountTiles counts={shelf.counts} filters={filters} change={change} /> : null}
       <div className="spool-tools">
         <span className="spool-search">

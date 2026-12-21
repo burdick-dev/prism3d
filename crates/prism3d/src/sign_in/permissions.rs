@@ -3,17 +3,20 @@
 mod bootstrap;
 mod grants;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::IntoResponse;
-use axum::{Json, Router, routing::get};
-use serde::Serialize;
+use axum::{
+    Json, Router,
+    routing::{get, put},
+};
+use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{cookie::Session, passkey_store, policy, session};
 use crate::app::AppState;
-use crate::error::{ApiError, internal};
+use crate::error::{ApiError, ApiResult, internal};
 
 pub(super) use bootstrap::confirm;
 pub use bootstrap::{nominate, recovery_code, roster};
@@ -22,7 +25,7 @@ pub use grants::{Grant, change};
 
 /// Only the server constructs an access decision. Neither a cookie nor an
 /// inbound profile header carries a role or printer scope.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "role", rename_all = "lowercase")]
 pub enum Access {
     Guest,
@@ -99,7 +102,79 @@ pub enum Error {
 }
 
 pub(super) fn routes() -> Router<AppState> {
-    Router::new().route("/api/session/permissions", get(preview))
+    Router::new()
+        .route("/api/session/permissions", get(preview))
+        .route("/api/people/{id}/access", put(update))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "role", rename_all = "lowercase", deny_unknown_fields)]
+enum Assignment {
+    Admin {
+        version: i64,
+    },
+    Member {
+        version: i64,
+        // Missing scope must not silently grant every printer.
+        #[serde(deserialize_with = "Option::deserialize")]
+        printer_ids: Option<Vec<Uuid>>,
+    },
+    Suspended {
+        version: i64,
+    },
+}
+
+async fn update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(target): Path<Uuid>,
+    Json(body): Json<Assignment>,
+) -> ApiResult<StatusCode> {
+    if session::current_session(&state, &headers).await.is_none() {
+        return Err(ApiError::Status(StatusCode::UNAUTHORIZED));
+    }
+    let (version, grant) = match body {
+        Assignment::Admin { version } => (version, Grant::Admin),
+        Assignment::Member {
+            version,
+            printer_ids,
+        } => (version, Grant::Member(printer_ids)),
+        Assignment::Suspended { version } => (version, Grant::Suspended),
+    };
+    let result = change(&state, &headers, target, version, grant).await;
+    match result {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(Error::Denied) => Err(ApiError::Status(StatusCode::FORBIDDEN)),
+        Err(Error::LastAdmin) => Err(ApiError::Conflict(
+            "Keep at least one Admin who can sign in.",
+        )),
+        Err(Error::Conflict) => Err(ApiError::Conflict(
+            "Access changed. Review the latest settings.",
+        )),
+        Err(Error::Database(error)) => Err(ApiError::internal("change workshop access", error)),
+    }
+}
+
+pub(crate) async fn begin(
+    state: &AppState,
+    headers: &HeaderMap,
+    action: Action,
+) -> ApiResult<sqlx::PgTransaction<'static>> {
+    let caller = session::current_session(state, headers)
+        .await
+        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let mut tx = state
+        .pool
+        .begin()
+        .await
+        .map_err(internal("check permissions"))?;
+    if !hold(&mut tx, &caller, action)
+        .await
+        .map_err(internal("hold permission"))?
+    {
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
+    }
+    Ok(tx)
 }
 
 async fn preview(
@@ -122,37 +197,49 @@ pub async fn current(state: &AppState, headers: &HeaderMap) -> Result<Option<Acc
     access(&mut db, session.profile_id, session.version).await
 }
 
-/// Recheck an authenticated request's admin rights on the write transaction.
+/// Recheck an already authenticated request on the write transaction.
 /// Don't take another pool connection while this one is held.
-pub(crate) async fn hold_admin(
+pub(crate) async fn recheck(
     state: &AppState,
     headers: &HeaderMap,
     db: &mut PgConnection,
+    action: Action,
 ) -> Result<bool, sqlx::Error> {
     let Some(caller) = session::named_cookie(headers, session::SESSION_COOKIE)
         .and_then(|value| super::cookie::open_session(&state.session_key, &value))
     else {
         return Ok(false);
     };
-    hold(db, &caller, Action::Administer).await
+    hold(db, &caller, action).await
 }
 
 /// Profile first, then the exact credential. Both locks outlive the
 /// decision so the write and a concurrent revocation are serialized.
-pub(super) async fn hold(
+pub(crate) async fn hold(
     db: &mut PgConnection,
     caller: &Session,
     action: Action,
 ) -> Result<bool, sqlx::Error> {
+    Ok(hold_grant(db, caller, action).await?.is_some())
+}
+
+/// Workers can see newer job state at dispatch. Keep the verified grant
+/// available for that decision without another database lookup.
+pub(crate) async fn hold_grant(
+    db: &mut PgConnection,
+    caller: &Session,
+    action: Action,
+) -> Result<Option<Access>, sqlx::Error> {
     if caller.expired() {
-        return Ok(false);
+        return Ok(None);
     }
     let Some(actor) = access(db, caller.profile_id, caller.version).await? else {
-        return Ok(false);
+        return Ok(None);
     };
-    Ok(actor.allows(action)
+    Ok((actor.allows(action)
         && passkey_store::hold_way(db, caller.way, caller.profile_id).await?
         && !caller.expired())
+    .then_some(actor))
 }
 
 pub(crate) async fn hold_observed_print(

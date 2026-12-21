@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
+import { render as member } from "../../../__tests__/as-member";
 import { fakeApi } from "../../../__tests__/fake-api";
 import {
   authorize,
@@ -13,6 +14,7 @@ import {
   target,
 } from "../../../settings/connected-accounts/__tests__/fixtures";
 import { u1Model } from "../../__tests__/fixtures";
+import { WorkshopScreen } from "../../screen";
 import { AddPrinter } from "../add-printer";
 import { AddPrusa } from "../add-prusa";
 
@@ -59,6 +61,26 @@ test("Add printer offers Prusa Connect independently of local models and goes st
   expect(api.sent("POST", `${path}/printers`)[0].body).toEqual(target);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(cancelled).toBe(true);
+});
+
+test("a Member returns to personal printer review without gaining shared setup", async () => {
+  window.history.replaceState(null, "", `/?prusa=connected&prusa_id=${garage.id}`);
+  const api = fakeApi({ [read]: { body: saved }, [discover]: result, "GET /api/printers": { body: [] } });
+  member(<WorkshopScreen />);
+  expect(await screen.findByRole("checkbox", { name: /Blue/ })).toBeTruthy();
+  expect(window.location.search).toBe("");
+  expect(api.sent("POST", `${path}/printers`)[0].body).toEqual(target);
+  await userEvent.setup().click(screen.getByRole("button", { name: /Fleet/ }));
+  await screen.findByRole("heading", { name: "Printers" });
+  expect(screen.queryByRole("button", { name: "Add printer" })).toBeNull();
+});
+
+test("a Member sees cancellation feedback when returning to Printers", async () => {
+  window.history.replaceState(null, "", "/?prusa=cancelled");
+  fakeApi({ [read]: { body: saved } });
+  member(<WorkshopScreen />);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/cancelled/);
+  expect(window.location.search).toBe("");
 });
 
 test("returning to Printers consumes the callback once, and focus clears the old profile's discovery", async () => {

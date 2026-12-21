@@ -1,12 +1,13 @@
-import { type ReactNode, useContext } from "react";
+import type { ReactNode } from "react";
 import { materialName } from "../../material";
 import type { Climate } from "../data/place-climate";
 import { byMaterial, type Chip, type PlaceCard, placeSummary } from "../data/places";
 import { colorKey } from "../data/spools";
 import { condensed, gridOf } from "../data/spots";
+import { StockChange } from "../frame";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
-import { Assign } from "./assign-spool";
+import { useAssign } from "./assign-spool";
 import { PlaceClimate } from "./climate";
 import { PLACE_CODE } from "./place-code";
 import { Chips, PlaceGrid } from "./place-grid";
@@ -103,25 +104,27 @@ export function StorageCard({
   onEdit: (place: PlaceCard) => void;
   onDry: (place: PlaceCard, spools: Chip[]) => void;
 }) {
-  const assign = useContext(Assign);
+  const assign = useAssign(place, null);
   const links = (
     <p className="place-links">
       <Link className="text-link" href={placeHref(place.code) + PLACE_CODE} aria-label={`Code for ${place.name}`}>
         Code
       </Link>
-      {place.kind === "dryer" ? (
-        <button
-          type="button"
-          className="text-link"
-          aria-label={`Record drying in ${place.name}`}
-          onClick={() => onDry(place, place.spools)}
-        >
-          Record drying
+      <StockChange>
+        {place.kind === "dryer" ? (
+          <button
+            type="button"
+            className="text-link"
+            aria-label={`Record drying in ${place.name}`}
+            onClick={() => onDry(place, place.spools)}
+          >
+            Record drying
+          </button>
+        ) : null}
+        <button type="button" className="text-link" onClick={() => onEdit(place)}>
+          Edit
         </button>
-      ) : null}
-      <button type="button" className="text-link" onClick={() => onEdit(place)}>
-        Edit
-      </button>
+      </StockChange>
     </p>
   );
   return (
@@ -129,13 +132,8 @@ export function StorageCard({
       <Head name={place.name} href={placeHref(place.code)} summary={placeSummary(place)} links={links} />
       <PlaceClimate climate={climate} />
       <StoredSpools place={place} narrow={narrow} />
-      {place.kind === "dryer" ? (
-        <button
-          type="button"
-          className="place-empty"
-          aria-label={`Add a spool to ${place.name}`}
-          onClick={() => assign({ place, position: null })}
-        >
+      {place.kind === "dryer" && assign ? (
+        <button type="button" className="place-empty" aria-label={`Add a spool to ${place.name}`} onClick={assign}>
           Add a spool
         </button>
       ) : null}

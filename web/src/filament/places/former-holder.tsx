@@ -2,6 +2,7 @@ import { useState } from "react";
 import { changed, type Target } from "../data/assignment";
 import type { Chip, PlaceCard } from "../data/places";
 import { listedText } from "../data/spool-names";
+import { StockChange } from "../frame";
 import { SpoolDialog } from "../spool-page/dialog";
 import { Confirm } from "./assign-spool";
 import { SpoolChip } from "./place-grid";
@@ -15,14 +16,16 @@ export function FormerHolder({ place, holders }: { place: PlaceCard; holders: Pl
         <div className="place-chips" key={chip.id}>
           <SpoolChip chip={chip} />
           {holders.length ? (
-            <button
-              type="button"
-              className="text-link"
-              aria-label={`Move to printer… ${chip.code}`}
-              onClick={() => select(chip)}
-            >
-              Move to printer…
-            </button>
+            <StockChange>
+              <button
+                type="button"
+                className="text-link"
+                aria-label={`Move to printer… ${chip.code}`}
+                onClick={() => select(chip)}
+              >
+                Move to printer…
+              </button>
+            </StockChange>
           ) : null}
         </div>
       ))}
@@ -30,7 +33,9 @@ export function FormerHolder({ place, holders }: { place: PlaceCard; holders: Pl
         This holder is no longer connected. Spools stay here until you move them, even if another printer has the same
         name.
       </p>
-      {spool ? <PickHolder place={place} holders={holders} spool={spool} close={() => select(null)} /> : null}
+      <StockChange>
+        {spool ? <PickHolder place={place} holders={holders} spool={spool} close={() => select(null)} /> : null}
+      </StockChange>
     </>
   );
 }

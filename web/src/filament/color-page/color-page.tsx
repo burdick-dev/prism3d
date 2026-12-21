@@ -7,7 +7,7 @@ import { fromOf } from "../data/printer-slot";
 import { useColor } from "../data/use-catalog";
 import { printTiles, sizeName, Tiles } from "../filament-page/settings";
 import { YourSpools } from "../filament-page/your-spools";
-import { Attribution } from "../frame";
+import { Attribution, StockChange } from "../frame";
 import { LabelCard, toLabel } from "../label-card";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
@@ -67,9 +67,11 @@ export function ColorPage({ id, search = "" }: { id: string; search?: string }) 
           <button type="button" className="pill secondary" onClick={toLabel}>
             Print label
           </button>
-          <Link className="pill primary" href={addSpoolHref(filament.id, color.id, fromOf(search))}>
-            Add a spool
-          </Link>
+          <StockChange>
+            <Link className="pill primary" href={addSpoolHref(filament.id, color.id, fromOf(search))}>
+              Add a spool
+            </Link>
+          </StockChange>
         </div>
       </header>
       <div className="color-columns">

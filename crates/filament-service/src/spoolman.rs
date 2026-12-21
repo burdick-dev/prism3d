@@ -6,7 +6,7 @@
 //! contract in `api/spoolman/`; one it does not serve answers 404 in Spoolman's shape.
 
 mod about;
-mod addresses;
+pub(crate) mod addresses;
 mod changing;
 mod feed;
 mod filaments;
@@ -45,9 +45,9 @@ use crate::AppState;
 use crate::Failure;
 use crate::caller_address;
 
-/// The settings routes for the allowlist, and `/spoolman` behind it.
+/// `/spoolman` behind its own allowlist, separate from workshop settings.
 pub fn routes(state: AppState) -> Router<AppState> {
-    let api = Router::new()
+    Router::new()
         .route("/spoolman/api/v1/", get(everything).fallback(unserved))
         .route("/spoolman/api/v1/info", get(about::info).fallback(unserved))
         .route(
@@ -121,8 +121,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
         )
         .route("/spoolman", any(unserved))
         .route("/spoolman/{*rest}", any(unserved))
-        .route_layer(from_fn_with_state(state, admitted));
-    addresses::routes().merge(api)
+        .route_layer(from_fn_with_state(state, admitted))
 }
 
 /// An answer in Spoolman's shape, `{"message": …}`.

@@ -258,7 +258,7 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
   for (const name of [shelf, dryer, "Holding"]) {
     await where.getByRole("button", { name: "Move" }).click();
     const move = page.getByRole("dialog", { name: /^Move spool [A-HJKMNP-Z2-9]{5}( \(.*\))?$/ });
-    await move.getByRole("radio", { name: new RegExp(name) }).check();
+    await move.getByRole("radio", { name }).check();
     await move.getByRole("button", { name: "Move", exact: true }).click();
     if (name === shelf) {
       await expect(move.getByRole("button", { name: "Moving…" })).toBeVisible();
@@ -275,9 +275,7 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
   await expect(where.getByText(shelf, { exact: true })).toBeVisible();
 
   await page.goto("/filament/places");
-  await expect(
-    page.getByRole("region", { name: shelf }).getByRole("link", { name: new RegExp(` · ${code}\\b`) }),
-  ).toBeVisible();
+  await expect(page.getByRole("region", { name: shelf }).getByRole("link", { name: `· ${code}` })).toBeVisible();
 });
 
 // A place's code is on its page (#123 step 5.5.5); its QR link is that page's own address.
@@ -359,9 +357,9 @@ test("a person records drying for a spool in a dryer, corrects it, and sees it o
   await card.getByRole("button", { name: `Add a spool to ${dryer}` }).click();
   const search = page.getByRole("dialog", { name: `Add a spool to ${dryer}` });
   await search.getByRole("searchbox", { name: "Find a spool" }).fill(code);
-  await search.getByRole("button", { name: new RegExp(` · ${code}\\b`) }).click();
+  await search.getByRole("button", { name: `· ${code}` }).click();
   await page.getByRole("button", { name: "Move here" }).click();
-  await expect(card.getByRole("link", { name: new RegExp(` · ${code}\\b`) })).toBeVisible();
+  await expect(card.getByRole("link", { name: `· ${code}` })).toBeVisible();
   await page.goto("/filament/spools?in=dryers");
   await page.getByRole("combobox", { name: "Place" }).selectOption({ label: dryer });
   await page.getByRole("listitem").filter({ hasText: code }).getByRole("link").first().click();
@@ -375,7 +373,7 @@ test("a person records drying for a spool in a dryer, corrects it, and sees it o
   await record.getByRole("textbox", { name: "Time" }).fill("6");
   await record.getByRole("button", { name: "Save drying" }).click();
   await expect(record).toBeHidden();
-  await expect(drying.getByText(new RegExp(`· ${dryer}$`))).toBeVisible();
+  await expect(drying.getByText(`· ${dryer}`)).toBeVisible();
   await expect(drying.getByText("55 °C · 6 h")).toBeVisible();
   await expect(page.getByRole("region", { name: "Purchase details" }).getByText("Last dried")).toBeVisible();
 
@@ -660,14 +658,14 @@ test("on order, a row opens its spool and the rest of the page still works", asy
   const list = page.getByRole("region", { name: "On order" });
   await expect(list.getByRole("listitem")).toHaveCount(2);
   await list.getByRole("link", { name: `Receive ${first}` }).click();
-  await expect(page).toHaveURL(new RegExp(`/filament/receive\\?.*${first}`));
+  await expect(page).toHaveURL(`/filament/receive?spools=${first}`);
   await expect(page.getByRole("radio", { name: "Holding" })).toBeChecked();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Without labels" }).click();
   await expect(page.getByRole("region", { name: `${first} is now in stock` }).getByText("Holding")).toBeVisible();
   await page.goto("/filament/places");
   const holding = page.getByRole("region", { name: "Holding" });
-  await expect(holding.getByRole("link", { name: new RegExp(` · ${first}\\b`) })).toBeVisible();
+  await expect(holding.getByRole("link", { name: `· ${first}` })).toBeVisible();
 
   await page.goto(`/filament/spools?ordered=true&q=${tag}`);
   await expect(page.getByRole("region", { name: "On order" }).getByRole("listitem")).toHaveCount(1);

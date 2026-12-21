@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render as guest, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { render } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import { STREAM } from "../data/changes";
@@ -46,17 +47,29 @@ const path = "/api/filament/spools/ABCDE/place";
 const places = "GET /api/filament/places";
 const dialog = () => within(screen.getByRole("dialog"));
 
-async function open(holders: PlaceCard[]) {
+async function open(holders: PlaceCard[], mount = render) {
   window.history.replaceState(null, "", "/filament/places");
   const api = fakeApi({
     [places]: { body: { places: [former, ...holders], not_placed: [] } },
     "GET /api/filament/reusable-spools": { body: { reusable_spools: [] } },
   });
   const stream = api.stream(STREAM);
-  render(<FilamentApp />);
+  mount(<FilamentApp />);
   const removed = within(await screen.findByRole("region", { name: former.name }));
   return { api, stream, removed, user: userEvent.setup() };
 }
+
+test("guests can see manual assignments but cannot move, assign or replace a spool", async () => {
+  const { removed } = await open(
+    [current, { ...current, code: "ALT", name: "Other External", spools: [white] }],
+    guest,
+  );
+  expect(removed.getByRole("link", { name: /Black · ABCDE/ })).toBeTruthy();
+  expect(removed.queryByRole("button", { name: /Move to printer/ })).toBeNull();
+  expect(screen.getByText("No spool assigned")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /White · FGHJK/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Assign a spool|Change spool/ })).toBeNull();
+});
 
 test("recover a spool from a removed printer onto its current manual holder", async () => {
   const { api, user, removed } = await open([current, sensed]);

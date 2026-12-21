@@ -8,6 +8,6 @@ export function providerPicker() {
 export async function chooseProvider(user: ReturnType<typeof userEvent.setup>, name: string) {
   const picker = providerPicker();
   if (picker.getAttribute("aria-expanded") === "false") await user.click(picker);
-  await user.click(screen.getByRole("radio", { name: new RegExp(`^${name} ·`) }));
+  await user.click(screen.getByRole("radio", { name: (label) => label.startsWith(`${name} ·`) }));
   await user.click(screen.getByRole("button", { name: "Done" }));
 }

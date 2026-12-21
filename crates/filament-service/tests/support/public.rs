@@ -19,6 +19,7 @@ pub struct Client {
 pub async fn client(service: &Service, scopes: &[&str]) -> Client {
     let registered: Value = reqwest::Client::new()
         .post(service.url("/api/filament/clients"))
+        .header("x-prism3d-role", "admin")
         .header("x-prism3d-profile", PROFILE)
         .json(&json!({ "name": format!("Client {}", uuid::Uuid::new_v4()), "scopes": scopes }))
         .send()
@@ -56,6 +57,7 @@ pub async fn client(service: &Service, scopes: &[&str]) -> Client {
 pub async fn revoke(service: &Service, client: &Client) {
     let response = reqwest::Client::new()
         .delete(service.url(&format!("/api/filament/clients/{}", client.id)))
+        .header("x-prism3d-role", "admin")
         .header("x-prism3d-profile", PROFILE)
         .send()
         .await

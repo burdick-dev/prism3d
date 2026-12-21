@@ -1,8 +1,10 @@
+import { useAccess } from "../../access";
 import { Banner } from "../../ui";
 import { shortDay } from "../data/drying";
 import { day, money, weight } from "../data/format";
 import { whereLines } from "../data/places";
 import type { Spool } from "../data/spools";
+import { StockChange } from "../frame";
 
 /**
  * Where the spool is, and the way back to its storage (Figma 143:2311, 150:2532, 154:2601). The
@@ -29,16 +31,18 @@ export function WhereItIs({
       {where.explain ? <p className="spool-note">{where.explain}</p> : null}
       {error ? <Banner>{error}</Banner> : null}
       {spool.archived_at ? null : (
-        <div className="spool-where-actions">
-          <button type="button" className="pill secondary" disabled={returning} onClick={onMove}>
-            Move
-          </button>
-          {where.home ? (
-            <button type="button" className="pill secondary" disabled={returning} onClick={onReturn}>
-              Return to its home
+        <StockChange>
+          <div className="spool-where-actions">
+            <button type="button" className="pill secondary" disabled={returning} onClick={onMove}>
+              Move
             </button>
-          ) : null}
-        </div>
+            {where.home ? (
+              <button type="button" className="pill secondary" disabled={returning} onClick={onReturn}>
+                Return to its home
+              </button>
+            ) : null}
+          </div>
+        </StockChange>
       )}
     </section>
   );
@@ -50,6 +54,7 @@ type Row = [label: string, value: string | null];
 
 /** What was paid, when, where and for how much filament; the lot, and when it was last dried. */
 export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void }) {
+  if (useAccess().role === "guest") return null;
   const purchase: Row[] = [
     ["Price", price(spool)],
     ["Purchased on", spool.bought_on ? day(spool.bought_on) : null],

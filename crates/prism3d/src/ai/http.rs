@@ -155,6 +155,7 @@ async fn read(State(state): State<AppState>, SignedIn(profile): SignedIn) -> Api
 async fn add(
     State(state): State<AppState>,
     SignedIn(profile): SignedIn,
+    headers: axum::http::HeaderMap,
     form: Result<Json<Form>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
@@ -169,6 +170,7 @@ async fn add(
     };
     let checked = Checked::of(&sent)?;
     let owner = checked.owner(profile, sent_key(sent.key).is_some());
+    let permission = provider_write(&state, &headers, owner).await?;
     let bound = Bound {
         id: Uuid::new_v4(),
         owner,
@@ -181,7 +183,7 @@ async fn add(
         owner,
         ..checked.writing(&state, sealed.as_deref())
     };
-    let outcome = store::add(&state.pool, bound.id, &writing)
+    let outcome = store::add(permission, bound.id, &writing)
         .await
         .map_err(error::internal("add an AI provider"))?;
     Ok((StatusCode::CREATED, Json(saved(outcome)?)).into_response())
@@ -190,11 +192,13 @@ async fn add(
 async fn change(
     State(state): State<AppState>,
     SignedIn(profile): SignedIn,
+    headers: axum::http::HeaderMap,
     Path(id): Path<Uuid>,
     form: Result<Json<Edit>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
     let current = editable(&state, profile, id, form.revision).await?;
+    let permission = provider_write(&state, &headers, current.owner).await?;
     let sent = Sent {
         kind: current.kind,
         address: form.address.as_deref(),
@@ -211,7 +215,7 @@ async fn change(
         keeps_key,
         ..checked.writing(&state, sealed.as_deref())
     };
-    let outcome = store::change(&state.pool, profile, id, form.revision, &writing)
+    let outcome = store::change(permission, profile, id, form.revision, &writing)
         .await
         .map_err(error::internal("change an AI provider"))?;
     Ok(Json(saved(outcome)?).into_response())
@@ -268,9 +272,15 @@ async fn saved_models(
 async fn remove(
     State(state): State<AppState>,
     SignedIn(profile): SignedIn,
+    headers: axum::http::HeaderMap,
     Path(id): Path<Uuid>,
 ) -> ApiResult {
-    let removed = store::remove(&state.pool, profile, id)
+    let current = store::one(&state.pool, profile, id)
+        .await
+        .map_err(error::internal("read AI provider ownership"))?
+        .ok_or(NOT_FOUND)?;
+    let permission = provider_write(&state, &headers, current.owner).await?;
+    let removed = store::remove(permission, profile, id)
         .await
         .map_err(error::internal("remove an AI provider"))?
         .ok_or(NOT_FOUND)?;
@@ -278,6 +288,18 @@ async fn remove(
         super::chatgpt::revoke(&state, &removed).await;
     }
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// A shared service can be used by Members but only configured by Admins.
+/// The owner is immutable; personal connections remain filtered by the store.
+async fn provider_write(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+    owner: Option<Uuid>,
+) -> ApiResult<sqlx::PgTransaction<'static>> {
+    use crate::permissions::Action;
+    let action = owner.map_or(Action::Administer, Action::Personal);
+    crate::permissions::begin(state, headers, action).await
 }
 
 /// A host on the network the person has not confirmed is a conflict the page answers by asking;

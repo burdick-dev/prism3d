@@ -17,7 +17,9 @@ use futures::StreamExt;
 use serde_json::Value;
 use serde_json::json;
 
-mod common;
+#[path = "common/mod.rs"]
+mod anonymous;
+use anonymous::equipment as common;
 
 /// The picture the camera shows the `open`th time it is opened.
 fn photo(open: usize) -> Vec<u8> {

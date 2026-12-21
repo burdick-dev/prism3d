@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { render, screen } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { today } from "../add-spool/form";
 import { FilamentApp } from "../app";

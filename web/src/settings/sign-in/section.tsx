@@ -15,8 +15,8 @@ export function SignInSettings() {
   return (
     <section className="settings-card sign-in-settings">
       <SettingsHeading title="Sign-in" scope="Workshop">
-        Require sign-in to keep the workshop to people with a profile. Providers come from the deployment's
-        configuration; there is nothing to save here.
+        With sign-in off, anyone who can reach this workshop can view printers, cameras, history and filament inventory.
+        Guests cannot operate equipment or change stock.
       </SettingsHeading>
       {notice ? <Banner>{notice}</Banner> : null}
       {read ? <Rows read={read} busy={busy} onToggle={() => void toggle(read)} /> : null}

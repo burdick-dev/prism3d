@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { render, screen, within } from "../../__tests__/as-admin";
 import { WorkshopScreen } from "../screen";
 import { coreOneModel, genericModel, printer, x1cModel } from "./fixtures";
 import { workshop } from "./workshop-api";

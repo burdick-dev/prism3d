@@ -1,4 +1,3 @@
-import { useContext } from "react";
 import type { Climate } from "../data/place-climate";
 import type { PlaceCard } from "../data/places";
 import {
@@ -13,8 +12,9 @@ import {
   printerSummary,
   slotState,
 } from "../data/printer-places";
+import { StockChange } from "../frame";
 import { Link } from "../link";
-import { Assign } from "./assign-spool";
+import { useAssign } from "./assign-spool";
 import { PlaceClimate } from "./climate";
 import { FormerHolder } from "./former-holder";
 import { Head, placeHref } from "./place-card";
@@ -48,7 +48,7 @@ function Cell({
   place?: PlaceCard;
   position?: number | null;
 }) {
-  const assign = useContext(Assign);
+  const choose = useAssign(place, position);
   const note = place && noteAt(place, position);
   const state = place && slotState(place, position);
   return (
@@ -59,13 +59,7 @@ function Cell({
       </h4>
       <PlaceClimate climate={climate} />
       {place ? (
-        <SlotContents
-          place={place}
-          position={position}
-          name={name}
-          spools={spools}
-          choose={() => assign({ place, position })}
-        />
+        <SlotContents place={place} position={position} name={name} spools={spools} choose={choose} />
       ) : (
         <Chips spools={spools} />
       )}
@@ -160,11 +154,18 @@ export function DetachedCard({
 }) {
   const links =
     place.kind === "ams" ? (
-      <p className="place-links">
-        <button type="button" className="text-link" aria-label={`Rename ${place.name}`} onClick={() => onRename(place)}>
-          Rename
-        </button>
-      </p>
+      <StockChange>
+        <p className="place-links">
+          <button
+            type="button"
+            className="text-link"
+            aria-label={`Rename ${place.name}`}
+            onClick={() => onRename(place)}
+          >
+            Rename
+          </button>
+        </p>
+      </StockChange>
     ) : null;
   return (
     <section className="place-card printer" aria-label={place.name}>

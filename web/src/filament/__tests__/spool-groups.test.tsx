@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
+import { render, screen } from "../../__tests__/as-member";
 import type { Group } from "../data/spools";
 import { SpoolGroups } from "../my-spools/group";
 import { listed } from "./spool-fixtures";

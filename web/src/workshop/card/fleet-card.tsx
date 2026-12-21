@@ -12,7 +12,7 @@ export type FleetCardData =
   | { printer: PersonalPrinter; personal: PrusaFleet }
   | {
       printer: Printer;
-      actions: CardActions;
+      actions?: CardActions;
       printTotal?: string;
       powerReading?: PrinterPowerReading;
       refreshPower: () => void;

@@ -6,6 +6,7 @@ use chrono::DateTime;
 use chrono::Utc;
 use serde::Serialize;
 use sqlx::PgPool;
+use sqlx::PgTransaction;
 use uuid::Uuid;
 
 /// A client in use, as settings lists it. Its secret is never read back.
@@ -35,7 +36,7 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Client>, sqlx::Error> {
 
 /// Adds a client, or answers `None` when a client in use already has its name.
 pub async fn register(
-    pool: &PgPool,
+    change: &mut PgTransaction<'_>,
     name: &str,
     scopes: &[String],
     secret_hash: &[u8],
@@ -48,7 +49,7 @@ pub async fn register(
     .bind(name)
     .bind(scopes)
     .bind(secret_hash)
-    .fetch_one(pool)
+    .fetch_one(&mut **change)
     .await;
     match added {
         Ok(client) => Ok(Some(client)),
@@ -65,21 +66,19 @@ fn name_taken(error: &sqlx::Error) -> bool {
 }
 
 /// Revokes a client in use and ends its tokens. `false` when no client in use has that id.
-pub async fn revoke(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
-    let mut change = pool.begin().await?;
+pub async fn revoke(change: &mut PgTransaction<'_>, id: Uuid) -> Result<bool, sqlx::Error> {
     let revoked = sqlx::query(
         "update api_clients set revoked_at = now() where id = $1 and revoked_at is null",
     )
     .bind(id)
-    .execute(&mut *change)
+    .execute(&mut **change)
     .await?
     .rows_affected()
         == 1;
     sqlx::query("delete from api_tokens where client_id = $1")
         .bind(id)
-        .execute(&mut *change)
+        .execute(&mut **change)
         .await?;
-    change.commit().await?;
     Ok(revoked)
 }
 

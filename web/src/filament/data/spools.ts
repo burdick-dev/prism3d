@@ -133,7 +133,8 @@ export type Spool = ListedSpool & {
   filament: (FilamentName & { density: number | null }) | null;
   /** Its filament's data sheet results, from the spool's own copy of the catalog. */
   datasheet: Measurement[];
-  bought_as: BoughtAs;
+  /** Purchase fields are redacted for monitoring-only requests. */
+  bought_as: BoughtAs | null;
   holder: Holder | null;
   bought_on: string | null;
   seller: string | null;

@@ -1,0 +1,9 @@
+# Supply an image built from the Dockerfile's filament target and the browser origin.
+image: ""
+publicUrl: ""
+
+# Existing Secret with DATABASE_URL and PRISM3D_SESSION_KEY for this installation.
+existingSecret: ""
+
+# Optional, separate Secret with providers.toml and its referenced client secret files.
+providersSecret: ""

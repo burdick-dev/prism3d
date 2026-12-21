@@ -5,4 +5,4 @@ mod spoolman_spools;
 mod spoolman_use;
 mod spoolman_writes;
 #[path = "../support/mod.rs"]
-mod support;
+pub mod support;

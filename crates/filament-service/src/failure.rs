@@ -9,6 +9,8 @@ use serde_json::json;
 
 #[derive(Debug)]
 pub enum Failure {
+    /// The caller no longer has permission to make this change.
+    Forbidden,
     /// The body could not be read as the form: not JSON (400), not sent as JSON (415), or a
     /// field of the wrong kind (422). Axum's status, in the same envelope as every other failure.
     Unreadable(StatusCode, String),
@@ -48,6 +50,7 @@ impl From<JsonRejection> for Failure {
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         let (status, message) = match self {
+            Self::Forbidden => return StatusCode::FORBIDDEN.into_response(),
             Self::Unreadable(status, message) => (status, message),
             Self::Refused(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
             Self::Conflict(message) => (StatusCode::CONFLICT, message),

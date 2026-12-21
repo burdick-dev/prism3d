@@ -2,12 +2,9 @@
 //! and answers the filament catalog bundled into the image (ADR 0018). It is the only writer of
 //! the spool tables, and never writes to the catalog.
 //!
-//! It is reached only through a trusted proxy, which checks admission before forwarding anything
-//! under `/filament` or `/api/filament/`. In the bundle `prism3d` answers that check. Standalone
-//! mode separates inventory from printers; it does not provide sign-in. The public API under
-//! `/api/filament/v1/` is the exception: its callers are integrations, which bring access tokens
-//! this service issued to the clients registered in settings (ADR 0021). The proxy forwards it only
-//! while sign-in is required.
+//! A private proxy supplies the client address. In the bundle it asks Prism3D to
+//! authenticate the browser. Standalone hosts run that same check locally.
+//! Integrations use scoped tokens or the Spoolman address allowlist, not sessions.
 
 mod access;
 mod ams_drying;
@@ -60,6 +57,7 @@ mod rfid_tags;
 mod spool_name;
 mod spoolman;
 mod spools;
+mod standalone;
 mod tag_links;
 mod tags;
 mod tailscale;
@@ -77,6 +75,7 @@ use axum::Router;
 use axum::http::header;
 use axum::routing::get;
 use filament::catalog::Catalog;
+use prism3d_identity::{Provider, cookie::SessionKey, public_origin};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -84,6 +83,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 pub use failure::Failure;
 pub use migrations::{MIGRATION_HISTORY, migrate, migrate_standalone};
 pub use mode::Mode;
+pub use standalone::permissions_command;
 
 /// What every request handler shares.
 #[derive(Clone)]
@@ -160,22 +160,6 @@ impl Settings {
     }
 }
 
-/// An `https://` origin, or `http://` on this machine, without a path or a trailing slash; `None`
-/// for anything else. It is prism3d's rule for the same setting, so the labels' QR codes open the
-/// address prism3d serves.
-fn public_origin(value: &str) -> Option<String> {
-    let trimmed = value.trim().trim_end_matches('/');
-    let url = url::Url::parse(trimmed).ok()?;
-    let loopback = matches!(url.host_str()?, "localhost" | "127.0.0.1" | "[::1]");
-    let bare = url.username().is_empty()
-        && url.password().is_none()
-        && url.path() == "/"
-        && url.query().is_none()
-        && url.fragment().is_none();
-    let scheme = url.scheme() == "https" || (url.scheme() == "http" && loopback);
-    (bare && scheme).then(|| trimmed.to_string())
-}
-
 /// `prism3d`'s first migration created the tables this service's migrations change (ADR 0015), so
 /// the service waits for `prism3d` by refusing to start, and is restarted, until they exist.
 async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
@@ -191,14 +175,32 @@ async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
     }
 }
 
-/// Reads the catalog, connects, migrates, brings spools' copies of the catalog up to date and
-/// binds, in that order, so a failure in any of them stops startup before the service answers
-/// anything. Only the bundle applies the moves printers report (ADR 0019).
+/// Only the bundle may start without a local deployment key.
 pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String> {
-    // Until standalone has an authenticated ingress, only a local proxy may reach this listener.
-    if settings.mode == Mode::Standalone && !settings.bind.ip().is_loopback() {
-        return Err("standalone FILAMENT_BIND must be a loopback address".into());
+    if settings.mode == Mode::Standalone {
+        return Err("standalone Filament requires local sign-in configuration".into());
     }
+    let (listener, state) = prepare(settings).await?;
+    Ok((listener, app(state, &settings.web_root, None)))
+}
+
+/// Mount local authentication only on a standalone database. Never install a
+/// second login on the workshop or trust browser-supplied identity headers.
+pub async fn start_with_identity(
+    settings: &Settings,
+    key: SessionKey,
+    providers: Vec<Provider>,
+) -> Result<(TcpListener, Router), String> {
+    if settings.mode != Mode::Standalone {
+        return Err("bundled Filament uses Prism3D sign-in".into());
+    }
+    let (listener, state) = prepare(settings).await?;
+    let host = standalone::host(settings, state.pool.clone(), key, providers).await?;
+    Ok((listener, app(state, &settings.web_root, Some(host))))
+}
+
+/// Finish migrations and load the catalog before accepting any requests.
+async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), String> {
     let catalog = catalog::load(&settings.catalog)?;
     let pool = PgPool::connect(&settings.database_url)
         .await
@@ -238,7 +240,7 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
         changes,
         tailscale,
     };
-    Ok((listener, app(state, &settings.web_root)))
+    Ok((listener, state))
 }
 
 /// Opens the catalog in `folder` as startup does, and refuses a missing one, or one with an
@@ -265,8 +267,14 @@ pub fn check_catalog(folder: &Path) -> Result<String, String> {
 
 /// Reads the settings, starts, and serves until the server stops.
 pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), String> {
-    let settings = Settings::from_lookup(lookup)?;
-    let (listener, router) = start(&settings).await?;
+    let settings = Settings::from_lookup(&lookup)?;
+    let (listener, router) = match settings.mode {
+        Mode::Bundled => start(&settings).await?,
+        Mode::Standalone => {
+            let (key, providers) = standalone::configuration(lookup)?;
+            start_with_identity(&settings, key, providers).await?
+        }
+    };
     serve(listener, router).await
 }
 
@@ -287,10 +295,10 @@ pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str)
         changes: changes::Changes::default(),
         tailscale: tailscale::api::Api::new(tailscale::api::DEFAULT_API),
     };
-    app(state, web_root)
+    app(state, web_root, None)
 }
 
-fn app(state: AppState, web_root: &Path) -> Router {
+fn private_routes(state: &AppState) -> Router<AppState> {
     let inventory = Router::new()
         .merge(catalog::routes())
         .merge(changes::routes())
@@ -309,26 +317,38 @@ fn app(state: AppState, web_root: &Path) -> Router {
     } else {
         inventory
     };
-    let settings = Router::new()
-        .merge(api_clients::routes())
-        .merge(spoolman::addresses::routes())
+    let settings = spoolman::addresses::routes()
         .merge(trusted_proxies::routes())
         .merge(tailscale::routes())
         .route_layer(axum::middleware::from_fn(access::administration));
     inventory
         .route_layer(axum::middleware::from_fn(access::inventory))
         .merge(settings)
-        // The proxy strips cookies. Don't let a cache reuse a Member's
-        // purchase details or an Admin's settings for another visitor.
+}
+
+fn app(state: AppState, web_root: &Path, host: Option<prism3d_identity::Host>) -> Router {
+    let private = private_routes(&state);
+    let clients =
+        api_clients::routes().route_layer(axum::middleware::from_fn(access::administration));
+    let public = api_token::routes().merge(public_api::routes());
+    let pages = web::pages(web_root, state.clone());
+    let routes = match host {
+        Some(host) => standalone::routes(host, private, clients, public, pages),
+        None => private.merge(clients).merge(public).merge(pages),
+    };
+    routes
+        // Don't let a cache reuse a Member's purchase details or an Admin's settings.
         .route_layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
             header::HeaderValue::from_static("private, no-store"),
         ))
         .route("/api/filament/health", get(health))
         .merge(spoolman::routes(state.clone()))
-        .merge(api_token::routes())
-        .merge(public_api::routes())
-        .merge(web::routes(web_root, state.clone()))
+        // The login screen needs its scripts even when the app requires a session.
+        .nest_service(
+            "/filament/assets",
+            tower_http::services::ServeDir::new(web_root.join("assets")),
+        )
         .with_state(state)
 }
 

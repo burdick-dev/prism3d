@@ -101,7 +101,7 @@ async fn a_run_is_recorded_and_read_in_the_units_asked_for() {
 
 #[tokio::test]
 async fn standalone_clients_can_record_and_read_a_dryer_run() {
-    check_drying_run(support::standalone().await).await;
+    check_drying_run(support::local::required().await).await;
 }
 
 async fn check_drying_run(service: Service) {

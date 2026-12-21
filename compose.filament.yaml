@@ -1,0 +1,60 @@
+# Disposable standalone Filament, not an override for the workshop.
+name: prism3d-filament
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: filament
+      POSTGRES_DB: filament
+      # Only Filament joins this sandbox database's network.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    networks: [database]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "filament", "-d", "filament"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  filament:
+    build:
+      context: .
+      target: filament
+      args:
+        FILAMENT_CATALOG_REFERENCE: ${FILAMENT_CATALOG_REFERENCE:-}
+    environment:
+      FILAMENT_MODE: standalone
+      FILAMENT_BIND: 0.0.0.0:8080
+      DATABASE_URL: postgres://filament@postgres/filament
+      PRISM3D_PUBLIC_URL: ${FILAMENT_STANDALONE_PUBLIC_URL:-http://localhost:${FILAMENT_STANDALONE_PORT:-18080}}
+      PRISM3D_SESSION_KEY: ${FILAMENT_STANDALONE_SESSION_KEY:?Generate a separate session key for standalone Filament}
+      # Mount the file and its client secrets only here, not on the proxy.
+      PRISM3D_PROVIDERS_FILE: ${FILAMENT_STANDALONE_PROVIDERS_FILE:-}
+    networks: [default, database]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/filament/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  proxy:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:${FILAMENT_STANDALONE_PORT:-18080}:8081"
+    volumes:
+      - ./docker/filament/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      filament:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/api/filament/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+networks:
+  database:
+    internal: true

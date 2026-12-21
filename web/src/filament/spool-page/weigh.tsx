@@ -11,6 +11,7 @@ export const SCALE_FIELD = "spool-scale-reading";
 /** The holder as the Weight card reads it: "Its own spool · 145 g empty". */
 export function holderText(spool: Spool): string {
   const holder = spool.holder;
+  if (!holder && !spool.bought_as) return "Not known";
   if (!holder && spool.bought_as === "refill") return "None yet: bought as a refill";
   if (!holder) return "Its own spool · empty weight not known";
   const name = holder.kind === "own" ? "Its own spool" : holder.name;

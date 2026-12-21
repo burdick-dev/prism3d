@@ -1,0 +1,320 @@
+//! The standalone sign-in host, exercised without Prism3D or an external provider.
+
+use std::process::Command;
+
+use axum::{
+    Json, Router,
+    routing::{get, post},
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use filament_service::{Mode, Settings, start_with_identity};
+use prism3d_identity::{Secrets, cookie, profiles, sign_in};
+use reqwest::{Client, Response, Url, header, redirect::Policy};
+use serde_json::{Value, json};
+
+#[tokio::test]
+async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecting() {
+    let run = |key: Option<String>, file: Option<String>| {
+        filament_service::run(move |name| match name {
+            "FILAMENT_MODE" => Some("standalone".into()),
+            "DATABASE_URL" => Some("not a database url".into()),
+            "PRISM3D_PUBLIC_URL" => Some("http://localhost:18080".into()),
+            "PRISM3D_SESSION_KEY" => key.clone(),
+            "PRISM3D_PROVIDERS_FILE" => file.clone(),
+            _ => None,
+        })
+    };
+    for key in [None, Some(STANDARD.encode([0; 31])), Some("bad".into())] {
+        assert!(
+            run(key, None)
+                .await
+                .unwrap_err()
+                .starts_with("PRISM3D_SESSION_KEY")
+        );
+    }
+    let key = Some(STANDARD.encode([0; 32]));
+    let error = run(key.clone(), Some("/nonexistent/providers.toml".into()))
+        .await
+        .unwrap_err();
+    assert!(error.starts_with("PRISM3D_PROVIDERS_FILE"));
+    assert!(
+        run(key, None)
+            .await
+            .unwrap_err()
+            .starts_with("database connection failed")
+    );
+}
+
+fn command(database: &str, mode: &str, action: &str) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_filament-service"))
+        .args(["permissions", action])
+        .env("DATABASE_URL", database)
+        .env("FILAMENT_MODE", mode)
+        .output()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn standalone_recovery_command_is_local_to_a_migrated_installation() {
+    let db = test_support::postgres().await;
+    let run = |action| command(&db.url, "standalone", action);
+    assert!(!run("list").status.success());
+    filament_service::migrate_standalone(&db.pool)
+        .await
+        .unwrap();
+    assert!(!run("unknown").status.success());
+    assert!(!run("recover-admin").status.success());
+    sqlx::query("insert into profiles(id,name) values(gen_random_uuid(),'Ada')")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let list = run("list");
+    assert!(list.status.success());
+    let roster: Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(roster[0]["workshop_role"], "member");
+    let recovered = run("recover-admin");
+    assert!(recovered.status.success());
+    let code = String::from_utf8(recovered.stdout).unwrap();
+    assert!(
+        profiles::good_code(&db.pool, code.trim())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        !command(&db.url, "bundled", "recover-admin")
+            .status
+            .success()
+    );
+
+    let workshop = test_support::migrated_by_prism3d().await;
+    filament_service::migrate(&workshop.pool).await.unwrap();
+    assert!(
+        !command(&workshop.url, "standalone", "list")
+            .status
+            .success()
+    );
+}
+
+async fn provider() -> prism3d_identity::Provider {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let routes = Router::new()
+        .route(
+            "/token",
+            post(|| async { Json(json!({"access_token":"fixture"})) }),
+        )
+        .route("/me", get(|| async { Json(json!({"sub":"local-ada"})) }));
+    tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+    let file = format!(
+        r#"[providers.local]
+           name = "Local"
+           protocol = "oauth2"
+           client_id = "filament"
+           client_secret_env = "LOCAL_SECRET"
+           authorize_url = "http://{address}/authorize"
+           token_url = "http://{address}/token"
+           user_url = "http://{address}/me""#
+    );
+    let secrets = Secrets {
+        env: &|_| Some("fixture".into()),
+        ..Secrets::deployment()
+    };
+    prism3d_identity::read_providers(&file, &secrets)
+        .unwrap()
+        .remove(0)
+}
+
+fn cookie(response: &Response) -> &str {
+    response.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+}
+
+async fn join(client: &Client, base: &str, code: &str) -> String {
+    let choices: Value = client
+        .get(format!("{base}/api/sign-in"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(choices["setup"], true);
+    assert_eq!(choices["providers"][0]["name"], "Local");
+    assert!(!choices.to_string().contains("fixture"));
+    let start = client
+        .post(format!("{base}/login/join"))
+        .form(&[
+            ("code", code),
+            ("name", "Ada"),
+            ("provider", choices["providers"][0]["id"].as_str().unwrap()),
+            ("next", "/filament/places"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    let destination = Url::parse(start.headers()[header::LOCATION].to_str().unwrap()).unwrap();
+    let (_, state) = destination
+        .query_pairs()
+        .find(|(key, _)| key == "state")
+        .unwrap();
+    let callback = || {
+        client
+            .get(format!("{base}/login/callback"))
+            .query(&[("code", "mock"), ("state", state.as_ref())])
+            .header(header::COOKIE, cookie(&start))
+            .send()
+    };
+    let done = callback().await.unwrap();
+    assert_eq!(done.headers()[header::LOCATION], "/filament/places");
+    assert!(
+        !callback()
+            .await
+            .unwrap()
+            .headers()
+            .contains_key(header::SET_COOKIE)
+    );
+    cookie(&done).to_owned()
+}
+
+async fn host(
+    db: &test_support::Postgres,
+    key: cookie::SessionKey,
+    providers: Vec<prism3d_identity::Provider>,
+) -> String {
+    let mut settings = Settings::from_lookup(|name| match name {
+        "DATABASE_URL" => Some(db.url.clone()),
+        "PRISM3D_PUBLIC_URL" => Some("http://localhost:18080".into()),
+        "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
+        "FILAMENT_CATALOG" | "FILAMENT_WEB_ROOT" => Some("/nonexistent".into()),
+        _ => None,
+    })
+    .unwrap();
+    assert!(start_with_identity(&settings, key, vec![]).await.is_err());
+    settings.mode = Mode::Standalone;
+    let (listener, router) = start_with_identity(&settings, key, providers)
+        .await
+        .unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(filament_service::serve(listener, router));
+    base
+}
+
+fn session_key() -> cookie::SessionKey {
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).unwrap();
+    key
+}
+
+#[tokio::test]
+async fn standalone_expired_admin_session_is_never_a_grant() {
+    let db = test_support::postgres().await;
+    let key = session_key();
+    let base = host(&db, key, vec![provider().await]).await;
+    let client = Client::builder().redirect(Policy::none()).build().unwrap();
+    let code = profiles::setup_code(&db.pool).await.unwrap().unwrap();
+    let live = join(&client, &base, &code).await;
+    let (name, value) = live.split_once('=').unwrap();
+    let mut expired = cookie::open_session(&key, value).unwrap();
+    expired.exp = 0;
+    let stale = format!("{name}={}", expired.sealed(&key));
+    let places = format!("{base}/api/filament/places");
+    for (required, read, write) in [(false, 200, 403), (true, 401, 401)] {
+        let response = client
+            .post(format!("{base}/api/sign-in-policy"))
+            .header(header::COOKIE, &live)
+            .json(&json!({"required":required}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 204);
+        let get = client
+            .get(&places)
+            .header(header::COOKIE, &stale)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(get.status(), read);
+        let post = client
+            .post(&places)
+            .header(header::COOKIE, &stale)
+            .json(&json!({"kind":"shelf","name":"Store"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(post.status(), write);
+    }
+}
+
+#[tokio::test]
+async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
+    let db = test_support::postgres().await;
+    let providers = vec![provider().await];
+    let base = host(&db, session_key(), providers.clone()).await;
+    let client = Client::builder().redirect(Policy::none()).build().unwrap();
+    let root = client.get(&base).send().await.unwrap();
+    assert_eq!(root.headers()[header::LOCATION], "/filament");
+    let count: i64 = sqlx::query_scalar("select count(*) from join_codes where kind='setup'")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    let code = profiles::setup_code(&db.pool).await.unwrap().unwrap();
+    let session = join(&client, &base, &code).await;
+    let policy = client
+        .post(format!("{base}/api/sign-in-policy"))
+        .header(header::COOKIE, &session)
+        .json(&json!({"required": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(policy.status(), 204);
+    let page = || client.get(format!("{base}/filament/s/12?from=label&view=stock"));
+    let denied = page().send().await.unwrap();
+    assert_eq!(denied.status(), 303);
+    assert_eq!(
+        denied.headers()[header::LOCATION],
+        "/login?next=%2Ffilament%2Fs%2F12%3Ffrom%3Dlabel%26view%3Dstock"
+    );
+    // No web build was supplied: a permitted request reaches the file service.
+    assert_eq!(
+        page()
+            .header(header::COOKIE, &session)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    // A restored issuer keeps the existing account, not its revoked session.
+    assert!(sign_in::prepare(&db.pool, &[]).await.unwrap().is_none());
+    assert!(
+        sign_in::prepare(&db.pool, &providers)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let subject: String = sqlx::query_scalar("select subject from profile_sign_ins")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(subject, "local-ada");
+    assert_eq!(
+        page()
+            .header(header::COOKIE, &session)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        303
+    );
+    sqlx::query("alter table sign_in_policy rename to unavailable")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(page().send().await.unwrap().status(), 500);
+}

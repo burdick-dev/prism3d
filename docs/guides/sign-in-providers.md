@@ -63,4 +63,4 @@ Earlier versions kept providers, client secrets included, in the database, where
 
 ## Removing a provider
 
-Removing a provider from the file, then restarting, stops it being offered and ends the sessions it signed in. People keep the sign-ins linked to it: listing it again, with the same issuer, makes them work again. A profile cannot be removed while no one left could sign in, and a sign-in with a provider the file no longer lists does not count.
+Removing a provider from the file, then restarting, stops it being offered. When an issuer is no longer configured, the host invalidates its session links. Listing the same issuer again lets people sign in to their existing profiles, but does not restore their old sessions. A profile cannot be removed while no one left could sign in, and a sign-in with a provider the file no longer lists does not count.

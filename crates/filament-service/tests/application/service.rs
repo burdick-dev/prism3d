@@ -174,14 +174,16 @@ fn standalone_requires_explicit_mode_and_defaults_to_loopback() {
 }
 
 #[tokio::test]
-async fn standalone_refuses_a_public_listener_before_opening_the_database() {
+async fn standalone_cannot_start_in_proxy_identity_mode_even_on_loopback() {
     let mut standalone = settings("postgres://unused");
     standalone.mode = Mode::Standalone;
-    standalone.bind = "0.0.0.0:8080".parse().unwrap();
-    assert_eq!(
-        filament_service::start(&standalone).await.unwrap_err(),
-        "standalone FILAMENT_BIND must be a loopback address"
-    );
+    for address in ["0.0.0.0:8080", "127.0.0.1:8080"] {
+        standalone.bind = address.parse().unwrap();
+        assert_eq!(
+            filament_service::start(&standalone).await.unwrap_err(),
+            "standalone Filament requires local sign-in configuration"
+        );
+    }
 }
 
 #[tokio::test]
@@ -189,7 +191,11 @@ async fn standalone_starts_on_empty_postgres_and_never_falls_back_to_a_workshop(
     let standalone = test_support::postgres().await;
     let mut config = configured(&standalone.url, "standalone").unwrap();
     config.bind.set_port(0);
-    let (listener, router) = filament_service::start(&config).await.expect("start");
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).unwrap();
+    let (listener, router) = filament_service::start_with_identity(&config, key, vec![])
+        .await
+        .expect("start");
     let address = listener.local_addr().unwrap();
     tokio::spawn(filament_service::serve(listener, router));
     let response = reqwest::Client::new()
@@ -221,7 +227,9 @@ async fn standalone_starts_on_empty_postgres_and_never_falls_back_to_a_workshop(
     let workshop = test_support::migrated_by_prism3d().await;
     filament_service::migrate(&workshop.pool).await.unwrap();
     config.database_url.clone_from(&workshop.url);
-    let refused = filament_service::start(&config).await.unwrap_err();
+    let refused = filament_service::start_with_identity(&config, key, vec![])
+        .await
+        .unwrap_err();
     assert!(
         refused.starts_with("database migration failed"),
         "{refused}"

@@ -13,6 +13,7 @@ use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
 use crate::Failure;
+use crate::access::Admin;
 
 /// An entry as settings shows it: one address bare, a range with its prefix. For a `cidr` column
 /// named `network`.
@@ -82,7 +83,7 @@ pub struct Refusal {
 /// Adds an entry to `table` (a settings list with `id`, `network`, `name`, `created_at` and the
 /// `last` column) and answers 201 with it, or the refusal of the constraint that kept it out.
 pub async fn add<T>(
-    pool: &PgPool,
+    admin: Admin,
     table: &'static str,
     last: &'static str,
     (network, name): (String, String),
@@ -91,6 +92,7 @@ pub async fn add<T>(
 where
     T: for<'r> sqlx::FromRow<'r, PgRow> + Serialize + Send + Unpin,
 {
+    let mut tx = admin.begin().await?;
     let added: Result<T, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "insert into {table} (id, network, name) values ($1, network($2::inet), $3) \
          returning id, {SHOWN} as network, name, created_at, {last}"
@@ -98,13 +100,18 @@ where
     .bind(Uuid::new_v4())
     .bind(&network)
     .bind(&name)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await;
-    let error = match added {
-        Ok(entry) => return Ok((StatusCode::CREATED, Json(entry)).into_response()),
-        Err(error) => error,
-    };
-    Err(refused(pool, error, refusals, &[&network]).await)
+    match added {
+        Ok(entry) => {
+            tx.commit().await?;
+            Ok((StatusCode::CREATED, Json(entry)).into_response())
+        }
+        Err(error) => {
+            tx.rollback().await?;
+            Err(refused(&admin.pool, error, refusals, &[&network]).await)
+        }
+    }
 }
 
 /// What to answer for `error`, from adding `networks`: the refusal of the constraint that kept

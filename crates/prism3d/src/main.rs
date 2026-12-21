@@ -107,9 +107,9 @@ async fn run() -> Result<(), String> {
         .map_err(|error| format!("checking the settings key failed: {error}"))?;
     // The first person to sign in enters this code to make the first profile (ADR 0004). It is
     // printed for whoever runs the deployment, and works only while no profile exists.
-    if let Some(code) = prism3d::setup_code(&pool)
+    if let Some(code) = prism3d_identity::sign_in::prepare(&pool, &config.providers)
         .await
-        .map_err(|error| format!("setup code failed: {error}"))?
+        .map_err(|error| format!("sign-in startup failed: {error}"))?
     {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }

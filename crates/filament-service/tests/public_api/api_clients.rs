@@ -5,11 +5,13 @@
 
 use crate::support;
 
-use reqwest::Response;
+use reqwest::{Method, Response};
 use serde_json::Value;
 use serde_json::json;
 use support::Service;
-use support::service;
+use support::{local, public, service};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
 
 const PROFILE: &str = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
 const CLIENTS: &str = "/api/filament/clients";
@@ -18,33 +20,10 @@ const TOKEN: &str = "/api/filament/v1/token";
 /// A token request's fields.
 type Form<'a> = &'a [(&'a str, &'a str)];
 
-/// A request to the client settings as the proxy forwards it for a signed-in person.
-async fn settings(
-    service: &Service,
-    method: reqwest::Method,
-    path: &str,
-    body: Option<Value>,
-) -> (u16, Value) {
-    let mut request = reqwest::Client::new()
-        .request(method, service.url(path))
-        .header("x-prism3d-role", "admin")
-        .header("x-prism3d-profile", PROFILE);
-    if let Some(body) = body {
-        request = request.json(&body);
-    }
-    let response = request.send().await.expect("request");
-    let status = response.status().as_u16();
-    (status, response.json().await.unwrap_or(Value::Null))
-}
-
 async fn register(service: &Service, name: &str, scopes: &[&str]) -> (u16, Value) {
-    settings(
-        service,
-        reqwest::Method::POST,
-        CLIENTS,
-        Some(json!({ "name": name, "scopes": scopes })),
-    )
-    .await
+    service
+        .post(CLIENTS, json!({ "name": name, "scopes": scopes }))
+        .await
 }
 
 async fn ask(service: &Service, form: &[(&str, &str)]) -> Response {
@@ -78,15 +57,15 @@ async fn refusal(response: Response) -> (u16, String) {
 async fn only_a_signed_in_person_registers_lists_or_revokes_a_client() {
     let service = service().await;
     for (method, path) in [
-        (reqwest::Method::GET, CLIENTS.to_string()),
-        (reqwest::Method::POST, CLIENTS.to_string()),
+        (Method::GET, CLIENTS.to_string()),
+        (Method::POST, CLIENTS.to_string()),
         (
-            reqwest::Method::DELETE,
+            Method::DELETE,
             format!("{CLIENTS}/{}", uuid::Uuid::new_v4()),
         ),
     ] {
-        let body = (method == reqwest::Method::POST)
-            .then(|| json!({ "name": "Scale", "scopes": ["spools:read"] }));
+        let body =
+            (method == Method::POST).then(|| json!({ "name": "Scale", "scopes": ["spools:read"] }));
         let request = reqwest::Client::new()
             .request(method.clone(), service.url(&path))
             .header("x-prism3d-role", "admin");
@@ -100,7 +79,7 @@ async fn only_a_signed_in_person_registers_lists_or_revokes_a_client() {
         .unwrap();
         assert_eq!(response.status(), 403, "{method} {path} without a profile");
     }
-    let (status, listed) = settings(&service, reqwest::Method::GET, CLIENTS, None).await;
+    let (status, listed) = service.send(Method::GET, CLIENTS, None).await;
     assert_eq!(status, 200);
     assert_eq!(listed["clients"], json!([]));
     assert_eq!(listed["scopes"].as_array().expect("scopes").len(), 8);
@@ -121,7 +100,7 @@ async fn a_client_is_shown_its_secret_once_and_kept_only_as_a_hash() {
     assert!(client["last_token_at"].is_null());
     let secret = client["secret"].as_str().expect("secret");
 
-    let (_, listed) = settings(&service, reqwest::Method::GET, CLIENTS, None).await;
+    let listed = service.get(CLIENTS).await;
     let listed = &listed["clients"][0];
     assert_eq!(listed["id"], client["id"]);
     assert!(listed.get("secret").is_none(), "{listed}");
@@ -151,7 +130,7 @@ async fn a_client_needs_a_free_name_and_at_least_one_known_scope() {
     assert_eq!(status, 409, "a client in use has that name");
 
     let path = format!("{CLIENTS}/{}", first["id"].as_str().expect("id"));
-    let (status, _) = settings(&service, reqwest::Method::DELETE, &path, None).await;
+    let (status, _) = service.send(Method::DELETE, &path, None).await;
     assert_eq!(status, 204);
     let (status, _) = register(&service, "Scale", &["condition:write"]).await;
     assert_eq!(status, 201, "a revoked client's name is free again");
@@ -193,7 +172,7 @@ async fn a_client_gets_a_token_with_the_scopes_it_asks_for_or_all_it_has() {
     .await
     .expect("hashed");
     assert_eq!(hashed, 1, "only the token's hash is stored");
-    let (_, listed) = settings(&service, reqwest::Method::GET, CLIENTS, None).await;
+    let listed = service.get(CLIENTS).await;
     assert!(listed["clients"][0]["last_token_at"].is_string());
 
     let (status, error) =
@@ -277,7 +256,7 @@ async fn a_revoked_client_gets_no_token_and_its_tokens_end() {
     assert_eq!(token_for(&service, &client, &[]).await.status(), 200);
 
     let path = format!("{CLIENTS}/{}", client["id"].as_str().expect("id"));
-    let (status, _) = settings(&service, reqwest::Method::DELETE, &path, None).await;
+    let (status, _) = service.send(Method::DELETE, &path, None).await;
     assert_eq!(status, 204);
     let tokens: i64 = sqlx::query_scalar("select count(*) from api_tokens")
         .fetch_one(&service.pool)
@@ -287,8 +266,163 @@ async fn a_revoked_client_gets_no_token_and_its_tokens_end() {
     let (status, error) = refusal(token_for(&service, &client, &[]).await).await;
     assert_eq!((status, error.as_str()), (401, "invalid_client"));
 
-    let (status, _) = settings(&service, reqwest::Method::DELETE, &path, None).await;
+    let (status, _) = service.send(Method::DELETE, &path, None).await;
     assert_eq!(status, 404, "it is no longer in use");
-    let (_, listed) = settings(&service, reqwest::Method::GET, CLIENTS, None).await;
+    let listed = service.get(CLIENTS).await;
     assert_eq!(listed["clients"], json!([]));
+}
+
+#[tokio::test]
+async fn standalone_client_management_requires_both_an_admin_and_required_sign_in() {
+    let (service, person) = local::with_member().await;
+    let scopes = ["spools:read"];
+    assert_eq!(service.fetch(CLIENTS).await.status(), 403);
+    assert_eq!(register(&service, "Scale", &scopes).await.0, 403);
+    local::set_required(&service, true).await;
+    let (status, registered) = register(&service, "Scale", &scopes).await;
+    assert_eq!(status, 201);
+    let path = format!("{CLIENTS}/{}", registered["id"].as_str().unwrap());
+    let url = service.url(CLIENTS);
+    for (client, expected) in [
+        (support::workshop_client("admin"), 401),
+        (person.client(0), 403),
+    ] {
+        for request in [
+            client.get(&url),
+            client
+                .post(&url)
+                .json(&json!({"name":"Other", "scopes":scopes})),
+            client.delete(service.url(&path)),
+        ] {
+            assert_eq!(request.send().await.unwrap().status(), expected);
+        }
+    }
+    let listed = service.get(CLIENTS).await;
+    assert_eq!(listed["clients"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["clients"][0]["id"], registered["id"]);
+    local::set_required(&service, false).await;
+    assert_eq!(service.send(Method::DELETE, &path, None).await.0, 403);
+    assert_eq!(token_for(&service, &registered, &[]).await.status(), 404);
+    local::set_required(&service, true).await;
+    assert_eq!(token_for(&service, &registered, &[]).await.status(), 200);
+}
+
+/// Hyper sends 100 Continue when the handler starts reading JSON, after admission.
+async fn delayed_registration(service: &Service, cookie: String, change: impl Future<Output = ()>) {
+    let url = reqwest::Url::parse(&service.url(CLIENTS)).unwrap();
+    let mut stream = BufReader::new(TcpStream::connect(url.authority()).await.unwrap());
+    let body = r#"{"name":"Scale","scopes":["spools:read"]}"#;
+    let headers = format!(
+        "POST {CLIENTS} HTTP/1.1\r\nHost: {}\r\nCookie: {cookie}\r\n\
+         Expect: 100-continue\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        url.authority(),
+        body.len()
+    );
+    stream.write_all(headers.as_bytes()).await.unwrap();
+    let mut line = String::new();
+    stream.read_line(&mut line).await.unwrap();
+    assert!(line.starts_with("HTTP/1.1 100 "), "{line}");
+    line.clear();
+    stream.read_line(&mut line).await.unwrap();
+    assert_eq!(line, "\r\n");
+
+    tokio::time::timeout(std::time::Duration::from_secs(5), change)
+        .await
+        .expect("waiting for a request body must not block revocation");
+    stream.write_all(body.as_bytes()).await.unwrap();
+    line.clear();
+    stream.read_line(&mut line).await.unwrap();
+    assert!(line.starts_with("HTTP/1.1 403 "), "{line}");
+    let count: i64 = sqlx::query_scalar("select count(*) from api_clients")
+        .fetch_one(&service.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn standalone_registration_rechecks_policy_grant_and_exact_passkey_after_reading_the_body() {
+    let (service, person) = local::with_member().await;
+    local::set_required(&service, true).await;
+    let path = format!("/api/people/{}/access", person.id);
+    let promote = json!({"version":0,"role":"admin"});
+    assert_eq!(service.send(Method::PUT, &path, Some(promote)).await.0, 204);
+    delayed_registration(
+        &service,
+        person.cookie(1),
+        local::set_required(&service, false),
+    )
+    .await;
+    local::set_required(&service, true).await;
+
+    let spare = person.another_device(&service.pool).await;
+    delayed_registration(&service, person.cookie(1), async {
+        let url = service.url(&format!("/api/people/passkeys/{}", person.passkey));
+        assert_eq!(
+            spare.client(1).delete(url).send().await.unwrap().status(),
+            204
+        );
+    })
+    .await;
+    delayed_registration(&service, spare.cookie(1), async {
+        let demote = json!({"version":1,"role":"member","printer_ids":null});
+        assert_eq!(service.send(Method::PUT, &path, Some(demote)).await.0, 204);
+    })
+    .await;
+}
+
+async fn reader_token(service: &Service, registered: &Value) -> String {
+    let response = token_for(service, registered, &[("scope", "spools:read")]).await;
+    assert_eq!(response.status(), 200);
+    let token: Value = response.json().await.unwrap();
+    assert_eq!(token["scope"], "spools:read");
+    token["access_token"].as_str().unwrap().to_string()
+}
+
+async fn read_spools(service: &Service, token: &str) -> u16 {
+    public::get(service, Some(token), "/spools", "/spools")
+        .await
+        .0
+}
+
+#[tokio::test]
+async fn standalone_tokens_are_scoped_independent_of_sessions_and_revocable() {
+    let service = local::required().await;
+    let (status, registered) = register(&service, "Scale", &["spools:read", "places:read"]).await;
+    assert_eq!(status, 201);
+    let token = reader_token(&service, &registered).await;
+    assert_eq!(read_spools(&service, &token).await, 200);
+    assert_eq!(
+        public::get(&service, Some(&token), "/places", "/places")
+            .await
+            .0,
+        403
+    );
+
+    // Neither an Admin cookie nor an integration token works in the other API.
+    let stock = service.url("/api/filament/v1/spools");
+    assert_eq!(service.fetch("/api/filament/v1/spools").await.status(), 401);
+    let client = reqwest::Client::new();
+    let private = client
+        .get(service.url("/api/filament/spools"))
+        .bearer_auth(&token);
+    assert_eq!(private.send().await.unwrap().status(), 401);
+    local::set_required(&service, false).await;
+    let hidden = client.get(&stock).bearer_auth(&token).send().await.unwrap();
+    assert_eq!(hidden.status(), 404);
+    local::set_required(&service, true).await;
+
+    let fresh = reader_token(&service, &registered).await;
+    assert_eq!(read_spools(&service, &fresh).await, 200);
+    sqlx::query("update api_tokens set expires_at=now()-interval '1 second'")
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    assert_eq!(read_spools(&service, &fresh).await, 401);
+    let current = reader_token(&service, &registered).await;
+    assert_eq!(read_spools(&service, &current).await, 200);
+    let path = format!("{CLIENTS}/{}", registered["id"].as_str().unwrap());
+    assert_eq!(service.send(Method::DELETE, &path, None).await.0, 204);
+    assert_eq!(read_spools(&service, &current).await, 401);
+    assert_eq!(token_for(&service, &registered, &[]).await.status(), 401);
 }

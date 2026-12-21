@@ -80,7 +80,7 @@ export function sizedOf(values: Values): Sized {
 export function formOf(values: Values, spool: Spool | null): Form {
   const sized = sizedOf(values);
   const form = blank(sized);
-  if (!spool) return form;
+  if (!spool?.bought_as) return form;
   const at = sizesOf(sized).findIndex(
     (size) => size.weight === values.size.weight && size.refill === values.size.refill,
   );

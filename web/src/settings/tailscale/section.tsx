@@ -1,18 +1,24 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { useStandaloneFilament } from "../../filament/host";
 import { Banner, Button, Field } from "../../ui";
-import { useSectionAvailability } from "../availability";
+import { useFilamentSection, useSectionAvailability } from "../availability";
 import { useWrite } from "../people/state";
-import { askForCredential, type Connection, hint, noToken, savedLine, tailnetLine } from "./connection";
+import { askForCredential, type Connection, tailnetLine, tokenCopy, unread } from "./connection";
 import { forget, load, type Screen, save } from "./requests";
 import "../api-clients/api-clients.css";
 
 type Write = ReturnType<typeof useWrite>["write"];
+
+function useProduct() {
+  return useStandaloneFilament() ? "Filament" : "Prism3D";
+}
 
 /**
  * The Tailscale token that lets the Spoolman allowlist offer tailnet devices by name (ADR 0025).
  * Prism3D asks Tailscale's API only while one is saved.
  */
 export function TailscaleSettings() {
+  const product = useProduct();
   const { hidden, connection, error, notice, screen } = useConnectionScreen();
   const { busy, write } = useWrite(() => screen.setNotice(null));
   useSectionAvailability("tailscale", hidden);
@@ -23,8 +29,9 @@ export function TailscaleSettings() {
       <div className="section-head">
         <h3>Tailscale</h3>
         <p>
-          Pick tailnet devices for the Spoolman allowlist by name. Prism3D reads your tailnet's devices with a Tailscale
-          API access token, or an OAuth client, that can read devices, and asks Tailscale's API only while one is saved.
+          Pick tailnet devices for the Spoolman allowlist by name. {product} reads your tailnet's devices with a
+          Tailscale API access token, or an OAuth client, that can read devices, and asks Tailscale's API only while one
+          is saved.
         </p>
       </div>
       {[error, notice, connection?.read_failure].filter(Boolean).map((said) => (
@@ -48,6 +55,7 @@ function Token({
   screen: Screen;
 }) {
   const [editing, setEditing] = useState(false);
+  const { noToken } = tokenCopy(useProduct());
   return (
     <>
       {connection ? (
@@ -72,10 +80,9 @@ function Token({
 function useConnectionScreen() {
   // Undefined until read; null when no token is saved.
   const [connection, setConnection] = useState<Connection | null | undefined>(undefined);
-  const [hidden, setHidden] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { hidden, hide, error, setError } = useFilamentSection(unread);
   const [notice, setNotice] = useState<string | null>(null);
-  const screen = useMemo<Screen>(() => ({ show: setConnection, hide: () => setHidden(true), setError, setNotice }), []);
+  const screen = useMemo<Screen>(() => ({ show: setConnection, hide, setError, setNotice }), [hide, setError]);
   useEffect(() => {
     void load(screen);
   }, [screen]);
@@ -94,6 +101,7 @@ function Saved({
   write: Write;
   screen: Screen;
 }) {
+  const { savedLine } = tokenCopy(useProduct());
   return (
     <div className="shown-secret">
       <p>{savedLine}</p>
@@ -123,6 +131,7 @@ function TokenForm({
   onClose: () => void;
 }) {
   const [secret, setSecret] = useState("");
+  const { hint } = tokenCopy(useProduct());
   const [clientId, setClientId] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
 

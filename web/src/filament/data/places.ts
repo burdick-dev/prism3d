@@ -193,16 +193,17 @@ export function byMaterial(spools: Chip[]): MaterialRow[] {
 }
 
 /** Where the spool is and where Return takes it, as the Where it is card reads it. */
-export function whereLines(spool: Spool): { line: string; explain: string | null; home: string | null } {
+export function whereLines(spool: Spool, withPrinters: boolean) {
   if (spool.archived_at) {
     return { line: `Nowhere: ${spool.archive_reason ? "archived" : "used up"}`, explain: null, home: null };
   }
   const place = spool.place;
   if (!place) {
     const home = spool.home?.path ?? null;
+    const destinations = withPrinters ? "a shelf, a cabinet, a dryer or a printer" : "a shelf, a cabinet or a dryer";
     return {
       line: HOLDING,
-      explain: home ? `Its home is ${home}.` : "Move it to a shelf, a cabinet, a dryer or a printer.",
+      explain: home ? `Its home is ${home}.` : `Move it to ${destinations}.`,
       home,
     };
   }

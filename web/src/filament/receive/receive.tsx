@@ -3,9 +3,9 @@ import { Banner } from "../../ui";
 import { labelTab, showLabel } from "../add-spool/new-label";
 import { navigate, useArrivalFocus } from "../data/location";
 import { getOnOrder, type OnOrderSpool, receiveSpools, receiving } from "../data/on-order";
-import { getPlaces, type Places } from "../data/places";
 import { keys, refresh, useRead } from "../data/query";
 import { MY_SPOOLS } from "../data/remembered-search";
+import { usePlaces } from "../data/use-places";
 import { Link } from "../link";
 import { ChoosePlace } from "./choose-place";
 import { Confirm, Received } from "./receipt";
@@ -57,7 +57,7 @@ const titles = { place: "Receive a spool", confirm: "Confirm receipt", done: "Sp
 function useReceivePage(search: string) {
   const codes = receiving(search);
   const onOrder = useRead<OnOrderSpool[]>(keys.onOrder, getOnOrder);
-  const places = useRead<Places>(keys.places, getPlaces);
+  const places = usePlaces();
   const choice = useSpot(places.value?.places);
   const [confirming, setConfirming] = useState(false);
   const [done, setDone] = useState<Done | null>(null);

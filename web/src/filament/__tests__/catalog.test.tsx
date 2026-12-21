@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render as guest } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { act, render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi, type Sent } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
+import { StandaloneFilament } from "../host";
 import { card, overview, page } from "./fixtures";
 
 const SEARCH = "GET /api/filament/catalog/filaments";
@@ -122,6 +124,21 @@ describe("paging through the catalog", () => {
 });
 
 describe("when the catalog has nothing to show", () => {
+  test("an empty standalone Guest search offers no stock changes", async () => {
+    window.history.replaceState(null, "", "/filament/catalog?q=zzz");
+    fakeApi({ "GET /api/filament/catalog": { body: overview }, [SEARCH]: { body: page([], 0) } });
+    guest(
+      <StandaloneFilament value={true}>
+        <FilamentApp />
+      </StandaloneFilament>,
+    );
+    await screen.findByText("No filament matches. Try fewer filters.");
+    expect(screen.queryByRole("link", { name: "Add a custom spool" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(
+      `/login?next=${encodeURIComponent("/filament/catalog?q=zzz")}`,
+    );
+  });
+
   test("with nothing matching it says so, and names its source with links", async () => {
     open("/filament/catalog?q=zzz", () => ({ body: page([], 0) }));
 

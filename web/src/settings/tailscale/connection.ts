@@ -15,11 +15,14 @@ export type Connection = {
 export const path = "/api/filament/tailscale";
 
 export const unread = "Tailscale's settings could not be read. Reload to try again.";
-export const noToken =
-  "No token, so the allowlist takes addresses typed by hand. Putting Prism3D itself on your tailnet needs no token: see the Tailscale guide.";
-export const savedLine = "Prism3D reads your tailnet's devices with the token you saved. It isn't shown again.";
-export const hint =
-  "Make one in Tailscale's admin console that can read devices and nothing else. For an OAuth client, give its ID too; for an access token, leave the ID empty. Prism3D checks it with Tailscale before saving it, and never shows it again.";
+export function tokenCopy(product: string) {
+  return {
+    noToken: `No token, so the allowlist takes addresses typed by hand. Putting ${product} itself on your tailnet needs no token: see the Tailscale guide.`,
+    savedLine: `${product} reads your tailnet's devices with the token you saved. It isn't shown again.`,
+    hint: `Make one in Tailscale's admin console that can read devices and nothing else. For an OAuth client, give its ID too; for an access token, leave the ID empty. ${product} checks it with Tailscale before saving it, and never shows it again.`,
+  };
+}
+export const { noToken, savedLine, hint } = tokenCopy("Prism3D");
 export const askForCredential = "Paste an API access token, or an OAuth client's secret.";
 
 /** The event the Tailscale section sends when the saved token or the devices read may have changed. */

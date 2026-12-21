@@ -28,6 +28,7 @@ use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 pub use config::Config;
+pub use library::accounting;
 
 const MAX_IMPORT_TEXT_BYTES: usize = 4096;
 

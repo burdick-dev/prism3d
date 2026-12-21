@@ -4,6 +4,8 @@ import type { PersonalPrinter } from "../data/fleet-printer";
 import { type PrusaFleet, usePrusaAction } from "../data/use-prusa-fleet";
 import { CardCameraFeed } from "./card-camera";
 import type { PrinterDisclosure } from "./details-disclosure";
+import { CardFilament } from "./filament";
+import { FilamentMonitoring } from "./filament-details";
 import { CameraHeaderButton, type CameraSlot, PrinterCardFrame } from "./printer-card";
 import { useCloudActions, useLocalMatch } from "./prusa-connections";
 import { PrusaJob, PrusaTemperatures } from "./prusa-readings";
@@ -30,7 +32,21 @@ export function PrusaCard({ printer, fleet, disclosure, headerAction, cameraSlot
       headerAction={headerAction}
       cameraButton={<CameraHeaderButton printer={printer} cameraSlot={cameraSlot} />}
       actions={actions}
-      details={<ConnectionDetails printer={printer} />}
+      details={
+        <>
+          <ConnectionDetails printer={printer} />
+          {linked && (
+            <FilamentMonitoring.Provider value={{}}>
+              <CardFilament
+                printerId={linked.local.id}
+                slots={linked.local.slots ?? []}
+                units={linked.local.details?.units ?? []}
+                manualOnly
+              />
+            </FilamentMonitoring.Provider>
+          )}
+        </>
+      }
       footer={
         <div className="prusa-check">
           <p className="job-detail">

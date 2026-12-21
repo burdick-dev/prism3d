@@ -377,6 +377,126 @@ async fn a_slot_names_its_ams_and_position_for_the_printer_card() {
 }
 
 #[tokio::test]
+async fn a_manual_assignment_follows_the_active_holder_not_a_removed_printers_name() {
+    let service = service().await;
+    let old = Uuid::new_v4();
+    printer(&service, old, "CoreOne L", "prusa-core-one-l").await;
+    let previous = places(&service).await;
+    let former = named(&previous, "CoreOne L External");
+    let code = spool_in(&service, former, None).await;
+    sqlx::query("delete from printers where id = $1")
+        .bind(old)
+        .execute(&service.pool)
+        .await
+        .unwrap();
+
+    printer(&service, CORE_ONE, "Core One L", "prusa-core-one-l").await;
+    sqlx::query(
+        "insert into printer_positions (printer_id, holder, label, position, unreported) \
+         values ($1, 'external', 'External', 1, true)",
+    )
+    .bind(CORE_ONE)
+    .execute(&service.pool)
+    .await
+    .unwrap();
+    let url = format!("/api/filament/printer-slot?printer={CORE_ONE}&holder=external");
+    let slot = service.get(&url).await;
+    assert_eq!(
+        slot["placed"],
+        Value::Null,
+        "similar names are not hardware evidence"
+    );
+    let target = &slot["place"]["code"];
+    assert_ne!(target, &former["code"]);
+    let listed = places(&service).await;
+    assert_eq!(named(&listed, "Core One L External")["attached"], true);
+    assert_eq!(named(&listed, "CoreOne L External")["attached"], false);
+    let removed = service
+        .get(&format!(
+            "/api/filament/printer-slot?printer={old}&holder=external"
+        ))
+        .await;
+    assert_eq!(removed["place"], Value::Null);
+
+    let to = json!({"place":target, "expected":{
+        "place":target, "occupants":[], "from_place":former["code"]
+    }});
+    let (status, moved) = move_to(&service, &code, to).await;
+    assert_eq!(status, 200, "{moved}");
+    assert_eq!(moved["place"]["code"], *target);
+    let slot = service.get(&url).await;
+    assert_eq!(slot["placed"]["code"], code);
+    assert_eq!(slot["placed"]["material"], "PLA");
+    assert_eq!(slot["placed"]["color_name"], "Red");
+    assert_eq!(slot["placed"]["remaining_weight_grams"], 1000.0);
+    assert_eq!(
+        names(&places(&service).await, "external"),
+        ["Core One L External"]
+    );
+
+    let (status, _) = move_to(&service, &code, json!({"place":former["code"]})).await;
+    assert_eq!(status, 409, "a removed printer is not a move destination");
+    assert_eq!(service.get(&url).await["placed"]["code"], code);
+    let (status, _) = move_to(&service, &code, json!({"place":null})).await;
+    assert_eq!(status, 200);
+    assert_eq!(service.get(&url).await["placed"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_saved_move_from_an_old_holder_cannot_take_a_spool_already_moved_elsewhere() {
+    let service = service().await;
+    printer(&service, CORE_ONE, "Core One", "prusa-core-one").await;
+    printer(&service, X1C, "Spare", "other").await;
+    let listed = places(&service).await;
+    let old = named(&listed, "Spare External");
+    let target = &named(&listed, "Core One External")["code"];
+    let code = spool_in(&service, old, None).await;
+    sqlx::query("delete from printers where id = $1")
+        .bind(X1C)
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    let (status, _) = move_to(&service, &code, json!({"place":null})).await;
+    assert_eq!(status, 200);
+    let to = json!({"place":target,"expected":{
+        "place":target,"occupants":[],"from_place":old["code"]
+    }});
+    let (status, _) = move_to(&service, &code, to).await;
+    assert_eq!(status, 409);
+    let slot = service
+        .get(&format!("/api/filament/printer-slot?printer={CORE_ONE}"))
+        .await;
+    assert_eq!(slot["placed"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_holders_new_sensor_reading_blocks_a_pending_manual_transfer() {
+    let service = service().await;
+    printer(&service, CORE_ONE, "Core One", "prusa-core-one").await;
+    printer(&service, X1C, "Spare", "other").await;
+    let listed = places(&service).await;
+    let old = named(&listed, "Spare External");
+    let target = &named(&listed, "Core One External")["code"];
+    let code = spool_in(&service, old, None).await;
+    let url = format!("/api/filament/printer-slot?printer={X1C}&holder=external");
+    assert_eq!(service.get(&url).await["placed"]["code"], code);
+    sqlx::query("delete from printers where id = $1")
+        .bind(X1C)
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    external(&service, CORE_ONE, "external", "External").await;
+    let to = json!({"place": target, "expected": {
+        "place": target, "occupants": [], "from_place": old["code"]
+    }});
+    let (status, _) = move_to(&service, &code, to).await;
+    assert_eq!(status, 409, "the destination now reports a sensor reading");
+    let after = places(&service).await;
+    assert_eq!(named(&after, "Spare External")["spools"][0]["code"], code);
+    assert_eq!(named(&after, "Core One External")["spools"], json!([]));
+}
+
+#[tokio::test]
 async fn a_slot_without_a_tag_names_the_spool_a_person_put_in_its_place() {
     let service = service().await;
     printer(&service, H2D, "H2D", "H2D").await;

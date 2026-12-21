@@ -210,17 +210,15 @@ function CardReadings({ printer, state, actions }: Part) {
         monitoring={monitoring}
         onEdit={actions?.onEdit}
       />
-      {printer.slots ? (
-        <FilamentMonitoring.Provider value={monitoring ? { onEdit: actions?.onEdit } : null}>
-          <CardFilament
-            printerId={printer.id}
-            slots={printer.slots}
-            units={details.units}
-            ranOut={ranOutSlot(printer)}
-            messages={printer.errors}
-          />
-        </FilamentMonitoring.Provider>
-      ) : null}
+      <FilamentMonitoring.Provider value={monitoring ? { onEdit: actions?.onEdit } : null}>
+        <CardFilament
+          printerId={printer.id}
+          slots={printer.slots ?? []}
+          units={details.units}
+          ranOut={ranOutSlot(printer)}
+          messages={printer.errors}
+        />
+      </FilamentMonitoring.Provider>
     </>
   );
 }

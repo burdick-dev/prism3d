@@ -13,6 +13,7 @@ use crate::history::Change;
 use crate::moving::spot_text;
 use crate::places;
 use crate::printer_moves::report_place;
+use crate::printer_places::current_holder;
 
 /// The Places picker confirms a particular replacement. A move from the spool page or
 /// an older client without this field still uses the usual unconditional move.
@@ -29,6 +30,8 @@ pub struct Expected {
     occupants: Vec<String>,
     /// The printer report the person saw. Remaining percentage alone doesn't change it.
     seen_at: Option<DateTime<Utc>>,
+    /// The former holder in a transfer to a manual printer.
+    from_place: Option<String>,
 }
 
 /// A position may be empty, so locking just the occupant would not serialize assignments.
@@ -41,11 +44,19 @@ pub(crate) async fn lock(change: &mut Change<'_>, place: Uuid) -> Result<(), sql
 }
 
 impl Expected {
-    pub async fn check(&self, change: &mut Change<'_>, to: &Destination) -> Result<(), Failure> {
+    pub async fn check(
+        &self,
+        change: &mut Change<'_>,
+        to: &Destination,
+        code: &str,
+    ) -> Result<(), Failure> {
         let place = places::known(&mut **change, &self.place).await?;
         lock(change, place).await?;
         if let Some(seen) = self.seen_at {
             check_reading(change, place, to.position, seen).await?;
+        }
+        if let Some(from) = &self.from_place {
+            check_transfer(change, place, code, from).await?;
         }
         let occupants: Vec<String> = sqlx::query_scalar(
             "select code from spools where place_id = $1 and position is not distinct from $2 \
@@ -63,6 +74,33 @@ impl Expected {
         }
         Ok(())
     }
+}
+
+/// Don't undo a concurrent move or overwrite a sensor reading that has just appeared.
+async fn check_transfer(
+    change: &mut Change<'_>,
+    place: Uuid,
+    code: &str,
+    from: &str,
+) -> Result<(), Failure> {
+    let current: Option<Uuid> = sqlx::query_scalar(
+        "select s.id from spools s join places source on source.id = s.place_id \
+         join places target on target.id = $1 and target.kind = 'external' \
+         where s.code = $2 and source.code = $3 and not exists ( \
+             select 1 from printer_positions pp where pp.printer_id = target.printer_id \
+             and pp.holder = target.holder and pp.attached and not pp.unreported) for update of s",
+    )
+    .bind(place)
+    .bind(code)
+    .bind(from)
+    .fetch_optional(&mut **change)
+    .await?;
+    if current.is_none() {
+        return Err(Failure::Conflict(
+            "The spool or holder changed. Choose again.".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// An unassigned position can change filament while still having the same (empty) occupant list.
@@ -90,6 +128,23 @@ async fn check_reading(
     Ok(())
 }
 
+async fn require_holder(change: &mut Change<'_>, place: Uuid) -> Result<(), Failure> {
+    let current: Option<Uuid> = sqlx::query_scalar(concat!(
+        "select pr.id from places p join printers pr on pr.id = p.printer_id where p.id = $1 and ",
+        current_holder!(),
+        " for key share of pr",
+    ))
+    .bind(place)
+    .fetch_optional(&mut **change)
+    .await?;
+    if current.is_none() {
+        return Err(Failure::Conflict(
+            "This holder is no longer on a printer. Choose a current holder.".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// Sends every spool but `keep` out of the position `position` of the place `place`, of kind
 /// `kind`, and records the move in each one's history.
 pub(crate) async fn displace(
@@ -98,11 +153,14 @@ pub(crate) async fn displace(
     kind: &str,
     position: Option<i32>,
     keep: Uuid,
-) -> Result<(), sqlx::Error> {
+) -> Result<(), Failure> {
     if kind != "external" && !(kind == "ams" && position.is_some()) {
         return Ok(());
     }
     lock(change, place).await?;
+    if kind == "external" {
+        require_holder(change, place).await?;
+    }
     let from = spot_text(change, place, None, position).await?;
     sqlx::query(
         "with gone as (update spools set place_id = null, spot_column = null, spot_row = null, \

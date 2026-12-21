@@ -71,6 +71,21 @@ impl Command {
         moonraker::FileTransfer::new(printer.target())
     }
 
+    /// A clearance attempt may only read the original verified destination.
+    /// Run the live probe after the potentially slow readback.
+    #[cfg(unix)]
+    async fn check_bed_copy(
+        &self,
+        pool: &PgPool,
+        device: &moonraker::FileTransfer<'_>,
+    ) -> Result<bool, Error> {
+        let Some(id) = self.transfer.bed_destination(pool).await? else {
+            return Ok(false);
+        };
+        device.verify(id, &self.transfer.bytes).await?;
+        Ok(true)
+    }
+
     async fn stage_file(&self, printer: &Connection, pool: &PgPool) -> Result<Staged, Error> {
         let transfer = &self.transfer;
         let device = self.device(printer)?;
@@ -82,18 +97,10 @@ impl Command {
         } else {
             None
         };
-        // For a bed check the slow readback comes first. Recheck live
-        // readiness and the storage holds *after* it, never upload again.
         #[cfg(unix)]
-        let bed = timeout_at(deadline, transfer.bed_destination(pool))
+        let bed_checked = timeout_at(deadline, self.check_bed_copy(pool, &device))
             .await
-            .map_err(|_| Error::Unavailable)??;
-        #[cfg(unix)]
-        if let Some(id) = bed {
-            timeout_at(deadline, device.verify(id, &transfer.bytes))
-                .await
-                .map_err(|_| Error::Unverified)??;
-        }
+            .map_err(|_| Error::Unverified)??;
         timeout_at(deadline, device.check_idle(slice.as_ref()))
             .await
             .map_err(|_| Error::Unavailable)??;
@@ -107,7 +114,7 @@ impl Command {
             return Err(Error::Conflict);
         }
         #[cfg(unix)]
-        if bed.is_some() {
+        if bed_checked {
             transfer.record_bed_check(guard).await?;
             return Ok(Staged::Present);
         }

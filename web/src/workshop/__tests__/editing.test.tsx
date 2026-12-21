@@ -122,8 +122,8 @@ describe("editing a Prusa", () => {
     await user.click(await screen.findByRole("button", { name: "Actions for Core" }));
     await user.click(screen.getByRole("button", { name: "Edit printer" }));
     await user.click(screen.getByRole("combobox", { name: "Model" }));
-    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
-      expect.stringContaining("Prusa CORE One"),
-    ]);
+    const models = within(screen.getByRole("listbox", { name: "Model" }));
+    expect(models.getAllByRole("option")).toHaveLength(1);
+    expect(models.getByRole("option", { name: /Prusa CORE One/ })).toBeTruthy();
   });
 });

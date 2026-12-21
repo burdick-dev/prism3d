@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
 type CameraKind = "rtsp" | "mjpeg" | "webrtc";
+export type Rotation = 0 | 90 | 180 | 270;
 
 /** Admin-only editing hints. The secondary URL is represented only by its origin. */
 export type CameraConfig = {
@@ -22,11 +23,11 @@ export type Camera = {
   shown: string;
   buddy?: { printerId: string; cameraId: string };
   orientation?: {
-    rotation: 0 | 90 | 180 | 270;
+    rotation: Rotation;
     flip_horizontal: boolean;
     flip_vertical: boolean;
     aspect_ratio: string | null;
-    revision: string;
+    revision?: string;
   };
 };
 
@@ -40,10 +41,19 @@ export type DetectedCamera = {
 };
 
 export type CameraChoices = {
+  /** The private discovery report changes even while a manual camera is selected. */
+  revision?: string;
   source: string;
   automatic: string | null;
   cameras: readonly DetectedCamera[];
 };
+
+/** An explicit angle replaces only the camera's angle, not flips or source identity. */
+export function rotated(camera: Camera, rotation?: Rotation): Camera {
+  if (rotation === undefined) return camera;
+  const original = camera.orientation ?? { flip_horizontal: false, flip_vertical: false, aspect_ratio: null };
+  return { ...camera, orientation: { ...original, rotation } };
+}
 
 /** Transform only the media, never overlays, pan coordinates or controls. */
 export function cameraLayout(camera: Camera): CSSProperties | undefined {

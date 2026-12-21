@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { CameraSurface } from "../card/camera";
-import type { Camera, DetectedCamera } from "../data/camera";
+import { type Camera, type DetectedCamera, rotated } from "../data/camera";
 import type { Printer } from "../data/printers";
 import { CameraField, CameraSharing, SnapshotField, SnapshotWarning } from "./camera-field";
+import { useCameraRotation } from "./camera-rotation";
 import { CameraOption, UsbCameraOption } from "./camera-source";
+import { CameraTest } from "./camera-test";
 
 function capability(camera: DetectedCamera) {
   if (!camera.enabled) return "Turned off on the printer";
@@ -56,9 +58,23 @@ function savedChoices(printer?: Printer) {
   return { saved, cameras, automatic, custom };
 }
 
+function DiscoveredTest({ printer, source }: { printer: Printer; source: string }) {
+  const { automatic, cameras } = savedChoices(printer);
+  const uid = source.startsWith("uid:") ? source.slice(4) : undefined;
+  const selected = uid ? cameras.find((camera) => camera.uid === uid && camera.kind) : automatic;
+  if (!selected || (!uid && source !== "automatic")) return null;
+  return (
+    <CameraTest
+      key={`${source}:${selected.uid}:${printer.camera_choices?.revision}`}
+      target={{ source: "discovered", printer_id: printer.id, uid }}
+    />
+  );
+}
+
 /** Only a saved source can be previewed. Discovery never takes a draft URL or a printer key. */
 export function MoonrakerCamera({ printer }: { printer?: Printer }) {
   const { saved, cameras, automatic, custom } = savedChoices(printer);
+  const rotation = useCameraRotation(printer?.camera_rotation);
   const [initial] = useState(saved);
   const [source, choose] = useState(saved);
   const specific = source.startsWith("uid:");
@@ -89,6 +105,7 @@ export function MoonrakerCamera({ printer }: { printer?: Printer }) {
             automatic={source === "automatic" ? automatic?.uid : undefined}
             choose={choose}
           />
+          <DiscoveredTest printer={printer} source={source} />
         </>
       )}
       {option("custom", "Custom URL", "Use a camera address instead of the cameras the printer lists.")}
@@ -97,7 +114,7 @@ export function MoonrakerCamera({ printer }: { printer?: Printer }) {
           <CameraField
             saved={custom}
             required={!custom}
-            config={printer?.camera_config}
+            printer={printer}
             changed={source !== initial}
             onEdit={edited}
           />
@@ -111,6 +128,7 @@ export function MoonrakerCamera({ printer }: { printer?: Printer }) {
         source={source}
         changed={source !== initial}
         preview={saved === source && !typed}
+        rotation={rotation}
         onEdit={edited}
       />
     </fieldset>
@@ -122,18 +140,18 @@ type SelectedProps = {
   source: string;
   changed: boolean;
   preview: boolean;
+  rotation: ReturnType<typeof useCameraRotation>;
   onEdit: () => void;
 };
 
-function SelectedCamera({ printer, source, changed, preview, onEdit }: SelectedProps) {
+function SelectedCamera({ printer, source, changed, preview, rotation, onEdit }: SelectedProps) {
   if (source === "disabled") return changed && printer?.camera_config?.snapshot ? <SnapshotWarning /> : null;
   return (
     <>
-      {source !== "custom" && (
-        <SnapshotField saved={printer?.camera_config?.snapshot} changed={changed} onEdit={onEdit} />
-      )}
+      {source !== "custom" && <SnapshotField printer={printer} changed={changed} onEdit={onEdit} />}
+      {rotation.field}
       <CameraSharing />
-      {printer?.camera && preview && <Preview id={printer.id} camera={printer.camera} />}
+      {printer?.camera && preview && <Preview id={printer.id} camera={rotated(printer.camera, rotation.angle)} />}
     </>
   );
 }

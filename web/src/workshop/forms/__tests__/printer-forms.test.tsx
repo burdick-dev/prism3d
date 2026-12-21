@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { description } from "../../../__tests__/a11y";
 import { coreOneModel, printer, u1Model } from "../../__tests__/fixtures";
@@ -98,9 +98,9 @@ describe("the printer type decides the fields and the models", () => {
     expect(description(key)).toBe("The PrusaLink API key shown in the printer's network settings.");
     expect(screen.getByLabelText("Printer name").getAttribute("placeholder")).toBe("e.g. Core One L");
     await user.click(screen.getByRole("combobox", { name: "Model" }));
-    expect(screen.getAllByRole("option").map((option) => option.querySelector("strong")?.textContent)).toEqual([
-      "Prusa CORE One",
-    ]);
+    const models = within(screen.getByRole("listbox", { name: "Model" }));
+    expect(models.getAllByRole("option")).toHaveLength(1);
+    expect(models.getByRole("option", { name: /Prusa CORE One/ })).toBeTruthy();
   });
 
   test("editing shows the type but does not let it change", () => {
@@ -175,7 +175,7 @@ describe("the edit printer form", () => {
 
   test("still posts the printer's model when the model list could not be loaded", () => {
     edit({}, []);
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Model" })).toBeNull();
     expect(posted().model).toBe("snapmaker-u1");
   });
 });

@@ -493,6 +493,14 @@ On shared printer add/edit, `camera` sets a manual primary URL. `camera_kind` is
 
 Manual cameras must resolve entirely to allowed addresses. The relay rejects loopback, link-local, multicast and known metadata targets, pins the chosen address for the session, and uses neither redirects nor environment proxies for HTTP(S). Existing manual cameras on disallowed addresses need a reachable LAN address. See [shared camera setup](../guides/discover.md#shared-camera-and-snapshot-urls).
 
+## Camera checks and rotation
+
+`POST /api/printers/camera/test` is admin-only. Submit exactly one `source`: `url` with `camera` and optional `camera_kind`, `usb` with `usb_id`, or a printer-backed choice with `printer_id`. The latter are `saved` (the viewing source, optionally testing a new `camera_kind` for a saved manual URL), `snapshot` (the separate still only), `discovered` (optional `uid`, otherwise Automatic), and `builtin` (the saved Bambu connection). The test doesn't save the draft or accept a printer password. It checks the chosen transport, not a different fallback.
+
+The relay waits up to ten seconds for a new frame, sharing any existing reader. A test-only reader stops when its last viewer leaves. Success returns `kind`, `width`, `height`, `bytes` (the JPEG representation) and `elapsed_ms`, never pixels. A missing selection returns 404, invalid input 422 and a failed check 502 with an `error` code. Bambu checks include `port`; connection refusal (`liveview`) differs from an open port with no usable picture (`no_frame`) and an unverified printer (`certificate`). A new `camera_choices.revision` invalidates a discovery test even when the same UID is still listed and the saved feed is a manual URL.
+
+Migration `0062` adds `camera_rotation` to the shared printer. Add/edit accepts numeric `0`, `90`, `180` or `270`; omit to preserve, or send `null` to clear. Viewers receive an explicit angle independently of the camera's own orientation and revisions. Rotation only changes presentation. See [testing and rotating a camera](../guides/discover.md#test-and-rotate-a-shared-camera).
+
 ## USB cameras
 
 The [USB and hardware-free setup guide](../guides/discover.md#usb-cameras-on-the-prism3d-host) covers Compose. `PRISM3D_USB_CAMERAS` is `off` by default. `linux` lists only visible `/dev/videoN` character devices with Video4Linux major 81, USB video interface class `0e` and index zero. The service uses `/sys/dev/char` and the node's actual minor, not its container name. `test-pattern` substitutes one synthetic source. Both enabled modes use `/usr/bin/ffmpeg` from the optional `prism3d-usb` image.

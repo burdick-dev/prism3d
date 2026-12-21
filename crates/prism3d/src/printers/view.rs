@@ -52,6 +52,9 @@ pub(super) struct PrinterView {
     /// The heaters a person can set: toolhead labels, `bed`, and `chamber`.
     settable: Vec<String>,
     camera: Option<camera::View>,
+    /// A workshop override, independent of the selected feed and its reported orientation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    camera_rotation: Option<i16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     camera_config: Option<camera::Config>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -155,11 +158,9 @@ impl PrinterView {
             printer.has_token,
         );
         let camera_config = printer.external.config(printer.discovery.usb_id());
-        let camera_choices = (model.protocol == super::Protocol::Moonraker).then(|| {
-            printer
-                .discovery
-                .choices(printer.external.camera_url.is_some())
-        });
+        let custom = printer.external.camera_url.is_some();
+        let camera_choices = (model.protocol == super::Protocol::Moonraker)
+            .then(|| printer.discovery.choices(custom));
         Self {
             id: printer.id,
             name: printer.name,
@@ -188,6 +189,7 @@ impl PrinterView {
             errors,
             settable,
             camera,
+            camera_rotation: printer.camera_rotation,
             camera_config,
             camera_choices,
             job_ended_at: printer.job_ended_at,

@@ -175,6 +175,20 @@ async fn viewers(app: &App, id: &str) {
     assert_eq!(response.headers()["content-type"], "image/jpeg");
     let jpeg = response.bytes().await.unwrap();
     assert!(jpeg.starts_with(b"\xff\xd8\xff") && jpeg.ends_with(b"\xff\xd9"));
+    // Both choices should test the actual video, not initiate another negotiation or use the still URL.
+    for uid in [None, Some("cam")] {
+        let response = common::client()
+            .post(format!("{}/api/printers/camera/test", app.url))
+            .json(&json!({"source":"discovered","printer_id":id,"uid":uid}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let report: Value = response.json().await.unwrap();
+        assert_eq!(report["kind"], "webrtc");
+        assert_eq!(report["width"], 64);
+        assert_eq!(report["height"], 48);
+    }
     second.close(None).await.unwrap();
 }
 

@@ -76,6 +76,7 @@ mod tests {
         let outgoing = store::NewPrinter {
             name: "X1C",
             location: None,
+            camera_rotation: None,
             target,
             model: models::find("bambu-x1c").unwrap(),
         }
@@ -108,6 +109,7 @@ mod tests {
             target,
             reconnect: false,
             camera: None,
+            camera_rotation: None,
             revision,
             restart_as: Some(successor_revision),
             observed_bambu_version: None,

@@ -1,5 +1,6 @@
 import { Select } from "../../ui";
 import { useUsbCameras } from "../data/use-usb-cameras";
+import { CameraTest } from "./camera-test";
 import "./camera-source.css";
 
 type OptionProps = {
@@ -46,13 +47,14 @@ export function UsbCameraOption({ source, initial, choose }: SourceProps) {
 function selection(data: { id: string }[] | undefined, id: string, saved: string) {
   const listed = (value: string) => data?.some((device) => device.id === value);
   const missing = !!saved && !listed(saved);
-  const selected = id === saved || listed(id) ? id : "";
-  return { selected, missing, invalid: !!id && !selected };
+  const available = listed(id);
+  const selected = id === saved || available ? id : "";
+  return { selected, available, missing, invalid: !!id && !selected };
 }
 
 function UsbDevices({ id, saved, choose }: { id: string; saved: string; choose: SourceProps["choose"] }) {
   const { data, isFetching, isError, refetch } = useUsbCameras();
-  const { selected, missing, invalid } = selection(data, id, saved);
+  const { selected, available, missing, invalid } = selection(data, id, saved);
   return (
     <div className="camera-custom" aria-live="polite">
       <Select
@@ -78,6 +80,7 @@ function UsbDevices({ id, saved, choose }: { id: string; saved: string; choose: 
       {isFetching && <p className="hint">Looking for USB cameras…</p>}
       {isError && <p className="hint">Could not load USB cameras. The list may be out of date. Try Refresh.</p>}
       {data && <DeviceNotice empty={!data.length} missing={missing && id === saved} invalid={invalid} />}
+      {available && <CameraTest key={id} target={{ source: "usb", usb_id: id }} />}
     </div>
   );
 }

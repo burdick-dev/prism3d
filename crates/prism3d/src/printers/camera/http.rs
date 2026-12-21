@@ -17,6 +17,7 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
+use axum::routing::post;
 use bytes::Bytes;
 use futures::StreamExt;
 use url::Url;
@@ -39,6 +40,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         // Deliberately not in the monitoring allowlist in printers::access.
         .route("/api/printers/usb-cameras", get(super::usb::list))
+        .route("/api/printers/camera/test", post(super::diagnostics::test))
         .route("/api/printers/{id}/camera/stream", get(stream))
         .route("/api/printers/{id}/camera/mjpeg", get(mjpeg))
         .route("/api/printers/{id}/camera/failure", get(failure))

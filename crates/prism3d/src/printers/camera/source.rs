@@ -125,6 +125,7 @@ impl Source {
         trust: &BambuTrust,
         usb: super::usb::Mode,
         feed: &Feed,
+        testing: bool,
     ) -> Failure {
         match self {
             Self::Usb(id) => usb.read(*id, feed).await,
@@ -137,7 +138,7 @@ impl Source {
                     Failure::Unsupported
                 }
             },
-            Self::Entered(url, kind) => manual(url, *kind, fixture, feed).await,
+            Self::Entered(url, kind) => manual(url, *kind, fixture, feed, testing).await,
             Self::Bambu {
                 camera,
                 serial,
@@ -166,6 +167,7 @@ async fn manual(
     kind: Kind,
     fixture: Option<std::net::SocketAddr>,
     feed: &Feed,
+    testing: bool,
 ) -> Failure {
     if kind == Kind::Unsupported {
         return Failure::Unsupported;
@@ -180,7 +182,11 @@ async fn manual(
             if pinned.set_ip_host(peer).is_err() {
                 return Failure::Unsupported;
             }
-            rtsp::read(&pinned, feed, None).await
+            if testing {
+                rtsp::private(&pinned, feed).await
+            } else {
+                rtsp::read(&pinned, feed, None).await
+            }
         }
         Kind::Mjpeg => {
             let (bare, _) = super::credentials(url);
@@ -190,7 +196,7 @@ async fn manual(
             let Ok(http) = client.connect_timeout(super::WAIT).build() else {
                 return Failure::Unreachable;
             };
-            mjpeg::read(&http, url, feed).await
+            mjpeg::read(&http, url, feed, testing).await
         }
         Kind::Snapshot => super::snapshot::poll(url, peer, feed).await,
         _ => Failure::Unsupported,
@@ -232,7 +238,23 @@ pub(in crate::printers) async fn finish_frame(
     Some((revision, cameras.snapshot(&source).await.ok()?))
 }
 
-fn select(saved: store::CameraSource, cameras: &Cameras, purpose: Purpose) -> Option<Source> {
+pub(super) fn builtin(saved: &store::CameraSource, cameras: &Cameras) -> Option<Source> {
+    Some(Source::Bambu {
+        camera: bambu::place(
+            saved.model.as_deref()?,
+            &saved.address,
+            cameras.bambu_port(),
+        )?,
+        serial: saved.serial.clone(),
+        access_code: saved.secret.clone()?,
+    })
+}
+
+pub(super) fn select(
+    saved: store::CameraSource,
+    cameras: &Cameras,
+    purpose: Purpose,
+) -> Option<Source> {
     let still = || {
         let url = parse(saved.external.snapshot_url.as_deref()?)?;
         Some(Source::Entered(url, Kind::Snapshot))
@@ -251,16 +273,6 @@ fn select(saved: store::CameraSource, cameras: &Cameras, purpose: Purpose) -> Op
     saved
         .discovery
         .source()
-        .or_else(|| {
-            Some(Source::Bambu {
-                camera: bambu::place(
-                    saved.model.as_deref()?,
-                    &saved.address,
-                    cameras.bambu_port(),
-                )?,
-                serial: saved.serial,
-                access_code: saved.secret?,
-            })
-        })
+        .or_else(|| builtin(&saved, cameras))
         .or_else(still)
 }

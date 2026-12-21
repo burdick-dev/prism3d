@@ -6,11 +6,15 @@
 mod anonymous;
 #[path = "camera/bambu_identity.rs"]
 mod bambu_identity;
+#[path = "camera/diagnostics.rs"]
+mod diagnostics;
 #[path = "camera/external.rs"]
 mod external;
 use anonymous::equipment as common;
 #[path = "camera/h264.rs"]
 mod h264;
+#[path = "camera/rotation.rs"]
+mod rotation;
 #[path = "camera/usb.rs"]
 mod usb;
 
@@ -721,18 +725,29 @@ impl std::io::Write for Log {
     }
 }
 
-#[tokio::test]
-async fn a_failed_camera_is_logged_with_why_but_not_its_password() {
+fn camera_log() -> &'static Log {
+    use tracing_subscriber::prelude::*;
     static LOG: std::sync::OnceLock<Log> = std::sync::OnceLock::new();
-    let log = LOG.get_or_init(|| {
+    LOG.get_or_init(|| {
         let log = Log::default();
         let writer = log.clone();
-        tracing_subscriber::fmt()
-            .with_writer(move || writer.clone())
-            .with_ansi(false)
+        tracing_subscriber::registry()
+            .with(tracing_subscriber::filter::filter_fn(
+                prism3d::safe_log_target,
+            ))
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(move || writer.clone())
+                    .with_ansi(false),
+            )
             .init();
         log
-    });
+    })
+}
+
+#[tokio::test]
+async fn a_failed_camera_is_logged_with_why_but_not_its_password() {
+    let log = camera_log();
     let db = common::database().await;
     let camera = camera_page(false).await;
     let (app, id) = workshop(

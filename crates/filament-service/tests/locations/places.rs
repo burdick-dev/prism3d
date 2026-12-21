@@ -49,6 +49,26 @@ fn names(places: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn a_failed_workshop_read_does_not_switch_to_standalone_inventory() {
+    let service = service().await;
+    let path = "/api/filament/places";
+    service.reads(Uuid::new_v4(), "ams:0", 1, None).await;
+    let original = service.get(path).await;
+    assert_eq!(named(&original, "H2D A")["attached"], true);
+
+    sqlx::query("alter table printer_positions rename to unavailable_positions")
+        .execute(&service.pool)
+        .await
+        .expect("interrupt workshop reads");
+    assert_eq!(service.fetch(path).await.status(), 500);
+    sqlx::query("alter table unavailable_positions rename to printer_positions")
+        .execute(&service.pool)
+        .await
+        .expect("restore workshop reads");
+    assert_eq!(service.get(path).await, original);
+}
+
+#[tokio::test]
 async fn a_printer_that_reports_no_holder_has_one_external_holder_named_after_it() {
     let service = service().await;
     let printer = Uuid::from_u128(7);

@@ -9,7 +9,7 @@ use support::BASIC_RED;
 use support::service;
 
 /// The text of the QR code in a PNG label, read the way a phone would.
-fn scan(png: &[u8]) -> String {
+pub(super) fn scan(png: &[u8]) -> String {
     let pixmap = Pixmap::decode_png(png).expect("png");
     let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
     let pixels = pixmap.data().to_vec();

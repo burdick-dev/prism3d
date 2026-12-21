@@ -21,8 +21,6 @@ pub use projects::{ArtifactStaging, DesktopPlate};
 pub(crate) use queue::routes;
 pub use submit::{Format, Plate, Requirements, Source, submit};
 #[cfg(unix)]
-pub(crate) use transfer::bed::start::Dispatch;
-#[cfg(unix)]
 pub use transfer::bed::start::StartAuthorization;
 #[cfg(unix)]
 pub use transfer::bed::{BedCheck, BedReview};

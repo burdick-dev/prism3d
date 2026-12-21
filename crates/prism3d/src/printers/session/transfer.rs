@@ -9,8 +9,6 @@ use uuid::Uuid;
 
 use super::{Session, Sessions, commands};
 use crate::printers::{Protocol, moonraker, store::Connection};
-#[cfg(unix)]
-use crate::production::Dispatch;
 use crate::production::{Error, Receipt, Staged, Transfer};
 
 pub(super) struct Command {
@@ -125,10 +123,8 @@ impl Command {
         }
         #[cfg(unix)]
         if verified {
-            if let Some(attempt) = transfer.record_verification(guard).await? {
-                self.dispatch(attempt, pool, &device, id, slice.as_ref())
-                    .await?;
-            }
+            self.finish_review(guard, pool, &device, id, slice.as_ref())
+                .await?;
             return Ok(Staged::Present);
         }
         if fresh {
@@ -157,14 +153,17 @@ impl Command {
     /// No automatic retry beyond the committed attempt. A dropped client
     /// before the POST cancels the send, not the durable reservation.
     #[cfg(unix)]
-    async fn dispatch(
+    async fn finish_review(
         &self,
-        attempt: Dispatch<'_>,
+        guard: sqlx::PgTransaction<'_>,
         pool: &PgPool,
         device: &moonraker::FileTransfer<'_>,
         id: Uuid,
         slice: Option<&crate::production::u1::Slice>,
     ) -> Result<(), Error> {
+        let Some(attempt) = self.transfer.record_verification(guard).await? else {
+            return Ok(());
+        };
         let send = async {
             let slice = slice.ok_or(Error::Unsupported)?;
             attempt.protect("activate").await?;

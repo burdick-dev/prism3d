@@ -96,6 +96,14 @@ impl Selection {
     ) -> Result<Self, Error> {
         let (mut tx, caller) = begin(state, headers, Action::Submit).await?;
         let row = Reservation::lock(&mut tx, job, &caller).await?;
+        Self::from_locked(job, caller, row)
+    }
+
+    fn from_locked(
+        job: Uuid,
+        caller: AuthenticatedSession,
+        row: Reservation,
+    ) -> Result<Self, Error> {
         let input = row.input;
         if input.requirements.format != super::Format::Gcode
             || input.requirements.model.is_none()

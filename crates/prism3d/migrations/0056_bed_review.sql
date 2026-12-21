@@ -35,7 +35,8 @@ create table production_bed_reviews (
     tool smallint not null check (tool between 0 and 3),
     surface text not null check (surface in ('textured_pei','smooth_pei','graphic_effect')),
     reviewed_at timestamptz not null default clock_timestamp(),
-    cleared_at timestamptz,
+    answered_at timestamptz,
+    cleared_at timestamptz check (cleared_at is null or answered_at is not null),
     superseded_at timestamptz
 );
 create unique index production_current_bed_review on production_bed_reviews(job_id)

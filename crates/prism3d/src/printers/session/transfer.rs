@@ -82,6 +82,18 @@ impl Command {
         } else {
             None
         };
+        // For a bed check the slow readback comes first. Recheck live
+        // readiness and the storage holds *after* it, never upload again.
+        #[cfg(unix)]
+        let bed = timeout_at(deadline, transfer.bed_destination(pool))
+            .await
+            .map_err(|_| Error::Unavailable)??;
+        #[cfg(unix)]
+        if let Some(id) = bed {
+            timeout_at(deadline, device.verify(id, &transfer.bytes))
+                .await
+                .map_err(|_| Error::Unverified)??;
+        }
         timeout_at(deadline, device.check_idle(slice.as_ref()))
             .await
             .map_err(|_| Error::Unavailable)??;
@@ -93,6 +105,11 @@ impl Command {
             .map_err(|_| Error::Unverified)??;
         if self.reply.is_closed() {
             return Err(Error::Conflict);
+        }
+        #[cfg(unix)]
+        if bed.is_some() {
+            transfer.record_bed_check(guard).await?;
+            return Ok(Staged::Present);
         }
         if fresh {
             let upload = device.upload(id, transfer.bytes.clone(), &transfer.checksum);
@@ -111,10 +128,6 @@ impl Command {
             .await
             .map_err(|_| Error::Unverified)??;
         if !fresh {
-            #[cfg(unix)]
-            if !self.reply.is_closed() {
-                transfer.record_bed_check(guard).await?;
-            }
             return Ok(Staged::Present);
         }
         transfer.record_receipt(guard, Receipt::Verified).await?;

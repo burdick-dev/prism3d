@@ -143,22 +143,27 @@ async fn only_the_submitter_can_attest_to_the_exact_installed_surface_and_printe
         f.answer(&HeaderMap::new(), &review, check()).await,
         Err(Error::Unauthorized)
     ));
-    let answer = |check| f.answer(&f.w.member, &review, check);
     assert!(matches!(
-        answer(BedCheck::NotClear).await,
+        f.answer(&f.w.member, &review, BedCheck::NotClear).await,
         Err(Error::BedNotClear)
     ));
+    assert!(matches!(f.clear(&review).await, Err(Error::ReviewRequired)));
     let wrong = BedCheck::Clear {
         printer: Uuid::new_v4(),
         installed: Surface::TexturedPei,
     };
-    assert!(matches!(answer(wrong).await, Err(Error::ReviewRequired)));
+    assert!(matches!(
+        f.answer(&f.w.member, &f.review().await.unwrap(), wrong)
+            .await,
+        Err(Error::ReviewRequired)
+    ));
     let smooth = BedCheck::Clear {
         printer: f.job.printer_id,
         installed: Surface::SmoothPei,
     };
     assert!(matches!(
-        answer(smooth).await,
+        f.answer(&f.w.member, &f.review().await.unwrap(), smooth)
+            .await,
         Err(Error::Preflight(Blocker::SurfaceMismatch))
     ));
     assert_eq!(f.evidence().await, 0);
@@ -194,6 +199,47 @@ async fn a_new_review_or_an_intervening_print_or_outage_invalidates_the_prior_ch
 }
 
 #[tokio::test]
+async fn a_busy_probe_consumes_the_answer_even_if_the_next_probe_would_be_idle() {
+    let f = Fixture::new().await;
+    f.stage().await;
+    let review = f.review().await.unwrap();
+    *f.device.reply.lock().unwrap() = Reply::Busy;
+    assert!(matches!(f.clear(&review).await, Err(Error::Conflict)));
+    *f.device.reply.lock().unwrap() = Reply::Normal;
+    assert!(matches!(f.clear(&review).await, Err(Error::ReviewRequired)));
+    assert_eq!(f.evidence().await, 0);
+    f.clear(&f.review().await.unwrap()).await.unwrap();
+    f.device.assert_transfers(1);
+}
+
+#[tokio::test]
+async fn losing_the_verified_destination_during_clearance_never_uploads_a_replacement() {
+    let f = Fixture::new().await;
+    f.stage().await;
+    let review = f.review().await.unwrap();
+    *f.device.reply.lock().unwrap() = Reply::PauseProbe;
+    let lose = async {
+        f.device.probing.notified().await;
+        sqlx::query(
+            "update production_jobs set transfer_receipt=null, transfer_id=null where id=$1",
+        )
+        .bind(f.job.id)
+        .execute(&f.w.db.pool)
+        .await
+        .unwrap();
+        f.device.resume.notify_one();
+    };
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(f.clear(&review), lose)
+    })
+    .await
+    .unwrap();
+    assert!(matches!(result, Err(Error::ReviewRequired)));
+    assert_eq!(f.evidence().await, 0);
+    f.device.assert_transfers(1);
+}
+
+#[tokio::test]
 async fn expiry_during_the_live_check_cannot_be_extended_by_retry() {
     let f = Fixture::new().await;
     f.stage().await;
@@ -225,6 +271,7 @@ async fn bed_clearance_rechecks_both_copies_and_the_current_grant() {
     let stored = f.device.stored.lock().unwrap().take();
     assert!(matches!(f.clear(&review).await, Err(Error::Unverified)));
     *f.device.stored.lock().unwrap() = stored;
+    let review = f.review().await.unwrap();
     let hold = Reference {
         id: f.job.id,
         profile: f.w.owner,

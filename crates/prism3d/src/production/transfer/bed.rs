@@ -103,17 +103,11 @@ impl ArtifactStaging {
         review: &BedReview,
         check: BedCheck,
     ) -> Result<(), Error> {
-        let selection = Selection::load(state, headers, review.job).await?;
-        if selection.caller != review.caller {
-            return Err(Error::Forbidden);
-        }
+        let selection = review.answer(state, headers).await?;
         let BedCheck::Clear { printer, installed } = check else {
             return Err(Error::BedNotClear);
         };
-        if printer != review.printer()
-            || selection.input != review.input
-            || selection.verified != Some(review.transfer)
-        {
+        if printer != review.printer() {
             return Err(Error::ReviewRequired);
         }
         if installed != review.surface {
@@ -129,6 +123,31 @@ impl ArtifactStaging {
 }
 
 impl BedReview {
+    /// Spend this review before any network I/O. A delayed duplicate must
+    /// never become a positive answer after an outage or failed live probe.
+    async fn answer(&self, state: &AppState, headers: &HeaderMap) -> Result<Selection, Error> {
+        let (mut tx, caller) = super::begin(state, headers, super::Action::Submit).await?;
+        if caller != self.caller {
+            return Err(Error::Forbidden);
+        }
+        let row = Reservation::lock(&mut tx, self.job, &caller).await?;
+        self.check(&row)?;
+        let changed = sqlx::query(
+            "update production_bed_reviews set answered_at=clock_timestamp()
+             where id=$1 and answered_at is null and superseded_at is null
+               and reviewed_at <= clock_timestamp()
+               and reviewed_at > clock_timestamp() - interval '2 minutes'",
+        )
+        .bind(self.id)
+        .execute(&mut *tx)
+        .await?;
+        if changed.rows_affected() != 1 {
+            return Err(Error::ReviewRequired);
+        }
+        tx.commit().await?;
+        Selection::from_locked(self.job, caller, row)
+    }
+
     async fn save(&self, tx: &mut PgTransaction<'_>, artifact: Uuid) -> Result<(), Error> {
         // The caller holds the job row, serializing this with answers and
         // other reviews. Supersession must never erase who cleared a bed.
@@ -166,18 +185,24 @@ impl BedReview {
 }
 
 impl Transfer {
-    /// Same job, grant and printer locks as the final probe and readback.
-    /// Enforce expiry here, not just before waiting for the printer.
-    pub(crate) async fn record_bed_check(&self, mut guard: PgTransaction<'_>) -> Result<(), Error> {
+    /// A bed check may only read the previously verified destination.
+    /// Recheck the reservation after waiting in the printer's inbox.
+    pub(crate) async fn bed_destination(&self, pool: &sqlx::PgPool) -> Result<Option<Uuid>, Error> {
         let Some(review) = &self.review else {
-            return Ok(());
+            return Ok(None);
         };
-        if !crate::permissions::hold(&mut guard, &review.caller, super::Action::Submit).await? {
-            return Err(Error::Forbidden);
-        }
+        let (_guard, row) = self.lock(pool).await?;
+        review.check(&row)?;
+        Ok(Some(review.transfer))
+    }
+
+    /// The final reservation check already holds the current job, grant and
+    /// printer locks. Enforce expiry here, not just before printer I/O.
+    pub(crate) async fn record_bed_check(&self, mut guard: PgTransaction<'_>) -> Result<(), Error> {
+        let review = self.review.as_ref().ok_or(Error::ReviewRequired)?;
         let changed = sqlx::query(
             "update production_bed_reviews set cleared_at=clock_timestamp()
-             where id=$1 and cleared_at is null and superseded_at is null
+             where id=$1 and answered_at is not null and cleared_at is null and superseded_at is null
                and reviewed_at <= clock_timestamp()
                and reviewed_at > clock_timestamp() - interval '2 minutes'",
         )

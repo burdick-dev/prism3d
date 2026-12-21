@@ -1,8 +1,11 @@
 import type { CSSProperties } from "react";
 
+type CameraKind = "rtsp" | "mjpeg" | "webrtc";
+
 /** Media presentation is public to viewers; discovery choices are admin-only. */
 export type Camera = {
-  kind: "rtsp" | "mjpeg" | "unsupported";
+  kind: CameraKind | "unsupported";
+  mjpeg_fallback?: boolean;
   /** A discovered name or the saved address without credentials and query. */
   shown: string;
   buddy?: { printerId: string; cameraId: string };
@@ -20,7 +23,8 @@ export type DetectedCamera = {
   name: string;
   enabled: boolean;
   service: string;
-  kind: "rtsp" | "mjpeg" | null;
+  kind: CameraKind | null;
+  mjpeg_fallback?: boolean;
 };
 
 export type CameraChoices = {

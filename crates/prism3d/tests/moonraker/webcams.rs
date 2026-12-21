@@ -82,7 +82,8 @@ async fn automatic_is_lazy_and_relay_never_forwards_the_key_or_follows_redirects
     assert_eq!(p["camera_choices"]["source"], "automatic");
     assert_eq!(p["camera_choices"]["automatic"], "front");
     assert_eq!(p["camera"]["shown"], "Chamber");
-    assert_eq!(p["camera"]["kind"], "mjpeg");
+    assert_eq!(p["camera"]["kind"], "webrtc");
+    assert_eq!(p["camera"]["mjpeg_fallback"], true);
     let orientation = &p["camera"]["orientation"];
     assert_eq!(orientation["rotation"], 90);
     assert_eq!(orientation["aspect_ratio"], "4:3");
@@ -177,6 +178,54 @@ async fn manual_urls_survive_discovery_and_blank_edits_and_forgetting_opts_out()
     assert_eq!(edit(&app, id, &forget).await.status(), 204);
     assert_eq!(printer(&app).await["camera_choices"]["source"], "disabled");
     assert!(printer(&app).await["camera"].is_null());
+}
+
+#[tokio::test]
+async fn an_image_failure_reports_the_mjpeg_error_not_the_webrtc_error() {
+    use futures::StreamExt;
+    let (_db, app) = common::serve_with_database().await;
+    let router = moonraker_router(printer_fixture(true))
+        .route(
+            "/server/webcams/list",
+            get(|| async { Json(json!({"result":{"webcams":[front()]}})) }),
+        )
+        .route(
+            "/webcam/webrtc",
+            axum::routing::post(|| async { Json(json!({"error":"no compatible codec"})) }),
+        )
+        .route(
+            "/webcam/stream.mjpg",
+            get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+        );
+    let address = common::serve_fake(router).await;
+    assert_eq!(
+        add_printer(&app, "", &snapmaker(&address)).await.status(),
+        201
+    );
+    wait_for_job(&app, "").await;
+    let id = printer(&app).await["id"].as_str().unwrap().to_owned();
+    let base = format!("{}/api/printers/{id}/camera", app.url);
+    let url = format!("{}/stream", base.replacen("http", "ws", 1));
+    let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    let reply = socket.next().await.unwrap().unwrap().into_text().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&reply).unwrap()["error"],
+        "unsupported"
+    );
+    assert_eq!(
+        reqwest::get(format!("{base}/mjpeg"))
+            .await
+            .unwrap()
+            .status(),
+        502
+    );
+    let result: Value = reqwest::get(format!("{base}/failure"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(result["error"], "unreachable");
 }
 
 #[tokio::test]

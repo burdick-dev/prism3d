@@ -1,0 +1,201 @@
+//! Native playback through the workshop API, with only the printer and camera faked.
+use super::*;
+use axum::{Json, http::StatusCode, response::Response, routing::post};
+use futures::StreamExt;
+use tokio::sync::{mpsc, oneshot};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message};
+
+#[path = "webrtc/peer.rs"]
+mod peer;
+
+type Post = (String, oneshot::Sender<Response>);
+type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+const SESSION: &str = "/cam/whep/33517dd8-338a-43ca-9d88-48c65b875c85";
+
+#[tokio::test]
+async fn camera_streamer_offers_native_video_before_the_u1_mjpeg_fallback() {
+    playback("webrtc-camerastreamer", "/webcam/webrtc", false).await;
+}
+
+#[tokio::test]
+async fn early_streamer_offer_can_finish_ice_from_the_printer() {
+    playback("webrtc-camerastreamer", "/webcam/webrtc", true).await;
+}
+
+#[tokio::test]
+async fn mediamtx_answers_a_whep_offer_without_an_mjpeg_alias() {
+    playback("webrtc-mediamtx", "/cam/whep", false).await;
+}
+
+#[tokio::test]
+async fn go2rtc_whep_plays_without_a_session_location() {
+    playback("webrtc-go2rtc", "/api/webrtc?src=front", false).await;
+}
+
+fn router(
+    service: &str,
+    path: &str,
+    send: mpsc::Sender<Post>,
+    closed: Arc<tokio::sync::Notify>,
+) -> axum::Router {
+    let streamer = service == "webrtc-camerastreamer";
+    let entry = json!({"uid":"cam", "name":"Chamber", "enabled":true,
+        "service":service, "stream_url":path});
+    moonraker_router(printer_fixture(true))
+        .route(
+            SESSION,
+            axum::routing::delete(move |headers: HeaderMap| async move {
+                assert!(!headers.contains_key("x-api-key"));
+                closed.notify_one();
+                StatusCode::NO_CONTENT
+            }),
+        )
+        .route(
+            "/server/webcams/list",
+            get(move || async move { Json(json!({"result":{"webcams":[entry]}})) }),
+        )
+        .route(
+            path.split('?').next().unwrap(),
+            post(
+                move |uri: Uri, headers: HeaderMap, body: String| async move {
+                    if uri.path() == "/api/webrtc" {
+                        assert_eq!(uri.query(), Some("src=front"));
+                    }
+                    assert!(!headers.contains_key("x-api-key"));
+                    assert!(!headers.contains_key("authorization"));
+                    let mime = if streamer {
+                        "application/json"
+                    } else {
+                        "application/sdp"
+                    };
+                    assert_eq!(headers["content-type"], mime);
+                    let (reply, response) = oneshot::channel();
+                    send.send((body, reply)).await.unwrap();
+                    response.await.unwrap()
+                },
+            ),
+        )
+}
+
+async fn playback(service: &str, path: &str, early: bool) {
+    let (_db, app) = common::serve_with_database().await;
+    let (send, posts) = mpsc::channel::<Post>(2);
+    let released = Arc::new(tokio::sync::Notify::new());
+    let (address, socket) = serve(router(service, path, send, released.clone())).await;
+    let saved = add_printer(&app, "", &snapmaker(&address)).await;
+    assert_eq!(saved.status(), 201);
+    let printer =
+        common::listed_when(&app, Duration::from_secs(5), |p| !p["camera"].is_null()).await;
+    let camera = &printer["camera"];
+    assert_eq!(camera["kind"], "webrtc");
+    let alias = (service == "webrtc-camerastreamer").then_some(Value::Bool(true));
+    assert_eq!(camera.get("mjpeg_fallback"), alias.as_ref());
+    assert!(posts.is_empty(), "discovery must not start signaling");
+    let id = printer["id"].as_str().unwrap();
+    tokio::select! {
+        () = viewers(&app, id) => {},
+        () = camera_session(posts, service, early, socket) => panic!("camera stopped"),
+        () = tokio::time::sleep(Duration::from_secs(15)) => panic!("WebRTC playback timed out"),
+    }
+    if service == "webrtc-mediamtx" {
+        tokio::time::timeout(Duration::from_secs(3), released.notified())
+            .await
+            .expect("last viewer must release the WHEP resource");
+    }
+}
+
+/// A loopback origin is allowed to serve UDP only on its own HTTP port.
+async fn serve(router: axum::Router) -> (String, tokio::net::UdpSocket) {
+    for _ in 0..10 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        if let Ok(socket) = tokio::net::UdpSocket::bind(addr).await {
+            tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+            return (addr.to_string(), socket);
+        }
+    }
+    panic!("no shared TCP/UDP fixture port");
+}
+
+async fn camera_session(
+    mut posts: mpsc::Receiver<Post>,
+    service: &str,
+    early: bool,
+    socket: tokio::net::UdpSocket,
+) {
+    let streamer = service == "webrtc-camerastreamer";
+    let mut camera = peer::Camera::new(streamer, socket);
+    let (body, reply) = posts.recv().await.unwrap();
+    if streamer {
+        let request: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(request["type"], "request");
+        assert_eq!(request["iceServers"], json!([]));
+        let mut sdp = camera.offer();
+        if early {
+            sdp = sdp
+                .split_inclusive('\n')
+                .filter(|line| {
+                    !line.starts_with("a=candidate:") && !line.starts_with("a=end-of-candidates")
+                })
+                .collect();
+        }
+        let offer = json!({"type":"offer","id":"cam","sdp":sdp});
+        reply.send(Json(offer).into_response()).unwrap();
+        let (body, reply) = posts.recv().await.unwrap();
+        let answer: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(answer["type"], "answer");
+        assert_eq!(answer["id"], "cam");
+        camera.accept(answer["sdp"].as_str().unwrap().to_owned());
+        reply.send(Json(json!({})).into_response()).unwrap();
+    } else {
+        let answer = camera.answer(body);
+        let headers = [("content-type", "application/sdp")];
+        let mut response = (StatusCode::CREATED, headers, answer).into_response();
+        if service == "webrtc-mediamtx" {
+            response
+                .headers_mut()
+                .insert("location", SESSION.parse().unwrap());
+        }
+        reply.send(response).unwrap();
+    }
+    tokio::select! {
+        () = camera.stream() => {},
+        _ = posts.recv() => panic!("viewers and snapshots must share one peer"),
+    }
+}
+
+async fn viewers(app: &App, id: &str) {
+    let base = format!("{}/api/printers/{id}/camera", app.url);
+    let url = format!("{}/stream", base.replacen("http", "ws", 1));
+    let mut first = watch(&url).await;
+    let mut second = watch(&url).await;
+    first.close(None).await.unwrap();
+    let response = reqwest::get(format!("{base}/snapshot")).await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["content-type"], "image/jpeg");
+    let jpeg = response.bytes().await.unwrap();
+    assert!(jpeg.starts_with(b"\xff\xd8\xff") && jpeg.ends_with(b"\xff\xd9"));
+    second.close(None).await.unwrap();
+}
+
+async fn watch(url: &str) -> Socket {
+    let (mut socket, _) = connect_async(url).await.unwrap();
+    let header = socket.next().await.unwrap().unwrap().into_text().unwrap();
+    let codec: Value = serde_json::from_str(&header).unwrap();
+    assert!(
+        codec["codec"]
+            .as_str()
+            .is_some_and(|c| c.starts_with("avc1.42")),
+        "expected AVC, got {codec}"
+    );
+    assert_eq!(codec["width"], 64);
+    assert_eq!(codec["height"], 48);
+    for kind in [b"ftyp", b"moof", b"moof"] {
+        let message = socket.next().await.unwrap().unwrap();
+        let Message::Binary(data) = message else {
+            panic!("expected fMP4, got {message:?}");
+        };
+        assert_eq!(&data[4..8], kind);
+    }
+    socket
+}

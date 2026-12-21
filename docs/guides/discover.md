@@ -117,6 +117,12 @@ Select **PrusaLink + Prusa Connect** under the printer name to see which reading
 
 If PrusaLink stops answering, **Prusa Connect only** means monitoring is read-only. Your camera remains available. If neither connection has current readings, the card shows **Offline** and the most recent known sighting. Cloud monitoring does not send commands or create workshop job or filament records. When PrusaLink returns, local readings and controls return automatically. **Manage Prusa Connect → Unlink Prusa Connect** removes only your private binding and its camera. **Remove PrusaLink** removes the local connection for the workshop.
 
+### Prusa Connect snapshots
+
+On a printer connected to your Prusa account, choose **View snapshot** to request the last picture uploaded to Prusa Connect. No camera IP is needed. The picture is private to your profile. Check its age: **Stale** means the picture is at least five minutes old. **Refresh snapshot** asks for the latest upload, not a new capture.
+
+Choose **Close** to discard the picture. To turn off the option for a printer, open **… → Edit printer** (or **Manage Prusa Connect** on a linked printer), clear **Prusa Connect snapshots** and save. This does not change your local video feed or the camera's uploads to Prusa.
+
 ### Buddy3D camera
 
 First [pair the camera with Wi-Fi using Prusa’s instructions](https://help.prusa3d.com/article/buddy3d-camera_821264). Find the **camera’s own IP address** in your router’s device list, not the printer’s address. Prism3D reads the camera directly over the local network, not through Prusa Connect. The camera must be reachable from the Prism3D server. Use a trusted network: local RTSP video is unencrypted.

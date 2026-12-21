@@ -73,7 +73,7 @@ function WorkshopFleet({ shared, personal }: { shared: WorkshopProps; personal: 
   const { fleet, links, expires } = combineFleet(printers, personal.printers, models);
   useReadingExpiry(expires);
   const results = fleetResults(fleet, view);
-  const cameraLayout = useCameraLayout(fleet, results, display);
+  const cameraLayout = useCameraLayout(fleet, results, display, links);
   const camerasButton = useRef<HTMLButtonElement>(null);
   const localActions = (printer: Printer) => actionsFor(links.get(printer.id)?.local ?? printer);
   if (!fleet.length && personal.retry) return null;

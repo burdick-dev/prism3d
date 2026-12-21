@@ -1,4 +1,5 @@
 import { reachLabel } from "../card/job-state";
+import { useSnapshotControl } from "../card/prusa-snapshot";
 import { clockAt } from "../data/card-text";
 import { type FleetPrinter, type PersonalPrinter, snapshotCheck, snapshotTimeLeft } from "../data/fleet-printer";
 import { formatLeft, type Printer, progressPercent, reach, secondsLeft } from "../data/printers";
@@ -42,35 +43,43 @@ function rowStatus(printer: Printer) {
     .join(" · ");
 }
 
-export function CameraRow({
-  printer,
-  open,
-  showCard,
-}: {
+type RowProps = {
   printer: FleetPrinter;
   open: () => void;
   showCard: () => void;
-}) {
+};
+
+function RowActions({ printer, open, showCard, hasSnapshot }: RowProps & { hasSnapshot: boolean }) {
+  const { camera, name } = printer;
+  return (
+    <CameraTileActions>
+      {!("snapshot" in printer) && <CameraNotice printer={printer} open={showCard} />}
+      {camera ? (
+        <CameraTileAction focusTarget="reopen" icon="reopen" label={`Open camera, ${name}`} onClick={open} />
+      ) : (
+        <>
+          {!hasSnapshot && <span className="no-camera-label">No camera</span>}
+          <CameraTileAction focusTarget="card" icon="card" label={`Show full card, ${name}`} onClick={showCard} />
+        </>
+      )}
+    </CameraTileActions>
+  );
+}
+
+export function CameraRow(props: RowProps) {
+  const { printer } = props;
   const { camera, name } = printer;
   const personal = "snapshot" in printer;
+  const snapshot = useSnapshotControl(printer);
   return (
-    <article className="camera-row" data-snapshot={personal || undefined} aria-label={name}>
+    <article className="camera-row" data-snapshot={personal || !!snapshot || undefined} aria-label={name}>
       <h2 title={name}>
         <span className={`camera-row-dot ${personal ? printer.reading.tone : reach(printer)}`} aria-hidden="true" />
         {name}
       </h2>
       <p>{personal ? snapshotStatus(printer) : rowStatus(printer)}</p>
-      <CameraTileActions>
-        {!personal && <CameraNotice printer={printer} open={showCard} />}
-        {camera ? (
-          <CameraTileAction focusTarget="reopen" icon="reopen" label={`Open camera, ${name}`} onClick={open} />
-        ) : (
-          <>
-            <span className="no-camera-label">No camera</span>
-            <CameraTileAction focusTarget="card" icon="card" label={`Show full card, ${name}`} onClick={showCard} />
-          </>
-        )}
-      </CameraTileActions>
+      <RowActions {...props} hasSnapshot={!!snapshot} />
+      {!camera && snapshot}
     </article>
   );
 }

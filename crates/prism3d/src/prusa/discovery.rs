@@ -11,7 +11,9 @@ use uuid::Uuid;
 
 use super::{Failure, Grant, bounded, credential};
 
+mod photo;
 pub(super) mod printers;
+pub(super) mod snapshot;
 
 const VERSION: &str = "2025-11-25";
 const SESSION: &str = "mcp-session-id";
@@ -39,6 +41,7 @@ struct Advertised {
     identities: usize,
     lists: usize,
     details: Vec<Value>,
+    cameras: Vec<Value>,
 }
 
 impl Advertised {
@@ -50,17 +53,19 @@ impl Advertised {
             IDENTITY_TOOL => self.identities += 1,
             PRINTERS_TOOL => self.lists += 1,
             "printer_get" => self.details.push(tool.input),
+            "camera_snapshot" => self.cameras.push(tool.input),
             _ => {}
         }
         Ok(())
     }
 }
 
-struct Verified {
+pub(super) struct Verified {
     session: RequestBuilder,
     subject: [u8; 32],
     list_id: Option<usize>,
     detail: Option<Value>,
+    camera: Option<Value>,
 }
 
 impl Grant {
@@ -68,6 +73,15 @@ impl Grant {
     /// credentials before this probe; only an account digest leaves it.
     pub(super) async fn verify_identity(&mut self) -> Result<[u8; 32], Failure> {
         Ok(self.verified_session().await?.subject)
+    }
+
+    /// A saved connection cannot switch accounts during token renewal.
+    pub(super) async fn verified_for(&mut self, subject: &[u8]) -> Result<Verified, Failure> {
+        let verified = self.verified_session().await?;
+        if verified.subject != subject {
+            return Err(Failure::Reconnect);
+        }
+        Ok(verified)
     }
 
     async fn verified_session(&mut self) -> Result<Verified, Failure> {
@@ -91,7 +105,7 @@ impl Grant {
 
 async fn verify(request: RequestBuilder, profile: Uuid) -> Result<Verified, Failure> {
     let session = initialize(request).await?;
-    let (id, has_printers, detail) = require_identity_tool(&session).await?;
+    let (id, tools) = require_identity_tool(&session).await?;
     let call = json!({
         "jsonrpc": "2.0", "id": id, "method": "tools/call",
         "params": {"name": IDENTITY_TOOL, "arguments": {}}
@@ -102,8 +116,9 @@ async fn verify(request: RequestBuilder, profile: Uuid) -> Result<Verified, Fail
     Ok(Verified {
         session,
         subject,
-        list_id: has_printers.then_some(id + 1),
-        detail,
+        list_id: (tools.lists == 1).then_some(id + 1),
+        detail: unique(tools.details),
+        camera: unique(tools.cameras),
     })
 }
 
@@ -146,11 +161,13 @@ fn unavailable(reason: &'static str) -> Failure {
     Failure::Unavailable
 }
 
+fn unique(schemas: Vec<Value>) -> Option<Value> {
+    <[Value; 1]>::try_from(schemas).ok().map(|[input]| input)
+}
+
 // Validate the whole catalogue, even if auth_me appears on the first page.
 // Printer access is optional; a missing or ambiguous tool must not undo sign-in.
-async fn require_identity_tool(
-    session: &RequestBuilder,
-) -> Result<(usize, bool, Option<Value>), Failure> {
+async fn require_identity_tool(session: &RequestBuilder) -> Result<(usize, Advertised), Failure> {
     let mut params = json!({});
     let mut advertised = Advertised::default();
     for id in 2..2 + MAX_PAGES {
@@ -162,11 +179,8 @@ async fn require_identity_tool(
             advertised.record(tool)?;
         }
         let Some(cursor) = page.next_cursor else {
-            let detail = <[Value; 1]>::try_from(advertised.details)
-                .ok()
-                .map(|[input]| input);
             return (advertised.identities == 1)
-                .then_some((id + 1, advertised.lists == 1, detail))
+                .then_some((id + 1, advertised))
                 .ok_or_else(|| unavailable("missing or duplicate identity tool"));
         };
         if !credential(&cursor) || params["cursor"] == cursor {
@@ -280,6 +294,10 @@ async fn post(request: &RequestBuilder, body: Value) -> Result<Response, Failure
 }
 
 async fn result(response: Response, id: usize) -> Result<Value, Failure> {
+    bounded_result(response, id, MAX_BYTES).await
+}
+
+async fn bounded_result(response: Response, id: usize, limit: usize) -> Result<Value, Failure> {
     if response.status() != StatusCode::OK {
         return Err(unavailable("missing JSON-RPC response"));
     }
@@ -291,12 +309,12 @@ async fn result(response: Response, id: usize) -> Result<Value, Failure> {
         .ok_or_else(|| unavailable("missing content type"))?;
     let mut message = match mime.trim() {
         "application/json" => serde_json::from_slice(
-            &bounded(response, MAX_BYTES)
+            &bounded(response, limit)
                 .await
                 .map_err(|_| unavailable("JSON response too large or interrupted"))?,
         )
         .map_err(|_| unavailable("malformed JSON response"))?,
-        "text/event-stream" => event(response, id).await?,
+        "text/event-stream" => event(response, id, limit).await?,
         _ => return Err(unavailable("unexpected response content type")),
     };
     if message["id"] != id || message["jsonrpc"] != "2.0" || message.get("error").is_some() {
@@ -311,7 +329,7 @@ async fn result(response: Response, id: usize) -> Result<Value, Failure> {
 
 // A stream can stay open after the matching response. Stop at its event
 // boundary, counting comments and unrelated messages against the same budget.
-async fn event(mut response: Response, id: usize) -> Result<Value, Failure> {
+async fn event(mut response: Response, id: usize, limit: usize) -> Result<Value, Failure> {
     let mut total = 0;
     let mut line = Vec::new();
     let mut data = Vec::new();
@@ -321,7 +339,7 @@ async fn event(mut response: Response, id: usize) -> Result<Value, Failure> {
         .map_err(|_| unavailable("stream interrupted"))?
     {
         total += chunk.len();
-        if total > MAX_BYTES {
+        if total > limit {
             return Err(unavailable("stream exceeded response limit"));
         }
         for byte in chunk {

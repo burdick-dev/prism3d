@@ -62,7 +62,7 @@ pub(super) async fn link(pool: &PgPool) {
     .unwrap();
 }
 
-async fn age(pool: &PgPool) {
+pub(super) async fn age(pool: &PgPool) {
     sqlx::query("update prusa_printers set checked_at = now() - interval '1 hour'")
         .execute(pool)
         .await
@@ -72,7 +72,7 @@ async fn age(pool: &PgPool) {
 pub(super) async fn waiting(w: &Workshop) {
     tokio::time::timeout(Duration::from_secs(4), w.prusa.waiting.notified())
         .await
-        .expect("fixture received the listing");
+        .expect("fixture received the expected MCP call");
 }
 
 #[tokio::test]

@@ -1,9 +1,12 @@
-//! Stop at the durable pre-send marker. The fake device has no start route.
+//! Exercise the entire authorized path, including the loopback-only start.
 use prism3d::production::{
     StartAuthorization, StartResult, StartState, reconcile_start, start_state,
 };
 
 use super::*;
+
+#[path = "dispatch.rs"]
+mod dispatch;
 
 impl Fixture {
     async fn cleared(&self) -> BedReview {
@@ -27,7 +30,7 @@ impl Fixture {
     async fn consume(&self, ticket: &StartAuthorization) -> Result<(), Error> {
         self.projects
             .stage
-            .consume_start(&self.w.app.state, &self.w.member, ticket)
+            .start_print(&self.w.app.state, &self.w.member, ticket)
             .await
     }
 
@@ -65,11 +68,11 @@ async fn clearance_alone_is_not_consent_and_only_the_submitter_can_confirm() {
     let ticket = f.confirm(&review).await.unwrap();
     assert_eq!(f.state().await, Some(StartState::Confirmed));
     assert!(matches!(
-        api.consume_start(state, &f.w.admin, &ticket).await,
+        api.start_print(state, &f.w.admin, &ticket).await,
         Err(Error::Forbidden)
     ));
     assert!(matches!(
-        api.consume_start(state, &HeaderMap::new(), &ticket).await,
+        api.start_print(state, &HeaderMap::new(), &ticket).await,
         Err(Error::Unauthorized)
     ));
     let bound: bool = sqlx::query_scalar(
@@ -91,6 +94,7 @@ async fn clearance_alone_is_not_consent_and_only_the_submitter_can_confirm() {
     .await
     .unwrap();
     assert!(bound);
+    assert_eq!(f.device.starts.load(Ordering::SeqCst), 0);
     f.device.assert_transfers(1);
 }
 
@@ -113,8 +117,9 @@ async fn competing_confirmations_and_consumers_have_only_one_winner() {
     ));
     assert!(matches!(
         f.state().await,
-        Some(StartState::Uncertain { .. })
+        Some(StartState::Reconciled(StartResult::Started))
     ));
+    assert_eq!(f.device.starts.load(Ordering::SeqCst), 1);
     assert!(matches!(
         f.consume(&ticket).await,
         Err(Error::StartAttempted)
@@ -129,7 +134,13 @@ async fn a_lost_attempt_receipt_survives_restart_and_requires_explicit_reconcili
     let mut f = Fixture::new().await;
     f.stage().await;
     let ticket = f.confirm(&f.cleared().await).await.unwrap();
-    f.consume(&ticket).await.unwrap();
+    *f.device.start_reply.lock().unwrap() = u1::StartReply::Lost;
+    assert!(matches!(
+        f.consume(&ticket).await,
+        Err(Error::StartUncertain)
+    ));
+    assert_eq!(f.device.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(f.hold().await, project_service::retention::State::Uncertain);
     f.w.app.state.sessions.stop(f.job.printer_id);
     f.w.app = serve(&f.w.db).await;
     let Some(StartState::Uncertain { attempt }) = f.state().await else {
@@ -176,7 +187,11 @@ async fn a_verified_non_start_cannot_be_credited_or_tried_again_on_the_same_job(
     let f = Fixture::new().await;
     f.stage().await;
     let ticket = f.confirm(&f.cleared().await).await.unwrap();
-    f.consume(&ticket).await.unwrap();
+    *f.device.start_reply.lock().unwrap() = u1::StartReply::Refused;
+    assert!(matches!(
+        f.consume(&ticket).await,
+        Err(Error::StartUncertain)
+    ));
     let Some(StartState::Uncertain { attempt }) = f.state().await else {
         panic!()
     };
@@ -382,7 +397,8 @@ async fn failure_to_commit_the_pre_send_marker_never_reopens_the_claim() {
     f.consume(&fresh).await.unwrap();
     assert!(matches!(
         f.state().await,
-        Some(StartState::Uncertain { .. })
+        Some(StartState::Reconciled(StartResult::Started))
     ));
+    assert_eq!(f.device.starts.load(Ordering::SeqCst), 1);
     f.device.assert_transfers(1);
 }

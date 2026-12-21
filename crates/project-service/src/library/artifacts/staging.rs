@@ -1,4 +1,4 @@
-//! Only on the private production socket. No release or dispatch operations.
+//! Only on the private production socket. No release or printer operations.
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -14,6 +14,8 @@ pub(in crate::library) fn routes() -> Router<Library> {
         .route("/gcode/prepare", post(prepare))
         .route("/gcode/original", post(original))
         .route("/gcode/check", post(check))
+        .route("/gcode/activate", post(activate))
+        .route("/gcode/uncertain", post(uncertain))
         .layer(DefaultBodyLimit::max(1024))
         .layer(axum::middleware::from_fn(crate::no_store))
 }
@@ -56,9 +58,34 @@ impl Selection {
     }
 
     async fn pending(&self, state: &Library, profile: Profile) -> Result<Artifact, ApiError> {
+        self.protected(state, profile, None).await
+    }
+
+    async fn protected(
+        &self,
+        state: &Library,
+        profile: Profile,
+        change: Option<retention::Change>,
+    ) -> Result<Artifact, ApiError> {
         let artifact = self.inspected(state, profile).await?;
         let mut tx = state.pool.begin().await?;
+        // Acquire both locks in the same order as preparation. The request
+        // stays pending; only this execution can become live or uncertain.
         for reference in self.references(profile)? {
+            if reference.id == self.job
+                && let Some(change) = change
+            {
+                let expected = match change {
+                    retention::Change::Start => retention::State::Live,
+                    retention::Change::Uncertain => retention::State::Uncertain,
+                    _ => return Err(conflict()),
+                };
+                match reference.apply_in(&mut tx, change).await {
+                    Ok(value) if value == expected => continue,
+                    Err(retention::Error::Database(error)) => return Err(error.into()),
+                    _ => return Err(conflict()),
+                }
+            }
             if reference.lock(&mut tx).await? != Some(retention::State::Pending) {
                 return Err(conflict());
             }
@@ -71,7 +98,7 @@ impl Selection {
 fn conflict() -> ApiError {
     ApiError(
         StatusCode::CONFLICT,
-        "Expected pending production references.",
+        "Production references are not in the required state.",
     )
 }
 
@@ -108,5 +135,27 @@ async fn check(
     Json(selection): Json<Selection>,
 ) -> Result<Json<[u8; 32]>, ApiError> {
     let artifact = selection.pending(&state, profile).await?;
+    Ok(Json(artifact.original.sha256.bytes()))
+}
+
+async fn activate(
+    State(state): State<Library>,
+    profile: Profile,
+    Json(selection): Json<Selection>,
+) -> Result<Json<[u8; 32]>, ApiError> {
+    let artifact = selection
+        .protected(&state, profile, Some(retention::Change::Start))
+        .await?;
+    Ok(Json(artifact.original.sha256.bytes()))
+}
+
+async fn uncertain(
+    State(state): State<Library>,
+    profile: Profile,
+    Json(selection): Json<Selection>,
+) -> Result<Json<[u8; 32]>, ApiError> {
+    let artifact = selection
+        .protected(&state, profile, Some(retention::Change::Uncertain))
+        .await?;
     Ok(Json(artifact.original.sha256.bytes()))
 }

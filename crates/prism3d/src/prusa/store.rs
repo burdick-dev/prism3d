@@ -16,6 +16,7 @@ mod consent;
 mod edit;
 pub(super) mod fleet;
 mod local;
+pub(super) use camera::PhotoTarget;
 pub(super) use consent::{Destination, cancel, require_target};
 pub(super) use edit::Edit;
 
@@ -49,6 +50,7 @@ pub(super) enum Check<'a> {
     Renewed,
     Verified,
     Polled,
+    Photo,
     Failed(&'a Failure),
 }
 
@@ -211,7 +213,7 @@ impl Accounts<'_> {
         .bind(matches!(outcome, Check::Verified | Check::Polled))
         .bind(matches!(outcome, Check::Renewed))
         .bind(self.profile)
-        .bind(matches!(outcome, Check::Polled))
+        .bind(matches!(outcome, Check::Polled | Check::Photo))
         .execute(&mut *tx)
         .await
         .map_err(internal("save Prusa check"))?;

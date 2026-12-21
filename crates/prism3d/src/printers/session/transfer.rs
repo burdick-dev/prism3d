@@ -17,6 +17,18 @@ pub(super) struct Command {
 }
 
 impl Sessions {
+    /// The trusted review is in-memory and dies with this session. Unlike
+    /// polls, operator controls can run concurrently with the file worker.
+    #[cfg(unix)]
+    pub(crate) fn bed_changes(&self, id: Uuid) -> Result<tokio::sync::watch::Receiver<()>, Error> {
+        self.tasks
+            .lock()
+            .map_err(|_| Error::Unavailable)?
+            .get(&id)
+            .map(|h| h.bed_changes.subscribe())
+            .ok_or(Error::Unavailable)
+    }
+
     pub(crate) async fn stage(&self, id: Uuid, transfer: Transfer) -> Result<Staged, Error> {
         let (reply, answer) = oneshot::channel();
         self.tasks
@@ -32,6 +44,14 @@ impl Sessions {
 }
 
 impl Session {
+    pub(super) fn invalidate_bed(&self) {
+        if let Ok(tasks) = self.tasks.lock()
+            && let Some(handle) = tasks.get(&self.id)
+        {
+            handle.bed_changes.send_replace(());
+        }
+    }
+
     pub(super) async fn obey_stage(
         &mut self,
         command: Command,
@@ -41,8 +61,9 @@ impl Session {
         let mut file = std::pin::pin!(command.run(&printer, &pool));
         loop {
             let control = tokio::select! {
-                () = &mut file => return,
+                biased;
                 Some(control) = inbox.recv() => control,
+                () = &mut file => return,
             };
             // Keep driving both futures; do not cancel an authorized control
             // when the file finishes, or stall the file's database commit.
@@ -123,7 +144,8 @@ impl Command {
         }
         #[cfg(unix)]
         if verified {
-            transfer.record_verification(guard).await?;
+            self.finish_review(guard, pool, &device, id, slice.as_ref())
+                .await?;
             return Ok(Staged::Present);
         }
         if fresh {
@@ -147,5 +169,46 @@ impl Command {
         }
         transfer.record_receipt(guard, Receipt::Verified).await?;
         Ok(Staged::Uploaded)
+    }
+
+    /// No automatic retry beyond the committed attempt. A dropped client
+    /// before the POST cancels the send, not the durable reservation.
+    #[cfg(unix)]
+    async fn finish_review(
+        &self,
+        guard: sqlx::PgTransaction<'_>,
+        pool: &PgPool,
+        device: &moonraker::FileTransfer<'_>,
+        id: Uuid,
+        slice: Option<&crate::production::u1::Slice>,
+    ) -> Result<(), Error> {
+        let Some(attempt) = self.transfer.record_verification(guard).await? else {
+            return Ok(());
+        };
+        let send = async {
+            let slice = slice.ok_or(Error::Unsupported)?;
+            attempt.protect("activate").await?;
+            let expected = device.next_job().await?;
+            // A hold promotion or history query may have stalled. Repeat
+            // device checks and reacquire authority after the commit gap.
+            device.check_idle(Some(slice)).await?;
+            device.verify(id, &self.transfer.bytes).await?;
+            let guard = attempt.guard(pool).await?;
+            if self.reply.is_closed() {
+                return Err(Error::Conflict);
+            }
+            device.start(id).await?;
+            attempt.accepted(guard, &expected).await
+        };
+        if matches!(
+            tokio::time::timeout(Duration::from_secs(30), send).await,
+            Ok(Ok(()))
+        ) {
+            return Ok(());
+        }
+        // A lost notification leaves the live reference protected. The
+        // workshop's unresolved marker already prevents replay or release.
+        let _ = tokio::time::timeout(Duration::from_secs(3), attempt.protect("uncertain")).await;
+        Err(Error::StartUncertain)
     }
 }

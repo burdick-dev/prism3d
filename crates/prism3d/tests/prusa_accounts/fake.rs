@@ -1,4 +1,4 @@
-//! Loopback registration, token exchange and the read-only Prusa identity tool.
+//! Loopback registration, token exchange and read-only Prusa MCP tools.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +11,7 @@ use axum::routing::post;
 use axum::{Form, Json, Router};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
+use uuid::Uuid;
 
 #[path = "tls.rs"]
 mod tls;
@@ -18,15 +19,33 @@ mod tls;
 pub const CLIENT: &str = "fixture+app";
 pub const PRIVATE: &str = "fixture-private-";
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolCall {
+    pub session: String,
+    pub bearer: String,
+    pub name: String,
+    pub arguments: Value,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Calls {
     pub registrations: usize,
     pub exchanges: Vec<String>,
     pub renewals: Vec<String>,
     pub methods: Vec<String>,
+    pub tools: Vec<ToolCall>,
     pub verified: Vec<String>,
     pub listed: Vec<String>,
     pub details: Vec<Value>,
+}
+
+impl Calls {
+    pub fn snapshots(&self) -> usize {
+        self.tools
+            .iter()
+            .filter(|call| call.name == "camera_snapshot")
+            .count()
+    }
 }
 
 #[derive(Clone, Default)]
@@ -37,9 +56,13 @@ pub struct Prusa {
     detail: Arc<Mutex<HashMap<String, Value>>>,
     detail_failure: Arc<Mutex<Option<StatusCode>>>,
     list_failure: Arc<Mutex<Option<StatusCode>>>,
+    snapshot_schemas: Arc<Mutex<Vec<Value>>>,
+    snapshot_reply: Arc<Mutex<Value>>,
+    snapshot_failure: Arc<Mutex<Option<StatusCode>>>,
     subject_override: Arc<Mutex<Option<String>>>,
     hold_printers: Arc<AtomicBool>,
     hold_detail: Arc<AtomicBool>,
+    hold_snapshot: Arc<AtomicBool>,
     pub waiting: Arc<Notify>,
     pub resume: Arc<Notify>,
 }
@@ -81,6 +104,39 @@ impl Prusa {
 
     pub fn reject_detail(&self, status: StatusCode) {
         *self.detail_failure.lock().unwrap() = Some(status);
+    }
+
+    pub fn advertise_snapshots(&self, schemas: Vec<Value>) {
+        *self.snapshot_schemas.lock().unwrap() = schemas;
+    }
+
+    pub fn snapshot(&self, reply: Value) {
+        *self.snapshot_reply.lock().unwrap() = reply;
+    }
+
+    pub fn reject_snapshot(&self, status: StatusCode) {
+        *self.snapshot_failure.lock().unwrap() = Some(status);
+    }
+
+    pub fn pause_next_snapshot(&self) {
+        self.hold_snapshot.store(true, Ordering::Release);
+    }
+
+    fn catalogue(&self) -> Value {
+        let mut tools = vec![json!({"name":"auth_me"})];
+        if self.printers.lock().unwrap().is_some() {
+            tools.extend([
+                json!({"name":"printer_list"}),
+                json!({"name":"printer_pause"}),
+                json!({"name":"printer_get","inputSchema":{"properties":{
+                    "printer_id":{"type":"string"},"organization_id":{"type":"integer"}
+                }}}),
+            ]);
+        }
+        for schema in self.snapshot_schemas.lock().unwrap().iter() {
+            tools.push(json!({"name":"camera_snapshot","inputSchema":schema}));
+        }
+        json!({"tools":tools})
     }
 
     pub fn change_identity(&self, id: &str) {
@@ -147,22 +203,34 @@ async fn token(
     Json(reply)
 }
 
-async fn mcp(State(prusa): State<Prusa>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+fn record(prusa: &Prusa, headers: &HeaderMap, body: &Value) {
     let method = body["method"].as_str().unwrap();
-    prusa.calls.lock().unwrap().methods.push(method.to_owned());
+    let mut calls = prusa.calls.lock().unwrap();
+    calls.methods.push(method.to_owned());
+    if method == "tools/call" {
+        calls.tools.push(ToolCall {
+            session: headers["mcp-session-id"].to_str().unwrap().to_owned(),
+            bearer: headers["authorization"].to_str().unwrap().to_owned(),
+            name: body["params"]["name"].as_str().unwrap().to_owned(),
+            arguments: body["params"]["arguments"].clone(),
+        });
+    }
+}
+
+async fn mcp(State(prusa): State<Prusa>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    record(&prusa, &headers, &body);
     if let Some(status) = prusa.failure.lock().unwrap().take() {
         return (status, fake_error()).into_response();
     }
-    let result = match method {
-        "initialize" => json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}),
-        "notifications/initialized" => return StatusCode::ACCEPTED.into_response(),
-        "tools/list" if prusa.printers.lock().unwrap().is_some() => {
-            json!({"tools":[{"name":"auth_me"},{"name":"printer_list"},{"name":"printer_pause"},
-            {"name":"printer_get","inputSchema":{"properties":{
-                "printer_id":{"type":"string"},"organization_id":{"type":"integer"}
-            }}}]})
+    let result = match body["method"].as_str().unwrap() {
+        "initialize" => {
+            let session = format!("{PRIVATE}{}", Uuid::new_v4());
+            let hello = json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}}});
+            let reply = Json(json!({"jsonrpc":"2.0", "id":body["id"], "result":hello}));
+            return ([("mcp-session-id", session)], reply).into_response();
         }
-        "tools/list" => json!({"tools":[{"name":"auth_me"}]}),
+        "notifications/initialized" => return StatusCode::ACCEPTED.into_response(),
+        "tools/list" => prusa.catalogue(),
         "tools/call" if body["params"]["name"] == "printer_list" => {
             assert_eq!(body["params"]["arguments"], json!({}));
             let bearer = headers["authorization"].to_str().unwrap();
@@ -192,11 +260,18 @@ async fn mcp(State(prusa): State<Prusa>, headers: HeaderMap, Json(body): Json<Va
             prusa.pause_if_requested(&prusa.hold_detail).await;
             result
         }
+        "tools/call" if body["params"]["name"] == "camera_snapshot" => {
+            if let Some(status) = prusa.snapshot_failure.lock().unwrap().take() {
+                return (status, fake_error()).into_response();
+            }
+            prusa.pause_if_requested(&prusa.hold_snapshot).await;
+            prusa.snapshot_reply.lock().unwrap().clone()
+        }
         "tools/call" => {
             assert_eq!(body["params"]["name"], "auth_me");
             identity(&prusa, headers["authorization"].to_str().unwrap())
         }
-        _ => panic!("unexpected MCP method: {method}"),
+        method => panic!("unexpected MCP method: {method}"),
     };
     Json(json!({"jsonrpc":"2.0", "id":body["id"], "result":result})).into_response()
 }

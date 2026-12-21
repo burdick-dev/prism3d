@@ -62,12 +62,26 @@ impl Workshop {
         json["printers"].as_array().unwrap().clone()
     }
 
-    pub(super) async fn update(&self, profile: Uuid, action: &str, printer: &Value) -> StatusCode {
-        common::client().post(format!("{}/{action}", self.fleet_url()))
+    pub(super) async fn post_printer(
+        &self,
+        profile: Uuid,
+        action: &str,
+        body: &Value,
+    ) -> reqwest::Response {
+        common::client()
+            .post(format!("{}/{action}", self.fleet_url()))
             .header(header::COOKIE, self.cookie(profile).await)
             .header(header::ORIGIN, &self.origin)
-            .json(&json!({"id":printer["id"],"account_id":printer["account_id"],"revision":printer["revision"]}))
-            .send().await.unwrap().status()
+            .json(body)
+            .send()
+            .await
+            .unwrap()
+    }
+
+    pub(super) async fn update(&self, profile: Uuid, action: &str, printer: &Value) -> StatusCode {
+        self.post_printer(profile, action, &target(printer))
+            .await
+            .status()
     }
 
     pub(super) fn offer(&self) {
@@ -89,6 +103,10 @@ impl Workshop {
             json!({"id":"c","online":true,"organization_id":"wrong"}),
         );
     }
+}
+
+pub(super) fn target(printer: &Value) -> Value {
+    json!({"id":printer["id"], "account_id":printer["account_id"], "revision":printer["revision"]})
 }
 
 pub(super) fn batch(account: &Account, printers: Value) -> Value {

@@ -4,16 +4,22 @@ import { defaultCameraPreferences, useCameraPreferences } from "./camera-prefere
 import { useCameraViewsHere } from "./camera-views";
 import type { FleetResults } from "./fleet";
 import type { FleetPrinter } from "./fleet-printer";
+import type { PrusaLink } from "./prusa-links";
 import type { FleetDisplay } from "./use-fleet-display";
 
-export function useCameraLayout(fleet: FleetPrinter[], results: FleetResults, display: FleetDisplay) {
+export function useCameraLayout(
+  fleet: FleetPrinter[],
+  results: FleetResults,
+  display: FleetDisplay,
+  links: ReadonlyMap<string, PrusaLink>,
+) {
   const enabled = display.layout === "cameras";
   const floating = useFloatingFeed(fleet, enabled);
   const { data, isPending, isError, refetch } = useCameraPreferences(enabled);
   if (!enabled) return { results, floating };
 
   const preferences = data ?? defaultCameraPreferences;
-  const shown = cameraResults(results, preferences.showWithoutCamera);
+  const shown = cameraResults(results, preferences.showWithoutCamera, links);
   const playback = cameraPlayback({
     results: shown,
     preferences,

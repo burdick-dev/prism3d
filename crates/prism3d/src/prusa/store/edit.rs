@@ -20,6 +20,7 @@ pub(in crate::prusa) struct Edit {
     pub location: Option<String>,
     #[serde(default, deserialize_with = "camera::sent")]
     pub buddy_camera: Option<Option<Ipv4Addr>>,
+    pub cloud_snapshots: Option<bool>,
 }
 
 impl Accounts<'_> {
@@ -46,7 +47,8 @@ impl Accounts<'_> {
         let updated = sqlx::query(
             "update prusa_printers set name = $5, location = $6,
                  buddy_camera_ip = case when $7 then $8 else buddy_camera_ip end,
-                 buddy_camera_id = case when $7 then $9 else buddy_camera_id end
+                 buddy_camera_id = case when $7 then $9 else buddy_camera_id end,
+                 cloud_snapshots = coalesce($10, cloud_snapshots)
              where profile_id = $1 and account_id = $2 and verified_revision = $3 and id = $4",
         )
         .bind(self.profile)
@@ -58,6 +60,7 @@ impl Accounts<'_> {
         .bind(edit.buddy_camera.is_some())
         .bind(edit.buddy_camera.flatten().map(|ip| ip.to_string()))
         .bind(edit.buddy_camera.flatten().map(|_| Uuid::new_v4()))
+        .bind(edit.cloud_snapshots)
         .execute(&mut *tx)
         .await
         .map_err(internal("edit personal Prusa printer"))?;

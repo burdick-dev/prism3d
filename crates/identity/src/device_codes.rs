@@ -2,10 +2,8 @@
 //! person makes for their own profile, and personal recovery codes. Only a hash
 //! of each is kept, and a code is gone once used.
 
-use sqlx::PgConnection;
-use sqlx::PgPool;
-use sqlx::types::chrono::DateTime;
-use sqlx::types::chrono::Utc;
+use chrono::{DateTime, Utc};
+use sqlx::{PgPool, PgTransaction};
 use uuid::Uuid;
 
 use super::profiles::code_hash;
@@ -36,9 +34,10 @@ pub struct Made {
     pub expires_at: Option<DateTime<Utc>>,
 }
 
-/// The caller holds the profile for update, so replacement is atomic.
+/// The host must verify the credential owner and hold their profile for update
+/// on this transaction so replacement is atomic.
 pub async fn make(
-    change: &mut PgConnection,
+    change: &mut PgTransaction<'_>,
     kind: Kind,
     profile: Uuid,
 ) -> Result<Made, sqlx::Error> {
@@ -47,7 +46,7 @@ pub async fn make(
         Kind::Recovery => {
             sqlx::query("delete from join_codes where kind='recovery' and for_profile=$1")
                 .bind(profile)
-                .execute(&mut *change)
+                .execute(&mut **change)
                 .await?;
             format!("{}-{}", new_code(), new_code())
         }
@@ -61,7 +60,7 @@ pub async fn make(
     .bind(code_hash(&code))
     .bind(kind.name())
     .bind(profile)
-    .fetch_one(change)
+    .fetch_one(&mut **change)
     .await?;
     Ok(Made { code, expires_at })
 }
@@ -86,9 +85,10 @@ pub async fn good(pool: &PgPool, code: &str) -> Result<Option<Good>, sqlx::Error
     Ok(row.map(|(id, profile, name)| Good { id, profile, name }))
 }
 
+/// The host locks the active profile and enrolls the new key in this transaction.
 /// Return the consumed purpose; an expired or already used code grants nothing.
 pub async fn use_up(
-    change: &mut PgConnection,
+    change: &mut PgTransaction<'_>,
     id: Uuid,
     profile: Uuid,
 ) -> Result<Option<Kind>, sqlx::Error> {
@@ -99,7 +99,7 @@ pub async fn use_up(
     )
     .bind(id)
     .bind(profile)
-    .fetch_optional(change)
+    .fetch_optional(&mut **change)
     .await?;
     Ok(recovery.map(|recover| {
         if recover {

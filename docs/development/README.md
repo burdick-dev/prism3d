@@ -38,7 +38,23 @@ The trusted workflow uses two separate `ArtifactStaging` operations. Neither is 
 
 The operator has two minutes from review to complete the check. The original submitter needs a current session and printer grant, not an Admin's approval. Other profiles, including Admins, cannot answer on the submitter's behalf. Each review accepts one answer, even if it is negative or verification fails. The printer session repeats live preflight and verifies the existing file without uploading. Expiry, changed assignments, an intervening observed job or an outage require fresh review. Migration `0056_bed_review.sql` keeps the evidence with the exact file, transfer, operator and machine.
 
-This records a human observation, **not** sensor verification or permission to print. It does not set the printer card's `plate_cleared` flag. A camera image, an idle poll, a previous answer or acknowledging a finished job cannot clear the next bed. A future start still needs separate confirmation and fresh checks. Run `cargo test -p prism3d --test production transfer::artifacts::bed` on Linux or macOS with Docker.
+This records a human observation, **not** sensor verification or permission to print. It does not set the printer card's `plate_cleared` flag. A camera image, an idle poll, a previous answer or acknowledging a finished job cannot clear the next bed. A start still needs [separate confirmation and fresh checks](#single-use-u1-start-authorization). Run `cargo test -p prism3d --test production transfer::artifacts::bed` on Linux or macOS with Docker.
+
+### Single-use U1 start authorization
+
+These are internal Rust operations for the trusted workflow, not browser endpoints. They **do not send a print-start command**. The fixtures stop at the durable record that must precede one. Never turn a successful return into a second, caller-issued printer command.
+
+1. After `clear_bed` succeeds, present the exact reviewed job and printer. Only a separate, explicit decision by the same submitter calls `ArtifactStaging::confirm_start`. The first request spends that decision before file or device I/O. Under the reservation lock, the printer session commits the [start instruction](../adr/0009-sliced-file-event.md#dispatch-requires-confirmation) against the unique cleared review. That review binds the two Projects references, artifact, digest, single loose plate, destination, printer revision, surface, direct tool mapping, material and operator. No login credential is stored.
+2. Keep the returned `StartAuthorization` in the trusted workflow. Its lifetime is at most **30 seconds from the confirmation request**, capped by the original two-minute bed review. `consume_start` claims it once, before repeating verification. Both operations check the session, submitter, grant, job, printer binding, bed revision, protected original, U1 readiness and existing printer copy. The readback follows the live probe for start decisions. Recheck the storage holds and reservation after I/O. Never upload a replacement or extend a deadline.
+3. If a check fails or the workflow is interrupted, look up `production::start_state` by job ID. This is a recovery journal, **not** a readiness check, a bearer credential or an instruction to resume automatically. A new review supersedes the previous one. The [Projects references](#production-reference-protection) stay pending in this authorization-only step. A real dispatch must promote the execution hold to live before sending any command and protect it through uncertainty.
+
+| Journal state | Recovery |
+| --- | --- |
+| No instruction, `Confirmed`, `Claimed` or `Expired` | No attempt marker exists. A lost handle or failed check needs a fresh bed review and confirmation. An in-flight claim cannot be claimed twice. |
+| `Uncertain` | The printer session committed the pre-send marker. Keep the printer reserved. Do not retry, cancel, replace or credit the job on the assumption that a missing reply means no start. |
+| `Reconciled` | Only a trusted reconciler with independent evidence can record `Started` or `NotStarted` for that exact job and attempt via `reconcile_start`. This never re-arms the job. A start is not fulfillment; separately record the outcome with `decide`. A verified non-start cannot receive credit. |
+
+Migration `0057_start_authorization.sql` enforces one possible start per job across reviews. The printer and database cannot commit atomically, so even losing the process immediately after the marker requires reconciliation. Actual Moonraker start, device-side evidence collection and job correlation are separate work. Run `cargo test -p prism3d --test production transfer::artifacts::bed::start` against disposable services and the loopback U1.
 
 ## Production Queue
 

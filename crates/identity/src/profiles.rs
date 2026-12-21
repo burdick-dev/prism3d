@@ -2,8 +2,7 @@
 //! and subject, and only a one-time code makes a new profile.
 
 use sha2::Digest;
-use sqlx::PgConnection;
-use sqlx::PgPool;
+use sqlx::{PgPool, PgTransaction};
 use uuid::Uuid;
 
 /// The spool codes' alphabet: capitals and digits without 0, O, 1, I and L.
@@ -116,7 +115,8 @@ pub async fn linked_session(
     .await
 }
 
-/// A provider identity that has just signed in, with the code and name it brought, if any.
+/// A provider identity the sign-in host has already verified, with the code and
+/// name it brought, if any. Never accept an issuer or subject from the browser.
 pub struct Arrival<'a> {
     pub issuer: &'a str,
     pub subject: &'a str,
@@ -125,7 +125,9 @@ pub struct Arrival<'a> {
     pub name: &'a str,
 }
 
-/// Whose profile an arrival signs in as.
+/// A profile lookup, not session authorization. For both `Linked` and `Joined`,
+/// the host must call [`linked_session`] before issuing a cookie: even a suspended
+/// profile can have a provider link.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Admission {
     /// The identity is linked to this profile. A code it brought stays unused.
@@ -155,7 +157,7 @@ pub async fn admit(pool: &PgPool, arrival: &Arrival<'_>) -> Result<Admission, sq
     .fetch_optional(&mut *change)
     .await?;
     if let Some(profile) = linked {
-        super::permissions::confirm(&mut change, profile).await?;
+        super::bootstrap::confirm(&mut change, profile).await?;
         change.commit().await?;
         return Ok(Admission::Linked(profile));
     }
@@ -180,14 +182,15 @@ pub async fn admit(pool: &PgPool, arrival: &Arrival<'_>) -> Result<Admission, sq
     Ok(Admission::Joined(profile))
 }
 
-/// Uses up `code`, if it is still good, to make profile `id` named `name`. False when the code has
-/// been used, has ended or was withdrawn.
+/// Consume a valid code and create a profile. The host must save its first
+/// verified credential in the same transaction. False if the code is gone.
 pub async fn join(
-    change: &mut PgConnection,
+    tx: &mut PgTransaction<'_>,
     code: Uuid,
     id: Uuid,
     name: &str,
 ) -> Result<bool, sqlx::Error> {
+    let change = &mut **tx;
     // Take the roster lock before any code lock, just like nomination.
     sqlx::query("lock table profiles in row exclusive mode")
         .execute(&mut *change)

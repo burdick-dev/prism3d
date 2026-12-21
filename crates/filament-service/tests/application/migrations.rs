@@ -68,7 +68,7 @@ async fn definitions(pool: &PgPool) -> Vec<(String, String)> {
             select oid, relname::text as name from pg_class
             where relnamespace = 'public'::regnamespace
               and relname in ('places', 'spools', 'drying_entries', 'drying_entry_spools',
-                              'login_attempts', 'sign_in_policy', 'profile_sign_ins',
+                              'login_attempts', 'sign_in_policy', 'profiles', 'profile_sign_ins',
                               'passkeys', 'join_codes', 'workshop_admin_bootstrap')
          )
          select t.name, concat_ws(' ', attname, format_type(atttypid, atttypmod), attnotnull,
@@ -76,9 +76,11 @@ async fn definitions(pool: &PgPool) -> Vec<(String, String)> {
          from original t join pg_attribute a on a.attrelid = t.oid
          left join pg_attrdef on adrelid = a.attrelid and adnum = a.attnum
          where attnum > 0 and not attisdropped
+           and not (t.name = 'profiles' and attname ~ '^(fleet_|camera_)')
          union all
          select t.name, pg_get_constraintdef(c.oid)
          from original t join pg_constraint c on c.conrelid = t.oid
+         where not (t.name = 'profiles' and conname ~ '^profiles_(fleet_|camera_)')
          union all
          select t.name, pg_get_indexdef(i.indexrelid)
          from original t join pg_index i on i.indrelid = t.oid

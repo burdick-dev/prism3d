@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { useStandaloneFilament } from "../filament/host";
+import { useFilamentCapabilities, useStandaloneFilament } from "../filament/host";
 import type { Category } from "./paths";
 
 type Section = keyof typeof initialOmissions;
@@ -17,20 +17,24 @@ const initialOmissions = {
 
 export const SettingsAvailability = createContext<((section: Section, unavailable: boolean) => void) | null>(null);
 
-export function useSettingsAvailability(admin: boolean, standalone: boolean) {
+export function useSettingsAvailability(admin: boolean) {
   const [omitted, setOmitted] = useState(initialOmissions);
   const report = useCallback((section: Section, unavailable: boolean) => {
     setOmitted((previous) => (previous[section] === unavailable ? previous : { ...previous, [section]: unavailable }));
   }, []);
   // Host and permission determine what mounts. The bundle also omits optional sections after loading.
-  const supported = { workshop: true, printers: !standalone, filament: !standalone || admin, projects: !standalone };
-  const missing = {
+  const { product, printers, invoiceAi } = useFilamentCapabilities();
+  const supported = { workshop: true, printers, filament: invoiceAi || admin, projects: product === "prism3d" };
+  return { report, supported, missing: missingCategories(supported, omitted, admin), omitted };
+}
+
+function missingCategories(supported: Record<Category, boolean>, omitted: typeof initialOmissions, admin: boolean) {
+  return {
     workshop: false,
     printers: !supported.printers || (omitted.fleetDisplay && omitted.camerasView && (!admin || omitted.printHistory)),
     filament: !supported.filament || (omitted.clients && omitted.spoolman),
     projects: !supported.projects || (omitted.projects && omitted.community),
-  } satisfies Record<Category, boolean>;
-  return { report, supported, missing, omitted };
+  };
 }
 
 /** Use the same service result that hides a section; the category makes no extra requests. */

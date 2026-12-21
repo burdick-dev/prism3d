@@ -9,8 +9,8 @@ export function useStandaloneFilament() {
 
 // A local deployment has inventory and sign-in today. Climate (#492) and
 // personal AI (#493) can be added independently of the printer integration.
-const workshop = { printers: true, climate: true, invoiceAi: true };
-const selfHosted = { printers: false, climate: false, invoiceAi: false };
+const workshop = { product: "prism3d", printers: true, climate: true, invoiceAi: true } as const;
+const selfHosted = { product: "filament", printers: false, climate: false, invoiceAi: false } as const;
 
 export function useFilamentCapabilities() {
   return useStandaloneFilament() ? selfHosted : workshop;

@@ -9,7 +9,7 @@ import { startChanges } from "./data/changes";
 import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./data/location";
 import { CATALOG, mySpoolsAddress } from "./data/remembered-search";
 import { FilamentPage } from "./filament-page/filament-page";
-import { useStandaloneFilament } from "./host";
+import { useFilamentCapabilities, useStandaloneFilament } from "./host";
 import { IMPORT_SPOOLS, ImportSpools } from "./import/import";
 import { ADD_FROM_INVOICE, AddFromInvoice } from "./invoice/add-from-invoice";
 import { Link } from "./link";
@@ -48,7 +48,7 @@ export function FilamentRoot() {
 
 /** The filament app at /filament (ADR 0008): your spools, the catalog, each filament's page and places. */
 export function FilamentApp() {
-  const standalone = useStandaloneFilament();
+  const product = useFilamentCapabilities().product;
   const { path, search } = usePlace();
   useArrivals(path);
   const root = path === "/filament";
@@ -72,7 +72,7 @@ export function FilamentApp() {
   useTopOn(page.key);
   useEffect(() => startChanges(), []);
   return (
-    <Shell current="Filament" product={standalone ? "filament" : "prism3d"}>
+    <Shell current="Filament" product={product}>
       <div className="filament">{root || scanned !== null ? null : page.view}</div>
     </Shell>
   );

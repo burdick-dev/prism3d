@@ -37,7 +37,7 @@ const monitoring = [
 
 export const products = {
   prism3d: { brand: "Prism3D", menu: "Workshop", destinations: [...monitoring, ...projects] },
-  filament: { brand: filamentBrand, menu: "Workshop", destinations: [filament] },
+  filament: { brand: filamentBrand, menu: filamentBrand, destinations: [filament] },
   projects: { brand: "Projects", menu: "Projects", destinations: projects },
 };
 

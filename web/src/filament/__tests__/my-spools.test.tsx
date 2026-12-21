@@ -148,7 +148,10 @@ describe("standalone inventory", () => {
         ).toBeTruthy();
         expect(screen.queryByRole("heading", { name: start })).toBeNull();
         expect(screen.queryByRole("link", { name: /add|import/i })).toBeNull();
-        expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+        const page = within(screen.getByRole("main"));
+        expect(page.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(
+          "/login?next=%2Ffilament%2Fspools",
+        );
       } else {
         render(standalone);
         await screen.findByRole("heading", { name: start });

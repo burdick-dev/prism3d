@@ -34,10 +34,13 @@ export async function guestNavigation(page: Page) {
   await page.keyboard.press("Escape");
   await expect(about).toBeFocused();
   await page.setViewportSize(phone);
+  await expect(page.getByRole("main").getByRole("link", { name: "Sign in" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.press("Enter");
   await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByText("Filament by Prism3D", { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sign in" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
   await page.setViewportSize(desktop);

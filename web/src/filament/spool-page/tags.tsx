@@ -10,6 +10,13 @@ import { SpoolDialog } from "./dialog";
 const shortened = (value: string, start: number, end: number) =>
   value.length > start + end + 1 ? `${value.slice(0, start)}…${value.slice(-end)}` : value;
 
+function tagOptions(spool: Spool, printers: boolean) {
+  const archived = spool.archived_at !== null;
+  const tags = printers ? spool.tags : spool.tags.filter((tag) => tag.kind === "nfc");
+  const canLink = printers && !archived && !tags.some((tag) => tag.kind !== "nfc" && !tag.released_at);
+  return { archived, tags, canLink };
+}
+
 /**
  * The spool's tags (Figma Tags 143:2366, phone 144:2279, used up 154:2653, RFID 267:2717 and
  * 267:2738): its QR label, which every spool has, then each NFC and RFID tag, each of which can be
@@ -32,10 +39,7 @@ export function Tags({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const archived = spool.archived_at !== null;
-  const { printers } = useFilamentCapabilities();
-  const tags = printers ? spool.tags : spool.tags.filter((tag) => tag.kind === "nfc");
-  const untagged = printers && !archived && !tags.some((tag) => tag.kind !== "nfc" && !tag.released_at);
+  const { archived, tags, canLink } = tagOptions(spool, useFilamentCapabilities().printers);
   const remove = async (tag: SpoolTag) => {
     setBusy(true);
     const changed = await removeTag(spool.code, tag.id);
@@ -63,7 +67,7 @@ export function Tags({
           </span>
           <span>{spool.code}</span>
         </li>
-        {untagged ? (
+        {canLink ? (
           <li>
             <span>
               <strong>RFID tag</strong>

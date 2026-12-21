@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { useAccess } from "../access";
 import { DialogVisibility } from "../dialog-visibility";
-import { useStandaloneFilament } from "../filament/host";
+import { useFilamentCapabilities, useStandaloneFilament } from "../filament/host";
 import { PageHeader } from "../ui";
 import { AiProviders } from "./ai-providers/section";
 import { ApiClients } from "./api-clients/section";
@@ -36,11 +36,10 @@ function resolveView(requested: SettingsView, missing: Record<Category, boolean>
 
 export function Settings() {
   const admin = useAccess().role === "admin";
-  const standalone = useStandaloneFilament();
   const location = useSettingsLocation();
   const { requested, follow } = location;
   const [policy, setPolicy] = useState<SignInPolicy>("loading");
-  const { report, supported, missing, omitted } = useSettingsAvailability(admin, standalone);
+  const { report, supported, missing, omitted } = useSettingsAvailability(admin);
   const { active, unavailable } = resolveView(requested, missing);
   return (
     <div className="settings-page">
@@ -52,23 +51,7 @@ export function Settings() {
       )}
       <SettingsAvailability value={report}>
         <CategoryPane active={active} category="workshop">
-          <SettingsColumns>
-            {admin && <SignInSettings onPolicy={standalone ? setPolicy : undefined} />}
-            <Appearance />
-            <People />
-            {!standalone && <WorkshopConnections admin={admin} targeted={requested === "accounts"} />}
-            {admin && (
-              <section
-                className="settings-card settings-network"
-                aria-label="Network"
-                hidden={omitted.proxies && omitted.tailscale}
-              >
-                <SettingsHeading title="Network" scope="Workshop" />
-                <TrustedProxies />
-                <TailscaleSettings />
-              </section>
-            )}
-          </SettingsColumns>
+          <GeneralSettings admin={admin} omitted={omitted} targeted={requested === "accounts"} onPolicy={setPolicy} />
         </CategoryPane>
         {supported.printers && (
           <CategoryPane active={active} category="printers">
@@ -77,11 +60,7 @@ export function Settings() {
         )}
         {supported.filament && (
           <CategoryPane active={active} category="filament">
-            <SettingsColumns layoutKey={`${policy}:${omitted.clients}:${omitted.spoolman}`}>
-              {admin && <ApiClients policy={standalone ? policy : undefined} />}
-              {admin && <SpoolmanAccess />}
-              {!standalone && <InvoiceModels />}
-            </SettingsColumns>
+            <FilamentSettings admin={admin} omitted={omitted} policy={policy} />
           </CategoryPane>
         )}
         {supported.projects && (
@@ -134,20 +113,74 @@ function SettingsHeader({
   );
 }
 
-function WorkshopConnections({ admin, targeted }: { admin: boolean; targeted: boolean }) {
-  const visit = useAccountVisit();
+type Sections = { admin: boolean; omitted: ReturnType<typeof useSettingsAvailability>["omitted"] };
+
+function GeneralSettings({
+  admin,
+  omitted,
+  targeted,
+  onPolicy,
+}: Sections & { targeted: boolean; onPolicy: (policy: SignInPolicy) => void }) {
+  const standalone = useStandaloneFilament();
+  const { climate, invoiceAi } = useFilamentCapabilities();
   return (
     <>
-      {admin && <HomeAssistant />}
-      <AiProviders />
-      <ConnectedAccounts visit={visit} targeted={targeted} />
+      <SettingsColumns>
+        {admin && <SignInSettings onPolicy={standalone ? onPolicy : undefined} />}
+        <Appearance />
+        <People />
+        {admin && climate && <HomeAssistant />}
+        {invoiceAi && <AiProviders />}
+        {!standalone && <WorkshopAccounts targeted={targeted} />}
+        {admin && <Network omitted={omitted} />}
+      </SettingsColumns>
+      {standalone && <FilamentRoleNote />}
     </>
   );
 }
 
-type PrinterSections = { admin: boolean; omitted: ReturnType<typeof useSettingsAvailability>["omitted"] };
+function FilamentRoleNote() {
+  if (useAccess().role !== "member") return null;
+  return (
+    <p className="quiet">
+      Sign-in, people and network are set up by a Filament Admin. Your own devices and recovery codes are yours to
+      manage here.
+    </p>
+  );
+}
 
-function PrinterSettings({ admin, omitted }: PrinterSections) {
+function Network({ omitted }: Pick<Sections, "omitted">) {
+  return (
+    <section
+      className="settings-card settings-network"
+      aria-label="Network"
+      hidden={omitted.proxies && omitted.tailscale}
+    >
+      <SettingsHeading title="Network" scope="Workshop" />
+      <TrustedProxies />
+      <TailscaleSettings />
+    </section>
+  );
+}
+
+function WorkshopAccounts({ targeted }: { targeted: boolean }) {
+  const visit = useAccountVisit();
+  return <ConnectedAccounts visit={visit} targeted={targeted} />;
+}
+
+function FilamentSettings({ admin, omitted, policy }: Sections & { policy: SignInPolicy }) {
+  const standalone = useStandaloneFilament();
+  const { invoiceAi } = useFilamentCapabilities();
+  return (
+    <SettingsColumns layoutKey={`${policy}:${omitted.clients}:${omitted.spoolman}`}>
+      {admin && <ApiClients policy={standalone ? policy : undefined} />}
+      {admin && <SpoolmanAccess />}
+      {invoiceAi && <InvoiceModels />}
+    </SettingsColumns>
+  );
+}
+
+function PrinterSettings({ admin, omitted }: Sections) {
   return (
     <SettingsColumns layoutKey={`${omitted.fleetDisplay}:${omitted.camerasView}:${omitted.printHistory}`}>
       <PrinterDisplaySettings />

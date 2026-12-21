@@ -28,14 +28,22 @@ export function SignInSettings({ onPolicy }: { onPolicy?: (policy: SignInPolicy)
 }
 
 function Rows({ read, busy, onToggle }: { read: Read; busy: boolean; onToggle: () => void }) {
+  const standalone = useStandaloneFilament();
   return (
     <div className="providers">
       <RequireRow read={read} busy={busy} onToggle={onToggle} />
       {read.providers.map((provider) => (
         <ProviderRow key={provider.id} provider={provider} />
       ))}
-      <a className="guide-link" href={httpsGuide}>
-        Give the workshop an https address →
+      <a
+        className="guide-link"
+        href={
+          standalone
+            ? "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/filament-standalone.md"
+            : httpsGuide
+        }
+      >
+        {standalone ? "Give Filament an HTTPS address →" : "Give the workshop an https address →"}
       </a>
     </div>
   );

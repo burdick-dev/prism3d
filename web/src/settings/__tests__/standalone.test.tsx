@@ -86,8 +86,11 @@ test("standalone Admin can change a role without loading printers or granting ac
     expect(screen.getByRole("heading", { name })).toBeTruthy();
   }
   expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+  expect(screen.getByRole("link", { name: /Give Filament an HTTPS address/ }).getAttribute("href")).toEndWith(
+    "/docs/guides/filament-standalone.md",
+  );
   expectNoWorkshopServices(api);
-  const role = screen.getByLabelText("Workshop role");
+  const role = screen.getByLabelText("Filament role");
   await user.selectOptions(role, "admin");
   expect(screen.queryAllByText(/printer|equipment/i)).toHaveLength(0);
   await user.selectOptions(role, "member");
@@ -104,6 +107,7 @@ test("standalone Member's Filament bookmark opens personal settings without Admi
   expect(screen.getByRole("heading", { name: "My devices" })).toBeTruthy();
   expect(screen.getByText("Your profile")).toBeTruthy();
   expect(screen.getByText(/Passkeys and recovery codes for your own profile/)).toBeTruthy();
+  expect(screen.getByText(/set up by a Filament Admin/)).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
   expect(categoryNames()).toEqual(["General"]);
   expect(screen.queryAllByText(/Ada|Change access|Create invite code|^Member$/)).toHaveLength(0);

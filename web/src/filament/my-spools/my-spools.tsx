@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useId } from "react";
-import { useAccess } from "../../access";
+import { signInHere, useAccess } from "../../access";
 import { Banner } from "../../ui";
 import { ADD_SPOOL } from "../add-spool/add-spool";
 import { counted } from "../data/format";
@@ -22,6 +22,7 @@ import { useNarrow } from "../data/use-narrow";
 import { useShelf } from "../data/use-spools";
 import { Attribution, Sections, StockChange } from "../frame";
 import { useStandaloneFilament } from "../host";
+import { IMPORT_SPOOLS } from "../import/import";
 import { InfoTip } from "../info-tip";
 import { Link } from "../link";
 import { ChipRows } from "./chip-rows";
@@ -32,12 +33,12 @@ import { ShowRow } from "./show-row";
 import { Suggested } from "./suggested";
 import { UsedUp } from "./used-up";
 import "./my-spools.css";
+import "./onboarding.css";
 
 export { MY_SPOOLS } from "../data/remembered-search";
 
 /** What the search matches, as its ⓘ says. */
 const SEARCHES = "Search by color, brand, filament, place, code, store or purchase order number.";
-const IMPORT_SPOOLS = "/filament/import";
 
 function emptyInventory({ counts }: Shelf) {
   return counts.spools === 0 && counts.used_up === 0 && counts.on_order === 0;
@@ -72,9 +73,7 @@ export function MySpools({ search }: { search: string }) {
             <p>Your spools, where they are, and how much is left.</p>
           )}
         </div>
-        <StockChange>
-          <SpoolsActions narrow={narrow} />
-        </StockChange>
+        <InventoryActions guestView={guestView} narrow={narrow} />
       </header>
       <Sections current="My spools" />
       {error ? <Banner>{error}</Banner> : null}
@@ -86,6 +85,21 @@ export function MySpools({ search }: { search: string }) {
       ) : null}
       <Attribution text={shelf?.attribution ?? null} />
     </>
+  );
+}
+
+function InventoryActions({ guestView, narrow }: { guestView: boolean; narrow: boolean }) {
+  if (guestView) {
+    return (
+      <a className="pill secondary" href={signInHere()}>
+        Sign in
+      </a>
+    );
+  }
+  return (
+    <StockChange>
+      <SpoolsActions narrow={narrow} />
+    </StockChange>
   );
 }
 

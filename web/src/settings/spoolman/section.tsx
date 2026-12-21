@@ -18,13 +18,22 @@ import "../api-clients/api-clients.css";
 
 type Write = ReturnType<typeof useWrite>["write"];
 
+function SpoolmanHeading() {
+  return (
+    <SettingsHeading title="Spoolman-compatible API" scope="Workshop">
+      {useStandaloneFilament()
+        ? "For Moonraker, OctoPrint and other tools that expect a Spoolman server. Anyone at an allowed address can change inventory. Allow specific hosts, not an entire network."
+        : "Moonraker, OctoPrint and Home Assistant can use your spools as if this were a Spoolman server. They can't sign in, so only the addresses listed here can reach it, and a browser never can."}
+    </SettingsHeading>
+  );
+}
+
 /**
  * Who may reach the Spoolman-compatible API (ADR 0014): the addresses listed here, which anyone who
  * can change settings adds and removes, typed in or picked from the tailnet (ADR 0025). It works
  * whether or not the workshop requires sign-in.
  */
 export function SpoolmanAccess() {
-  const standalone = useStandaloneFilament();
   const { hidden, addresses, error, notice, setNotice, screen } = useAddressesScreen();
   const { busy, write } = useWrite(() => setNotice(null));
   const { devices, readAgain } = useTailnetDevices(screen);
@@ -34,11 +43,7 @@ export function SpoolmanAccess() {
   if (hidden) return null;
   return (
     <section className="settings-card api-clients spoolman-access">
-      <SettingsHeading title="Spoolman-compatible API" scope="Workshop">
-        {standalone
-          ? "For Moonraker, OctoPrint and other tools that expect a Spoolman server. Anyone at an allowed address can change inventory. Allow specific hosts, not an entire network."
-          : "Moonraker, OctoPrint and Home Assistant can use your spools as if this were a Spoolman server. They can't sign in, so only the addresses listed here can reach it, and a browser never can."}
-      </SettingsHeading>
+      <SpoolmanHeading />
       {error ? <Banner>{error}</Banner> : null}
       {notice && !removing ? <Banner>{notice}</Banner> : null}
       <Listing addresses={addresses} busy={busy} onRemove={setRemoving} />

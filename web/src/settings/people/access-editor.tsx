@@ -54,16 +54,16 @@ function Edit({ person, own, onChanged, close }: Props & { close: () => void }) 
   return (
     <fieldset disabled={busy} className="access-editor">
       <legend>Access for {person.name}</legend>
-      <Select label="Workshop role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+      <Select
+        label={standalone ? "Filament role" : "Workshop role"}
+        value={role}
+        onChange={(e) => setRole(e.target.value as Role)}
+      >
         <option value="member">Member</option>
         <option value="admin">Admin</option>
         <option value="suspended">Suspended</option>
       </Select>
-      {role === "member" && !standalone && <PrinterScope ids={ids} change={setIds} />}
-      {role === "admin" && (
-        <p>{standalone ? "Can manage people and settings." : "Can manage people, equipment and all local printers."}</p>
-      )}
-      {role === "suspended" && <p>Cannot sign in until access is restored.</p>}
+      <RoleScope role={role} ids={ids} change={setIds} />
       <p>Saving signs {own ? "you" : person.name} out and revokes outstanding codes.</p>
       {error && <Banner>{error}</Banner>}
       <div className="row-actions">
@@ -75,6 +75,17 @@ function Edit({ person, own, onChanged, close }: Props & { close: () => void }) 
         </Button>
       </div>
     </fieldset>
+  );
+}
+
+type ScopeProps = { ids: string[] | null; change: (ids: string[] | null) => void };
+
+function RoleScope({ role, ...scope }: ScopeProps & { role: Role }) {
+  const standalone = useStandaloneFilament();
+  if (role === "suspended") return <p>Cannot sign in until access is restored.</p>;
+  if (role === "member") return standalone ? null : <PrinterScope {...scope} />;
+  return (
+    <p>{standalone ? "Can manage people and settings." : "Can manage people, equipment and all local printers."}</p>
   );
 }
 
@@ -98,7 +109,7 @@ function useLocalPrinters() {
   return { printers, failed };
 }
 
-function PrinterScope({ ids, change }: { ids: string[] | null; change: (ids: string[] | null) => void }) {
+function PrinterScope({ ids, change }: ScopeProps) {
   const { printers, failed } = useLocalPrinters();
   return (
     <>

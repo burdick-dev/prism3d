@@ -94,7 +94,7 @@ function SidebarHeader({
         <Mark className="sidebar-mark" />
         <span>{products[product].brand}</span>
       </div>
-      <span className="sidebar-menu-title">{products[product].menu}</span>
+      {menu.open && <span className="sidebar-menu-title">{products[product].menu}</span>}
       <button
         ref={menu.button}
         type="button"

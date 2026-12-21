@@ -45,7 +45,7 @@ async function setup(page: Page, code: string) {
   await expect(page.getByText("You have no spools yet.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Add a spool" })).toHaveCount(0);
   await guestNavigation(page);
-  await page.getByRole("link", { name: "Sign in", exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Set up Filament" })).toBeVisible();
   await passkeys(page);
   await enroll(page, "Set up", "Ada", code);

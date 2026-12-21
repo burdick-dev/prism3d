@@ -5,9 +5,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use prism3d::{AppState, HomeAssistantMonitor, Provider};
+use prism3d_identity::cookie::{SessionKey, decode_key};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
@@ -45,7 +44,7 @@ async fn main() -> ExitCode {
 /// Everything the service reads from its environment, checked before anything starts.
 struct Config {
     database_url: String,
-    session_key: Vec<u8>,
+    session_key: SessionKey,
     public_url: String,
     bind: SocketAddr,
     providers: Vec<Provider>,
@@ -60,6 +59,7 @@ fn config() -> Result<Config, String> {
     let database_url = env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
     let session_key = env::var("PRISM3D_SESSION_KEY")
         .ok()
+        .as_deref()
         .and_then(decode_key)
         .ok_or("PRISM3D_SESSION_KEY must be base64 for at least 32 bytes")?;
     let public_url = env::var("PRISM3D_PUBLIC_URL")
@@ -224,9 +224,4 @@ async fn drain_deadline(draining: &tokio::sync::Notify) {
     draining.notified().await;
     // Long-lived streams may never finish on their own. After this period the runtime drops them.
     tokio::time::sleep(SHUTDOWN_DRAIN).await;
-}
-
-fn decode_key(value: String) -> Option<Vec<u8>> {
-    let key = STANDARD.decode(value.trim()).ok()?;
-    if key.len() < 32 { None } else { Some(key) }
 }

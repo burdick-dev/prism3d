@@ -1,6 +1,7 @@
 //! Signing in with passkeys or configured identity providers, and the settings that control it.
 
-mod cookie;
+use prism3d_identity::cookie;
+
 mod device_codes;
 mod devices;
 mod flow;

@@ -31,7 +31,22 @@ async fn run() -> Result<(), String> {
         .parse()
         .map_err(|_| "PROJECT_BIND must be an ip:port address")?;
     let config = project_service::Config::from_lookup(|name| std::env::var(name).ok())?;
-    let (listener, router) = project_service::start_configured(&database_url, bind, config).await?;
+    let (listener, router, staging) =
+        project_service::start_with_staging(&database_url, bind, config).await?;
+    #[cfg(unix)]
+    if let Some(directory) = std::env::var_os("PROJECT_STAGING_DIR") {
+        let (socket, routes) = staging
+            .bind(directory.as_ref())
+            .await
+            .map_err(|error| format!("could not open private staging socket: {error}"))?;
+        tokio::spawn(async move {
+            if axum::serve(socket, routes).await.is_err() {
+                tracing::error!("private staging listener failed");
+            }
+        });
+    }
+    #[cfg(not(unix))]
+    drop(staging);
     // Register before announcing readiness. Docker stops the service with SIGTERM.
     #[cfg(unix)]
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())

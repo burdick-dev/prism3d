@@ -1,0 +1,4 @@
+apiVersion: v2
+name: filament
+description: Standalone Filament with local sign-in behind a private Caddy proxy
+version: 0.1.0

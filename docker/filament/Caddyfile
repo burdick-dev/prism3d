@@ -1,0 +1,19 @@
+{
+	admin off
+	auto_https off
+}
+
+:8081 {
+	# Only the standalone sign-in host can establish a profile and role.
+	request_header -X-Prism3D-*
+
+	# Integrations use bearer tokens or the address allowlist, never a session.
+	@integrations path /api/filament/v1 /api/filament/v1/* /spoolman /spoolman/*
+	request_header @integrations -Cookie
+
+	reverse_proxy {$FILAMENT_UPSTREAM:filament:8080} {
+		# Filament follows this chain only past explicitly trusted proxies (ADR 0025).
+		header_up X-Prism3D-Client-Address {remote_host}
+		header_up X-Prism3D-Forwarded-For {http.request.header.X-Forwarded-For}
+	}
+}

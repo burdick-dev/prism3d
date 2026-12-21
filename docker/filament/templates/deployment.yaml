@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: filament-{{ .Release.Name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: filament
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: filament
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+      annotations:
+        checksum/ingress: {{ .Files.Get "Caddyfile" | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: filament
+          image: {{ required "Set image to the standalone Filament image" .Values.image | quote }}
+          env:
+            - name: FILAMENT_MODE
+              value: standalone
+            - name: FILAMENT_BIND
+              value: "127.0.0.1:8080"
+            - name: PRISM3D_PUBLIC_URL
+              value: {{ required "Set publicUrl to the browser origin" .Values.publicUrl | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set existingSecret to a dedicated Secret" .Values.existingSecret | quote }}
+                  key: DATABASE_URL
+            - name: PRISM3D_SESSION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret | quote }}
+                  key: PRISM3D_SESSION_KEY
+            {{- if .Values.providersSecret }}
+            - name: PRISM3D_PROVIDERS_FILE
+              value: /run/filament/providers/providers.toml
+          volumeMounts:
+            - name: providers
+              mountPath: /run/filament/providers
+              readOnly: true
+            {{- end }}
+        - name: proxy
+          image: caddy:2-alpine
+          env:
+            - name: FILAMENT_UPSTREAM
+              value: "127.0.0.1:8080"
+          ports:
+            - name: proxy
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /api/filament/health
+              port: proxy
+          volumeMounts:
+            - name: ingress
+              mountPath: /etc/caddy
+              readOnly: true
+      volumes:
+        - name: ingress
+          configMap:
+            name: filament-{{ .Release.Name }}
+        {{- if .Values.providersSecret }}
+        - name: providers
+          secret:
+            secretName: {{ .Values.providersSecret | quote }}
+        {{- end }}

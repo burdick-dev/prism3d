@@ -14,13 +14,15 @@ use super::presentation::{Details, Discovery, Embedded, filename_title};
 use crate::three_mf::Manifest;
 
 const SELECT: &str = "select library.id, library.title, library.source_url, library.creator,
-    library.license, library.file_name, file.kind, library.revision_id, embedded, discovery,
+    library.license, credit.attribution #>> '{user,license_url}' as license_url,
+    library.file_name, file.kind, library.revision_id, embedded, discovery,
     case when revision.origin in ('own_design','attributed_import','revision') then revision.file_id end as file_id,
     library.location_id, library.location_name, library.location_revision, library.can_move,
     revision.original, exists(select from project_snapshot_restores where project_id=library.id) as restored,
     (select count(*) from project_files f where f.project_id = library.id) as file_count
     from project_library library left join project_revision_presentations
     using (revision_id)
+    left join project_revision_credits credit on credit.revision_id = library.revision_id
     join project_file_revisions revision on revision.id = library.revision_id
     join project_files file on file.id=revision.file_id";
 
@@ -43,6 +45,8 @@ pub(super) struct Project {
     pub(super) kind: String,
     pub(super) creator: Option<String>,
     pub(super) license: Option<String>,
+    #[serde(skip)]
+    license_url: Option<String>,
     pub(super) file_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) file_id: Option<Uuid>,
@@ -75,6 +79,9 @@ impl Project {
             self.license = self.license.or_else(|| embedded.license.clone());
             self.details = Some(embedded.details());
         }
+        // Only the summary uses the URL as a fallback. Preserve the separate
+        // text and URL claims on the initial revision.
+        self.license = self.license.or(self.license_url.take());
         self
     }
 }
@@ -265,6 +272,7 @@ pub(super) async fn insert(
         source_url,
         creator,
         license,
+        license_url: None,
         kind: super::files::kind(&file_name).to_owned(),
         file_name,
         file_id: (mode != super::intake::Mode::Listing).then_some(file),

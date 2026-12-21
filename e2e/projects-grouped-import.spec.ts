@@ -42,7 +42,7 @@ type Credit = {
 
 const fields = ["Creator", "Original listing URL", "License", "Profile author", "License URL"] as const;
 
-async function editCredit(page: Page, name: string, credit: Credit) {
+async function editCredit(page: Page, name: string, credit: Partial<Credit>) {
   const file = page.getByRole("group", { name, exact: true });
   await file.getByText("Edit details", { exact: true }).click();
   for (const [field, value] of Object.entries(credit)) {
@@ -198,6 +198,26 @@ test("one local design needs neither an initial file choice nor a listing", asyn
   await expect(page.getByRole("combobox", { name: "Initial file", exact: true })).toHaveCount(0);
   await saveGroup(page, writes, "Single foot", 1);
   await expectOriginal(page, { ...file, region: "Model 1", initial: true });
+});
+
+test("a license URL alone identifies a saved project without fetching the terms", async ({ page }) => {
+  const writes = await openChooser(page);
+  const terms = "https://licenses.example.test/hinge-terms";
+  const requests: string[] = [];
+  await page.context().route("https://licenses.example.test/**", (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  const file = { name: "hinge.scad", mimeType: "text/plain", buffer: Buffer.from("cube(5);") };
+  await page.getByLabel("Choose files", { exact: true }).setInputFiles(file);
+  await editCredit(page, file.name, { "License URL": terms });
+  await saveGroup(page, writes, "Adjustable hinge", 1);
+  await expect(page.getByRole("definition").filter({ hasText: terms })).toBeVisible();
+  await page.getByRole("link", { name: "Back to Library" }).click();
+  await page.getByRole("searchbox", { name: "Search projects" }).fill("hinge-terms");
+  const result = page.getByRole("listitem").filter({ hasText: "Adjustable hinge" });
+  await expect(result).toContainText(`Initial file license: ${terms}`);
+  expect(requests).toEqual([]);
 });
 
 test("an earlier save starts an independent project with its original bytes, credit and source", async ({ page }) => {

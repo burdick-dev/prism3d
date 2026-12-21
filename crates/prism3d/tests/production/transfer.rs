@@ -443,9 +443,13 @@ async fn a_slow_transfer_does_not_block_another_printer_on_the_same_request() {
 }
 
 async fn receipt_waiter(barrier: &mut sqlx::PgConnection) {
+    // pg_stat_activity can cache the session list for the lifetime of the
+    // barrier transaction. The worker may acquire a new connection later.
     while !sqlx::query_scalar::<_, bool>(
-        "select exists(select from pg_stat_activity where datname=current_database()
-         and pg_backend_pid()=any(pg_blocking_pids(pid)))",
+        "select exists(select from pg_locks
+         where locktype='advisory' and not granted
+           and database=(select oid from pg_database where datname=current_database())
+           and pg_backend_pid()=any(pg_blocking_pids(pid)))",
     )
     .fetch_one(&mut *barrier)
     .await

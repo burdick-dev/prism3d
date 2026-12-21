@@ -4848,6 +4848,7 @@ dependencies = [
  "futures",
  "getrandom 0.4.4",
  "httpdate",
+ "image",
  "jpeg-encoder",
  "jsonwebtoken",
  "miniz_oxide 0.9.1",

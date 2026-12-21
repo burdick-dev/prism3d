@@ -1,6 +1,7 @@
 import { type ReactNode, useRef } from "react";
 import { CameraSurface } from "../card/camera";
 import type { FeedLight } from "../card/feed-controls";
+import { useSnapshotControl } from "../card/prusa-snapshot";
 import { cameraLayout } from "../data/camera";
 import type { CameraPlayback } from "../data/camera-fleet";
 import { type CameraViews, useCameraViewsHere } from "../data/camera-views";
@@ -34,6 +35,7 @@ export function CameraTile({
   const tile = useRef<HTMLElement>(null);
   // Fullscreen belongs to the tile, not to the media which can become live or fall back to a snapshot.
   const screen = useFullScreen(tile);
+  const snapshot = useSnapshotControl(printer);
   const overlay = (media?: ReactNode) => (
     <TileOverlay
       printer={printer}
@@ -59,6 +61,7 @@ export function CameraTile({
           {overlay(<CameraPlaybackView printer={printer} playback={playback} interval={interval} play={play} />)}
         </div>
       )}
+      {!screen.full && snapshot}
     </article>
   );
 }

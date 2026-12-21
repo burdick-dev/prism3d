@@ -68,6 +68,7 @@ pub(in crate::prusa) struct Snapshot {
     polling: poll::Status,
     #[sqlx(skip)]
     can_manage_camera: bool,
+    cloud_snapshots: bool,
     #[sqlx(skip)]
     can_add_local: bool,
     #[sqlx(skip)]

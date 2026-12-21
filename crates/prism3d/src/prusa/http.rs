@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::Failure;
-use super::discovery::printers::{DetailTarget, PrinterPage};
+use super::discovery::Verified;
+use super::discovery::printers::DetailTarget;
 use super::store::{self, Accounts, Action, Check, Destination, NO_KEY, STALE};
 use crate::ai::key_check;
 use crate::app::AppState;
@@ -20,6 +21,7 @@ use crate::sign_in::current_profile;
 
 mod fleet;
 mod local;
+mod photo;
 mod poll;
 pub(crate) use fleet::buddy_camera;
 
@@ -34,6 +36,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route(&format!("{base}/cancel"), post(cancel))
         .route(&format!("{base}/disconnect"), post(disconnect))
         .route("/api/printers/prusa-connect/poll", post(poll::poll))
+        .route("/api/printers/prusa-connect/snapshot", post(photo::get))
         .layer(DefaultBodyLimit::max(1024))
         .merge(fleet::routes(base))
         .route(
@@ -295,22 +298,27 @@ async fn printers(
     check(&state, profile, action, Some(fleet::Request::Discover)).await
 }
 
-async fn probe<F: Future<Output = Result<bool, Failure>>>(
+// Storage failures stop the request. Provider failures must still go
+// through checked() to release the lease and persist credential changes.
+async fn verified(
+    account: &Accounts<'_>,
+    saved: &store::Saved,
+    check: Uuid,
     grant: &mut super::Grant,
-    subject: &[u8],
-    request: Option<&fleet::Request<'_>>,
-    active: impl Fn(Option<DetailTarget>) -> F,
-) -> Result<Option<PrinterPage>, Failure> {
-    if let Some(request) = request {
-        return grant
-            .printers(subject, &request.selection(), active)
-            .await
-            .map(Some);
+) -> ApiResult<Result<Verified, Failure>> {
+    match grant.ensure_current().await {
+        Ok(true) => {
+            // Rotation can invalidate the old credential immediately.
+            // Persist the new one before a slow probe or browser disconnect.
+            let tx = account
+                .checked(saved, check, Some(&grant.tokens), Check::Renewed)
+                .await?;
+            store::commit(tx).await?;
+        }
+        Ok(false) => (),
+        Err(error) => return Ok(Err(error)),
     }
-    if grant.verify_identity().await? != subject {
-        return Err(Failure::Reconnect);
-    }
-    Ok(None)
+    Ok(grant.verified_for(&saved.subject_hash).await)
 }
 
 async fn check(
@@ -333,27 +341,21 @@ async fn run_check(
     request: Option<fleet::Request<'_>>,
 ) -> ApiResult {
     let mut grant = account.open(&saved).ok_or(STALE)?;
-    let result = match grant.ensure_current().await {
-        Ok(renewed) => {
-            if renewed {
-                // Rotation can invalidate the old credential immediately.
-                // Persist the new one before a slow probe or a browser disconnect.
-                let tx = account
-                    .checked(&saved, check, Some(&grant.tokens), Check::Renewed)
-                    .await?;
-                store::commit(tx).await?;
-            }
-            let current = request.as_ref();
+    let session = verified(account, &saved, check, &mut grant).await?;
+    let result = match (session, &request) {
+        (Ok(session), Some(current)) => {
             let active = |target: Option<DetailTarget>| async move {
                 account.active(action.id, check).await?;
-                if let Some(fleet::Request::Poll(poll)) = current {
+                if let fleet::Request::Poll(poll) = current {
                     return poll.active(account, action, target).await;
                 }
                 Ok(true)
             };
-            probe(&mut grant, &saved.subject_hash, current, active).await
+            let selection = current.selection();
+            session.printers(&selection, active).await.map(Some)
         }
-        Err(failure) => Err(failure),
+        (Ok(_), None) => Ok(None),
+        (Err(failure), _) => Err(failure),
     };
     poll::confirm_viewer(request.as_ref(), account, action, check).await?;
     let tokens = (!matches!(result, Err(Failure::Reconnect))).then_some(&grant.tokens);

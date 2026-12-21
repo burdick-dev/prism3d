@@ -14,6 +14,7 @@ import { CardJob } from "./job";
 import { CameraHeaderButton, type CameraSlot, PrinterCardFrame } from "./printer-card";
 import { useCloudActions, useLocalMatch } from "./prusa-connections";
 import { PrusaJob, PrusaTemperatures } from "./prusa-readings";
+import { useSnapshotControl } from "./prusa-snapshot";
 import { PrusaSources } from "./prusa-sources";
 import { LastReadings, LastTemperatures } from "./temperatures";
 import "./prusa-card.css";
@@ -29,6 +30,7 @@ type Props = {
 export function PrusaCard({ printer, fleet, disclosure, headerAction, cameraSlot }: Props) {
   const { snapshot, reading } = printer;
   const actions = useCloudActions(snapshot);
+  const photo = useSnapshotControl(printer);
   const linked = useLocalMatch(printer.id);
   const offline = linked?.fresh ? undefined : linked;
   return (
@@ -49,6 +51,7 @@ export function PrusaCard({ printer, fleet, disclosure, headerAction, cameraSlot
     >
       {linked && <PrusaSources link={linked} />}
       {cameraSlot ? cameraSlot.feed : <CardCameraFeed printer={printer} />}
+      {photo}
       {offline ? <OfflineJob link={offline} printer={printer} /> : <PrusaJob printer={printer} linked={!!linked} />}
     </PrinterCardFrame>
   );

@@ -17,7 +17,7 @@ fn camera_edit(printer: &Value, target: Value) -> Value {
 }
 
 impl Workshop {
-    async fn admin(&self, name: &str) -> Uuid {
+    pub(super) async fn admin(&self, name: &str) -> Uuid {
         let profile = common::add_profile(&self.pool, name).await;
         sqlx::query("update profiles set workshop_role = 'admin' where id = $1")
             .bind(profile)
@@ -27,7 +27,7 @@ impl Workshop {
         profile
     }
 
-    async fn save_camera(&self, profile: Uuid, printer: &Value, ip: &str) -> Value {
+    pub(super) async fn save_camera(&self, profile: Uuid, printer: &Value, ip: &str) -> Value {
         let body = camera_edit(printer, json!(ip));
         assert_eq!(self.edit(profile, &body).await, StatusCode::NO_CONTENT);
         let saved = self.fleet(profile).await.remove(0);

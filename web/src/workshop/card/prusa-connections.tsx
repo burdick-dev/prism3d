@@ -1,9 +1,9 @@
 import { createContext, type ReactNode, useContext, useState } from "react";
 import type { FleetPrinter } from "../data/fleet-printer";
 import type { Printer, PrinterModel } from "../data/printers";
-import type { PrusaLink } from "../data/prusa-links";
+import { type PrusaLink, snapshotSource } from "../data/prusa-links";
 import { keys, refresh } from "../data/query";
-import type { PrusaFleet, PrusaPrinter } from "../data/use-prusa-fleet";
+import { type PrusaFleet, type PrusaPrinter, type PrusaTarget, sameBinding } from "../data/use-prusa-fleet";
 import { AddPrusaLink } from "../forms/add-prusalink";
 import { PrusaSettings } from "./prusa-settings";
 
@@ -16,16 +16,15 @@ type Props = {
   children: ReactNode;
 };
 
-type Dialog = { mode: "local" | "edit" | "remove"; id: string; revision: string };
-type Connections = Pick<Props, "links" | "onLinkCloud" | "actionsFor"> & {
-  signedIn: boolean;
+type Dialog = PrusaTarget & { mode: "local" | "edit" | "remove" };
+type Connections = Pick<Props, "links" | "onLinkCloud" | "actionsFor" | "fleet"> & {
   show: (printer: PrusaPrinter, mode: Dialog["mode"]) => void;
 };
 
 const ConnectionsHere = createContext<Connections | null>(null);
 
 function currentTarget(dialog: Dialog, printers: PrusaPrinter[]) {
-  const printer = printers.find((p) => p.id === dialog.id && p.revision === dialog.revision);
+  const printer = printers.find((p) => sameBinding(p, dialog));
   if (dialog.mode === "local" && printer?.can_add_local !== true) return;
   return printer;
 }
@@ -36,12 +35,12 @@ export function PrusaConnections({ links, fleet, models, onLinkCloud, actionsFor
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const printer = dialog && currentTarget(dialog, fleet.printers);
   if (dialog && !printer) setDialog(null);
-  function show({ id, revision }: PrusaPrinter, mode: Dialog["mode"]) {
-    setDialog({ id, revision, mode });
+  function show({ id, account_id, revision }: PrusaPrinter, mode: Dialog["mode"]) {
+    setDialog({ id, account_id, revision, mode });
   }
   const close = () => setDialog(null);
   return (
-    <ConnectionsHere value={{ links, show, signedIn: fleet.signedIn, onLinkCloud, actionsFor }}>
+    <ConnectionsHere value={{ links, show, fleet, onLinkCloud, actionsFor }}>
       {children}
       {printer && dialog?.mode === "local" && (
         <AddPrusaLink
@@ -64,7 +63,7 @@ export function PrusaConnections({ links, fleet, models, onLinkCloud, actionsFor
 
 export function useConnectionMenu(printer: FleetPrinter) {
   const context = useContext(ConnectionsHere);
-  if (!context?.signedIn) return {};
+  if (!context?.fleet.signedIn) return {};
   const link = context.links.get(printer.id);
   if (link) {
     return {
@@ -85,6 +84,13 @@ export function useConnectionMenu(printer: FleetPrinter) {
 
 export function useLocalMatch(id: string) {
   return useContext(ConnectionsHere)?.links.get(id);
+}
+
+export function useSnapshotSource(printer: FleetPrinter) {
+  const context = useContext(ConnectionsHere);
+  if (!context?.fleet.signedIn) return;
+  const source = snapshotSource(printer, context.links);
+  if (source) return { source, fleet: context.fleet };
 }
 
 export function useWorkshopId() {

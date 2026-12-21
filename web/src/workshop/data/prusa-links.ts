@@ -12,6 +12,12 @@ export type PrusaLink = {
   extra?: Supplements;
 };
 
+/** A still is a private, on-demand option. It never occupies a live camera slot. */
+export function snapshotSource(printer: FleetPrinter, links?: ReadonlyMap<string, PrusaLink>) {
+  const source = "snapshot" in printer ? printer.snapshot : links?.get(printer.id)?.cloud.snapshot;
+  return source?.cloud_snapshots === true ? source : undefined;
+}
+
 // Keep the live deadlines in step with prusa_poll_due, including attention states
 // during fallback. An unchanged fleet response need not trigger a React render.
 function liveSeconds(local: Printer, cloud: PersonalPrinter) {

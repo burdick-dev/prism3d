@@ -3,6 +3,7 @@ import type { CameraPreferences } from "./camera-preferences";
 import type { FleetResults } from "./fleet";
 import type { FleetPrinter } from "./fleet-printer";
 import { reach } from "./printers";
+import { type PrusaLink, snapshotSource } from "./prusa-links";
 
 export type CameraCardMode = "tile" | "row" | "card";
 export type CameraPlayback = "live" | "pause" | "snapshot" | "floating" | "offline" | "loading" | "unavailable";
@@ -44,11 +45,16 @@ export function useCameraVisit() {
   };
 }
 
-export function cameraResults(results: FleetResults, showWithoutCamera: boolean) {
+export function cameraResults(
+  results: FleetResults,
+  showWithoutCamera: boolean,
+  links?: ReadonlyMap<string, PrusaLink>,
+) {
   if (showWithoutCamera) return results;
-  const shown = results.shown.filter((printer) => Boolean(printer.camera));
+  const hasCamera = (printer: FleetPrinter) => printer.camera || snapshotSource(printer, links);
+  const shown = results.shown.filter(hasCamera);
   const groups = results.groups
-    .map((group) => ({ ...group, printers: group.printers.filter((printer) => Boolean(printer.camera)) }))
+    .map((group) => ({ ...group, printers: group.printers.filter(hasCamera) }))
     .filter((group) => group.printers.length);
   return { ...results, shown, groups };
 }

@@ -12,7 +12,7 @@ A spool library is useful without printers connected to Prism3D, for instance as
 
 ## Decision Drivers
 
-- One repository. A second product must not mean a second codebase.
+- One repository. A standalone product must not mean a second codebase.
 - One sign-in system to keep secure. The app stores no passwords ([ADR 0004](0004-oidc-sign-in.md)).
 - The public filament API ([ADR 0021](0021-public-filament-api.md)) works the same in both, with tokens the filament service issues.
 - Bundled, a person signs in once and finds settings in one place.
@@ -20,60 +20,54 @@ A spool library is useful without printers connected to Prism3D, for instance as
 
 ## Considered Options
 
-- One repository, two products: the filament app bundled with Prism3D, or on its own with its own sign-in and settings
+- One Filament implementation, bundled with Prism3D or hosted independently
 - Part of Prism3D only
 - A Prism3D profile that runs without the printer service
 - A separate product in its own repository
 
 ## Decision Outcome
 
-Chosen option: "One repository, two products: the filament app bundled with Prism3D, or on its own with its own sign-in and settings", because people who only want a spool library can have one, while Prism3D users keep one sign-in and one settings screen.
+Chosen option: **one Filament implementation, bundled with Prism3D or hosted independently**. A person who only wants inventory can install **Filament by Prism3D**. In **Prism3D**, Filament remains part of the workshop. These are two ways to use Filament, not two inventories to synchronize. See [all three applications and distributions](0006-helm-and-compose.md#product-and-distribution-are-separate-choices).
 
-**Two products:**
-- Prism3D includes the filament app, as today.
-- The filament product is the filament service and the filament app, released on their own, with Postgres and an ingress. It has no printer service.
-- Both come from this repository and the same crates and build.
+**In both products:**
+- The same service is the only writer of inventory. The same web build serves catalog, stock, places, purchases, imports, labels, tags and drying. Select the host explicitly in deployment configuration. A missing table, failed request or disconnected service never changes product or grants access.
+- Compose the same navigation and settings components from the configured capabilities and the person's grants. Omit unavailable areas and their requests, not just their navigation links. A configured service that is down is unavailable, not uninstalled.
+- [Home Assistant](0011-settings.md#home-assistant-connection-and-device-bindings) supports storage climate and [dryer observations](0028-drying-sessions.md) from the first standalone release. Inventory, manual entry and assisted timers still work without sensors. The host also runs [personal AI connections for invoice imports](0027-one-ai-provider.md).
 
 **Bundled with Prism3D:**
-- The bundle is one sign-in. A person signs in to Prism3D once, and moving from the workshop to filament never asks again. The filament app trusts the bundle's session: the proxy checks it with `prism3d`, as [ADR 0015](0015-filament-service-process.md) describes.
-- The filament app uses Prism3D's settings screen.
-- Filament settings, such as the `/spoolman` allowlist, API clients and "Show developer tools", are stored by the filament service and shown in Prism3D's settings screen.
+- Prism3D supplies the verified identity and one Settings screen. Moving to Filament never prompts again. The bundled service does not own a second login, provider secret or session store ([ADR 0015](0015-filament-service-process.md)).
+- Printer places, AMS moves and drying, and job consumption stay integrated. Keep existing accounting and history when upgrading.
 
 **On its own:**
-- The filament product signs people in itself, with its own profiles, passkeys and codes, and any providers its own deployment configuration lists, as [ADR 0004](0004-oidc-sign-in.md) describes for Prism3D, and no local passwords.
-- Its sign-in is the same code as Prism3D's, kept in one library both programs use. Bundled, the filament service leaves sign-in to the bundle; on its own, it runs that code.
-- The filament product answers its own session check, and its ingress uses it the way Prism3D's proxy uses `prism3d`'s. As bundled, `/spoolman/` and `/api/filament/v1/`, the token endpoint included, skip the session check: the filament service checks the allowlist and its own client tokens there ([ADR 0015](0015-filament-service-process.md)).
-- Its settings screen shows the filament settings.
-- The printer features are absent: AMS updates, usage from Prism3D's jobs, and printers as places. So are place climate readings, which come through Prism3D's Home Assistant connection: a shelf or cabinet shows no climate. The public API and `/spoolman` work the same, so usage still comes from Klipper, OctoPrint, Home Assistant and other clients.
+- Run the Filament service and web app with Postgres and an ingress. Open directly to inventory with add and import paths. General and Filament settings do not require Printers, Library, Workspace, object storage or search services.
+- On Compose and Helm, Filament hosts the shared [sign-in implementation](0004-oidc-sign-in.md) and session check with its own profiles and grants. Keep passkeys, configured providers, bootstrap, last-Admin protection and recovery. Never transfer personal credentials automatically.
+- As a [Home Assistant App](0004-oidc-sign-in.md#home-assistant-apps), use only the verified ingress identity. Offer neither a local login nor a manual Home Assistant connection.
+- Start against an empty database using the [standalone baseline](0015-filament-service-process.md). Do not execute printer joins, job-event writes or printer workers. Omit printer slots, AMS discovery and Prism3D job reconciliation. Preserve usage and drying reported by external clients.
 
-**What both must keep true:**
-- The filament service reads Prism3D's printer tables only when they are there. With no printer service, every read of `jobs`, `job_usage` or printer places finds nothing, and nothing fails.
-- The filament service's migrations never need Prism3D's. A link to a Prism3D table is an id without a foreign key, as [ADR 0015](0015-filament-service-process.md) already requires.
-- The filament service knows which product it runs in from its configuration, not by probing.
+**Integration boundary:** Keep [versioned operations, permanent codes and client-scoped usage reports](0021-public-filament-api.md) independent of human sessions. Spoolman retains its address allowlist. Do not introduce cross-service foreign keys. Connecting Prism3D to a remote inventory, multi-household ownership, lending and rentals are deferred. Do not add a second provider or synchronization layer for them.
 
 ### Consequences
 
 - Good, because a spool library, Spoolman-compatible, can run without Prism3D.
 - Good, because bundled users see no difference: one sign-in, one settings screen.
-- Good, because there is still one codebase, one sign-in implementation and one public API.
-- Good, because bundled users sign in once for the workshop and filament.
-- Bad, because the filament product needs its own session check and settings screen, and the sign-in code has to live in a library both programs use.
-- Bad, because a standalone filament product, like Prism3D, needs HTTPS at a domain name, or `localhost`, before it can require sign-in.
+- Good, because there is still one codebase, one local sign-in implementation and one public API.
+- Bad, because the host must supply identity and Settings without the workshop, and each entry path needs its own authorization tests.
+- Bad, because local passkeys need HTTPS at a domain name or `localhost`.
 - Bad, because each filament feature that uses printers has to work, or be hidden, without them.
 
 ### Confirmation
 
 - The filament product starts and passes its tests with no printer service and none of `prism3d`'s tables.
-- Bundled, the filament service has no sign-in of its own, and a signed-in person is never asked again on `/filament`. Standalone, it signs people in as [ADR 0004](0004-oidc-sign-in.md) describes, through the shared sign-in library, with no local passwords.
-- Review rejects a filament-service migration that depends on a `prism3d` migration, and a printer feature that fails rather than being absent without the printer service.
+- Exercise browser and direct API access in both products. Test required and open local admission, Home Assistant ingress, revocation, integration credentials and failure of the identity provider. Verify the bundle still accounts for printer use once.
+- Restore populated inventory and check history, tags, codes and scanned links. Verify a disconnected sensor does not prevent inventory use or complete a drying session.
 
 ## Pros and Cons of the Options
 
-### One repository, two products
+### One Filament implementation, bundled or independent
 
 - Good, because it reaches people who only want a spool library.
 - Good, because bundled stays simple.
-- Bad, because there is a second set of sign-in and settings screens to build.
+- Bad, because the shared screens must work with and without workshop capabilities.
 
 ### Part of Prism3D only
 
@@ -94,7 +88,7 @@ Chosen option: "One repository, two products: the filament app bundled with Pris
 
 - [ADR 0004](0004-oidc-sign-in.md), [ADR 0011](0011-settings.md) and [ADR 0015](0015-filament-service-process.md) describe the bundled case. This record adds the standalone case beside it.
 - [ADR 0021](0021-public-filament-api.md) is the public API both products serve.
-- How the filament product is packaged and released belongs with #16.
+- [#478](https://github.com/burdick-dev/prism3d/issues/478) tracks delivery, including Compose and Helm (#16) and the Home Assistant App (#497).
 
 ## Amendments
 

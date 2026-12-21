@@ -1,0 +1,7 @@
+# A moving test pattern instead of physical USB devices. No device mounts.
+services:
+  prism3d:
+    build:
+      target: prism3d-usb
+    environment:
+      PRISM3D_USB_CAMERAS: test-pattern

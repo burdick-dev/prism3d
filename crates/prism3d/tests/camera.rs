@@ -11,6 +11,8 @@ mod external;
 use anonymous::equipment as common;
 #[path = "camera/h264.rs"]
 mod h264;
+#[path = "camera/usb.rs"]
+mod usb;
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;

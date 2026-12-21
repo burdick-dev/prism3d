@@ -22,6 +22,7 @@ use crate::printers::store;
 
 #[derive(Clone)]
 pub(in crate::printers) enum Source {
+    Usb(Uuid),
     Entered(Url, Kind),
     Discovered {
         url: Url,
@@ -71,6 +72,7 @@ impl Source {
 
     pub(super) fn kind(&self) -> Kind {
         match self {
+            Self::Usb(_) => Kind::Usb,
             Self::Webrtc { .. } => Kind::Webrtc,
             Self::Entered(_, kind) => *kind,
             Self::Discovered { url, .. } => kind(url),
@@ -82,6 +84,7 @@ impl Source {
     pub(super) fn key(&self, salt: Uuid) -> Key {
         let hash = Sha256::new().chain_update(salt.as_bytes());
         let hash = match self {
+            Self::Usb(id) => hash.chain_update([5]).chain_update(id.as_bytes()),
             // A fresh revision is issued whenever the private report changes.
             Self::Webrtc { revision, uid, .. } => hash
                 .chain_update([4])
@@ -120,15 +123,19 @@ impl Source {
         &self,
         fixture: Option<std::net::SocketAddr>,
         trust: &BambuTrust,
+        usb: super::usb::Mode,
         feed: &Feed,
     ) -> Failure {
         match self {
+            Self::Usb(id) => usb.read(*id, feed).await,
             Self::Buddy { url, .. } => rtsp::private(url, feed).await,
             Self::Webrtc { endpoint, peer, .. } => endpoint.read(*peer, feed).await,
             Self::Discovered { url, peer } => match self.kind() {
                 Kind::Rtsp => rtsp::private(url, feed).await,
                 Kind::Mjpeg => mjpeg::discovered(url, *peer, feed).await,
-                Kind::Unsupported | Kind::Webrtc | Kind::Snapshot => Failure::Unsupported,
+                Kind::Unsupported | Kind::Webrtc | Kind::Snapshot | Kind::Usb => {
+                    Failure::Unsupported
+                }
             },
             Self::Entered(url, kind) => manual(url, *kind, fixture, feed).await,
             Self::Bambu {
@@ -233,23 +240,27 @@ fn select(saved: store::CameraSource, cameras: &Cameras, purpose: Purpose) -> Op
     if purpose == Purpose::Still && saved.external.snapshot_url.is_some() {
         return still();
     }
+    if let Some(usb) = saved.discovery.usb_id() {
+        return Some(Source::Usb(usb));
+    }
     if let Some(custom) = saved.external.camera_url {
         let url = parse(&custom)?;
         let kind = saved.external.camera_kind.resolve(&url)?;
         return Some(Source::Entered(url, kind));
     }
-    if let Some(camera) = saved.discovery.source() {
-        return Some(camera);
-    }
-    if let Some(access_code) = saved.secret
-        && let Some(model) = saved.model
-        && let Some(camera) = bambu::place(&model, &saved.address, cameras.bambu_port())
-    {
-        return Some(Source::Bambu {
-            camera,
-            serial: saved.serial,
-            access_code,
-        });
-    }
-    still()
+    saved
+        .discovery
+        .source()
+        .or_else(|| {
+            Some(Source::Bambu {
+                camera: bambu::place(
+                    saved.model.as_deref()?,
+                    &saved.address,
+                    cameras.bambu_port(),
+                )?,
+                serial: saved.serial,
+                access_code: saved.secret?,
+            })
+        })
+        .or_else(still)
 }

@@ -59,6 +59,10 @@ pub(in crate::printers) struct Orientation {
 }
 
 impl Discovery {
+    pub(in crate::printers) fn usb_id(&self) -> Option<Uuid> {
+        self.camera_source.strip_prefix("usb:")?.parse().ok()
+    }
+
     fn devices(&self) -> &[Webcam] {
         self.webcams.as_ref().map_or(&[], |list| list.0.as_slice())
     }

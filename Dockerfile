@@ -128,8 +128,8 @@ ENV PROJECT_WEB_ROOT=/usr/share/projects/web
 EXPOSE 8080
 ENTRYPOINT ["project-service"]
 
-# The printer service, and the image's default target.
-FROM runtime AS prism3d
+# Both printer images run the same service as an unprivileged user.
+FROM runtime AS printer-service
 COPY docker/entrypoint.sh /entrypoint.sh
 COPY --link --from=printer-rust /src/target/release/prism3d /usr/local/bin/
 COPY --from=web /src/web/dist /app/web/dist
@@ -143,3 +143,14 @@ ENV PRISM3D_BIND=0.0.0.0:8080
 ENV PRISM3D_FILAMENTS=/usr/share/prism3d/filaments.json
 EXPOSE 8080
 ENTRYPOINT ["/entrypoint.sh"]
+
+# Only the opt-in USB and test-pattern overlays need a video capture tool.
+FROM printer-service AS prism3d-usb
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+USER prism3d
+
+# Keep the default image small and free of device dependencies.
+FROM printer-service AS prism3d

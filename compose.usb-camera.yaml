@@ -1,0 +1,12 @@
+# Linux only. Point USB_CAMERA_DEVICE at a stable /dev/v4l/by-id/...-video-index0.
+# Map additional cameras to distinct /dev/videoN nodes in a local override.
+services:
+  prism3d:
+    build:
+      target: prism3d-usb
+    environment:
+      PRISM3D_USB_CAMERAS: linux
+    devices:
+      - "${USB_CAMERA_DEVICE:?Set USB_CAMERA_DEVICE to a USB video capture device}:/dev/video0:rw"
+    group_add:
+      - "${USB_CAMERA_GID:?Set USB_CAMERA_GID to the device group number}"

@@ -92,6 +92,42 @@ function openSocket(printerId: string, buddy?: Camera["buddy"]) {
   }
 }
 
+/** A multipart <img> may keep displaying its last frame after EOF. USB
+ * gets one JPEG per socket message so a disconnect always clears Live. */
+export function playUsb(printerId: string, image: HTMLImageElement, onState: (state: FeedState) => void) {
+  const socket = openSocket(printerId);
+  if (!socket) {
+    onState("unreachable");
+    return () => {};
+  }
+  let url: string | undefined;
+  let deadline = setTimeout(fail, 12000);
+
+  const stop = () => {
+    clearTimeout(deadline);
+    socket.onmessage = null;
+    socket.onclose = null;
+    socket.close();
+    image.removeAttribute("src");
+    if (url) URL.revokeObjectURL(url);
+    url = undefined;
+  };
+  function fail() {
+    stop();
+    onState("unreachable");
+  }
+  socket.onclose = fail;
+  socket.onmessage = ({ data }) => {
+    if (!(data instanceof ArrayBuffer)) return fail();
+    clearTimeout(deadline);
+    deadline = setTimeout(fail, 12000);
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(new Blob([data], { type: "image/jpeg" }));
+    image.src = url;
+  };
+  return stop;
+}
+
 /** Plays printer `printerId`'s camera in `video`, saying how it goes. Returns what stops it. */
 export function playStream(
   printerId: string,

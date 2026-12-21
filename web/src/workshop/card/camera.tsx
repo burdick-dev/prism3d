@@ -35,6 +35,7 @@ const footers: Record<Camera["kind"], string> = {
   rtsp: "RTSP · through Prism3D · about a second behind",
   webrtc: "WebRTC · through Prism3D",
   mjpeg: "MJPEG · through Prism3D",
+  usb: "USB camera · through Prism3D",
   snapshot: "JPEG snapshots · through Prism3D",
   unsupported: "Not shown yet",
 };

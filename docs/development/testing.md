@@ -71,6 +71,19 @@ A test must not talk to a live workshop.
 
 Before relying on Projects' 3MF part storage, [check round-trips with real MakerWorld and Printables files](3mf-round-trip.md).
 
+## USB camera check
+
+`cargo test --locked -p prism3d --test camera usb::` uses a simulated device, not the host's cameras. The regular browser suite exercises the picker, disconnection and missing-device states. To exercise actual capture and playback with **no USB device**, start a fresh E2E sandbox on a machine with ports 8080 and 9090 free. Do not use a running workshop. From the repository root, with Chromium and the `e2e` dependencies installed:
+
+```sh
+export COMPOSE_PROJECT_NAME=prism3d-usb-e2e
+docker compose -f compose.yaml -f e2e/compose.yaml -f compose.camera-test.yaml up --build -d --wait
+(cd e2e && PRISM3D_E2E_USB_PATTERN=true bunx playwright test usb-camera.spec.ts)
+docker compose -f compose.yaml -f e2e/compose.yaml -f compose.camera-test.yaml down -v
+```
+
+The extra scenario selects the test pattern on a mock printer, verifies moving JPEGs through the real relay, then disables it. This does not validate camera firmware, the Linux UVC driver or permissions. For a physical acceptance check use an authorized Linux test host and the [USB overlay](../guides/discover.md#usb-cameras-on-the-prism3d-host). Verify that the intended view opens, a second viewer shares it, capture stops when both leave, disconnect does not switch to another feed, and reconnect plus retry restores it.
+
 ## E2E build cache
 
 [Cache E2E Rust builds](../../.github/workflows/e2e-cache.yml) builds the Dockerfile's `rust-cache` target on `main` when its inputs change. It exports three binary-only layers and the shared Rust dependency layer to the `e2e-rust` GitHub Actions cache. The seed and runtime images use matching `COPY --link` instructions so a cached executable can be restored without unpacking the Cargo builder. Pull requests read that cache, never write it. A miss builds from source. No test results, databases or workshop volumes are restored.

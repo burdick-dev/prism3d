@@ -37,7 +37,37 @@ pub(super) enum Primary {
 }
 
 impl CameraFields {
-    pub fn change(&self, protocol: Protocol, adding: bool) -> ApiResult<Option<CameraEdit>> {
+    /// Only a newly submitted USB selection needs discovery. An unrelated
+    /// edit must work even while the selected camera is unplugged.
+    pub async fn checked_change(
+        &self,
+        protocol: Protocol,
+        adding: bool,
+        cameras: &camera::Cameras,
+    ) -> ApiResult<Option<CameraEdit>> {
+        let Some(value) = self
+            .camera_source
+            .as_deref()
+            .and_then(|s| s.strip_prefix("usb:"))
+        else {
+            return self.change(protocol, adding);
+        };
+        if self.forget_camera
+            || entered(self.camera.as_deref()).is_some()
+            || self.camera_kind.is_some()
+        {
+            return Err(ApiError::Refused("usb_camera"));
+        }
+        let source = cameras.usb_selection(value).await?;
+        Ok(Some(CameraEdit {
+            primary: Some(Primary::Select(source)),
+            kind: None,
+            snapshot: self.snapshot()?,
+            moonraker: protocol == Protocol::Moonraker,
+        }))
+    }
+
+    fn change(&self, protocol: Protocol, adding: bool) -> ApiResult<Option<CameraEdit>> {
         let source = self.camera_source.as_deref();
         let moonraker = protocol == Protocol::Moonraker;
         if source.is_some() && !moonraker {

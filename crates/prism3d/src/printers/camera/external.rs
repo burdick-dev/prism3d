@@ -81,6 +81,8 @@ pub(in crate::printers) struct External {
 pub(in crate::printers) struct Config {
     custom: bool,
     kind: Format,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    usb_id: Option<Uuid>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     auto_snapshot: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -88,16 +90,17 @@ pub(in crate::printers) struct Config {
 }
 
 impl External {
-    pub(in crate::printers) fn config(&self) -> Option<Config> {
+    pub(in crate::printers) fn config(&self, usb_id: Option<Uuid>) -> Option<Config> {
         let custom = self.camera_url.is_some();
         let snapshot = self
             .snapshot_url
             .as_deref()
             .and_then(parse)
             .map(|url| url.origin().ascii_serialization());
-        (custom || snapshot.is_some()).then_some(Config {
+        (custom || snapshot.is_some() || usb_id.is_some()).then_some(Config {
             custom,
             kind: self.camera_kind,
+            usb_id,
             auto_snapshot: self.camera_kind != Format::Auto
                 && self
                     .camera_url
@@ -115,7 +118,16 @@ impl External {
         address: &str,
         has_secret: bool,
     ) -> Option<View> {
-        let mut view = if let Some(saved) = &self.camera_url {
+        let mut view = if discovery.usb_id().is_some() {
+            View {
+                kind: Kind::Usb,
+                shown: "USB camera".into(),
+                revision: Some(self.camera_revision),
+                still_revision: None,
+                mjpeg_fallback: false,
+                orientation: None,
+            }
+        } else if let Some(saved) = &self.camera_url {
             let mut primary = self.camera_kind.view(saved)?;
             primary.revision = Some(self.camera_revision);
             primary

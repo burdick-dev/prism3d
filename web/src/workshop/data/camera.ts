@@ -6,13 +6,14 @@ type CameraKind = "rtsp" | "mjpeg" | "webrtc";
 export type CameraConfig = {
   custom: boolean;
   kind: "auto" | "mjpeg" | "snapshot";
+  usb_id?: string;
   auto_snapshot?: boolean;
   snapshot?: string;
 };
 
 /** Media presentation is public to viewers; discovery choices are admin-only. */
 export type Camera = {
-  kind: CameraKind | "snapshot" | "unsupported";
+  kind: CameraKind | "usb" | "snapshot" | "unsupported";
   /** Opaque source identities; a new separate still need not interrupt video. */
   revision?: string;
   still_revision?: string;

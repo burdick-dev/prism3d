@@ -1,5 +1,12 @@
 import { useEffect, useRef } from "react";
-import { cameraCertificateMessage, cameraFailure, cameraPath, type FeedState, playStream } from "../data/camera-stream";
+import {
+  cameraCertificateMessage,
+  cameraFailure,
+  cameraPath,
+  type FeedState,
+  playStream,
+  playUsb,
+} from "../data/camera-stream";
 import type { Camera } from "../data/printers";
 import type { useZoom } from "./zoom";
 
@@ -10,6 +17,9 @@ function notShown(camera: Camera) {
 }
 
 function messageFor(state: FeedState, camera: Camera) {
+  if (camera.kind === "usb" && state !== "connecting" && state !== "live") {
+    return "USB camera unavailable. Check that it’s connected to the Prism3D host, then try again.";
+  }
   if (camera.kind === "snapshot" && (state === "unsupported" || state === "page")) {
     return "That address did not return a JPEG. Check the camera URL in Edit printer.";
   }
@@ -28,7 +38,9 @@ function messageFor(state: FeedState, camera: Camera) {
 export function FeedStatus({ state, camera, onRetry }: { state: FeedState; camera: Camera; onRetry: () => void }) {
   const message = messageFor(state, camera);
   if (!message) return null;
-  const retry = state !== "connecting" && (camera.kind === "snapshot" || (state !== "unsupported" && state !== "page"));
+  const retry =
+    state !== "connecting" &&
+    (camera.kind === "usb" || camera.kind === "snapshot" || (state !== "unsupported" && state !== "page"));
   return (
     <div className="camera-status" role={state === "connecting" ? "status" : "alert"}>
       <p>{message}</p>
@@ -56,7 +68,7 @@ function zoomAttributes(zoom: AttemptProps["zoom"]) {
 /** One playback attempt; retry remounts these frames without replacing the fullscreen surface. */
 export function CameraFrames({ camera, state, ...attempt }: AttemptProps & { camera: Camera; state: FeedState }) {
   const visible = state === "connecting" || state === "live";
-  // Prism3D polls a JPEG source once for all viewers and relays the frames as MJPEG.
+  if (camera.kind === "usb") return visible ? <UsbFrames {...attempt} /> : null;
   if (camera.kind === "mjpeg" || camera.kind === "snapshot") {
     return <MjpegFrames {...attempt} visible={visible} snapshots={camera.kind === "snapshot"} />;
   }
@@ -64,6 +76,23 @@ export function CameraFrames({ camera, state, ...attempt }: AttemptProps & { cam
     return <StreamFrames {...attempt} buddy={camera.buddy} />;
   }
   return null;
+}
+
+function UsbFrames({ printerId, onState, zoom }: AttemptProps) {
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    if (image.current) return playUsb(printerId, image.current, onState);
+  }, [printerId, onState]);
+  return (
+    <img
+      ref={image}
+      alt="Live camera"
+      draggable={false}
+      {...zoomAttributes(zoom)}
+      onLoad={() => onState("live")}
+      onError={() => onState("unreachable")}
+    />
+  );
 }
 
 function StreamFrames({ printerId, onState, zoom, buddy }: AttemptProps & { buddy?: Camera["buddy"] }) {

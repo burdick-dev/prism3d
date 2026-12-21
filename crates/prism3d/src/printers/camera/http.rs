@@ -1,5 +1,6 @@
 //! The camera routes. RTSP and WebRTC use a WebSocket that sends the codec as text and
-//! then the init segment and frames as binary messages; an MJPEG camera is passed on as MJPEG.
+//! then the init segment and frames as binary messages. USB sends a JPEG per binary message
+//! so the viewer can detect a disconnect even after the first image has loaded.
 
 use std::convert::Infallible;
 
@@ -36,6 +37,8 @@ const BOUNDARY: &str = "prism3d";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        // Deliberately not in the monitoring allowlist in printers::access.
+        .route("/api/printers/usb-cameras", get(super::usb::list))
         .route("/api/printers/{id}/camera/stream", get(stream))
         .route("/api/printers/{id}/camera/mjpeg", get(mjpeg))
         .route("/api/printers/{id}/camera/failure", get(failure))
@@ -126,8 +129,8 @@ async fn stream(
 ) -> ApiResult<Response> {
     same_origin(&headers)?;
     let source = camera(&state, id, Purpose::Viewing).await?;
-    let viewer =
-        matches!(source.kind(), Kind::Rtsp | Kind::Webrtc).then(|| state.cameras.watch(&source));
+    let viewer = matches!(source.kind(), Kind::Rtsp | Kind::Webrtc | Kind::Usb)
+        .then(|| state.cameras.watch(&source));
     Ok(upgrade.on_upgrade(move |socket| async move {
         tokio::select! {
             () = relay(socket,viewer) => {},
@@ -258,7 +261,7 @@ async fn mjpeg(
     // binding rather than mistaking the fallback for a selection change.
     let fallback = source.fallback();
     let media = fallback.as_ref().unwrap_or(&source);
-    if !matches!(media.kind(), Kind::Mjpeg | Kind::Snapshot) {
+    if !matches!(media.kind(), Kind::Mjpeg | Kind::Snapshot | Kind::Usb) {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
     let mut viewer = state.cameras.watch(media);

@@ -24,43 +24,48 @@ pub enum Outcome {
 }
 
 #[derive(sqlx::FromRow)]
-struct Demand {
+pub(super) struct Demand {
     submitter: Uuid,
     grant_version: i64,
     copies: i32,
-    assigned_printer: Option<Uuid>,
+    pub(super) assigned_printer: Option<Uuid>,
 }
 
-/// Coordinating another person's work requires both the actor's authority
-/// over that request and the original submitter's current printer grant.
-async fn lock_demand(
-    db: &mut PgConnection,
-    caller: &AuthenticatedSession,
-    request: Uuid,
-    assignment: Action,
-) -> Result<Demand, Error> {
+impl Demand {
+    /// Both the acting profile and the original submitter need printer access.
+    pub(super) async fn authorize(
+        &self,
+        db: &mut PgConnection,
+        caller: &AuthenticatedSession,
+        printer: Uuid,
+    ) -> Result<(), Error> {
+        let assignment = Action::Assign { printer };
+        let manage = Action::ManageRequest {
+            submitter: self.submitter,
+        };
+        let owner = permissions::access(db, self.submitter, self.grant_version).await?;
+        let actor = permissions::hold_grant(db, caller, manage).await?;
+        if !actor.is_some_and(|access| access.allows(assignment))
+            || !owner.is_some_and(|access| access.allows(assignment))
+        {
+            return Err(Error::Forbidden);
+        }
+        Ok(())
+    }
+}
+
+async fn lock_demand(db: &mut PgConnection, request: Uuid) -> Result<Demand, Error> {
     // Serialize capacity decisions per request. Under READ COMMITTED the
     // following counts see reservations committed while we waited.
-    let demand = sqlx::query_as::<_, Demand>(
+    sqlx::query_as::<_, Demand>(
         "select s.submitter,s.grant_version,r.copies,r.assigned_printer
          from production_requests r join production_submissions s on s.id=r.submission_id
          where r.id=$1 for update of r",
     )
     .bind(request)
-    .fetch_optional(&mut *db)
+    .fetch_optional(db)
     .await?
-    .ok_or(Error::Missing)?;
-    let manage = Action::ManageRequest {
-        submitter: demand.submitter,
-    };
-    if !permissions::hold(db, caller, manage).await?
-        || !permissions::access(db, demand.submitter, demand.grant_version)
-            .await?
-            .is_some_and(|owner| owner.allows(assignment))
-    {
-        return Err(Error::Forbidden);
-    }
-    Ok(demand)
+    .ok_or(Error::Missing)
 }
 
 /// Account for one job after the workflow has checked eligibility, rights
@@ -71,7 +76,8 @@ pub async fn claim(state: &AppState, headers: &HeaderMap, job: Claim) -> Result<
         printer: job.printer_id,
     };
     let (mut tx, caller) = begin(state, headers, assignment).await?;
-    let demand = lock_demand(&mut tx, &caller, job.request_id, assignment).await?;
+    let demand = lock_demand(&mut tx, job.request_id).await?;
+    demand.authorize(&mut tx, &caller, job.printer_id).await?;
     if job.replayed(&mut tx).await? {
         return Ok(false);
     }
@@ -80,20 +86,24 @@ pub async fn claim(state: &AppState, headers: &HeaderMap, job: Claim) -> Result<
             .assigned_printer
             .is_some_and(|id| id != job.printer_id)
         || !job.has_capacity(&mut tx, demand.copies).await?
-        || !printers::lock_idle(&mut tx, job.printer_id).await?
     {
         return Err(Error::Conflict);
     }
+    let binding = printers::lock_idle(&mut tx, job.printer_id)
+        .await?
+        .ok_or(Error::Conflict)?;
     // Different requests can race for the same printer. The partial unique
     // index arbitrates that race, including across processes.
     let saved = sqlx::query(
-        "insert into production_jobs (id,request_id,printer_id,replaces)
-         values ($1,$2,$3,$4) on conflict do nothing",
+        "insert into production_jobs (id,request_id,printer_id,replaces,printer_revision,printer_model)
+         values ($1,$2,$3,$4,$5,$6) on conflict do nothing",
     )
     .bind(job.id)
     .bind(job.request_id)
     .bind(job.printer_id)
     .bind(job.replaces)
+    .bind(binding.revision)
+    .bind(binding.model)
     .execute(&mut *tx)
     .await?;
     if saved.rows_affected() == 0 {

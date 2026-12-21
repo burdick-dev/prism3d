@@ -10,6 +10,18 @@ From the repository root, `bun install` once, then `bun run check` lints and che
 
 The [workshop permission contract](workshop-permissions.md) distinguishes admission from permission to act. In an open workshop, Guests can monitor Printers and Filament, not change inventory or operate equipment. Members can maintain inventory and operate authorized idle printers. Admins manage grants, equipment and shared integrations. Projects checks file access separately. Read the [upgrade procedure](workshop-permissions.md#bootstrap-and-upgrade) before migrating.
 
+## Direct printing: Moonraker transfer
+
+The first [direct printing](https://github.com/burdick-dev/prism3d/issues/31) operation is **transfer only**. `prism3d::production::stage_gcode` is an internal Rust interface, not an HTTP route, a slicer destination or a print button. No start instruction is created. File intake, a transfer and permission to start a machine are three different decisions.
+
+For this step a trusted caller supplies an active job ID and the authorized, inspected Projects original under that job’s [storage hold](#production-reference-protection). Record `original_sha256` from the immutable input at submission; changing it is not a retry. The claim snapshots the printer connection revision and model. Older claims without these bindings cannot be transferred. Do not infer an original digest from the file offered for transfer.
+
+- The current adapter accepts a single loose G-code file (up to 64 MiB) for a matching configured Moonraker model. The worker checks live Klipper readiness, standby and an inactive virtual SD card. After the probe it rechecks the actor, submitter, reservation, printer grant and binding. These checks are **not** full compatibility, material mapping or clearance checks.
+- The session commits an opaque destination before making at most one [Moonraker upload](https://moonraker.readthedocs.io/en/stable/external_api/file_manager/#file-upload) per job. It sends `root=gcodes`, `print=false` and the checksum. It does not follow redirects. A valid response must identify the expected file and report neither a start nor an enqueue. The worker compares a fresh download to the original bytes because file processors can modify uploaded G-code.
+- `Uploaded` means the receipt and readback matched. `Present` means only that a retry found the exact bytes; it cannot establish what happened after a lost reply. A missing or changed file is not silently overwritten. If the printer reported a start or enqueue, the job requires reconciliation even when the bytes match. Never retry an uncertain physical start. Neither result authorizes a print.
+
+`cargo test -p prism3d --test production transfer::` uses disposable Postgres and loopback devices, including parallel transfers. It does not exercise a real printer, fetch protected Projects files or implement the separate confirmation and dispatch workflow. No hardware support is claimed from these fixtures.
+
 ## Production Queue
 
 Prism3D owns [plate requests](https://github.com/burdick-dev/prism3d/issues/366). One submission groups one or more selected plates. Each request asks for successful **copies of that plate**; a plate containing six objects requested four times needs four accepted jobs, not 24. A production job reserves one copy on one printer. It is neither a second machine history record nor a [dispatch instruction](../adr/0009-sliced-file-event.md#dispatch-requires-confirmation).

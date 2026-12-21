@@ -40,6 +40,8 @@ pub struct Plate {
     /// Stable request ID, reserved as a pending reference in Projects.
     pub id: Uuid,
     pub source: Source,
+    /// Digest of the immutable original resolved by Projects, not a rebuilt export.
+    pub original_sha256: [u8; 32],
     pub number: Option<u32>,
     pub copies: i32,
     pub requirements: Requirements,
@@ -52,6 +54,7 @@ struct Selection {
     project_id: Option<Uuid>,
     revision_id: Option<Uuid>,
     snapshot_id: Option<Uuid>,
+    original_sha256: Option<Vec<u8>>,
     plate_number: Option<i64>,
     copies: i32,
     requirements: Json<Requirements>,
@@ -86,6 +89,7 @@ fn selections(plates: Vec<Plate>) -> Result<Vec<Selection>, Error> {
             project_id,
             revision_id,
             snapshot_id,
+            original_sha256: Some(plate.original_sha256.to_vec()),
             plate_number: plate.number.map(i64::from),
             copies: plate.copies,
             requirements: Json(plate.requirements),
@@ -134,8 +138,8 @@ impl Selection {
     async fn save(self, db: &mut PgConnection, group: Uuid) -> Result<(), Error> {
         let saved = sqlx::query(
             "insert into production_requests
-             (id,submission_id,artifact_id,project_id,revision_id,snapshot_id,plate_number,copies,requirements)
-             values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (id) do nothing",
+             (id,submission_id,artifact_id,project_id,revision_id,snapshot_id,plate_number,copies,requirements,original_sha256)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict (id) do nothing",
         )
         .bind(self.id)
         .bind(group)
@@ -146,6 +150,7 @@ impl Selection {
         .bind(self.plate_number)
         .bind(self.copies)
         .bind(self.requirements)
+        .bind(self.original_sha256)
         .execute(db)
         .await?;
         if saved.rows_affected() == 0 {
@@ -169,7 +174,7 @@ async fn replay(
     .fetch_one(&mut *db)
     .await?;
     let original = sqlx::query_as::<_, Selection>(
-        "select id,artifact_id,project_id,revision_id,snapshot_id,plate_number,copies,requirements
+        "select id,artifact_id,project_id,revision_id,snapshot_id,plate_number,copies,requirements,original_sha256
          from production_requests where submission_id=$1 order by position",
     )
     .bind(id)

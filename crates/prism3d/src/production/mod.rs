@@ -3,6 +3,7 @@
 mod jobs;
 mod queue;
 mod submit;
+mod transfer;
 
 use axum::http::HeaderMap;
 use sqlx::PgTransaction;
@@ -14,6 +15,8 @@ use crate::sign_in::{AuthenticatedSession, current_session};
 pub use jobs::{Claim, Outcome, claim, decide};
 pub(crate) use queue::routes;
 pub use submit::{Format, Plate, Requirements, Source, submit};
+pub(crate) use transfer::Transfer;
+pub use transfer::{Staged, stage_gcode};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -27,6 +30,14 @@ pub enum Error {
     Missing,
     #[error("the decision conflicts with existing work")]
     Conflict,
+    #[error("this machine or file does not support staging")]
+    Unsupported,
+    #[error("the printer is not available for transfer")]
+    Unavailable,
+    #[error("the file on the printer could not be verified")]
+    Unverified,
+    #[error("the printer reported an unexpected start or enqueue; reconcile the job")]
+    UnexpectedPrint,
     #[error("production storage failed")]
     Database(#[from] sqlx::Error),
 }

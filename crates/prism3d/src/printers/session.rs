@@ -5,6 +5,7 @@ mod commands;
 mod observation;
 mod pictures;
 mod recovery;
+mod transfer;
 
 use std::collections::HashMap;
 use std::sync::Arc;

@@ -8,9 +8,11 @@ mod job_id;
 mod readings;
 mod snapmaker_u1;
 mod thumbnail;
+mod transfer;
 
 pub use control::control;
 pub use thumbnail::thumbnail;
+pub(super) use transfer::FileTransfer;
 
 use serde::Deserialize;
 use serde_json::Value;

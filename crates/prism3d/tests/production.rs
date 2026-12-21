@@ -1,6 +1,8 @@
-//! No printer connection or Projects tables. The fixtures supply selections
-//! at the internal boundary where the workflow has already reserved storage.
+//! The fixtures supply selections at the internal boundary where the workflow
+//! has already reserved storage. Only transfer tests connect to a loopback peer.
 mod common;
+#[path = "production/transfer.rs"]
+mod transfer;
 
 use axum::http::{HeaderMap, header};
 use common::{App, Database};
@@ -101,6 +103,7 @@ fn plate(copies: i32) -> Plate {
     Plate {
         id: Uuid::new_v4(),
         source: Source::Artifact(Uuid::new_v4()),
+        original_sha256: [1; 32],
         number: None,
         copies,
         requirements: Requirements {

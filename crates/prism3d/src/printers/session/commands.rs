@@ -26,6 +26,7 @@ impl From<ControlError> for SendError {
 pub(super) enum Command {
     Control(ControlCommand),
     Recovery(super::recovery::Command),
+    Stage(super::transfer::Command),
 }
 
 pub(super) struct ControlCommand {
@@ -112,6 +113,7 @@ impl Session {
     pub(super) async fn obey(&mut self, command: Command) {
         let command = match command {
             Command::Recovery(command) => return self.obey_recovery(command).await,
+            Command::Stage(command) => return self.obey_stage(command).await,
             Command::Control(command) => command,
         };
         if command.reply.is_closed() {

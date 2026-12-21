@@ -78,10 +78,7 @@ impl Command {
         // Don't block revocation during the live probe. Check the session,
         // job and grants again after it returns and before the network write.
         let slice = if printer.model.is_snapmaker_u1() {
-            let bytes = transfer.bytes.clone();
-            let parsed =
-                tokio::task::spawn_blocking(move || crate::production::u1::Slice::inspect(&bytes));
-            Some(parsed.await.map_err(|_| Error::Unavailable)??)
+            Some(transfer.inspect_u1().await?)
         } else {
             None
         };
@@ -91,7 +88,7 @@ impl Command {
         if self.reply.is_closed() {
             return Err(Error::Conflict);
         }
-        let (guard, id, fresh) = timeout_at(deadline, transfer.reserve(pool, slice.as_ref()))
+        let (guard, id, fresh) = timeout_at(deadline, transfer.reserve(pool))
             .await
             .map_err(|_| Error::Unverified)??;
         if self.reply.is_closed() {

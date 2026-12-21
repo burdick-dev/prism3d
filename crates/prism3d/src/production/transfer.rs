@@ -35,10 +35,7 @@ struct Input {
     printer_revision: Option<Uuid>,
     printer_model: Option<String>,
     original_sha256: Option<Vec<u8>>,
-    format: String,
-    target_model: Option<String>,
-    nozzle_microns: Option<i64>,
-    materials: Json<Vec<String>>,
+    requirements: Json<super::Requirements>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -88,9 +85,9 @@ impl Selection {
     ) -> Result<Self, Error> {
         let (mut tx, caller) = begin(state, headers, Action::Submit).await?;
         let input = Reservation::lock(&mut tx, job, &caller).await?.input;
-        if input.format != "gcode"
-            || input.target_model.is_none()
-            || input.target_model != input.printer_model
+        if input.requirements.format != super::Format::Gcode
+            || input.requirements.model.is_none()
+            || input.requirements.model != input.printer_model
             || input.original_sha256.is_none()
         {
             return Err(Error::Unsupported);
@@ -152,11 +149,8 @@ impl Reservation {
     ) -> Result<Self, Error> {
         let row = sqlx::query_as::<_, Self>(
             "select j.request_id,j.printer_id,j.printer_revision,j.printer_model,j.transfer_id,j.transfer_receipt,
-                    r.artifact_id,r.original_sha256,r.requirements->>'format' as format,
-                    r.requirements->>'model' as target_model,r.assigned_printer,r.copies,
-                    s.submitter,s.grant_version,
-                    (r.requirements->>'nozzle_microns')::bigint as nozzle_microns,
-                    r.requirements->'materials' as materials
+                    r.artifact_id,r.original_sha256,r.requirements,r.assigned_printer,r.copies,
+                    s.submitter,s.grant_version
              from production_jobs j join production_requests r on r.id=j.request_id
              join production_submissions s on s.id=r.submission_id
              where j.id=$1 and j.outcome is null for update of j for share of r",
@@ -184,6 +178,15 @@ impl Reservation {
 }
 
 impl Transfer {
+    pub(crate) async fn inspect_u1(&self) -> Result<super::u1::Slice, Error> {
+        let bytes = self.bytes.clone();
+        let slice = tokio::task::spawn_blocking(move || super::u1::Slice::inspect(&bytes))
+            .await
+            .map_err(|_| Error::Unavailable)??;
+        slice.compare(&self.selection.input.requirements)?;
+        Ok(slice)
+    }
+
     pub(crate) fn matches(&self, revision: Uuid, model: &str) -> bool {
         self.selection.input.printer_revision == Some(revision)
             && self.selection.input.printer_model.as_deref() == Some(model)
@@ -205,7 +208,6 @@ impl Transfer {
     pub(crate) async fn reserve(
         &self,
         pool: &PgPool,
-        slice: Option<&super::u1::Slice>,
     ) -> Result<(PgTransaction<'static>, Uuid, bool), Error> {
         // Storage reads and the live probe can both be slow. Recheck the
         // existing holds without acquiring new ones or holding workshop locks.
@@ -217,9 +219,6 @@ impl Transfer {
             }
         }
         let (mut tx, existing) = self.lock(pool).await?;
-        if let Some(slice) = slice {
-            slice.compare(existing.input.nozzle_microns, &existing.input.materials)?;
-        }
         if let Some(id) = existing.transfer_id {
             if existing.transfer_receipt != Some(Receipt::Verified) {
                 return Err(Error::ReconciliationRequired);

@@ -34,7 +34,7 @@ impl Slice {
     /// Slicer claims for review. The transfer re-inspects the digest-checked
     /// original instead of trusting a prior review or the filename.
     pub fn inspect(bytes: &[u8]) -> Result<Self, Blocker> {
-        if bytes.len() > 64 * 1024 * 1024 {
+        if bytes.len() > super::transfer::MAX_GCODE {
             return Err(Blocker::Profile);
         }
         let text = std::str::from_utf8(bytes).map_err(|_| Blocker::Profile)?;
@@ -58,9 +58,9 @@ impl Slice {
         config.finish(path.tool.ok_or(Blocker::Tool)?)
     }
 
-    pub(super) fn compare(&self, nozzle: Option<i64>, materials: &[String]) -> Result<(), Blocker> {
-        if nozzle != Some(i64::from(self.nozzle_microns.get()))
-            || !matches!(materials, [one] if one.eq_ignore_ascii_case(&self.material))
+    pub(super) fn compare(&self, reviewed: &super::Requirements) -> Result<(), Blocker> {
+        if reviewed.nozzle_microns != Some(self.nozzle_microns)
+            || !matches!(reviewed.materials.as_slice(), [one] if one.eq_ignore_ascii_case(&self.material))
         {
             return Err(Blocker::Review);
         }

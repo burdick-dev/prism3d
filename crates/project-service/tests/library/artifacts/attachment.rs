@@ -27,6 +27,51 @@ async fn attach(api: &Api, writer: Uuid, plan: &Value) -> Response {
 }
 
 #[tokio::test]
+async fn discard_preview_checks_ownership_holds_pins_and_attached_copies() {
+    use project_service::accounting::{Blocker, Error, Removal, preview};
+    use project_service::retention::{Change, Reference, Target};
+
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let api = &case.api;
+    let source = stage(api, case.writer, &case.imported, NAME, TOOLPATH).await;
+    let id = uuid(&source["id"]);
+    let inspect = || preview(api.pool(), case.writer, Removal::Artifact(id));
+    assert_eq!(
+        removal::impact(inspect().await.unwrap()),
+        (0, TOOLPATH.len() as u64)
+    );
+    let other = Uuid::new_v4();
+    stage(api, other, &case.imported, NAME, TOOLPATH).await;
+    assert_eq!(
+        removal::impact(inspect().await.unwrap()),
+        (TOOLPATH.len() as u64, 0)
+    );
+    assert!(matches!(
+        preview(api.pool(), other, Removal::Artifact(id)).await,
+        Err(Error::NotFound)
+    ));
+    let hold = Reference {
+        id: Uuid::new_v4(),
+        profile: case.writer,
+        target: Target::Artifact(id),
+    };
+    hold.acquire(api.pool()).await.unwrap();
+    removal::blocked(inspect().await.unwrap(), &[Blocker::Production]);
+    hold.apply(api.pool(), Change::Cancel).await.unwrap();
+    let plan = intent(&case.imported, &source);
+    response_json(attach(api, case.writer, &plan).await, 201).await;
+    removal::blocked(inspect().await.unwrap(), &[Blocker::Attachment]);
+    protection::pin(api, case.writer, id, json!({"pinned":true}), 200).await;
+    hold.apply(api.pool(), Change::PrintRecorded).await.unwrap();
+    removal::blocked(
+        inspect().await.unwrap(),
+        &[Blocker::Attachment, Blocker::Pinned, Blocker::RecordedPrint],
+    );
+    check_original(api, case.writer, &source, TOOLPATH).await;
+}
+
+#[tokio::test]
 async fn numbered_revision_holds_use_only_the_exact_attachments_inspected_plates() {
     use project_service::retention::{Change, Error, Reference, State, Target};
 

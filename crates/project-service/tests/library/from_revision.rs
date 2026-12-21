@@ -53,6 +53,20 @@ async fn listed_copy(case: &Library, receipt: &Value) -> Uuid {
 }
 
 #[tokio::test]
+async fn a_copy_in_another_history_blocks_removing_the_source() {
+    use project_service::accounting::{Blocker, Removal, preview};
+
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let input = plan(&case, &case.imported["revision_id"], 1);
+    submit(&case.api, case.writer, &input, 201).await;
+    let result = preview(case.api.pool(), case.writer, Removal::Project(case.id))
+        .await
+        .unwrap();
+    removal::blocked(result, &[Blocker::Dependency]);
+}
+
+#[tokio::test]
 async fn following_an_origin_needs_read_access_to_both_projects() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;

@@ -108,6 +108,7 @@ impl Finish {
             let (pool, cameras) = (pool.clone(), cameras.clone());
             let task = tokio::spawn(async move {
                 let source = camera::of_printer(&pool, &cameras, printer).await.ok()??;
+                source.allows_finish_photo().then_some(())?;
                 Image::photo(cameras.snapshot(&source).await.ok()?)
             });
             self.taking = Some(Taking { job, task });

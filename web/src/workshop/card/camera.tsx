@@ -1,5 +1,6 @@
 import "./camera.css";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { cameraLayout } from "../data/camera";
 import type { FeedState } from "../data/camera-stream";
 import type { Camera } from "../data/printers";
 import { CameraFrames, FeedStatus } from "./camera-media";
@@ -81,7 +82,7 @@ type CameraSurfaceProps = {
 /** The media and its connecting/error/retry state, without any default card chrome. */
 export function CameraSurface(props: CameraSurfaceProps) {
   const { printerId, camera } = props;
-  return <CameraFeed key={`${printerId} ${camera.kind} ${camera.shown}`} {...props} />;
+  return <CameraFeed key={`${printerId} ${camera.kind} ${camera.orientation?.revision ?? camera.shown}`} {...props} />;
 }
 
 /** Turns the wheel over the feed into zoom, which the page would otherwise scroll by. */
@@ -101,6 +102,7 @@ function useWheelZoom(feed: RefObject<HTMLDivElement | null>, wheel: ((event: Wh
 function CameraFeed({ printerId, camera, overlay, zoomable = true }: CameraSurfaceProps) {
   const feed = useRef<HTMLDivElement>(null);
   const zoom = useZoom();
+  const mediaZoom = camera.orientation ? { ...zoom, transform: `${zoom.transform} var(--camera-transform)` } : zoom;
   useWheelZoom(feed, zoomable ? zoom.wheel : null);
   const [state, setState] = useState<FeedState>(camera.kind === "unsupported" ? "unsupported" : "connecting");
   const [attempt, setAttempt] = useState(0);
@@ -110,7 +112,14 @@ function CameraFeed({ printerId, camera, overlay, zoomable = true }: CameraSurfa
   }
 
   return (
-    <div ref={feed} className="camera-feed" data-zoomable={zoomable} aria-busy={state === "connecting"}>
+    <div
+      ref={feed}
+      className="camera-feed"
+      style={cameraLayout(camera)}
+      data-oriented={!!camera.orientation}
+      data-zoomable={zoomable}
+      aria-busy={state === "connecting"}
+    >
       {/* The status sits behind the picture, so the first frame covers it in any browser. */}
       <FeedStatus state={state} camera={camera} onRetry={retry} />
       <CameraFrames
@@ -119,7 +128,7 @@ function CameraFeed({ printerId, camera, overlay, zoomable = true }: CameraSurfa
         camera={camera}
         state={state}
         onState={setState}
-        zoom={zoomable ? zoom : null}
+        zoom={zoomable ? mediaZoom : null}
       />
       {overlay?.({ zoom, feed }, state)}
     </div>

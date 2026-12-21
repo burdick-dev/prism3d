@@ -244,19 +244,20 @@ describe("a Bambu printer's camera", () => {
   });
 });
 
-describe("a printer's camera address", () => {
-  async function edit(overrides: Partial<Printer>, answer: { status: number; body?: unknown } = { status: 204 }) {
-    const api = workshop(overrides);
-    api.route("POST /api/printers/1", answer);
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Actions for U1" }));
-    await user.click(screen.getByRole("button", { name: "Edit printer" }));
-    return { api, user };
-  }
+async function edit(overrides: Partial<Printer>, answer: { status: number; body?: unknown } = { status: 204 }) {
+  const api = workshop(overrides);
+  api.route("POST /api/printers/1", answer);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Actions for U1" }));
+  await user.click(screen.getByRole("button", { name: "Edit printer" }));
+  return { api, user };
+}
 
+describe("a printer's camera address", () => {
   test("is entered on the edit form and sent with the printer", async () => {
     const { api, user } = await edit({ camera: null });
-    await user.type(screen.getByLabelText("Camera URL (optional)"), "rtsp://maker:pw@192.168.1.20/stream");
+    await user.click(screen.getByRole("radio", { name: "Custom URL" }));
+    await user.type(screen.getByLabelText("Camera URL"), "rtsp://maker:pw@192.168.1.20/stream");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
     expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({
@@ -287,7 +288,8 @@ describe("a printer's camera address", () => {
 
   test("that Prism3D cannot open is refused on the form", async () => {
     const { user } = await edit({ camera: null }, { status: 422, body: { error: "camera" } });
-    await user.type(screen.getByLabelText("Camera URL (optional)"), "ftp://camera.local/live");
+    await user.click(screen.getByRole("radio", { name: "Custom URL" }));
+    await user.type(screen.getByLabelText("Camera URL"), "ftp://camera.local/live");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     expect((await screen.findByRole("alert")).textContent).toBe(notices.badCamera);
   });
@@ -295,5 +297,81 @@ describe("a printer's camera address", () => {
   test("is not asked of a Bambu printer", async () => {
     await edit({ model: x1cModel, serial: "01S00A000000000" });
     expect(screen.queryByLabelText("Camera URL (optional)")).toBeNull();
+  });
+});
+
+describe("Moonraker camera selection", () => {
+  const cameras = [
+    { uid: "front", name: "Chamber", service: "webrtc-camerastreamer", enabled: true, kind: "mjpeg" },
+    { uid: "top", name: "Overhead", service: "rtsp", enabled: true, kind: "rtsp" },
+    { uid: "off", name: "Side", service: "mjpegstreamer", enabled: false, kind: null },
+    { uid: "other", name: "Rear", service: "webrtc", enabled: true, kind: null },
+    { uid: "still", name: "Plate", service: "snapshot", enabled: true, kind: null },
+  ] as const;
+
+  test("rotation and flips are applied to the selected camera without changing its address", async () => {
+    const orientation = {
+      rotation: 90,
+      flip_horizontal: true,
+      flip_vertical: false,
+      aspect_ratio: "4:3",
+      revision: "a",
+    } as const;
+    workshop({ camera: { ...mjpeg, orientation } });
+    const { feed } = await openCamera();
+    const media = feed.getByRole("img", { name: "Live camera" });
+    expect(media.style.transform).toContain("var(--camera-transform)");
+    expect(media.getAttribute("src")).toBe("/api/printers/1/camera/mjpeg");
+  });
+
+  test("an unrelated edit does not reassert a stale camera selection", async () => {
+    const { api, user } = await edit({
+      camera: mjpeg,
+      camera_choices: { source: "uid:front", automatic: "front", cameras },
+    });
+    await user.type(screen.getByLabelText("Printer name"), " renamed");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    const body = api.sent("POST", "/api/printers/1")[0].body;
+    for (const field of ["camera_source", "initial_camera_source", "camera_uid"])
+      expect(body).not.toHaveProperty(field);
+  });
+
+  test("previews only on request, then pins another camera without submitting an address", async () => {
+    const { api, user } = await edit({
+      camera: mjpeg,
+      camera_choices: { source: "automatic", automatic: "front", cameras },
+    });
+    expect(screen.getByText(/Anyone in this workshop/)).toBeTruthy();
+    expect(screen.getByText(/Using its MJPEG/)).toBeTruthy();
+    expect(screen.getByText(/WebRTC only/)).toBeTruthy();
+    expect(screen.getByText(/Snapshots only/)).toBeTruthy();
+    expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show preview" }));
+    expect(screen.getByRole("img", { name: "Live camera" })).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "A specific camera" }));
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: "Side" }).disabled).toBe(true);
+    await user.click(screen.getByRole("radio", { name: "Overhead" }));
+    expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    const body = api.sent("POST", "/api/printers/1")[0].body;
+    expect(body).toMatchObject({ camera_source: "uid:top" });
+    expect(body).not.toHaveProperty("camera");
+  });
+
+  test("a missing selection stays unavailable until changed; disabled never offers a preview", async () => {
+    const { api, user } = await edit({
+      camera: null,
+      camera_choices: { source: "uid:gone", automatic: "front", cameras },
+    });
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: "A specific camera" }).checked).toBe(true);
+    expect(screen.getByText(/no longer listed/i)).toBeTruthy();
+    expect(screen.queryByText("Show preview")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Disabled" }));
+    expect(screen.queryByText(/Anyone in this workshop/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ camera_source: "disabled" });
   });
 });

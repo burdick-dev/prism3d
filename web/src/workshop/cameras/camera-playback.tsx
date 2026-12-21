@@ -23,7 +23,13 @@ export function CameraPlaybackView({
 }) {
   if (playback === "snapshot") {
     return (
-      <CameraSnapshot printerId={printer.id} name={printer.name} interval={interval} buddy={printer.camera?.buddy} />
+      <CameraSnapshot
+        key={printer.camera?.orientation?.revision}
+        printerId={printer.id}
+        name={printer.name}
+        interval={interval}
+        buddy={printer.camera?.buddy}
+      />
     );
   }
   if (playback === "pause") {

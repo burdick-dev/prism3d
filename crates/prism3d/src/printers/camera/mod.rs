@@ -6,6 +6,7 @@
 mod bambu;
 mod buddy;
 mod chamber;
+mod discovery;
 mod failure;
 mod feed;
 mod fmp4;
@@ -24,6 +25,7 @@ use serde::Serialize;
 use url::Url;
 
 pub(crate) use buddy::routes as buddy_camera_routes;
+pub(super) use discovery::{Choices, Discovery};
 pub use feed::Cameras;
 pub use http::routes;
 pub(super) use source::of_printer;
@@ -78,6 +80,8 @@ pub fn kind(url: &Url) -> Kind {
 pub struct View {
     pub kind: Kind,
     pub shown: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    orientation: Option<discovery::Orientation>,
 }
 
 pub fn view(saved: &str) -> Option<View> {
@@ -85,6 +89,7 @@ pub fn view(saved: &str) -> Option<View> {
     Some(View {
         kind: kind(&url),
         shown: shown(&url),
+        orientation: None,
     })
 }
 

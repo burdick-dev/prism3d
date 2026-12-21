@@ -1,0 +1,59 @@
+.moonraker-camera {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow-wrap: anywhere;
+}
+
+.moonraker-camera legend {
+  padding: 0 0 0.75rem;
+  font-weight: 600;
+}
+
+.moonraker-camera label:has(input[type="radio"]) {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.moonraker-camera input[type="radio"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.moonraker-camera p {
+  margin: 0.25rem 0 0;
+}
+
+.moonraker-camera label:has(input[type="radio"]) + p,
+.camera-options,
+.camera-custom {
+  margin-inline-start: 1.7rem;
+}
+
+.camera-options {
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.camera-options > * {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.65rem 0.8rem;
+}
+
+.camera-options > * + * {
+  border-top: 1px solid var(--line);
+}
+
+.camera-options > p.hint {
+  color: var(--danger);
+}

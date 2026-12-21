@@ -8,6 +8,7 @@ import { AllowBambuControls, BambuResult, CheckingBambu } from "./bambu-panels";
 import { CameraField } from "./camera-field";
 import { LocationField } from "./location-field";
 import { ModelPicker } from "./model-picker";
+import { MoonrakerCamera } from "./moonraker-camera";
 import { savedKey, typeOf } from "./printer-types";
 import { editDraft, useBambuEdit } from "./use-bambu-edit";
 
@@ -136,13 +137,13 @@ function EditFields({ printer, models }: { printer: Printer; models: PrinterMode
         hint={keySaved ? savedHint : key.hint}
       />
       {printer.has_token && (!key.required || isPrusaLink) ? <ForgetKey forget={forget} onChange={setForget} /> : null}
-      {/* Bambu uses the built-in camera, not a configurable URL. */}
-      {printer.model.protocol === "bambu" ? null : <CameraField saved={printer.camera} prusa={isPrusaLink} />}
+      {isPrusaLink && <CameraField saved={printer.camera} prusa />}
       {models?.length ? (
         <ModelPicker models={models} initial={printer.model.id} />
       ) : (
         <input type="hidden" name="model" value={printer.model.id} />
       )}
+      {printer.model.protocol === "moonraker" && <MoonrakerCamera printer={printer} />}
     </>
   );
 }

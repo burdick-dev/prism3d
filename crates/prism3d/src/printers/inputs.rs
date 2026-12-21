@@ -3,21 +3,60 @@
 
 use serde::Deserialize;
 
+use super::Protocol;
 use super::camera;
+use super::moonraker::webcams;
 use crate::error::ApiError;
 use crate::error::ApiResult;
 
-/// `None` keeps the saved camera; `Some(None)` forgets it.
-pub(super) fn edit_camera(
-    value: Option<&str>,
-    forget: bool,
-) -> ApiResult<Option<Option<url::Url>>> {
-    match (entered(value), forget) {
-        (Some(entered), _) => Ok(Some(Some(
-            camera::parse(entered).ok_or(ApiError::Refused("camera"))?,
-        ))),
-        (None, true) => Ok(Some(None)),
-        (None, false) => Ok(None),
+#[derive(Default, Deserialize)]
+pub(super) struct CameraFields {
+    camera_source: Option<String>,
+    camera: Option<String>,
+    #[serde(default)]
+    forget_camera: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum CameraEdit {
+    Custom(url::Url),
+    KeepCustom,
+    Select(String),
+}
+
+impl CameraFields {
+    pub fn change(&self, protocol: Protocol, adding: bool) -> ApiResult<Option<CameraEdit>> {
+        let source = self.camera_source.as_deref();
+        let moonraker = protocol == Protocol::Moonraker;
+        if source.is_some() && !moonraker {
+            return Err(ApiError::Refused("camera"));
+        }
+        if let Some(value) = entered(self.camera.as_deref()) {
+            if !matches!(source, None | Some("custom")) || (adding && !moonraker) {
+                return Err(ApiError::Refused("camera"));
+            }
+            let url = camera::parse(value).ok_or(ApiError::Refused("camera"))?;
+            return Ok(Some(CameraEdit::Custom(url)));
+        }
+        self.selection(adding, moonraker)
+    }
+
+    fn selection(&self, adding: bool, moonraker: bool) -> ApiResult<Option<CameraEdit>> {
+        let selection = match self.camera_source.as_deref() {
+            Some("disabled") => "disabled",
+            None | Some("custom") if self.forget_camera => "disabled",
+            None if adding && moonraker => "automatic",
+            None => return Ok(None),
+            Some("automatic") => "automatic",
+            Some("custom") if !adding => return Ok(Some(CameraEdit::KeepCustom)),
+            Some(value)
+                if !adding && value.strip_prefix("uid:").is_some_and(webcams::valid_uid) =>
+            {
+                value
+            }
+            _ => return Err(ApiError::Refused("camera")),
+        };
+        Ok(Some(CameraEdit::Select(selection.into())))
     }
 }
 
@@ -127,8 +166,19 @@ mod tests {
 
     #[test]
     fn an_edited_camera_is_replaced_kept_or_forgotten() {
-        assert_eq!(edit_camera(None, false).unwrap(), None);
-        assert_eq!(edit_camera(Some(" "), true).unwrap(), Some(None));
-        assert!(edit_camera(Some("not a camera"), false).is_err());
+        let edit = |value: Option<&str>, forget| {
+            CameraFields {
+                camera: value.map(str::to_owned),
+                forget_camera: forget,
+                ..Default::default()
+            }
+            .change(Protocol::Moonraker, false)
+        };
+        assert_eq!(edit(None, false).unwrap(), None);
+        assert_eq!(
+            edit(Some(" "), true).unwrap(),
+            Some(CameraEdit::Select("disabled".into()))
+        );
+        assert!(edit(Some("not a camera"), false).is_err());
     }
 }

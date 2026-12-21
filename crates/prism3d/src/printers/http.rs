@@ -12,8 +12,8 @@ use axum::Router;
 use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::http::header;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::get;
 use axum::routing::post;
 use serde::Deserialize;
@@ -42,6 +42,7 @@ use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
 use crate::error::internal;
+use crate::permissions::admin_write;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -128,7 +129,11 @@ struct ConnectBody {
 }
 
 /// Saves a printer only after it answers and accepts the API key.
-async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -> ApiResult {
+async fn connect(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<ConnectBody>,
+) -> ApiResult {
     let model = match entered(body.model.as_deref()) {
         None => models::resolve(None),
         Some(id) => models::find(id).ok_or(ApiError::Refused("model"))?,
@@ -155,17 +160,17 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
     };
     if model.protocol == Protocol::PrusaLink {
         let _gate = state.sessions.configuration().lock().await;
-        let tx = state
-            .pool
-            .begin()
-            .await
-            .map_err(internal("printer insert"))?;
+        let tx = admin_write(&state, &headers).await?;
         return printer.save_prusalink(&state, tx, None).await;
     }
+    let mut tx = admin_write(&state, &headers).await?;
     let connection = printer
-        .insert(&state.pool, access, None)
+        .insert(&mut *tx, access, None)
         .await
         .map_err(internal("printer insert"))?;
+    tx.commit()
+        .await
+        .map_err(internal("commit printer insert"))?;
     Ok(creation::watch(&state, connection, None))
 }
 
@@ -196,6 +201,7 @@ struct EditBody {
 async fn edit(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    headers: HeaderMap,
     Json(body): Json<EditBody>,
 ) -> ApiResult<StatusCode> {
     let existing = store::connection(&state.pool, id)
@@ -274,12 +280,13 @@ async fn edit(
         developer_mode,
         bambu_manual: permission.map(|change| change.manual),
     };
-    apply_edit(&state, id, changes, &connection).await?;
+    apply_edit(&state, &headers, id, changes, &connection).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn apply_edit(
     state: &AppState,
+    headers: &HeaderMap,
     id: Uuid,
     changes: store::Changes<'_>,
     connection: &store::Connection,
@@ -287,7 +294,8 @@ async fn apply_edit(
     let _gate = state.sessions.configuration().lock().await;
     let restart_as = changes.restart_as;
     let reconnect = changes.reconnect;
-    if !save(&state.pool, id, changes).await? {
+    let tx = admin_write(state, headers).await?;
+    if !save(tx, id, changes).await? {
         let exists = store::connection(&state.pool, id)
             .await
             .map_err(internal("printer lookup"))?
@@ -312,9 +320,12 @@ async fn apply_edit(
 
 /// Saves an edit. One that points the printer at what may be another machine deletes its samples
 /// with it, so the edit and the delete happen together or not at all.
-async fn save(pool: &sqlx::PgPool, id: Uuid, changes: store::Changes<'_>) -> ApiResult<bool> {
+async fn save(
+    mut tx: sqlx::PgTransaction<'_>,
+    id: Uuid,
+    changes: store::Changes<'_>,
+) -> ApiResult<bool> {
     let reconnect = changes.reconnect;
-    let mut tx = pool.begin().await.map_err(internal("printer update"))?;
     if reconnect && changes.model.protocol == Protocol::PrusaLink {
         store::prusalink_match(&mut tx, changes.target.address, None, Some(id)).await?;
     }
@@ -331,9 +342,14 @@ async fn save(pool: &sqlx::PgPool, id: Uuid, changes: store::Changes<'_>) -> Api
 }
 
 /// The session is stopped only once the row is gone, so a refused delete keeps it running.
-async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+async fn remove(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> ApiResult<StatusCode> {
     let _gate = state.sessions.configuration().lock().await;
-    let removed = store::remove(&state.pool, id)
+    let tx = admin_write(&state, &headers).await?;
+    let removed = store::remove(tx, id)
         .await
         .map_err(internal("printer removal"))?;
     match removed {

@@ -146,16 +146,20 @@ struct FakeMoonraker {
     trusted: Arc<AtomicBool>,
 }
 
-/// A fake Moonraker that requires the key `printer-secret`.
-async fn fake_moonraker(printing: bool) -> FakeMoonraker {
-    let state = Moonraker {
+fn printer_fixture(printing: bool) -> Moonraker {
+    Moonraker {
         probes: Arc::new(AtomicUsize::new(0)),
         printing,
         print_stats: Arc::default(),
         heaters: Arc::new(AtomicBool::new(true)),
         auth: Arc::new(AtomicBool::new(true)),
         trusted: Arc::new(AtomicBool::new(false)),
-    };
+    }
+}
+
+/// A fake Moonraker that requires the key `printer-secret`.
+async fn fake_moonraker(printing: bool) -> FakeMoonraker {
+    let state = printer_fixture(printing);
     FakeMoonraker {
         probes: state.probes.clone(),
         print_stats: state.print_stats.clone(),

@@ -69,11 +69,16 @@ pub(super) async fn begin_guarded(pool: &PgPool) -> sqlx::Result<Transaction<'st
     let mut tx = pool
         .begin_with("begin isolation level read committed")
         .await?;
+    limit_wait(&mut tx).await?;
+    Ok(tx)
+}
+
+async fn limit_wait(db: &mut PgConnection) -> sqlx::Result<()> {
     // Cancel blocked statements on the server too: dropping a SQLx future only queues rollback.
     sqlx::query("set local statement_timeout = '8s'")
-        .execute(&mut *tx)
+        .execute(db)
         .await?;
-    Ok(tx)
+    Ok(())
 }
 
 /// Serialize checks and writes that can add an owner, before taking any row locks. The URL is
@@ -149,7 +154,7 @@ pub(super) enum SaveError {
 }
 
 pub(super) async fn save(
-    pool: &PgPool,
+    mut tx: sqlx::PgTransaction<'_>,
     connection_url: &str,
     binding: &Binding,
     expected_revision: Option<Uuid>,
@@ -181,7 +186,7 @@ pub(super) async fn save(
         query = query.bind(revision);
     }
     timeout(SAVE_WAIT, async {
-        let mut tx = begin_guarded(pool).await.map_err(SaveError::Database)?;
+        limit_wait(&mut tx).await.map_err(SaveError::Database)?;
         if let Some(entity_id) = &binding.entities.plug_state {
             lock_outlet(&mut tx, connection_url, entity_id)
                 .await
@@ -214,12 +219,16 @@ fn classify_save_error(error: sqlx::Error) -> SaveError {
 }
 
 /// Returns false when a different revision remains at this printer.
-pub(super) async fn detach(pool: &PgPool, printer_id: Uuid, revision: Uuid) -> sqlx::Result<bool> {
+pub(super) async fn detach(
+    db: &mut PgConnection,
+    printer_id: Uuid,
+    revision: Uuid,
+) -> sqlx::Result<bool> {
     let removed =
         sqlx::query("delete from printer_power_bindings where printer_id = $1 and revision = $2")
             .bind(printer_id)
             .bind(revision)
-            .execute(pool)
+            .execute(&mut *db)
             .await?;
     if removed.rows_affected() > 0 {
         return Ok(true);
@@ -229,6 +238,6 @@ pub(super) async fn detach(pool: &PgPool, printer_id: Uuid, revision: Uuid) -> s
         "select not exists (select 1 from printer_power_bindings where printer_id = $1)",
     )
     .bind(printer_id)
-    .fetch_one(pool)
+    .fetch_one(db)
     .await
 }

@@ -384,6 +384,7 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
     for path in [&detail, &download] {
         response_json(api.get(path, None).await, 401).await;
         response_json(api.get(path, Some(stranger)).await, 404).await;
+        assert_hidden_from_admin(&api, stranger, &format!("/api/projects/library{path}")).await;
     }
     let wrong_revision = format!("{detail}/revisions/{}/download", Uuid::new_v4());
     response_json(api.get(&wrong_revision, Some(profile)).await, 404).await;
@@ -419,6 +420,17 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
     .await;
     response_json(api.get(&download, Some(profile)).await, 503).await;
     originals::assert_bytes(&api, profile, &project, &fixture()).await;
+}
+
+async fn assert_hidden_from_admin(api: &Api, profile: Uuid, path: &str) {
+    use tower::ServiceExt;
+    let request = axum::http::Request::get(path)
+        .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "admin")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = api.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), 404);
 }
 
 async fn assert_roundtrip(response: Response) {

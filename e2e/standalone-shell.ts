@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 
 const desktop = { width: 1280, height: 900 };
@@ -9,7 +10,7 @@ export function watchAbsentServices(page: Page) {
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
     if (
-      /^\/api\/(printers|printer-models|projects|ai|home-assistant|connected-accounts|prusa|settings\/home-assistant|filament\/(printer-slot|rfid-tags|place-climate))\b/.test(
+      /^\/api\/(printers|printer-models|projects|home-assistant|connected-accounts|prusa|settings\/home-assistant|filament\/(ai|printer-slot|rfid-tags|place-climate))\b/.test(
         pathname,
       )
     ) {
@@ -71,14 +72,40 @@ async function phoneImport(page: Page) {
   await page.setViewportSize(desktop);
 }
 
+async function vendorInvoice(page: Page) {
+  await page.goto("/filament/invoice");
+  await expect(page.getByRole("heading", { name: "Choose one purchase document" })).toBeVisible();
+  const email = await readFile(
+    new URL("../crates/filament/tests/fixtures/invoices/bambu-us-order.eml", import.meta.url),
+  );
+  await page.getByLabel("Choose file").setInputFiles({ name: "order.eml", mimeType: "message/rfc822", buffer: email });
+  await expect(page.getByRole("heading", { name: "Bambu Lab parser · No AI · order.eml" })).toBeVisible();
+  await page.getByRole("link", { name: "Cancel" }).click();
+}
+
+async function personalSettings(page: Page) {
+  const providers = page.getByRole("region", { name: "AI providers" });
+  await expect(providers).toContainText("Your profile");
+  await expect(providers).toContainText(/no settings key/i);
+  await expect(providers.getByRole("button", { name: "Add a provider" })).toBeEnabled();
+  const categories = page.getByRole("navigation", { name: "Settings categories" });
+  await expect(categories.getByRole("link")).toHaveText(["General", "Filament"]);
+  await categories.getByRole("link", { name: "General" }).press("Tab");
+  const filament = categories.getByRole("link", { name: "Filament" });
+  await expect(filament).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/settings?category=filament");
+  const invoice = page.getByRole("region", { name: "Invoice reading" });
+  await expect(invoice).toContainText("Your profile");
+  await expect(invoice.getByRole("link", { name: "Connect a provider" })).toBeVisible();
+  return categories;
+}
+
 export async function adminSettings(page: Page) {
   await expect(page.getByText("Start your filament inventory", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Add a custom spool" })).toBeVisible();
   await phoneImport(page);
-  await page.goto("/filament/invoice");
-  await expect(page.getByRole("heading", { name: "Choose one purchase document" })).toBeVisible();
-  await expect(page.getByText(/with AI|invoice reading settings/i)).toHaveCount(0);
-  await page.getByRole("link", { name: "Cancel" }).click();
+  await vendorInvoice(page);
   await page.getByRole("link", { name: "Places", exact: true }).click();
   await expect(page.getByRole("region", { name: "Holding" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Printers" })).toHaveCount(0);
@@ -86,11 +113,10 @@ export async function adminSettings(page: Page) {
   await expect(page.getByRole("heading", { name: "Network" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create invite code" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^(Printers|Library|Workspace)$/ })).toHaveCount(0);
-  const categories = page.getByRole("navigation", { name: "Settings categories" });
-  await expect(categories.getByRole("link")).toHaveText(["General", "Filament"]);
+  const categories = await personalSettings(page);
   const filament = categories.getByRole("link", { name: "Filament" });
-  await filament.press("Enter");
-  await expect(page).toHaveURL("/settings?category=filament");
+  await expect(page.getByRole("heading", { name: "Filament API clients" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Spoolman-compatible API" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Register a client" })).toHaveCount(0);
   await page.getByRole("button", { name: "Add an address" }).click();
   const draft = page.getByRole("textbox", { name: "Address", exact: true });
@@ -106,7 +132,7 @@ export async function adminSettings(page: Page) {
 export async function memberSettings(page: Page) {
   await page.setViewportSize(phone);
   await page.getByRole("button", { name: "Menu", exact: true }).press("Enter");
-  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("link", { name: "Settings" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "My devices" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Recovery code" })).toBeVisible();
@@ -118,6 +144,13 @@ export async function memberSettings(page: Page) {
   await page.reload();
   await expect(keys.getByText("Phone", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create invite code" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: /^(People|Network|Sign-in|Filament API clients)$/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^(People|Network|Sign-in)$/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await personalSettings(page);
+  await expect(page.getByRole("heading", { name: /^(Filament API clients|Spoolman-compatible API)$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Register a client|Add an address)$/ })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole("link", { name: "Connect a provider" }).press("Enter");
+  await expect(page).toHaveURL("/settings#ai-providers");
+  await expect(page.getByRole("region", { name: "AI providers" })).toBeVisible();
 }

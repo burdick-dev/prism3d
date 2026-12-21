@@ -88,12 +88,14 @@ async fn guest_snapshots_and_events_both_hide_connection_details() {
     let address = common::serve_fake(moonraker()).await;
     let id = add(&admin, &address).await;
     let event = events.next_where("printer", names(&id)).await;
-    let list: Value = reqwest::get(format!("{}/api/printers", guest.url))
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let read = |app: &common::App| reqwest::get(format!("{}/api/printers", app.url));
+    let privileged = read(&admin).await.unwrap();
+    let public = read(&guest).await.unwrap();
+    for response in [&privileged, &public] {
+        assert_eq!(response.headers()["cache-control"], "private, no-store");
+    }
+    assert!(privileged.text().await.unwrap().contains(&address));
+    let list: Value = public.json().await.unwrap();
     for printer in [&event, &list[0]] {
         assert_eq!(printer["name"], "Voron");
         assert_eq!(printer["address"], "");

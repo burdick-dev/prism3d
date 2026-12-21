@@ -13,6 +13,7 @@ use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::http::header;
 use axum::routing::get;
 use axum::routing::post;
 use serde::Deserialize;
@@ -88,25 +89,29 @@ async fn history(
     Ok(Json(view))
 }
 
+type PrinterList = (
+    [(header::HeaderName, &'static str); 1],
+    Json<Vec<PrinterView>>,
+);
+
 async fn list(
     State(state): State<AppState>,
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
-) -> ApiResult<Json<Vec<PrinterView>>> {
+) -> ApiResult<PrinterList> {
     use crate::permissions::Access;
     let printers = store::list(&state.pool)
         .await
         .map_err(internal("printer list"))?;
-    Ok(Json(
-        printers
-            .into_iter()
-            .map(|printer| PrinterView::shown(printer, &state.filaments, &state.sessions))
-            .map(|view| match access {
-                Access::Admin { .. } => view,
-                Access::Member { .. } => view.monitoring(true),
-                Access::Guest => view.monitoring(false),
-            })
-            .collect(),
-    ))
+    let views = printers
+        .into_iter()
+        .map(|printer| PrinterView::shown(printer, &state.filaments, &state.sessions))
+        .map(|view| match access {
+            Access::Admin { .. } => view,
+            Access::Member { .. } => view.monitoring(true),
+            Access::Guest => view.monitoring(false),
+        })
+        .collect();
+    Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(views)))
 }
 
 #[derive(Deserialize)]

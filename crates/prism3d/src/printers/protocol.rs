@@ -223,8 +223,17 @@ pub enum Heater {
     Chamber,
 }
 
+/// Permission for a job that may have started since the last saved poll.
+/// Device-specific safety checks apply even to operators with `Any`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobScope {
+    IdleOnly,
+    Any,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlError {
+    Forbidden,
     /// The printer answered and refused, for example pausing when nothing is printing.
     Refused,
     /// The printer does not have this control, such as a light.
@@ -364,10 +373,11 @@ impl Live {
         http: &reqwest::Client,
         target: Target<'_>,
         control: Control,
+        scope: JobScope,
     ) -> Result<(), ControlError> {
         match self {
             Live::Moonraker(_) => {
-                moonraker::control(http, target.address, target.secret, control).await
+                moonraker::control(http, target.address, target.secret, control, scope).await
             }
             Live::PrusaLink(_) => prusalink::control(http, target, control).await,
             // Bambu controls use the permission-checked path in the session.
@@ -377,22 +387,4 @@ impl Live {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn the_generic_control_path_cannot_send_a_bambu_command() {
-        let mut live = Protocol::Bambu.live(BambuTrust::default());
-        let target = Target {
-            address: "127.0.0.1",
-            username: None,
-            secret: None,
-            serial: None,
-        };
-        assert_eq!(
-            live.control(&reqwest::Client::new(), target, Control::LightOn)
-                .await,
-            Err(ControlError::BambuMonitoringOnly)
-        );
-    }
-}
+mod tests;

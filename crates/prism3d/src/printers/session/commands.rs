@@ -4,8 +4,8 @@ use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
 use super::{Session, Sessions, Tasks};
-use crate::permissions::{self, Action};
-use crate::printers::protocol::{Control, ControlError, Live};
+use crate::permissions::{self, Action, Job};
+use crate::printers::protocol::{Control, ControlError, JobScope, Live};
 use crate::printers::store;
 use crate::sign_in;
 
@@ -42,20 +42,29 @@ impl ControlCommand {
         &self,
         pool: &sqlx::PgPool,
         id: Uuid,
-    ) -> Result<sqlx::PgTransaction<'static>, SendError> {
+    ) -> Result<(sqlx::PgTransaction<'static>, JobScope), SendError> {
         let mut tx = pool.begin().await.map_err(unavailable)?;
         // A delayed transport command must not interrupt a new, unowned print.
-        let allowed = match self.control {
+        let actor = match self.control {
             Control::Pause | Control::Resume | Control::Stop => {
-                permissions::hold(&mut tx, &self.caller, Action::Administer).await
+                permissions::hold_grant(&mut tx, &self.caller, Action::Administer).await
             }
             _ => crate::printers::access::hold_operation(&self.caller, id, &mut tx).await,
         }
-        .map_err(unavailable)?;
-        if !allowed || self.reply.is_closed() {
+        .map_err(unavailable)?
+        .ok_or(SendError::Forbidden)?;
+        if self.reply.is_closed() {
             return Err(SendError::Forbidden);
         }
-        Ok(tx)
+        let scope = if actor.allows(Action::Operate {
+            printer: id,
+            job: Job::Observed,
+        }) {
+            JobScope::Any
+        } else {
+            JobScope::IdleOnly
+        };
+        Ok((tx, scope))
     }
 }
 
@@ -118,15 +127,15 @@ impl Session {
     async fn send_control(&mut self, command: &ControlCommand) -> Result<(), SendError> {
         let target = self.printer.target();
         let Live::Bambu(live) = &mut self.live else {
-            let _guard = command.authorize(&self.pool, self.id).await?;
+            let (_guard, scope) = command.authorize(&self.pool, self.id).await?;
             return Ok(self
                 .live
-                .control(&self.http, target, command.control.clone())
+                .control(&self.http, target, command.control.clone(), scope)
                 .await?);
         };
         live.refresh_before_control(target).await?;
         let _gate = self.configuration.lock().await;
-        let mut tx = command.authorize(&self.pool, self.id).await?;
+        let (mut tx, scope) = command.authorize(&self.pool, self.id).await?;
         let manual = store::manual_for(&mut *tx, &self.printer)
             .await
             .map_err(unavailable)?
@@ -135,7 +144,7 @@ impl Session {
             &self.tasks,
             self.id,
             ControlError::Unreachable,
-            || live.control(command.control.clone(), command.automatic, manual),
+            || live.control(command.control.clone(), command.automatic, manual, scope),
         )?)
     }
 }

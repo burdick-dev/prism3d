@@ -81,7 +81,7 @@ pub(super) async fn hold_operation(
     caller: &crate::sign_in::AuthenticatedSession,
     printer: Uuid,
     db: &mut sqlx::PgConnection,
-) -> Result<bool, sqlx::Error> {
+) -> Result<Option<Access>, sqlx::Error> {
     let job_state: Option<String> = sqlx::query_scalar(
         "select job_state from printers where id=$1 and status <> 'unavailable'",
     )
@@ -93,5 +93,5 @@ pub(super) async fn hold_operation(
         Some("standby" | "complete" | "cancelled" | "error") => Job::Idle,
         _ => Job::Observed,
     };
-    permissions::hold(db, caller, Action::Operate { printer, job }).await
+    permissions::hold_grant(db, caller, Action::Operate { printer, job }).await
 }

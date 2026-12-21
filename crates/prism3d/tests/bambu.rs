@@ -806,6 +806,41 @@ async fn post_control(app: &App, id: &str, body: Value) -> reqwest::Result<reqwe
 }
 
 #[tokio::test]
+async fn member_fan_uses_the_live_bambu_report_even_when_storage_says_idle() -> TestResult {
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve_with(
+        &db.pool,
+        common::Options {
+            sessions: prism3d::Sessions::new(std::time::Duration::from_secs(120)),
+            ..common::Options::default()
+        },
+    )
+    .await;
+    let created: Value = post(&app, "", draft(&address)).await?.json().await?;
+    let id = created["id"].as_str().unwrap();
+    listed_when(&app, |p| {
+        p["job_state"] == "printing" && p["details"]["fans"][0]["id"] == "1"
+    })
+    .await;
+    // The next poll has not persisted the live job yet.
+    sqlx::query("update printers set job_state='standby'")
+        .execute(&db.pool)
+        .await?;
+    let cookie = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let response = common::client()
+        .post(format!("{}/api/printers/{id}/controls", app.url))
+        .header("cookie", cookie)
+        .json(&json!({"control":"set_fan","fan":"2","percent":50}))
+        .send()
+        .await?;
+    assert_eq!(response.status(), 403);
+    assert!(received(&printer, 1).await.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_x1c_fan_is_set_while_printing_with_m106() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);

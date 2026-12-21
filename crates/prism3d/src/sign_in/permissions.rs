@@ -220,15 +220,26 @@ pub(crate) async fn hold(
     caller: &Session,
     action: Action,
 ) -> Result<bool, sqlx::Error> {
+    Ok(hold_grant(db, caller, action).await?.is_some())
+}
+
+/// Workers can see newer job state at dispatch. Keep the verified grant
+/// available for that decision without another database lookup.
+pub(crate) async fn hold_grant(
+    db: &mut PgConnection,
+    caller: &Session,
+    action: Action,
+) -> Result<Option<Access>, sqlx::Error> {
     if caller.expired() {
-        return Ok(false);
+        return Ok(None);
     }
     let Some(actor) = access(db, caller.profile_id, caller.version).await? else {
-        return Ok(false);
+        return Ok(None);
     };
-    Ok(actor.allows(action)
+    Ok((actor.allows(action)
         && passkey_store::hold_way(db, caller.way, caller.profile_id).await?
         && !caller.expired())
+    .then_some(actor))
 }
 
 pub(crate) async fn hold_observed_print(

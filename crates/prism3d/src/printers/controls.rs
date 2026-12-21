@@ -205,7 +205,9 @@ pub(super) async fn send(
     let control = requested(&state, id, body).await?;
     match state.sessions.send(id, control, automatic, caller).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
-        Err(SendError::Forbidden) => Err(ApiError::Status(StatusCode::FORBIDDEN)),
+        Err(SendError::Forbidden | SendError::Control(ControlError::Forbidden)) => {
+            Err(ApiError::Status(StatusCode::FORBIDDEN))
+        }
         Err(SendError::NotWatched) => Err(ApiError::Status(StatusCode::NOT_FOUND)),
         Err(SendError::Control(ControlError::Refused)) => Err(ApiError::Conflict("refused")),
         Err(SendError::Control(ControlError::Unsupported)) => {

@@ -30,6 +30,7 @@ struct Printer {
     refuses: Arc<AtomicBool>,
     broken: Arc<AtomicBool>,
     idle: Arc<AtomicBool>,
+    live_print: Arc<AtomicBool>,
     preparing: Arc<AtomicBool>,
     /// Homed once `G28` arrives.
     homed: Arc<AtomicBool>,
@@ -90,13 +91,15 @@ async fn objects(State(printer): State<Printer>) -> axum::Json<Value> {
     axum::Json(json!({"result": {"objects": objects}}))
 }
 
-async fn query(State(printer): State<Printer>) -> axum::Json<Value> {
+async fn query(State(printer): State<Printer>, uri: axum::http::Uri) -> axum::Json<Value> {
     let level = if printer.light_on.load(Ordering::Relaxed) {
         1.0
     } else {
         0.0
     };
-    let job = if printer.preparing.load(Ordering::Relaxed) {
+    let job = if uri.query() == Some("print_stats") && printer.live_print.load(Ordering::Relaxed) {
+        "printing"
+    } else if printer.preparing.load(Ordering::Relaxed) {
         "preparing"
     } else if printer.idle.load(Ordering::Relaxed) {
         "standby"
@@ -435,6 +438,32 @@ async fn set_fan(app: &App, id: Uuid, fan: &str, percent: f64) -> reqwest::Respo
         .send()
         .await
         .unwrap()
+}
+
+#[tokio::test]
+async fn member_fan_requires_a_live_idle_reading() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.idle.store(true, Ordering::Relaxed);
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |p| {
+        p["job_state"] == "standby" && p["details"]["fans"][0]["id"] == "fan"
+    })
+    .await;
+    let cookie = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let set = || {
+        common::client()
+            .post(format!("{}/api/printers/{id}/controls", app.url))
+            .header("cookie", &cookie)
+            .json(&json!({"control":"set_fan","fan":"fan","percent":50}))
+            .send()
+    };
+    printer.live_print.store(true, Ordering::Relaxed);
+    assert_eq!(set().await.unwrap().status(), 403);
+    assert!(printer.sent().is_empty());
+    printer.live_print.store(false, Ordering::Relaxed);
+    assert_eq!(set().await.unwrap().status(), 204);
+    assert_eq!(printer.sent(), ["M106 S128"]);
 }
 
 #[tokio::test]

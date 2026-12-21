@@ -2,7 +2,7 @@ use axum::http::HeaderMap;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::{Action, AppState, Error, begin};
+use super::{Action, AppState, AuthenticatedSession, Error, begin};
 use crate::{permissions, printers};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::FromRow)]
@@ -31,6 +31,38 @@ struct Demand {
     assigned_printer: Option<Uuid>,
 }
 
+/// Coordinating another person's work requires both the actor's authority
+/// over that request and the original submitter's current printer grant.
+async fn lock_demand(
+    db: &mut PgConnection,
+    caller: &AuthenticatedSession,
+    request: Uuid,
+    assignment: Action,
+) -> Result<Demand, Error> {
+    // Serialize capacity decisions per request. Under READ COMMITTED the
+    // following counts see reservations committed while we waited.
+    let demand = sqlx::query_as::<_, Demand>(
+        "select s.submitter,s.grant_version,r.copies,r.assigned_printer
+         from production_requests r join production_submissions s on s.id=r.submission_id
+         where r.id=$1 for update of r",
+    )
+    .bind(request)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(Error::Missing)?;
+    let manage = Action::ManageRequest {
+        submitter: demand.submitter,
+    };
+    if !permissions::hold(db, caller, manage).await?
+        || !permissions::access(db, demand.submitter, demand.grant_version)
+            .await?
+            .is_some_and(|owner| owner.allows(assignment))
+    {
+        return Err(Error::Forbidden);
+    }
+    Ok(demand)
+}
+
 /// Account for one job after the workflow has checked eligibility, rights
 /// and its independent hold. Returns true only for a new reservation. There
 /// is deliberately no transition from a reservation to a printer command.
@@ -39,27 +71,7 @@ pub async fn claim(state: &AppState, headers: &HeaderMap, job: Claim) -> Result<
         printer: job.printer_id,
     };
     let (mut tx, caller) = begin(state, headers, assignment).await?;
-    // Serialize capacity decisions per request. Under READ COMMITTED the
-    // following counts see reservations committed while we waited.
-    let demand = sqlx::query_as::<_, Demand>(
-        "select s.submitter,s.grant_version,r.copies,r.assigned_printer
-         from production_requests r join production_submissions s on s.id=r.submission_id
-         where r.id=$1 for update of r",
-    )
-    .bind(job.request_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(Error::Missing)?;
-    let manage = Action::ManageRequest {
-        submitter: demand.submitter,
-    };
-    if !permissions::hold(&mut tx, &caller, manage).await?
-        || !permissions::access(&mut tx, demand.submitter, demand.grant_version)
-            .await?
-            .is_some_and(|owner| owner.allows(assignment))
-    {
-        return Err(Error::Forbidden);
-    }
+    let demand = lock_demand(&mut tx, &caller, job.request_id, assignment).await?;
     if job.replayed(&mut tx).await? {
         return Ok(false);
     }

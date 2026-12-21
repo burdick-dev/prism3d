@@ -52,6 +52,10 @@ impl Projects {
     }
 
     async fn upload(&self, owner: Uuid, printer: Uuid) -> DesktopPlate {
+        self.upload_bytes(owner, printer, ORIGINAL).await
+    }
+
+    async fn upload_bytes(&self, owner: Uuid, printer: Uuid, bytes: &'static [u8]) -> DesktopPlate {
         let api = format!("{}/api/projects", self.api);
         let settings = format!("{api}/storage/settings");
         let client = common::client();
@@ -74,7 +78,7 @@ impl Projects {
         let form = Form::new()
             .text("upload_id", Uuid::new_v4().to_string())
             .text("location_id", location.to_owned())
-            .part("file", Part::bytes(ORIGINAL).file_name("desktop.gcode"));
+            .part("file", Part::bytes(bytes).file_name("desktop.gcode"));
         let response = client
             .post(format!("{api}/artifacts"))
             .header("X-Prism3D-Profile", owner.to_string())
@@ -103,6 +107,38 @@ impl Projects {
         .await
         .unwrap()
     }
+}
+
+#[tokio::test]
+async fn u1_stages_the_protected_original_only_after_the_selected_feed_matches() {
+    let w = Workshop::new().await;
+    let (printer, device) = u1::machine(&w).await;
+    let projects = Projects::new().await;
+    let mut plate = projects.upload_bytes(w.owner, printer, u1::GCODE).await;
+    plate.requirements.model = Some("snapmaker-u1".into());
+    plate.requirements.materials = vec!["PETG".into()];
+    let job = projects
+        .stage
+        .prepare(&w.app.state, &w.member, plate)
+        .await
+        .unwrap();
+    let stage = || projects.stage.stage(&w.app.state, &w.member, job.id);
+    let loaded = |material| {
+        device.u1.lock().unwrap().as_mut().unwrap()["print_task_config"]["filament_type"][2] =
+            json!(material);
+    };
+    loaded("PLA");
+    assert!(matches!(
+        stage().await,
+        Err(Error::Preflight(prism3d::production::u1::Blocker::Filament))
+    ));
+    device.assert_transfers(0);
+    assert_eq!(projects.holds().await, 2);
+    loaded("PETG");
+    assert_eq!(stage().await.unwrap(), Staged::Uploaded);
+    assert_eq!(device.stored.lock().unwrap().as_ref().unwrap().1, u1::GCODE);
+    assert_eq!(stage().await.unwrap(), Staged::Present);
+    device.assert_transfers(1);
 }
 
 #[tokio::test]

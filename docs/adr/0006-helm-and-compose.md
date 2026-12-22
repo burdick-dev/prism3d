@@ -55,15 +55,25 @@ Every package starts every data-owning app on SQLite, with no database server ([
 
 Each installation registers [Observations](0013-sampled-readings.md) once, including standalone releases. Its database follows the same migration, storage and backup rules as the other owners. It needs no time-series server, database extension or external collector. Separate installations do not share a store.
 
-Under the [proposed SQLite policy](0001-runtime-baseline.md#decision-outcome), each app's SQLite file sits in a place of its own on local storage that the package keeps and backs up: the App's data folder, a Compose volume, or a Helm volume mounted by one pod. It never sits on a network share. One process owns the file, and an upgrade stops the old process before the new one opens it, as Helm's recreate strategy does.
+Provide [Storage](0029-managed-storage.md) with a dedicated persistent directory for managed files. The current Compose workshop provisions RustFS for Projects. The target default needs no object server. Mounted network storage and S3-compatible buckets are optional file destinations, never locations for live SQLite databases. Back up the files as well as the records that refer to them.
 
-**Backup and restore are per data owner.** Use SQLite's online backup rather than copying a live file. Test recovery on both engines, including the required secrets and managed files ([#544](https://github.com/burdick-dev/prism3d/issues/544)). Restoring one database can leave it behind the others. Detect missing references, surface gaps and keep uncertain starts blocked. [ADR 0010](0010-running-services.md#when-an-app-is-absent-or-restored) proposes how modules reconcile after a restore.
+Under the [proposed SQLite policy](0001-runtime-baseline.md#decision-outcome), each app's SQLite file sits in a place of its own on local persistent storage: the App's data folder, a Compose volume, or a Helm volume mounted by one pod. It never sits on a network share. One process owns the file, and an upgrade stops the old process before the new one opens it, as Helm's recreate strategy does.
 
 Postgres, object storage, identity providers and optional [OpenTelemetry export](0001-runtime-baseline.md#operational-telemetry) are deployment configuration, not a cluster API. The [current alpha](../guides/deployment.md#workshop-profiles-and-health) can start an optional health collector in Compose and Helm. The target is for Prism3D to export directly to an operator's destination. No distribution bundles or requires a collector or observability platform in that design. Exporter connectivity is not a startup, readiness or liveness check.
 
 Aurora may later install the chart. That installation is not the definition of the release.
 
 Compose is the sandbox for running a release. It is not the database behind `cargo test`.
+
+### Snapshots for external backup tools
+
+For Milestone 1, **Prism3D provides consistent snapshots, not a backup service**. Each package documents how an external tool can request a snapshot, identify when it is ready, copy it and release it. The operator's tooling handles scheduling, independent copies, encryption, retention and restore. Evaluate native backup and restore later. A snapshot on the original volume is not an independent backup.
+
+The host coordinates a recovery point across the installed modules. Each owner produces its own consistent database image using SQLite's online backup API or a consistent Postgres export. Never copy a live SQLite file directly. Coordinate the database views with [Storage's file inventory](0029-managed-storage.md#snapshot-handoff) so a committed reference cannot outlive the bytes the snapshot identifies. Independently timed dumps alone do not establish a common recovery point.
+
+Publish a versioned manifest only when the set is ready. Identify the release, snapshot ID, included modules, schema versions, database images, managed file versions and integrity checks. List any external data and deployment keys the operator must preserve separately, not secret values. Protect snapshot access like the underlying private data. A failed or interrupted capture must not appear ready.
+
+Document and test recovery into a fresh installation using external tools and the matching keys and files ([#544](https://github.com/burdick-dev/prism3d/issues/544)). If one owner is restored to a different point, [reconcile gaps](0010-running-services.md#when-an-app-is-absent-or-restored) rather than assuming the stores agree. Never replay an equipment command or start a second machine-session owner to verify recovery.
 
 ### Consequences
 
@@ -73,10 +83,12 @@ Compose is the sandbox for running a release. It is not the database behind `car
 - Bad, because an application restart affects every included module.
 - Bad, because four releases on three targets are twelve installs to check.
 - Good, because no package needs a database container or server by default.
-- Bad, because each package documents a backup and a restore for each app, and a Postgres opt-in for each.
+- Bad, because each package must document snapshot handoff, external recovery and the Postgres opt-in for each owner.
 - Bad, because restoring one app alone can leave it behind the others, which then have to reconcile.
 
 ### Confirmation
+
+Exercise snapshot handoff on SQLite and Postgres while writes are active. Interrupt capture and verify that the tool sees no ready snapshot. Recover a completed set with external tools and verify database references, managed bytes and credential access. Missing files or keys must be reported, not silently replaced.
 
 Check clean install, upgrade, restore and the applicable access boundary for each package. Verify that Printers, Filament and Projects each install and run without the other apps, and that Production is offered only when Projects and Printers are both present. Review rejects a change that makes Kubernetes objects the workshop database, adds a second connection owner, replaces the Testcontainers Postgres with the Compose sandbox, makes a database server a requirement of any package's default install, or points two apps at one database.
 

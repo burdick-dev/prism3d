@@ -28,7 +28,7 @@ Chosen option: "One Cargo workspace, library crates, and one connection owner", 
 
 Each backend module is a Rust library crate. A thin release entry point links the host and selected implementations, registers their contracts and wires subscriptions at startup. It is the only place that needs the concrete implementations together. The host and individual modules build and test against contracts without depending on one another's internals.
 
-For example, the Filament release registers the host, Observations and Filament. The bundle also registers Machines, Projects and Production. Reject duplicate providers or missing required contracts before starting workers. A missing optional contract disables that integration. Do not load third-party code at runtime. Printer protocols stay behind the single connection owner.
+For example, the Filament release registers the host, Storage, Observations and Filament. The bundle also registers Machines, Projects and Production. Reject duplicate providers or missing required contracts before starting workers. A missing optional contract disables that integration. Do not load third-party code at runtime. Printer protocols stay behind the single connection owner.
 
 [ADR 0010](0010-running-services.md) records the services, the apps and the host. The browser [loads published Lit elements](0008-frontend-composition.md#loading-a-published-element) as native modules from the owning app on the same origin. This composes screens, not services. It neither links one app's source into another's build nor loads a plugin into a server.
 
@@ -56,11 +56,12 @@ apps/
   settings/                web/
 host/           service/   web/      sign-in, configuration, the shell
 observations/   service/             workshop time series
+storage/        service/             managed files and objects
 shared/                              code more than one app uses
 ```
 
 - An app's server code and web code sit together under its folder. Settings has screens only.
-- Every release includes `host/` and the [Observations module](0013-sampled-readings.md). Only its contract belongs in `shared/`, not its storage implementation.
+- Every release includes `host/`, [Observations](0013-sampled-readings.md) and [Storage](0029-managed-storage.md). Share their contracts through `shared/`, not their implementations.
 - `shared/` holds what more than one app uses: the web runtime, design tokens, contract definitions and their stand-ins, the filament rules library, and test helpers.
 - Nothing under one app's folder is imported by another app. Code two apps need moves to `shared/`, or is reached through a contract.
 - `apps/production/service/` holds Production's library crate. Only the full release registers it ([ADR 0010](0010-running-services.md)).

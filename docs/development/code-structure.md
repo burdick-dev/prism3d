@@ -32,12 +32,14 @@ apps/
   settings/                web/
 host/           service/   web/      sign-in, configuration, the shell
 observations/   service/             workshop time series
+storage/        service/             managed files and objects
 shared/                              code more than one app uses
 ```
 
 - An app's server code and web code sit together under its folder. Settings has screens only.
 - `host/` contains the common host and the release entry points. Only the entry points link the selected backend implementations and register them together ([ADR 0003](../adr/0003-compile-time-crates.md)). Keep domain logic out of that wiring.
 - `observations/service/` owns the installation's [measurement history](../adr/0013-sampled-readings.md) and its migrations. Apps use the contract in `shared/contracts`, not a copy of the storage code.
+- `storage/service/` owns [managed storage](../adr/0029-managed-storage.md). Extract the reusable adapters and registry, not Projects' revision, membership or retention rules.
 - `shared/` holds what more than one app uses: the web runtime, design tokens, contract definitions and their stand-ins, the filament rules library, and test helpers.
 - Nothing under one app's folder is imported by another app. Code two apps need moves to `shared/`, or is reached through a contract.
 - `e2e/`, `scripts/`, `docker/` and `docs/` stay at the root. `e2e/` covers what crosses apps.
@@ -56,8 +58,9 @@ The code is not in this layout yet. Each restructuring issue under [#564](https:
 | `crates/ai` | `host/service` | part of `prism3d-host` |
 | `crates/filament-service` | `apps/filament/service` | `filament-service` |
 | `crates/filament` | `shared/filament` | `filament` |
-| `crates/project-service`, without the plate-preparation code [#568](https://github.com/burdick-dev/prism3d/issues/568) identifies | `apps/projects/service` | `project-service` |
-| `crates/project-service`: that plate-preparation code | `apps/production/service` | same Production library |
+| `crates/project-service`, excluding the two extractions below | `apps/projects/service` | `project-service` |
+| `crates/project-service`: reusable location management and filesystem and S3 operations in `library/settings` and `library/storage` | `storage/service` | Storage library |
+| `crates/project-service`: plate preparation identified in [#568](https://github.com/burdick-dev/prism3d/issues/568) | `apps/production/service` | same Production library |
 | `crates/test-support` | `shared/test-support` | `test-support` |
 | What one service offers another, and the stand-ins tests use for it | `shared/contracts` | `prism3d-contracts` |
 

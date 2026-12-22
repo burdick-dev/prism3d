@@ -46,3 +46,4 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0026 Add spools from an invoice, an order email or a photo](0026-spools-from-invoices.md)
 - [0027 Keep AI accounts personal and share credential-free local models](0027-one-ai-provider.md)
 - [0028 Observe and guide drying without operating the dryer](0028-drying-sessions.md)
+- [0029 Share managed file storage without sharing ownership of records](0029-managed-storage.md)

@@ -53,7 +53,7 @@ This is the initial deployment model, not a ban on future network adapters. A fu
 | Automations | No separate release | Rule editor, safe preview and execution history | Only capabilities used by a rule |
 | Settings | Included in every release | Common and contributed settings screens | Only the sections that apply |
 
-For example, Filament by Prism3D registers the host, Observations and Filament. It starts no machine sessions or production workers. The full bundle uses the same Observations module for all apps. An omitted module has no routes, subscriptions or database to initialize. A configured module that fails is unavailable, not absent: report the failure and do not silently change the release or bypass a required check.
+For example, Filament by Prism3D registers the host, Storage, Observations and Filament. It starts no machine sessions or production workers. The full bundle registers Storage and Observations once each for all apps. An omitted module has no routes, subscriptions or database to initialize. A configured module that fails is unavailable, not absent: report the failure and do not silently change the release or bypass a required check.
 
 ### The host
 
@@ -63,6 +63,7 @@ The host supplies sign-in, profiles, grants, shared configuration and the shell.
 
 - **Machines** owns connections, status, controls, cameras, observed jobs and history. It monitors prints started by desktop slicers without Production. Only Machines communicates with the equipment ([ADR 0001](0001-runtime-baseline.md)).
 - **[Observations](0013-sampled-readings.md)** owns the workshop's measurement series, quality, gaps, sampling and retention. Machines owns job history and live machine state, not a second store of readings. Other modules query the same series through the Observations contract.
+- **[Storage](0029-managed-storage.md)** manages file and object locations, credentials, capacity and physical cleanup. Each domain still controls access to its records and decides when to release its content.
 - **Filament** alone writes places, spools and drying entries. It applies machine observations when available, but does not need Machines for inventory ([ADR 0015](0015-filament-service-process.md), [ADR 0022](0022-filament-product.md)).
 - **Projects** owns files, revisions, standalone artifacts, access checks, locks and connectors ([ADR 0023](0023-project-app.md), [ADR 0024](0024-model-connectors.md)). [#568](https://github.com/burdick-dev/prism3d/issues/568) removes plate preparation. [My Designs](0023-project-app.md#personal-work-is-not-project-membership) stays in Projects under its current access rules pending a separate decision.
 - **Production** owns plate requests, queue reservations and confirmed dispatch instructions. It takes files from Projects, uses Filament for spool matching when present and requests execution from Machines. [#569](https://github.com/burdick-dev/prism3d/issues/569) gathers this code into a library crate under `apps/production/service/` in the full release. It owns no machine connection.
@@ -79,9 +80,9 @@ FDM printing is the only process in scope. Keep machine availability and job out
 
 ### Storage and events
 
-The host, Observations, Machines, Filament, Projects and Production each own a database and a [published contract](0021-public-filament-api.md). Settings owns no database. Each owner defaults to SQLite and can opt into Postgres independently. Sharing a process does not permit sharing a schema, database connection, transaction, query, migration or foreign key. Store external IDs and handle missing records after a restore ([ADR 0007](0007-schema-migrations.md)).
+The host, Storage, Observations, Machines, Filament, Projects and Production each own a database and a [published contract](0021-public-filament-api.md). Settings owns no database. Each owner defaults to SQLite and can opt into Postgres independently. Sharing a process does not permit sharing a schema, database connection, transaction, query, migration or foreign key. Store external IDs and handle missing records after a restore ([ADR 0007](0007-schema-migrations.md)).
 
-The read-only [filament catalog](0018-published-filament-catalog.md) is not an app database. Projects' [managed storage](0023-project-app.md#multiple-storage-locations) holds the file bytes separately from its records.
+The read-only [filament catalog](0018-published-filament-catalog.md) is not an app database. Managed file bytes are separate from the domain records that reference them. A standalone release can use Storage without installing Projects.
 
 ### Events between apps
 

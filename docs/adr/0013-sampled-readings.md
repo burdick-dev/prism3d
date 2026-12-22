@@ -10,7 +10,8 @@ The printer history view (#89) graphs a reading and its target over a chosen ran
 
 ## Decision Drivers
 
-- Graphs must cover their longest range and survive a restart. They need a few hundred points, not every poll.
+- Operators choose what to capture and for how long. A printer sitting idle need not generate the same volume of data as one printing.
+- Retained graph history must survive a restart. A graph needs a few hundred points, not every poll.
 - A detector may need a brief outage or a change that would disappear when averaging points for a graph.
 - Workshop history must work with [OpenTelemetry export](0001-runtime-baseline.md#operational-telemetry) disabled or unavailable.
 - An installation should need neither a time-series store per app nor a separate server to operate.
@@ -33,17 +34,41 @@ Register **Observations** once per installation. It is a [Rust backend module](0
 - The contract offers the latest reading with freshness, time ranges, summaries and ordered catch-up. Restrict reads and change notices to authorized resources and intervals. A series ID is not permission to read it.
 - Announce committed changes through [native notifications](0010-running-services.md#events-between-apps). A missed notice is recoverable from the owner. Unavailable is not zero, and a stale reading is not evidence that a machine is ready.
 
+### Capture policy
+
+All observation capture is configurable, including temporary buffers. Observations owns named capture profiles. An Admin can use a preset such as **Monitoring only**, **Standard**, **Diagnostics** or **Full archival**, or create a custom profile and assign it to several devices at once.
+
+Resolve each setting in this order, stopping at the first explicit value: **series override → device override → assigned profile → workshop default**. An explicit **off** never means inherit. A device follows edits to its assigned profile without losing its overrides. [Settings](0011-settings.md#device-providers) shows the effective value and its source.
+
+For example, twenty printers can share a profile that archives failed prints. If one printer has archiving explicitly off, changing the profile to archive all prints changes the other nineteen, not that printer.
+
+- Choose which measurements to capture and when: on change, at a configured interval, at full fidelity or not at all. Select different policies for idle, preparation, active work, pauses, faults and cooldown. Full fidelity preserves every reading received for the selected series, not raw protocol payloads or a request to poll faster.
+- Configure graph history, a bounded pre-event buffer and lossless session archives independently. For example, a printer can keep sparse idle samples, capture nozzle and bed temperatures throughout a print and retain no pre-print buffer. Another can show live status without recording history.
+- Disabling capture stops new collection for that purpose, including during an active session. It neither erases existing history nor fills missed intervals when re-enabled. Record changes in coverage so a partial capture cannot appear complete.
+
 ### Graphs and retention
 
-Observations owns sampling, aggregation, downsampling and retention by series. Choose an interval fine enough for the shortest view and keep history at least as long as the longest supported range. Prune older graph samples. Keep one point per interval for a connected printer, whether printing or idle. Do not invent values while disconnected. Break the line at outages and gaps longer than a few intervals.
+Configure resolution and retention by age for each series. Recent readings can stay at their captured resolution while older data is aggregated into progressively coarser intervals and eventually pruned. Preserve counts and extrema when combining intervals. Show the available resolution and gaps when a requested range exceeds the retained coverage. Never interpolate across an outage or a period with capture disabled.
 
 The printer history API stays with Machines. It checks access and requests the relevant series and time range from Observations. Preserve the card's heater keys (toolhead label, `nozzle`, `bed`, `chamber`) and fan keys (`fan:` plus label). The current value is the newest sample, with its age. Compute average, minimum and maximum from all valid samples in the range before reducing points for display.
 
-A job keeps its events, not a second copy of the series. Machines uses the job's start and end to query history. Removing a printer clears its own samples without deleting its jobs or another resource's history from a shared meter.
+A job keeps its events, not a second copy of the series. Machines uses the job's start and end to query history. Removing a printer clears its own graph samples without deleting its jobs or another resource's history from a shared meter.
+
+### Optional session archives
+
+When enabled, Observations can retain a losslessly compressed capture linked to a print or drying session. Configure eligible sessions and outcomes, selected series, retention and storage limits separately from graph history. Preserve timestamps, units, source identity and gaps. A retained archive remains readable after graph downsampling. If a limit interrupts recording, surface incomplete coverage rather than silently reducing fidelity.
+
+[Storage](0029-managed-storage.md) holds archive bytes at the selected location. Observations owns the session link, capture metadata and retention decision. It verifies the stored object before marking a capture complete and releases its reference when the archive expires. The time-series database remains local when using SQLite, even if archives go to a NAS or bucket.
+
+A capture profile can select a [storage policy](0029-managed-storage.md#automatic-storage-tiering) for its archives. Only finalized archives are eligible for automatic moves. Observations retains the same object ID across tiers, so moving an archive requires neither rewriting the print record nor downsampling the capture.
+
+Machines owns the [print recording threshold](../development/README.md#print-history-recording-policy). Capturing warm-up readings provisionally does not qualify an attempt as a recorded print. Attach an archive only to a verified session that meets the configured policy. The archive format and default limits are not decided here.
 
 ### Inputs to automations
 
 Graph samples are not a recovery log. When an automation needs finer detail, Observations preserves the ordered inputs it needs, including outages, with stable identities and a bounded recovery window. Downsampling or clearing a graph must not silently discard pending inputs. If required inputs are no longer available, report a gap rather than reconstructing them from averages.
+
+Show required inputs when enabling an automation. If the operator disables those inputs or selects insufficient detail, flag the affected automation as unavailable rather than silently overriding the capture policy. Turning off graph history alone does not disable separately enabled detector inputs. Live safety checks still require fresh evidence; disabling recording never grants permission to operate equipment.
 
 For example, [Filament](0028-drying-sessions.md) reads dryer power changes and outages, not graph points. It commits its detector state, cursor, sessions and spool participation in its own database. Pruning the readings later does not remove those records. Observations neither interprets a drying cycle nor owns any resulting business action.
 
@@ -56,7 +81,10 @@ For example, [Filament](0028-drying-sessions.md) reads dryer power changes and o
 ### Confirmation
 
 - Test on SQLite and Postgres, bundled and standalone, with no collector. Prove two consumers can use one series without duplicating it or exposing unauthorized history.
-- Check sampling intervals, gaps, targets, summaries before downsampling, retention, printer removal and meter rebinding.
+- Assign one profile to multiple devices, edit it and verify that only inherited values change. Removing the assignment restores workshop defaults for those values without clearing device or series overrides.
+- Check inherited settings, explicit off, idle-to-active transitions, disabling capture mid-session and re-enabling it without backfill. Verify a disabled buffer retains no new readings.
+- Check sampling intervals, gaps, targets, summaries across retention tiers, printer removal and meter rebinding. Verify archive fidelity after graph pruning and partial coverage at a storage limit.
+- Run the dryer detector with graph history off, then disable its required input. Verify that the interruption is visible and never inferred to be standby.
 - Interrupt delivery during a drying cycle. Replay from the committed cursor and check that an outage survives graph aggregation, the session is recorded once and expired inputs require review.
 - Reject per-app time-series databases, cross-module queries, unbounded raw polls and workshop features that read from an observability backend.
 

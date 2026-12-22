@@ -24,7 +24,8 @@ fn rejection(
 ) -> CertificateError {
     match check(verifier, &leaf.into(), chain) {
         Err(Error::InvalidCertificate(error)) => error,
-        other => panic!("expected the certificate to be rejected, got {other:?}"),
+        Ok(_) => panic!("unexpectedly accepted the certificate"),
+        Err(_) => panic!("expected an invalid certificate error"),
     }
 }
 

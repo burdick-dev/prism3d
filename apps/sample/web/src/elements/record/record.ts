@@ -1,6 +1,6 @@
 import { type BrowserRuntime, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement } from "lit";
-import { SampleReadError, type SampleRecordData, sampleRecord } from "../../record-data";
+import { SampleReadError, type SampleRecordData, type SampleRecordId, sampleRecord } from "../../record-data";
 import "./record.css";
 
 class SampleRecord extends LitElement {
@@ -9,7 +9,7 @@ class SampleRecord extends LitElement {
     runtime: { attribute: false },
   };
 
-  declare recordId: string | null | undefined;
+  declare recordId: SampleRecordId | null | undefined;
   declare runtime: BrowserRuntime | undefined;
   private readonly record = new ResourceController<SampleRecordData | null>(this);
 
@@ -53,8 +53,10 @@ class SampleRecord extends LitElement {
         return html`<p role="alert">${value.data ? "This record may be out of date." : "The sample record is unavailable."}</p>
           <button type="button" @click=${this.retry}>Try again</button>
           ${value.data && this.answer(value.data)}`;
-      default:
+      case undefined:
         return this.answer(null);
+      default:
+        return value satisfies never;
     }
   }
 

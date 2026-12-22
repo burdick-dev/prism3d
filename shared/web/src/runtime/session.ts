@@ -31,9 +31,13 @@ function profileOf(profile: unknown, version: unknown): Profile | undefined {
   return { profile, version };
 }
 
+function isPermissionObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function accessOf(value: unknown): Access | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const { role, profile, version, printer_ids } = value as Record<string, unknown>;
+  if (!isPermissionObject(value)) return undefined;
+  const { role, profile, version, printer_ids } = value;
   if (role === "guest") return { role };
   const known = profileOf(profile, version);
   if (!known) return undefined;

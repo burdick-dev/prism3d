@@ -105,6 +105,13 @@ test("recovers from an unavailable API when the reader retries", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("a response without record data shows an error rather than an empty success", async () => {
+  const { runtime } = setup(async () => Response.json({ name: 12 }));
+  mount(runtime);
+  expect(await screen.findByRole("alert")).toBe(screen.getByRole("alert"));
+  expect(screen.queryByRole("heading")).toBeNull();
+});
+
 test("a late answer cannot replace a new record", async () => {
   const first = Promise.withResolvers<Response>();
   const { runtime } = setup((url) =>

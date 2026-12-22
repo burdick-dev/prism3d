@@ -69,6 +69,7 @@ test("a targeted notice updates only the named owner records, including a kind-w
   (await http.at(2)).reply({ name: "Machine" });
   await Promise.all([red.ready("Red"), blue.ready("Blue"), other.ready("Machine")]);
 
+  streamAt().emit("records");
   streamAt().change([]);
   streamAt().change(["red"]);
   expect((await http.at(3)).url).toBe("/api/inventory/records/red");

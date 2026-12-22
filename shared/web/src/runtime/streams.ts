@@ -89,7 +89,8 @@ export class OwnerStreams {
     listen("reset", readOwner);
     for (const [type, decode] of Object.entries(stream.events)) {
       listen(type, (event) => {
-        const keys = decode(event as MessageEvent);
+        if (!(event instanceof MessageEvent)) return;
+        const keys = decode(event);
         if (keys.length) refresh(this.client, affected(id, keys));
       });
     }

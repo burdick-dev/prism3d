@@ -24,6 +24,7 @@ miniz_oxide = "0.9.1"
 openh264 = "0.9.10"
 prism3d-ai = { path = "../ai" }
 prism3d-home-assistant = { path = "../home-assistant" }
+prism3d-host = { path = "../../host/service" }
 prism3d-identity = { path = "../identity" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots", "stream"] }
 retina = "0.4.22"
@@ -43,7 +44,6 @@ thiserror = "2"
 tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["logging", "ring", "tls12"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
-tower-http = { version = "0.7", features = ["fs", "set-header"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url = "2"

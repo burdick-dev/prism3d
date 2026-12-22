@@ -51,7 +51,7 @@ The code is not in this layout yet. Each restructuring issue under [#564](https:
 | Today | Goes to | Cargo member |
 | --- | --- | --- |
 | `crates/prism3d`: `printers`, `prusa`, `jpeg`, and the printer power bindings in `home_assistant` | `apps/printers/service` | `printer-service` |
-| `crates/prism3d`: `app`, `pages` | `host/service` | `prism3d-host` |
+| `crates/prism3d`: release composition | `host/` release entry point | `prism3d` |
 | `crates/home-assistant` | `host/service` | part of `prism3d-host` |
 | `crates/prism3d`: `production` | `apps/production/service` | Production library |
 | `crates/identity` | `host/service` | part of `prism3d-host` |
@@ -94,11 +94,13 @@ A top-level file in `web/src` that this table does not name goes with the one ap
 
 The server is grouped by domain, and each module has one job.
 
+`host/service` reads the bundle's existing deployment configuration and mounts the shell, shared Settings routes and proxy session checks using `prism3d-identity`. It has no dependency on printers: the bundle contributes app routes and the no-build workshop fallback, which reads printer records only after the Host admits the request. The `prism3d` binary still runs the shared migrations and starts the same workers in the same order. Printer handlers still use the existing session/grant checks, and standalone Filament still mounts identity directly. This is the bundle's internal wiring seam, not the caller or configuration contract from [#535](https://github.com/burdick-dev/prism3d/issues/535).
+
 | Module | Owns |
 | --- | --- |
-| `app` | Shared state, the router, and which routes need a session. No domain logic. |
+| `prism3d::app` | Bundle state, app route registration and the equipment route guard. No domain logic. |
 | `error` | `ApiError`. A handler returns it instead of building a status, and every 500 is logged where it is created. |
-| `pages` | The screens: the built web app, or a plain fallback page when it has not been built. |
+| `prism3d_host::pages` | The built shell, page admission and the Settings fallback. |
 | `prism3d_identity::sign_in` | The local host's passkeys, providers, login, profile grants and sign-in policy. Handlers use `prism3d_identity::Host`, never printer state. |
 | `printers` | Printers: their protocol, their session, what they report, how they are stored, and their API. |
 | `production` | Grouped plate requests, queue progress and job reservations. No printer connections, machine history writes or direct access to Projects storage. |

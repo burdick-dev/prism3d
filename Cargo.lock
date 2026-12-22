@@ -4856,6 +4856,7 @@ dependencies = [
  "p256",
  "prism3d-ai",
  "prism3d-home-assistant",
+ "prism3d-host",
  "prism3d-identity",
  "project-service",
  "rcgen",
@@ -4881,7 +4882,6 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite 0.30.0",
  "tower",
- "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
  "url",
@@ -4927,6 +4927,21 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tracing",
  "url",
+ "uuid",
+]
+
+[[package]]
+name = "prism3d-host"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "prism3d-ai",
+ "prism3d-home-assistant",
+ "prism3d-identity",
+ "reqwest 0.12.28",
+ "sqlx",
+ "tower-http 0.7.1",
+ "urlencoding",
  "uuid",
 ]
 

@@ -1,12 +1,11 @@
 use std::env;
 use std::future::IntoFuture;
-use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use prism3d::{AppState, HomeAssistantMonitor, Provider};
-use prism3d_identity::cookie::{SessionKey, decode_key};
+use prism3d::{AppState, HomeAssistantMonitor};
+use prism3d_host::BundleConfig;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
@@ -37,56 +36,13 @@ async fn main() -> ExitCode {
     }
 }
 
-/// Everything the service reads from its environment, checked before anything starts.
-struct Config {
-    database_url: String,
-    session_key: SessionKey,
-    public_url: String,
-    bind: SocketAddr,
-    providers: Vec<Provider>,
-    settings_key: Option<prism3d::SettingsKey>,
-}
-
 /// Where the image puts the filament catalog it builds; `PRISM3D_FILAMENTS` overrides it.
 const DEFAULT_FILAMENTS: &str = "/usr/share/prism3d/filaments.json";
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 
-fn config() -> Result<Config, String> {
-    let database_url = env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
-    let session_key = env::var("PRISM3D_SESSION_KEY")
-        .ok()
-        .as_deref()
-        .and_then(decode_key)
-        .ok_or("PRISM3D_SESSION_KEY must be base64 for at least 32 bytes")?;
-    let public_url = env::var("PRISM3D_PUBLIC_URL")
-        .ok()
-        .and_then(|url| prism3d::public_origin(&url))
-        .ok_or("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")?;
-    let bind = match env::var("PRISM3D_BIND") {
-        Ok(value) => value
-            .parse::<SocketAddr>()
-            .map_err(|_| "PRISM3D_BIND must be an ip:port address")?,
-        Err(_) => SocketAddr::from(([0, 0, 0, 0], 8080)),
-    };
-    // The identity providers the deployment lists, or none without a file (ADR 0004).
-    let providers = prism3d::read_providers_file(
-        env::var("PRISM3D_PROVIDERS_FILE").ok().as_deref(),
-        &prism3d::Secrets::deployment(),
-    )?;
-    let settings_key = prism3d::SettingsKey::configured(env::var("PRISM3D_SETTINGS_KEY_FILE"))?;
-    Ok(Config {
-        database_url,
-        session_key,
-        public_url,
-        bind,
-        providers,
-        settings_key,
-    })
-}
-
 /// Migrates, resumes printer sessions, then serves.
 async fn run() -> Result<(), String> {
-    let config = config()?;
+    let config = BundleConfig::from_env()?;
     let pool = sqlx::PgPool::connect(&config.database_url)
         .await
         .map_err(|error| format!("database connection failed: {error}"))?;
@@ -100,7 +56,9 @@ async fn run() -> Result<(), String> {
         .map_err(|error| format!("checking the settings key failed: {error}"))?;
     // The first person to sign in enters this code to make the first profile (ADR 0004). It is
     // printed for whoever runs the deployment, and works only while no profile exists.
-    if let Some(code) = prism3d_identity::sign_in::prepare(&pool, &config.providers)
+    if let Some(code) = config
+        .identity
+        .prepare(&pool)
         .await
         .map_err(|error| format!("sign-in startup failed: {error}"))?
     {
@@ -124,20 +82,7 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|_| "Home Assistant settings could not be loaded")?;
     let state = AppState {
-        host: prism3d_identity::Host {
-            product: prism3d_identity::Product::Prism3D,
-            pool,
-            session_key: Arc::new(config.session_key),
-            public_url: config.public_url,
-            providers: Arc::new(config.providers),
-            http: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(10))
-                .build()
-                .map_err(|error| format!("http client failed: {error}"))?,
-            web_index: std::fs::read_to_string(web_root.join("index.html"))
-                .ok()
-                .map(Into::into),
-        },
+        host: config.identity.into_host(pool, &web_root)?,
         sessions,
         cameras,
         web_root,

@@ -8,7 +8,9 @@ export type FileReport = { name: string; totals: Totals };
 // Match the production sources instrumented by cargo-llvm-cov and web-coverage.ts.
 function production(path: string, ignored: Bun.Glob[]) {
   if (ignored.some((pattern) => pattern.match(path))) return false;
-  if (/^crates\/[^/]+\/src\/.*\.rs$/s.test(path)) return !/[/_]tests(?:\.rs$|\/)/.test(path);
+  if (/^(?:crates\/[^/]+|host\/service)\/src\/.*\.rs$/s.test(path)) {
+    return !/[/_]tests(?:\.rs$|\/)/.test(path);
+  }
   return (
     /^web\/src\/.*\.tsx?$/s.test(path) &&
     !path.includes("/__tests__/") &&

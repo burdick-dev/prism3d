@@ -10,7 +10,7 @@ Each kind of code has one language. Do not introduce another.
 
 | Code | Language | Tests |
 | --- | --- | --- |
-| Services and libraries under `crates/` | Rust ([guide](rust.md)) | `cargo test` |
+| Services and libraries under `crates/` and `host/service/` | Rust ([guide](rust.md)) | `cargo test` |
 | Web apps under `web/`, and the Playwright scenarios and fixtures under `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
 | Build, CI and release tooling with logic, under `scripts/` | Python | `unittest` files named `*_test.py` under `scripts/__tests__/` |
 | Thin wrappers around `docker`, `helm` or `kubectl`, and scripts that run inside an image | POSIX `sh` | A shell or Python test under `scripts/__tests__/` when the script decides anything |
@@ -193,7 +193,7 @@ The `e2e` job gets the image names and targets from `docker compose ... build --
 | Changed input | Rust release builds that should run |
 | --- | --- |
 | `project-service` source, build script or migrations | Projects only |
-| `prism3d` source, build script or migrations | Printer only |
+| `prism3d` source, build script or migrations; `host/service` source | Printer only |
 | `filament-service` source, build script or migrations | Filament service only |
 | Shared `prism3d-identity`, `prism3d-ai`, `prism3d-home-assistant` or `filament` library source or fonts | Printer and filament services only |
 | Web assets, `crates/*/tests/`, filament API documents or test-support source | None |
@@ -278,7 +278,7 @@ The required `Repository` check also evaluates each changed production file sepa
 
 [The file check](../../scripts/file-coverage.ts) compares the tested merge tree with the PR base. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/burdick-dev/prism3d/issues/574) tracks existing files below 90%.
 
-The check covers Rust sources under `crates/*/src` and TypeScript and TSX under `web/src`. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web `main.tsx` entry points. Missing head coverage for an eligible file fails the check. The Actions summary lists failing files, actual coverage and the required minimum.
+The check covers Rust sources under `crates/*/src` and `host/service/src`, and TypeScript and TSX under `web/src`. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web `main.tsx` entry points. Missing head coverage for an eligible file fails the check. The Actions summary lists failing files, actual coverage and the required minimum.
 
 For local preflight, compare the whole file's covered and executable lines in LCOV, not just the edited lines. At 95% or higher no baseline is needed. Otherwise, for a modified file, look up its `hits` and `lines` in `report.files` at `https://api.codecov.io/api/v2/github/burdick-dev/repos/prism3d/commits/<base-sha>/` using the PR base commit. Compare exact ratios, not rounded percentages. CI waits for the matching completed report when needed; a timeout is not a pass.
 

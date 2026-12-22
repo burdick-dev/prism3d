@@ -70,9 +70,14 @@ test("list all failures in the job summary before failing the gate", () => {
 
 test("use the old path for a rename, but not for a move from outside production code", () => {
   const old = "web/src/old screen.tsx";
-  const changes = changedSources(`R085\0${old}\0${web}\0R100\0scripts/foo.rs\0${path}\0`, ignore);
-  expect(changes).toEqual([{ path: web, previous: old }, added]);
-  const failures = fileCoverage(changes, [file(94, 100, web), file(100)], [file(93, 100, old)]);
+  const host = "host/service/src/pages.rs";
+  const changes = changedSources(`R085\0${old}\0${web}\0R069\0${path}\0${host}\0R100\0scripts/foo.rs\0${path}\0`, ignore);
+  expect(changes).toEqual([{ path: web, previous: old }, { path: host, previous: path }, added]);
+  const failures = fileCoverage(
+    changes,
+    [file(94, 100, web), file(94, 100, host), file(100)],
+    [file(93, 100, old), file(93)],
+  );
   expect(failures).toEqual([]);
 });
 
@@ -82,6 +87,8 @@ test("exclude test sources, declarations, entry points, non-source and Codecov i
     "crates/prism3d/src/feature/tests.rs",
     "crates/prism3d/src/feature_tests.rs",
     "crates/prism3d/src/feature/tests/fixtures.rs",
+    "host/service/tests/pages.rs",
+    "host/service/src/pages/tests.rs",
     "web/src/__tests__/helpers.ts",
     "web/src/feature.test.ts",
     "web/src/test/fixtures.tsx",

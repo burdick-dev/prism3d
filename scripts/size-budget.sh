@@ -10,7 +10,7 @@ failed=0
 limit_for() {
   case "$1" in
     */tests/* | *.test.ts | *.test.tsx) echo "" ;;
-    crates/*/src/*.rs) echo 400 ;;
+    crates/*/src/*.rs | host/service/src/*.rs) echo 400 ;;
     web/src/*.ts | web/src/*.tsx) echo 250 ;;
     web/src/*.css) echo 300 ;;
     *) echo "" ;;
@@ -21,7 +21,7 @@ allowed_for() {
   awk -v file="$1" '$1 == file { print $2 }' "$budget"
 }
 
-for file in $(git ls-files 'crates/*/src/*.rs' 'web/src/*.ts' 'web/src/*.tsx' 'web/src/*.css'); do
+for file in $(git ls-files 'crates/*/src/*.rs' 'host/service/src/*.rs' 'web/src/*.ts' 'web/src/*.tsx' 'web/src/*.css'); do
   limit=$(limit_for "$file")
   [ -n "$limit" ] || continue
   lines=$(wc -l < "$file" | tr -d ' ')

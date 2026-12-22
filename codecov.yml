@@ -31,6 +31,7 @@ flags:
   rust:
     paths:
       - crates/
+      - host/service/
     carryforward: true
   web:
     paths:
@@ -39,6 +40,7 @@ flags:
 
 ignore:
   - "crates/*/tests/**"
+  - "host/service/tests/**"
   - "web/src/**/*.test.ts"
   - "web/src/**/*.test.tsx"
   - "web/src/workshop/fixtures.ts"

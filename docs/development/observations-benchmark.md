@@ -29,6 +29,10 @@ Each record starts with its metric name, with a `columns` record spelling out
 its fields. `graph_check` means both layouts produced equal chart rows for
 every probe (including count, valid count, integer sum, and extrema). The
 binary exits nonzero on mismatches, unexpected recovery, or invalid archives.
+Pass `idle`, `long-print`, `fleet`, or `dryer-outage` after a command to
+limit a graph or archive replay to one workload. The SQLite command still runs
+both small recovery fixtures; archives are available only for long print and
+dryer/outage.
 
 ### Separate disposable PostgreSQL replay
 

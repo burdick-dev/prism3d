@@ -58,6 +58,8 @@ impl Window {
 }
 
 impl Layout {
+    pub(crate) const ALL: [Self; 2] = [Self::Samples, Self::Buckets];
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Samples => "samples",

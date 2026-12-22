@@ -1,13 +1,12 @@
 //! Emit a psql replay for an empty, disposable, network-disabled Postgres.
 //! The emitter makes no connection and accepts no database URL.
 
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
 
 use crate::layout::{Layout, Window, buckets};
 use crate::workload::{DAY, END, HOUR, Workload};
 
-pub(crate) fn emit() -> io::Result<()> {
-    let mut out = BufWriter::new(io::stdout().lock());
+pub(crate) fn emit(out: &mut impl Write, cases: &[Workload]) -> io::Result<()> {
     writeln!(
         out,
         "\\set ON_ERROR_STOP on
@@ -18,9 +17,9 @@ pub(crate) fn emit() -> io::Result<()> {
                 'elapsed_ms', 'relation_bytes', 'wal_insert_bytes';
          SELECT 'columns', 'pg_read', 'workload', 'layout', 'window_hours', 'points', 'elapsed_ms';"
     )?;
-    for workload in Workload::ALL {
-        for layout in [Layout::Samples, Layout::Buckets] {
-            variant(&mut out, workload, layout)?;
+    for &workload in cases {
+        for layout in Layout::ALL {
+            variant(out, workload, layout)?;
         }
         writeln!(
             out,
@@ -165,4 +164,50 @@ fn read_charts(out: &mut impl Write, workload: Workload, layout: Layout) -> io::
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct OutputLimit(usize);
+
+    impl Write for OutputLimit {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.0 == 0 {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            let written = bytes.len().min(self.0);
+            self.0 -= written;
+            Ok(written)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::ErrorKind::StorageFull.into())
+        }
+    }
+
+    #[test]
+    fn closing_the_output_before_replay_is_an_io_error() {
+        let error = emit(&mut OutputLimit(0), &[Workload::Idle]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn closing_the_output_at_layout_setup_cannot_report_that_variant_as_written() {
+        let error = variant(&mut OutputLimit(0), Workload::Idle, Layout::Buckets).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn output_loss_inside_a_bucket_copy_cannot_report_ingested_rows() {
+        let error = copy_hours(&mut OutputLimit(24), Workload::Idle, Layout::Buckets).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn the_replay_is_not_complete_if_the_output_cannot_be_flushed() {
+        let error = emit(&mut OutputLimit(usize::MAX), &[Workload::Dryer]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+    }
 }

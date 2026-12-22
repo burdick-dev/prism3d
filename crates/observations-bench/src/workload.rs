@@ -226,6 +226,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fleet_collects_printing_and_standby_devices_at_different_cadences() {
+        let observed = Workload::Fleet.samples(0..21);
+        // Devices 0 through 5 print in the first hour; the other 18 report once at t=0.
+        let count = |second| observed.iter().filter(|row| row.second == second).count();
+        assert_eq!((count(0), count(10), count(20)), (192, 48, 48));
+        let nozzle = observed
+            .iter()
+            .filter(|row| row.series == 48)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            nozzle,
+            [&Sample {
+                second: 0,
+                series: 48,
+                value: Some(2202)
+            }]
+        );
+    }
+
+    #[test]
     fn long_print_resumes_its_channels_after_explicit_unavailable_and_a_gap() {
         let rows = Workload::LongPrint.samples(630_000..630_241);
         let (interrupted, resumed) = rows.split_at(8);

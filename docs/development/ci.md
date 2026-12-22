@@ -99,19 +99,19 @@ The Repository workflow runs on pull requests. A new run cancels the previous ru
 
 The checks are:
 
-- `changes`: selects the suites and checks for duplicate migration numbers before Rust builds or E2E start
-- `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); and the [package checks](#package-checks) that only render configuration: `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. The recovery check runs in `e2e`. No job runs the telemetry check or the Helm sandbox
+- `changes`: selects the suites and checks for duplicate migration numbers before Rust builds start
+- `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); Tailscale Compose validation; and the [package checks](#package-checks) `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. No job runs the telemetry check or the Helm sandbox
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), the Clippy [ratchet](#ratchet), and the tests under `cargo llvm-cov`
 - `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps); from the root, `bun run test:elements` with coverage, `bun run build:bare`, and `python3 -m tools.ci.lit_build`. The fixture suite rejects broken builds and verifies that a second app publishes two independent entries and can be selected in the bare host without bundling the sample
-- `e2e`: the Playwright scenarios against the Compose sandbox
+- `e2e`: [temporarily local-only](#temporary-local-only-e2e); `Repository` expects this job to be skipped
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
 
 Semgrep Guardian scans each file an agent writes, but with a smaller rule set than `semgrep/ci`. `.semgrep/guardian-rules/` holds repository rules that copy the CI rules this repository has tripped, so an agent sees them before pushing. When `semgrep/ci` raises a new rule here, add a copy there.
 
 Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vulnerable `glob` 7. The root `package.json` overrides the plugin to version 28, which supports Spectral's Rollup 2 without `glob`. Remove the override when the bundler no longer needs it and check both rulesets with `bun run api:lint`.
 
-`Repository` is the final GitHub Actions check for this workflow. It runs even if a dependency fails and checks every job against the change filter. A failure, cancellation or unexpected skip blocks it. When adding a job, include it in `repository.needs` and account for any intentional skips. CodeQL, CodeRabbit, Semgrep and Repowise checks are independent. Do not weaken any checks to land a change.
+`Repository` is the final GitHub Actions check for this workflow. It runs even if a dependency fails and checks every job against the change filter. A failure, cancellation or unexpected skip blocks it. When adding a job, include it in `repository.needs` and account for any intentional skips. CodeRabbit, Semgrep and Repowise checks are independent. CodeQL does not scan pull requests: [its workflow](../../.github/workflows/codeql.yml) scans each push to `main` and runs weekly, and its alerts appear under the repository's code scanning. Do not weaken any checks to land a change.
 
 Run `python3 -m tools.ci.migration_numbers` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. Each service has its own numbering, but [Filament's shared and standalone migrations](../../crates/filament-service/migrations/README.md) reserve numbers together. If two files collide, renumber only the new, unshipped migration. This check does not replace the database tests.
 
@@ -133,7 +133,7 @@ Fetch the base and inspect the full PR diff (`git diff --name-status origin/main
 | Shared libraries, dependencies or build inputs | Check affected consumers. Widen the test selection when the impact cannot be isolated. |
 | Playwright scenarios or browser behavior | Type-check and run the affected scenarios against the disposable sandbox. |
 
-Changes confined to workflows, scripts or container builds do not require full local Rust, web or Playwright runs. Hosted CI still runs its normal checks. For example, changing when coverage uploads start calls for workflow tests, not a fresh workspace LCOV report. If the same PR also changes a Rust handler, test that handler with coverage too.
+Changes confined to workflows, scripts or container builds do not require full local Rust, web or Playwright runs. Hosted CI still runs its normal checks except for the [temporary E2E pause](#temporary-local-only-e2e). For example, changing when coverage uploads start calls for workflow tests, not a fresh workspace LCOV report. If the same PR also changes a Rust handler, test that handler with coverage too.
 
 ### Local development commands
 
@@ -154,7 +154,7 @@ For the bare host, run `bun install --frozen-lockfile`, `bun run test:elements` 
 
 `docker compose up` is the throwaway workshop. It uses real services, Postgres, and a private RustFS bucket, with no mocks. `e2e/run.sh` starts that same file plus `e2e/compose.yaml`, runs Playwright, and removes the sandbox. The extra file serves the Mock Service Worker handlers. It is not a substitute for `cargo test`, which uses its own disposable Postgres and object store.
 
-After installing the Playwright dependencies and Chromium in `e2e/`, run `sh e2e/run-standalone.sh` from the repository root to check standalone Filament on `localhost:18080`. It uses a separate Compose project, key and database, then removes the sandbox. CI sets `FILAMENT_E2E_IMAGE` to reuse the bundled build. The standalone scenario uses a virtual passkey to set up the first Admin, require sign-in, invite a Member and revoke access. It also checks desktop and phone navigation, Guest and Member restrictions, Settings deep links, draft retention and the absence of requests to uninstalled services. The [test overlay](../../e2e/standalone.yaml) adds a private OpenAI-compatible fixture: the first model fails and the backup returns an invented purchase. Provider setup, model choices, review and import use the real service. Never use personal credentials or a live model in these tests.
+After installing the Playwright dependencies and Chromium in `e2e/`, run `sh e2e/run-standalone.sh` from the repository root to check standalone Filament on `localhost:18080`. It uses a separate Compose project, key and database, then removes the sandbox. The standalone scenario uses a virtual passkey to set up the first Admin, require sign-in, invite a Member and revoke access. It also checks desktop and phone navigation, Guest and Member restrictions, Settings deep links, draft retention and the absence of requests to uninstalled services. The [test overlay](../../e2e/standalone.yaml) adds a private OpenAI-compatible fixture: the first model fails and the backup returns an invented purchase. Provider setup, model choices, review and import use the real service. Never use personal credentials or a live model in these tests.
 
 Run `sh e2e/run-ingress.sh` for the [Home Assistant App boundary](workshop-permissions.md#home-assistant-app). This starts disposable Postgres, the invoice reader and a [Supervisor fixture](../../e2e/supervisor.mjs) on a private Docker network with the documented ingress peer. Keep `172.30.32.0/28` and `localhost:18081` free. Never run this on a Home Assistant host. The fixture supplies a session cookie, replaces identity headers, serves `/info` and answers Core WebSocket commands. It can expire a session or change the Core user without refreshing the forwarded group. The browser exercises the actual Filament service, not an intercepted permissions API. This does not install or publish an App. `cargo test --locked -p filament-service --test application ingress::` also checks direct access, private AI and machine routes.
 
@@ -219,9 +219,31 @@ The extra scenario sets **Maximum frame rate** to 2 fps, reloads and tests the p
 
 This does not validate camera firmware, the Linux UVC driver or permissions. For a physical acceptance check use an authorized Linux test host and the [USB overlay](../guides/discover.md#usb-cameras-on-the-prism3d-host). Verify that the intended view opens, a second viewer shares it, capture stops when both leave, disconnect does not switch to another feed, and reconnect plus retry restores it.
 
+## Temporary local-only E2E
+
+During the refactor, [#573](https://github.com/burdick-dev/prism3d/issues/573) tracks the exception to hosted PR E2E. In [#654](https://github.com/burdick-dev/prism3d/pull/654), the sandbox image build took 14m22s of the 18m25s E2E job even with cache. The entire PR sandbox job is paused, including the bundled browser suite, standalone and Supervisor ingress suites, package recovery and the bare-host browser fixture. Its main-branch cache warm-up is paused too. The other checks and coverage gates still run as configured.
+
+Run the suites affected by your PR against the exact candidate commit. From the repository root, use a disposable checkout with no workshop configuration or credentials, no existing `prism3d-e2e` Compose project, and the local sandbox ports free (8080, 9090, 18080 and 18081). Use Docker Compose, Bun and the [package check prerequisites](#package-checks). For standalone, ingress or bare-host runs, install the browser dependencies first; use `bunx playwright install --with-deps chromium` on Linux if system browser dependencies are missing.
+
+```sh
+(cd e2e && bun install --frozen-lockfile && bunx playwright install chromium)
+```
+
+| Affected surface | Command from the repository root |
+| --- | --- |
+| Bundled workshop browser behavior | `sh e2e/run.sh` |
+| Standalone Filament browser behavior | `sh e2e/run-standalone.sh` |
+| Home Assistant App ingress | `sh e2e/run-ingress.sh` |
+| Package install, upgrade or restore | `python3 -m tools.packaging.recovery` |
+| Bare-host browser fixture | `bun install --frozen-lockfile && bun run build:bare && (cd e2e && bunx playwright test -c bare-host.config.ts)` |
+
+Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green hosted `Repository` check is not E2E evidence.
+
+When affected-app CI lanes are ready, restore required hosted E2E and its cache warm-up together: replace the pause in `repo.yml` with change-based selection, match the gate and its tests to that selection, and remove the pause in `e2e-cache.yml`. Verify on a hosted PR that applicable E2E runs and a failed or unexpectedly skipped E2E blocks `Repository`. Complete the [#573 restoration check](https://github.com/burdick-dev/prism3d/issues/573) before collecting release parity evidence for [#544](https://github.com/burdick-dev/prism3d/issues/544) or [#536](https://github.com/burdick-dev/prism3d/issues/536). Keep the planned mandatory, automatic parallel SQLite and PostgreSQL E2E runs; both engines must pass when selected.
+
 ## E2E build cache
 
-[Cache E2E Rust builds](../../.github/workflows/e2e-cache.yml) builds the Dockerfile's `rust-cache` target on `main` when its inputs change. It exports three binary-only layers and the shared Rust dependency layer to the `e2e-rust` GitHub Actions cache. The seed and runtime images use matching `COPY --link` instructions so a cached executable can be restored without unpacking the Cargo builder. Pull requests read that cache, never write it. A miss builds from source. No test results, databases or workshop volumes are restored.
+The following describes the hosted build when enabled. [Cache E2E Rust builds](../../.github/workflows/e2e-cache.yml) builds the Dockerfile's `rust-cache` target on `main` when its inputs change. It exports three binary-only layers and the shared Rust dependency layer to the `e2e-rust` GitHub Actions cache. The seed and runtime images use matching `COPY --link` instructions so a cached executable can be restored without unpacking the Cargo builder. Pull requests read that cache, never write it. A miss builds from source. No test results, databases or workshop volumes are restored.
 
 The `e2e` job gets the image names and targets from `docker compose ... build --print`, builds them with Bake, then starts Compose with `--no-build`. To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` before and after an edit. Look for `CACHED` on the three `RUN cargo build` steps. The printer and filament builds both select the same two packages to preserve Cargo feature resolution, but each builds only its own `--bin`.
 
@@ -273,7 +295,7 @@ The local loop runs sequentially. For CI wall time measure from the first shard 
 
 ## Coverage
 
-On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests publish once scripts, lint and the selected Rust and web checks pass, without waiting for Playwright. An E2E failure still blocks `Repository` but does not prevent coverage feedback. A Repowise upload failure warns without failing CI.
+On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests publish once scripts, lint and the selected Rust and web checks pass. A Repowise upload failure warns without failing CI.
 
 The `coverage` job checks every expected LCOV file before uploading any of them. It waits for Codecov to merge the `rust` and/or `web` uploads for this commit, run and attempt before calling `send-notifications`. `manual_trigger` keeps Codecov from judging an incomplete upload. Codecov must not wait for other CI checks because `Repository` waits for Codecov.
 

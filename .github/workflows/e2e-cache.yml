@@ -18,6 +18,8 @@ permissions:
 
 jobs:
   cache:
+    # #573: The PR sandbox is the only consumer. Resume this job when hosted E2E returns.
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

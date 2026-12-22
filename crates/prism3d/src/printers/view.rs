@@ -65,6 +65,8 @@ pub(super) struct PrinterView {
     job_ended_at: Option<f64>,
     /// Whether a person has said the plate is clear since the last job ended.
     plate_cleared: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preparation_result: Option<String>,
     /// When Prism3D last heard from the printer, in Unix seconds, while it is not answering.
     offline_since: Option<f64>,
     /// How long the printer was gone, in seconds, for a minute after it answers again.
@@ -103,6 +105,7 @@ impl PrinterView {
         self.has_token = false;
         self.camera_choices = None;
         self.camera_config = None;
+        self.preparation_result = None;
         self.overlay_revision = None;
         if !member || !self.has_link_revision() {
             self.connection_revision = None;
@@ -198,6 +201,7 @@ impl PrinterView {
             camera_choices,
             job_ended_at: printer.job_ended_at,
             plate_cleared: printer.plate_cleared,
+            preparation_result: printer.preparation_result,
             offline_since: printer.offline_since.filter(|_| offline),
             offline_for: printer.offline_for.filter(|_| !offline),
             resumed_at: printer.resumed_at.filter(|_| printing),

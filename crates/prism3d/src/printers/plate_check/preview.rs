@@ -49,7 +49,7 @@ struct Pending {
 }
 
 #[derive(Clone)]
-pub(super) struct Previews {
+pub(in crate::printers) struct Previews {
     photos: Arc<Mutex<VecDeque<Pending>>>,
     captures: Arc<Semaphore>,
 }

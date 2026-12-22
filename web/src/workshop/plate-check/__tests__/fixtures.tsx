@@ -6,7 +6,14 @@ import { PlateCheck } from "../plate-check";
 
 export const path = "/api/printers/atlas/plate-check";
 export const post = `POST ${path}`;
-export const empty: Calibration = { name: "Atlas", revision: "first", area: null, references: [] };
+export const empty: Calibration = {
+  name: "Atlas",
+  revision: "first",
+  area: null,
+  references: [],
+  trigger: null,
+  pre_print_enabled: false,
+};
 export const preview = { image: "data:image/jpeg;base64,/9j/2Q==", token: "photo" };
 export const day = { id: "day", name: "Daylight", image: "data:image/jpeg;base64,/9j/4A==" };
 export const light = { id: "lit", name: "Enclosure light", image: "data:image/jpeg;base64,/9j/4Q==" };
@@ -20,6 +27,8 @@ export const calibrated: Calibration = {
     [0.1, 0.9],
   ],
   references: [day, light],
+  trigger: null,
+  pre_print_enabled: false,
 };
 export const result: Result = {
   image: "data:image/jpeg;base64,/9j/2w==",

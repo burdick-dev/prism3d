@@ -11,6 +11,10 @@ mod developer_mode;
 mod mqtt;
 #[path = "bambu/observation_order.rs"]
 mod observation_order;
+#[path = "common/plate_camera.rs"]
+mod plate_camera;
+#[path = "bambu/pre_print.rs"]
+mod pre_print;
 #[path = "bambu/recovery.rs"]
 mod recovery;
 

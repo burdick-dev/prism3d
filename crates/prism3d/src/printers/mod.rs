@@ -52,6 +52,10 @@ pub(crate) use hardware::reported_hardware;
 pub use http::routes;
 pub use models::Model;
 pub(crate) use overlays::routes as overlay_routes;
+#[cfg(unix)]
+pub use plate_check::PlateAdvisory;
+#[cfg(unix)]
+pub(crate) use plate_check::Probe as PlateProbe;
 pub(crate) use profile_preferences::routes as profile_preference_routes;
 pub use protocol::Control;
 pub use protocol::ControlError;

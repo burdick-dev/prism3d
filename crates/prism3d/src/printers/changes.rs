@@ -44,6 +44,7 @@ pub(super) enum Message {
 #[derive(Debug)]
 pub(super) struct Views {
     pub admin: String,
+    pub has_advisory: bool,
     pub linked: Option<String>,
     pub monitoring: String,
 }
@@ -258,6 +259,7 @@ impl Source {
         let Some(printer) = store::printer(&self.pool, id).await? else {
             return Ok(None);
         };
+        let has_advisory = printer.preparation_result.is_some();
         let view = PrinterView::shown(printer, &self.filaments, &self.sessions);
         let admin = serde_json::to_string(&view).expect("a printer view serializes");
         let view = view.monitoring(true);
@@ -268,6 +270,7 @@ impl Source {
             serde_json::to_string(&view.monitoring(false)).expect("a printer view serializes");
         Ok(Some(Arc::new(Views {
             admin,
+            has_advisory,
             linked,
             monitoring,
         })))
@@ -280,6 +283,29 @@ mod tests {
 
     use super::Heap;
     use super::Heard;
+
+    #[tokio::test]
+    async fn an_unreadable_or_missed_printer_update_requests_a_fresh_list() {
+        use super::{Catalog, Message, Sessions, Source};
+        use std::sync::Arc;
+
+        let db = test_support::postgres().await;
+        crate::migrate(&db.pool).await.unwrap();
+        let source = Source {
+            pool: db.pool.clone(),
+            listening: db.pool.clone(),
+            filaments: Arc::new(Catalog::default()),
+            sessions: Sessions::default(),
+        };
+        let mut missed = Heap::default();
+        missed.add(Heard::Missed);
+        assert!(matches!(source.message(missed).await, Message::Reset));
+
+        let mut changed = Heap::default();
+        changed.add(Heard::Printer(Uuid::new_v4()));
+        db.pool.close().await;
+        assert!(matches!(source.message(changed).await, Message::Reset));
+    }
 
     #[test]
     fn a_notice_names_a_printer_or_its_new_sample() {

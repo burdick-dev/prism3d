@@ -96,6 +96,8 @@ export type Printer = {
   connection_revision?: string;
   /** Admin precondition for sharing the printer and camera shown in the builder. */
   overlay_revision?: string[];
+  /** Advisory plate comparison during preparation, only sent to Admins. */
+  preparation_result?: "checking" | "change" | "match" | "lighting" | "proportions" | "alignment" | "unavailable";
   details?: Details;
   /** The errors the printer reports, in Prism3D's words, most serious first. */
   errors?: PrinterError[];

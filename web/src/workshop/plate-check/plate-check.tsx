@@ -3,7 +3,7 @@ import { appHref } from "../../app-path";
 import { Banner, Button } from "../../ui";
 import { Calibrate } from "./calibration";
 import { Comparison } from "./comparison";
-import { type Calibration, failure, type PlateAction, useCalibration, usePlateAction } from "./data";
+import { type Calibration, failure, hasCalibration, type PlateAction, useCalibration, usePlateAction } from "./data";
 import { References } from "./references";
 import "./plate-check.css";
 
@@ -52,7 +52,7 @@ function ActionStatus({ action }: { action: PlateAction }) {
 }
 
 function Session({ printerId, data, reload }: { printerId: string; data: Calibration; reload: () => void }) {
-  const canCheck = data.references.length > 0 && !!data.area;
+  const canCheck = hasCalibration(data);
   const [editing, setEditing] = useState(!canCheck);
   const action = usePlateAction(printerId, data.revision);
   if (action.error && action.needsReload) return <Problem error={action.error} reload={reload} />;
@@ -62,13 +62,10 @@ function Session({ printerId, data, reload }: { printerId: string; data: Calibra
     action.reset();
     setEditing(next);
   }
-  const details = (
-    <>
-      <References data={data} action={action} editing={editing} />
-      <p className="plate-advisory">
-        No machine actions. This check cannot mark the plate cleared, start a job, or pause a printer.
-      </p>
-    </>
+  const advisory = (
+    <p className="plate-advisory">
+      No machine actions. This check cannot mark the plate cleared, start a job, or pause a printer.
+    </p>
   );
   return (
     <>
@@ -94,11 +91,12 @@ function Session({ printerId, data, reload }: { printerId: string; data: Calibra
       <div className="plate-layout">
         {editing ? (
           <Calibrate key={data.revision} data={data} action={action}>
-            {details}
+            {advisory}
           </Calibrate>
         ) : (
           <Comparison data={data} action={action}>
-            {details}
+            <References data={data} action={action} editing={false} />
+            {advisory}
           </Comparison>
         )}
       </div>

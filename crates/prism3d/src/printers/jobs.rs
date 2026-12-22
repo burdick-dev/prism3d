@@ -28,6 +28,7 @@ use super::usage::Usage;
 pub(super) struct Jobs {
     printer: Uuid,
     pub(super) recorder: super::timelapses::Recorder,
+    preparation: Option<(Uuid, Uuid)>,
     /// Native video matching requires uninterrupted observation, not
     /// just a plausible filename or a job reloaded after restart.
     continuous: bool,
@@ -80,6 +81,7 @@ impl Jobs {
         Self {
             printer,
             recorder: Default::default(),
+            preparation: None,
             continuous: false,
             open: None,
             noted: Vec::new(),
@@ -96,6 +98,7 @@ impl Jobs {
         pool: &PgPool,
         update: &PrinterStatus,
     ) -> Result<Option<Uuid>, sqlx::Error> {
+        self.preparation = None;
         if !self.loaded {
             self.load(pool).await?;
         }
@@ -120,6 +123,7 @@ impl Jobs {
             }
         }
         self.take(pool, update, step).await?;
+        self.preparation = self.open.as_mut().and_then(|job| job.preparing(update));
         if matches!(step, Step::Start | Step::Replace) {
             self.try_note_errors(pool, update).await;
             let _ = self.note_usage(pool, update, step).await;
@@ -136,6 +140,10 @@ impl Jobs {
                     && update.job_state.as_deref() == Some("printing")
             })
             .map(|job| job.id)
+    }
+
+    pub(super) fn take_preparation(&mut self) -> Option<(Uuid, Uuid)> {
+        self.preparation.take()
     }
 
     /// Check a newly encountered native ID before opening, replacing or

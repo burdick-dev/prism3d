@@ -59,6 +59,7 @@ pub struct Printer {
     pub job_ended_at: Option<f64>,
     /// Whether a person has said the plate is clear since the last job ended.
     pub plate_cleared: bool,
+    pub(super) preparation_result: Option<String>,
     /// When Prism3D last heard from the printer before it stopped answering, in Unix seconds.
     pub offline_since: Option<f64>,
     /// How long the printer was gone, in seconds, for a minute after it answers again.
@@ -92,7 +93,7 @@ macro_rules! printer_columns {
                 CASE WHEN protocol = 'bambu' THEN developer_mode END as developer_mode,
                 bambu_manual, details, errors, camera_url, camera_kind, snapshot_url, camera_revision, still_revision,
                 camera_source, automatic_camera, webcams, webcam_revision, camera_rotation,
-                extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared,
+                extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared, preparation_result,
                 extract(epoch from offline_since)::float8 as offline_since,
                 CASE WHEN back_at > now() - interval '1 minute'
                     THEN extract(epoch from back_at - offline_since)::float8 END as offline_for,
@@ -122,6 +123,19 @@ pub(crate) struct Binding {
     pub revision: Uuid,
     pub model: Option<String>,
     pub bed_revision: Uuid,
+}
+
+/// Start timing any open door from this job, discard the previous advisory
+/// and snapshot the Admin's opt-in before any preparation step arrives.
+pub(super) async fn begin_job(
+    db: &mut sqlx::PgConnection,
+    printer: Uuid,
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "update printers set door_opened_at = case when door_opened_at is not null then now() end,
+            preparation_job=null, preparation_result=null
+         where id=$1 returning case when pre_print_enabled and protocol='bambu' then plate_check_revision end",
+    ).bind(printer).fetch_one(db).await
 }
 
 /// A production reservation cannot displace observed work. This snapshot
@@ -253,6 +267,8 @@ pub(super) async fn update(
 pub(super) async fn camera(pool: &PgPool, id: Uuid) -> Result<Option<CameraSource>, sqlx::Error> {
     let source: Option<CameraSource> = sqlx::query_as(
         "select camera_url, camera_kind, snapshot_url, camera_revision, still_revision, model, address, serial,
+                case when pre_print_enabled then plate_check_revision end as automatic_revision,
+                coalesce(preparation_job,bed_revision) as automatic_context,
                 camera_source, automatic_camera, webcams, webcam_revision,
                 case when trim(access_token) = '' then null else access_token end as secret
          from printers where id = $1 and address is not null",
@@ -267,6 +283,8 @@ pub(super) async fn camera(pool: &PgPool, id: Uuid) -> Result<Option<CameraSourc
 /// model, address, serial, and access code.
 #[derive(sqlx::FromRow)]
 pub(super) struct CameraSource {
+    pub automatic_revision: Option<Uuid>,
+    pub automatic_context: Uuid,
     #[sqlx(flatten)]
     pub external: super::camera::External,
     #[sqlx(flatten)]

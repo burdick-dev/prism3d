@@ -19,6 +19,31 @@ pub(super) struct Open {
     pub paused: bool,
     pub awaiting_flow: bool,
     pub capture_layers: bool,
+    /// Granted only at job opening. Resuming an open job cannot repeat a photo.
+    #[sqlx(skip)]
+    pub preparation: Option<Uuid>,
+}
+
+impl Open {
+    /// The step and layer can arrive in separate reports. Once preparation
+    /// passes, a replay of layer zero must never start a check.
+    pub(super) fn preparing(&mut self, update: &PrinterStatus) -> Option<(Uuid, Uuid)> {
+        let revision = self.preparation?;
+        let details = update.readings.as_ref().map(|r| &r.details);
+        if update.job_state.as_deref() != Some("printing")
+            || update.state == "unavailable"
+            || details.and_then(|d| d.layer).is_some_and(|layer| layer > 0)
+        {
+            self.preparation = None;
+            return None;
+        }
+        let details = details?;
+        if details.layer != Some(0) || details.preparing.is_none() {
+            return None;
+        }
+        self.preparation = None;
+        Some((self.id, revision))
+    }
 }
 
 /// Evidence supplied only by an active history entry matching the live
@@ -129,14 +154,7 @@ pub(super) async fn insert_job(
     .await?;
     insert_event(&mut tx, id, "started").await?;
     let capture_layers = super::timelapses::open(&mut tx, id).await?;
-    // A door already open when the job starts is timed from the start, not from an earlier job.
-    sqlx::query(
-        "update printers set door_opened_at = CASE WHEN door_opened_at IS NOT NULL THEN now() END
-         where id = $1",
-    )
-    .bind(printer)
-    .execute(&mut *tx)
-    .await?;
+    let preparation = super::store::begin_job(&mut tx, printer).await?;
     let paused = update.job_state.as_deref() == Some("paused");
     if paused {
         insert_event(&mut tx, id, "paused").await?;
@@ -149,6 +167,7 @@ pub(super) async fn insert_job(
         paused,
         awaiting_flow,
         capture_layers,
+        preparation,
     })
 }
 

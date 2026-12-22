@@ -5,6 +5,8 @@ use prism3d::production::{BedCheck, BedReview};
 
 use super::*;
 
+#[path = "pre_print.rs"]
+mod pre_print;
 #[path = "start.rs"]
 mod start;
 

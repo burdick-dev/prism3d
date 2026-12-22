@@ -1,6 +1,9 @@
 //! The fixtures supply selections at the internal boundary where the workflow
 //! has already reserved storage. Only transfer tests connect to a loopback peer.
 mod common;
+#[cfg(unix)]
+#[path = "common/plate_camera.rs"]
+mod plate_camera;
 #[path = "production/transfer.rs"]
 mod transfer;
 

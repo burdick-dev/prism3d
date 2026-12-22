@@ -93,6 +93,7 @@
 .plate-side,
 .plate-camera,
 .plate-add,
+.plate-automatic,
 .plate-references,
 .plate-result {
   display: grid;
@@ -193,16 +194,23 @@
   padding: 0.55rem 0.75rem;
 }
 
-.plate-add .plate-inspected {
+.plate-check .plate-checkbox {
+  display: grid;
   grid-template-columns: auto 1fr;
+  gap: 0.375rem;
   align-items: center;
+  font-weight: 600;
 }
 
-.plate-inspected input {
+.plate-checkbox input {
   margin: 0;
   width: 1rem;
   height: 1rem;
   accent-color: var(--accent);
+}
+
+.plate-automatic .hint p + p {
+  margin-top: 0.375rem;
 }
 
 .plate-reference.dialog {

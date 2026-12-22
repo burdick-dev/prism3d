@@ -5,24 +5,16 @@ use super::Connection;
 use crate::printers::errors::DOOR_OPEN;
 use crate::printers::status::PrinterStatus;
 
-/// Saves one poll. `false` means no printer row matched: the printer was removed, or edited to
-/// a new address, key, or serial, so this poll is from a machine it no longer points at.
-/// When `readings` is `None` the heaters were not read, and the stored readings stay.
-pub(in crate::printers) async fn record(
-    pool: &PgPool,
-    printer: &Connection,
-    update: &PrinterStatus,
-) -> Result<bool, sqlx::Error> {
-    // A printer that does not answer says nothing new: its last job and readings stay, timed by
-    // when it was last seen. A pause, resume or end first seen after it answers again happened
-    // at a time Prism3D did not see, so it is not given one.
-    let answered = update.state != "unavailable";
-    let readings = update.readings.as_ref().filter(|_| answered);
-    let done = sqlx::query(
-        "update printers
+// A printer that does not answer says nothing new: its last job and readings stay, timed by
+// when it was last seen. A pause, resume or end first seen after it answers again happened
+// at a time Prism3D did not see, so it is not given one.
+const RECORD: &str = "update printers
          set status = $2,
              job_state = CASE WHEN $19 THEN $3 ELSE job_state END,
              job_name = CASE WHEN $19 THEN $4 ELSE job_name END,
+             preparation_job = case when preparation_job is not null and exists (
+                 select from jobs where id=preparation_job and printer_job_id <> $25
+             ) then null else preparation_job end,
              job_progress = CASE WHEN $19 THEN $5 ELSE job_progress END,
              print_duration = CASE WHEN $19 THEN $9 ELSE print_duration END,
              remaining_seconds = CASE WHEN $19 THEN $14 ELSE remaining_seconds END,
@@ -63,34 +55,46 @@ pub(in crate::printers) async fn record(
              bambu_observation_version = bambu_observation_version +
                  CASE WHEN NOT $19 AND developer_mode <> 'unverified' THEN 1 ELSE 0 END
          where id = $1 and address = $16 and access_token is not distinct from $17
-           and serial is not distinct from $18 and connection_revision = $22",
-    )
-    .bind(printer.id)
-    .bind(&update.state)
-    .bind(&update.job_state)
-    .bind(&update.job_name)
-    .bind(update.job_progress)
-    .bind(readings.is_some())
-    .bind(readings.and_then(|readings| readings.nozzle))
-    .bind(readings.and_then(|readings| readings.bed))
-    .bind(update.print_duration)
-    .bind(readings.and_then(|readings| readings.chamber))
-    .bind(readings.map(|readings| Json(readings.toolheads.clone())))
-    .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
-    .bind(readings.and_then(|readings| readings.light))
-    .bind(update.remaining_seconds)
-    .bind(readings.map(|readings| Json(readings.card_details())))
-    .bind(&printer.address)
-    .bind(&printer.token)
-    .bind(&printer.serial)
-    .bind(answered)
-    .bind(Json(&update.errors))
-    .bind(update.errors.iter().any(|error| error.message == DOOR_OPEN))
-    .bind(printer.revision)
-    .bind(readings.and_then(|r| r.hardware))
-    .bind(readings.and_then(|r| r.snapmaker_hardware))
-    .execute(pool)
-    .await?;
+           and serial is not distinct from $18 and connection_revision = $22";
+
+/// Saves one poll. `false` means no printer row matched: the printer was removed, or edited to
+/// a new address, key, or serial, so this poll is from a machine it no longer points at.
+/// When `readings` is `None` the heaters were not read, and the stored readings stay.
+pub(in crate::printers) async fn record(
+    pool: &PgPool,
+    printer: &Connection,
+    update: &PrinterStatus,
+) -> Result<bool, sqlx::Error> {
+    let answered = update.state != "unavailable";
+    let readings = update.readings.as_ref().filter(|_| answered);
+    let done = sqlx::query(RECORD)
+        .bind(printer.id)
+        .bind(&update.state)
+        .bind(&update.job_state)
+        .bind(&update.job_name)
+        .bind(update.job_progress)
+        .bind(readings.is_some())
+        .bind(readings.and_then(|readings| readings.nozzle))
+        .bind(readings.and_then(|readings| readings.bed))
+        .bind(update.print_duration)
+        .bind(readings.and_then(|readings| readings.chamber))
+        .bind(readings.map(|readings| Json(readings.toolheads.clone())))
+        .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
+        .bind(readings.and_then(|readings| readings.light))
+        .bind(update.remaining_seconds)
+        .bind(readings.map(|readings| Json(readings.card_details())))
+        .bind(&printer.address)
+        .bind(&printer.token)
+        .bind(&printer.serial)
+        .bind(answered)
+        .bind(Json(&update.errors))
+        .bind(update.errors.iter().any(|error| error.message == DOOR_OPEN))
+        .bind(printer.revision)
+        .bind(readings.and_then(|r| r.hardware))
+        .bind(readings.and_then(|r| r.snapmaker_hardware))
+        .bind(&update.job_id)
+        .execute(pool)
+        .await?;
     Ok(done.rows_affected() > 0)
 }
 

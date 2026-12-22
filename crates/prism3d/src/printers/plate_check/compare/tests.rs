@@ -30,12 +30,12 @@ fn reference(offset: u8) -> Reference {
 fn a_small_scrap_inside_matters_but_motion_outside_and_moderate_exposure_changes_do_not() {
     let empty = [reference(0)];
     let outside = scene(21, 320, |x, _| x < 16);
-    assert_eq!(assess(&outside, &empty, AREA).verdict, "match");
+    assert_eq!(assess(&outside, &empty, AREA).verdict, PlateAdvisory::Match);
     let scrap = scene(20, 320, |x, y| {
         (128..195).contains(&x) && (55..59).contains(&y)
     });
     let check = assess(&scrap, &empty, AREA);
-    assert_eq!(check.verdict, "change");
+    assert_eq!(check.verdict, PlateAdvisory::Change);
     assert!(check.marks.contains(&(28 * WIDTH + 80)));
 }
 
@@ -47,10 +47,19 @@ fn chooses_the_closest_usable_reference_and_rejects_an_unrecognizable_view() {
     let now = scene(19, 320, |_, _| false);
     assert_eq!(assess(&now, &refs, AREA).reference_id, Some(refs[1].id));
     let moved = scene(0, 320, |x, _| x > 112);
-    assert_eq!(assess(&moved, &refs, AREA).verdict, "alignment");
+    assert_eq!(
+        assess(&moved, &refs, AREA).verdict,
+        PlateAdvisory::Alignment
+    );
     let tall = scene(0, 200, |_, _| false);
-    assert_eq!(assess(&tall, &refs, AREA).verdict, "proportions");
-    assert_eq!(assess(&now, &[reference(90)], AREA).verdict, "lighting");
+    assert_eq!(
+        assess(&tall, &refs, AREA).verdict,
+        PlateAdvisory::Proportions
+    );
+    assert_eq!(
+        assess(&now, &[reference(90)], AREA).verdict,
+        PlateAdvisory::Lighting
+    );
 }
 
 #[test]
@@ -59,7 +68,7 @@ fn a_compact_scrap_and_a_low_contrast_part_are_not_empty() {
     let compact = scene(0, 320, |x, y| {
         (120..128).contains(&x) && (92..100).contains(&y)
     });
-    assert_eq!(assess(&compact, &refs, AREA).verdict, "change");
+    assert_eq!(assess(&compact, &refs, AREA).verdict, PlateAdvisory::Change);
     let part = RgbImage::from_fn(320, 200, |x, y| {
         let raised = (90..230).contains(&x) && (60..125).contains(&y);
         Rgb([60 + (y / 4) as u8 + if raised { 25 } else { 0 }; 3])
@@ -68,7 +77,7 @@ fn a_compact_scrap_and_a_low_contrast_part_are_not_empty() {
     JpegEncoder::new_with_quality(&mut jpeg, 92)
         .encode_image(&part)
         .unwrap();
-    assert_eq!(assess(&jpeg, &refs, AREA).verdict, "change");
+    assert_eq!(assess(&jpeg, &refs, AREA).verdict, PlateAdvisory::Change);
 }
 
 #[test]

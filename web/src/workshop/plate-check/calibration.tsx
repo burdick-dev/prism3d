@@ -1,8 +1,10 @@
 import { type ReactNode, useState } from "react";
 import { Banner, Button, Field } from "../../ui";
 import { initialArea, validArea } from "./area";
+import { AutomaticCheck } from "./automatic";
 import { type Area, type Calibration, maxReferences, type PlateAction } from "./data";
 import { Corners, Photo } from "./photo";
+import { References } from "./references";
 
 type Props = { data: Calibration; action: PlateAction };
 
@@ -14,8 +16,13 @@ function calibrationPhoto(data: Calibration, { preview, busy, error }: PlateActi
     return { image: saved.image, alt: `Empty reference: ${saved.name}`, hint: `Saved reference: ${saved.name}. ` };
 }
 
+function areaChanged(area: Area, saved: Area) {
+  return area.some(([x, y], index) => x !== saved[index][0] || y !== saved[index][1]);
+}
+
 export function Calibrate({ data, action, children }: Props & { children: ReactNode }) {
-  const [area, setArea] = useState(data.area ?? initialArea);
+  const savedArea = data.area ?? initialArea;
+  const [area, setArea] = useState(savedArea);
   const valid = validArea(area);
   const { busy, preview, submit } = action;
   const photo = calibrationPhoto(data, action);
@@ -61,6 +68,8 @@ export function Calibrate({ data, action, children }: Props & { children: ReactN
             <AddReference key={preview?.token} action={action} area={area} valid={valid} />
           )}
         </section>
+        <References data={data} action={action} editing />
+        <AutomaticCheck data={data} action={action} hasDraft={!!preview || areaChanged(area, savedArea)} />
         {children}
       </div>
     </>
@@ -85,7 +94,7 @@ function AddReference({ action, area, valid }: { action: PlateAction; area: Area
         maxLength={40}
         onChange={(event) => setName(event.target.value)}
       />
-      <label className="plate-inspected">
+      <label className="plate-checkbox">
         <input
           type="checkbox"
           disabled={!ready}

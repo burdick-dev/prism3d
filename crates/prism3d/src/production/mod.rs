@@ -15,6 +15,8 @@ use crate::app::AppState;
 use crate::permissions::{self, Action};
 use crate::sign_in::{AuthenticatedSession, current_session};
 
+#[cfg(unix)]
+pub use crate::printers::PlateAdvisory;
 pub use jobs::{Claim, Outcome, claim, decide};
 #[cfg(unix)]
 pub use projects::{ArtifactStaging, DesktopPlate};

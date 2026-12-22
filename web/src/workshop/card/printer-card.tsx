@@ -20,6 +20,7 @@ import { FilamentMonitoring } from "./filament-details";
 import { CardJob } from "./job";
 import { Machine } from "./machine";
 import { CardMenu } from "./menu";
+import { PreparationCheck } from "./preparation-check";
 import { useConnectionMenu, useLocalMatch } from "./prusa-connections";
 import { useSnapshotControl } from "./prusa-snapshot";
 import { PrusaSources } from "./prusa-sources";
@@ -110,6 +111,7 @@ export function PrinterCard({
       ) : null}
       <ControlAccess printer={printer} onEdit={actions?.onEdit} />
       {!actions && <ViewOnly printer={printer} />}
+      <PreparationCheck printer={printer} state={state} />
       <CardJob
         printer={printer}
         link={link}

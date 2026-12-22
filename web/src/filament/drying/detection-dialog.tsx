@@ -40,12 +40,17 @@ function checked(form: FormData) {
 
 type Props = { code: string; name: string; dryer: Dryer; failed: boolean; close: () => void };
 
+function description(name: string, dryer: Dryer, active: boolean) {
+  const status = dryer.config ? "On" : "Off";
+  return [name, status, active ? "recording a session" : dryer.meter_name].filter(Boolean).join(" · ");
+}
+
 export function DetectionDialog({ code, name, dryer, failed, close }: Props) {
-  const { config, meter_name } = dryer;
+  const { config } = dryer;
   const [confirm, setConfirm] = useState(false);
   const change = useDryerChange(code, close);
   const active = dryer.sessions.some((session) => session.status === "active");
-  const detail = [name, config ? "On" : "Off", active ? "recording a session" : meter_name].filter(Boolean).join(" · ");
+  const detail = description(name, dryer, active);
   if (active || failed) {
     return <ReadOnly {...{ detail, config, failed, active, close }} />;
   }

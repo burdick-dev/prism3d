@@ -154,9 +154,8 @@ def check_attestations(image, sha):
             raise ValueError(f"Unexpected provenance for {image} {platform}")
 
 
-def assemble(version, sha, directory):
-    """Resume a partial run only with the exact same indexes and chart bytes."""
-    commands = index_commands(version, sha, directory)
+def matching_packages(version, directory, commands):
+    """Check every destination before writing, including on partial-run retries."""
     published = {}
     for ref in references(version):
         existing = existing_digest(ref)
@@ -170,7 +169,12 @@ def assemble(version, sha, directory):
         if not matches:
             raise ValueError(f"Refusing to replace {ref}")
         published[ref] = existing
+    return published
 
+
+def assemble(version, sha, directory):
+    commands = index_commands(version, sha, directory)
+    published = matching_packages(version, directory, commands)
     for ref, command in commands.items():
         repo = ref.rsplit(":", 1)[0]
         if ref not in published:

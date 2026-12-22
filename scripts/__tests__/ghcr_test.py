@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import unittest
+from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -60,19 +61,18 @@ class Publishing(unittest.TestCase):
             ghcr.plan(tag, SHA)
 
     def test_bake_has_no_mutable_tags_or_shared_architecture(self):
-        for arch in ghcr.ARCHES:
-            for version in (ALPHA, EDGE):
-                config = ghcr.bake(version, SHA, arch)
-                self.assertEqual(len(config["group"]["default"]["targets"]), 4)
-                for target, image in ghcr.IMAGES.items():
-                    build = config["target"][target]
-                    self.assertEqual(build["platforms"], [f"linux/{arch}"])
-                    self.assertEqual(build["target"], target)
-                    self.assertIn(f"name=ghcr.io/burdick-dev/{image},push-by-digest=true", build["output"][0])
-                    self.assertEqual(build["attest"], ["type=provenance,mode=max", "type=sbom"])
-                    self.assertEqual(
-                        build["args"]["VITE_PRISM3D_RELEASE_TAG"], "" if version == EDGE else f"v{ALPHA}"
-                    )
+        for arch, version in product(ghcr.ARCHES, (ALPHA, EDGE)):
+            config = ghcr.bake(version, SHA, arch)
+            self.assertEqual(len(config["group"]["default"]["targets"]), 4)
+            for target, image in ghcr.IMAGES.items():
+                build = config["target"][target]
+                self.assertEqual(build["platforms"], [f"linux/{arch}"])
+                self.assertEqual(build["target"], target)
+                self.assertIn(f"name=ghcr.io/burdick-dev/{image},push-by-digest=true", build["output"][0])
+                self.assertEqual(build["attest"], ["type=provenance,mode=max", "type=sbom"])
+                self.assertEqual(
+                    build["args"]["VITE_PRISM3D_RELEASE_TAG"], "" if version == EDGE else f"v{ALPHA}"
+                )
 
     def test_before_any_write_existing_versions_must_match(self):
         last = ghcr.references(ALPHA)[-1]

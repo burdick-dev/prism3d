@@ -88,7 +88,7 @@ test("a stale generation blocks capture through a failed reload until files are 
   await user.type(name, "Baseline");
   api.route(`POST ${path}`, { status: 409, body: { error: "server internals" } });
   await user.click(button("Create snapshot"));
-  expect((await section.findByRole("alert")).textContent).toMatch(/reload/i);
+  expect((await section.findByRole("alert")).getAttribute("data-error")).toBe("rejected_409");
   expect(section.queryByText(/server internals/)).toBeNull();
   expect(button("Create snapshot").disabled).toBe(true);
   api.route(`GET ${detail}/files`, { status: 503 });
@@ -167,7 +167,7 @@ test("only a matching release receipt replaces the one-way action with a release
 test("restore requires a title and confirmation, replays a lost result and opens only the new project", async () => {
   const { section, user, api, button } = await selected();
   await user.click(button("Restore as new project"));
-  expect(section.getByText(/new private project/i).textContent).toContain("Workshop Library");
+  expect(within(section.getByText(/new private project/i)).getByText("Workshop Library")).toBeTruthy();
   const title = section.getByRole<HTMLInputElement>("textbox", { name: "New project title" });
   expect(button("Confirm restore").disabled).toBe(true);
   await user.type(title, "  Desk copy  ");

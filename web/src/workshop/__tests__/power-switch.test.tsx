@@ -232,7 +232,7 @@ test("an unconfirmed power cut warns, restores focus, and waits for a new confir
   await user.click(power);
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Turn power off" }));
 
-  expect((await screen.findByRole("alert")).textContent).toMatch(/could not confirm.*check the plug/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("powerUnconfirmed");
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(document.activeElement === power).toBe(true);
   expect(screen.getByRole("switch", { name: switchName, checked: true, busy: false })).toBe(power);

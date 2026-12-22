@@ -54,8 +54,14 @@ type SourceClass = { new (): MediaSource; isTypeSupported(type: string): boolean
 
 /** Safari on iOS has only `ManagedMediaSource`. */
 function mediaSource(): SourceClass | undefined {
-  const scope = window as unknown as { ManagedMediaSource?: SourceClass; MediaSource?: SourceClass };
-  return scope.ManagedMediaSource ?? scope.MediaSource;
+  // TypeScript's DOM types do not name `ManagedMediaSource`, and declare `MediaSource` as always there.
+  const managed: unknown = "ManagedMediaSource" in window ? window.ManagedMediaSource : undefined;
+  if (isSourceClass(managed)) return managed;
+  return "MediaSource" in window ? window.MediaSource : undefined;
+}
+
+function isSourceClass(value: unknown): value is SourceClass {
+  return typeof value === "function" && "isTypeSupported" in value && typeof value.isTypeSupported === "function";
 }
 
 export function cameraPath(printerId: string, buddy?: Camera["buddy"]) {

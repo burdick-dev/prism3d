@@ -46,7 +46,7 @@ describe("adding a printer", () => {
     await user.type(screen.getByLabelText("Printer name"), "U1");
     await user.type(screen.getByLabelText("Address"), "u1.local");
     await user.click(screen.getByRole("button", { name: "Connect" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("80 characters or fewer");
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("badLocation");
     expect(screen.getByRole("heading", { name: "Add printer" })).toBeTruthy();
   });
 

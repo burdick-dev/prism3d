@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useAccess } from "../../access";
 import { Banner, Button } from "../../ui";
 import { availableControls, type Control, type Printer } from "../data/printers";
-import { notices } from "../data/requests";
+import { noticeName, notices } from "../data/requests";
 import type { PrinterPowerReading } from "../data/use-power-readings";
 import "./controls.css";
 import { IconAction } from "./icon-action";
@@ -144,7 +144,7 @@ function DeviceControls({
           {bulb}
         </fieldset>
       ) : null}
-      {notice ? <Banner>{notice}</Banner> : null}
+      {notice ? <Banner code={noticeName(notice)}>{notice}</Banner> : null}
     </>
   );
 }

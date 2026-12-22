@@ -171,7 +171,7 @@ export function Confirm({ target, chosen, stale, close, back }: ConfirmProps) {
             </p>
           </>
         ) : null}
-        {stale ? <Banner>The spool or place changed. Close the dialog and choose again.</Banner> : null}
+        {stale ? <Banner code="stale">The spool or place changed. Close the dialog and choose again.</Banner> : null}
         {error ? <Banner>{error}</Banner> : null}
         <ConfirmActions busy={busy} blocked={stale || (here && !link)} back={back} assign={assign} action={action} />
       </div>

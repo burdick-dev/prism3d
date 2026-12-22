@@ -137,7 +137,7 @@ test("a new report while confirming blocks replacing an unseen occupant", async 
   await user.click(dialog().getByRole("button", { name: /F2JWN/ }));
   saved(AMS, 2);
   await act(async () => stream.send("places", {}));
-  expect((await dialog().findByRole("alert")).textContent).toContain("changed");
+  expect((await dialog().findByRole("alert")).getAttribute("data-error")).toBe("stale");
   expect(dialog().getByText("Move here").hasAttribute("disabled")).toBe(true);
 });
 

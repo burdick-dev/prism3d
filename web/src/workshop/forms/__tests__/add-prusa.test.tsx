@@ -82,7 +82,7 @@ test("a Member sees cancellation feedback when returning to Printers", async () 
   window.history.replaceState(null, "", "/?prusa=cancelled");
   fakeApi({ [read]: { body: saved } });
   member(<WorkshopScreen />);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/cancelled/);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("cancelled");
   expect(window.location.search).toBe("");
 });
 
@@ -172,10 +172,10 @@ test("an ambiguous printer return makes no choice on the profile's behalf", asyn
 test("cancelled sign-in keeps the choices; discovery can be retried after an error or an empty result", async () => {
   const api = returning("prusa=cancelled");
   const user = userEvent.setup();
-  expect((await screen.findByRole("alert")).textContent).toMatch(/cancelled/);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("cancelled");
   api.route(discover, { status: 429 });
   await user.click(screen.getByRole("button", { name: /Home Prusa/ }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/limit/);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("limited");
   api.route(discover, { body: { printers: [], truncated: false } });
   await user.click(screen.getByRole("button", { name: /Retry printer check/ }));
   expect(await screen.findByText(/No printers found/)).toBeTruthy();

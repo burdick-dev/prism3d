@@ -25,9 +25,9 @@ test("a Guest monitors live readings and sees interruption without inferred fini
   await user.click(button("View session"));
   const dialog = screen.getByRole("dialog", { name: "Drying session" });
   expect(within(dialog).getByText("Power now")).toBeTruthy();
-  expect(dialog.textContent).toContain("48 W");
+  expect(within(dialog).getByText("48 W")).toBeTruthy();
   expect(dialog.textContent).toContain("K7Q2M");
-  expect(dialog.textContent).not.toContain("kWh");
+  expect(within(dialog).queryByText("Energy so far")).toBeNull();
   api.route(`GET ${base}`, { body: { ...dryer, config, sessions: [interrupted] } });
   await changed();
   await screen.findByText(/1 session needs review · finish unknown/);
@@ -46,7 +46,7 @@ test("review multiple sessions individually; interrupted has no guessed end and 
   expect(screen.getByText("Last reading")).toBeTruthy();
   expect(field("Finished").value).toBe("");
   await user.click(button("Save session"));
-  expect(screen.getByRole("alert").textContent).toMatch(/finish/i);
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("finish");
   await user.click(button("Decide later"));
   await user.click(button("Review"));
   await user.click(button(/Finish unknown/));
@@ -69,10 +69,12 @@ test("review multiple sessions individually; interrupted has no guessed end and 
 test("unassigned session picker adds participation without moving a spool or rounding a short run", async () => {
   const { api, user } = openDryer({ sessions: [unassigned] });
   await user.click(await findButton("Review"));
-  expect(screen.getByRole("dialog", { name: "Review drying session" }).textContent).toContain("0.21 kWh");
+  expect(
+    within(screen.getByRole("dialog", { name: "Review drying session" })).getByText("Session peak 48 W · 0.21 kWh"),
+  ).toBeTruthy();
   await user.click(button("Add spools"));
   await user.click(button("Save changes"));
-  expect(screen.getByRole("alert").textContent).toMatch(/at least one spool/);
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("no_spools");
   await user.click(button("Add a spool"));
   const query = await screen.findByRole("searchbox", { name: "Find a spool" });
   await user.type(query, "No match");
@@ -106,14 +108,14 @@ test("a corrected session allows repeated disjoint visits, not overlaps or out-o
   await user.click(button(/Whole session/));
   fireEvent.change(field("Out at"), { target: { value: "2026-01-06T17:00" } });
   await user.click(button("Save"));
-  expect(screen.getByRole("alert").textContent).toMatch(/within the session/);
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("outside_session");
   fireEvent.change(field("Out at"), { target: { value: "2026-01-03T17:00" } });
   await user.click(button("Save"));
   await user.click(button("Add a spool"));
   const picker = within(screen.getByRole("dialog", { name: "Add a spool to this session" }));
   await user.click(picker.getByRole("button", { name: /Aqua Blue · K7Q2M/ }));
   await user.click(button("Save"));
-  expect(screen.getByRole("alert").textContent).toMatch(/overlap/);
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("overlap");
   fireEvent.change(field("In from"), { target: { value: "2026-01-04T12:00" } });
   await user.click(button("Save"));
   expect(screen.getAllByRole("button", { name: /Part of the session/ })).toHaveLength(2);
@@ -147,7 +149,7 @@ test("discard uses the revision the user saw, not a revision delivered while con
   await changed();
   api.route(`DELETE ${path}`, { status: 409 });
   await user.click(button("Discard session"));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/reopen/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("conflict");
   expect(button("Discard session")).toHaveProperty("disabled", true);
   expect(api.sent("DELETE", path)[0]?.query).toBe(`?revision=${session.revision}`);
   await user.click(button("Cancel"));

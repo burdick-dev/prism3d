@@ -73,7 +73,7 @@ test("Workspace leads to an empty list", async () => {
   api.route("GET /api/projects/library", { body: { projects: [] } });
   await user.click(await screen.findByRole("link", { name: "Print uploads" }));
   expect(await screen.findByText("No print uploads yet.")).toBeTruthy();
-  expect(document.title).toContain("Workspace");
+  expect(document.title).toBe("Workspace · Prism3D");
   expect(await heading("Your print uploads")).toBe(document.activeElement as HTMLElement);
 });
 
@@ -187,7 +187,7 @@ test("a lost upload is sent again as the same upload", async () => {
   const { api, click } = open(list(), "/workspace/uploads");
   api.route(`POST ${path}`, () => Promise.reject(new TypeError("offline")));
   await choose();
-  expect((await screen.findByRole("alert")).textContent).toContain("Upload didn't finish. clip.gcode wasn't queued.");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unfinished");
   api.route(`POST ${path}`, { status: 503, body: { error: "Project storage is unavailable." } });
   await click("Upload again");
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Project storage is unavailable."));

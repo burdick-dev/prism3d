@@ -40,7 +40,7 @@ test("a failed read offers a retry, including when no tokens have been made", as
   const user = userEvent.setup();
   const api = fakeApi({ [`GET ${path}`]: { status: 500 } });
   render(<OverlayTokens printers={[]} />);
-  expect((await screen.findByRole("alert")).textContent).toContain("Could not read overlay tokens");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
   api.route(`GET ${path}`, { body: { tokens: [] } });
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("No overlay tokens yet.")).toBeTruthy();
@@ -64,7 +64,7 @@ test("revocation needs confirmation, keeps the dialog on failure and refreshes o
 
   await user.click(revoke);
   await user.click(screen.getByRole("button", { name: "Revoke link" }));
-  expect((await screen.findByRole("alert")).textContent).toContain("Could not revoke");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("revoke_failed");
   api.route(`DELETE ${path}/one`, () => {
     item.revoked = true;
     return { status: 204 };

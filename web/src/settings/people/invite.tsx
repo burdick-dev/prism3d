@@ -32,7 +32,7 @@ export function Invite({
         </Button>
       </div>
       {created ? (
-        <div className="invite-code" role="status" ref={result}>
+        <div className="invite-code" role="status" data-code="invite" ref={result}>
           <p>
             Give this code to the person you are inviting. It works once, until {day(created.expires_at)}, and is not
             shown again.

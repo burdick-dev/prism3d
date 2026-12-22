@@ -8,9 +8,10 @@ import { References } from "./references";
 import "./plate-check.css";
 
 function Problem({ error, reload }: { error: Error; reload?: () => void }) {
+  const { code, message } = failure(error);
   return (
-    <Banner>
-      {failure(error)}{" "}
+    <Banner code={code}>
+      {message}{" "}
       {reload && (
         <Button variant="secondary" onClick={reload}>
           Reload

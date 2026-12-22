@@ -36,7 +36,9 @@ export function EnginePicker({ catalog, save, cancel, saved }: PickerProps) {
       </p>
       <CatalogNotice catalog={catalog} />
       <EngineOptions catalog={catalog} draft={draft} disabled={locked} />
-      {save.isError && <Banner>Could not save SearXNG engines. Try saving again or reload the engine list.</Banner>}
+      {save.isError && (
+        <Banner code="save_failed">Could not save SearXNG engines. Try saving again or reload the engine list.</Banner>
+      )}
       <p role="status">{draft.chosen.length} selected. Save is off while nothing is ticked.</p>
       <PickerActions catalog={catalog} save={save} saveDisabled={saveDisabled} cancel={cancel} />
     </form>

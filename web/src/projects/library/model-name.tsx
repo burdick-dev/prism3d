@@ -46,6 +46,7 @@ function NameDialog({ projectId, model, dismiss }: Props & { dismiss: () => void
       action={action}
       status={save.isPending ? "Saving model…" : undefined}
       message={save.error?.message}
+      code={save.error ? "save_failed" : undefined}
       submit={name && !tooLong ? submit : undefined}
       reset={save.reset}
       dismiss={dismiss}

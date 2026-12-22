@@ -589,7 +589,7 @@ describe("My spools’ place filter when other filters change", () => {
     open("/filament/spools?place=Z99");
     const picker = await screen.findByRole("combobox", { name: "Place" });
     expect(shown()).toEqual([]);
-    expect(within(picker).getByRole("option", { selected: true }).textContent).toContain("Z99");
+    expect(within(picker).getByRole("option", { selected: true }).textContent).toBe("No spools at Z99");
     await user.selectOptions(picker, "All places");
     expect(shown()).toHaveLength(16);
   });

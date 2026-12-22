@@ -1,5 +1,4 @@
-import { Fragment, type ReactNode, useId, useState } from "react";
-import { Button } from "../../ui";
+import { Fragment, type ReactNode, useId } from "react";
 import { RevisionMap, revisionGroups } from "../browser/revision-map";
 import type { FileRevision, ProjectFile } from "../data/file-api";
 import { type Project, projectDownload } from "../data/library-api";
@@ -7,6 +6,7 @@ import { isPrintProject, projectPlates, projectSize } from "../data/project-pres
 import { PreviewAction } from "../preview/preview-action";
 import { TraceAction } from "../trace/trace-action";
 import { Lineage, useLineage } from "./lineage";
+import { OriginalDigest } from "./original-digest";
 import { RecordInputs } from "./record-inputs";
 import { RevisionOrigin } from "./revision-credit";
 import { RetentionPreview, RevisionPin } from "./revision-retention";
@@ -221,30 +221,5 @@ function OriginalDownload({ project }: { project: Project }) {
         Download original
       </a>
     </div>
-  );
-}
-
-function OriginalDigest({ sha256 }: { sha256: string }) {
-  const [status, setStatus] = useState("");
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(sha256);
-      setStatus("SHA-256 copied.");
-    } catch {
-      setStatus("Could not copy the SHA-256. Select the value and copy it manually.");
-    }
-  }
-
-  return (
-    <details className="library-file-meta">
-      <summary>SHA-256</summary>
-      <div className="project-chips">
-        <span>{sha256}</span>
-        <Button type="button" className="project-chip" onClick={() => void copy()}>
-          Copy SHA-256
-        </Button>
-        <p role="status">{status}</p>
-      </div>
-    </details>
   );
 }

@@ -32,7 +32,7 @@ test("floats only the media, with identity, print stats, light and the three vie
   expect(feed.getByRole("button", { name: "Close" })).toBeTruthy();
   const user = userEvent.setup();
   await user.click(feed.getByRole("button", { name: "Zoom in" }));
-  expect(feed.getByRole("img", { name: "Live camera" }).style.transform).toContain("scale(1.25)");
+  expect(feed.getByRole("img", { name: "Live camera" }).style.transform).toBe("translate(0px, 0px) scale(1.25)");
   await user.click(feed.getByRole("button", { name: "Light" }));
   expect(lightOn).toBe(true);
 });

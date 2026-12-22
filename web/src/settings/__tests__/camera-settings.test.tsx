@@ -125,7 +125,7 @@ test("a rejected camera save reloads the new profile without moving the edit to 
   });
   await user.selectOptions(mode, "Paused until played");
   const card = within(await screen.findByRole("region", { name: "Cameras view" }));
-  expect((await card.findByRole("alert")).textContent).toContain("profile changed");
+  expect((await card.findByRole("alert")).getAttribute("data-error")).toBe("profile_changed");
   expect((await liveFeeds()).value).toBe("limited");
   expect(maxFeeds().value).toBe("4");
   expect(frameRate().value).toBe("10");
@@ -152,7 +152,7 @@ test("a failed camera write preserves the saved settings and allows another edit
   const { api, user } = open({ [`PUT ${path}`]: { status: 503 } });
   await user.selectOptions(await liveFeeds(), "A set number");
   const card = within(screen.getByRole("region", { name: "Cameras view" }));
-  expect((await card.findByRole("alert")).textContent).toMatch(/Could not save/);
+  expect((await card.findByRole("alert")).getAttribute("data-error")).toBe("save_failed");
   expect((await liveFeeds()).value).toBe("all");
   expect(screen.queryByRole("combobox", { name: "Maximum live feeds" })).toBeNull();
 
@@ -185,7 +185,7 @@ test.each([
 ])("%s cannot become an editable camera preference", async (_label, invalid) => {
   open({ [`GET ${path}`]: { body: { ...defaults, ...invalid } } });
   const card = within(await screen.findByRole("region", { name: "Cameras view" }));
-  expect((await card.findByRole("alert")).textContent).toMatch(/Could not read/);
+  expect((await card.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
   expect(card.queryByRole("combobox", modeLabel)).toBeNull();
 });
 

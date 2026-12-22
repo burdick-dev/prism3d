@@ -3,7 +3,7 @@ import { DropZone } from "../../drop-zone";
 import { Banner, Button } from "../../ui";
 import type { SearchResult } from "../data/api";
 import { type Entry, entry, member, type Review } from "../data/import-review";
-import { designAccept, inspectSelection, type SelectedDesign } from "../data/import-selection";
+import { designAccept, inspectSelection, type SelectedDesign, SelectionProblem } from "../data/import-selection";
 import type { InboxSource, Library } from "../data/library-api";
 import { DISCOVER, LIBRARY, navigateProjects, WORKSPACE } from "../location";
 import { ProjectLink } from "../project-link";
@@ -14,8 +14,8 @@ import { RevisionImport } from "./revision-import";
 import "./intake.css";
 
 function check(files: ArrayLike<File>, folder: boolean) {
-  if (folder) return "Choose the files inside the folder or add a ZIP.";
-  if (!files.length) return "Drop files from your device, not a link.";
+  if (folder) return { code: "folder", message: "Choose the files inside the folder or add a ZIP." };
+  if (!files.length) return { code: "no_files", message: "Drop files from your device, not a link." };
   return null;
 }
 
@@ -42,13 +42,13 @@ export function useSelection(listing?: SearchResult) {
   const [review, update] = useState<Review>();
   const busy = useRef(false);
   const [reading, setReading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ code?: string; message: string }>();
 
   async function select(files: File[]) {
     if (busy.current) return;
     busy.current = true;
     setReading(true);
-    setError("");
+    setError(undefined);
     try {
       const selected = await inspectSelection(files);
       update(review ? append(review, selected) : selection(selected, listing));
@@ -77,18 +77,19 @@ export function useSelection(listing?: SearchResult) {
         onSelect={select}
       />
       {reading && <p role="status">Checking files on this device…</p>}
-      {error && <Banner>{error}</Banner>}
+      {error && <Banner code={error.code}>{error.message}</Banner>}
     </>
   );
   function inbox(source: InboxSource) {
-    setError("");
+    setError(undefined);
     update(selection([source], listing));
   }
   return { picker, reading, review, update, inbox };
 }
 
 function selectionError(cause: unknown) {
-  return cause instanceof Error ? cause.message : "Could not read the selected files.";
+  if (cause instanceof SelectionProblem) return { code: cause.code, message: cause.message };
+  return { message: cause instanceof Error ? cause.message : "Could not read the selected files." };
 }
 
 export function Intake({ library, focus }: { library: Library; focus: boolean }) {

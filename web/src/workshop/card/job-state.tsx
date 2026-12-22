@@ -16,7 +16,7 @@ export function StateLine({
   const step = printer.details?.preparing_step;
   return (
     <p className="job-state">
-      <span className={`state ${state}`}>
+      <span className={`state ${state}`} data-state={state}>
         <i aria-hidden="true" />
         {preparing ? "Preparing" : reachLabel(state)}
       </span>

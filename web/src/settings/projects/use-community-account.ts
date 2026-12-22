@@ -22,38 +22,52 @@ const returns: Record<string, string> = {
   stale,
 };
 
-type Feedback = { kind: "error" | "success"; message: string };
+/** `code` names an error for a test; the message is what a person reads. */
+type Feedback = { kind: "error" | "success"; message: string; code?: string };
 
 export function callbackNotice(values: string[]): Feedback | undefined {
   const [value, ...others] = values;
   if (value === undefined || others.length) return;
   // Even a `connected` return is not evidence of a grant. Only show the status read from Settings.
   const message = Object.hasOwn(returns, value) ? returns[value] : undefined;
-  if (message !== undefined) return { kind: "error", message };
+  if (message !== undefined) return { kind: "error", message, code: value };
   return undefined;
 }
 
-function failure(error: unknown) {
-  if (!(error instanceof AccountError)) return "Could not reach MyMiniFactory. Try again.";
-  const messages: Record<number, string> = {
-    401: signIn,
-    409: stale,
-    410: "The MyMiniFactory connection is no longer active. Check its current status.",
-    429: limited,
+function failure(error: unknown): Feedback {
+  const kind = "error";
+  if (!(error instanceof AccountError)) {
+    return { kind, code: "unreachable", message: "Could not reach MyMiniFactory. Try again." };
+  }
+  const known: Record<number, Feedback> = {
+    401: { kind, code: "signed_out", message: signIn },
+    409: { kind, code: "stale", message: stale },
+    410: {
+      kind,
+      code: "inactive",
+      message: "The MyMiniFactory connection is no longer active. Check its current status.",
+    },
+    429: { kind, code: "limited", message: limited },
   };
-  return messages[error.status] ?? "Could not update the MyMiniFactory connection. Try again.";
+  return (
+    known[error.status] ?? {
+      kind,
+      code: "update_failed",
+      message: "Could not update the MyMiniFactory connection. Try again.",
+    }
+  );
 }
 
 function result({ action, revision }: Change, account: CommunityAccount): Feedback | undefined {
   if (action === "disconnect") {
-    if (account.status !== "not_connected") return { kind: "error", message: stale };
+    if (account.status !== "not_connected") return { kind: "error", message: stale, code: "stale" };
     return { kind: "success", message: `Disconnected in Prism3D. ${revocation}` };
   }
   return testResult(account, revision);
 }
 
 function testResult(account: CommunityAccount, revision: string): Feedback | undefined {
-  if (account.revision !== revision) return { kind: "error", message: stale };
+  if (account.revision !== revision) return { kind: "error", message: stale, code: "stale" };
   return account.status === "connected" ? { kind: "success", message: "Connection test passed." } : undefined;
 }
 
@@ -108,7 +122,7 @@ export function useCommunityAccount(initialNotice?: Feedback) {
         },
         onError: (error) => {
           if (error instanceof AccountError && error.status === 401) signInToSettings();
-          setNotice({ kind: "error", message: failure(error) });
+          setNotice(failure(error));
         },
         onSettled: () => setDialog(undefined),
       },
@@ -130,7 +144,7 @@ export type AccountState = ReturnType<typeof useCommunityAccount>;
 
 export function loadProblem(error: Error) {
   const status = error instanceof AccountError ? error.status : undefined;
-  if (status === 401) return { message: signIn, retry: false };
-  if (status === 429) return { message: limited, retry: true };
-  return { message: "Could not load the MyMiniFactory connection.", retry: true };
+  if (status === 401) return { code: "signed_out", message: signIn, retry: false };
+  if (status === 429) return { code: "limited", message: limited, retry: true };
+  return { code: "load_failed", message: "Could not load the MyMiniFactory connection.", retry: true };
 }

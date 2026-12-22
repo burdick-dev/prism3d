@@ -7,10 +7,17 @@ import "./working-directory.css";
 
 type Publication = ReturnType<typeof useWorkingDirectory>;
 
-function statusText({ status, publish }: Publication) {
-  if (publish.isPending) return "Publishing…";
-  if (status.isError) return "Status unavailable";
-  return status.data?.ready ? "Up to date at last publish" : "Update pending";
+const statusText = {
+  publishing: "Publishing…",
+  unavailable: "Status unavailable",
+  ready: "Up to date at last publish",
+  pending: "Update pending",
+};
+
+function statusOf({ status, publish }: Publication): keyof typeof statusText {
+  if (publish.isPending) return "publishing";
+  if (status.isError) return "unavailable";
+  return status.data?.ready ? "ready" : "pending";
 }
 
 export function WorkingDirectory({ project, status, publish }: PanelProps) {
@@ -33,10 +40,13 @@ type PanelProps = Publication & { project: Project };
 function DirectoryPanel({ project, status, publish }: PanelProps) {
   const title = useId();
   const data = status.data;
+  const state = statusOf({ status, publish });
   if (data && data.location_id !== project.location_id) {
     return (
       <section aria-label="Working directory">
-        <Banner>The storage location has changed. Reload this project to see its working directory.</Banner>
+        <Banner code="location_changed">
+          The storage location has changed. Reload this project to see its working directory.
+        </Banner>
       </section>
     );
   }
@@ -46,7 +56,9 @@ function DirectoryPanel({ project, status, publish }: PanelProps) {
         <h3 id={title} className="library-subtitle">
           Working directory
         </h3>
-        <span role="status">{statusText({ status, publish })}</span>
+        <span role="status" data-state={state}>
+          {statusText[state]}
+        </span>
       </header>
       {data && (
         <dl>
@@ -88,14 +100,14 @@ function PublishDirectory({ status, publish }: Publication) {
       <Button type="button" variant="secondary" disabled={publish.isPending} onClick={() => publish.mutate()}>
         {status.data?.published ? "Retry update" : "Prepare working directory"}
       </Button>
-      {publish.isError && <Banner>{publishError(publish.error)}</Banner>}
+      {publish.isError && <PublishFailure error={publish.error} />}
     </>
   );
 }
 
-function publishError(error: Error) {
+function PublishFailure({ error }: { error: Error }) {
   if (error instanceof LibraryReadError && error.status === 409) {
-    return "An existing file blocks publication. Move it aside and try again.";
+    return <Banner code="file_blocks">An existing file blocks publication. Move it aside and try again.</Banner>;
   }
-  return "The working directory is unavailable. Try again later.";
+  return <Banner code="unavailable">The working directory is unavailable. Try again later.</Banner>;
 }

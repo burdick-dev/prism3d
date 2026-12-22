@@ -164,7 +164,7 @@ function Finish({ name, code, session, close, cancel, failed }: Props & { cancel
         Target: {targetText(session)}. Finishing early or late changes the actual duration, not the plan. Nothing is
         sent to the dryer.
       </p>
-      {(error || change.error) && <Banner>{error || change.error}</Banner>}
+      {(error || change.error) && <Banner code={error ? "finish" : change.code}>{error || change.error}</Banner>}
       <div className="spool-actions">
         <button type="button" className="pill secondary" disabled={change.busy} onClick={cancel}>
           Cancel

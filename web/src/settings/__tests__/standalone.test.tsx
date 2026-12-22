@@ -325,5 +325,5 @@ test("missing responses from configured standalone services are errors, not a di
 test("an expired standalone session returns to Filament after sign-in", async () => {
   const { api } = open({ path: filament });
   api.route(`GET ${clients}`, { status: 401 });
-  await waitFor(() => expect(api.navigations()).toContain(`/login?next=${encodeURIComponent(filament)}`));
+  await waitFor(() => expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(filament)}`]));
 });

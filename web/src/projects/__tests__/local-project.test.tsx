@@ -89,7 +89,7 @@ test.each([{ summary: true }, { summary: false }])("mesh preview uses original (
   expect(row.getByText("Revision 1 · Local upload")).toBeTruthy();
   await user.click(row.getByRole("button", { name: /Preview bracket.obj/ }));
   const dialog = within(await screen.findByRole("dialog", { name: /Preview bracket.obj/ }));
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/not available/);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("not_available");
   expect(dialog.getByRole("link", { name: "Download original" }).getAttribute("href")).toBe(exact);
 });
 
@@ -167,7 +167,7 @@ test("My Designs opens the local project and resolves its exact first revision",
   await user.click(await screen.findByRole("button", { name: "File revision" }));
   await user.selectOptions(await screen.findByRole("combobox", { name: "File revision" }), "import");
   const preview = await screen.findByRole("region", { name: "Selection" });
-  expect(preview.textContent).toContain("Clamp · bracket.step, revision 1 · 2 kB");
+  expect(within(preview).getByText("Clamp · bracket.step, revision 1 · 2 kB")).toBeTruthy();
 });
 
 test.each([{ digest: true }, { digest: false }])("snapshot uses original (digest: $digest)", async ({ digest }) => {

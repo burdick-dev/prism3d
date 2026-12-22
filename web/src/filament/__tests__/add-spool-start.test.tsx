@@ -19,7 +19,7 @@ test("My spools' Add a spool asks how to start", async () => {
   const start = screen.getByRole("region", { name: "How would you like to start?" });
   const invoice = within(start).getByRole("link", { name: /^Add from invoice/ });
   expect(invoice.getAttribute("href")).toBe("/filament/invoice");
-  expect(invoice.textContent).toContain("PDF, receipt image or order email · Review every line");
+  expect(invoice.getAttribute("data-accepts")).toBe("images");
   expect(
     within(start)
       .getByRole("link", { name: /^Choose from catalog/ })

@@ -34,15 +34,17 @@ export function PrintHistorySettings() {
       {policy.isPending && <p role="status">Loading the recording threshold…</p>}
       {policy.isError && (
         <>
-          <Banner>Could not read the current recording threshold. Try again before making changes.</Banner>
+          <Banner code="read_failed">
+            Could not read the current recording threshold. Try again before making changes.
+          </Banner>
           <Button type="button" variant="secondary" disabled={policy.isFetching} onClick={() => void policy.refetch()}>
             Try again
           </Button>
         </>
       )}
-      {save.isError && <Banner>Could not save the recording threshold. Try again.</Banner>}
+      {save.isError && <Banner code="save_failed">Could not save the recording threshold. Try again.</Banner>}
       {save.data === "changed" && !policy.isError && (
-        <Banner>The recording threshold changed elsewhere. Review it before trying again.</Banner>
+        <Banner code="changed">The recording threshold changed elsewhere. Review it before trying again.</Banner>
       )}
       {current && (
         <>

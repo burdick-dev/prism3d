@@ -7,20 +7,32 @@ import { type Model, readModels } from "./api";
 export type Listing =
   | { state: "reading" }
   | { state: "listed"; models: Model[] }
-  | { state: "failed"; manage: string | null };
+  | { state: "failed"; reason: Reason; manage: string | null };
+
+/** Why a list was not read. Only "unreachable" can be resolved by reading again. */
+type Reason = "gone" | "settings_key" | "sign_in_again" | "key_refused" | "unreachable";
 
 function listing(result: Result<Model[]>): Listing {
   if (result.ok) return { state: "listed", models: result.data };
-  return { state: "failed", manage: connectionProblem(result) };
+  return { state: "failed", ...connectionProblem(result) };
 }
 
 /** Only temporary discovery failures can be resolved by retrying the same request. */
-function connectionProblem({ status, code }: Extract<Result<Model[]>, { ok: false }>) {
-  if (status === 404) return "This provider is no longer available. Connect a provider in General.";
-  if (status === 409) return settingsKeyHelp;
-  if (code === "sign_in_again" || code === "plan_not_shared") return "Sign in again or connect another provider.";
-  if (code === "key_refused") return "The provider refused the saved key, so its models are not listed.";
-  return null;
+function connectionProblem({ status, code }: Extract<Result<Model[]>, { ok: false }>): {
+  reason: Reason;
+  manage: string | null;
+} {
+  if (status === 404) {
+    return { reason: "gone", manage: "This provider is no longer available. Connect a provider in General." };
+  }
+  if (status === 409) return { reason: "settings_key", manage: settingsKeyHelp };
+  if (code === "sign_in_again" || code === "plan_not_shared") {
+    return { reason: "sign_in_again", manage: "Sign in again or connect another provider." };
+  }
+  if (code === "key_refused") {
+    return { reason: "key_refused", manage: "The provider refused the saved key, so its models are not listed." };
+  }
+  return { reason: "unreachable", manage: null };
 }
 
 /** The model lists of the connections `ids`, read while `enabled`; each failed one can be read again. */

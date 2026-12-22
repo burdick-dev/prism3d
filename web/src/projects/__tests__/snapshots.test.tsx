@@ -123,7 +123,7 @@ test("a reader can download a ZIP and inspect historical credits despite legacy 
   expect(older.getByRole("row", { name: "Creator River Unknown" })).toBeTruthy();
   const source = older.getByRole("link", { name: "Open listing on Printables" });
   expect(source.getAttribute("href")).toBe(attribution.user.source_url);
-  expect(source.getAttribute("rel")).toContain("noreferrer");
+  expect(source.getAttribute("rel")).toBe("noreferrer");
   expect(source.getAttribute("target")).toBe("_blank");
   expect(older.getByRole("row", { name: "Profile author Unknown Sam" })).toBeTruthy();
   expect(section.queryByText(/permission|ZIP export:/i)).toBeNull();
@@ -135,7 +135,7 @@ test("a missing snapshot never displays the previous selection or upstream error
   await section.findByRole("link", { name: "Download ZIP" });
   api.route(`GET ${path}/later`, { status: 404, body: { error: "private server path" } });
   await user.click(section.getByRole("button", { name: "View snapshot Second assembly" }));
-  expect((await section.findByRole("alert")).textContent).toMatch(/unavailable/i);
+  expect((await section.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
   expect(section.queryByText(/private server path/)).toBeNull();
   expect(section.queryByRole("link", { name: "Download ZIP" })).toBeNull();
   api.route(`GET ${path}/later`, { body: { ...saved, ...alternate } });

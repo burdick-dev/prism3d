@@ -57,7 +57,7 @@ async function download(page: Page, name: string) {
 
 async function expectProjectDownloads(page: Page, source: { name: string; buffer: Buffer }, expectedParts: Unzipped) {
   const rebuilt = await download(page, "Download 3MF");
-  expect(rebuilt.url()).toMatch(/\/download$/);
+  expect(new URL(rebuilt.url()).pathname.split("/").at(-1)).toBe("download");
   expect(rebuilt.suggestedFilename()).toBe(source.name);
   expect(unzipSync(await buffer(await rebuilt.createReadStream()))).toEqual(expectedParts);
 
@@ -248,7 +248,7 @@ test("MakerWorld keeps the profile link and only visits the site on a user actio
   await expect(dialog.getByText(/permission to store/)).toHaveCount(0);
   const zone = dialog.getByRole("group", { name: "Design files" });
   await zone.drop({ data: { "text/uri-list": url } });
-  await expect(dialog.getByRole("alert")).toContainText("not a link");
+  await expect(dialog.getByRole("alert")).toHaveAttribute("data-error", "no_files");
   await zone.drop({ files: clipFile("community.3mf") });
   await expect(dialog.getByText(url, { exact: false })).toBeVisible();
   await dialog.getByRole("button", { name: "Save to Library" }).click();
@@ -295,11 +295,11 @@ test("dropping a Discover 3MF keeps its listing and retries a lost response with
   const zone = dialog.getByRole("group", { name: "Design files" });
   await expect(dialog.getByRole("button", { name: "Choose files" })).toBeEnabled();
   await zone.drop({ data: { "text/uri-list": listing } });
-  await expect(dialog.getByRole("alert")).toContainText("not a link");
+  await expect(dialog.getByRole("alert")).toHaveAttribute("data-error", "no_files");
   const firstSaveStatus = await loseFirstSaveResponse(
     page,
     async () => {
-      await expect(dialog.getByRole("status")).toContainText("Saving");
+      await expect(dialog.getByRole("status")).toBeVisible();
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await expect(dialog).toBeVisible();
@@ -391,8 +391,13 @@ test("correcting a rejected title preserves the Inbox file and listing", async (
   const title = page.getByLabel("Project name", { exact: true });
   await title.fill("x".repeat(4097));
   const save = page.getByRole("button", { name: "Save project", exact: true });
+  const answered = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" && new URL(response.url()).pathname.split("/").includes("library"),
+  );
   await save.click();
-  await expect(page.getByRole("alert")).toHaveText("Import text fields must be at most 4096 bytes.");
+  expect((await answered).status()).toBe(422);
+  await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByText("hook.3mf", { exact: true })).toBeVisible();
   await title.fill("Corrected Inbox hook");
   await save.click();
@@ -585,7 +590,7 @@ test("an import publishes its working directory and keeps project.json current",
   const clip = await importClip(page, "assembly.3mf", "Desk bracket");
   const panel = page.getByRole("region", { name: "Working directory" });
   await expect(panel.getByText(/^Projects\/Desk bracket \[[a-f0-9]{12}\]$/)).toBeVisible();
-  await expect(panel.getByRole("status")).toContainText(/up to date at last publish/i);
+  await expect(panel.getByRole("status")).toHaveAttribute("data-state", "ready");
   const initial = await downloadManifest(page);
   expect(initial.files).toMatchObject([
     {
@@ -739,10 +744,16 @@ async function previewMesh(page: Page, file: string, count: string) {
   await expect(trigger).toBeFocused();
 }
 
+/** The id of the project whose page is open. */
+function projectIdOf(page: Page) {
+  return new URL(page.url()).pathname.split("/").at(-1) ?? "";
+}
+
 // Only touch the disposable test drive from e2e/compose.yaml, never a host
 // path. Pass the editor's bytes on stdin, not through a shell.
-function editOnTestDrive(directory: string, content: Buffer) {
-  expect(directory).toMatch(/^Projects\/Clip to move \[[a-f0-9]{12}\]$/);
+function editOnTestDrive(directory: string, projectId: string, content: Buffer) {
+  // The folder is named for the project's title and the first six bytes of its id.
+  expect(directory).toBe(`Projects/Clip to move [${projectId.replaceAll("-", "").slice(0, 12)}]`);
   const container = `${process.env["COMPOSE_PROJECT_NAME"] ?? "prism3d-e2e"}-projects-1`;
   const mounts = execFileSync("docker", ["inspect", "--format", "{{json .HostConfig.Tmpfs}}", container]);
   expect(JSON.parse(mounts.toString())).toHaveProperty("/mnt/archive");
@@ -756,7 +767,7 @@ async function reviewExternalEdit(page: Page) {
   const working = page.getByRole("region", { name: "Working directory" });
   const directory = await working.getByText(/^Projects\//).textContent();
   const edited = clipMesh(28).buffer;
-  editOnTestDrive(directory ?? "", edited);
+  editOnTestDrive(directory ?? "", projectIdOf(page), edited);
   await page.reload();
   const changes = page.getByRole("region", { name: "External changes" });
   const row = changes.getByRole("group", { name: "Models/Model 1/clip.obj", exact: true });
@@ -796,21 +807,27 @@ async function saveCapturePolicy(page: Page, projectId: string) {
 
   const project = editor.getByRole("combobox", { name: "Project", exact: true });
   await project.selectOption(projectId);
-  await expect(project.getByRole("option", { selected: true })).toHaveText(/^Clip to move/);
+  await expect(project).toHaveValue(projectId);
   await editor.getByRole("combobox", { name: "File kind" }).selectOption("mesh");
   await editor.getByRole("combobox", { name: "Capture" }).selectOption("every");
   await editor.getByRole("combobox", { name: "Retention" }).selectOption("last");
   await editor.getByRole("spinbutton", { name: /Amount/ }).fill("1");
   await editor.getByRole("combobox", { name: "History display" }).selectOption("sessions");
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() !== "GET" &&
+      new URL(response.url()).pathname.split("/").includes("revision-policies"),
+  );
   await editor.getByRole("button", { name: "Save policy" }).click();
-  await expect(editor.getByRole("status")).toHaveText("Policy saved.");
+  expect((await saved).status()).toBe(200);
+  await expect(editor.getByRole("status")).toBeVisible();
   expect(await editor.evaluate((form) => form.scrollWidth - form.clientWidth)).toBeLessThanOrEqual(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 }
 
 async function captureExternalEdit(page: Page, directory: string) {
   const detail = page.url();
-  const projectId = new URL(detail).pathname.split("/").at(-1) ?? "";
+  const projectId = projectIdOf(page);
   const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
   await expectNoRevisionPolicyEditor(page);
   await page.goto("/projects/library");
@@ -830,7 +847,7 @@ async function captureExternalEdit(page: Page, directory: string) {
   await expect(changes.getByRole("button", { name: "Scan again" })).toBeEnabled();
   await expect(changes.getByText(/Automatic capture is on/)).toBeVisible();
   const third = clipMesh(34).buffer;
-  editOnTestDrive(directory, third);
+  editOnTestDrive(directory, projectId, third);
   await page.reload();
   const captured = page.getByRole("group", { name: "clip.obj, revision 3", exact: true });
   await expect(captured.getByText(/Captured automatically/)).toBeVisible();
@@ -859,7 +876,10 @@ test("a filesystem becomes the default, then an explicit move enables external e
   await expect(archive.getByText("Default", { exact: true })).toBeVisible();
   await page.goto("/projects/library/import?source=listing");
   const target = page.getByRole("combobox", { name: "Save to" });
-  await expect(target.locator("option:checked")).toContainText("Design Archive");
+  // The chosen location is named first, then what marks it, such as being the default.
+  await expect
+    .poll(async () => (await target.locator("option:checked").textContent())?.split(" · ")[0])
+    .toBe("Design Archive");
   const archiveId = await target.inputValue();
 
   await page.goto(detail);

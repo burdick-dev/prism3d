@@ -20,7 +20,7 @@ for (const width of [390, 1356]) {
     await signIn(page);
     const warning = page.getByRole("status", { name: "Automatic plate check" });
     await expect(warning).toContainText("Possible obstruction");
-    await expect(warning).toContainText("Inspect in person when safe");
+    await expect(warning.getByRole("paragraph")).toHaveAttribute("data-warning", "true");
     await expect(warning.getByRole("button")).toHaveCount(0);
     await expect(page.getByText("Heating the bed")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

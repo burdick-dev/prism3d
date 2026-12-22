@@ -91,11 +91,11 @@ test("a malformed save or unavailable destination never changes the displayed de
   const { user, storage, row } = await openSettings();
   const change = await storage.findByRole("button", { name: "Make default" });
   await user.click(change);
-  expect((await storage.findByRole("alert")).textContent).toMatch(/could not save/i);
+  expect((await storage.findByRole("alert")).getAttribute("data-error")).toBe("save_failed");
   expect(row(bundled.name).getByText("Default")).toBeTruthy();
   api.route(`PUT ${path}`, { status: 422, body: { error: "private upstream message" } });
   await user.click(change);
-  expect((await storage.findByRole("alert")).textContent).toMatch(/unavailable/i);
+  expect((await storage.findByRole("alert")).getAttribute("data-error")).toBe("make_default_invalid");
   expect(storage.queryByText(/private upstream/i)).toBeNull();
   expect(row(bundled.name).getByText("Default")).toBeTruthy();
 });
@@ -208,9 +208,9 @@ test("an inaccessible server folder keeps its draft and shows no private path", 
   expect(save).toHaveProperty("disabled", true);
   expect(dialog.getByRole("button", { name: "Cancel" })).toHaveProperty("disabled", true);
   reply.resolve({ status: 422, body: { error: "No access to /private/archive" } });
-  const problem = (await dialog.findByRole("alert")).textContent;
-  expect(problem).toMatch(/server folder/i);
-  expect(problem).not.toMatch(/private/);
+  const problem = await dialog.findByRole("alert");
+  expect(problem.getAttribute("data-error")).toBe("add_filesystem_invalid");
+  expect(problem.textContent).not.toMatch(/private/); // allow-text-assert: proves the server's private path is absent
   expect(dialog.getByLabelText("Name")).toHaveProperty("value", "Archive");
   expect(save).toHaveProperty("disabled", false);
 });
@@ -273,9 +273,9 @@ test("a failed access test keeps the draft for correction without echoing secret
   await user.type(dialog.getByLabelText("Region"), "eu-west-1");
   await enterCredentials(page);
   await user.click(dialog.getByRole("button", { name: "Test and save" }));
-  const message = (await dialog.findByRole("alert")).textContent;
-  expect(message).toMatch(/could not test and save/i);
-  expect(message).not.toMatch(/example-id|example-secret/);
+  const alert = await dialog.findByRole("alert");
+  expect(alert.getAttribute("data-error")).toBe("add_s3_invalid");
+  expect(alert.textContent).not.toMatch(/example-id|example-secret/); // allow-text-assert: proves the credentials are absent
   expect(dialog.getByLabelText("Bucket")).toHaveProperty("value", "workshop-files");
   expect(dialog.getByLabelText("Access key ID")).toHaveProperty("value", credentials.access_key_id);
   expect(dialog.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
@@ -306,11 +306,11 @@ test("a conflict locks writes until a successful reload discards the draft and r
   await user.type(dialog.getByLabelText("Bucket"), "workshop-files");
   await enterCredentials(page);
   await user.click(dialog.getByRole("button", { name: "Test and save" }));
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/changed.*in use/i);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("conflict");
   expect(dialog.getByRole("button", { name: "Test and save" })).toHaveProperty("disabled", true);
   api.route(`GET ${path}`, { status: 500 });
   await user.click(dialog.getByRole("button", { name: "Reload storage settings" }));
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/could not reload/i);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("reload_failed");
   expect(dialog.getByLabelText("Access key ID")).toHaveProperty("value", credentials.access_key_id);
   expect(dialog.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
   api.route(`GET ${path}`, { body: { ...settings, roots: [], can_add_s3: false, locations: [bundled, folder] } });
@@ -467,7 +467,7 @@ test("a location that becomes busy cannot be removed after reloading the conflic
   const dialog = await manage(page, folder.name);
   await user.click(dialog.getByRole("button", { name: "Remove location" }));
   await user.click(storage.getByRole("button", { name: "Remove" }));
-  expect((await storage.findByRole("alert")).textContent).toMatch(/in use/i);
+  expect((await storage.findByRole("alert")).getAttribute("data-error")).toBe("conflict");
   api.route(`GET ${path}`, { body: { ...settings, roots: [], locations: [bundled, { ...folder, in_use: true }] } });
   await user.click(storage.getByRole("button", { name: "Reload storage settings" }));
   expect((await manage(page, folder.name)).queryByRole("button", { name: "Remove location" })).toBeNull();

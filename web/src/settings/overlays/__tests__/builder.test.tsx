@@ -21,8 +21,8 @@ const check = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", {
 test("if the clipboard is denied, the URL is selected for manual copy", async () => {
   const input = document.createElement("input");
   input.value = "example";
-  const message = await copyUrl(input, { writeText: () => Promise.reject(new Error("denied")) });
-  expect(message).toContain("Copy the selected URL");
+  const outcome = await copyUrl(input, { writeText: () => Promise.reject(new Error("denied")) });
+  expect(outcome).toBe("manual");
   expect(input.selectionStart).toBe(0);
   expect(input.selectionEnd).toBe(input.value.length);
 });
@@ -105,7 +105,7 @@ test("confirming scope creates a single-use display of the configured OBS URL", 
   fireEvent.change(screen.getByLabelText("Gradient end"), { target: { value: "#445566" } });
   await user.click(button("Create OBS link"));
   const dialog = screen.getByRole("dialog", { name: "Create OBS link" });
-  expect(dialog.textContent).toContain("1080 × 1920 · 10 fps");
+  expect(within(dialog).getByText("U1 · 1080 × 1920 · 10 fps")).toBeTruthy();
   expect(dialog.textContent).toContain("Camera video");
   expect(dialog.textContent).toContain(fieldLabels.file);
   expect(button("Create link").hasAttribute("disabled")).toBe(true);
@@ -156,7 +156,7 @@ test("a stale preview requires another confirmation and editing the scope remove
     await user.click(button("Create link"));
   }
   await submit();
-  expect((await screen.findByRole("alert")).textContent).toContain("printer or camera changed");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("printer_changed");
   expect(button("Create link").hasAttribute("disabled")).toBe(true);
   await user.click(button("Cancel"));
   api.route(`POST ${path}`, { status: 201, body: { id: "one", token: "sample" } });
@@ -177,7 +177,7 @@ test("a lost create response offers recovery, and leaving the builder discards a
   await user.click(await screen.findByRole("button", { name: "Create OBS link" }));
   await user.type(screen.getByRole("textbox", { name: "Label" }), "Studio");
   await user.click(button("Create link"));
-  expect((await screen.findByRole("alert")).textContent).toContain("Overlay tokens");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unconfirmed");
   api.route(`POST ${path}`, { status: 201, body: { id: "one", token: "sample" } });
   await user.click(button("Create link"));
   await screen.findByRole("textbox", { name: "OBS URL" });

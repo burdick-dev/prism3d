@@ -8,7 +8,7 @@ import { path, printers, vase, visit } from "./fixtures";
 test("reload recovers a failed read and offers capture setup when there are no recordings", async () => {
   const api = fakeApi();
   render(<Timelapses />);
-  expect((await screen.findByRole("alert")).textContent).toContain("load");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
   api.route(`GET ${path}`, { body: { printers, clips: [] } });
   await userEvent.click(screen.getByRole("button", { name: "Reload" }));
   await screen.findByText(/No timelapses/);

@@ -65,7 +65,9 @@ test("neither a changed outline nor a photo being inspected is discarded by the 
   expect(automatic().disabled).toBe(true);
   screen.getByText(/Save or discard the calibration draft/);
   await user.click(automatic());
-  expect(button("Corner 1").getAttribute("aria-description")).toContain("26% from left");
+  expect(button("Corner 1").getAttribute("aria-description")).toBe(
+    "26% from left, 25% from top. Move with the arrow keys.",
+  );
   expect(api.sent("POST", path)).toEqual([]);
   button("Corner 1").focus();
   await user.keyboard("{ArrowLeft}");
@@ -92,13 +94,13 @@ test("a rejected setting keeps the saved choice; a conflict reloads the serverâ€
   await click("Calibration");
   api.route(post, { status: 422 });
   await user.click(automatic());
-  expect((await screen.findByRole("alert")).textContent).toContain("Could not save automatic plate checks");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("automatic_invalid");
   expect(automatic().checked).toBe(true);
   expect(automatic().disabled).toBe(false);
 
   api.route(post, { status: 409 });
   await user.click(automatic());
-  expect((await screen.findByRole("alert")).textContent).toContain("Calibration changed");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("automatic_stale");
   expect(screen.queryByRole("checkbox", { name: label })).toBeNull();
   api.route(`GET ${path}`, { body: { ...empty, trigger: "review" } });
   await click("Reload");

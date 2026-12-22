@@ -73,7 +73,25 @@ Run `cargo test --locked -p filament-service --lib --test locations --test appli
 
 Use the same command with `assisted` instead of `automatic` for manual timing, targets, measured temperature, duplicate prevention and reconciliation with detection. The standalone browser scenario checks a timer without Home Assistant; the App scenario attaches power readings to an existing plan and a plan to a detected run. Neither uses live equipment.
 
-Run `sh scripts/check-filament-deployment.sh` to check [Compose, Helm and the shared Caddy policy](../guides/filament-standalone.md).
+### Package checks
+
+From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernetes 1.33 support, `jq`, Mike Farah's `yq` v4 and OpenSSL. These [alpha deployments](../guides/deployment.md) are separate from the Testcontainers databases used by `cargo test`.
+
+- `sh scripts/check-filament-deployment.sh` and `sh scripts/check-workshop-deployment.sh` validate Compose, lint and render the charts, check profile combinations, private ports, mounts, origin and Secret references, and reject incompatible settings. They do not contact a cluster.
+- `sh scripts/check-health-telemetry.sh` runs the pinned collector against synthetic HTTP failures and a private HTTPS OTLP receiver. No real collector is needed.
+- `sh scripts/check-package-recovery.sh` builds local images. With current builds already available, use `sh scripts/check-package-recovery.sh --images PRINTER_IMAGE FILAMENT_IMAGE`. Both runs use new, isolated Compose projects, replay the shipped workshop `0001` and standalone `0000` baselines, check inventory backfills and label codes through Caddy, recreate containers, restore a dump into an empty database and verify wrong-mode and forged-header denial. This checks schema upgrades, not a previously published image.
+
+Only with permission to create a disposable cluster, run the following **local Docker** test. It requires `kind` with Kubernetes 1.33 or later, `kubectl` and Docker with `save --platform`. Use non-`latest` local tags. The script creates a fresh single-node cluster with its own kubeconfig, never uses a current cluster, and removes the test cluster on exit. It installs both products in separate namespaces, tests an upgrade and restores into new Postgres instances with fresh claims. It does not install a TLS controller or contact phones, printers or Home Assistant.
+
+```sh
+docker compose --env-file /dev/null -p alpha -f compose.yaml build prism3d filament projects
+docker tag alpha-prism3d prism3d:alpha
+docker tag alpha-filament filament:alpha
+docker tag alpha-projects projects:alpha
+docker pull caddy:2-alpine
+docker pull postgres:17-alpine
+sh scripts/check-helm-sandbox.sh --create-kind prism3d:alpha filament:alpha projects:alpha
+```
 
 A test must not talk to a live workshop.
 

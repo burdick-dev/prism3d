@@ -1,0 +1,28 @@
+# Only synthetic GETs. A failed connection already yields zero for every
+# status class; don't export the raw error text (which can include addresses).
+receivers:
+  http_check:
+    collection_interval: 30s
+    targets:
+      - method: GET
+        timeout: 5s
+        endpoints:
+          - ${env:PRISM3D_HEALTH_URL}
+          - ${env:FILAMENT_HEALTH_URL}
+          - ${env:CADDY_HEALTH_URL}
+    metrics:
+      httpcheck.error:
+        enabled: false
+
+exporters:
+  otlp_http:
+    metrics_endpoint: https://${env:PRISM3D_OTLP_HOST}/v1/metrics
+
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    metrics:
+      receivers: [http_check]
+      exporters: [otlp_http]

@@ -1,0 +1,17 @@
+# Keep Projects but omit the private staging socket and the public queue route.
+services:
+  proxy:
+    environment:
+      WORKFLOW_PROFILE: without_workflow
+  prism3d:
+    volumes: !override
+      - prism3d_settings:/var/lib/prism3d/settings
+  projects:
+    environment:
+      PROJECT_STAGING_DIR: !reset null
+    volumes: !override
+      - project_storage_keys:/run/project-storage:ro
+      - project_storage_settings_keys:/run/project-settings:ro
+      - project_search_socket:/run/project-search:ro
+volumes:
+  project_staging: !reset null

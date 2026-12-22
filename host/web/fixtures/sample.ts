@@ -1,10 +1,13 @@
-import type { SampleInput, SampleResult } from "@prism3d/shared/sample-api";
-import { fakeSampleApi } from "../../../shared/web/__tests__/sample-api";
+import type { RuntimeOptions } from "@prism3d/shared/runtime";
 
-const demo: SampleResult = { status: "ready", name: "Demo record" };
+export const transport: Pick<RuntimeOptions, "fetch" | "openChanges"> = {
+  async fetch(url) {
+    if (url === "/api/sample/records/demo") return Response.json({ name: "Demo record" });
+    return new Response(null, { status: 404 });
+  },
+  openChanges: () => undefined,
+};
 
 export function configureSample(element: HTMLElement) {
-  const input: SampleInput = { api: fakeSampleApi(new Map([["demo", demo]])) };
-  Object.assign(element, input);
   element.setAttribute("record-id", "demo");
 }

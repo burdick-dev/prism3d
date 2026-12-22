@@ -140,11 +140,25 @@ The bare host reads the chosen app's **built** manifest. It uses an import map, 
 
 Use `createRenderRoot()` to return the element itself instead of Lit's default shadow root. The bare host registers published tags with the browser's shadow feature disabled, so it rejects both open and closed roots at placement. This is a browser check, not a TypeScript lint or a sandbox for app code.
 
+### Reading and writing through the runtime
+
+The document host calls `installRuntime` from `@prism3d/shared/runtime` once. It supplies the validated ingress prefix and installed app IDs and API directories separately from the apps' reachability. The import map points the host and published elements at the same runtime module, including its one copy of Query Core. A route layout does not install the runtime again.
+
+The host reads permissions with `readAccess` and publishes the current verified `{ epoch, access }` with `setSession`. On sign-out or lost access it supplies `null`. Changing the permission snapshot or epoch clears the old query client, closes its streams and cancels its reads. The preview exposes a profile, grant version and grants, not a cookie ID. The host advances the epoch on a known session replacement, even for the same profile; this cannot detect a silent cookie rotation with the same preview. The server still authorizes each request. Keep any existing app-specific precondition, such as Filament ingress's `X-Filament-If-Profile`, in the owning API adapter.
+
+An app defines its own `DataOwner`, resource keys, reads, and mutation outcomes. Keys are relative to the owner; the runtime prepends its ID. The app's `DataOwner` maps the named SSE notices it understands to resource key prefixes and uses the app's existing event endpoint. `open`, `error` and `reset` belong to the runtime. An event restarts matching in-flight reads; open and reset restart only the owner's active reads, including a first read with no answer yet. A drop keeps its queries stale until recovery. The browser handles ordinary SSE reconnects; the runtime replaces a terminally closed connection while it still has readers. Unsubscribe the last reader and the runtime closes the stream and cancels any pending reconnect.
+
+An element binds the current resource to a `ResourceController` in `willUpdate`. The controller releases its previous subscription on an input change or disconnect. Render the last answer while it refreshes, and show a freshness warning with that answer when the read fails. A missing app has a distinct result without any network request. Unchanged JSON data does not schedule another render.
+
+Mutations use the same owner-relative record key across all writes for that record. They return the app adapter's outcome and never retry automatically. The adapter decides which outcomes require refresh, and only a full answer can replace a matching read value. Sign-out or a switch rejects old pending writes locally; it cannot undo a request that already reached the service.
+
+This runtime does not migrate the existing Filament or Workshop clients. In particular, Workshop's `printer`/`removed` events carry list updates, not generic invalidation notices; the existing Workshop code still applies and replays those payloads as described in [ADR 0020](../adr/0020-server-data-and-change-stream.md#the-workshops-stream).
+
 ### Worked example: the bare-host sample
 
 [`apps/sample/web/manifest.json`](../../apps/sample/web/manifest.json) declares the demo route, sidebar entry and the published `sample-record` tag; Settings sections and app dependencies are empty. **Show sample-record** places an instance. Choosing it again places another instance without loading the module and stylesheet again.
 
-The host sets `record-id="demo"` for the simple identifier and assigns an `api` object as a property, not a serialized attribute. The element owns loading, empty, failed and signed-out states, and ignores stale reads when the ID changes or the element is removed. It emits `sample-record-selected` with `{ recordId }` on selection. A caller uses that event and the public inputs rather than reaching into the element's DOM or importing its files. The sample API is a fixture, not a runtime or a workshop API.
+The host sets `record-id="demo"` and supplies a fixture transport to the document runtime. The element owns loading, empty, failed and signed-out states, and ignores stale reads when the ID changes or the element is removed. It emits `sample-record-selected` with `{ recordId }` on selection. A caller uses that event and the public inputs rather than reaching into the element's DOM or importing its files. The sample resource and transport are test fixtures, not workshop APIs; remove them with the sample in [#558](https://github.com/burdick-dev/prism3d/issues/558), not the runtime.
 
 From the repository root, run `bun install --frozen-lockfile`, `bun run build:bare`, then `bun run --filter @prism3d/host preview --host 127.0.0.1`. Open the local URL printed by Vite. Run `bun run test:elements` for role/label tests. The build runs TypeScript, Lit template analysis, and dependency checks. `python3 -m tools.ci.lit_build` proves the build and lint gates reject broken examples in a disposable copy. None of these steps replaces or serves the existing builds under `web/`.
 

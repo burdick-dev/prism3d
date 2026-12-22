@@ -45,11 +45,17 @@ function reachesOtherElement(bundle: BundleGraph, entry: string, otherFolders: r
   return false;
 }
 
-function requireExternalLit(bundle: BundleGraph) {
+const bundledLit = /\/node_modules\/(?:lit|lit-html|lit-element|@lit|@lit-labs)\//;
+const bundledRuntime = /\/(?:shared\/web\/src\/runtime|node_modules\/@tanstack\/query-core)\//;
+
+function requireExternalSharedModules(bundle: BundleGraph) {
   for (const output of Object.values(bundle)) {
     if (output?.type !== "chunk") continue;
-    if (output.moduleIds.some((id) => /\/node_modules\/(?:lit|lit-html|lit-element|@lit|@lit-labs)\//.test(id))) {
+    if (output.moduleIds.some((id) => bundledLit.test(id))) {
       throw new Error("App bundles must use the host's Lit via the 'lit' import");
+    }
+    if (output.moduleIds.some((id) => bundledRuntime.test(id))) {
+      throw new Error("App bundles must use the host's runtime via '@prism3d/shared/runtime'");
     }
   }
 }
@@ -91,7 +97,7 @@ function publishApp(manifest: AppManifest, entries: ElementEntries): Plugin {
   return {
     name: "prism3d-publish-app",
     generateBundle(_options, bundle) {
-      requireExternalLit(bundle);
+      requireExternalSharedModules(bundle);
       const elements = manifest.elements.map(({ tag }) => emittedElement(bundle, tag, manifest.id, entries));
       const published = readPublishedApp({ ...manifest, elements });
       requirePublishedStyles(bundle, published.elements);
@@ -115,7 +121,7 @@ export function elementApp(root: string, source: unknown): UserConfig {
         fileName: (_format, tag) => `elements/${tag}.js`,
       },
       rolldownOptions: {
-        external: ["lit"],
+        external: ["lit", "@prism3d/shared/runtime"],
         output: { assetFileNames: "elements/[name][extname]" },
       },
     },

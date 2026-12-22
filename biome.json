@@ -39,7 +39,10 @@
     "enabled": true,
     "rules": {
       "style": {
-        "noDescendingSpecificity": "off"
+        "noDescendingSpecificity": "off",
+        "noDefaultExport": "error",
+        "noEnum": "error",
+        "noNamespace": "error"
       },
       "complexity": {
         "noExcessiveCognitiveComplexity": {
@@ -66,6 +69,16 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["**/*.config.ts", "e2e/global-setup.ts", "shared/web/dependency-cruiser.mjs"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDefaultExport": "off"
+          }
+        }
+      }
+    },
     {
       "includes": ["web/src/workshop/screen.tsx", "web/src/settings/providers/section.tsx"],
       "linter": {

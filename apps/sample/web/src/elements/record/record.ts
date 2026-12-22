@@ -5,7 +5,7 @@ import "./record.css";
 type View = SampleResult | { readonly status: "loading" };
 
 class SampleRecord extends LitElement {
-  static properties = {
+  static override properties = {
     recordId: { attribute: "record-id" },
     api: { attribute: false },
     view: { state: true },
@@ -21,22 +21,22 @@ class SampleRecord extends LitElement {
     this.view = { status: "empty" };
   }
 
-  protected createRenderRoot() {
+  protected override createRenderRoot() {
     return this;
   }
 
-  connectedCallback() {
+  override connectedCallback() {
     super.connectedCallback();
     // Reconnects need a new read even if both public inputs are unchanged.
     this.requestUpdate("recordId");
   }
 
-  disconnectedCallback() {
+  override disconnectedCallback() {
     this.read?.abort();
     super.disconnectedCallback();
   }
 
-  protected willUpdate(changes: ReadonlyMap<PropertyKey, unknown>) {
+  protected override willUpdate(changes: ReadonlyMap<PropertyKey, unknown>) {
     if (this.isConnected && (changes.has("recordId") || changes.has("api"))) void this.load();
   }
 
@@ -60,7 +60,7 @@ class SampleRecord extends LitElement {
     );
   }
 
-  protected render() {
+  protected override render() {
     switch (this.view.status) {
       case "ready":
         return html`<h2>${this.view.name}</h2><button type="button" @click=${this.select}>Select sample</button>`;

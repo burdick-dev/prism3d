@@ -3,7 +3,7 @@ import type { StorageLocation } from "../../projects/data/library-api";
 import { Button } from "../../ui";
 import "./revision-policies.css";
 
-const Editor = lazy(() => import("../../projects/policies/editor"));
+const Editor = lazy(() => import("../../projects/policies/editor").then(({ Editor }) => ({ default: Editor })));
 
 export function RevisionPolicies({ locations }: { locations: StorageLocation[] }) {
   const [open, setOpen] = useState(false);

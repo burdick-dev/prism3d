@@ -12,7 +12,6 @@ JOBS = (
     "rust",
     "web-build",
     "web",
-    "e2e",
     "coverage",
 )
 
@@ -21,6 +20,7 @@ def results(rust: bool, web: bool) -> dict[str, Any]:
     """Build the `needs` context a run reports when every job ends as the selection intends."""
     skipped = intended_skips(rust, web)
     jobs: dict[str, Any] = {name: {"result": "skipped" if name in skipped else "success"} for name in JOBS}
+    jobs["e2e"] = {"result": "skipped"}
     jobs["changes"] = {"result": "success", "outputs": {"rust": str(rust).lower(), "web": str(web).lower()}}
     return jobs
 
@@ -37,8 +37,10 @@ class Gate(unittest.TestCase):
             frozenset({"rust-lint", "rust-shard", "rust-build", "web-build", "e2e", "coverage"}),
         )
 
-    def test_a_web_only_change_still_requires_e2e_and_coverage(self) -> None:
-        self.assertEqual(intended_skips(rust=False, web=True), frozenset({"rust-lint", "rust-shard", "rust-build"}))
+    def test_a_web_only_change_with_local_only_e2e_still_requires_coverage(self) -> None:
+        jobs = results(False, True)
+        jobs["coverage"]["result"] = "skipped"
+        self.assertEqual(unexpected(jobs), [Unexpected("coverage", "skipped", "success")])
 
     def test_any_required_job_that_fails_is_cancelled_or_is_skipped_blocks_the_gate(self) -> None:
         for state in ("failure", "cancelled", "skipped"):

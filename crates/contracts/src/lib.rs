@@ -35,3 +35,8 @@ pub mod machines;
 pub mod projects {
     pub mod protected_input_v1;
 }
+
+/// Owner-scoped access to managed bytes.
+pub mod storage {
+    pub mod objects_v1;
+}

@@ -48,6 +48,8 @@ In [Settings](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=451-36
 
 **Maximum frame rate** in the Cameras view card limits each live feed for that profile across Cards, Compact, Cameras and floating playback. Original is the default. Lower limits don't change the snapshot interval or anyone else's feed. Explain that limited RTSP and WebRTC playback uses only key frames.
 
+The [Streaming overlays workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1120-27146) is a workshop-level Admin tool under Printers. Use the same artwork in preview and the OBS source, with transparent graphics when camera video is off. Keep the file name off by default. Confirm the scope and expiry before creating the link, show its URL once, and keep revocation available separately under **Overlay tokens**.
+
 All Settings categories use the same card layout. On wide pages, place each card below the shorter of two columns. On narrow pages, stack the cards in reading order. Keep the same reading and keyboard order at either width.
 
 Home Assistant and Discover search use the [saved connection pattern](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=873-13794). Test and save a new connection before storing it. Show status and actions, never a form, for a saved connection. While connected, leave out the address and secret details; keep the provider name. In Edit, use an explicit Replace action to open a blank secret field. Cancel and failed draft tests leave the saved connection unchanged. A confirmed removal returns the card to setup.

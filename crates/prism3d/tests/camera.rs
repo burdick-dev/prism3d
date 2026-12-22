@@ -15,6 +15,10 @@ mod frame_rate;
 use anonymous::equipment as common;
 #[path = "camera/h264.rs"]
 mod h264;
+#[path = "camera/overlay_access.rs"]
+mod overlay_access;
+#[path = "camera/overlay_tokens.rs"]
+mod overlay_tokens;
 #[path = "camera/rotation.rs"]
 mod rotation;
 #[path = "camera/usb.rs"]

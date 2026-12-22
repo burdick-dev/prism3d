@@ -81,6 +81,8 @@ pub fn router(state: AppState) -> Router {
     pages::routes()
         .merge(profile_only)
         .merge(equipment)
+        // Overlay links carry their own narrow grant, never workshop credentials.
+        .merge(printers::overlay_routes())
         .merge(
             prism3d_home_assistant::manual_routes(state.host.clone(), state.home_assistant.clone())
                 .with_state(()),

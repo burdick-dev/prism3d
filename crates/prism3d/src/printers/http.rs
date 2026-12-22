@@ -50,6 +50,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/printers/bambu-check", post(bambu_setup::add_check))
         .route("/api/printers/events", get(events::stream))
         .merge(super::recording::routes())
+        .merge(super::overlays::admin_routes())
         .route("/api/printers/{id}", post(edit).delete(remove))
         .route(
             "/api/printers/{id}/bambu-check",

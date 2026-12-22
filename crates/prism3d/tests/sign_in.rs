@@ -753,6 +753,10 @@ async fn settings_cannot_add_change_or_offer_presets_for_a_provider() {
 async fn without_a_web_build_settings_says_where_sign_in_is_set() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = signed_in_workshop(&db).await;
+    assert_eq!(
+        fetch(format!("{}/overlay", app.url), None).await.status(),
+        404
+    );
     let cookie = member_cookie(&app, provider).await;
     let screen = fetch(format!("{}/settings", app.url), Some(&cookie)).await;
     assert_eq!(screen.status(), 200);
@@ -763,14 +767,51 @@ async fn without_a_web_build_settings_says_where_sign_in_is_set() {
 }
 
 #[tokio::test]
+async fn the_public_overlay_never_falls_back_to_the_workshop_printer_list() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let page = |path: &str| fetch(format!("{}{path}", app.url), None);
+    assert_eq!(page("/health").await.status(), 200);
+    assert!(
+        page("/")
+            .await
+            .text()
+            .await
+            .unwrap()
+            .contains("No printers connected")
+    );
+    sqlx::query("insert into printers(id, name, address, status, job_name, job_state) values
+        (gen_random_uuid(), 'Studio <A>', 'http://printer.invalid', 'connected', 'private.gcode', 'printing'),
+        (gen_random_uuid(), 'Idle', 'http://other.invalid', 'connected', null, null)")
+        .execute(&db.pool).await.unwrap();
+    let list = page("/").await.text().await.unwrap();
+    assert!(list.contains("Studio &lt;A&gt;"));
+    assert!(list.contains("private.gcode"));
+    assert!(list.contains("No job"));
+    assert_eq!(page("/overlay").await.status(), 404);
+    require_sign_in(&db.pool).await;
+    assert_eq!(page("/").await.status(), 303);
+    assert_eq!(page("/overlay").await.status(), 404);
+}
+
+#[tokio::test]
 async fn a_web_build_serves_its_app_for_login_and_settings() {
     let db = common::database().await;
     let options = Options {
+        web_root: prism3d::web_root(),
         workshop_index: Some("<html><body><div id=\"root\"></div></body></html>".to_string()),
         ..Default::default()
     };
     let Workshop { app, provider, .. } = workshop_with(&db, options).await;
     require_sign_in(&db.pool).await;
+    let overlay = fetch(format!("{}/overlay?layout=portrait", app.url), None).await;
+    assert_eq!(overlay.status(), 200);
+    assert_eq!(overlay.headers()["referrer-policy"], "no-referrer");
+    assert_eq!(overlay.headers()["cache-control"], "private, no-store");
+    assert_eq!(
+        overlay.text().await.unwrap(),
+        "<html><body><div id=\"root\"></div></body></html>"
+    );
     let built_login = fetch(format!("{}/login?error=unavailable", app.url), None).await;
     assert_eq!(built_login.status(), 200);
     let built_login = built_login.text().await.unwrap();
@@ -797,6 +838,9 @@ async fn a_web_build_serves_its_app_for_login_and_settings() {
         assert!(page.contains("Back to workshop"));
     }
     let cookie = member_cookie(&app, provider).await;
+    let home = fetch(format!("{}/", app.url), Some(&cookie)).await;
+    assert_eq!(home.status(), 200);
+    assert!(home.text().await.unwrap().contains("id=\"root\""));
     let built_settings = fetch(format!("{}/settings", app.url), Some(&cookie)).await;
     assert_eq!(built_settings.status(), 200);
     let built_settings = built_settings.text().await.unwrap();

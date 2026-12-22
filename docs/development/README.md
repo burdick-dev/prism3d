@@ -515,6 +515,14 @@ The relay waits up to ten seconds for a new frame, sharing any existing reader. 
 
 Migration `0062` adds `camera_rotation` to the shared printer. Add/edit accepts numeric `0`, `90`, `180` or `270`; omit to preserve, or send `null` to clear. Viewers receive an explicit angle independently of the camera's own orientation and revisions. Rotation only changes presentation. See [testing and rotating a camera](../guides/discover.md#test-and-rotate-a-shared-camera).
 
+## Streaming overlays
+
+The [OBS builder](../guides/discover.md#share-a-printer-with-obs) at `/settings?category=printers&view=overlays` uses the existing shared printer list and camera player for preview. `GET/POST /api/printers/overlay-tokens` and `DELETE /api/printers/overlay-tokens/{id}` require equipment administration. Creation accepts `printer_id`, the Admin view's `overlay_revision` as `revision`, `label`, `fields`, `video` and `lifetime_hours` (1, 24, 720 or 8760). The insert checks the displayed connection, camera, still and discovery revisions. Only the creation response contains the secret. Migration `0064` stores its digest, the selected fields, expiry, revocation state and binding, not the URL.
+
+`/overlay` serves an empty app shell even in a closed workshop, never the fallback workshop HTML. The query controls presentation only; the URL fragment carries the secret. The page polls `GET /api/overlay` with a Bearer header, without cookies. A link grants only the selected fields on one printer; the server never sends a full printer, private account data, a camera address, or a control. `GET /api/overlay/stream` upgrades to a WebSocket and requires the token as its first text message within five seconds. Use `fps` for a cap, omit it for Original. The shared relay sends original H.264 as fragmented MP4 and all other pictures as individual JPEGs.
+
+Active playback rechecks the grant and source at least every two seconds, pausing delivery during the check. A saved connection or primary camera change invalidates the corresponding grants. Discovery loss or a different discovered endpoint with the same saved selection blanks the source until the approved endpoint returns. The public page retries transient failures but stops on `401` (including expiry or revocation). Do not log fragments, Authorization headers, socket messages or creation responses.
+
 ## USB cameras
 
 The [USB and hardware-free setup guide](../guides/discover.md#usb-cameras-on-the-prism3d-host) covers Compose. `PRISM3D_USB_CAMERAS` is `off` by default. `linux` lists only visible `/dev/videoN` character devices with Video4Linux major 81, USB video interface class `0e` and index zero. The service uses `/sys/dev/char` and the node's actual minor, not its container name. `test-pattern` substitutes one synthetic source. Both enabled modes use `/usr/bin/ffmpeg` from the optional `prism3d-usb` image.

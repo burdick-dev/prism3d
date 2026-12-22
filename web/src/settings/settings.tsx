@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { useAccess } from "../access";
 import { DialogVisibility } from "../dialog-visibility";
 import { useFilamentCapabilities, useHomeAssistantApp, useStandaloneFilament } from "../filament/host";
@@ -27,11 +27,17 @@ import { TailscaleSettings } from "./tailscale/section";
 import { TrustedProxies } from "./trusted-proxies/section";
 import "./settings-page.css";
 
-function resolveView(requested: SettingsView, missing: Record<Category, boolean>) {
+const StreamingOverlays = lazy(async () => ({
+  default: (await import("./overlays/streaming-overlays")).StreamingOverlays,
+}));
+
+function resolveView(requested: SettingsView, missing: Record<Category, boolean>, admin: boolean) {
   const category = requested === "accounts" || requested === "providers" ? "workshop" : requested;
   const active = missing[category] ? "workshop" : category;
   const unavailable = active !== category ? categories.find(({ key }) => key === category) : undefined;
-  return { active, unavailable };
+  const overlays =
+    admin && active === "printers" && new URLSearchParams(window.location.search).get("view") === "overlays";
+  return { active, unavailable, overlays };
 }
 
 export function Settings() {
@@ -41,7 +47,14 @@ export function Settings() {
   const ingress = useHomeAssistantApp();
   const [policy, setPolicy] = useState<SignInPolicy>(ingress ? "required" : "loading");
   const { report, supported, missing, omitted } = useSettingsAvailability(admin);
-  const { active, unavailable } = resolveView(requested, missing);
+  const { active, unavailable, overlays } = resolveView(requested, missing, admin);
+  if (overlays) {
+    return (
+      <Suspense fallback={<p role="status">Loading streaming overlays…</p>}>
+        <StreamingOverlays />
+      </Suspense>
+    );
+  }
   return (
     <div className="settings-page">
       <SettingsHeader location={location} missing={missing} active={active} />
@@ -203,6 +216,16 @@ function PrinterSettings({ admin, omitted }: Sections) {
     <SettingsColumns layoutKey={`${omitted.fleetDisplay}:${omitted.camerasView}:${omitted.printHistory}`}>
       <PrinterDisplaySettings />
       <CameraSettings />
+      {admin && (
+        <section className="settings-card">
+          <SettingsHeading title="Streaming overlays" scope="Workshop">
+            Share one printer’s camera and selected details with OBS.
+          </SettingsHeading>
+          <a className="streaming-settings-link" href={`${settingsPath("printers")}&view=overlays`}>
+            Open streaming overlays
+          </a>
+        </section>
+      )}
       {admin && <PrintHistorySettings />}
     </SettingsColumns>
   );

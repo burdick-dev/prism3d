@@ -1,7 +1,7 @@
 //! Native playback through the workshop API, with only the printer and camera faked.
 use super::*;
 use axum::{Json, http::StatusCode, response::Response, routing::post};
-use futures::StreamExt;
+use futures::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message};
 
@@ -93,7 +93,7 @@ async fn playback(service: &str, path: &str, early: bool) {
     assert!(posts.is_empty(), "discovery must not start signaling");
     let id = printer["id"].as_str().unwrap();
     tokio::select! {
-        () = viewers(&app, id) => {},
+        () = viewers(&app, id, &printer["overlay_revision"]) => {},
         () = camera_session(posts, service, early, socket) => panic!("camera stopped"),
         () = tokio::time::sleep(Duration::from_secs(15)) => panic!("WebRTC playback timed out"),
     }
@@ -147,6 +147,10 @@ async fn camera_session(
 // the same WebRTC peer, without renegotiating or using the MJPEG alias.
 async fn limited_viewer(url: &str) {
     let (mut limited, _) = connect_async(format!("{url}?fps=2")).await.unwrap();
+    check_picture(&mut limited).await;
+}
+
+async fn check_picture(limited: &mut Socket) {
     let Message::Binary(frame) = limited.next().await.unwrap().unwrap() else {
         panic!("expected a JPEG from the limited WebRTC viewer");
     };
@@ -155,13 +159,51 @@ async fn limited_viewer(url: &str) {
     limited.close(None).await.unwrap();
 }
 
-async fn viewers(app: &App, id: &str) {
+async fn overlay_viewer(app: &App, id: &str, revision: &Value) {
+    let response = common::client()
+        .post(format!("{}/api/printers/overlay-tokens", app.url))
+        .json(&json!({
+            "printer_id": id, "label": "Broadcast", "video": true,
+            "fields": [], "lifetime_hours": 1, "revision":revision
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 201);
+    let grant: Value = response.json().await.unwrap();
+    let token = grant["token"].as_str().unwrap();
+    let view: Value = common::client()
+        .get(format!("{}/api/overlay", app.url))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(view["data"], json!({}));
+    let camera = &view["camera"];
+    assert_eq!(camera["kind"], "webrtc");
+    assert_eq!(camera["orientation"]["rotation"], 0);
+    assert!(camera["orientation"].get("revision").is_none());
+    assert!(camera.get("shown").is_none());
+    let url = format!(
+        "{}/api/overlay/stream?fps=2",
+        app.url.replacen("http", "ws", 1)
+    );
+    let (mut socket, _) = connect_async(url).await.unwrap();
+    socket.send(Message::Text(token.into())).await.unwrap();
+    check_picture(&mut socket).await;
+}
+
+async fn viewers(app: &App, id: &str, revision: &Value) {
     let base = format!("{}/api/printers/{id}/camera", app.url);
     let url = format!("{}/stream", base.replacen("http", "ws", 1));
     let mut first = watch(&url).await;
     let mut second = watch(&url).await;
     first.close(None).await.unwrap();
     limited_viewer(&url).await;
+    overlay_viewer(app, id, revision).await;
     let response = reqwest::get(format!("{base}/snapshot")).await.unwrap();
     assert_eq!(response.status(), 200);
     assert_eq!(response.headers()["content-type"], "image/jpeg");

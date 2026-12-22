@@ -12,6 +12,10 @@ import {
 export function appearanceHead(): Plugin {
   const canvas = readFileSync(new URL("./src/appearance-canvas.css", import.meta.url), "utf8");
   const chooseScheme = `(() => {
+    if (window.location.pathname === "/overlay") {
+      document.documentElement.dataset.overlay = "";
+      return;
+    }
     const read = ${storedAppearance.toString()};
     const normalize = ${asAppearance.toString()};
     const resolve = ${colorScheme.toString()};

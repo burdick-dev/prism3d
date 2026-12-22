@@ -145,6 +145,16 @@ For MJPEG and USB cameras, Prism3D sends the latest available picture. For RTSP 
 
 If a limited video feed goes 12 seconds without displaying a new picture, **Waiting for a new frame…** identifies the last picture. The next picture restores live status automatically. If Prism3D can't load your camera settings, you can still open a feed in Cards or Compact at the last known rate, or Original if no rate is available. Choose **Try again** to reload your settings.
 
+### Share a printer with OBS
+
+As a workshop Admin, open **Settings → Printers → Streaming overlays**. Choose a shared printer, then select the details to show. **File name** is off by default. Enabling it shares the file name, not its folder. Personal Prusa Connect and Buddy3D cameras aren't available here.
+
+1. Choose **Landscape** (1920 × 1080) or **Portrait** (1080 × 1920). Adjust the text size, artwork, gradient colors, backdrop opacity and Prism3D logo. **Show preview** starts the camera. To layer graphics over an existing video source instead, turn off **Include camera video**. The checkerboard represents transparency.
+2. Choose **Create OBS link**, give it a recognizable label, select an expiry (1 hour, 24 hours, 30 days or 1 year), and check exactly what the link shares. Camera frame rate applies to this source, not to the printer or anyone else's view.
+3. Select **Create link** and copy the URL before leaving the screen. In OBS, add a **Browser** source, paste the full URL including the part after `#`, and set its width and height to the chosen dimensions. OBS must be able to reach this Prism3D installation. Use HTTPS outside a trusted local network.
+
+Treat the URL like a password. Anyone with it can see the selected information without signing in, including future jobs until it expires. Editing the builder doesn't change links already issued. To stop sharing or replace a lost link, open **Overlay tokens**, revoke the old link and create a new one. Revoking clears the output on the next check. Changing the saved printer connection or replacing the selected camera also invalidates affected links.
+
 ### USB cameras on the Prism3D host
 
 Use a webcam connected to the **server**, not the phone or laptop displaying Prism3D. The default Compose stack has no camera devices. Choose one of the two optional setups below, not both. Keep any other Compose files your workshop normally uses in the command. Changing the printer service restarts monitoring, so do this between jobs.

@@ -115,7 +115,7 @@ cargo test
 cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
 ```
 
-For the bare host, run `bun install --frozen-lockfile`, `bun run test:elements` and `bun run build:bare` from the root. With Chromium installed, run `bunx playwright test -c bare-host.config.ts` from `e2e/`. That suite serves only the built fixture, without Compose or workshop services.
+For the bare host, run `bun install --frozen-lockfile`, `bun run test:elements` and `bun run build:bare` from the root. In `e2e/`, run `bun install --frozen-lockfile`, then `bunx playwright install chromium` if needed, and `bunx playwright test -c bare-host.config.ts`. That suite serves only the built fixture, without Compose or workshop services.
 
 `setup` succeeds when `cargo` and `rustc` from `rust-toolchain.toml` are on `PATH`. It does not download crates.
 

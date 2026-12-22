@@ -50,7 +50,9 @@ printf 'export type { PrivateField } from "./elements/sibling/probe";\n' > "$sou
 expect_failure 'direct page import of an element' bun run build:bare
 rm "$source_dir/probe.ts"
 
-sed 's/@click=${this.select}/@click=${123}/' record.original > "$record"
+# Keep the private method used so only the template analyzer rejects the binding.
+sed 's/@click=${this.select}/@click=${[123, this.select]}/' record.original > "$record"
+bunx tsc -p shared/web
 expect_failure 'noncallable Lit template handler' bun run build:bare
 cp record.original "$record"
 

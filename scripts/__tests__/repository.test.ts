@@ -16,6 +16,7 @@ test.each([
   ["e2e/bare-host.browser.ts", false, true],
   ["scripts/web-coverage.ts", false, true],
   ["scripts/__tests__/lit-build.sh", false, true],
+  ["scripts/__tests__/web-coverage.sh", false, true],
   [".github/workflows/main-coverage.yml", true, true],
 ])("select the existing CI suites for %s", (path, rust, web) => {
   const dir = mkdtempSync(join(tmpdir(), "ci-filter-"));

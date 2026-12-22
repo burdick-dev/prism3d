@@ -18,7 +18,7 @@ type Props = {
 };
 type Details = { address: string; model: PrinterModel; name: string; location: string | null };
 type Review = { kind: "review"; details: Details; token: string };
-type Step = { kind: "edit"; details?: Details } | Review;
+type Step = { kind: "edit"; details?: Details | undefined } | Review;
 
 function refusal(status: number, code: unknown) {
   if (status === 409) {
@@ -162,8 +162,8 @@ function ConnectionFields({
 }: {
   formId: string;
   printer: PrusaPrinter;
-  catalog?: PrinterModel[];
-  initial?: Details;
+  catalog?: PrinterModel[] | undefined;
+  initial?: Details | undefined;
   review: (step: Review) => void;
 }) {
   const [notice, setNotice] = useState<string>();

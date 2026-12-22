@@ -32,7 +32,7 @@ export function CardCameraFeed({
   onControl,
 }: {
   printer: FleetPrinter;
-  onControl?: (control: Control) => void;
+  onControl?: ((control: Control) => void) | undefined;
 }) {
   const views = useCameraViewsHere();
   if (!views || !printer.camera || !views.watching(printer.id) || views.floating === printer.id) return null;

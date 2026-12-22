@@ -45,7 +45,7 @@ export type Entry = {
   file: ProjectFile;
   name: string;
   model: string;
-  path?: string;
+  path?: string | undefined;
   pinned: boolean;
   branched: boolean;
 };

@@ -21,7 +21,10 @@ export function revisionProblem(file: Pick<File, "name" | "size">, parent?: stri
   return expected ? `Choose a ${expected} file for this revision.` : "Choose a file without an extension.";
 }
 
-export function sourceProblem({ history, ids }: { history?: ProjectHistory; ids: string[] }, parentId?: string) {
+export function sourceProblem(
+  { history, ids }: { history?: ProjectHistory | undefined; ids: string[] },
+  parentId?: string,
+) {
   const sources = parentId ? [parentId, ...ids] : ids;
   if (missingSources(history, sources)) return "Reload the project to check the selected revisions.";
   return undefined;

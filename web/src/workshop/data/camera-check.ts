@@ -5,10 +5,10 @@ import { notices } from "./requests";
 
 export type CameraCheck =
   | { source: "url"; camera: string; camera_kind: CameraConfig["kind"] }
-  | { source: "saved"; printer_id: string; camera_kind?: CameraConfig["kind"] }
+  | { source: "saved"; printer_id: string; camera_kind?: CameraConfig["kind"] | undefined }
   | { source: "snapshot" | "builtin"; printer_id: string }
   | { source: "usb"; usb_id: string }
-  | { source: "discovered"; printer_id: string; uid?: string };
+  | { source: "discovered"; printer_id: string; uid?: string | undefined };
 
 const formats = { rtsp: "RTSP", mjpeg: "MJPEG", snapshot: "Snapshot", usb: "USB", webrtc: "WebRTC" };
 const retry = "Could not complete the camera test. Check your connection and try again.";

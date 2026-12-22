@@ -248,7 +248,7 @@ describe("zooming a feed", () => {
 
 describe("full screen", () => {
   test("fills the screen with the feed and its controls, and leaves it again", async () => {
-    const element = HTMLElement.prototype as { requestFullscreen?: () => Promise<void> };
+    const element = HTMLElement.prototype as { requestFullscreen?: (() => Promise<void>) | undefined };
     const saved = { request: element.requestFullscreen, exit: document.exitFullscreen };
     let filled: Element | null = null;
     const changed = () => document.dispatchEvent(new Event("fullscreenchange"));

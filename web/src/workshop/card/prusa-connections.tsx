@@ -12,7 +12,7 @@ type Props = {
   fleet: PrusaFleet;
   models: PrinterModel[] | null;
   onLinkCloud: (id: string) => void;
-  actionsFor: (printer: Printer) => { onEdit?: () => void; onRemove: () => void };
+  actionsFor: (printer: Printer) => { onEdit?: (() => void) | undefined; onRemove: () => void };
   children: ReactNode;
 };
 

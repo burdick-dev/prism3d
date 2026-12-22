@@ -31,7 +31,7 @@ type CardsProps = {
   refreshPower: () => void;
   showPrintTotals: boolean;
   display: FleetDisplay;
-  cameras?: { playback: ReadonlyMap<string, CameraPlayback>; snapshotInterval: number; hidden: number };
+  cameras?: { playback: ReadonlyMap<string, CameraPlayback>; snapshotInterval: number; hidden: number } | undefined;
 };
 
 export function FleetList({

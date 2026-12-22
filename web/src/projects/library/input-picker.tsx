@@ -55,7 +55,7 @@ export function useInputPicker(project: Project, target?: string) {
 type PickerProps = {
   picker: ReturnType<typeof useInputPicker>;
   disabled: boolean;
-  required?: boolean;
+  required?: boolean | undefined;
 };
 
 export function InputPicker({ picker, disabled, required }: PickerProps) {

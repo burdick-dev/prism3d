@@ -18,7 +18,7 @@ export function EntityChoices({
   choices: Choices;
   busy: boolean;
   onChoose: (role: Role, id: string) => void;
-  onBack?: () => void;
+  onBack?: (() => void) | undefined;
 }) {
   const count = roles.reduce((total, role) => total + role.entities.length, 0);
   return (

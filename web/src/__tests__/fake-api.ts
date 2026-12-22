@@ -65,7 +65,10 @@ export function fakeApi(initial: Record<string, Route> = {}) {
     const reply = await (signal ? Promise.race([answer, stopped(signal)]) : answer);
     const status = reply.status ?? 200;
     const content = reply.body instanceof Blob ? reply.body : JSON.stringify(reply.body);
-    return new Response(status === 204 ? null : content, { status, headers: reply.headers });
+    return new Response(status === 204 ? null : content, {
+      status,
+      ...(reply.headers === undefined ? {} : { headers: reply.headers }),
+    });
   }) as typeof fetch;
   window.location.assign = ((path: string | URL) => {
     navigations.push(String(path));

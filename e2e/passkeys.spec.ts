@@ -25,7 +25,8 @@ test("someone invited joins with a passkey, then signs in with it again", async 
   await people.getByRole("button", { name: "Create invite code" }).click();
   const code = (await people.getByRole("status").locator("code").textContent()) ?? "";
 
-  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  const { baseURL } = test.info().project.use;
+  const context = await browser.newContext(baseURL === undefined ? {} : { baseURL });
   const grace = await context.newPage();
   await holdsPasskeys(grace);
   await grace.goto("/login");
@@ -65,7 +66,8 @@ test("someone invited joins with a passkey, then signs in with it again", async 
 
 /** A second browser, with its own place to keep passkeys, on the workshop's sign-in page. */
 async function newDevice(browser: Browser) {
-  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  const { baseURL } = test.info().project.use;
+  const context = await browser.newContext(baseURL === undefined ? {} : { baseURL });
   const page = await context.newPage();
   await holdsPasskeys(page);
   await page.goto("/login");

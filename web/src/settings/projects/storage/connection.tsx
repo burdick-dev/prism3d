@@ -20,7 +20,7 @@ export type ConnectionProps = {
   clear: () => void;
 };
 
-type FormProps = ConnectionProps & { location?: StorageLocation };
+type FormProps = ConnectionProps & { location?: StorageLocation | undefined };
 
 function useConnectionDraft({ settings, clear, location }: FormProps) {
   const { roots, can_add_s3 } = settings;
@@ -146,7 +146,7 @@ function StorageChoices({ filesystem, choose }: { filesystem: boolean; choose: (
 
 type StorageFieldsProps = {
   draft: BucketDraft;
-  location?: StorageLocation;
+  location?: StorageLocation | undefined;
   change: (values: Partial<BucketDraft>) => void;
 };
 

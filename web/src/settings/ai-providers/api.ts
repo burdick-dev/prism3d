@@ -30,7 +30,12 @@ export const settingsKeyHelp =
  * What Connect or Check and save sends. An edit leaves out the kind, which never changes, and names the provider's
  * `updated_at` as its revision, so the server refuses it if someone changed the provider meanwhile.
  */
-export type ProviderForm = { address?: string; confirmed_host?: string; key?: string; revision?: string };
+export type ProviderForm = {
+  address?: string;
+  confirmed_host?: string | undefined;
+  key?: string | undefined;
+  revision?: string | undefined;
+};
 
 export const kindLabel: Record<Kind, string> = {
   anthropic: "Anthropic",

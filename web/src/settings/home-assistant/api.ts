@@ -10,12 +10,14 @@ export type Connection =
   | { url: null; token_saved: false; revision?: never; status?: null }
   | { url: string; token_saved: true; revision: string; status?: MonitorStatus | null };
 export type ConnectionInput = { url: string; token?: string };
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; code?: string };
+export type Result<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; status?: number; code?: string | undefined };
 type RequestOptions = {
   method?: string;
   body?: unknown;
-  signal?: AbortSignal;
-  redact?: string;
+  signal?: AbortSignal | undefined;
+  redact?: string | undefined;
   /** False answers a 401 as a refusal, for a card a profile-less visitor may not use, instead of sending Settings to sign-in. */
   signIn?: boolean;
 };
@@ -85,8 +87,8 @@ function send(url: string, { method = "GET", body, signal }: RequestOptions) {
     method,
     credentials: "same-origin",
     headers: { Accept: "application/json", ...json },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(signal === undefined ? {} : { signal }),
   });
 }
 

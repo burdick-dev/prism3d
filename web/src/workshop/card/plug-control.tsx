@@ -29,7 +29,7 @@ export function CardPower({
 }: {
   printer: Printer;
   reading: PrinterPowerReading;
-  refresh?: () => void;
+  refresh?: (() => void) | undefined;
   onNotice: (notice: string | null) => void;
 }) {
   const { pending, changePower } = usePlugCommand(printer.id, onNotice);

@@ -1,6 +1,6 @@
 import { materialName } from "../../material";
 import { searched } from "../../spool-search";
-import { type Chip, moveSpool, type PlaceCard, type Places } from "./places";
+import { type Chip, type Expected, moveSpool, type PlaceCard, type Places } from "./places";
 import { readingAt } from "./printer-places";
 import { keys, refresh } from "./query";
 import { linkRfidTag, slotName } from "./rfid-tags";
@@ -39,14 +39,21 @@ export function changed(target: Target, places: PlaceCard[]): boolean {
 
 export type Choice = { chip: Chip; from: string; fromPlace?: string };
 
-/** Submit only the replacement that was confirmed. A dryer never displaces its other spools. */
+/** What the person saw at the destination. A dryer never displaces its other spools. */
+function expectation(target: Target, fromPlace: string | undefined): Expected | undefined {
+  if (target.place.kind === "dryer") return undefined;
+  const { occupants, reading } = destination(target);
+  const expected: Expected = { place: target.place.code, occupants };
+  if (reading?.seen_at !== undefined) expected.seen_at = reading.seen_at;
+  if (fromPlace !== undefined) expected.from_place = fromPlace;
+  return expected;
+}
+
+/** Submit only the replacement that was confirmed. */
 export async function assignSpool(target: Target, { chip: { code }, fromPlace }: Choice, link: boolean) {
-  const { report, occupants, reading } = destination(target);
+  const { report } = destination(target);
   const { place, position } = target;
-  const expected =
-    place.kind === "dryer"
-      ? undefined
-      : { place: place.code, occupants, seen_at: reading?.seen_at, from_place: fromPlace };
+  const expected = expectation(target, fromPlace);
   const spot = position === null ? null : { position };
   const result =
     link && report?.rfid_tag

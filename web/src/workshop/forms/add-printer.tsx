@@ -108,7 +108,7 @@ function TypePicker({
 }: {
   loading: boolean;
   types: PrinterType[];
-  type?: PrinterType;
+  type?: PrinterType | undefined;
   onChange: (value: string) => void;
 }) {
   const local =

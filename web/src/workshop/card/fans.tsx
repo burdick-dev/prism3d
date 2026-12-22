@@ -31,10 +31,10 @@ export function CardFans({
   printerId: string;
   details: Details;
   idle: boolean;
-  onSetFan?: SetFan;
-  onSetAirDuct?: SetAirDuct;
+  onSetFan?: SetFan | undefined;
+  onSetAirDuct?: SetAirDuct | undefined;
   monitoring?: boolean;
-  onEdit?: () => void;
+  onEdit?: (() => void) | undefined;
 }) {
   /** The fan whose panel is open, by label; its speed is looked up afresh on each poll. */
   const [opened, setOpened] = useState<string | null>(null);
@@ -83,9 +83,9 @@ function FanPanel({
   printerId: string;
   fan: Fan;
   idle: boolean;
-  onSetFan?: SetFan;
+  onSetFan?: SetFan | undefined;
   monitoring: boolean;
-  onEdit?: () => void;
+  onEdit?: (() => void) | undefined;
   onClose: () => void;
 }) {
   const id = fan.id;

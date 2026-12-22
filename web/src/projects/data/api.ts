@@ -36,7 +36,7 @@ export type SearchResult = {
   domain: string;
   engine_count?: number;
   snippet: string | null;
-  thumbnail_url?: string;
+  thumbnail_url?: string | undefined;
   details?: string;
   images?: string[];
 };
@@ -45,7 +45,7 @@ type SearchPage = {
   next_page: number | null;
   partial: boolean;
   searxng_revision?: string;
-  searxng_engines?: string[];
+  searxng_engines?: string[] | undefined;
   failed_engines?: string[];
 };
 export type SearxngSearchIssue = "searxng_engines_required" | "searxng_engines_missing" | "searxng_engines_changed";

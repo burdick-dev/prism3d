@@ -16,7 +16,7 @@ import "./api-clients.css";
 type Write = ReturnType<typeof useWrite>["write"];
 
 /** Standalone shares the policy from General; only load clients when management is allowed. */
-export function ApiClients({ policy }: { policy?: SignInPolicy }) {
+export function ApiClients({ policy }: { policy?: SignInPolicy | undefined }) {
   if (!policy || policy === "required") return <ManagedClients />;
   return (
     <ClientCard>

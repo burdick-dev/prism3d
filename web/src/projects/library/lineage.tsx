@@ -55,7 +55,15 @@ export function Lineage({ revision }: { revision: FileRevision }) {
   );
 }
 
-function RevisionLinks({ label, ids, labels }: { label: string; ids?: string[]; labels: Map<string, string> }) {
+function RevisionLinks({
+  label,
+  ids,
+  labels,
+}: {
+  label: string;
+  ids?: string[] | undefined;
+  labels: Map<string, string>;
+}) {
   if (!ids?.length) return null;
   return (
     <fieldset className="revision-links" aria-label={label}>
@@ -82,7 +90,7 @@ function Process({ derivation }: { derivation: Derivation | null }) {
   );
 }
 
-function ProcessDetail({ label, value }: { label: string; value?: string | null }) {
+function ProcessDetail({ label, value }: { label: string; value?: string | null | undefined }) {
   if (!value) return null;
   return (
     <>

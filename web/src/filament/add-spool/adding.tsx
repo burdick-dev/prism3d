@@ -115,7 +115,7 @@ export function Adding({ filament, color, back, from, held = false, notice, init
   );
 }
 
-function Intro({ filament, color, from }: { filament: Filament; color: Color; from?: FromSlot }) {
+function Intro({ filament, color, from }: { filament: Filament; color: Color; from?: FromSlot | undefined }) {
   const named = `${filament.brand.name} ${filament.name} in ${color.name}`;
   if (!from) return <p>{named}, from the Open Filament Database.</p>;
   const where = [from.slot, from.printer].filter(Boolean).join(" on ");

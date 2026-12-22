@@ -4,7 +4,7 @@ import type { Slot } from "../data/printers";
 import { addFromSlotHref, type SlotPlace, type SlotSpool, type SlotUnit, type TaggedSpool } from "../data/slot-spool";
 
 type OpenAssignment = (place: SlotPlace) => void;
-type SlotEdits = { assign?: () => void; addHref?: string };
+type SlotEdits = { assign?: (() => void) | undefined; addHref?: string };
 
 /**
  * The spool in a slot (Figma 222:1219): one of your spools, found by the slot's RFID tag or, for a
@@ -25,7 +25,7 @@ export function SlotSpoolBox({
   answer: SlotSpool;
   place: SlotPlace | null;
   /** Opens the dialog that chooses a spool for a slot with no tag. */
-  onAssign?: OpenAssignment;
+  onAssign?: OpenAssignment | undefined;
 }) {
   const edits = slotEdits(slot, printerId, unit, place, useAccess().role === "guest" ? undefined : onAssign);
   switch (answer.state) {
@@ -81,7 +81,15 @@ function unmatchedCopy({ tag, loaded }: Slot) {
 }
 
 /** One of your spools: found by the slot's tag, or put in its place, which can be changed. */
-function Found({ material, spool, assign }: { material: Slot["material"]; spool: TaggedSpool; assign?: () => void }) {
+function Found({
+  material,
+  spool,
+  assign,
+}: {
+  material: Slot["material"];
+  spool: TaggedSpool;
+  assign?: (() => void) | undefined;
+}) {
   return (
     <div className="spool">
       <p>
@@ -94,7 +102,7 @@ function Found({ material, spool, assign }: { material: Slot["material"]; spool:
   );
 }
 
-function AssignButton({ label, onAssign }: { label: string; onAssign?: () => void }) {
+function AssignButton({ label, onAssign }: { label: string; onAssign?: (() => void) | undefined }) {
   if (!onAssign) return null;
   return (
     <button type="button" className="assign-open" onClick={onAssign}>

@@ -29,7 +29,7 @@ export type SlotSpool =
 export type SlotAnswer = { spool: SlotSpool; place: SlotPlace | null };
 
 /** Where a slot is, as the printer card knows it: its unit's name and the printer's id for that unit. */
-export type SlotUnit = { name?: string; id?: number };
+export type SlotUnit = { name?: string; id?: number | undefined };
 
 /** Where Add a spool opens in the filament app, filled in from this slot. */
 export function addFromSlotHref(slot: Slot, printerId: string, unit: SlotUnit): string {

@@ -12,7 +12,7 @@ import { InboxPicker } from "./inbox-picker";
 import { Intake } from "./intake";
 import { LibraryHeading, LibraryReadFeedback, LibrarySignIn, NoStorageLocation } from "./parts";
 
-export function ImportPage({ focus, context }: { focus: boolean; context?: ImportContext }) {
+export function ImportPage({ focus, context }: { focus: boolean; context?: ImportContext | undefined }) {
   const library = useLibrary();
   if (needsSignIn(library.error)) return <LibrarySignIn />;
   // Discover's listing handoff keeps its own metadata and retry contract.
@@ -67,7 +67,7 @@ function useImportSelection(save: ReturnType<typeof useSaveProject>) {
   return { source: rejected ? null : selection, localInput, select };
 }
 
-function ImportForm({ context }: { context?: ImportContext }) {
+function ImportForm({ context }: { context?: ImportContext | undefined }) {
   const save = useSaveProject();
   const choice = useImportDestination(save, (project) => navigateProjects(projectAddress(project.id), true));
   const file = useImportSelection(save);
@@ -109,7 +109,7 @@ function Attribution({
 }: {
   fields: Details;
   update: (fields: Details) => void;
-  filename?: string;
+  filename?: string | undefined;
   matched: boolean;
 }) {
   function change(name: keyof Details) {

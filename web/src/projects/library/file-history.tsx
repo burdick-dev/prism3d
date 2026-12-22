@@ -25,7 +25,9 @@ function RevisionFacts({ file, revision }: { file: ProjectFile; revision: FileRe
   );
 }
 
-type FileProps = { project: Project; file: ProjectFile; path?: string; latest?: boolean; children?: ReactNode };
+type InProject = { project: Project; file: ProjectFile };
+type FileProps = InProject & { path?: string | undefined; latest?: boolean | undefined; children?: ReactNode };
+type RowProps = InProject & { revision: FileRevision; number: number; parent?: number | undefined };
 
 export function FileHistory({ project, file, path, latest, children }: FileProps) {
   const numbers = new Map(file.revisions.map(({ id }, index) => [id, index + 1]));
@@ -60,8 +62,6 @@ export function FileHistory({ project, file, path, latest, children }: FileProps
     </div>
   );
 }
-
-type RowProps = { project: Project; file: ProjectFile; revision: FileRevision; number: number; parent?: number };
 
 function RevisionRow({ project, file, revision, number, parent }: RowProps) {
   const label = `${revision.file_name}, revision ${number}`;

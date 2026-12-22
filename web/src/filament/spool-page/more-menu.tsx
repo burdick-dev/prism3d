@@ -18,8 +18,8 @@ export function MoreMenu({
   /** Add another like this, which a spool whose filament is to be chosen has nothing to copy for. */
   copyable?: boolean;
   onEdit: () => void;
-  onDetails?: () => void;
-  onLink?: () => void;
+  onDetails?: (() => void) | undefined;
+  onLink?: (() => void) | undefined;
 }) {
   const items = [
     ...(copyable ? [{ label: "Add another like this", action: () => navigate(likeHref(code)) }] : []),

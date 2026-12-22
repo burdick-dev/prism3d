@@ -97,7 +97,7 @@ function skippedReason(status: string) {
   return status === "not_matched" ? "Not a match" : "Check failed";
 }
 
-type Row = { item: Enrollment; local: Passed["local"]; account: Connection; added?: boolean };
+type Row = { item: Enrollment; local: Passed["local"]; account: Connection; added?: boolean | undefined };
 
 function EnrollmentRow({ item, local, account, added }: Row) {
   return (

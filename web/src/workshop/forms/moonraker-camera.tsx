@@ -136,7 +136,7 @@ export function MoonrakerCamera({ printer }: { printer?: Printer }) {
 }
 
 type SelectedProps = {
-  printer?: Printer;
+  printer?: Printer | undefined;
   source: string;
   changed: boolean;
   preview: boolean;
@@ -170,8 +170,8 @@ function CameraList({
   choose,
 }: {
   cameras: readonly DetectedCamera[];
-  uid?: string;
-  automatic?: string;
+  uid?: string | undefined;
+  automatic?: string | undefined;
   choose: (source: string) => void;
 }) {
   if (!cameras.length && !uid) return null;

@@ -23,7 +23,7 @@ export type PrusaPrinter = {
   account_id: string;
   revision: string;
   local_id?: string;
-  local_revision?: string;
+  local_revision?: string | undefined;
   can_add_local?: boolean;
   name: string;
   location: string | null;
@@ -134,8 +134,8 @@ export type PrusaFleet = ReturnType<typeof usePrusaFleet>;
 export type PrusaEdit = {
   name: string;
   location: string | null;
-  buddy_camera?: string | null;
-  cloud_snapshots?: boolean;
+  buddy_camera?: string | null | undefined;
+  cloud_snapshots?: boolean | undefined;
 };
 type Action = "refresh" | "remove" | PrusaEdit;
 export type PrusaTarget = Pick<PrusaPrinter, "id" | "account_id" | "revision">;

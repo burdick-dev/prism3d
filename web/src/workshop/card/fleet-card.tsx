@@ -12,9 +12,9 @@ export type FleetCardData =
   | { printer: PersonalPrinter; personal: PrusaFleet }
   | {
       printer: Printer;
-      actions?: CardActions;
-      printTotal?: string;
-      powerReading?: PrinterPowerReading;
+      actions?: CardActions | undefined;
+      printTotal?: string | undefined;
+      powerReading?: PrinterPowerReading | undefined;
       refreshPower: () => void;
     };
 
@@ -23,7 +23,7 @@ export function FleetCard({
   ...layout
 }: {
   card: FleetCardData;
-  disclosure?: PrinterDisclosure;
+  disclosure?: PrinterDisclosure | undefined;
   cameraSlot?: CameraSlot;
   headerAction?: ReactNode;
 }) {

@@ -14,8 +14,8 @@ export type CardControlActions = {
   busy: boolean;
   onControl: (control: Control) => void;
   onStop: () => void;
-  onJog?: Jog;
-  onHome?: Home;
+  onJog?: Jog | undefined;
+  onHome?: Home | undefined;
 };
 
 /** Job actions on the left, live device readings and toggles on the right. */
@@ -26,9 +26,9 @@ export function CardControls({
   refreshPower,
 }: {
   printer: Printer;
-  actions?: CardControlActions;
-  powerReading?: PrinterPowerReading;
-  refreshPower?: () => void;
+  actions?: CardControlActions | undefined;
+  powerReading?: PrinterPowerReading | undefined;
+  refreshPower?: (() => void) | undefined;
 }) {
   const can = availableControls(printer);
   const admin = useAccess().role === "admin";
@@ -65,7 +65,13 @@ function JobControls({ can, actions }: { can: ReturnType<typeof availableControl
 }
 
 /** No handlers are passed to the read-only fallback card. */
-export function TransportControls({ control, actions }: { control: "pause" | "resume"; actions?: CardControlActions }) {
+export function TransportControls({
+  control,
+  actions,
+}: {
+  control: "pause" | "resume";
+  actions?: CardControlActions | undefined;
+}) {
   const label = transportLabels[control];
   const disabled = !actions || actions.busy;
   return (
@@ -111,10 +117,10 @@ function DeviceControls({
   refreshPower,
 }: {
   printer: Printer;
-  light?: CardControlActions;
+  light?: CardControlActions | undefined;
   monitoring: boolean;
-  powerReading?: PrinterPowerReading;
-  refreshPower?: () => void;
+  powerReading?: PrinterPowerReading | undefined;
+  refreshPower?: (() => void) | undefined;
 }) {
   const [notice, setNotice] = useState<string | null>(null);
   const power =

@@ -8,9 +8,9 @@ export type PrusaLink = {
   local: Printer;
   cloud: PersonalPrinter;
   fresh: boolean;
-  lastCloud?: number;
+  lastCloud?: number | undefined;
   expires?: number;
-  extra?: Supplements;
+  extra?: Supplements | undefined;
 };
 
 /** A linked printer's own camera replaces Connect stills even when cloud

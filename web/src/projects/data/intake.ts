@@ -6,7 +6,7 @@ export type IntakeCandidate = { id: string; name: string };
 type Selection = IntakeCandidate | { id: string; member: string } | (InboxSource & { id: string });
 type Current = Pick<Project, "id" | "location_revision"> & { history: ProjectHistory };
 type Destination =
-  | { type: "new"; initial_entry_id: string; title?: string }
+  | { type: "new"; initial_entry_id: string; title?: string | undefined }
   | { type: "existing"; project_id: string; generation: number; location_revision: string };
 export type IntakeTarget =
   | { type: "initial_model" }

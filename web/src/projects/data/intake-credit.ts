@@ -3,7 +3,7 @@ import type { previewIntake } from "./intake";
 import { webUrl } from "./web-url";
 
 type Group = NonNullable<ReturnType<typeof previewIntake>["plan"]> & { location_id: string };
-type Credit = Partial<Record<keyof Claims, string>>;
+type Credit = Partial<Record<keyof Claims, string | undefined>>;
 
 function text(value?: string) {
   if (value === undefined) return true;

@@ -27,10 +27,7 @@ DOUBLE_ASSERTION = "as-unknown-as"
 SOURCE_RULES = frozenset({LINES, TEXT_ASSERT, DOUBLE_ASSERTION})
 
 # Compiler options from docs/development/typescript.md that existing code does not pass yet.
-TSC_FLAGS = (
-    "noUncheckedIndexedAccess",
-    "exactOptionalPropertyTypes",
-)
+TSC_FLAGS = ("noUncheckedIndexedAccess",)
 TSC_RULES = frozenset(f"tsc::{flag}" for flag in TSC_FLAGS)
 # Each folder with a tsconfig.json. Between them they include every TypeScript source.
 TSC_PROJECTS = ("web", "shared/web", "e2e")

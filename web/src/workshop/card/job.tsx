@@ -32,11 +32,11 @@ export function CardJob({
 }: {
   printer: Printer;
   state: Reach;
-  link?: PrusaLink;
-  printTotal?: string;
+  link?: PrusaLink | undefined;
+  printTotal?: string | undefined;
   offerRecovery?: boolean;
   /** Says the plate is clear; without it the prompt is not offered. */
-  onPlateCleared?: () => Promise<Outcome>;
+  onPlateCleared?: (() => Promise<Outcome>) | undefined;
 }) {
   const progress = progressPercent(printer) ?? link?.extra?.progress ?? null;
   const error = panelError(printer, state);
@@ -69,8 +69,8 @@ function Headline({
 }: {
   printer: Printer;
   state: Reach;
-  preparing?: string | null;
-  link?: PrusaLink;
+  preparing?: string | null | undefined;
+  link?: PrusaLink | undefined;
 }) {
   if (preparing) {
     return (
@@ -93,7 +93,7 @@ function Headline({
   return <JobEstimate printer={printer} link={link} />;
 }
 
-function JobEstimate({ printer, link }: { printer: Printer; link?: PrusaLink }) {
+function JobEstimate({ printer, link }: { printer: Printer; link?: PrusaLink | undefined }) {
   const extra = link?.extra;
   if (extra?.remaining != null || extra?.estimatedEnd) {
     return <PrusaEstimate remaining={extra.remaining} estimatedEnd={extra.estimatedEnd} />;
@@ -134,7 +134,7 @@ function JobLine({
 }: {
   printer: Printer;
   state: Reach;
-  name?: string;
+  name?: string | undefined;
   preparing: boolean;
 }) {
   const lines = (
@@ -153,7 +153,7 @@ function JobLine({
   );
 }
 
-function JobName({ name, state }: { name?: string; state: Reach }) {
+function JobName({ name, state }: { name?: string | undefined; state: Reach }) {
   if (state === "offline")
     return name ? (
       <p className="job" title={name}>

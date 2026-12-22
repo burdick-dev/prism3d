@@ -3,11 +3,11 @@ import { Banner, Button, Field } from "../../ui";
 import { audience, finishChatgpt, manageUsage, type Provider, startChatgpt } from "./api";
 
 type Step = "open" | "paste" | "finishing";
-type Failure = { message: string; code?: string };
+type Failure = { message: string; code?: string | undefined };
 
 type Props = {
   /** The saved sign-in a new one replaces once it completes, when signing in again. */
-  replacing?: Provider;
+  replacing?: Provider | undefined;
   /** Why the providers may have changed unseen: they could not be read again after a stopped finish. */
   error?: string | null;
   onSignedIn: (provider: Provider) => void;
@@ -113,7 +113,7 @@ function OpenLink({
   );
 }
 
-function Open({ signIn, replacing, onBack }: { signIn: SignIn; replacing?: Provider; onBack: () => void }) {
+function Open({ signIn, replacing, onBack }: { signIn: SignIn; replacing?: Provider | undefined; onBack: () => void }) {
   const words = replacing
     ? { heading: "Sign in to ChatGPT again", back: "Cancel" }
     : { heading: "Connect ChatGPT", back: "Change provider" };
@@ -163,7 +163,7 @@ function ReopenAction({ signIn }: { signIn: SignIn }) {
   );
 }
 
-function Paste({ signIn, error }: { signIn: SignIn; error?: string | null }) {
+function Paste({ signIn, error }: { signIn: SignIn; error?: string | null | undefined }) {
   const [pasted, setPasted] = useState("");
   const { failure } = signIn;
   const limited = failure?.code === "usage_limit";

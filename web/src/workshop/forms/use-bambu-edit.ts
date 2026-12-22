@@ -7,10 +7,10 @@ import { useBambuCheck } from "./use-bambu-check";
 type ControlsDraft = {
   /** A refusal blocks saved controls until a successful check, even if the fields are restored. */
   fallback: "saved" | "changed" | "refused";
-  fleetMode?: DeveloperMode;
+  fleetMode?: DeveloperMode | undefined;
   fleetVersion: number;
-  mode?: DeveloperMode;
-  choice?: BambuControls;
+  mode?: DeveloperMode | undefined;
+  choice?: BambuControls | undefined;
   confirming?: boolean;
 };
 

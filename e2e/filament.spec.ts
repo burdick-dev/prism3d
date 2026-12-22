@@ -26,7 +26,7 @@ test("the filament service answers a signed-in person and refuses anyone else", 
   expect(signedIn.status()).toBe(200);
   expect(await signedIn.text()).toBe("ok");
 
-  const stranger = await playwright.request.newContext({ baseURL });
+  const stranger = await playwright.request.newContext({ ...(baseURL === undefined ? {} : { baseURL }) });
   const refused = await stranger.get("/api/filament/health");
   expect(refused.status()).toBe(401);
   const catalog = await stranger.get("/api/filament/catalog");
@@ -231,7 +231,7 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
   for (const [name, kind] of [
     [shelf, "Shelf"],
     [dryer, "Dryer"],
-  ]) {
+  ] as const) {
     await page.getByRole("button", { name: "Add a place" }).click();
     const dialog = page.getByRole("dialog", { name: "Add a place" });
     await dialog.getByLabel("Name").fill(name);

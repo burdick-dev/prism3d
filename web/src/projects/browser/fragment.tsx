@@ -55,7 +55,7 @@ function useLegacyRevision(fragment: Fragment, history?: ProjectHistory) {
   }, [fragment, legacy]);
 }
 
-export function FragmentFeedback({ fragment, history }: { fragment: Fragment; history?: ProjectHistory }) {
+export function FragmentFeedback({ fragment, history }: { fragment: Fragment; history?: ProjectHistory | undefined }) {
   useLegacyRevision(fragment, history);
   if (!fragment || available(fragment, history)) return null;
   return <Unavailable key={fragment.anchor} kind={fragment.kind} />;

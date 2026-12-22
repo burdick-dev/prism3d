@@ -11,7 +11,7 @@ type PickerProps = {
   disabled?: boolean;
 };
 
-type InboxPickerProps = PickerProps & { initialInbox?: string; children?: ReactNode };
+type InboxPickerProps = PickerProps & { initialInbox?: string | undefined; children?: ReactNode };
 
 export function InboxPicker(props: InboxPickerProps) {
   // Both import views already loaded the Library. Opening a dialog must not reread it.
@@ -65,7 +65,7 @@ function InboxBrowser({
   name,
   setName,
   ...props
-}: PickerProps & { names: string[]; name?: string; setName: (name: string) => void }) {
+}: PickerProps & { names: string[]; name?: string | undefined; setName: (name: string) => void }) {
   const inbox = name && names.includes(name) ? name : names[0];
   const query = useInbox(inbox);
   return (

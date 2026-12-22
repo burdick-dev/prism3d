@@ -22,7 +22,15 @@ function Field({ label, wide, ...props }: { label: string; wide?: boolean } & In
 }
 
 /** The color being added, and a way back to choose another. */
-export function FilamentCard({ filament, color, change }: { filament: Filament; color: Color; change?: string }) {
+export function FilamentCard({
+  filament,
+  color,
+  change,
+}: {
+  filament: Filament;
+  color: Color;
+  change?: string | undefined;
+}) {
   const meta = [`${filament.brand.name} ${filament.name}`, materialName(filament.material)];
   if (filament.diameters.length) meta.push(`${filament.diameters.join(" / ")} mm`);
   return (
@@ -102,7 +110,7 @@ export function SizeCard({
  * How many, how much, and where it was bought. A spool from a printer's slot (`place` set) is one
  * spool, so it asks what is left instead of how many, and shows the slot it is in.
  */
-export function ThisSpoolCard({ form, setForm, place }: Editing & { place?: string }) {
+export function ThisSpoolCard({ form, setForm, place }: Editing & { place?: string | undefined }) {
   const bind = (key: keyof Form) => ({
     value: String(form[key]),
     onChange: (event: { target: { value: string } }) =>
@@ -134,7 +142,7 @@ export function ThisSpoolCard({ form, setForm, place }: Editing & { place?: stri
  * The NFC tag stuck on the spool, if it has one, and the RFID tag a printer read (Figma 269:2655).
  * Without a slot, `onPickTag` opens Link an RFID tag to use a tag an AMS reads now.
  */
-export function TagsCard({ form, setForm, onPickTag }: Editing & { onPickTag?: () => void }) {
+export function TagsCard({ form, setForm, onPickTag }: Editing & { onPickTag?: (() => void) | undefined }) {
   const { printers } = useFilamentCapabilities();
   return (
     <section className="add-card" aria-labelledby="tags-title">

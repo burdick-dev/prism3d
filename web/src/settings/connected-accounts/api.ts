@@ -14,7 +14,7 @@ export type Connection = {
   printables_verified: boolean;
 };
 
-export type Accounts = { enabled: boolean; connections: Connection[]; unavailable?: string };
+export type Accounts = { enabled: boolean; connections: Connection[]; unavailable?: string | undefined };
 export type Destination = "general" | "printers";
 
 export type Printer = {
@@ -30,7 +30,7 @@ export type Printer = {
 export type Discovery = { printers: Printer[]; truncated: boolean };
 export type Change = { action: "test" | "disconnect" | "printers"; account: Connection };
 export type LocalTarget = { id: string; name: string };
-type Pass = { proof: string; local?: LocalTarget };
+type Pass = { proof: string; local?: LocalTarget | undefined };
 export type Check = ({ status: "passed" } & Pass) | { status: "offline" | "unavailable" | "already_added" };
 export type Checks = Map<Printer, Check>;
 export type Passed = Pick<Printer, "id" | "organization_id" | "name"> & Pass;

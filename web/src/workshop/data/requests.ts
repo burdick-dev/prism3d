@@ -190,7 +190,7 @@ export function jogOutcome(status: number, error: string | undefined, name: stri
 export async function send(
   url: string,
   init: { method: string; body?: unknown; keepalive?: boolean },
-): Promise<{ status: number; error?: string } | null> {
+): Promise<{ status: number; error?: string | undefined } | null> {
   try {
     const response = await fetch(url, {
       method: init.method,
@@ -199,8 +199,8 @@ export async function send(
         init.body === undefined
           ? { Accept: "application/json" }
           : { Accept: "application/json", "Content-Type": "application/json" },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      keepalive: init.keepalive,
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      ...(init.keepalive === undefined ? {} : { keepalive: init.keepalive }),
     });
     if (response.status === 401) window.location.assign(loginPath(window.location.pathname));
     const body = response.ok ? null : ((await response.json().catch(() => null)) as { error?: string } | null);

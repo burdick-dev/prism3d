@@ -65,7 +65,7 @@ export function FleetToolbar({
   results: FleetResults;
   view: FleetView;
   display: Pick<FleetDisplay, "layout" | "setLayout">;
-  camerasHidden?: number;
+  camerasHidden?: number | undefined;
   camerasButton: RefObject<HTMLButtonElement | null>;
   onChange: ChangeFleet;
 }) {

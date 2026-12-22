@@ -13,7 +13,7 @@ export type Entry = {
   name: string;
   size: number;
   source: SelectedDesign | InboxSource;
-  target?: IntakeTarget;
+  target?: IntakeTarget | undefined;
   credit: Credit;
 };
 
@@ -21,8 +21,8 @@ export type Review = {
   entries: Entry[];
   initial: string;
   title: string;
-  project?: Project;
-  listing?: SearchResult;
+  project?: Project | undefined;
+  listing?: SearchResult | undefined;
 };
 
 export function entry(source: Entry["source"]): Entry {

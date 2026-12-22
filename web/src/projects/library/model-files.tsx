@@ -134,10 +134,10 @@ function Summary({ files, models }: Pick<Props, "files" | "models">) {
 }
 
 type GroupProps = Props & {
-  model?: ProjectModel;
+  model?: ProjectModel | undefined;
   assignment: Assignment;
-  paths?: Map<string, string>;
-  latest?: boolean;
+  paths?: Map<string, string> | undefined;
+  latest?: boolean | undefined;
 };
 
 function FileGroup({ project, models, model, files, assignment, paths, latest }: GroupProps) {
@@ -155,7 +155,7 @@ function FileGroup({ project, models, model, files, assignment, paths, latest }:
   );
 }
 
-function GroupTitle({ id, model, project }: { id: string; model?: ProjectModel; project: Project }) {
+function GroupTitle({ id, model, project }: { id: string; model?: ProjectModel | undefined; project: Project }) {
   if (!model)
     return (
       <h4 className="library-subtitle" id={id}>

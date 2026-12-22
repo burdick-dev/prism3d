@@ -163,8 +163,7 @@ function pageItems(items: unknown) {
 
 async function page(signal: AbortSignal, cursor?: Cursor) {
   const query = cursor ? `?${new URLSearchParams({ after: cursor.after, revision: cursor.revision })}` : "";
-  const headers = cursor ? { [scopeHeader]: cursor.scope } : undefined;
-  const body = await request(query, { signal, headers });
+  const body = await request(query, cursor ? { signal, headers: { [scopeHeader]: cursor.scope } } : { signal });
   const version = pageVersion(body, cursor);
   const next = body["next"] === undefined ? undefined : confirmedString(body["next"]);
   return { ...version, items: pageItems(body["items"]), next };

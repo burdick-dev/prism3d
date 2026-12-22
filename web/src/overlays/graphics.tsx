@@ -5,17 +5,17 @@ import { formatLeft } from "../workshop/data/printers";
 import { fieldLabels, type OverlayOptions } from "./options";
 
 export type OverlayData = {
-  name?: string;
-  model?: string;
-  status?: string;
-  file?: string;
-  progress?: number;
-  layer?: number;
-  total_layers?: number;
-  left?: number;
-  nozzle?: number;
-  bed?: number;
-  chamber?: number;
+  name?: string | undefined;
+  model?: string | undefined;
+  status?: string | undefined;
+  file?: string | undefined;
+  progress?: number | undefined;
+  layer?: number | undefined;
+  total_layers?: number | undefined;
+  left?: number | undefined;
+  nozzle?: number | undefined;
+  bed?: number | undefined;
+  chamber?: number | undefined;
 };
 
 type GraphicsProps = { options: OverlayOptions; data: OverlayData; children?: ReactNode };

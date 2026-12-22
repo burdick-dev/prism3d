@@ -44,7 +44,7 @@ describe("Drying refuses what it can't read", () => {
     ["Temperature", "200", "Type a temperature from 1 to 150 °C."],
     ["Time", "4..5", "Type how long it dried, in hours."],
     ["Time", "9999999999", "Type how long it dried, up to 168 h."],
-  ]) {
+  ] as const) {
     test(`${field} "${typed}" is refused before anything is sent`, async () => {
       const { api, user } = await openSpool({ ...spool12, drying: [run("sunlu")] });
 
@@ -65,7 +65,7 @@ describe("Drying refuses what it can't read", () => {
     for (const [field, typed] of [
       ["Temperature", "55 °C"],
       ["Time", "6,5 h"],
-    ]) {
+    ] as const) {
       await user.clear(within(dialog).getByRole("textbox", { name: field }));
       await user.type(within(dialog).getByRole("textbox", { name: field }), typed);
     }

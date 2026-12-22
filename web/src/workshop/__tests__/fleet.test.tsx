@@ -46,7 +46,10 @@ function names(scope: Pick<typeof screen, "queryAllByRole"> = screen) {
 }
 
 function tile(name: string, checked?: boolean) {
-  return within(screen.getByRole("region", { name: "Fleet" })).getByRole("button", { name, pressed: checked });
+  return within(screen.getByRole("region", { name: "Fleet" })).getByRole("button", {
+    name,
+    ...(checked === undefined ? {} : { pressed: checked }),
+  });
 }
 
 test("shows the whole fleet in priority order and filters it by the same statuses as the counts", async () => {

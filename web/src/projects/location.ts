@@ -41,8 +41,8 @@ type Visit = {
   path: string;
   entry: string;
   arrived: boolean;
-  point?: ReturnPoint;
-  importContext?: ImportContext;
+  point?: ReturnPoint | undefined;
+  importContext?: ImportContext | undefined;
 };
 
 type Navigation = { trigger: string; importContext?: ImportContext };

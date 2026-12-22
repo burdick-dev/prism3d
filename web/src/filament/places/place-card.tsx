@@ -100,7 +100,7 @@ export function StorageCard({
 }: {
   place: PlaceCard;
   narrow: boolean;
-  climate?: Climate;
+  climate?: Climate | undefined;
   onEdit: (place: PlaceCard) => void;
   onDry: (place: PlaceCard, spools: Chip[]) => void;
 }) {

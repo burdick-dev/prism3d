@@ -116,7 +116,7 @@ function PolicyForm({ locations }: { locations: StorageLocation[] }) {
   );
 }
 
-function SelectedPolicy({ policy, editor }: { policy?: Policy; editor: State }) {
+function SelectedPolicy({ policy, editor }: { policy?: Policy | undefined; editor: State }) {
   return (
     <>
       {policy && <RuleEditor policy={policy} editor={editor} />}

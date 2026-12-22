@@ -8,7 +8,7 @@ import { LibraryHeading, LibraryReadFeedback } from "./parts";
 import { ReviewActions } from "./review-files";
 import { RevisionCredit } from "./revision-credit";
 
-type Props = { library: Library; scope?: string; cancel: () => void };
+type Props = { library: Library; scope?: string | undefined; cancel: () => void };
 type Copy = ReturnType<typeof useRevisionImport>;
 
 function ProjectPicker({

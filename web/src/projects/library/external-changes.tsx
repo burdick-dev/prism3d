@@ -9,7 +9,7 @@ import { useProjectFiles } from "../data/use-library";
 import "./external-changes.css";
 
 type Changes = ReturnType<typeof useExternalChanges>;
-type ReviewProps = { save: (review: Review) => void; disabled: boolean; models?: ProjectModel[] };
+type ReviewProps = { save: (review: Review) => void; disabled: boolean; models?: ProjectModel[] | undefined };
 type ItemProps = ReviewProps & { change: ExternalChange };
 
 export function ExternalChanges({ project }: { project: Project }) {
@@ -51,7 +51,7 @@ function CaptureStatus({ scan, apply }: Pick<Changes, "scan" | "apply">) {
   );
 }
 
-type ReviewPropsWithScan = Changes & { models?: ProjectModel[] };
+type ReviewPropsWithScan = Changes & { models?: ProjectModel[] | undefined };
 
 function ReviewList(props: ReviewPropsWithScan) {
   const { scan, apply, recovering } = props;

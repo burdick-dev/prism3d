@@ -13,7 +13,7 @@ import "./save-file.css";
 
 type FileActionProps = {
   project: Project;
-  parent?: { revision: FileRevision; number: number };
+  parent?: { revision: FileRevision; number: number } | undefined;
 };
 
 function operation({ project, parent }: FileActionProps) {
@@ -157,10 +157,10 @@ function ModelPicker({ attempt }: { attempt: ReturnType<typeof useFileAttempt> }
 type FormProps = {
   title: string;
   action?: string;
-  status?: string;
-  message?: string;
-  submit?: () => Promise<unknown>;
-  reset?: () => void;
+  status?: string | undefined;
+  message?: string | undefined;
+  submit?: (() => Promise<unknown>) | undefined;
+  reset?: (() => void) | undefined;
   dismiss: () => void;
   children: React.ReactNode;
 };

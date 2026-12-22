@@ -12,7 +12,7 @@ const modes = {
   edit: { title: "Edit personal details", heading: "Private details", save: "Save changes" },
 };
 type Mode = keyof typeof modes;
-type Props = { mode: Mode; item?: Design; show: Show; write: DesignWrite; bookmark?: Bookmark };
+type Props = { mode: Mode; item?: Design; show: Show; write: DesignWrite; bookmark?: Bookmark | undefined };
 
 export function readDesign(form: HTMLFormElement): DesignDetails {
   const fields = new FormData(form);
@@ -100,9 +100,9 @@ function Fields({
   bookmark,
 }: {
   mode: Mode;
-  details?: DesignDetails;
+  details?: DesignDetails | undefined;
   disabled: boolean;
-  bookmark?: Bookmark;
+  bookmark?: Bookmark | undefined;
 }) {
   return (
     <>
@@ -125,7 +125,7 @@ function Fields({
   );
 }
 
-function Address({ mode, value, disabled }: { mode: Mode; value?: string | null; disabled: boolean }) {
+function Address({ mode, value, disabled }: { mode: Mode; value?: string | null | undefined; disabled: boolean }) {
   if (mode === "idea") return null;
   return (
     <Field

@@ -35,7 +35,7 @@ function heldAs(holder: Slot, spool: TaggedSpool | null): Slot {
   };
 }
 
-type Props = { printerId: string; slot?: Slot; standalone?: boolean };
+type Props = { printerId: string; slot?: Slot | undefined; standalone?: boolean };
 
 /** With no slot report at all, only Places can confirm that a holder exists (ADR 0019). */
 export function HeldSlot({ slot, printerId, standalone }: Props) {

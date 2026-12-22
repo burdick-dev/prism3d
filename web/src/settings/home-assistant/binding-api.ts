@@ -19,7 +19,7 @@ export type Binding = {
   deviceId: string;
   deviceName: string;
   entities: EntityChoices;
-  source?: DiscoverySource;
+  source?: DiscoverySource | undefined;
 };
 type CommonBinding = { revision: string; device_id: string; device_name: string; entities: LinkedEntities };
 type PowerBinding = CommonBinding & { printer_id: string };
@@ -30,7 +30,7 @@ export type Link = DiscoverySource & {
   deviceId: string;
   deviceName: string;
   entities: EntityChoices;
-  revision?: string;
+  revision?: string | undefined;
 };
 
 function toBinding(dto: PowerBinding | ClimateBinding): Binding {

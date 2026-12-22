@@ -32,7 +32,7 @@ export function SetTarget({
   /** The value now, which says whether the change heats or cools. */
   reading: number;
   choices: Choices;
-  blocked?: string;
+  blocked?: string | undefined;
   /** In a fold that names it: no row of its own, and always open while the fold is. */
   folded?: boolean;
   onSet: (value: number) => Promise<Outcome>;

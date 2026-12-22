@@ -11,6 +11,10 @@ use tokio::sync::watch;
 pub struct Sensors {
     pub online: Arc<AtomicBool>,
     pub watts: watch::Sender<&'static str>,
+    pub reject_ping: Arc<AtomicBool>,
+    pub paused: Arc<AtomicBool>,
+    pub waiting: Arc<tokio::sync::Notify>,
+    pub resume: Arc<tokio::sync::Notify>,
 }
 
 impl Default for Sensors {
@@ -18,6 +22,10 @@ impl Default for Sensors {
         Self {
             online: Arc::new(AtomicBool::new(true)),
             watts: watch::channel("0").0,
+            reject_ping: Arc::default(),
+            paused: Arc::default(),
+            waiting: Arc::default(),
+            resume: Arc::default(),
         }
     }
 }
@@ -47,13 +55,20 @@ impl Sensors {
                     match command["type"].as_str().unwrap() {
                         "config/auth/list" => result(id,accounts()),
                         _ if !self.online.load(Ordering::SeqCst) => return,
+                        "ping" if self.reject_ping.load(Ordering::SeqCst) => json!({"id":id,"type":"auth_invalid"}),
                         "ping" => json!({"id":id,"type":"pong"}),
                         "subscribe_events" => {
                             assert_eq!(command["event_type"],"state_changed");
                             subscription = Some(id.clone());
                             result(id,Value::Null)
                         }
-                        kind => result(id,self.snapshot(kind)),
+                        kind => {
+                            if kind == "get_states" && self.paused.swap(false, Ordering::SeqCst) {
+                                self.waiting.notify_one();
+                                self.resume.notified().await;
+                            }
+                            result(id,self.snapshot(kind))
+                        },
                     }
                 }
                 changed = watts.changed(), if subscription.is_some() => {

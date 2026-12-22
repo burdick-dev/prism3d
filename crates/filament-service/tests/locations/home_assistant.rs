@@ -80,7 +80,7 @@ async fn optional_manual_connection_protects_secrets_and_only_returns_current_bo
     );
     let sensors = Sensors::default();
     let discovery = connect(&service, sensors.clone()).await;
-    let (path, link) = link(&service, &discovery).await;
+    let (path, _) = link(&service, &discovery).await;
     for (client, status) in [(&guest, 401), (&member, 403)] {
         for endpoint in [SETTINGS, DEVICES] {
             assert_eq!(
@@ -112,8 +112,48 @@ async fn optional_manual_connection_protects_secrets_and_only_returns_current_bo
     sensors.online.store(false, Ordering::SeqCst);
     assert_eq!(service.post(READINGS, sensors::request()).await.0, 503);
     assert_eq!(service.fetch("/api/filament/places").await.status(), 200);
+    local::set_required(&service, true).await;
+    assert_eq!(
+        guest
+            .post(service.url(READINGS))
+            .json(&sensors::request())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+}
+
+#[tokio::test]
+async fn switching_sources_discards_a_pending_discovery_and_all_prior_samples() {
+    let (service, person) = local::with_member().await;
+    let member = person.client(0);
+    let sensors = Sensors::default();
+    let discovery = connect(&service, sensors.clone()).await;
+    let (path, link) = link(&service, &discovery).await;
+    let place: uuid::Uuid = sqlx::query_scalar("select id from places where code=$1")
+        .bind(link["place"].as_str().unwrap())
+        .fetch_one(&service.pool)
+        .await
+        .unwrap();
+    wait_for(&service, place, Some(0.0), Some(1.2)).await;
+    sensors.paused.store(true, Ordering::SeqCst);
+    let looking = service.fetch(DEVICES);
+    tokio::pin!(looking);
+    tokio::select! {
+        _ = sensors.waiting.notified() => (),
+        _ = &mut looking => panic!("discovery did not reach the provider"),
+    }
     let replacement = connect(&service, Sensors::default()).await;
+    sensors.resume.notify_one();
+    assert_eq!(looking.await.status(), 409);
     assert_ne!(replacement["source_id"], link["source_id"]);
+    let count: i64 = sqlx::query_scalar("select count(*) from place_sensor_observations")
+        .fetch_one(&service.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
     assert_eq!(
         service
             .send(Method::PUT, &path, Some(sensors::binding(&discovery)))
@@ -130,17 +170,6 @@ async fn optional_manual_connection_protects_secrets_and_only_returns_current_bo
             .unwrap()
             .status(),
         403
-    );
-    local::set_required(&service, true).await;
-    assert_eq!(
-        guest
-            .post(service.url(READINGS))
-            .json(&sensors::request())
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        401
     );
 }
 

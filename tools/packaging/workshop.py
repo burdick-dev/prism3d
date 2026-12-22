@@ -184,15 +184,11 @@ def _container_names(pod: object) -> list[object]:
     return field(at(pod, "initContainers"), "name") + field(at(pod, "containers"), "name")
 
 
-def check_full_chart(
-    rendered: Sequence[object], policy: str, health: str, telemetry: str, public_url: str, otlp_host: str
-) -> list[Problem]:
-    """The chart with every option on: providers, Projects storage, connectors and telemetry."""
-    found = Findings()
-    kinds = by_kind(rendered)
+def _check_pod(
+    found: Findings, kinds: dict[str, object], containers: dict[str, object], policy: str, health: str
+) -> None:
+    """One replica behind the proxy, with the ingress and health policies this checkout ships."""
     pod = at(kinds, "StatefulSet", "spec", "template", "spec")
-    containers = _containers(pod)
-    env = {name: index(at(container, "env")) for name, container in containers.items()}
     service = at(kinds, "Service", "spec")
     found.expect(Rule.INGRESS_POLICY, at(kinds, "ConfigMap", "data", "Caddyfile") == policy)
     found.expect(Rule.HEALTH_POLICY, at(kinds, "ConfigMap", "data", "health.yaml") == health)
@@ -213,6 +209,12 @@ def check_full_chart(
         and at(containers, "prism3d", "restartPolicy") == "Always"
         and at(containers, "prism3d", "startupProbe", "exec") is not None,
     )
+
+
+def _check_apps(
+    found: Findings, containers: dict[str, object], env: dict[str, dict[str, object]], telemetry: str, public_url: str
+) -> None:
+    """Every container runs its own image, and each app is probed and reads the shared database Secret."""
     images = {
         "prism3d": "printer:alpha",
         "projects": "projects:alpha",
@@ -229,6 +231,12 @@ def check_full_chart(
             app,
         )
         found.expect(Rule.APP_PUBLIC_URL, at(env.get(app), "PRISM3D_PUBLIC_URL", "value") == public_url, app)
+
+
+def _check_environment(
+    found: Findings, containers: dict[str, object], env: dict[str, dict[str, object]], otlp_host: str
+) -> None:
+    """Each app binds its own loopback port and receives only the Secrets and mounts it needs."""
     found.expect(
         Rule.PRINTER_ENVIRONMENT,
         at(env.get("prism3d"), "PRISM3D_BIND", "value") == "127.0.0.1:8082"
@@ -249,6 +257,19 @@ def check_full_chart(
     found.expect(Rule.PRINTER_MOUNTS, at(mounts, "providers", "readOnly") and at(mounts, "staging", "readOnly"))
     found.expect(Rule.PROXY_MOUNTS, field(at(containers, "proxy", "volumeMounts"), "name") == ["ingress"])
     found.expect(Rule.TELEMETRY_DESTINATION, at(env.get("telemetry"), "PRISM3D_OTLP_HOST", "value") == otlp_host)
+
+
+def check_full_chart(
+    rendered: Sequence[object], policy: str, health: str, telemetry: str, public_url: str, otlp_host: str
+) -> list[Problem]:
+    """The chart with every option on: providers, Projects storage, connectors and telemetry."""
+    found = Findings()
+    kinds = by_kind(rendered)
+    containers = _containers(at(kinds, "StatefulSet", "spec", "template", "spec"))
+    env = {name: index(at(container, "env")) for name, container in containers.items()}
+    _check_pod(found, kinds, containers, policy, health)
+    _check_apps(found, containers, env, telemetry, public_url)
+    _check_environment(found, containers, env, otlp_host)
     return found.problems
 
 

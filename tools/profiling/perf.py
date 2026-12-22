@@ -11,7 +11,7 @@ import os
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,33 +41,44 @@ class Published:
     samples: int
 
 
+def samples(lines: Iterable[str]) -> Iterator[list[str]]:
+    """Yield the lines of each sample. A blank line ends one."""
+    sample: list[str] = []
+    for raw in lines:
+        line = raw.rstrip("\n")
+        if line.strip():
+            sample.append(line)
+        else:
+            yield sample
+            sample = []
+    yield sample
+
+
+def frames(sample: Sequence[str]) -> list[str]:
+    """One sample's frames, leaf first. Empty when another command, such as the shell, was sampled."""
+    found: list[str] = []
+    active = False
+    for line in sample:
+        if COMMAND.fullmatch(line.split()[0]):
+            active = True
+        elif not active:
+            continue
+        elif prefix := FRAME.match(line):
+            # A semicolon separates frames in the folded format, so it cannot appear inside one.
+            found.append(line[prefix.end() :].replace(";", ","))
+        elif found and SOURCE_LINE.fullmatch(line):
+            found[-1] += f" ({line.strip().removesuffix(' (inlined)')})"
+    return found
+
+
 def fold(lines: Iterable[str]) -> Counter[str]:
     """Fold each filament-service sample's leaf-first call chain into one root-first stack.
 
     A frame is its symbol, then its source position in parentheses when perf resolved one.
     Samples from other commands, such as the shell running the loop, are left out.
     """
-    counts: Counter[str] = Counter()
-    frames: list[str] = []
-    active = False
-    for raw in lines:
-        line = raw.rstrip("\n")
-        if not line.strip():
-            if frames:
-                counts[";".join(reversed(frames))] += 1
-            frames, active = [], False
-        elif COMMAND.fullmatch(line.split()[0]):
-            active = True
-        elif not active:
-            continue
-        elif prefix := FRAME.match(line):
-            # A semicolon separates frames in the folded format, so it cannot appear inside one.
-            frames.append(line[prefix.end() :].replace(";", ","))
-        elif frames and SOURCE_LINE.fullmatch(line):
-            frames[-1] += f" ({line.strip().removesuffix(' (inlined)')})"
-    if frames:
-        counts[";".join(reversed(frames))] += 1
-    return counts
+    stacks = (frames(sample) for sample in samples(lines))
+    return Counter(";".join(reversed(stack)) for stack in stacks if stack)
 
 
 def folded_lines(counts: Counter[str]) -> list[str]:

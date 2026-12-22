@@ -9,7 +9,7 @@ import shutil
 import sys
 import tarfile
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -175,25 +175,39 @@ def overlays(bundle: Bundle) -> list[str]:
     return [name for name in bundle.files if re.fullmatch(r"compose\..*\.yaml", name) and name != bundle.base]
 
 
+def port_problems(service: Mapping[str, Any], is_entry: bool) -> list[Problem]:
+    """Only the entry service may publish a port, and only on this machine."""
+    ports = service.get("ports")
+    problems = []
+    if ports is not None and not is_entry:
+        problems.append(Problem.PUBLISHES_FROM_THE_WRONG_SERVICE)
+    if any(port.get("host_ip") != "127.0.0.1" for port in ports or ()):
+        problems.append(Problem.PUBLISHES_BEYOND_THIS_MACHINE)
+    return problems
+
+
+def service_problems(service: Mapping[str, Any], is_entry: bool, bundled: Set[str]) -> list[Problem]:
+    """Find what makes one rendered service unfit to download."""
+    problems = []
+    if service.get("build") is not None:
+        problems.append(Problem.BUILDS_AN_IMAGE)
+    if service.get("image") is None:
+        problems.append(Problem.HAS_NO_IMAGE)
+    problems += port_problems(service, is_entry)
+    outside = [v for v in service.get("volumes") or () if v.get("type") == "bind" and v.get("source") not in bundled]
+    return problems + [Problem.MOUNTS_A_FILE_OUTSIDE_THE_BUNDLE] * len(outside)
+
+
 def compose_problems(config: Mapping[str, Any], directory: Path, files: Sequence[str]) -> list[tuple[Problem, str]]:
     """Find what makes a rendered Compose configuration unfit to download, by service."""
     services: Mapping[str, Mapping[str, Any]] = config["services"]
     bundled = {f"{directory}/{name}" for name in files}
     entry = "tailscale" if "tailscale" in services else "proxy"
-    problems = []
-    for name, service in services.items():
-        if service.get("build") is not None:
-            problems.append((Problem.BUILDS_AN_IMAGE, name))
-        if service.get("image") is None:
-            problems.append((Problem.HAS_NO_IMAGE, name))
-        ports = service.get("ports")
-        if ports is not None and name != entry:
-            problems.append((Problem.PUBLISHES_FROM_THE_WRONG_SERVICE, name))
-        if any(port.get("host_ip") != "127.0.0.1" for port in ports or ()):
-            problems.append((Problem.PUBLISHES_BEYOND_THIS_MACHINE, name))
-        for volume in service.get("volumes") or ():
-            if volume.get("type") == "bind" and volume.get("source") not in bundled:
-                problems.append((Problem.MOUNTS_A_FILE_OUTSIDE_THE_BUNDLE, name))
+    problems = [
+        (problem, name)
+        for name, service in services.items()
+        for problem in service_problems(service, name == entry, bundled)
+    ]
     if services.get(entry, {}).get("ports") is None:
         problems.append((Problem.PUBLISHES_FROM_THE_WRONG_SERVICE, entry))
     return problems

@@ -172,15 +172,10 @@ def check_settings_key(config: object, key: str, key_file: str, replace: str, se
     return found.problems
 
 
-def check_chart(rendered: Sequence[object], options: Mapping[str, object], policy: str, image: str) -> list[Problem]:
-    """The chart rendered with these optional Secrets named."""
-    found = Findings()
-    kinds = by_kind(rendered)
-    pod = at(kinds, "Deployment", "spec", "template", "spec")
-    containers = index(at(pod, "containers"))
-    env = index(at(containers, "filament", "env"))
-    mounts = index(at(containers, "filament", "volumeMounts"))
-    volumes = index(at(pod, "volumes"))
+def _check_proxy(
+    found: Findings, kinds: Mapping[str, object], containers: Mapping[str, object], policy: str, image: str
+) -> None:
+    """Only the proxy is reachable, and it carries the ingress policy to the app on loopback."""
     found.expect(Rule.INGRESS_POLICY, at(kinds, "ConfigMap", "data", "Caddyfile") == policy)
     found.expect(
         Rule.SERVICE,
@@ -194,6 +189,10 @@ def check_chart(rendered: Sequence[object], options: Mapping[str, object], polic
         Rule.PROXY_UPSTREAM,
         at(containers, "proxy", "env") == [{"name": "FILAMENT_UPSTREAM", "value": "127.0.0.1:8080"}],
     )
+
+
+def _check_app(found: Findings, env: Mapping[str, object]) -> None:
+    """The app binds loopback, knows its public address and reads its secrets from filament-auth."""
     found.expect(
         Rule.LOOPBACK_BIND,
         at(env, "FILAMENT_BIND", "value") == "127.0.0.1:8080" and at(env, "FILAMENT_MODE", "value") == "standalone",
@@ -205,29 +204,50 @@ def check_chart(rendered: Sequence[object], options: Mapping[str, object], polic
         and at(env, "PRISM3D_SESSION_KEY", "valueFrom", "secretKeyRef")
         == {"name": "filament-auth", "key": "PRISM3D_SESSION_KEY"},
     )
-    if options.get("providersSecret"):
-        providers = (
-            at(volumes, "providers", "secret", "secretName") == options["providersSecret"]
-            and at(mounts, "providers", "readOnly")
-            and at(mounts, "providers", "mountPath") == "/run/filament/providers"
-            and at(env, "PRISM3D_PROVIDERS_FILE", "value") == "/run/filament/providers/providers.toml"
-        )
-    else:
-        providers = "PRISM3D_PROVIDERS_FILE" not in env and "providers" not in mounts
-    found.expect(Rule.PROVIDERS, providers)
-    if options.get("settingsKeySecret"):
-        secret = {"secretName": options["settingsKeySecret"], "items": [{"key": "key", "path": "key"}]}
-        settings = (
-            at(volumes, "settings-key", "secret") == secret
-            and at(mounts, "settings-key", "readOnly")
-            and at(mounts, "settings-key", "mountPath") == "/run/filament/settings"
-            and at(env, "PRISM3D_SETTINGS_KEY_FILE", "value") == "/run/filament/settings/key"
-        )
-    else:
-        settings = (
-            "PRISM3D_SETTINGS_KEY_FILE" not in env and "settings-key" not in mounts and "settings-key" not in volumes
-        )
-    found.expect(Rule.SETTINGS_KEY, settings)
+
+
+def _providers(
+    secret: object, env: Mapping[str, object], mounts: Mapping[str, object], volumes: Mapping[str, object]
+) -> object:
+    """The providers Secret is mounted read-only when named, and absent otherwise."""
+    if not secret:
+        return "PRISM3D_PROVIDERS_FILE" not in env and "providers" not in mounts
+    return (
+        at(volumes, "providers", "secret", "secretName") == secret
+        and at(mounts, "providers", "readOnly")
+        and at(mounts, "providers", "mountPath") == "/run/filament/providers"
+        and at(env, "PRISM3D_PROVIDERS_FILE", "value") == "/run/filament/providers/providers.toml"
+    )
+
+
+def _settings_key(
+    secret: object, env: Mapping[str, object], mounts: Mapping[str, object], volumes: Mapping[str, object]
+) -> object:
+    """The settings key Secret is mounted read-only when named, and absent otherwise."""
+    if not secret:
+        absent = "PRISM3D_SETTINGS_KEY_FILE" not in env and "settings-key" not in mounts
+        return absent and "settings-key" not in volumes
+    return (
+        at(volumes, "settings-key", "secret") == {"secretName": secret, "items": [{"key": "key", "path": "key"}]}
+        and at(mounts, "settings-key", "readOnly")
+        and at(mounts, "settings-key", "mountPath") == "/run/filament/settings"
+        and at(env, "PRISM3D_SETTINGS_KEY_FILE", "value") == "/run/filament/settings/key"
+    )
+
+
+def check_chart(rendered: Sequence[object], options: Mapping[str, object], policy: str, image: str) -> list[Problem]:
+    """The chart rendered with these optional Secrets named."""
+    found = Findings()
+    kinds = by_kind(rendered)
+    pod = at(kinds, "Deployment", "spec", "template", "spec")
+    containers = index(at(pod, "containers"))
+    env = index(at(containers, "filament", "env"))
+    mounts = index(at(containers, "filament", "volumeMounts"))
+    volumes = index(at(pod, "volumes"))
+    _check_proxy(found, kinds, containers, policy, image)
+    _check_app(found, env)
+    found.expect(Rule.PROVIDERS, _providers(options.get("providersSecret"), env, mounts, volumes))
+    found.expect(Rule.SETTINGS_KEY, _settings_key(options.get("settingsKeySecret"), env, mounts, volumes))
     if options.get("settingsKeyReplace"):
         found.expect(Rule.KEY_REPLACEMENT, at(env, "PRISM3D_SETTINGS_KEY_REPLACE", "value") == "true")
     else:

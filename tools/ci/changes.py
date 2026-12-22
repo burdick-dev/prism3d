@@ -38,6 +38,15 @@ def matches(path: str, patterns: Iterable[str]) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
+def suites(path: str) -> Selection:
+    """The suites one changed path selects."""
+    if matches(path, DOCUMENTATION):
+        return Selection(rust=False, web=False)
+    if path.startswith("web/"):
+        return Selection(rust=False, web=True)
+    return Selection(rust=True, web=matches(path, BOTH))
+
+
 def select(changed: Sequence[str] | None) -> Selection:
     """Select suites for the changed paths. No base, or an empty diff, selects both.
 
@@ -47,17 +56,8 @@ def select(changed: Sequence[str] | None) -> Selection:
     paths = [path for path in changed or () if path]
     if changed is EVERYTHING or not paths:
         return Selection(rust=True, web=True)
-    rust = web = False
-    for path in paths:
-        if matches(path, DOCUMENTATION):
-            continue
-        if path.startswith("web/"):
-            web = True
-        elif matches(path, BOTH):
-            rust = web = True
-        else:
-            rust = True
-    return Selection(rust, web)
+    selected = [suites(path) for path in paths]
+    return Selection(rust=any(s.rust for s in selected), web=any(s.web for s in selected))
 
 
 def main(argv: Sequence[str]) -> int:

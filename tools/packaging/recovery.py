@@ -122,6 +122,22 @@ def images(argv: Sequence[str]) -> Images | None:
     raise ValueError(USAGE)
 
 
+def _check_resources(found: Findings, config: object, project: str) -> None:
+    """Every network and volume is created by, and named for, this project."""
+    for kind in ("networks", "volumes"):
+        for name, resource in mapping(at(config, kind)).items():
+            private = not at(resource, "external") and str(at(resource, "name")).startswith(f"{project}_")
+            found.expect(Rule.SHARED_RESOURCE, private, name)
+
+
+def _check_apps(found: Findings, services: dict[str, object], url: str) -> None:
+    """Each app is built from this checkout and uses the package's own database."""
+    for app in ("filament", "prism3d"):
+        if app in services:
+            source = at(services, app, "image") is None and at(services, app, "environment", "DATABASE_URL") == url
+            found.expect(Rule.APP_SOURCE, source, app)
+
+
 def check_isolation(config: object, project: str, package: Package) -> list[Problem]:
     """The package as rendered for this run touches nothing outside its own project."""
     found = Findings()
@@ -131,20 +147,11 @@ def check_isolation(config: object, project: str, package: Package) -> list[Prob
     for name, service in services.items():
         found.expect(Rule.PUBLISHED, not sequence(at(service, "ports")) and at(service, "network_mode") is None, name)
     found.expect(Rule.NETWORK_INTERNAL, at(config, "networks", "default", "internal"))
-    for kind in ("networks", "volumes"):
-        for name, resource in mapping(at(config, kind)).items():
-            private = not at(resource, "external") and str(at(resource, "name")).startswith(f"{project}_")
-            found.expect(Rule.SHARED_RESOURCE, private, name)
+    _check_resources(found, config, project)
     data = {"type": "volume", "source": "postgres_data", "target": "/var/lib/postgresql/data"}
-    found.expect(
-        Rule.POSTGRES_VOLUME,
-        any({key: at(volume, key) for key in data} == data for volume in sequence(at(services, "postgres", "volumes"))),
-    )
-    url = f"postgres://{package.database}@postgres/{package.database}"
-    for app in ("filament", "prism3d"):
-        if app in services:
-            source = at(services, app, "image") is None and at(services, app, "environment", "DATABASE_URL") == url
-            found.expect(Rule.APP_SOURCE, source, app)
+    mounted = [{key: at(volume, key) for key in data} for volume in sequence(at(services, "postgres", "volumes"))]
+    found.expect(Rule.POSTGRES_VOLUME, data in mounted)
+    _check_apps(found, services, f"postgres://{package.database}@postgres/{package.database}")
     return found.problems
 
 
@@ -174,21 +181,25 @@ def check_empty(stock: object) -> list[Problem]:
     return found.problems
 
 
-def labels(stock: object) -> tuple[str, str] | None:
-    """The label codes of the one migrated shelf and its spool, or None when the inventory is not that."""
-    places = sequence(at(stock, "places"))
-    spools = sequence(at(places, 0, "spools"))
-    intact = (
+def _migrated(places: list[object], spools: list[object]) -> bool:
+    """Whether the inventory is exactly the one shelf and its one full spool."""
+    return (
         len(places) == 1
         and at(places, 0, "name") == "Recovery shelf"
         and len(spools) == 1
         and at(spools, 0, "starting_grams") == 417
         and at(spools, 0, "remaining_grams") == 417
     )
+
+
+def labels(stock: object) -> tuple[str, str] | None:
+    """The label codes of the one migrated shelf and its spool, or None when the inventory is not that."""
+    places = sequence(at(stock, "places"))
+    spools = sequence(at(places, 0, "spools"))
     place, spool = at(places, 0, "code"), at(spools, 0, "code")
-    if intact and isinstance(place, str) and isinstance(spool, str) and (len(place), len(spool)) == (3, 5):
-        return place, spool
-    return None
+    if not (_migrated(places, spools) and isinstance(place, str) and isinstance(spool, str)):
+        return None
+    return (place, spool) if (len(place), len(spool)) == (3, 5) else None
 
 
 def check_inventory(stock: object, original: tuple[str, str] | None) -> list[Problem]:

@@ -11,8 +11,9 @@ import re
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 from tools.ci.budget import BudgetFormatError, Finding, Key, Kind, check
 from tools.process import ROOT
@@ -109,23 +110,29 @@ def measure_source(files: Iterable[tuple[str, str]]) -> dict[Key, int]:
     return counts
 
 
+def diagnostics(messages: Iterable[str]) -> Iterator[dict[str, Any]]:
+    """Yield each compiler diagnostic among Cargo's JSON messages."""
+    for line in messages:
+        if line.startswith("{"):
+            message = json.loads(line)
+            if message.get("reason") == "compiler-message":
+                yield message["message"]
+
+
+def positions(diagnostic: dict[str, Any]) -> Iterator[tuple[str, int, int]]:
+    """Yield where a diagnostic points in this workspace. A dependency's path is absolute."""
+    for span in diagnostic["spans"]:
+        if span["is_primary"] and not Path(span["file_name"]).is_absolute():
+            yield span["file_name"], span["line_start"], span["column_start"]
+
+
 def measure_clippy(messages: Iterable[str]) -> dict[Key, int]:
     """Count each ratcheted lint per file from Cargo's JSON messages, once per source position."""
     seen: set[tuple[str, str, int, int]] = set()
-    for line in messages:
-        if not line.startswith("{"):
-            continue
-        message = json.loads(line)
-        if message.get("reason") != "compiler-message":
-            continue
-        diagnostic = message["message"]
+    for diagnostic in diagnostics(messages):
         rule = (diagnostic.get("code") or {}).get("code")
-        if rule not in CLIPPY_RULES:
-            continue
-        for span in diagnostic["spans"]:
-            # A dependency's path is absolute. Only this workspace's files are ratcheted.
-            if span["is_primary"] and not Path(span["file_name"]).is_absolute():
-                seen.add((rule, span["file_name"], span["line_start"], span["column_start"]))
+        if rule in CLIPPY_RULES:
+            seen.update((rule, *position) for position in positions(diagnostic))
     return dict(Counter((rule, path) for rule, path, _, _ in seen))
 
 

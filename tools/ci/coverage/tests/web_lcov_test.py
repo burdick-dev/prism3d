@@ -38,6 +38,12 @@ class WebLcov(unittest.TestCase):
         )
         self.assertEqual(code_lines(source), [1, 2, 9, 10, 12])
 
+    def test_a_block_comment_line_without_a_leading_star_is_not_code(self) -> None:
+        self.assertEqual(code_lines("/*\nExplanation only\n*/\nrun();\n/* one line */\nstop();"), [4, 6])
+
+    def test_a_glob_inside_code_does_not_open_a_comment(self) -> None:
+        self.assertEqual(code_lines('const all = "src/**/*.ts";\nrun();'), [1, 2])
+
     def test_tests_test_helpers_entry_points_and_other_files_are_not_sources(self) -> None:
         self.assertTrue(is_source("web/src/workshop/card.tsx"))
         self.assertTrue(is_source("web/src/api.ts"))
@@ -46,6 +52,7 @@ class WebLcov(unittest.TestCase):
             "web/src/api.test.ts",
             "web/src/__tests__/fake-api.ts",
             "web/src/filament/main.tsx",
+            "web/src/vendor.d.ts",
             "web/src/styles.css",
         ]:
             with self.subTest(path=path):

@@ -54,6 +54,8 @@ ALLOWED = "allow-text-assert:"
 RUST_TEXT_SEARCH = re.compile(
     r'\.(?:contains|starts_with|ends_with)\(\s*&?(?:"|format!)|\.to_string\(\)\.(?:contains|starts_with|ends_with)\('
 )
+# Everything from a production file's inline test module to its end is test code.
+INLINE_TESTS = re.compile(r"#\[cfg\(test\)\]\s*mod \w+\s*\{")
 WEB_TEXT_SEARCH = re.compile(r"\.toContain\(\s*[\"'`]|\.(?:toMatch|toContainText|toHaveText|toHaveTextContent)\(")
 
 
@@ -77,10 +79,19 @@ def limit(rule: str, path: str) -> int:
     return line_limit(path) or 0
 
 
+def rust_lines(path: str, text: str) -> list[str]:
+    """The lines that can hold a test's text search: all of a test, else assertions and the inline test module."""
+    if is_test(path):
+        return text.splitlines()
+    inline = INLINE_TESTS.search(text)
+    production, tests = (text[: inline.start()], text[inline.start() :]) if inline else (text, "")
+    return [line for line in production.splitlines() if "assert" in line] + tests.splitlines()
+
+
 def text_assertions(path: str, text: str) -> int:
     """Count assertions that search a string instead of comparing a value."""
     if path.endswith(".rs"):
-        lines = [line for line in text.splitlines() if is_test(path) or "assert" in line]
+        lines = rust_lines(path, text)
         pattern = RUST_TEXT_SEARCH
     elif is_test(path) and path.endswith((".ts", ".tsx")):
         lines = text.splitlines()
@@ -102,7 +113,7 @@ def measure_source(files: Iterable[tuple[str, str]]) -> dict[Key, int]:
     counts: dict[Key, int] = {}
     for path, text in files:
         measured = {
-            LINES: text.count("\n") if line_limit(path) is not None else 0,
+            LINES: len(text.splitlines()) if line_limit(path) is not None else 0,
             TEXT_ASSERT: text_assertions(path, text),
             DOUBLE_ASSERTION: double_assertions(path, text),
         }

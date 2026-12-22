@@ -15,7 +15,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.profiling.speedscope import FoldedProfileError, speedscope
+from tools.profiling.speedscope import FoldedProfileError, folded_stack, speedscope
 
 WORKLOAD = "filament-service check-catalog"
 # perf truncates a command name to 15 characters.
@@ -106,7 +106,8 @@ def publish(folded: Path, directory: Path, profile_format: str) -> Published:
     if REQUIRED_SOURCE not in text:
         raise UnresolvedSourceError
     lines = text.splitlines()
-    samples = sum(int(line.rsplit(maxsplit=1)[1]) for line in lines if line.strip())
+    # Refuse a malformed line before the input file moves.
+    samples = sum(folded_stack(line, number)[1] for number, line in enumerate(lines, start=1) if line.strip())
     collapsed = directory / "filament-catalog.collapsed"
     folded.replace(collapsed)
     if profile_format != "speedscope":

@@ -20,7 +20,7 @@ WEB_ROOT = "web"
 SOURCE_ROOT = "web/src"
 
 _SOURCE = re.compile(r"\.(ts|tsx)$")
-_TEST = re.compile(r"\.test\.(ts|tsx)$")
+_TEST = re.compile(r"\.(test|d)\.(ts|tsx)$")
 _CLOSING = re.compile(r"[}\])];?,?")
 _OUTSIDE_WEB = re.compile(r"^SF:(?!web/)(.*)$", re.MULTILINE)
 _SOURCE_FILE = re.compile(r"^SF:(.*)$", re.MULTILINE)
@@ -60,7 +60,7 @@ def parse_lcov(text: str) -> list[Record]:
 
 
 def is_source(path: str) -> bool:
-    """A production source file. Tests, test helpers and `main.tsx`, which only mounts the app, are not."""
+    """A production source file. Not a test, test helper, type declaration or `main.tsx`, which only mounts the app."""
     name = posixpath.basename(path)
     test_support = _TEST.search(name) is not None or name == "main.tsx" or "/__tests__/" in path
     return _SOURCE.search(name) is not None and not test_support
@@ -69,10 +69,13 @@ def is_source(path: str) -> bool:
 def code_lines(source: str) -> list[int]:
     """Lines that hold code: not blank, not only a comment, not only a closing brace."""
     lines: list[int] = []
+    in_comment = False
     for number, line in enumerate(source.split("\n"), start=1):
         text = line.strip()
-        skip = text == "" or text.startswith(("//", "*", "/*")) or _CLOSING.fullmatch(text) is not None
-        if not skip:
+        if in_comment or text.startswith("/*"):
+            # Only a comment that opens its line is tracked: `/*` also appears inside globs and patterns.
+            in_comment = "*/" not in text
+        elif not (text == "" or text.startswith(("//", "*")) or _CLOSING.fullmatch(text)):
             lines.append(number)
     return lines
 

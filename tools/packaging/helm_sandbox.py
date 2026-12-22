@@ -78,8 +78,10 @@ def check_images(named: Images) -> list[Problem]:
     """Each image carries an explicit tag other than latest."""
     found = Findings()
     for image in (named.prism3d, named.filament, named.projects):
-        found.expect(Rule.NOT_EXPLICIT, image and not image.endswith((":latest", ":")), image)
-        found.expect(Rule.MISSING_TAG, not image or ":" in image, image)
+        # The tag follows the last path component. A colon before that is a registry port.
+        _, colon, tag = image.split("@", 1)[0].rsplit("/", 1)[-1].partition(":")
+        found.expect(Rule.NOT_EXPLICIT, image and not (colon and tag in ("", "latest")), image)
+        found.expect(Rule.MISSING_TAG, not image or colon, image)
     return found.problems
 
 

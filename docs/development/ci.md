@@ -100,7 +100,7 @@ The Repository workflow runs on pull requests. A new run cancels the previous ru
 The checks are:
 
 - `changes`: selects the suites and checks for duplicate migration numbers before Rust builds or E2E start
-- `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); and the [package checks](#package-checks)
+- `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); and the [package checks](#package-checks) that only render configuration: `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. The recovery check runs in `e2e`. No job runs the telemetry check or the Helm sandbox
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), the Clippy [ratchet](#ratchet), and the tests under `cargo llvm-cov`
 - `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps)
@@ -164,7 +164,7 @@ Use the same command with `assisted` instead of `automatic` for manual timing, t
 
 ### Package checks
 
-From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernetes 1.33 support, `jq`, Mike Farah's `yq` v4 and OpenSSL. These [alpha deployments](../guides/deployment.md) are separate from the Testcontainers databases used by `cargo test`.
+From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernetes 1.33 support, Mike Farah's `yq` v4 and OpenSSL. These [alpha deployments](../guides/deployment.md) are separate from the Testcontainers databases used by `cargo test`.
 
 - `python3 -m tools.packaging.filament` and `python3 -m tools.packaging.workshop` validate Compose, lint and render the charts, check profile combinations, private ports, mounts, origin and Secret references, and reject incompatible settings. They do not contact a cluster.
 - `python3 -m tools.packaging.health_telemetry` runs the pinned collector against synthetic HTTP failures and a private HTTPS OTLP receiver. No real collector is needed.

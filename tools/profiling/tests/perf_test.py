@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from tools.profiling.perf import Published, UnresolvedSourceError, fold, publish, summarize
+from tools.profiling.speedscope import FoldedProfileError
 
 SAMPLE = [
     "filament-servic 123\n",
@@ -90,3 +91,11 @@ class Publish(unittest.TestCase):
         profile = json.loads(published.path.read_text())
         self.assertEqual(profile["profiles"][0]["weights"], [3])
         self.assertEqual(profile["profiles"][0]["name"], "filament-service check-catalog")
+
+    def test_a_line_without_a_positive_count_is_refused_in_either_format_and_nothing_is_published(self) -> None:
+        self.folded.write_text("main;open (/repo/crates/filament/src/catalog.rs:30) 3\nmain;close -1\n")
+        for profile_format in ("collapsed", "speedscope"):
+            with self.subTest(profile_format=profile_format), self.assertRaises(FoldedProfileError) as refused:
+                publish(self.folded, self.directory, profile_format)
+            self.assertEqual(refused.exception.line_number, 2)
+        self.assertEqual([path.name for path in self.directory.iterdir()], ["profile.tmp"])

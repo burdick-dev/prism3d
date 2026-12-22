@@ -35,6 +35,12 @@ class Lines(unittest.TestCase):
             {("lines", "crates/prism3d/src/app.rs"): 401},
         )
 
+    def test_a_last_line_without_a_newline_is_counted(self) -> None:
+        self.assertEqual(
+            measure_source([("crates/prism3d/src/app.rs", "line\n" * 400 + "line")]),
+            {("lines", "crates/prism3d/src/app.rs"): 401},
+        )
+
 
 class TextAssertions(unittest.TestCase):
     def test_a_rust_assertion_that_searches_a_string_is_counted(self) -> None:
@@ -56,6 +62,16 @@ class TextAssertions(unittest.TestCase):
         self.assertEqual(
             measure_source([("crates/filament/src/weight.rs", source)]),
             {("lines", "crates/filament/src/weight.rs"): 3},
+        )
+
+    def test_a_search_on_a_continuation_line_is_counted_in_an_inline_test_module(self) -> None:
+        source = (
+            'fn kind(name: &str) -> bool {\n    name.starts_with("ams")\n}\n'
+            '#[cfg(test)]\nmod tests {\n    assert!(\n        body.contains("no_model"),\n    );\n}\n'
+        )
+        self.assertEqual(
+            measure_source([("crates/filament/src/weight.rs", source)]),
+            {("text-assert", "crates/filament/src/weight.rs"): 1, ("lines", "crates/filament/src/weight.rs"): 9},
         )
 
     def test_a_search_on_a_continuation_line_is_counted_in_a_test_file(self) -> None:

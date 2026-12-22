@@ -17,6 +17,16 @@ class Reply:
     body: str
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would repeat the Authorization header to wherever a redirect points."""
+
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def request_token(env: Mapping[str, str]) -> str | None:
     """Ask GitHub for an OIDC token whose audience is Repowise. None when the job cannot get one."""
     url = env.get("ACTIONS_ID_TOKEN_REQUEST_URL")
@@ -25,7 +35,7 @@ def request_token(env: Mapping[str, str]) -> str | None:
     headers = {"Authorization": f"bearer {env.get('ACTIONS_ID_TOKEN_REQUEST_TOKEN', '')}"}
     try:
         request = urllib.request.Request(url + "&audience=repowise", headers=headers)
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with _OPENER.open(request, timeout=15) as response:
             value = json.load(response).get("value")
     except (OSError, ValueError, AttributeError):
         return None
@@ -61,9 +71,10 @@ def post_form(
         headers["Authorization"] = f"Bearer {bearer}"
     request = urllib.request.Request(url, data=multipart(fields, files, boundary), headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _OPENER.open(request, timeout=timeout) as response:
             return Reply(response.status, response.read().decode(errors="replace"))
     except urllib.error.HTTPError as error:
-        return Reply(error.code, error.read().decode(errors="replace"))
+        with error:
+            return Reply(error.code, error.read().decode(errors="replace"))
     except OSError:
         return Reply(None, "")

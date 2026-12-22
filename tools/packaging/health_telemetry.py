@@ -15,7 +15,17 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-from tools.packaging.checks import Findings, Problem, at, environment, keys, mapping, require, succeeds
+from tools.packaging.checks import (
+    Findings,
+    Problem,
+    at,
+    environment,
+    exit_on_signals,
+    keys,
+    mapping,
+    require,
+    succeeds,
+)
 from tools.process import ROOT, ToolError, exit_status, output, run
 
 OTLP_HOST = "sink:4318"
@@ -190,6 +200,7 @@ def main(argv: Sequence[str]) -> int:
     if argv:
         print("Usage: python3 -m tools.packaging.health_telemetry", file=sys.stderr)
         return 2
+    exit_on_signals()
     return exit_status(check)
 
 

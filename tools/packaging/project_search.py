@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from enum import Enum
 from pathlib import Path
 
-from tools.packaging.checks import Findings, Problem, at, mapping, require
+from tools.packaging.checks import Findings, Problem, at, exit_on_signals, mapping, require
 from tools.process import ROOT, exit_status, output, run
 
 
@@ -72,6 +72,7 @@ def main(argv: Sequence[str]) -> int:
     if argv:
         print("Usage: python3 -m tools.packaging.project_search", file=sys.stderr)
         return 2
+    exit_on_signals()
     return exit_status(check)
 
 

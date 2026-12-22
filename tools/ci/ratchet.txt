@@ -229,12 +229,14 @@ lines web/src/styles.css 338
 text-assert crates/ai/src/ai/chatgpt/sign_in/tests.rs 2
 text-assert crates/ai/src/ai/reach/tests.rs 1
 text-assert crates/ai/src/ai/vault.rs 1
+text-assert crates/filament-service/src/api_token.rs 1
 text-assert crates/filament-service/src/network.rs 1
 text-assert crates/filament-service/src/public_api/drying_request/tests.rs 1
+text-assert crates/filament-service/src/public_api/units.rs 2
 text-assert crates/filament-service/src/spoolman/addresses.rs 3
 text-assert crates/filament-service/src/spoolman/changing/tests.rs 1
 text-assert crates/filament-service/src/spoolman/lifecycle/tests.rs 1
-text-assert crates/filament-service/src/trusted_proxies.rs 3
+text-assert crates/filament-service/src/trusted_proxies.rs 4
 text-assert crates/filament-service/tests/application/catalog.rs 8
 text-assert crates/filament-service/tests/application/ingress.rs 3
 text-assert crates/filament-service/tests/application/ingress/climate.rs 2
@@ -261,6 +263,7 @@ text-assert crates/filament-service/tests/public_api/tailscale.rs 5
 text-assert crates/filament-service/tests/public_api/trusted_proxies.rs 5
 text-assert crates/filament-service/tests/spoolman/spoolman_writes.rs 1
 text-assert crates/filament-service/tests/support/public.rs 1
+text-assert crates/filament/src/details/effective.rs 1
 text-assert crates/filament/src/label/render.rs 1
 text-assert crates/filament/tests/catalog.rs 21
 text-assert crates/filament/tests/details.rs 3
@@ -271,6 +274,7 @@ text-assert crates/filament/tests/place_code.rs 3
 text-assert crates/home-assistant/src/observations/storage.rs 1
 text-assert crates/identity/src/pages.rs 4
 text-assert crates/identity/src/sign_in/provider_file_tests.rs 7
+text-assert crates/prism3d/src/printers/bambu/motion.rs 1
 text-assert crates/prism3d/src/printers/bambu/transport_tests.rs 1
 text-assert crates/prism3d/src/printers/camera/buddy/tests.rs 3
 text-assert crates/prism3d/src/printers/camera/failure.rs 4
@@ -278,6 +282,8 @@ text-assert crates/prism3d/src/printers/camera/h264/tests.rs 2
 text-assert crates/prism3d/src/printers/camera/relay.rs 3
 text-assert crates/prism3d/src/printers/camera/usb/capture/tests.rs 2
 text-assert crates/prism3d/src/printers/camera/usb/devices.rs 2
+text-assert crates/prism3d/src/printers/errors/catalog.rs 1
+text-assert crates/prism3d/src/printers/moonraker/control.rs 2
 text-assert crates/prism3d/src/printers/moonraker/details.rs 2
 text-assert crates/prism3d/src/printers/moonraker/webcams/webrtc/description.rs 3
 text-assert crates/prism3d/src/printers/moonraker/webcams/webrtc/transport/tests.rs 1

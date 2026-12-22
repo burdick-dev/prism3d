@@ -30,6 +30,13 @@ class Arguments(unittest.TestCase):
         )
         self.assertEqual(check_images(Images("", "filament:alpha", "projects:alpha")), [Problem(Rule.NOT_EXPLICIT, "")])
 
+    def test_a_registry_port_is_not_a_tag(self) -> None:
+        local = "localhost:5000/"
+        self.assertEqual(
+            check_images(Images(local + "prism3d", local + "filament:alpha", local + "projects:latest")),
+            [Problem(Rule.MISSING_TAG, local + "prism3d"), Problem(Rule.NOT_EXPLICIT, local + "projects:latest")],
+        )
+
     def test_only_the_local_architecture_is_imported(self) -> None:
         self.assertEqual(platform("aarch64"), "linux/arm64")
         self.assertEqual(platform("arm64"), "linux/arm64")

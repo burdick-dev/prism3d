@@ -8,6 +8,7 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Uri};
 use axum::response::{IntoResponse, Redirect};
 use axum::routing::{MethodRouter, get};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use futures::StreamExt;
 use image::{Rgb, RgbImage, codecs::jpeg::JpegEncoder};
 use tokio::net::TcpListener;
@@ -133,6 +134,7 @@ async fn shares_only_pixels_at_the_camera_cadence_with_explicit_basic_credential
     .await;
     url.set_username("u%40").unwrap();
     url.set_password(Some("p%3A")).unwrap();
+    let expected_auth = format!("Basic {}", STANDARD.encode("u@:p:"));
     let feed = Feed::new();
     let (_, mut reader) = feed.subscribe();
     let relay = playback(&url, &feed);
@@ -161,7 +163,10 @@ async fn shares_only_pixels_at_the_camera_cadence_with_explicit_basic_credential
             format!("camera.invalid:{}", url.port().unwrap())
         );
         assert_eq!(headers[header::ACCEPT], "image/jpeg");
-        assert_eq!(headers[header::AUTHORIZATION], "Basic dUA6cDo=");
+        assert!(
+            headers[header::AUTHORIZATION] == expected_auth,
+            "expected Basic authentication with the decoded camera credentials"
+        );
     }
     assert!(times[2] - times[1] >= Duration::from_millis(900));
 }

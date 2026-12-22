@@ -50,14 +50,14 @@ export function ModelRow({
   busy: boolean;
   onPick: (pick: Pick) => void;
 }) {
-  const other = role === "preferred" ? choices.backup : choices.preferred;
-  const taken = on(other, provider, model);
+  const otherRole = role === "preferred" ? "backup" : "preferred";
+  const taken = on(choices[otherRole], provider, model);
   const current = on(choices[role], provider, model);
   return (
     <button
       type="button"
       className="ai-row"
-      data-taken={taken ? (role === "preferred" ? "backup" : "preferred") : undefined}
+      data-taken={taken ? otherRole : undefined}
       disabled={busy || taken}
       onClick={() => onPick({ provider, model: model.id })}
     >
@@ -66,7 +66,7 @@ export function ModelRow({
         {taken ? "" : " ›"}
       </span>
       <span className="quiet">
-        {taken ? `Already your ${role === "preferred" ? "backup" : "preferred"} model` : model.id}
+        {taken ? `Already your ${otherRole} model` : model.id}
         {current ? " · Current" : ""}
       </span>
     </button>

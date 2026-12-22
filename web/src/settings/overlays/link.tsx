@@ -21,6 +21,17 @@ function allowed(printer: Printer, label: string, details: string[], busy: boole
   return !busy && !changed && !!label.trim() && details.length > 0 && !!printer.overlay_revision;
 }
 
+function Refused({ changed }: { changed: boolean }) {
+  if (changed) {
+    return (
+      <Banner code="printer_changed">
+        The printer or camera changed. Cancel and check the preview before creating a new link.
+      </Banner>
+    );
+  }
+  return <Banner code="unconfirmed">Could not confirm creation. Check Overlay tokens before trying again.</Banner>;
+}
+
 export function CreateLink({ printer, options, close, created }: CreateProps) {
   const [label, setLabel] = useState("");
   const [hours, setHours] = useState<Lifetime>(24);
@@ -79,13 +90,7 @@ export function CreateLink({ printer, options, close, created }: CreateProps) {
           <strong>Anyone with the link can see</strong>
           <p>{details.length ? `${details.join(" · ")}. No controls or other printers.` : "Nothing selected."}</p>
         </div>
-        {create.isError && (
-          <Banner code={changed ? "printer_changed" : "unconfirmed"}>
-            {changed
-              ? "The printer or camera changed. Cancel and check the preview before creating a new link."
-              : "Could not confirm creation. Check Overlay tokens before trying again."}
-          </Banner>
-        )}
+        {create.isError && <Refused changed={changed} />}
         <div className="overlay-choices">
           <Button type="button" variant="secondary" disabled={busy} onClick={close}>
             Cancel

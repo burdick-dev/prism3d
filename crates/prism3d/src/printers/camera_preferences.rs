@@ -37,6 +37,21 @@ struct Preferences {
     max_live_feeds: i16,
     snapshot_interval_seconds: i16,
     show_without_camera: bool,
+    #[serde(
+        default,
+        deserialize_with = "sent_fps",
+        skip_serializing_if = "Option::is_none"
+    )]
+    max_fps: Option<i16>,
+}
+
+// Only an omitted field preserves the saved limit. Explicit null is not an integer.
+fn sent_fps<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<i16>, D::Error> {
+    i16::deserialize(input).map(Some)
+}
+
+pub(in crate::printers) fn valid_limit(fps: u8) -> bool {
+    matches!(fps, 1 | 2 | 5 | 10 | 15)
 }
 
 async fn read(State(state): State<AppState>, profile: SignedInProfile) -> ApiResult {
@@ -70,6 +85,12 @@ fn validate(preferences: &Preferences) -> ApiResult<()> {
         return Err(ApiError::Refused(
             "snapshot_interval_seconds must be 5, 10, 15, 30, 60, or 120",
         ));
+    }
+    if let Some(fps) = preferences.max_fps
+        && fps != 0
+        && !u8::try_from(fps).is_ok_and(valid_limit)
+    {
+        return Err(ApiError::Refused("max_fps must be 0, 1, 2, 5, 10, or 15"));
     }
     Ok(())
 }

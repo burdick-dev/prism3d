@@ -6,6 +6,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
+use tokio::sync::watch;
+use tokio::time::Instant;
 
 use super::failure::Failure;
 use super::queue::Queue;
@@ -45,10 +47,16 @@ pub enum Keep {
 pub struct Feed {
     queue: Arc<Queue>,
     head: Mutex<Vec<Piece>>,
-    /// The newest picture a snapshot can be made from.
-    still: Mutex<Option<Still>>,
+    /// Limited viewers want only the latest independent frame, never a backlog.
+    latest: watch::Sender<Latest>,
     /// A Bambu connection got as far as TCP. A subsequent timeout is not a closed port.
     connected: AtomicBool,
+}
+
+#[derive(Default)]
+pub(super) struct Latest {
+    pub picture: Option<(Instant, Still)>,
+    pub failure: Option<Failure>,
 }
 
 impl Feed {
@@ -56,7 +64,7 @@ impl Feed {
         Self {
             queue: Queue::new(BUDGET),
             head: Mutex::new(Vec::new()),
-            still: Mutex::new(None),
+            latest: watch::Sender::default(),
             connected: AtomicBool::new(false),
         }
     }
@@ -71,14 +79,29 @@ impl Feed {
 
     /// Keeps `still` as the newest picture a snapshot can be made from.
     pub fn keep_still(&self, still: Still) {
-        *self.still.lock().expect("camera still") = Some(still);
+        self.latest
+            .send_modify(|latest| latest.picture = Some((Instant::now(), still)));
     }
 
     pub fn still(&self) -> Option<Still> {
-        self.still.lock().expect("camera still").clone()
+        self.latest
+            .borrow()
+            .picture
+            .as_ref()
+            .map(|(_, still)| still.clone())
+    }
+
+    pub(super) fn pictures(&self) -> watch::Receiver<Latest> {
+        let mut pictures = self.latest.subscribe();
+        pictures.mark_changed();
+        pictures
     }
 
     pub fn send(&self, piece: Piece, keep: Keep) {
+        if let Piece::Failed(failure) = piece {
+            self.latest
+                .send_modify(|latest| latest.failure = Some(failure));
+        }
         let mut head = self.head.lock().expect("camera feed");
         match keep {
             Keep::After(n) => {

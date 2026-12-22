@@ -8,7 +8,7 @@ import { PrusaConnections } from "./card/prusa-connections";
 import { type FleetView, fleetResults } from "./data/fleet";
 import type { Printer, PrinterModel } from "./data/printers";
 import { combineFleet } from "./data/prusa-links";
-import { useCameraLayout } from "./data/use-camera-layout";
+import { CameraRate, useCameraLayout } from "./data/use-camera-layout";
 import type { FleetDisplay } from "./data/use-fleet-display";
 import { type PrusaFleet, usePrusaFleet } from "./data/use-prusa-fleet";
 import { usePrusaPoll } from "./data/use-prusa-poll";
@@ -96,23 +96,25 @@ function WorkshopFleet({ shared, personal }: { shared: WorkshopProps; personal: 
         camerasButton={camerasButton}
         onChange={onChange}
       />
-      {cameraLayout.retry && <CameraSettingsError retry={cameraLayout.retry} />}
-      <FleetList
-        printers={!fleet.length && (!printers || personal.loading) ? null : fleet}
-        personal={personal}
-        results={cameraLayout.results}
-        view={view}
-        display={display}
-        cameras={cameraLayout.playback}
-        onChange={onChange}
-        onAdd={onAdd}
-        actionsFor={localActions}
-      />
-      <FleetFloatingViewer
-        {...cameraLayout.floating}
-        actionsFor={localActions}
-        camerasButton={cameraLayout.playback ? camerasButton : undefined}
-      />
+      {cameraLayout.retry && <CameraSettingsError retry={cameraLayout.retry} maxFps={cameraLayout.maxFps} />}
+      <CameraRate.Provider value={cameraLayout.maxFps}>
+        <FleetList
+          printers={!fleet.length && (!printers || personal.loading) ? null : fleet}
+          personal={personal}
+          results={cameraLayout.results}
+          view={view}
+          display={display}
+          cameras={cameraLayout.playback}
+          onChange={onChange}
+          onAdd={onAdd}
+          actionsFor={localActions}
+        />
+        <FleetFloatingViewer
+          {...cameraLayout.floating}
+          actionsFor={localActions}
+          camerasButton={cameraLayout.playback ? camerasButton : undefined}
+        />
+      </CameraRate.Provider>
     </PrusaConnections>
   );
 }
@@ -122,10 +124,11 @@ function CloudUpdates({ fleet, personal }: { fleet: ReturnType<typeof combineFle
   return failed ? <Banner>Prusa Connect could not update. Showing the last saved status.</Banner> : null;
 }
 
-function CameraSettingsError({ retry }: { retry: () => void }) {
+function CameraSettingsError({ retry, maxFps }: { retry: () => void; maxFps: number | null }) {
   return (
     <Banner>
-      Could not read the Cameras settings.{" "}
+      Could not read the Cameras settings. Feeds you open in Cards or Compact{" "}
+      {maxFps ? `are limited to ${maxFps} fps.` : "use the Original frame rate."}{" "}
       <button type="button" className="link" onClick={retry}>
         Try again
       </button>

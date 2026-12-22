@@ -28,11 +28,7 @@ impl Cameras {
                 .await
                 .map_err(|_| Failure::Unreachable)??,
         };
-        tokio::task::spawn_blocking(move || still.jpeg())
-            .await
-            .ok()
-            .flatten()
-            .ok_or(Failure::Unsupported)
+        still.picture().await.ok_or(Failure::Unsupported)
     }
 
     /// Join the relay so testing an in-use device never competes for its socket or USB handle.

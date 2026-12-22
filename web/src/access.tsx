@@ -1,6 +1,7 @@
 import { Activity, type ComponentType, createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { appHref, appPath, displayProfile } from "./app-path";
 import { useHomeAssistantApp } from "./filament/host";
+import { setLitSession } from "./lit-slice/document";
 import { loginPath } from "./sign-in/flow";
 
 type Profile = { profile: string; version: number };
@@ -57,6 +58,7 @@ function usePermissions(requireProfile: boolean) {
     let active: AbortController | undefined;
     let identity: string | undefined;
     function fail(status: AccessFailure["status"]) {
+      setLitSession(null);
       if (ingress || status === 401) setAccess(null);
       if (!ingress && status === 401) return window.location.assign(signInHere());
       setFailure({ status, retry: refresh });
@@ -71,12 +73,14 @@ function usePermissions(requireProfile: boolean) {
       // A new identity needs a new page, not the old profile's query caches or open editors.
       const next = JSON.stringify(data);
       if (identity !== undefined && identity !== next) {
+        setLitSession(null);
         setAccess(null);
         window.location.reload();
         return;
       }
       identity = next;
       displayProfile(data.role === "guest" ? undefined : data.profile);
+      setLitSession({ epoch: 0, access: data });
       setAccess(data);
     }
     async function refresh() {
@@ -96,6 +100,7 @@ function usePermissions(requireProfile: boolean) {
     return () => {
       active?.abort();
       displayProfile(undefined);
+      setLitSession(null);
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", refresh);

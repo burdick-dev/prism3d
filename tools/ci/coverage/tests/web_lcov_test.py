@@ -22,6 +22,14 @@ class WebLcov(unittest.TestCase):
         self.assertEqual(parse_lcov(completed.text), [Record("web/src/card.tsx", ((1, 1),))])
         self.assertEqual(completed.missing, ())
 
+    def test_shared_source_imported_by_both_harnesses_counts_each_line_once(self) -> None:
+        path = "shared/web/src/placement.ts"
+        legacy = f"SF:../{path}\nDA:1,4\nDA:2,0\nLF:2\nLH:1\nend_of_record\n"
+        elements = f"SF:{path}\nDA:1,0\nDA:2,5\nLF:2\nLH:1\nend_of_record\n"
+        completed = complete(legacy, {path: SCREEN}, elements)
+        self.assertEqual(parse_lcov(completed.text), [Record(path, ((1, 4), (2, 5)))])
+        self.assertEqual(completed.missing, ())
+
     def test_a_source_file_no_test_imports_counts_every_code_line_at_zero(self) -> None:
         completed = complete(MEASURED, {"web/src/card.tsx": SCREEN, "web/src/screen.tsx": SCREEN})
         self.assertEqual(completed.missing, ("web/src/screen.tsx",))

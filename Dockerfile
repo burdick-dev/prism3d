@@ -55,9 +55,13 @@ COPY --link --from=filament-rust /src/target/release/filament-service /usr/local
 COPY --link --from=project-rust /src/target/release/project-service /usr/local/bin/
 
 FROM oven/bun:1 AS web
+WORKDIR /src
+COPY --parents package.json bun.lock apps/*/web/package.json host/web/package.json shared/web/package.json ./
+RUN bun install --frozen-lockfile
 WORKDIR /src/web
 COPY web/package.json web/bun.lock ./
 RUN bun install --frozen-lockfile
+COPY --parents apps/*/web host/web shared/web /src/
 COPY web/ ./
 ARG VITE_PRISM3D_VERSION
 ARG VITE_PRISM3D_BUILD

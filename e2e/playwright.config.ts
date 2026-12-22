@@ -8,6 +8,6 @@ export default defineConfig({
   timeout: 30_000,
   use: {
     // Browsers offer passkeys at localhost, never at a bare IP address.
-    baseURL: "http://localhost:8080",
+    baseURL: `http://localhost:${process.env["PRISM3D_E2E_PORT"] ?? "8080"}`,
   },
 });

@@ -97,8 +97,12 @@ export class OwnerStreams {
   }
 
   #onError(id: string, stream: Stream, source: ChangeSource) {
+    const wasOpen = stream.open;
     stream.open = false;
     this.#markOld(id);
+    // Check visible cached answers once when the live connection is lost, so a failed read can
+    // warn about the retained result. A first read already on its way doesn't need restarting.
+    if (wasOpen) refresh(this.client, { queryKey: [id], predicate: (query) => query.state.data !== undefined });
     // A dropped stream reconnects natively; an HTTP failure can leave EventSource terminally CLOSED.
     if (source.readyState !== 2) return;
     stream.source = undefined;

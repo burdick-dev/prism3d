@@ -1,0 +1,35 @@
+printers-card {
+  display: contents;
+}
+
+printers-card > .card {
+  container: card / inline-size;
+  min-width: 0;
+}
+
+printers-card .printers-card-header {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+printers-card .printers-card-identity {
+  min-width: 0;
+}
+
+printers-card .printers-card-name,
+printers-card .printers-card-model {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+printers-card .printers-card-name {
+  font: var(--type-card-title);
+}
+
+printers-card .printers-card-model {
+  margin-top: 0.1rem;
+  font: var(--type-secondary);
+}

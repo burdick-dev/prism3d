@@ -7,6 +7,7 @@ import { printer } from "../../__tests__/fixtures";
 import type { Slot } from "../../data/printers";
 import { PrinterCard } from "../printer-card";
 import { spools } from "./assign-dialog-open";
+import { stock } from "./spool-api";
 
 /** What a Prusa printer reports: one external holder, empty because it cannot say. */
 const prusa: Slot = {
@@ -23,7 +24,13 @@ const yellow = { code: "YEL01", color_name: "Yellow", material: "PLA", hex: "#F5
 const blue = { code: "BLU01", color_name: "Blue", material: "PETG", hex: "#1F4FBF", remaining_weight_grams: 0 };
 const lookup = "GET /api/filament/printer-slot";
 const reply = (placed: typeof yellow | null) => ({ body: { spool: null, placed, color: null, place } });
+const readings = {
+  "GET /api/filament/spools/YEL01": stock("YEL01", 799.6, "Yellow"),
+  "GET /api/filament/spools/YEL02": stock("YEL02", 799.6, "Yellow"),
+  "GET /api/filament/spools/BLU01": stock("BLU01", 0, "Blue"),
+};
 const details = () => within(screen.getByRole("region", { name: "Filament in External 1" }));
+const openSpool = () => details().findByRole("link", { name: "Open spool →" });
 
 describe("a printer that cannot say whether its external holder has filament", () => {
   test("explains how to fill an unassigned holder without claiming a sensor reading", async () => {
@@ -77,6 +84,7 @@ describe("a printer that cannot say whether its external holder has filament", (
   test("shows a local assignment on the card and in the open details without waiting for events", async () => {
     const user = userEvent.setup();
     const api = fakeApi({
+      ...readings,
       [lookup]: reply(null),
       "GET /api/filament/spools": { body: spools },
       "PUT /api/filament/spools/YEL01/place": { body: {} },
@@ -89,21 +97,21 @@ describe("a printer that cannot say whether its external holder has filament", (
     api.route(lookup, reply(yellow));
     await user.click(screen.getByRole("button", { name: "Assign" }));
     expect(await screen.findByRole("button", { name: /PLA.*YEL01/ })).toBeTruthy();
-    expect(details().getByText(/YEL01/)).toBeTruthy();
+    expect((await openSpool()).getAttribute("href")).toBe("/filament/spools/YEL01");
   });
 });
 
 test("keeps an open holder in sync with Places, including removal, reset and reconnect", async () => {
-  const api = fakeApi({ [lookup]: reply(yellow) });
+  const api = fakeApi({ ...readings, [lookup]: reply(yellow) });
   const stream = api.stream(STREAM);
   render(<PrinterCard printer={printer({ slots: [prusa] })} />);
   await userEvent.setup().click(await screen.findByRole("button", { name: /PLA/ }));
-  expect(details().getByText(/YEL01/)).toBeTruthy();
+  expect((await openSpool()).getAttribute("href")).toBe("/filament/spools/YEL01");
   api.route(lookup, reply(blue));
   await act(async () => stream.send("spools", { ids: ["BLU01"] }));
   expect(await screen.findByRole("button", { name: /Blue.*PETG.*0 g.*BLU01/ })).toBeTruthy();
   expect(details().getByText(blue.hex)).toBeTruthy();
-  expect(details().getByRole("link", { name: "Open spool →" }).getAttribute("href")).toBe("/filament/spools/BLU01");
+  await waitFor(async () => expect((await openSpool()).getAttribute("href")).toBe("/filament/spools/BLU01"));
   expect(screen.queryByText(/YEL01/)).toBeNull();
   api.route(lookup, reply(null));
   await act(async () => stream.send("places", {}));
@@ -112,11 +120,11 @@ test("keeps an open holder in sync with Places, including removal, reset and rec
   expect(details().getByText("No spool is assigned to it.")).toBeTruthy();
   api.route(lookup, reply(yellow));
   await act(async () => stream.send("reset", {}));
-  expect(details().getByText(/YEL01/)).toBeTruthy();
+  expect((await openSpool()).getAttribute("href")).toBe("/filament/spools/YEL01");
   await act(async () => stream.drop());
   api.route(lookup, reply(blue));
   await act(async () => stream.open());
-  expect(details().getByText(/BLU01/)).toBeTruthy();
+  await waitFor(async () => expect((await openSpool()).getAttribute("href")).toBe("/filament/spools/BLU01"));
 });
 
 test("an event supersedes a pending read; a failed refresh never leaves an empty claim", async () => {
@@ -137,7 +145,7 @@ test("an event supersedes a pending read; a failed refresh never leaves an empty
 });
 
 test("a failed refresh marks the last assignment stale until retry updates the card and details", async () => {
-  const api = fakeApi({ [lookup]: reply(yellow) });
+  const api = fakeApi({ ...readings, [lookup]: reply(yellow) });
   const stream = api.stream(STREAM);
   render(<PrinterCard printer={printer({ slots: [prusa] })} />);
   const user = userEvent.setup();
@@ -145,7 +153,7 @@ test("a failed refresh marks the last assignment stale until retry updates the c
   api.route(lookup, { status: 503 });
   await act(async () => stream.send("places", {}));
   expect(screen.getByText(/Spool may be out of date/)).toBeTruthy();
-  expect(details().getByText(/YEL01/)).toBeTruthy();
+  expect((await openSpool()).getAttribute("href")).toBe("/filament/spools/YEL01");
   api.route(lookup, reply(blue));
   await user.click(screen.getByRole("button", { name: "Try again" }));
   await user.click(await screen.findByRole("button", { name: /BLU01/ }));
@@ -155,18 +163,18 @@ test("a failed refresh marks the last assignment stale until retry updates the c
 
 describe("a printer that cannot say what is in its external holder, read again", () => {
   test("shows in its open details the spool another tab put there, once read again", async () => {
-    const api = fakeApi({ [lookup]: reply(yellow) });
+    const api = fakeApi({ ...readings, [lookup]: reply(yellow) });
     jest.useFakeTimers();
     try {
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
       render(<PrinterCard printer={printer({ slots: [prusa] })} />);
       await user.click(await screen.findByRole("button", { name: /PLA/ }));
-      expect(await details().findByText(/YEL01/)).toBeTruthy();
+      expect((await openSpool()).getAttribute("href")).toBe("/filament/spools/YEL01");
       api.route(lookup, reply({ ...yellow, code: "YEL02" }));
       await act(async () => {
         jest.advanceTimersByTime(31_000);
       });
-      expect(await details().findByText(/YEL02/)).toBeTruthy();
+      await waitFor(async () => expect((await openSpool()).getAttribute("href")).toBe("/filament/spools/YEL02"));
     } finally {
       jest.useRealTimers();
     }

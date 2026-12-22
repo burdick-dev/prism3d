@@ -1,6 +1,7 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { guestDrying, manualDrying } from "./assisted-drying";
 import { monitorDryer, replaceSource, withDryer } from "./place-sensors";
+import { remainingWeight } from "./spool-reading";
 import { deniedAi, emptyAi, invoiceFlow } from "./standalone-ai";
 import { adminSettings, guestNavigation, memberSettings, watchAbsentServices } from "./standalone-shell";
 
@@ -180,6 +181,33 @@ async function joinAndWeigh(member: Page, admin: APIRequestContext, code: string
   return access;
 }
 
+async function createAndReopenSpool(page: Page) {
+  const color = "Harbor blue sample";
+  await page.goto("/filament/spools/new?custom");
+  await page.getByRole("radio", { name: /^Blank/ }).check();
+  const fields = {
+    Brand: "Fixture",
+    Product: "Matte",
+    Material: "PLA",
+    "Color name": color,
+    Hex: "316e93",
+    "Starting weight": "750",
+  };
+  for (const [label, value] of Object.entries(fields)) {
+    await page.getByLabel(label, { exact: true }).fill(value);
+  }
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("heading", { name: color, exact: true })).toBeVisible();
+  const saved = page.url();
+
+  await page.getByRole("link", { name: "← My spools", exact: true }).click();
+  await page.getByRole("link", { name: color, exact: true }).click();
+  await expect(page).toHaveURL(saved);
+  const reading = remainingWeight(page.getByRole("region", { name: "Weight", exact: true }));
+  await expect(reading).toBeVisible();
+  await expect(reading).toHaveAttribute("value", "750");
+}
+
 // Setup consumes the deployment's only code. Exercise the entire transition on one disposable installation.
 test("standalone Filament enforces Guest, Admin and Member access across sign-in changes", async ({
   page,
@@ -187,11 +215,13 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
   baseURL,
 }) => {
   const setupCode = process.env["FILAMENT_SETUP_CODE"];
-  if (!setupCode || baseURL !== "http://localhost:18080") {
+  if (!setupCode || !baseURL || new URL(baseURL).hostname !== "localhost") {
     throw new Error("Run standalone.config.ts with FILAMENT_SETUP_CODE from the disposable standalone service.");
   }
   const checkAdmin = watchAbsentServices(page);
   const admin = await test.step("bootstrap the first Admin with a passkey", () => setup(page, setupCode));
+  await test.step("reopen a newly saved standalone spool and see its Filament weight reading", () =>
+    createAndReopenSpool(page));
   const code = await addSpool(page.request);
   const visitor = await browser.newContext({ baseURL });
   const other = await visitor.newPage();

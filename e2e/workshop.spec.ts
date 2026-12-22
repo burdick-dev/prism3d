@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./sign-in";
+import { remainingWeight } from "./spool-reading";
+import { workshopPlacement } from "./workshop-placements";
+import { addSlotPrinter, addSlotSpool, openSlotDetails, slotSpoolColor, slotWeight } from "./workshop-spool";
 
 test("a person signs in", async ({ page }) => {
   await signIn(page);
@@ -477,4 +480,84 @@ test("a printer added in another tab shows in the workshop without reading the l
 
   await expect(page.getByRole("heading", { name: "Streamed" })).toBeVisible();
   expect(reads).toBe(settled);
+});
+
+test("an open printer slot shows its Filament spool, live weight, and link to the spool", async ({ page }) => {
+  await signIn(page);
+  const { code, path } = await addSlotSpool(page, await addSlotPrinter(page));
+
+  // Watch the browser's real stream without routing or replacing any requests.
+  const changedSpools = new Set<string>();
+  const network = await page.context().newCDPSession(page);
+  await network.send("Network.enable");
+  network.on("Network.eventSourceMessageReceived", ({ eventName, data }) => {
+    if (eventName !== "spools") return;
+    const event: unknown = JSON.parse(data);
+    if (event && typeof event === "object" && "ids" in event && Array.isArray(event.ids)) {
+      for (const id of event.ids) if (typeof id === "string") changedSpools.add(id);
+    }
+  });
+  let streamType: string | undefined;
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname === "/api/filament/events") {
+      streamType = response.headers()["content-type"];
+    }
+  });
+  await page.goto("/");
+  const details = await openSlotDetails(page);
+  const openSpool = details.getByRole("link", { name: "Open spool →", exact: true });
+  await expect(openSpool).toHaveAttribute("href", path);
+  const reading = remainingWeight(details);
+  await expect(reading).toBeVisible();
+  await expect(reading).toHaveAttribute("value", String(slotWeight));
+  await expect.poll(() => streamType).toBe("text/event-stream");
+
+  const navigations: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) navigations.push(frame.url());
+  });
+  // Use the signed-in session, but no UI in this tab to trigger a local refresh.
+  changedSpools.clear();
+  const weighed = await page.request.post(`/api${path}/weight`, { data: { remaining_grams: 642.5 } });
+  expect(weighed.status()).toBe(200);
+  await expect.poll(() => changedSpools.has(code)).toBe(true);
+  await expect(reading).toHaveAttribute("value", "642.5");
+  await expect(reading).toBeVisible();
+  expect(navigations).toEqual([]);
+  await network.detach();
+
+  await openSpool.click();
+  await expect(page).toHaveURL(path);
+  await expect(page.getByRole("heading", { name: slotSpoolColor, exact: true })).toBeVisible();
+});
+
+test("a printer card remains usable when Filament cannot load and shows the spool after reload", async ({ page }) => {
+  await signIn(page);
+  const name = "Spool publication U1";
+  const { path } = await addSlotSpool(page, await addSlotPrinter(page, name));
+  const { installed, filamentAsset } = await workshopPlacement(page);
+  expect(new Set(installed).has("filament")).toBe(true);
+  if (!filamentAsset) throw new Error("The installed Filament app did not publish its spool element");
+  const publication = new URL(filamentAsset, page.url());
+  expect(publication.origin).toBe(new URL(page.url()).origin);
+
+  // Fail only the registered module's publication, not any service endpoint.
+  await page.route(publication.href, (route) => route.fulfill({ status: 503 }));
+  await page.reload();
+  const details = await openSlotDetails(page, name);
+  const unavailable = details
+    .getByLabel("Filament unavailable", { exact: true })
+    .or(details.getByLabel("Spool unavailable", { exact: true }));
+  await expect(unavailable).toBeVisible();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await expect(details.getByRole("link", { name: "Open spool →", exact: true })).toHaveCount(0);
+  expect((await page.request.get(`/api${path}`)).status()).toBe(200);
+
+  await page.unroute(publication.href);
+  await page.reload();
+  await openSlotDetails(page, name);
+  await expect(unavailable).toHaveCount(0);
+  await expect(remainingWeight(details)).toBeVisible();
+  await expect(remainingWeight(details)).toHaveAttribute("value", String(slotWeight));
+  await expect(details.getByRole("link", { name: "Open spool →", exact: true })).toHaveAttribute("href", path);
 });

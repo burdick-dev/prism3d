@@ -14,6 +14,16 @@ export function setupCode(): string {
   return code;
 }
 
+/** Sets up the first Admin against the sandbox issuer, without assuming any apps are installed. */
+export async function setUpWorkshop(page: Page, code: string) {
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "Set up this workshop" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Setup code" }).fill(code);
+  await page.getByRole("textbox", { name: "Your name" }).fill("Ada");
+  await page.getByRole("button", { name: "Set up with Sandbox" }).click();
+  await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+}
+
 /** Signs in as Ada through the sandbox issuer, which global setup linked to her, and opens the workshop. */
 export async function signIn(page: Page) {
   await page.goto("/login");

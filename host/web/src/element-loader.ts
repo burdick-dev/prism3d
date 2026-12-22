@@ -19,7 +19,7 @@ function isElementModule(value: unknown): value is { readonly element: Published
 function registerLightDom(tag: string, element: PublishedConstructor) {
   // Native registration also blocks closed roots and calls to Element.prototype.attachShadow.
   class LightDomEntry extends element {
-    static readonly disabledFeatures = [...(element.disabledFeatures ?? []), "shadow"];
+    static override readonly disabledFeatures = [...(element.disabledFeatures ?? []), "shadow"];
   }
   customElements.define(tag, LightDomEntry);
 }

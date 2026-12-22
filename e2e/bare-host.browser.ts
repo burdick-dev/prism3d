@@ -51,6 +51,11 @@ for (const asset of ["sample-record.css", "sample-record.js"]) {
 }
 
 test("placing another instance reuses the registered element and stylesheet", async ({ page }) => {
+  const runtimes: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/runtime.js") runtimes.push(path);
+  });
   await page.goto("/");
   const show = page.getByRole("button", { name: "Show sample-record" });
   await show.click();
@@ -66,6 +71,52 @@ test("placing another instance reuses the registered element and stylesheet", as
         }).length,
     ),
   ).toBe(1);
+  expect(runtimes).toEqual(["/runtime.js"]);
+});
+
+test("the built sample refreshes an ingress-prefixed read when native EventSource opens", async ({ page }) => {
+  const prefix = "/api/hassio_ingress/test";
+  await page.route(`**${prefix}/sample`, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<script type="importmap">
+      {"imports":{"lit":"/lit.js","@prism3d/shared/runtime":"/runtime.js"}}
+      </script>
+      <sample-record record-id="demo"></sample-record>
+      <script type="module">
+        import { installRuntime } from "@prism3d/shared/runtime";
+        const runtime = installRuntime(document, {
+          ingressPath: ${JSON.stringify(prefix)},
+          installed: [{ id: "sample", apiBase: "/api/sample/" }]
+        });
+        runtime.setSession({ epoch: 1, access: { role: "guest" } });
+        const { element } = await import("/elements/sample-record.js");
+        customElements.define("sample-record", element);
+      </script>`,
+    }),
+  );
+  let answer = "Before stream";
+  await page.route(`**${prefix}/api/sample/records/demo`, (route) => route.fulfill({ json: { name: answer } }));
+  let open = () => {};
+  const held = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  await page.route(
+    `**${prefix}/api/sample/events`,
+    async (route) => {
+      await held;
+      await route.fulfill({ contentType: "text/event-stream", body: ": fixture heartbeat\n\n" });
+    },
+    { times: 1 },
+  );
+  await page.goto(`${prefix}/sample`);
+  try {
+    await expect(page.getByRole("heading", { name: "Before stream" })).toBeVisible();
+    answer = "After stream";
+  } finally {
+    open();
+  }
+  await expect(page.getByRole("heading", { name: "After stream" })).toBeVisible();
 });
 
 for (const mode of ["open", "closed"]) {

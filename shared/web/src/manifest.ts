@@ -190,7 +190,7 @@ interface InstalledApp {
   readonly base: string;
 }
 
-export function importsFor(apps: readonly InstalledApp[], litUrl: string) {
+export function importsFor(apps: readonly InstalledApp[], shared: { readonly lit: string; readonly runtime: string }) {
   const manifests = apps.map(({ manifest }) => manifest);
   const publications = manifests.flatMap(({ elements }) => elements);
   unique(
@@ -206,7 +206,12 @@ export function importsFor(apps: readonly InstalledApp[], litUrl: string) {
     "element tag",
   );
   const entries = apps.flatMap(({ manifest, base }) =>
-    manifest.elements.map(({ module, script }) => [module, `${base}${script}`]),
+    manifest.elements.map(({ module, script }) => [module, `${base}${script}`] as const),
   );
-  return Object.fromEntries([["lit", litUrl], ...entries]);
+  const modules = [["lit", shared.lit], ["@prism3d/shared/runtime", shared.runtime], ...entries] as const;
+  unique(
+    modules.map(([name]) => name),
+    "module",
+  );
+  return Object.fromEntries(modules);
 }

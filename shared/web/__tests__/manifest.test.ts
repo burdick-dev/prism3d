@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { importsFor, ManifestError, readAppManifest, readPublishedApp } from "../src/manifest";
 
+const shared = { lit: "/ingress/lit.js", runtime: "/ingress/runtime.js" };
+
 function manifestProblem(check: () => unknown) {
   try {
     check();
@@ -44,10 +46,11 @@ test("a publication maps installed apps to their own URLs, not its uninstalled d
       { manifest: printer, base: "/ingress/printers/" },
       { manifest: library, base: "/ingress/library/" },
     ],
-    "/ingress/lit.js",
+    shared,
   );
   expect(imports).toEqual({
     lit: "/ingress/lit.js",
+    "@prism3d/shared/runtime": "/ingress/runtime.js",
     "@prism3d/printer/card": "/ingress/printers/elements/printer-card.js",
     "@prism3d/library/record": "/ingress/library/elements/library-record.js",
   });
@@ -63,7 +66,7 @@ test("app names with overlapping prefixes cannot publish the same tag", () => {
           { manifest: left, base: "./paint/" },
           { manifest: right, base: "./box/" },
         ],
-        "./lit.js",
+        shared,
       ),
     ),
   ).toEqual({ code: "duplicate", field: "element tag", value: "paint-box-tile" });
@@ -79,10 +82,19 @@ test("two installed apps cannot claim the same route", () => {
           { manifest: left, base: "./printer/" },
           { manifest: right, base: "./library/" },
         ],
-        "./lit.js",
+        shared,
       ),
     ),
   ).toEqual({ code: "duplicate", field: "route", value: "/" });
+});
+
+test("a publication cannot replace the shared runtime module", () => {
+  const app = publication("shared", "shared-runtime", "runtime", "/shared");
+  expect(manifestProblem(() => importsFor([{ manifest: app, base: "./" }], shared))).toEqual({
+    code: "duplicate",
+    field: "module",
+    value: "@prism3d/shared/runtime",
+  });
 });
 
 test("a route cannot place a tag absent from its own manifest", () => {

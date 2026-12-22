@@ -193,8 +193,8 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   // The catalog gives this color no empty-spool weight, so only what is left can be set.
   await weigh.getByLabel(/what is left/i).fill("640");
   await weigh.getByRole("button", { name: "Save" }).click();
-  const left = page.locator(".spool-reading strong");
-  await expect.poll(async () => Number.parseFloat((await left.textContent()) ?? "")).toBe(640);
+  const left = page.getByRole("region", { name: "Weight" }).getByLabel("Remaining weight");
+  await expect(left).toHaveAttribute("value", "640");
 
   await page.getByRole("region", { name: "Purchase details" }).getByRole("button", { name: "Edit" }).click();
   await page.getByRole("dialog").getByText("Finished with it").click();
@@ -230,7 +230,7 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   await page.getByRole("form", { name: "Not used up after all" }).getByLabel("Or set what is left").fill("200");
   await page.getByRole("button", { name: "Put back" }).click();
   await expect(page.getByRole("button", { name: "Update weight" })).toBeVisible();
-  await expect.poll(async () => Number.parseFloat((await left.textContent()) ?? "")).toBe(200);
+  await expect(left).toHaveAttribute("value", "200");
   // Its prints and drying are its history; the changes made to it are not listed.
   await expect(page.getByRole("region", { name: "History" })).toHaveCount(0);
 });

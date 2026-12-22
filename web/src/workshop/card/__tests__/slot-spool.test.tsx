@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, within } from "../../../__tests__/as-admin";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { inComposition } from "../../../__tests__/lit-document";
 import { printer, x1cModel } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
 import type { Printer, Slot } from "../../data/printers";
 import { PrinterCard } from "../printer-card";
+import { stock } from "./spool-api";
 
 const TAG = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
 
@@ -48,9 +50,21 @@ async function open(slot: Slot, unitId?: number, overrides: Partial<Printer> = {
   return within(screen.getByRole("region", { name: `Filament in Slot ${slot.index} · AMS 1` }));
 }
 
+test("without Filament, a printer still reports its filament but cannot look up a spool", async () => {
+  const api = fakeApi();
+  await inComposition({ installed: [{ id: "printers", apiBase: "/api/printers/" }], elements: [] }, async () => {
+    const shown = await open(orange, 0);
+    await shown.findByRole("status", { name: "Filament not installed" });
+    expect(shown.getByRole("heading", { name: "Orange" })).toBe(shown.getByRole("heading", { level: 4 }));
+    expect(shown.queryByRole("link", { name: /spool/i })).toBeNull();
+    expect(api.sent("GET", "/api/filament/printer-slot")).toEqual([]);
+  });
+});
+
 describe("the spool in a slot", () => {
   test("names one of your spools found by its RFID tag and opens it", async () => {
     const api = fakeApi({
+      "GET /api/filament/spools/K7Q2M": stock("K7Q2M", 799.6, "Orange"),
       "GET /api/filament/printer-slot": {
         body: {
           spool: { code: "K7Q2M", color_name: "Orange", remaining_weight_grams: 799.6 },
@@ -61,7 +75,7 @@ describe("the spool in a slot", () => {
       },
     });
     const shown = await open(orange, 0);
-    expect((await shown.findByText(/800 g left/)).textContent).toBe("Orange · K7Q2M · 800 g left");
+    expect((await shown.findByLabelText("Remaining weight")).getAttribute("value")).toBe("799.6");
     expect(shown.getByRole("link", { name: "Open spool →" }).getAttribute("href")).toBe("/filament/spools/K7Q2M");
     expect(shown.queryAllByRole("button", { name: /Assign/ }).length).toBe(0);
     const [asked] = api.sent("GET", "/api/filament/printer-slot");
@@ -72,12 +86,13 @@ describe("the spool in a slot", () => {
 describe("the spool in a monitoring-only slot", () => {
   test("monitoring keeps the link to a placed spool without offering to replace it", async () => {
     fakeApi({
+      "GET /api/filament/spools/K7Q2M": stock("K7Q2M", 800, null),
       "GET /api/filament/printer-slot": {
         body: { spool: null, placed: { code: "K7Q2M", color_name: null, remaining_weight_grams: 800 }, place },
       },
     });
     const shown = await open({ ...orange, tag: undefined }, 0, monitoring);
-    expect((await shown.findByText(/800 g left/)).textContent).toBe("PLA · K7Q2M · 800 g left");
+    expect((await shown.findByLabelText("Remaining weight")).getAttribute("value")).toBe("800");
     expect(shown.getByRole("link", { name: "Open spool →" }).getAttribute("href")).toBe("/filament/spools/K7Q2M");
     expect(shown.queryAllByRole("button", { name: /Assign/ }).length).toBe(0);
   });
@@ -174,7 +189,7 @@ describe("when no spool is matched to the slot", () => {
   test("says so when your spools can't be read", async () => {
     fakeApi({ "GET /api/filament/printer-slot": { status: 502 } });
     const shown = await open(orange);
-    expect(await shown.findByText("Your spools can't be read right now.")).toBeTruthy();
+    await shown.findByRole("alert", { name: "Filament unavailable" });
     expect(shown.queryByRole("link", { name: /spool/ })).toBeNull();
   });
 });

@@ -33,7 +33,7 @@ describe("one spool", () => {
     expect(screen.getByRole("link", { name: "← My spools" })).toBeTruthy();
 
     const weight = screen.getByRole("region", { name: "Weight" });
-    expect(within(weight).getByText("640 g").parentElement?.textContent).toBe("640 g left of 1,000 g · 64%");
+    expect((await within(weight).findByLabelText("Remaining weight")).getAttribute("value")).toBe("640");
     expect(terms(weight)).toEqual(["Net when new: 1,000 g", "Empty spool: 145 g", "Used: 360 g", "Length left: 202 m"]);
 
     expect(

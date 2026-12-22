@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
-import { render, screen, within } from "../../__tests__/as-member";
+import { render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { Spool } from "../data/spools";
@@ -16,8 +16,6 @@ async function open(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
   return { api, user: userEvent.setup() };
 }
 
-const reading = () => screen.getByRole("region", { name: "Weight" }).querySelector(".spool-reading")?.textContent;
-
 describe("updating a spool's weight", () => {
   test("a scale reading saves, and the page shows what is left", async () => {
     const weighed = { ...spool12, remaining_grams: 600 };
@@ -29,7 +27,7 @@ describe("updating a spool's weight", () => {
     await user.click(within(screen.getByRole("form", { name: "Update weight" })).getByRole("button", { name: "Save" }));
 
     expect(api.sent("POST", `${PATH}/weight`)[0]?.body).toEqual({ scale_grams: 745 });
-    expect(reading()).toBe("600 g left of 1,000 g · 60%");
+    await waitFor(() => expect(screen.getByLabelText("Remaining weight").getAttribute("value")).toBe("600"));
   });
 
   test("both fields at once are refused before anything is sent", async () => {

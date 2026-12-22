@@ -3,6 +3,7 @@
 // Figma 222:1219). Also where Add a spool opens filled in from a slot no spool has.
 
 import { skipToken, useQuery } from "@tanstack/react-query";
+import { installed } from "../../lit-slice/document";
 import { holderPoll } from "./holder-changes";
 import type { Slot } from "./printers";
 import { keys, refresh, workshopClient } from "./query";
@@ -21,6 +22,7 @@ export type TaggedSpool = {
 export type SlotPlace = { code: string; name: string; position: number | null };
 
 export type SlotSpool =
+  | { state: "not-installed" }
   | { state: "reading" }
   | { state: "unread" }
   | { state: "none" }
@@ -89,21 +91,23 @@ async function readAnswer(asked: string, tagged: boolean, signal: AbortSignal): 
 /** Manual holders share one answer with their open details. Sensor slots read only on opening. */
 export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit = {}) {
   const asked = askedOf(slot, printerId, unit);
+  const available = installed("filament");
   const key = slot.unreported ? [...keys.holders, asked] : ["sensor-slot", asked];
   const query = useQuery(
     {
       queryKey: key,
-      queryFn: asked ? ({ signal }) => readAnswer(asked, Boolean(slot.tag), signal) : skipToken,
+      queryFn: asked && available ? ({ signal }) => readAnswer(asked, Boolean(slot.tag), signal) : skipToken,
       // A card may have been collapsed while no stream was listening. Recheck on mount.
       staleTime: 0,
       refetchInterval: slot.unreported ? holderPoll : false,
     },
     workshopClient,
   );
-  return { query, asked, reload: () => void refresh(key) };
+  return { query, asked, available, reload: () => void refresh(key) };
 }
 
 /** A missing slot address needs no lookup; a failed lookup isn't an empty slot. */
-export function slotAnswer({ query, asked }: ReturnType<typeof useSlotSpool>): SlotAnswer {
+export function slotAnswer({ query, asked, available }: ReturnType<typeof useSlotSpool>): SlotAnswer {
+  if (!available) return { spool: { state: "not-installed" }, place: null };
   return query.data ?? { spool: { state: !asked ? "none" : query.isError ? "unread" : "reading" }, place: null };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { screen, within } from "@testing-library/react";
 import { listed, open, place, spools } from "./assign-dialog-open";
+import { stock } from "./spool-api";
 
 describe("assigning a spool to a slot without an RFID tag", () => {
   test("starts with the spools of the slot's material in a close color, and a search and one switch reach the rest", async () => {
@@ -62,9 +63,11 @@ describe("assigning a spool to a slot without an RFID tag", () => {
     expect(dialog.getByRole("button", { name: "Assign" })).toHaveProperty("disabled", true);
     expect(api.sent("PUT", "/api/filament/spools/YEL01/place")).toEqual([]);
   });
+});
 
+describe("after a slot assignment", () => {
   test("shows the spool it assigned once the dialog closes, with focus back on the slot", async () => {
-    const { api, user, dialog } = await open();
+    const { api, user, dialog } = await open({ "GET /api/filament/spools/YEL01": stock("YEL01", 800, "Yellow") });
     await user.click(await dialog.findByRole("radio"));
     api.route("GET /api/filament/printer-slot", {
       body: {
@@ -77,8 +80,10 @@ describe("assigning a spool to a slot without an RFID tag", () => {
     await user.click(dialog.getByRole("button", { name: "Assign" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     const details = within(await screen.findByRole("region", { name: "Filament in Slot 3 · AMS 1" }));
-    expect(await details.findByText(/YEL01/)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /PLA/, expanded: true }));
+    expect((await details.findByRole("link", { name: "Open spool →" })).getAttribute("href")).toBe(
+      "/filament/spools/YEL01",
+    );
+    expect(document.activeElement).toBe(screen.getByRole("button", { expanded: true, name: /PLA/ }));
     expect(details.getByRole("button", { name: "Assign a different spool" })).toBeTruthy();
   });
 
@@ -87,7 +92,10 @@ describe("assigning a spool to a slot without an RFID tag", () => {
     const slow = new Promise<{ body: object }>((resolve) => {
       finish = () => resolve({ body: {} });
     });
-    const { api, user, dialog } = await open({ "PUT /api/filament/spools/YEL01/place": () => slow });
+    const { api, user, dialog } = await open({
+      "PUT /api/filament/spools/YEL01/place": () => slow,
+      "GET /api/filament/spools/YEL01": stock("YEL01", 800, "Yellow"),
+    });
     await user.click(await dialog.findByRole("radio"));
     await user.click(dialog.getByRole("button", { name: "Assign" }));
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
@@ -103,6 +111,8 @@ describe("assigning a spool to a slot without an RFID tag", () => {
     });
     finish();
     // The details are read again, so they are looked up again rather than kept from before.
-    expect(await screen.findByText(/YEL01/)).toBeTruthy();
+    expect((await screen.findByRole("link", { name: "Open spool →" })).getAttribute("href")).toBe(
+      "/filament/spools/YEL01",
+    );
   });
 });

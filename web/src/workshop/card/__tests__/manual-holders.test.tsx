@@ -3,6 +3,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { nth } from "../../../__tests__/items";
+import { inComposition } from "../../../__tests__/lit-document";
 import { STREAM } from "../../../filament-events";
 import { genericModel, printer } from "../../__tests__/fixtures";
 import { workshop } from "../../__tests__/workshop-api";
@@ -19,6 +20,14 @@ const assigned = { body: { place, placed, spool: null } };
 const empty = { body: { place, placed: null, spool: null } };
 const generic = printer({ model: genericModel, name: "Workshop", id: "generic" });
 const external = { index: 1, external: true, holder: "external", loaded: false, color: null, material: null };
+
+test("a printer-reported holder is not called empty without an installed inventory", async () => {
+  await inComposition({ installed: [], elements: [] }, async () => {
+    render(<PrinterCard printer={printer({ slots: [{ ...external, unreported: true }] })} />);
+    await screen.findByRole("status", { name: "Filament not installed" });
+    expect(screen.queryByRole("button", { name: /assign.*spool/i })).toBeNull();
+  });
+});
 
 test("a generic printer only gains a holder once Places confirms it and loses it again when removed", async () => {
   const api = fakeApi({ [`GET ${path}`]: absent });

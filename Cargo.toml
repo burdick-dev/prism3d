@@ -13,6 +13,10 @@ publish = false
 rumqttc = { git = "https://github.com/bytebeamio/rumqtt.git", rev = "0b0ed643208cf77190e9d5cf08f3e3eece6e3ec3" }
 rumqttd = { git = "https://github.com/bytebeamio/rumqtt.git", rev = "0b0ed643208cf77190e9d5cf08f3e3eece6e3ec3" }
 
+# No unsafe code. See docs/development/rust.md before changing this for one crate.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
 # Size and complexity limits. The thresholds are in clippy.toml.
 [workspace.lints.clippy]
 too_many_lines = "warn"

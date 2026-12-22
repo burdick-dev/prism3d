@@ -277,7 +277,7 @@ mod tests {
         Url::parse(&format!("http://{address}/")).unwrap()
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_camera_that_never_answers_cannot_supply_a_new_picture() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("http://{}/stream", listener.local_addr().unwrap())).unwrap();
@@ -288,6 +288,8 @@ mod tests {
             result = listener.accept() => result.unwrap(),
             failure = &mut request => panic!("unexpected early failure: {failure:?}"),
         };
+        // Don't let virtual time advance while the OS is still connecting.
+        tokio::time::pause();
         tokio::time::advance(WAIT).await;
         assert_eq!(request.await, Failure::Unreachable);
         assert!(feed.still().is_none());

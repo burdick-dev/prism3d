@@ -174,7 +174,13 @@ for (const [width, scheme, accent, axis] of [
     const printers = nav.getByRole("link", { name: "Printers" });
     const filament = nav.getByRole("link", { name: "Filament" });
     const library = nav.getByRole("link", { name: "Library" });
-    await expect(nav.getByRole("link")).toHaveText(["General", "Printers", "Filament", "Library"]);
+    const listed = () =>
+      nav
+        .getByRole("link")
+        .evaluateAll((links: HTMLAnchorElement[]) =>
+          links.map((link) => new URL(link.href).searchParams.get("category")),
+        );
+    await expect.poll(listed).toEqual([null, "printers", "filament", "projects"]);
     await expect(general).toHaveAttribute("aria-current", "page");
     await expect(nav).toHaveCSS("color-scheme", scheme);
     const theme = page.getByRole("radiogroup", { name: "Theme" });

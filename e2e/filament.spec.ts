@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { basename, extname } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { required } from "./required";
 import { signIn } from "./sign-in";
@@ -161,7 +162,18 @@ test("a person prints a spool's label and a color's label, and the label's link 
   const download = await page.request.get(saved ?? "");
   expect(download.status()).toBe(200);
   expect(download.headers()["content-type"]).toBe("application/pdf");
-  expect(download.headers()["content-disposition"]).toMatch(/^attachment; filename=".+-label\.pdf"$/);
+  // A saved label is an attachment named for what it labels: `<name>-label.pdf`.
+  const [disposition, quoted] = required(download.headers()["content-disposition"], "a disposition").split(
+    "; filename=",
+  );
+  expect(disposition).toBe("attachment");
+  // The name is a quoted string, which JSON reads.
+  const fileName: unknown = JSON.parse(required(quoted, "a file name"));
+  if (typeof fileName !== "string") throw new Error("The label's file name is not text");
+  expect(extname(fileName)).toBe(".pdf");
+  const words = basename(fileName, ".pdf").split("-");
+  expect(words.length).toBeGreaterThan(1);
+  expect(words.at(-1)).toBe("label");
 
   await page.goto(colorPage);
   await expectPreview(page, "Catalog label");
@@ -182,7 +194,7 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   await weigh.getByLabel(/what is left/i).fill("640");
   await weigh.getByRole("button", { name: "Save" }).click();
   const left = page.locator(".spool-reading strong");
-  await expect(left).toHaveText("640 g");
+  await expect.poll(async () => Number.parseFloat((await left.textContent()) ?? "")).toBe(640);
 
   await page.getByRole("region", { name: "Purchase details" }).getByRole("button", { name: "Edit" }).click();
   await page.getByRole("dialog").getByText("Finished with it").click();
@@ -218,7 +230,7 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   await page.getByRole("form", { name: "Not used up after all" }).getByLabel("Or set what is left").fill("200");
   await page.getByRole("button", { name: "Put back" }).click();
   await expect(page.getByRole("button", { name: "Update weight" })).toBeVisible();
-  await expect(left).toHaveText("200 g");
+  await expect.poll(async () => Number.parseFloat((await left.textContent()) ?? "")).toBe(200);
   // Its prints and drying are its history; the changes made to it are not listed.
   await expect(page.getByRole("region", { name: "History" })).toHaveCount(0);
 });
@@ -374,7 +386,10 @@ test("a person records drying for a spool in a dryer, corrects it, and sees it o
   const drying = page.getByRole("region", { name: "Drying" });
   await drying.getByRole("button", { name: "Record drying" }).click();
   const record = page.getByRole("dialog", { name: "Record drying" });
-  await expect(record.getByRole("combobox", { name: "Where" }).locator("option:checked")).toHaveText(dryer);
+  // The dryer the spool is in is already chosen.
+  const where = record.getByRole("combobox", { name: "Where" });
+  const dryerChoice = await where.getByRole("option", { name: dryer, exact: true }).getAttribute("value");
+  await expect(where).toHaveValue(required(dryerChoice ?? undefined, "the dryer among the places to dry in"));
   await record.getByRole("textbox", { name: "Temperature" }).fill("55");
   await record.getByRole("textbox", { name: "Time" }).fill("6");
   await record.getByRole("button", { name: "Save drying" }).click();

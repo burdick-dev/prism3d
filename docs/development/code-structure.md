@@ -155,7 +155,11 @@ An element binds the current resource to a `ResourceController` in `willUpdate`.
 
 Mutations use the same owner-relative record key across all writes for that record. They return the app adapter's outcome and never retry automatically. The adapter decides which outcomes require refresh, and only a full answer can replace a matching read value. Sign-out or a switch rejects old pending writes locally; it cannot undo a request that already reached the service.
 
-This runtime does not migrate the existing Filament or Workshop clients. In particular, Workshop's `printer`/`removed` events carry list updates, not generic invalidation notices; the existing Workshop code still applies and replays those payloads as described in [ADR 0020](../adr/0020-server-data-and-change-stream.md#the-workshops-stream).
+The first release slice [#552](https://github.com/burdick-dev/prism3d/issues/552) builds Filament's `filament-spool` and Printers' `printers-card` before building the existing documents in `web/`. From the repository root run `bun install --frozen-lockfile`, then from `web/` run `bun install --frozen-lockfile` and `bun run build`. For the existing Vite dev servers first run `bun run build:elements` from `web/`. They use the same built publications; restart the dev server after rebuilding an element.
+
+The Workshop document imports the spool from Filament's `/filament/assets/` surface only when an identified spool is shown. The temporary Workshop/Filament React adapters in `web/src/lit-slice/` preserve the existing controls and sign-in; they are not another element API. The Filament Weight card supplies its existing stock snapshot to the same element until the page's reads and writes migrate. [#553](https://github.com/burdick-dev/prism3d/issues/553) owns replacement of the release-document wiring, and [#558](https://github.com/burdick-dev/prism3d/issues/558) removes the remaining React bridges and temporary test composition. The shared manifest loader stays.
+
+The rest of the Filament and Workshop clients are unchanged. In particular, Workshop's `printer`/`removed` events carry list updates, not generic invalidation notices; the existing Workshop code still applies and replays those payloads as described in [ADR 0020](../adr/0020-server-data-and-change-stream.md#the-workshops-stream).
 
 ### Worked example: the bare-host sample
 

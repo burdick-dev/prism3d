@@ -1,7 +1,8 @@
 import { useAccess } from "../../access";
+import { LitSpool } from "../../lit-slice/spool";
 import { materialName } from "../../material";
 import type { Slot } from "../data/printers";
-import { addFromSlotHref, type SlotPlace, type SlotSpool, type SlotUnit, type TaggedSpool } from "../data/slot-spool";
+import { addFromSlotHref, type SlotPlace, type SlotSpool, type SlotUnit } from "../data/slot-spool";
 
 type OpenAssignment = (place: SlotPlace) => void;
 type SlotEdits = { assign?: (() => void) | undefined; addHref?: string };
@@ -29,6 +30,12 @@ export function SlotSpoolBox({
 }) {
   const edits = slotEdits(slot, printerId, unit, place, useAccess().role === "guest" ? undefined : onAssign);
   switch (answer.state) {
+    case "not-installed":
+      return (
+        <p className="spool" role="status" aria-label="Filament not installed">
+          Filament is not installed.
+        </p>
+      );
     case "reading":
       return (
         <p className="spool" aria-live="polite">
@@ -36,9 +43,18 @@ export function SlotSpoolBox({
         </p>
       );
     case "unread":
-      return <p className="spool">Your spools can't be read right now.</p>;
+      return (
+        <p className="spool" role="alert" aria-label="Filament unavailable">
+          Your spools can't be read right now.
+        </p>
+      );
     case "found":
-      return <Found material={slot.material} spool={answer.spool} assign={edits.assign} />;
+      return (
+        <div className="spool">
+          <LitSpool code={answer.spool.code} materialLabel={slot.material ? materialName(slot.material) : undefined} />
+          <AssignButton onAssign={edits.assign} label="Assign a different spool" />
+        </div>
+      );
     case "none":
       return <Unmatched slot={slot} {...edits} />;
   }
@@ -78,28 +94,6 @@ function unmatchedCopy({ tag, loaded }: Slot) {
     message: loaded ? "No RFID tag, so this slot can't be matched to a spool yet." : "No spool is assigned to it.",
     addLabel: "Add a spool →",
   };
-}
-
-/** One of your spools: found by the slot's tag, or put in its place, which can be changed. */
-function Found({
-  material,
-  spool,
-  assign,
-}: {
-  material: Slot["material"];
-  spool: TaggedSpool;
-  assign?: (() => void) | undefined;
-}) {
-  return (
-    <div className="spool">
-      <p>
-        <span className="spool-color">{spool.color_name ?? (material ? materialName(material) : "Spool")}</span>
-        <span className="spool-code"> · {spool.code}</span> · {Math.round(spool.remaining_weight_grams)} g left
-      </p>
-      <a href={`/filament/spools/${spool.code}`}>Open spool →</a>
-      <AssignButton onAssign={assign} label="Assign a different spool" />
-    </div>
-  );
 }
 
 function AssignButton({ label, onAssign }: { label: string; onAssign?: (() => void) | undefined }) {

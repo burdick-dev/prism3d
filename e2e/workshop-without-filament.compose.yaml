@@ -1,0 +1,12 @@
+# Add after the regular E2E overlay in a fresh, privately named Compose project.
+# PRISM3D_E2E_PRINTERS_DIST is the complete output from web/vite.printers-only.config.ts.
+services:
+  filament: !reset null
+  prism3d:
+    volumes:
+      - type: bind
+        source: ${PRISM3D_E2E_PRINTERS_DIST:?Build the Printers-only Workshop web output first}
+        target: /app/web/dist
+        read_only: true
+        bind:
+          create_host_path: false

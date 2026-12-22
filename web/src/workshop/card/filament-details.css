@@ -43,20 +43,11 @@
 }
 
 /* The slot's spool (Figma 222:1219): a line, then Open spool or Add this spool under it. */
-.filament-details .spool p {
+.filament-details .spool > p {
   margin: 0;
 }
 
-/* The spool's color reads first; its code, after it, stays quiet. */
-.filament-details .spool .spool-color {
-  color: var(--ink);
-}
-
-.filament-details .spool .spool-code {
-  white-space: nowrap;
-}
-
-.filament-details .spool a {
+.filament-details .spool > a {
   display: inline-block;
   margin-top: 0.25rem;
   color: var(--accent);
@@ -64,7 +55,7 @@
   text-decoration: none;
 }
 
-.filament-details .spool .assign-open {
+.filament-details .spool > .assign-open {
   display: block;
   margin-top: 0.25rem;
   padding: 0;
@@ -76,10 +67,10 @@
   cursor: pointer;
 }
 
-.filament-details .spool a:hover,
-.filament-details .spool a:focus-visible,
-.filament-details .spool .assign-open:hover,
-.filament-details .spool .assign-open:focus-visible {
+.filament-details .spool > a:hover,
+.filament-details .spool > a:focus-visible,
+.filament-details .spool > .assign-open:hover,
+.filament-details .spool > .assign-open:focus-visible {
   text-decoration: underline;
 }
 

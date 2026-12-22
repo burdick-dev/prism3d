@@ -1,6 +1,10 @@
-import type { PublishedElement } from "../../../shared/web/src/manifest";
-
 type ImportElement = (name: string) => Promise<unknown>;
+
+export type ElementPublication = {
+  readonly tag: string;
+  readonly module: string;
+  readonly stylesheet: string;
+};
 
 interface PublishedConstructor extends CustomElementConstructor {
   readonly disabledFeatures?: readonly string[];
@@ -36,8 +40,8 @@ function addStylesheet(href: string) {
   return { link, ready };
 }
 
-async function register(publication: PublishedElement, importElement: ImportElement) {
-  const { link, ready } = addStylesheet(`./${publication.stylesheet}`);
+async function register(publication: ElementPublication, importElement: ImportElement) {
+  const { link, ready } = addStylesheet(publication.stylesheet);
   try {
     await ready;
     const module = await importElement(publication.module);
@@ -51,7 +55,7 @@ async function register(publication: PublishedElement, importElement: ImportElem
 
 export function elementLoader(importElement: ImportElement = (name) => import(/* @vite-ignore */ name)) {
   const loads = new Map<string, Promise<void>>();
-  return async (publication: PublishedElement) => {
+  return async (publication: ElementPublication) => {
     let ready = loads.get(publication.tag);
     if (!ready) {
       // Retain failed loads too; a new document is needed to retry an imported module.

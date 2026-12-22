@@ -1,27 +1,8 @@
 /* The printer card (Figma frames 04 to 08 and 18, and Printers at every width). Its parts follow
    the card's own width, not the window's: S under 420px, M from 420px. */
 
-.card {
-  container: card / inline-size;
-  min-width: 0;
-}
-
-.card > header > div:nth-child(2) {
-  min-width: 0;
-}
-
-.card h2,
-.card .model {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.card > header {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 0.75rem;
-  align-items: center;
+.printers-react-port {
+  display: contents;
 }
 
 .well {
@@ -36,15 +17,6 @@
 .well svg {
   width: 2.75rem;
   height: 2.75rem;
-}
-
-.card h2 {
-  font: var(--type-card-title);
-}
-
-.card > header .model {
-  margin-top: 0.1rem;
-  font: var(--type-secondary);
 }
 
 .card section {

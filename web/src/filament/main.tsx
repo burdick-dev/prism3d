@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { appHref } from "../app-path";
 import { startAppearance } from "../appearance";
 import favicon from "../brand/favicon.svg";
+import { initializeLitSlice } from "../lit-slice/document";
 import { FilamentRoot } from "./app";
 import { FilamentHost, filamentHost } from "./host";
 import "@fontsource-variable/figtree";
@@ -17,6 +18,7 @@ if (icon instanceof HTMLLinkElement) icon.href = appHref(favicon);
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing root");
+initializeLitSlice();
 createRoot(root).render(
   <StrictMode>
     <FilamentHost value={filamentHost()}>

@@ -1,13 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
+import { elementLoader } from "@prism3d/shared/elements";
 import { stylesheetReplies } from "../../../../shared/web/__tests__/asset-api";
 import type { PublishedElement } from "../../../../shared/web/src/manifest";
-import { elementLoader } from "../element-loader";
 
 const item = (tag: string): PublishedElement => ({
   tag,
   module: `@prism3d/loader/${tag}`,
   script: `elements/${tag}.js`,
-  stylesheet: `elements/${tag}.css`,
+  stylesheet: `./elements/${tag}.css`,
 });
 
 function stylesheet(tag: string) {
@@ -25,7 +25,7 @@ test("parallel placements share the first load but each gets its own element", a
   class Entry extends HTMLElement {}
   const publication = item("loader-shared");
   const reply = Promise.withResolvers<number>();
-  stylesheetReplies.set(`/${publication.stylesheet}`, reply.promise);
+  stylesheetReplies.set(new URL(publication.stylesheet, document.baseURI).pathname, reply.promise);
   const place = elementLoader(async () => ({ element: Entry }));
   const first = place(publication);
   const second = place(publication);
@@ -54,8 +54,8 @@ test("an invalid module removes its stylesheet and does not block another elemen
   class Remaining extends HTMLElement {}
   const broken = item("loader-broken-module");
   const other = item("loader-independent");
-  stylesheetReplies.set(`/${broken.stylesheet}`, 200);
-  stylesheetReplies.set(`/${other.stylesheet}`, 200);
+  stylesheetReplies.set(new URL(broken.stylesheet, document.baseURI).pathname, 200);
+  stylesheetReplies.set(new URL(other.stylesheet, document.baseURI).pathname, 200);
   const place = elementLoader(async (name) => (name === other.module ? { element: Remaining } : {}));
   const failure = place(broken);
   const removed = stylesheet(broken.tag);

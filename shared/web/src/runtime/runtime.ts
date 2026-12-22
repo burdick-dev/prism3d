@@ -19,6 +19,8 @@ export interface RuntimeOptions {
   readonly fetch?: FetchApi;
   readonly openChanges?: OpenChanges;
   readonly retryStream?: RetryStream;
+  /** The document host looks up tags in installed, built publications. */
+  readonly placeElement?: (owner: string, tag: string) => Promise<HTMLElement>;
 }
 
 interface Lifetime {
@@ -49,6 +51,12 @@ export class BrowserRuntime {
 
   apiBase(owner: string) {
     return this.#addresses.apiBase(owner);
+  }
+
+  async place(owner: string, tag: string) {
+    if (!this.apiBase(owner)) throw new RuntimeError("not-installed");
+    if (!this.options.placeElement) throw new TypeError("The document has no element publications");
+    return this.options.placeElement(owner, tag);
   }
 
   /** The host supplies verified permissions; null detaches all data while access is not established. */

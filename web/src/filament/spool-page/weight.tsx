@@ -1,5 +1,6 @@
 import { useAccess } from "../../access";
-import { fullness, grams, meters, thousands } from "../data/format";
+import { LitSpool } from "../../lit-slice/spool";
+import { grams, meters, thousands } from "../data/format";
 import type { Spool } from "../data/spools";
 import { Meter } from "../meter";
 import { HolderRow, WeighRow } from "./weigh";
@@ -24,7 +25,6 @@ export function Weight({
   const archived = spool.archived_at !== null;
   const editable = useAccess().role !== "guest" && !archived;
   const left = spool.remaining_grams;
-  const percent = Math.round(fullness(left, spool.starting_grams) * 100);
   const tiles = weightTiles(spool, narrow);
   return (
     <section className="spool-panel" aria-labelledby="weight-title">
@@ -32,10 +32,16 @@ export function Weight({
         <h2 id="weight-title">Weight</h2>
         {narrow ? null : <p>Running low below 25%</p>}
       </header>
-      <p className="spool-reading">
-        <strong>{grams(left)}</strong> left of {grams(spool.starting_grams)}
-        {archived ? null : ` · ${percent}%`}
-      </p>
+      <LitSpool
+        code={spool.code}
+        snapshot={{
+          code: spool.code,
+          color: spool.color?.name ?? null,
+          grams: left,
+          startingGrams: spool.starting_grams,
+          archived,
+        }}
+      />
       <Meter remaining={left} starting={spool.starting_grams} low={spool.running_low} />
       <dl className="spool-tiles">
         {tiles.map((tile) => (

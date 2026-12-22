@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { changedSources, fileCoverage, needsBaseline, prSources, reportFileCoverage } from "../file-coverage";
 
-const { ignore } = Bun.YAML.parse(readFileSync(resolve(import.meta.dir, "../../codecov.yml"), "utf8"));
+const { flags, ignore } = Bun.YAML.parse(readFileSync(resolve(import.meta.dir, "../../codecov.yml"), "utf8"));
 const path = "crates/prism3d/src/pages.rs";
 const web = "web/src/new screen.tsx";
 const added = { path };
@@ -79,6 +79,13 @@ test("use the old path for a rename, but not for a move from outside production 
 test("new-layout app, host and shared sources qualify for whole-file coverage", () => {
   const paths = ["apps/sample/web/src/elements/record/record.ts", "host/web/src/session.ts", "shared/web/src/config.ts"];
   expect(changedSources(paths.map((name) => `A\0${name}\0`).join(""), ignore)).toEqual(paths.map((path) => ({ path })));
+});
+
+test("the Codecov web flag retains nested app sources but not app service sources", () => {
+  const patterns = flags.web.paths.map((path: string) => new Bun.Glob(path.includes("*") ? path : `${path}**`));
+  const accepts = (path: string) => patterns.some((pattern: Bun.Glob) => pattern.match(path));
+  expect(accepts("apps/sample/web/src/elements/record/record.ts")).toBe(true);
+  expect(accepts("apps/filament/service/src/lib.rs")).toBe(false);
 });
 
 test("exclude test sources, declarations, entry points, non-source and Codecov ignores", () => {

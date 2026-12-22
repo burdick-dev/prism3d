@@ -35,7 +35,8 @@ flags:
   web:
     paths:
       - web/src/
-      - "apps/*/web/src/"
+      # A wildcard pattern matches the full path, unlike the literal prefixes.
+      - "apps/*/web/src/**"
       - host/web/src/
       - shared/web/src/
     carryforward: true

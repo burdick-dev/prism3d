@@ -115,6 +115,7 @@ clippy::map_err_ignore crates/identity/src/ingress/core.rs 8
 clippy::map_err_ignore crates/identity/src/sign_in/flow.rs 14
 clippy::map_err_ignore crates/identity/src/sign_in/passkeys.rs 1
 clippy::map_err_ignore crates/identity/src/sign_in/session.rs 2
+clippy::map_err_ignore crates/observations-bench/src/graph.rs 2
 clippy::map_err_ignore crates/prism3d/src/home_assistant/power/control.rs 7
 clippy::map_err_ignore crates/prism3d/src/main.rs 6
 clippy::map_err_ignore crates/prism3d/src/printers/bambu/fans.rs 1
@@ -223,7 +224,12 @@ clippy::map_err_ignore crates/project-service/src/library/working/manifest.rs 3
 clippy::map_err_ignore crates/project-service/src/library/working/paths.rs 1
 clippy::map_err_ignore crates/project-service/src/main.rs 2
 clippy::panic crates/test-support/src/lib.rs 1
+clippy::print_stderr crates/observations-bench/src/main.rs 2
 clippy::print_stdout crates/filament-service/src/main.rs 1
+clippy::print_stdout crates/observations-bench/src/archive.rs 1
+clippy::print_stdout crates/observations-bench/src/graph.rs 3
+clippy::print_stdout crates/observations-bench/src/main.rs 5
+clippy::print_stdout crates/observations-bench/src/recovery.rs 1
 clippy::print_stdout crates/prism3d/src/main.rs 3
 lines web/src/styles.css 338
 text-assert crates/ai/src/ai/chatgpt/sign_in/tests.rs 2

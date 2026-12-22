@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useAccess } from "../../access";
 import { Banner } from "../../ui";
 import { type Session, useDryer } from "../data/automatic-drying";
-import { clock, dayAndTime, elapsed, shortDay, span } from "../data/drying";
+import { clock, dayAndTime, elapsed, energyText, shortDay, span } from "../data/drying";
 import { listedText } from "../data/spool-names";
 import { usePlaces } from "../data/use-places";
 import { SpoolDialog } from "../spool-page/dialog";
@@ -19,16 +19,15 @@ function duration(session: Session) {
 const power = (session: Session) => (session.watts == null ? "Unavailable" : `${session.watts} W`);
 const reason = (session: Session) => (session.reason === "interrupted" ? "Finish unknown" : "Unassigned");
 
+type View = Session | "pending";
+type Rows = { sessions: Session[]; failed: boolean; choose: (view: View) => void };
+
 export function DryerSessions(place: Place) {
   const { value, failed, retry } = useDryer(place.code);
   const sessions = value?.sessions ?? [];
-  const guest = useAccess().role === "guest";
-  const active = sessions.find((session) => session.status === "active");
-  const pending = sessions.filter((session) => session.status === "review");
-  const latest = sessions.find((session) => session.status === "recorded");
-  const [view, setView] = useState<Session | "pending" | null>(null);
-  const close = () => setView(null);
+  const [view, setView] = useState<View | null>(null);
   if (!failed && !sessions.length && !view) return null;
+  const rows = { sessions, failed, choose: setView };
   return (
     <section className="dryer-sessions" aria-label="Automatic drying">
       {failed && (
@@ -39,6 +38,19 @@ export function DryerSessions(place: Place) {
           </button>
         </Banner>
       )}
+      <SessionRows {...rows} />
+      {view && <SessionDialog {...rows} place={place} view={view} close={() => setView(null)} />}
+    </section>
+  );
+}
+
+function SessionRows({ sessions, failed, choose }: Rows) {
+  const guest = useAccess().role === "guest";
+  const active = sessions.find((session) => session.status === "active");
+  const pending = sessions.filter((session) => session.status === "review");
+  const latest = sessions.find((session) => session.status === "recorded");
+  return (
+    <>
       {active && (
         <>
           <p>Detected from power draw. Filament does not control the dryer.</p>
@@ -46,7 +58,7 @@ export function DryerSessions(place: Place) {
             <span>
               Drying now · detected {clock(active.detected_start)} · {duration(active)} · {power(active)}
             </span>
-            <button type="button" className="text-link" onClick={() => setView(active)}>
+            <button type="button" className="text-link" onClick={() => choose(active)}>
               View session
             </button>
           </div>
@@ -63,7 +75,7 @@ export function DryerSessions(place: Place) {
             type="button"
             className="text-link"
             disabled={failed}
-            onClick={() => setView(pending.length === 1 ? pending[0] : "pending")}
+            onClick={() => choose(pending.length === 1 ? pending[0] : "pending")}
           >
             {guest ? "View details" : "Review"}
           </button>
@@ -75,21 +87,27 @@ export function DryerSessions(place: Place) {
             Last run {shortDay(latest.started_at)} · {duration(latest)} ·{" "}
             {latest.corrected ? "times corrected" : "detected"}
           </span>
-          <button type="button" className="text-link" disabled={failed} onClick={() => setView(latest)}>
+          <button type="button" className="text-link" disabled={failed} onClick={() => choose(latest)}>
             {guest ? "View last run" : "Correct session"}
           </button>
         </div>
       )}
-      {view === "pending" && <Pending name={place.name} sessions={pending} choose={setView} close={close} />}
-      {view &&
-        view !== "pending" &&
-        (guest || view.status === "active" ? (
-          <SessionDetails name={place.name} session={sessions.find((item) => item.id === view.id)} close={close} />
-        ) : (
-          <ReviewSession {...place} session={view} failed={failed} close={close} />
-        ))}
-    </section>
+    </>
   );
+}
+
+type DialogProps = Rows & { place: Place; view: View; close: () => void };
+
+function SessionDialog({ place, sessions, view, choose, failed, close }: DialogProps) {
+  const guest = useAccess().role === "guest";
+  if (view === "pending") {
+    const pending = sessions.filter((item) => item.status === "review");
+    return <Pending name={place.name} sessions={pending} choose={choose} close={close} />;
+  }
+  if (guest || view.status === "active") {
+    return <SessionDetails {...place} session={sessions.find((item) => item.id === view.id)} close={close} />;
+  }
+  return <ReviewSession {...place} session={view} failed={failed} close={close} />;
 }
 
 type PendingProps = { name: string; sessions: Session[]; choose: (session: Session) => void; close: () => void };
@@ -119,12 +137,12 @@ function Pending({ name, sessions, choose, close }: PendingProps) {
   );
 }
 
-type DetailsProps = { name: string; session?: Session; close: () => void };
+type DetailsProps = Place & { session?: Session; close: () => void };
 
-function SessionDetails({ name, session, close }: DetailsProps) {
+function SessionDetails({ code, name, session, close }: DetailsProps) {
   const { value } = usePlaces();
   const current = session?.status === "active";
-  const spools = value?.places.find((place) => place.name === name)?.spools;
+  const spools = value?.places.find((place) => place.code === code)?.spools;
   return (
     <SpoolDialog
       title="Drying session"
@@ -155,22 +173,7 @@ function SessionDetails({ name, session, close }: DetailsProps) {
               {duration(session)}
             </div>
           )}
-          {current && (
-            <div className="session-fact">
-              <small>Power now</small>
-              {power(session)}
-            </div>
-          )}
-          <div className="session-fact">
-            <small>Peak</small>
-            {session.peak_watts} W
-          </div>
-          {session.energy_kwh !== null && (
-            <div className="session-fact">
-              <small>{current ? "Energy so far" : "Energy"}</small>
-              {session.energy_kwh} kWh
-            </div>
-          )}
+          <Measurements session={session} />
           <div className="session-fact">
             <small>Spools</small>
             {session.spools.map((visit) => (
@@ -190,5 +193,29 @@ function SessionDetails({ name, session, close }: DetailsProps) {
         Close
       </button>
     </SpoolDialog>
+  );
+}
+
+function Measurements({ session }: { session: Session }) {
+  const current = session.status === "active";
+  return (
+    <>
+      {current && (
+        <div className="session-fact">
+          <small>Power now</small>
+          {power(session)}
+        </div>
+      )}
+      <div className="session-fact">
+        <small>Peak</small>
+        {session.peak_watts} W
+      </div>
+      {session.energy_kwh !== null && (
+        <div className="session-fact">
+          <small>{current ? "Energy so far" : "Energy"}</small>
+          {energyText(session.energy_kwh)}
+        </div>
+      )}
+    </>
   );
 }

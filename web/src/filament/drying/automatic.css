@@ -54,8 +54,14 @@
 }
 
 .automatic .spool-dialog-body,
+.session-times,
 .automatic form.spool-form {
   gap: 14px;
+}
+
+.session-times {
+  display: flex;
+  flex-direction: column;
 }
 
 .automatic .spool-form label {

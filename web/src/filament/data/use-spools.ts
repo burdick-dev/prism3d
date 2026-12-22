@@ -20,8 +20,8 @@ function permanentRuns(spool: Spool) {
 /**
  * The newer of two answers for one spool. A later read is never behind an earlier one on any of
  * these: its history, its permanent drying runs, and when a permanent run was last corrected
- * (a correction adds neither). So an answer behind on the
- * first of them that differs was overtaken by one shown already. On a tie, accept the incoming
+ * (a correction adds neither). An answer behind on the first of them that differs was overtaken
+ * by one shown already. On a tie, accept the incoming
  * snapshot, including replacements and deletions of automatic visits.
  */
 export function newer(shown: Spool | null, answer: Spool): Spool {

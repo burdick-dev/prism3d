@@ -3,6 +3,7 @@ import { appHref } from "../../app-path";
 import { Banner } from "../../ui";
 import { type Detection, type Dryer, useDryerChange } from "../data/automatic-drying";
 import { SpoolDialog } from "../spool-page/dialog";
+import { ConfirmRemoval } from "./confirm-removal";
 
 const fields = [
   ["start_watts", "Start at or above (W)"],
@@ -50,6 +51,14 @@ export function DetectionDialog({ code, name, dryer, failed, close }: Props) {
   const canEdit = !active && !failed;
   const showForm = canEdit && power_linked && (config || enable);
   const error = invalid || change.error;
+  if (confirm && canEdit && config) {
+    return (
+      <ConfirmRemoval action="Turn off detection" detail={detail} change={change} cancel={() => setConfirm(false)}
+        confirm={() => change.save({ config: null })}>
+        Recorded sessions stay in history. This does not switch the dryer off.
+      </ConfirmRemoval>
+    );
+  }
   return (
     <SpoolDialog title="Automatic detection" detail={detail} className="automatic" onClose={change.close}>
       {failed && <Banner>Settings may be out of date. Close and reopen to try again.</Banner>}
@@ -63,53 +72,24 @@ export function DetectionDialog({ code, name, dryer, failed, close }: Props) {
           </div>
         ))}
       {canEdit && !showForm && <Explanation dryer={dryer} />}
-      {confirm && canEdit && config ? (
-        <>
-          <p>Turn off automatic detection? Recorded sessions stay in history. This does not switch the dryer off.</p>
-          <div className="spool-actions">
-            <button type="button" className="pill secondary" disabled={change.busy} onClick={() => setConfirm(false)}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="pill primary"
-              disabled={change.blocked}
-              onClick={() => change.save({ config: null })}
-            >
-              Turn off detection
-            </button>
-          </div>
-        </>
+      {showForm ? (
+        <DetectionForm config={config ?? defaults} submit={submit} change={change} />
       ) : (
-        <>
-          {showForm ? (
-            <DetectionForm config={config ?? defaults} submit={submit} change={change} />
-          ) : (
-            <div className="spool-actions">
-              <button type="button" className="pill secondary" onClick={change.close}>
-                Close
-              </button>
-              {canEdit && power_linked && (
-                <button type="button" className="pill primary" onClick={() => setEnable(true)}>
-                  Turn on detection
-                </button>
-              )}
-            </div>
-          )}
-          {config && canEdit && (
-            <button
-              type="button"
-              className="text-link"
-              disabled={change.blocked}
-              onClick={() => {
-                setInvalid("");
-                setConfirm(true);
-              }}
-            >
-              Turn off detection
+        <div className="spool-actions">
+          <button type="button" className="pill secondary" onClick={change.close}>
+            Close
+          </button>
+          {canEdit && power_linked && (
+            <button type="button" className="pill primary" onClick={() => setEnable(true)}>
+              Turn on detection
             </button>
           )}
-        </>
+        </div>
+      )}
+      {config && canEdit && (
+        <button type="button" className="text-link" disabled={change.blocked} onClick={() => setConfirm(true)}>
+          Turn off detection
+        </button>
       )}
       {error && <Banner>{error}</Banner>}
     </SpoolDialog>

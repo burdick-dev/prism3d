@@ -4,7 +4,7 @@ import { choices } from "../data/assignment";
 import type { Visit } from "../data/automatic-drying";
 import { dayAndTime, localInput, span } from "../data/drying";
 import type { Places } from "../data/places";
-import { correction, type Draft, whole } from "../data/session-times";
+import { type Draft, visitError, whole } from "../data/session-times";
 import { listedText } from "../data/spool-names";
 import { SpoolSearch } from "../places/assign-spool";
 import { SpoolDialog } from "../spool-page/dialog";
@@ -39,6 +39,12 @@ type Props = {
 
 type Selection = { index: number; visit: Visit };
 
+function visitSummary(visit: Visit, draft: Draft) {
+  const part = whole(visit, draft) ? "Whole session" : "Part of the session";
+  const times = visit.ended_at && visit.started_at ? span(visit.started_at, visit.ended_at) : "Finish unknown";
+  return `${part} · ${times} ›`;
+}
+
 export function Participation({ name, places, draft, update, disabled }: Props) {
   const [picking, setPicking] = useState(false);
   const [selected, select] = useState<Selection | null>(null);
@@ -59,8 +65,7 @@ export function Participation({ name, places, draft, update, disabled }: Props) 
           onClick={() => select({ index, visit })}
         >
           <small>{label(visit.code)}</small>
-          {whole(visit, draft) ? "Whole session" : "Part of the session"} ·{" "}
-          {visit.ended_at && visit.started_at ? span(visit.started_at, visit.ended_at) : "Finish unknown"} ›
+          {visitSummary(visit, draft)}
         </button>
       ))}
       <button
@@ -113,11 +118,10 @@ function Interval({ title, draft, index, visit, close, done }: IntervalProps) {
   const [error, setError] = useState("");
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    event.stopPropagation();
+    const invalid = visitError(draft, item, index);
+    if (invalid) return setError(invalid);
     const spools = [...draft.spools];
     spools[index] = item;
-    const result = correction({ ...draft, spools });
-    if (typeof result === "string") return setError(result);
     done(spools);
   };
   return (

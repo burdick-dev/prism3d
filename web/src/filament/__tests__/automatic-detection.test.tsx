@@ -14,14 +14,20 @@ test("Admin configures the linked meter by keyboard in standalone Filament, then
   expect(screen.getByText(/Dryer plug · power in watts/)).toBeTruthy();
   await user.click(button("Turn on detection"));
   const watts = field("Start at or above (W)");
-  await user.clear(watts);
+  expect(watts.value).toBe("");
+  await user.click(button("Save detection"));
+  expect(screen.getAllByRole("alert")).toHaveLength(4);
+  expect(watts.getAttribute("aria-invalid")).toBe("true");
   await user.type(watts, "52.5");
   await user.tab();
   expect(document.activeElement).toBe(field("Confirm start after (seconds)"));
+  await user.keyboard("120");
   await user.tab();
   expect(document.activeElement).toBe(field("Standby at or below (W)"));
+  await user.keyboard("5");
   await user.tab();
   expect(document.activeElement).toBe(field("Confirm finish after (seconds)"));
+  await user.keyboard("900");
   api.route(`PUT ${base}`, ({ body }) => {
     api.route(`GET ${base}`, { body: { ...dryer, config: body } });
     return { status: 204 };
@@ -92,4 +98,40 @@ test("an active run blocks Admin configuration including a draft opened before d
   expect(screen.getByText("40")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Turn off detection" })).toBeNull();
   await user.click(button("Close"));
+});
+
+test("Manage keeps moves and manual drying separate when automatic detection is disabled", async () => {
+  const { user } = openDryer({}, "admin");
+  await user.click(await findButton("Manage"));
+  await user.click(await findButton("Move a spool here"));
+  expect(await screen.findByRole("dialog", { name: "Add a spool to Sunlu dryer" })).toBeTruthy();
+  await user.click(button("Cancel"));
+  await user.click(button("Manage"));
+  await user.click(button("Record drying"));
+  expect(screen.getByRole("dialog", { name: "Record drying" })).toBeTruthy();
+  await user.click(button("Cancel"));
+});
+
+test("while meter and inventory lookups fail, Manage still offers manual recording", async () => {
+  const { api, user } = openDryer({}, "admin");
+  api.route(`GET ${base}`, { status: 500 });
+  api.route("GET /api/filament/places", { status: 500 });
+  await user.click(await findButton("Manage"));
+  await screen.findByText(/Detection settings could not be read/);
+  await screen.findByText(/Spools could not be read/);
+  expect(button("Move a spool here")).toHaveProperty("disabled", true);
+  expect(button("Record drying")).toHaveProperty("disabled", false);
+});
+
+test("a configuration conflict refreshes the active session instead of retrying the write", async () => {
+  const { api, user } = await manage({ config });
+  api.route(`PUT ${base}`, () => {
+    api.route(`GET ${base}`, { body: { ...dryer, config, sessions: [active] } });
+    return { status: 409 };
+  });
+  await user.click(button("Save detection"));
+  await screen.findByText(/settings cannot be changed/i);
+  expect(screen.queryByRole("button", { name: "Save detection" })).toBeNull();
+  await user.click(button("Close"));
+  expect(button("View session")).toBeTruthy();
 });

@@ -81,8 +81,10 @@ export function elapsed(seconds: number) {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${two(minutes % 60)} min`;
 }
 
+export const energyText = (kwh: number) => `${Number(kwh.toPrecision(5))} kWh`;
+
 export function measured(peak: number | null, energy: number | null) {
-  return [peak === null ? null : `Session peak ${peak} W`, energy === null ? null : `${energy} kWh`]
+  return [peak === null ? null : `Session peak ${peak} W`, energy === null ? null : energyText(energy)]
     .filter(Boolean)
     .join(" · ");
 }

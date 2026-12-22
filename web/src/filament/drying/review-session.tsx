@@ -5,6 +5,7 @@ import { dayAndTime, measured, span } from "../data/drying";
 import { changeBoundary, correction, type Draft } from "../data/session-times";
 import { usePlaces } from "../data/use-places";
 import { SpoolDialog } from "../spool-page/dialog";
+import { ConfirmRemoval } from "./confirm-removal";
 import { Participation, SessionTime } from "./participation";
 
 type Props = {
@@ -16,14 +17,11 @@ type Props = {
 };
 
 /** Keep the exact snapshot (including revision) the person chose, independent of live readings. */
-export function ReviewSession({ code, name, session, failed, close }: Props) {
+function useReview({ code, session, failed, close }: Props) {
   const [draft, setDraft] = useState<Draft>(session);
-  const [editing, setEditing] = useState(session.status === "recorded");
-  const [discard, setDiscard] = useState(false);
   const [invalid, setInvalid] = useState("");
   const change = useDryerChange(code, close);
   const blocked = failed || change.blocked;
-  const interrupted = session.reason === "interrupted";
   const save = () => {
     const result = correction(draft);
     if (typeof result === "string") return setInvalid(result);
@@ -31,8 +29,28 @@ export function ReviewSession({ code, name, session, failed, close }: Props) {
     change.save({ session, correction: result });
   };
   const error = failed ? "Session details may be out of date. Close and reopen to try again." : invalid || change.error;
+  return { draft, setDraft, change, blocked, save, error, clear: () => setInvalid("") };
+}
+
+export function ReviewSession(props: Props) {
+  const { name, session } = props;
+  const { draft, setDraft, change, blocked, save, error, clear } = useReview(props);
+  const [editing, setEditing] = useState(session.status === "recorded");
+  const [discard, setDiscard] = useState(false);
+  const interrupted = session.reason === "interrupted";
   if (discard) {
-    return <Discard {...{ name, session, change, error, blocked }} cancel={() => setDiscard(false)} />;
+    return (
+      <ConfirmRemoval
+        action="Discard session"
+        detail={`${name} · ${dayAndTime(session.started_at)}`}
+        change={change}
+        failed={props.failed}
+        cancel={() => setDiscard(false)}
+        confirm={() => change.save({ session, correction: null })}
+      >
+        This removes the session and its entries from spool history. It does not move spools or operate the dryer.
+      </ConfirmRemoval>
+    );
   }
   return (
     <SpoolDialog
@@ -58,7 +76,7 @@ export function ReviewSession({ code, name, session, failed, close }: Props) {
         className="text-link"
         disabled={blocked}
         onClick={() => {
-          setInvalid("");
+          clear();
           setDiscard(true);
         }}
       >
@@ -85,40 +103,6 @@ function ReviewAction({ editing, interrupted, blocked, save, edit }: ActionProps
     <button type="button" className="pill primary" onClick={edit}>
       Add spools
     </button>
-  );
-}
-
-type DiscardProps = Pick<Props, "name" | "session"> & {
-  change: ReturnType<typeof useDryerChange>;
-  error?: string;
-  blocked?: boolean;
-  cancel: () => void;
-};
-
-function Discard({ name, session, change, error, blocked, cancel }: DiscardProps) {
-  return (
-    <SpoolDialog
-      title="Discard session?"
-      detail={`${name} · ${dayAndTime(session.started_at)}`}
-      className="automatic"
-      onClose={change.close}
-    >
-      <p>This removes the session and its entries from spool history. It does not move spools or operate the dryer.</p>
-      {error && <Banner>{error}</Banner>}
-      <div className="spool-actions">
-        <button type="button" className="pill secondary" disabled={change.busy} onClick={cancel}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="pill secondary danger"
-          disabled={blocked}
-          onClick={() => change.save({ session, correction: null })}
-        >
-          Discard session
-        </button>
-      </div>
-    </SpoolDialog>
   );
 }
 

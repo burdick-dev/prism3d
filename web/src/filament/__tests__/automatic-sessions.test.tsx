@@ -109,7 +109,8 @@ test("a corrected session allows repeated disjoint visits, not overlaps or out-o
   fireEvent.change(field("Out at"), { target: { value: "2026-01-03T17:00" } });
   await user.click(button("Save"));
   await user.click(button("Add a spool"));
-  await user.click(await findButton(/Aqua Blue · K7Q2M/));
+  const picker = within(screen.getByRole("dialog", { name: "Add a spool to this session" }));
+  await user.click(picker.getByRole("button", { name: /Aqua Blue · K7Q2M/ }));
   await user.click(button("Save"));
   expect(screen.getByRole("alert").textContent).toMatch(/overlap/);
   fireEvent.change(field("In from"), { target: { value: "2026-01-04T12:00" } });

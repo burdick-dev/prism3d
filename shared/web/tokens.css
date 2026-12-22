@@ -1,0 +1,3 @@
+/* The React builds still own these files. Import the same tokens until they move here. */
+@import "../../web/src/appearance-canvas.css";
+@import "../../web/src/tokens.css";

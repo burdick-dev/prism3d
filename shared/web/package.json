@@ -1,0 +1,12 @@
+{
+  "name": "@prism3d/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./sample-api": "./src/sample-api.d.ts",
+    "./tokens.css": "./tokens.css"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "21.0.4"
+  }
+}

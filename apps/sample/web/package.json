@@ -1,0 +1,16 @@
+{
+  "name": "@prism3d/sample",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run --cwd ../../.. check:elements && vite build"
+  },
+  "dependencies": {
+    "@prism3d/shared": "workspace:*",
+    "lit": "3.3.3"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "vite": "8.4.5"
+  }
+}

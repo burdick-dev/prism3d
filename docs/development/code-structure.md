@@ -44,7 +44,7 @@ shared/                              code more than one app uses
 - Nothing under one app's folder is imported by another app. Code two apps need moves to `shared/`, or is reached through a contract.
 - `e2e/`, `scripts/`, `docker/` and `docs/` stay at the root. `e2e/` covers what crosses apps.
 
-The code is not in this layout yet. Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/issues/564) moves the code it touches, and updates the size budget, coverage paths and CI job selection that name the old paths. There is no separate move of everything at once.
+Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/issues/564) moves the code it touches and updates the size budget, coverage paths and CI job selection that name the old paths. There is no separate move of everything at once.
 
 ### Where today's crates go
 
@@ -122,9 +122,17 @@ Give each Lit element a folder named for its job. Keep together:
 - Its unique app-prefixed tag, attributes for IDs and simple values, properties for richer inputs and DOM events for outcomes. Do not expose another element's internals.
 - Its data needs, rendering and behavior. Read and write through the [shared runtime](../adr/0020-server-data-and-change-stream.md#reading-and-writing). Share resource definitions within the owning app. Use a Lit reactive controller to release subscriptions when the element disconnects or changes records.
 - Its light DOM stylesheet, [loaded before the module](../adr/0008-frontend-composition.md#loading-a-published-element) from the URL in the app manifest, not Lit `static styles`. Use shared tokens and keep IDs unique across instances. Qualify selectors with the tag and target only owned classes or direct children. A broad descendant selector can restyle a nested element. Only shared rules belong in `styles.css`.
-- Its [component tests](testing.md#web-component-tests) and fixtures in `__tests__/` beside the code. Shared DOM setup, fake API and accessibility helpers live in `web/src/__tests__/` today.
+- Its [component tests](testing.md#web-component-tests) and fixtures in `__tests__/` beside the code. The new workspace shares a Lit DOM setup under `shared/web/__tests__/`; the React suites still use `web/src/__tests__/`.
 
 For example, Filament publishes its spool element in its manifest. A printer card asks the runtime to load that tag and passes a spool code. The card neither reads the spool nor imports Filament. The element and its CSS, data access and tests stay in Filament, not `shared/`.
+
+### Worked example: the bare-host sample
+
+[`apps/sample/web/manifest.json`](../../apps/sample/web/manifest.json) declares the demo route, sidebar entry and the published `sample-record` tag; settings sections and app dependencies are empty. Tags start with the app ID and use a kebab-case job name. The build publishes the manifest, a module that registers the tag, and its companion stylesheet. The bare host reads the **built** manifest, maps the module name and Lit before any module script, and loads the stylesheet before importing the element when someone chooses **Show sample**.
+
+The host sets `record-id="demo"` for the simple identifier and assigns an `api` object as a property, not a serialized attribute. The element owns loading, empty, failed and signed-out states, and ignores stale reads when the ID changes or the element is removed. It emits `sample-record-selected` with `{ recordId }` on selection. A caller uses that event and the public inputs rather than reaching into the element's DOM or importing its files. The sample API is a fixture, not a runtime or a workshop API.
+
+From the repository root, run `bun install --frozen-lockfile`, `bun run build:bare`, then `bun run --filter @prism3d/host preview --host 127.0.0.1`. Open the local URL printed by Vite. Run `bun run test:elements` for role/label tests. The build runs TypeScript, Lit template analysis, and dependency checks. `sh scripts/__tests__/lit-build.sh` proves the build and lint gates reject broken examples in a disposable copy (requires `jq`). None of these steps replaces or serves the existing builds under `web/`.
 
 ## What review rejects
 

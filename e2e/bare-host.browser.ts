@@ -1,0 +1,51 @@
+import { expect, test } from "@playwright/test";
+
+test("the built sample loads its own module only after placement and stylesheet load", async ({ page }) => {
+  const assets = new Set<string>();
+  page.on("request", (request) => assets.add(new URL(request.url()).pathname));
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/sample-record.css", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/");
+  const place = page.getByRole("button", { name: "Show sample" });
+  expect(assets.has("/sample-record.css")).toBe(false);
+  expect(assets.has("/sample-record.js")).toBe(false);
+  expect(assets.has("/lit.js")).toBe(false);
+
+  const styleRequest = page.waitForRequest("**/sample-record.css");
+  await place.click();
+  await styleRequest;
+  try {
+    expect(assets.has("/sample-record.js")).toBe(false);
+  } finally {
+    release();
+  }
+
+  await expect(page.getByRole("heading", { name: "Demo record" })).toBeVisible();
+  const select = page.getByRole("button", { name: "Select sample" });
+  await expect(select).toHaveCSS("background-color", "rgb(46, 52, 64)");
+  await expect(place).not.toHaveCSS("background-color", "rgb(46, 52, 64)");
+  expect(assets.has("/sample-record.js")).toBe(true);
+  expect(assets.has("/lit.js")).toBe(true);
+});
+
+for (const asset of ["sample-record.css", "sample-record.js"]) {
+  test(`a missing ${asset} leaves the host usable and reload recovers`, async ({ page }) => {
+    await page.route(`**/${asset}`, (route) => route.abort(), { times: 1 });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Show sample" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Prism3D sample" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Demo record" })).toHaveCount(0);
+
+    await page.reload();
+    await page.getByRole("button", { name: "Show sample" }).click();
+    await expect(page.getByRole("heading", { name: "Demo record" })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+}

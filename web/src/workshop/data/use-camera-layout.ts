@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { createContext, useEffect } from "react";
 import { cameraOffline, cameraPlayback, cameraResults } from "./camera-fleet";
 import { defaultCameraPreferences, useCameraPreferences } from "./camera-preferences";
 import { useCameraViewsHere } from "./camera-views";
@@ -6,6 +6,9 @@ import type { FleetResults } from "./fleet";
 import type { FleetPrinter } from "./fleet-printer";
 import type { PrusaLink } from "./prusa-links";
 import type { FleetDisplay } from "./use-fleet-display";
+
+/** Outside the fleet (e.g. setup preview) use the original transport. */
+export const CameraRate = createContext<number | null>(0);
 
 export function useCameraLayout(
   fleet: FleetPrinter[],
@@ -15,10 +18,15 @@ export function useCameraLayout(
 ) {
   const enabled = display.layout === "cameras";
   const floating = useFloatingFeed(fleet, enabled);
-  const { data, isPending, isError, refetch } = useCameraPreferences(enabled);
-  if (!enabled) return { results, floating };
-
+  const { data, isPending, isError, refetch } = useCameraPreferences(
+    enabled || fleet.some((printer) => !!printer.camera),
+  );
   const preferences = data ?? defaultCameraPreferences;
+  // Never start a full-rate connection while its limit is still loading.
+  const maxFps = isPending || (isError && !data) ? null : preferences.maxFps;
+  const retry = isError ? () => void refetch() : undefined;
+  if (!enabled) return { results, floating, maxFps, retry };
+
   const shown = cameraResults(results, preferences.showWithoutCamera, links);
   const playback = cameraPlayback({
     results: shown,
@@ -37,7 +45,8 @@ export function useCameraLayout(
       snapshotInterval: preferences.snapshotIntervalSeconds,
       hidden: results.shown.length - shown.shown.length,
     },
-    retry: isError ? () => void refetch() : undefined,
+    maxFps,
+    retry,
   };
 }
 

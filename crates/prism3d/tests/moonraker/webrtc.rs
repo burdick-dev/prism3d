@@ -164,12 +164,25 @@ async fn camera_session(
     }
 }
 
+// The limited viewer receives an independently decodable picture from
+// the same WebRTC peer, without renegotiating or using the MJPEG alias.
+async fn limited_viewer(url: &str) {
+    let (mut limited, _) = connect_async(format!("{url}?fps=2")).await.unwrap();
+    let Message::Binary(frame) = limited.next().await.unwrap().unwrap() else {
+        panic!("expected a JPEG from the limited WebRTC viewer");
+    };
+    let decoded = image::load_from_memory(&frame).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (64, 48));
+    limited.close(None).await.unwrap();
+}
+
 async fn viewers(app: &App, id: &str) {
     let base = format!("{}/api/printers/{id}/camera", app.url);
     let url = format!("{}/stream", base.replacen("http", "ws", 1));
     let mut first = watch(&url).await;
     let mut second = watch(&url).await;
     first.close(None).await.unwrap();
+    limited_viewer(&url).await;
     let response = reqwest::get(format!("{base}/snapshot")).await.unwrap();
     assert_eq!(response.status(), 200);
     assert_eq!(response.headers()["content-type"], "image/jpeg");

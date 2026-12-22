@@ -74,6 +74,31 @@ async function openCamera() {
 }
 
 describe("the camera button", () => {
+  test("limited WebRTC uses independent frames and keeps its limit on the MJPEG fallback", async () => {
+    const api = workshop({ camera: chamber });
+    api.route("GET /api/printers/camera-preferences", {
+      body: {
+        profile_scope: "one",
+        max_fps: 5,
+        live_feeds: "all",
+        max_live_feeds: 2,
+        snapshot_interval_seconds: 10,
+        show_without_camera: true,
+      },
+    });
+    const { feed } = await openCamera();
+    await waitFor(() => expect(FakeSocket.opened[0]?.url).toEndWith("/camera/stream?fps=5"));
+    const image = feed.getByRole("img", { name: "Live camera" });
+    act(() => FakeSocket.opened[0].onmessage?.({ data: new ArrayBuffer(10) }));
+    fireEvent.load(image);
+    expect(feed.getByText("Live")).toBeTruthy();
+    FakeSocket.opened[0].say(JSON.stringify({ error: "unreachable" }));
+    expect(FakeSocket.opened[0].closed).toBe(true);
+    expect(feed.getByRole("img", { name: "Live camera" }).getAttribute("src")).toBe(
+      "/api/printers/1/camera/mjpeg?fps=5",
+    );
+  });
+
   test("shows on a reachable printer with a camera, and not on one without or one offline", async () => {
     workshop({ camera: null });
     await screen.findByRole("button", { name: "Actions for U1" });

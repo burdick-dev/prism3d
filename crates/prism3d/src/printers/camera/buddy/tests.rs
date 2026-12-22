@@ -174,19 +174,21 @@ async fn live(listener: TcpListener) {
 async fn websocket(cameras: Cameras, id: Uuid, url: Url, allowed: Arc<AtomicBool>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let route = get(move |upgrade: WebSocketUpgrade| async move {
-        upgrade.on_upgrade(move |socket| async move {
-            let check = || {
-                ready(
-                    allowed
-                        .load(Ordering::SeqCst)
-                        .then(|| url.clone())
-                        .ok_or(ApiError::Status(StatusCode::NOT_FOUND)),
-                )
-            };
-            playback(socket, &cameras, id, url.clone(), check).await;
-        })
-    });
+    let route = get(
+        move |Query(rate): Query<Rate>, upgrade: WebSocketUpgrade| async move {
+            upgrade.on_upgrade(move |socket| async move {
+                let check = || {
+                    ready(
+                        allowed
+                            .load(Ordering::SeqCst)
+                            .then(|| url.clone())
+                            .ok_or(ApiError::Status(StatusCode::NOT_FOUND)),
+                    )
+                };
+                playback(socket, &cameras, id, url.clone(), rate, check).await;
+            })
+        },
+    );
     let app = Router::new().route("/", route);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     format!("ws://127.0.0.1:{port}/")
@@ -221,7 +223,7 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     let id = Uuid::new_v4();
     let allowed = Arc::new(AtomicBool::new(true));
     let ws = websocket(cameras.clone(), id, url.clone(), allowed.clone()).await;
-    let (mut socket, _) = tokio_tungstenite::connect_async(ws).await.unwrap();
+    let (mut socket, _) = tokio_tungstenite::connect_async(&ws).await.unwrap();
     let codec = socket.next().await.unwrap().unwrap();
     assert!(matches!(codec, Message::Text(text) if text.contains("avc1.42")));
     for kind in [b"ftyp", b"moof"] {
@@ -243,6 +245,12 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
         .unwrap();
     assert!(bytes.starts_with(b"\xff\xd8\xff"));
 
+    let (mut limited, _) = tokio_tungstenite::connect_async(format!("{ws}?fps=2"))
+        .await
+        .unwrap();
+    let picture = limited.next().await.unwrap().unwrap();
+    assert!(matches!(picture, Message::Binary(data) if data.starts_with(b"\xff\xd8\xff")));
+
     reject_changed_snapshot(&cameras, id, &url, true).await;
     reject_changed_snapshot(&cameras, id, &url, false).await;
 
@@ -252,6 +260,7 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     tokio::time::resume();
     timeout(Duration::from_secs(2), async {
         while let Some(Ok(_)) = socket.next().await {}
+        while let Some(Ok(_)) = limited.next().await {}
         camera.await.unwrap();
     })
     .await

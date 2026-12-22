@@ -4,6 +4,7 @@ import { refresh, workshopClient } from "./query";
 
 export type CameraPreferences = {
   liveFeeds: "all" | "limited" | "paused";
+  maxFps: number;
   maxLiveFeeds: number;
   snapshotIntervalSeconds: number;
   showWithoutCamera: boolean;
@@ -13,12 +14,14 @@ export type ProfileCameraPreferences = CameraPreferences & { profileScope: strin
 
 export const defaultCameraPreferences: CameraPreferences = {
   liveFeeds: "all",
+  maxFps: 0,
   maxLiveFeeds: 2,
   snapshotIntervalSeconds: 10,
   showWithoutCamera: true,
 };
 
 export const cameraFeedLimits = Array.from({ length: 16 }, (_, index) => index + 1);
+export const cameraFrameRates = [0, 1, 2, 5, 10, 15];
 export const cameraSnapshotIntervals = [5, 10, 15, 30, 60, 120];
 
 const path = "/api/printers/camera-preferences";
@@ -34,6 +37,7 @@ async function read(signal: AbortSignal): Promise<ProfileCameraPreferences | nul
 function decode(body: Record<string, unknown>): ProfileCameraPreferences {
   const {
     live_feeds: liveFeeds,
+    max_fps: maxFps = defaultCameraPreferences.maxFps,
     max_live_feeds: maxLiveFeeds,
     snapshot_interval_seconds: snapshotIntervalSeconds,
     show_without_camera: showWithoutCamera,
@@ -43,6 +47,7 @@ function decode(body: Record<string, unknown>): ProfileCameraPreferences {
   if (typeof profileScope !== "string" || !profileScope) throw new Error("Missing camera preference scope");
   return {
     liveFeeds: liveMode(liveFeeds),
+    maxFps: chooseNumber(maxFps, cameraFrameRates),
     maxLiveFeeds: chooseNumber(maxLiveFeeds, cameraFeedLimits),
     snapshotIntervalSeconds: chooseNumber(snapshotIntervalSeconds, cameraSnapshotIntervals),
     showWithoutCamera,
@@ -81,6 +86,7 @@ export function useCameraPreferences(enabled = true) {
 /** Only Settings writes; the scope guards against edits after the signed-in profile changes. */
 export async function saveCameraPreferences({
   liveFeeds,
+  maxFps,
   maxLiveFeeds,
   snapshotIntervalSeconds,
   showWithoutCamera,
@@ -92,6 +98,7 @@ export async function saveCameraPreferences({
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       live_feeds: liveFeeds,
+      max_fps: maxFps,
       max_live_feeds: maxLiveFeeds,
       snapshot_interval_seconds: snapshotIntervalSeconds,
       show_without_camera: showWithoutCamera,

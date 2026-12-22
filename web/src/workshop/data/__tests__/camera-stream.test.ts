@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { type FeedState, playStream, playUsb } from "../camera-stream";
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { type FeedState, playStream } from "../camera-stream";
+import { playJpeg } from "../jpeg-stream";
 
 /** A browser WebSocket stand-in that the test speaks through. */
 class FakeSocket {
@@ -8,7 +9,7 @@ class FakeSocket {
   binaryType = "blob";
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
-  constructor() {
+  constructor(readonly url: string) {
     if (FakeSocket.blocked) throw new DOMException("Blocked", "SecurityError");
     FakeSocket.last = this;
   }
@@ -101,9 +102,46 @@ test("a browser that blocks the relay reports a playback failure", () => {
 test("USB reports a blocked socket without trying the browser's own camera", () => {
   FakeSocket.blocked = true;
   const states: FeedState[] = [];
-  const stop = playUsb("1", document.createElement("img"), (state) => states.push(state));
+  const stop = playJpeg("1", document.createElement("img"), (state) => states.push(state), { fps: 0, usb: true });
   expect(states).toEqual(["unreachable"]);
   stop();
+});
+
+test("a long interval between key frames is not a USB capture timeout", () => {
+  jest.useFakeTimers();
+  try {
+    const states: FeedState[] = [];
+    const image = document.createElement("img");
+    const stop = playJpeg("video", image, (state) => states.push(state), { fps: 2, usb: false });
+    jest.advanceTimersByTime(15000);
+    FakeSocket.last.say(new ArrayBuffer(10));
+    expect(states).toEqual([]);
+    expect(image.src).toBe("blob:camera");
+    stop();
+    playJpeg("usb", image, (state) => states.push(state), { fps: 2, usb: true });
+    FakeSocket.last.say(new ArrayBuffer(10));
+    jest.advanceTimersByTime(15000);
+    expect(states).toEqual(["unreachable"]);
+    expect(image.getAttribute("src")).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("capped Buddy3D uses the private route and preserves camera errors", () => {
+  const image = document.createElement("img");
+  const states: FeedState[] = [];
+  const buddy = { printerId: "private", cameraId: "binding" };
+  const start = () => playJpeg("local", image, (state) => states.push(state), { fps: 1, buddy, usb: false });
+  start();
+  expect(FakeSocket.last.url).toEndWith("/api/printers/prusa-connect/private/camera/binding/stream?fps=1");
+  FakeSocket.last.say(new ArrayBuffer(10));
+  expect(image.src).toBe("blob:camera");
+  FakeSocket.last.say('{"error":"certificate"}');
+  expect(image.getAttribute("src")).toBeNull();
+  start();
+  FakeSocket.last.say("malformed response");
+  expect(states).toEqual(["certificate", "unreachable"]);
 });
 
 test("an unreadable relay response ends playback instead of waiting for a codec", () => {

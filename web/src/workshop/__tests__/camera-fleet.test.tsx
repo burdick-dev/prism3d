@@ -40,6 +40,27 @@ function tile(name: string) {
   return within(article);
 }
 
+test("the same per-feed limit follows cards, compact, tiles and the floating camera, not snapshots", async () => {
+  const { api, user } = openFleet({ max_fps: 2, live_feeds: "limited", max_live_feeds: 1 });
+  api.route("GET /api/printers/2/camera/snapshot", { body: "frame" });
+  const capped = async () => {
+    const image = await screen.findByRole("img", { name: "Live camera" });
+    expect(image.getAttribute("src")).toBe("/api/printers/1/camera/mjpeg?fps=2");
+  };
+  await user.click(await screen.findByRole("button", { name: "Camera on Atlas" }));
+  await capped();
+  await user.click(screen.getByRole("button", { name: "Compact" }));
+  await capped();
+  await user.click(screen.getByRole("button", { name: "Cameras" }));
+  await capped();
+  await screen.findByRole("img", { name: "Snapshot from Lab" });
+  expect(api.sent("GET", "/api/printers/2/camera/snapshot")[0].query).toBe("");
+  await user.click(tile("Atlas").getByRole("button", { name: "Float camera, Atlas" }));
+  await capped();
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  await capped();
+});
+
 test("a camera, row and full card can replace one another without operating a printer", async () => {
   const { api, user } = openFleet();
   await user.click(await screen.findByRole("button", { name: "Cameras" }));

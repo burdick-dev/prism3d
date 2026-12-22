@@ -10,6 +10,8 @@ mod bambu_identity;
 mod diagnostics;
 #[path = "camera/external.rs"]
 mod external;
+#[path = "camera/frame_rate.rs"]
+mod frame_rate;
 use anonymous::equipment as common;
 #[path = "camera/h264.rs"]
 mod h264;

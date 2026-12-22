@@ -8,7 +8,7 @@ import { PrusaConnections } from "./card/prusa-connections";
 import { type FleetView, fleetResults } from "./data/fleet";
 import type { Printer, PrinterModel } from "./data/printers";
 import { combineFleet } from "./data/prusa-links";
-import { useCameraLayout } from "./data/use-camera-layout";
+import { CameraRate, useCameraLayout } from "./data/use-camera-layout";
 import type { FleetDisplay } from "./data/use-fleet-display";
 import { type PrusaFleet, usePrusaFleet } from "./data/use-prusa-fleet";
 import { usePrusaPoll } from "./data/use-prusa-poll";
@@ -97,22 +97,24 @@ function WorkshopFleet({ shared, personal }: { shared: WorkshopProps; personal: 
         onChange={onChange}
       />
       {cameraLayout.retry && <CameraSettingsError retry={cameraLayout.retry} />}
-      <FleetList
-        printers={!fleet.length && (!printers || personal.loading) ? null : fleet}
-        personal={personal}
-        results={cameraLayout.results}
-        view={view}
-        display={display}
-        cameras={cameraLayout.playback}
-        onChange={onChange}
-        onAdd={onAdd}
-        actionsFor={localActions}
-      />
-      <FleetFloatingViewer
-        {...cameraLayout.floating}
-        actionsFor={localActions}
-        camerasButton={cameraLayout.playback ? camerasButton : undefined}
-      />
+      <CameraRate.Provider value={cameraLayout.maxFps}>
+        <FleetList
+          printers={!fleet.length && (!printers || personal.loading) ? null : fleet}
+          personal={personal}
+          results={cameraLayout.results}
+          view={view}
+          display={display}
+          cameras={cameraLayout.playback}
+          onChange={onChange}
+          onAdd={onAdd}
+          actionsFor={localActions}
+        />
+        <FleetFloatingViewer
+          {...cameraLayout.floating}
+          actionsFor={localActions}
+          camerasButton={cameraLayout.playback ? camerasButton : undefined}
+        />
+      </CameraRate.Provider>
     </PrusaConnections>
   );
 }

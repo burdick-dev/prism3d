@@ -1,5 +1,5 @@
 //! The camera routes. RTSP and WebRTC use a WebSocket that sends the codec as text and
-//! then the init segment and frames as binary messages. USB sends a JPEG per binary message
+//! then the init segment and frames as binary messages. USB and capped streams send a JPEG per binary message
 //! so the viewer can detect a disconnect even after the first image has loaded.
 
 use std::convert::Infallible;
@@ -7,6 +7,7 @@ use std::convert::Infallible;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::Path;
+use axum::extract::Query;
 use axum::extract::State;
 use axum::extract::ws::Message;
 use axum::extract::ws::WebSocket;
@@ -26,7 +27,7 @@ use uuid::Uuid;
 use super::Kind;
 use super::Purpose;
 use super::failure::Failure;
-use super::feed::Viewer;
+use super::feed::rate::{Playback, Rate};
 use super::pieces::Piece;
 use super::source::Source;
 use crate::app::AppState;
@@ -125,6 +126,7 @@ fn same_origin(headers: &HeaderMap) -> Result<(), ApiError> {
 async fn stream(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    Query(rate): Query<Rate>,
     headers: HeaderMap,
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
     upgrade: WebSocketUpgrade,
@@ -132,7 +134,7 @@ async fn stream(
     same_origin(&headers)?;
     let source = camera(&state, id, Purpose::Viewing).await?;
     let viewer = matches!(source.kind(), Kind::Rtsp | Kind::Webrtc | Kind::Usb)
-        .then(|| state.cameras.watch(&source));
+        .then(|| rate.apply(state.cameras.watch(&source)));
     Ok(upgrade.on_upgrade(move |socket| async move {
         tokio::select! {
             () = relay(socket,viewer) => {},
@@ -150,7 +152,7 @@ fn failed(failure: Failure) -> Message {
 }
 
 /// Passes the camera on until it fails or the browser goes.
-pub(super) async fn relay(mut socket: WebSocket, viewer: Option<Viewer>) {
+pub(super) async fn relay(mut socket: WebSocket, viewer: Option<Playback>) {
     let Some(mut viewer) = viewer else {
         let _ = socket.send(failed(Failure::Unsupported)).await;
         return;
@@ -158,10 +160,7 @@ pub(super) async fn relay(mut socket: WebSocket, viewer: Option<Viewer>) {
     loop {
         let piece = tokio::select! {
             piece = viewer.next() => piece,
-            message = socket.recv() => match message {
-                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
-                Some(Ok(_)) => continue,
-            },
+            () = closed(&mut socket) => return,
         };
         let message = match piece {
             None => return,
@@ -175,8 +174,17 @@ pub(super) async fn relay(mut socket: WebSocket, viewer: Option<Viewer>) {
     }
 }
 
+// A client ping must not cancel a pending sample or restart its frame deadline.
+async fn closed(socket: &mut WebSocket) {
+    while let Some(Ok(message)) = socket.recv().await {
+        if matches!(message, Message::Close(_)) {
+            return;
+        }
+    }
+}
+
 /// The next JPEG, or `None` once the camera has failed.
-async fn next_frame(viewer: &mut Viewer) -> Option<Bytes> {
+async fn next_frame(viewer: &mut Playback) -> Option<Bytes> {
     loop {
         match viewer.next().await? {
             Piece::Frame { bytes, .. } => return Some(bytes),
@@ -255,6 +263,7 @@ pub(super) fn snapshot_response(snapshot: Result<Bytes, Failure>) -> Response {
 async fn mjpeg(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    Query(rate): Query<Rate>,
     headers: HeaderMap,
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
 ) -> ApiResult<Response> {
@@ -266,7 +275,7 @@ async fn mjpeg(
     if !matches!(media.kind(), Kind::Mjpeg | Kind::Snapshot | Kind::Usb) {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
-    let mut viewer = state.cameras.watch(media);
+    let mut viewer = rate.apply(state.cameras.watch(media));
     let mut revoked = Box::pin(revoked(state.clone(), headers, access, id, source.clone()));
     let first = tokio::select! {
         () = &mut revoked => return Err(ApiError::Status(StatusCode::FORBIDDEN)),

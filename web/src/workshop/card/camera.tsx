@@ -1,8 +1,9 @@
 import "./camera.css";
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { cameraLayout } from "../data/camera";
 import type { FeedState } from "../data/camera-stream";
 import type { Camera } from "../data/printers";
+import { CameraRate } from "../data/use-camera-layout";
 import { CameraFrames, FeedStatus } from "./camera-media";
 import { FeedControls, type FeedLight } from "./feed-controls";
 import { useZoom } from "./zoom";
@@ -39,6 +40,13 @@ const footers: Record<Camera["kind"], string> = {
   snapshot: "JPEG snapshots · through Prism3D",
   unsupported: "Not shown yet",
 };
+
+function footer(camera: Camera, kind: Camera["kind"], fps: number) {
+  const label = camera.buddy ? "Buddy3D · Local RTSP through Prism3D" : footers[kind];
+  if (!fps) return label;
+  const frames = kind === "rtsp" || kind === "webrtc" ? " · Key frames only" : "";
+  return `${label}${frames} · Up to ${fps} fps`;
+}
 
 /**
  * A printer's live feed with the standard card controls and footer.
@@ -84,8 +92,17 @@ type CameraSurfaceProps = {
 /** The media and its connecting/error/retry state, without any default card chrome. */
 export function CameraSurface(props: CameraSurfaceProps) {
   const { printerId, camera } = props;
+  const rate = useContext(CameraRate);
+  const fps = camera.kind === "snapshot" || camera.kind === "unsupported" ? 0 : rate;
+  if (fps === null) return <p role="status">Waiting for camera settings…</p>;
   const revision = camera.revision ?? camera.orientation?.revision ?? camera.shown;
-  return <CameraFeed key={`${printerId} ${camera.kind} ${camera.mjpeg_fallback === true} ${revision}`} {...props} />;
+  return (
+    <CameraFeed
+      key={`${printerId} ${camera.kind} ${camera.mjpeg_fallback === true} ${revision} ${fps}`}
+      fps={fps}
+      {...props}
+    />
+  );
 }
 
 /** Turns the wheel over the feed into zoom, which the page would otherwise scroll by. */
@@ -127,7 +144,14 @@ function usePlayback(camera: Camera) {
   return { state, attempt, kind, onState, retry };
 }
 
-function CameraFeed({ printerId, camera, overlay, zoomable = true, showFooter }: CameraSurfaceProps) {
+function CameraFeed({
+  printerId,
+  camera,
+  overlay,
+  zoomable = true,
+  showFooter,
+  fps,
+}: CameraSurfaceProps & { fps: number }) {
   const feed = useRef<HTMLDivElement>(null);
   const zoom = useZoom();
   const mediaZoom = camera.orientation ? { ...zoom, transform: `${zoom.transform} var(--camera-transform)` } : zoom;
@@ -149,6 +173,7 @@ function CameraFeed({ printerId, camera, overlay, zoomable = true, showFooter }:
         <CameraFrames
           key={attempt}
           printerId={printerId}
+          fps={fps}
           camera={{ ...camera, kind }}
           state={state}
           onState={onState}
@@ -157,9 +182,7 @@ function CameraFeed({ printerId, camera, overlay, zoomable = true, showFooter }:
         {state === "live" && kind === "snapshot" && <span className="camera-snapshot-age">Snapshots · ~1 s</span>}
         {overlay?.({ zoom, feed }, state)}
       </div>
-      {showFooter && (
-        <p className="camera-footer">{camera.buddy ? "Buddy3D · Local RTSP through Prism3D" : footers[kind]}</p>
-      )}
+      {showFooter && <p className="camera-footer">{footer(camera, kind, fps)}</p>}
     </>
   );
 }

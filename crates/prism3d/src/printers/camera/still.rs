@@ -1,6 +1,8 @@
 //! A camera's latest picture, for a snapshot (#7): a JPEG camera's frame as it sent it, or an
 //! H.264 camera's latest key frame, decoded with openh264 and encoded as a JPEG.
 
+use std::sync::{Arc, OnceLock};
+
 use bytes::Bytes;
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
@@ -20,6 +22,8 @@ pub enum Still {
         parameters: Bytes,
         length: usize,
         frame: Bytes,
+        /// One conversion of this key frame shared by snapshots and all limited viewers.
+        jpeg: Arc<OnceLock<Option<Bytes>>>,
     },
 }
 
@@ -32,11 +36,24 @@ impl Still {
                 parameters,
                 length,
                 frame,
-            } => {
-                let mut stream = parameters.to_vec();
-                stream.extend(annex_b(frame, *length)?);
-                decoded(&stream).map(Bytes::from)
-            }
+                jpeg,
+            } => jpeg
+                .get_or_init(|| {
+                    let mut stream = parameters.to_vec();
+                    stream.extend(annex_b(frame, *length)?);
+                    decoded(&stream).map(Bytes::from)
+                })
+                .clone(),
+        }
+    }
+
+    pub(super) async fn picture(self) -> Option<Bytes> {
+        match self {
+            Self::Jpeg(bytes) => Some(bytes),
+            Self::H264 { .. } => tokio::task::spawn_blocking(move || self.jpeg())
+                .await
+                .ok()
+                .flatten(),
         }
     }
 }
@@ -164,8 +181,10 @@ mod tests {
             parameters,
             length,
             frame: frame.into(),
+            jpeg: Arc::default(),
         };
         let jpeg = still.jpeg().unwrap();
+        assert_eq!(jpeg.as_ptr(), still.clone().jpeg().unwrap().as_ptr());
         assert!(jpeg.starts_with(b"\xff\xd8\xff"));
         // The frame header (SOF0) carries the height, then the width.
         let at = jpeg
@@ -186,6 +205,7 @@ mod tests {
             parameters,
             length,
             frame: frame.into(),
+            jpeg: Arc::default(),
         };
         assert_eq!(broken.jpeg(), None);
         assert_eq!(super::parameters(&[1, 2, 3]), None);

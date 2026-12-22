@@ -4,6 +4,7 @@ import { Banner, Button, Select } from "../ui";
 import {
   type CameraPreferences,
   cameraFeedLimits,
+  cameraFrameRates,
   cameraSnapshotIntervals,
   saveCameraPreferences,
   useCameraPreferences,
@@ -64,15 +65,14 @@ export function CameraSettings() {
   );
 }
 
-function CameraControls({
-  current,
-  busy,
-  change,
-}: {
+type CameraControlProps = {
   current: CameraPreferences;
   busy: boolean;
   change: (patch: Partial<CameraPreferences>) => void;
-}) {
+};
+
+function CameraControls(props: CameraControlProps) {
+  const { current, busy, change } = props;
   const hint = useId();
   const showWithoutCameraLabel = useId();
   return (
@@ -91,6 +91,7 @@ function CameraControls({
             </option>
           ))}
         </Select>
+        <MaximumFrameRate {...props} />
         {current.liveFeeds === "limited" ? (
           <>
             <Select
@@ -133,6 +134,31 @@ function CameraControls({
       <p className="hint printer-settings-help" id={hint}>
         Live feeds: All open tiles, A set number, or Paused until played. With a set number, tiles over the limit show a
         snapshot. Collapsing a tile always stops its feed.
+      </p>
+    </>
+  );
+}
+
+function MaximumFrameRate({ current, busy, change }: CameraControlProps) {
+  const hint = useId();
+  return (
+    <>
+      <Select
+        label="Maximum frame rate"
+        aria-describedby={hint}
+        value={current.maxFps}
+        disabled={busy}
+        onChange={(event) => change({ maxFps: Number(event.target.value) })}
+      >
+        {cameraFrameRates.map((fps) => (
+          <option key={fps} value={fps}>
+            {fps === 0 ? "Original" : `${fps} fps`}
+          </option>
+        ))}
+      </Select>
+      <p className="hint" id={hint}>
+        Limits each live feed across all printer views without affecting snapshot refresh or other viewers. With a
+        limit, RTSP and WebRTC feeds show only key frames, so the actual frame rate may be lower.
       </p>
     </>
   );

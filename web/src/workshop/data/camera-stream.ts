@@ -59,9 +59,13 @@ export function cameraPath(printerId: string, buddy?: Camera["buddy"]) {
   return `/api/printers/${encodeURIComponent(printerId)}/camera`;
 }
 
-export function streamUrl(printerId: string, buddy?: Camera["buddy"]) {
+export function rateQuery(fps: number) {
+  return fps > 0 ? `?fps=${fps}` : "";
+}
+
+export function streamUrl(printerId: string, buddy?: Camera["buddy"], fps = 0) {
   const scheme = window.location.protocol === "https:" ? "wss" : "ws";
-  return `${scheme}://${window.location.host}${cameraPath(printerId, buddy)}/stream`;
+  return `${scheme}://${window.location.host}${cameraPath(printerId, buddy)}/stream${rateQuery(fps)}`;
 }
 
 /** Drops video already played, keeping a second; says whether there was any to drop. */
@@ -82,50 +86,14 @@ function keepUp(video: HTMLVideoElement, buffer: SourceBuffer) {
   if (video.currentTime - oldest > KEPT * 1.5) buffer.remove(oldest, video.currentTime - KEPT);
 }
 
-function openSocket(printerId: string, buddy?: Camera["buddy"]) {
+export function openSocket(printerId: string, buddy?: Camera["buddy"], fps = 0) {
   try {
-    const socket = new WebSocket(streamUrl(printerId, buddy));
+    const socket = new WebSocket(streamUrl(printerId, buddy, fps));
     socket.binaryType = "arraybuffer";
     return socket;
   } catch {
     return null;
   }
-}
-
-/** A multipart <img> may keep displaying its last frame after EOF. USB
- * gets one JPEG per socket message so a disconnect always clears Live. */
-export function playUsb(printerId: string, image: HTMLImageElement, onState: (state: FeedState) => void) {
-  const socket = openSocket(printerId);
-  if (!socket) {
-    onState("unreachable");
-    return () => {};
-  }
-  let url: string | undefined;
-  let deadline = setTimeout(fail, 12000);
-
-  const stop = () => {
-    clearTimeout(deadline);
-    socket.onmessage = null;
-    socket.onclose = null;
-    socket.close();
-    image.removeAttribute("src");
-    if (url) URL.revokeObjectURL(url);
-    url = undefined;
-  };
-  function fail() {
-    stop();
-    onState("unreachable");
-  }
-  socket.onclose = fail;
-  socket.onmessage = ({ data }) => {
-    if (!(data instanceof ArrayBuffer)) return fail();
-    clearTimeout(deadline);
-    deadline = setTimeout(fail, 12000);
-    if (url) URL.revokeObjectURL(url);
-    url = URL.createObjectURL(new Blob([data], { type: "image/jpeg" }));
-    image.src = url;
-  };
-  return stop;
 }
 
 /** Plays printer `printerId`'s camera in `video`, saying how it goes. Returns what stops it. */

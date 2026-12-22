@@ -135,6 +135,14 @@ For a built-in Bambu camera, check the printer's power and network if it can't b
 
 **Camera rotation** turns the picture clockwise for everyone viewing that printer in Prism3D. Choose **0°**, **90°**, **180°** or **270°**, then save. **Camera default** follows Moonraker's rotation, or uses 0° if none is reported. An explicit **0°** overrides Moonraker; its horizontal and vertical flips still apply. The display setting doesn't change the camera, the downloaded JPEG or stored finish photos.
 
+### Limit the frame rate for your profile
+
+In **Settings → Printers → Cameras view**, set **Maximum frame rate** to **1, 2, 5, 10 or 15 fps**. Try **2 fps** when watching several printers over a slow connection. Choose **Original** (the default) for smooth video at the camera's usual rate.
+
+The limit applies separately to each live feed in Cards, Compact, Cameras and the floating viewer. It doesn't change the printer, the connection from the camera to Prism3D, other people's views, or how often snapshot tiles refresh. A slow camera won't speed up.
+
+For MJPEG and USB cameras, Prism3D sends the latest available picture. For RTSP and WebRTC, a limit shows only key frames, the pictures that can be displayed without earlier video frames. If the camera sends one key frame every two seconds, that's how often the picture updates even at a higher limit. Use **Original** to see the frames in between.
+
 ### USB cameras on the Prism3D host
 
 Use a webcam connected to the **server**, not the phone or laptop displaying Prism3D. The default Compose stack has no camera devices. Choose one of the two optional setups below, not both. Keep any other Compose files your workshop normally uses in the command. Changing the printer service restarts monitoring, so do this between jobs.

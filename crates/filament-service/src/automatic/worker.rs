@@ -7,7 +7,7 @@ use sqlx::{PgConnection, PgPool, types::Json};
 use uuid::Uuid;
 
 use super::detector::{Detector, Finished, Sample};
-use super::{Config, Span, Time, Visit, history, store};
+use super::{Config, Span, Time, Visit, assisted, history, store};
 
 pub async fn watch(pool: PgPool) {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -74,21 +74,30 @@ pub(super) async fn advance(db: &mut PgConnection, place: Uuid) -> sqlx::Result<
     if let Some(run) = detector.expire(now, meter) {
         record(db, place, run).await?;
     }
-    sqlx::query(
-        "update dryer_settings set detector = $2, tracking = $3
-         where place_id = $1 and detector is distinct from $2",
-    )
-    .bind(place)
-    .bind(Json(&detector))
-    .bind(detector.retain_visits_since().is_some())
-    .execute(&mut *db)
-    .await?;
+    save(db, place, &detector).await?;
     sqlx::query("delete from dryer_visits where place_id = $1 and left_at <= $2")
         .bind(place)
         .bind(detector.retain_visits_since().unwrap_or(now))
         .execute(db)
         .await?;
     Ok(detector)
+}
+
+pub(super) async fn save(
+    db: &mut PgConnection,
+    place: Uuid,
+    detector: &Detector,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "update dryer_settings set detector = $2, tracking = $3
+         where place_id = $1 and detector is distinct from $2",
+    )
+    .bind(place)
+    .bind(Json(detector))
+    .bind(detector.retain_visits_since().is_some())
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 pub(super) async fn visits(
@@ -109,6 +118,9 @@ pub(super) async fn visits(
 }
 
 async fn record(db: &mut PgConnection, place: Uuid, finished: Finished) -> sqlx::Result<()> {
+    if assisted::reconcile(db, place, &finished).await? {
+        return Ok(());
+    }
     let start = finished.run.started();
     let mut suggestions = Vec::new();
     let mut spans: Vec<Span> = Vec::new();

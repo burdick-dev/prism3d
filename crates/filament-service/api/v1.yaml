@@ -697,7 +697,7 @@ paths:
       operationId: listDryingRuns
       tags: [Condition]
       summary: List drying runs
-      description: Drying runs newest first, including manual entries, AMS reports and automatic dryer sessions.
+      description: Drying runs newest first, including manual entries, AMS reports and both kinds of dryer session.
       security:
         - client: [condition:read]
       parameters:
@@ -820,7 +820,7 @@ paths:
       summary: Correct a drying run
       description: |
         A JSON Merge Patch of when the run started, how hot and how long it was, and its notes.
-        Only a person's run can be edited here. AMS reports and automatic runs return 409.
+        Only manual entries can be edited here. AMS reports, automatic runs and assisted runs return 409.
       security:
         - client: [condition:write]
       parameters:
@@ -1851,27 +1851,55 @@ components:
 
     DryingRun:
       type: object
-      required: [id, source, started_at, duration, temperature, place, spools, notes, updated_at]
+      required:
+        - id
+        - source
+        - started_at
+        - duration
+        - temperature
+        - target_duration
+        - target_temperature
+        - session_peak_temperature
+        - place
+        - spools
+        - notes
+        - updated_at
       properties:
         id:
           type: string
           format: uuid
         source:
           description: |
-            A person entered the run, an AMS reported it, or power readings detected it automatically.
-            Each automatic run covers one spool's stay in the dryer, not necessarily the whole session.
+            A person entered a historical run (`person`), an AMS reported it (`ams`), power readings
+            detected it (`automatic`), or a person started a session with targets (`assisted`).
+            Automatic and assisted runs each cover one spool's stay, not necessarily the whole session.
           type: string
-          enum: [person, ams, automatic]
+          enum: [person, ams, automatic, assisted]
         started_at:
           type: string
           format: date-time
         duration:
-          description: How long it ran, or `null` when an AMS did not say.
+          description: Actual time the spool spent drying, or `null` when an AMS did not say.
           oneOf:
             - $ref: "#/components/schemas/Duration"
             - type: "null"
         temperature:
-          description: How hot it was, or `null` for automatic runs and when an AMS did not say.
+          description: Temperature entered by a person or reported by an AMS, or `null` otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/Temperature"
+            - type: "null"
+        target_duration:
+          description: Planned duration of the assisted session, or `null` for other runs.
+          oneOf:
+            - $ref: "#/components/schemas/Duration"
+            - type: "null"
+        target_temperature:
+          description: Planned temperature of the assisted session, or `null` for other runs.
+          oneOf:
+            - $ref: "#/components/schemas/Temperature"
+            - type: "null"
+        session_peak_temperature:
+          description: Highest temperature measured during the whole dryer session, or `null` if unknown.
           oneOf:
             - $ref: "#/components/schemas/Temperature"
             - type: "null"
@@ -2392,6 +2420,9 @@ components:
         started_at: "2026-12-10T20:00:00Z"
         duration: { value: 240, unit: min }
         temperature: { value: 50, unit: C }
+        target_duration: null
+        target_temperature: null
+        session_peak_temperature: null
         place:
           code: D4X
           name: Sunlu S4
@@ -2402,11 +2433,29 @@ components:
     DryingRunList:
       value:
         items:
+          - id: 6da745db-cae3-4e60-8343-cdbe420478a2
+            source: assisted
+            started_at: "2026-12-13T10:00:00Z"
+            duration: { value: 210, unit: min }
+            temperature: null
+            target_duration: { value: 240, unit: min }
+            target_temperature: { value: 50, unit: C }
+            session_peak_temperature: { value: 48.5, unit: C }
+            place:
+              code: D4X
+              name: Sunlu S4
+              spot: { column: null, row: null, position: null }
+            spools: [K7Q2M]
+            notes: null
+            updated_at: "2026-12-13T13:30:00Z"
           - id: 7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918
             source: ams
             started_at: "2026-12-12T07:30:00Z"
             duration: { value: 8, unit: h }
             temperature: null
+            target_duration: null
+            target_temperature: null
+            session_peak_temperature: null
             place:
               code: M3T
               name: H2D A
@@ -2419,6 +2468,9 @@ components:
             started_at: "2026-12-11T12:00:00Z"
             duration: { value: 90, unit: min }
             temperature: null
+            target_duration: null
+            target_temperature: null
+            session_peak_temperature: null
             place:
               code: D4X
               name: Sunlu S4

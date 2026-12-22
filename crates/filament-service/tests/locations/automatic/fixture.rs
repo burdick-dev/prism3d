@@ -9,6 +9,7 @@ use crate::support::{BASIC_RED, Service};
 pub(super) enum Sample {
     Watts(i64, f64),
     Kwh(i64, f64),
+    Temperature(i64, f64, &'static str),
     Unavailable(i64),
 }
 
@@ -25,6 +26,20 @@ pub(super) fn config() -> Value {
 
 impl Dryer {
     pub async fn new(service: Service) -> Self {
+        let dryer = Self::without_ha(service).await;
+        // Publish a source after startup without starting a competing HA monitor.
+        sqlx::query(
+            "insert into home_assistant_connection (url, source_id, access_token)
+             values ('http://127.0.0.1:1', $1, 'fixture-only')",
+        )
+        .bind(Uuid::new_v4())
+        .execute(&dryer.service.pool)
+        .await
+        .unwrap();
+        dryer
+    }
+
+    pub async fn without_ha(service: Service) -> Self {
         let (status, place) = service
             .post(
                 "/api/filament/places",
@@ -33,15 +48,6 @@ impl Dryer {
             .await;
         assert_eq!(status, 201, "{place}");
         let code = place["code"].as_str().unwrap().to_owned();
-        // Publish a source after startup without starting a competing HA monitor.
-        sqlx::query(
-            "insert into home_assistant_connection (url, source_id, access_token)
-             values ('http://127.0.0.1:1', $1, 'fixture-only')",
-        )
-        .bind(Uuid::new_v4())
-        .execute(&service.pool)
-        .await
-        .unwrap();
         Self {
             service,
             path: format!("/api/filament/automatic-drying/{code}"),
@@ -106,12 +112,15 @@ impl Dryer {
             let (at, role, value, unit) = match *sample {
                 Sample::Watts(at, w) => (at, "power", Some(w), Some("W")),
                 Sample::Kwh(at, kwh) => (at, "energy", Some(kwh), Some("kWh")),
+                Sample::Temperature(at, t, unit) => (at, "temperature", Some(t), Some(unit)),
                 Sample::Unavailable(at) => (at, "power", None, None),
             };
             let written = sqlx::query(
                 "insert into place_sensor_observations
                      (place_id, revision, role, entity_id, source_id, value, unit, observed_at)
-                 select b.place_id, b.revision, $1, case $1 when 'power' then b.power else b.energy end,
+                 select b.place_id, b.revision, $1,
+                        case $1 when 'power' then b.power when 'energy' then b.energy
+                                when 'temperature' then b.temperature end,
                         b.source_id, $2, $3, $4
                  from place_climate_bindings b
                  join home_assistant_source s on s.url=b.source and s.source_id=b.source_id

@@ -19,6 +19,7 @@ filament = { path = "../filament" }
 futures-util = "0.3"
 getrandom = "0.4"
 prism3d-ai = { path = "../ai" }
+prism3d-home-assistant = { path = "../home-assistant" }
 prism3d-identity = { path = "../identity" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
 serde = { version = "1", features = ["derive"] }

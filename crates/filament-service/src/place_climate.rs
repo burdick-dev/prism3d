@@ -1,5 +1,4 @@
-//! Place climate bindings (#8). The printer service owns the Home Assistant connection;
-//! `source` and `source_id` identify the saved source, but filament never contacts it.
+//! Place sensors. Each device supplies one or more roles at a place. Only dryers accept meters.
 
 mod store;
 
@@ -19,6 +18,8 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::Mode;
+use crate::access::Admin;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -38,7 +39,7 @@ struct Bindings {
 
 #[derive(Serialize, sqlx::FromRow)]
 struct Binding {
-    /// The place's id, which the bindings table keys on; answers name it by `place`, its code.
+    /// Answers name the place by its code, not its database id.
     #[serde(skip)]
     place_id: Uuid,
     place: String,
@@ -66,14 +67,19 @@ struct Entities {
     humidity: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    power: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    energy: Option<String>,
 }
 
 async fn list(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<Bindings>, Failure> {
-    let mut bindings = store::list(&state.pool).await?;
-    if !crate::access::admin(&headers) {
+    let admin = crate::access::admin(&headers);
+    let mut bindings = store::list(&state.pool, admin).await?;
+    if !admin {
         for binding in &mut bindings {
             // Readers correlate readings by source generation, not the
             // address or Home Assistant device configuration.
@@ -92,20 +98,23 @@ struct Edit {
 
 async fn save(
     State(state): State<AppState>,
+    admin: Admin,
     Path(place): Path<String>,
     Query(edit): Query<Edit>,
     form: Result<Json<Device>, JsonRejection>,
 ) -> Result<Json<Binding>, Failure> {
     let Json(device) = form?;
-    device.validate()?;
-    let place_id = crate::places::known(&state.pool, &place).await?;
+    device.validate(state.mode)?;
+    let mut tx = admin.begin().await?;
+    let place_id = crate::places::known(&mut *tx, &place).await?;
     let binding = Binding {
         place_id,
         place: crate::places::normal(&place),
         revision: Uuid::new_v4(),
         device,
     };
-    store::save(&state.pool, &binding, edit.revision).await?;
+    store::save(&mut tx, state.mode, &binding, edit.revision).await?;
+    admin.commit(tx).await?;
     Ok(Json(binding))
 }
 
@@ -115,47 +124,80 @@ struct Removal {
 }
 
 async fn remove(
-    State(state): State<AppState>,
+    admin: Admin,
     Path(place): Path<String>,
     Query(removal): Query<Removal>,
 ) -> Result<StatusCode, Failure> {
-    let place_id = crate::places::known(&state.pool, &place).await?;
-    if !store::remove(&state.pool, place_id, removal.revision).await? {
+    let mut tx = admin.begin().await?;
+    let place_id = crate::places::known(&mut *tx, &place).await?;
+    if !store::remove(&mut tx, place_id, removal.revision).await? {
         return Err(Failure::Conflict(
             "This sensor binding changed. Review it before removing it.".into(),
         ));
     }
+    admin.commit(tx).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 impl Device {
-    fn validate(&self) -> Result<(), Failure> {
+    fn validate(&self, mode: Mode) -> Result<(), Failure> {
         let valid_text = |value: &str| !value.trim().is_empty() && !value.contains('\0');
         if !valid_text(&self.device_id) || !valid_text(&self.device_name) {
             return Err(Failure::Refused(
-                "A climate sensor needs a valid device ID and name.".into(),
+                "A sensor needs a valid device ID and name.".into(),
             ));
         }
-        if !valid_source(&self.source) {
+        if !valid_source(mode, &self.source) {
             return Err(Failure::Refused(
-                "Use the Home Assistant address returned by the connected workshop.".into(),
+                "Use the Home Assistant source returned by device discovery.".into(),
             ));
         }
-        let entities = [
-            self.entities.humidity.as_deref(),
-            self.entities.temperature.as_deref(),
-        ];
-        if entities.iter().all(Option::is_none) || !entities.into_iter().flatten().all(sensor_id) {
+        let ids = self.entities.ids();
+        if ids.is_empty() || ids.iter().any(|id| !sensor_id(id)) {
             return Err(Failure::Refused(
                 "Choose at least one entity, and use only valid sensor entity IDs.".into(),
+            ));
+        }
+        if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
+            return Err(Failure::Refused(
+                "Choose a different sensor for each reading.".into(),
             ));
         }
         Ok(())
     }
 }
 
-fn valid_source(value: &str) -> bool {
-    // Keep the printer service's canonical identifier verbatim so readers can compare it exactly.
+impl Entities {
+    fn ids(&self) -> Vec<&str> {
+        [&self.humidity, &self.temperature, &self.power, &self.energy]
+            .into_iter()
+            .filter_map(|id| id.as_deref())
+            .collect()
+    }
+
+    fn validate_place(&self, mode: Mode, kind: &str) -> Result<(), Failure> {
+        if kind == "dryer" {
+            return Ok(());
+        }
+        if self.power.is_some() || self.energy.is_some() {
+            return Err(Failure::Refused(
+                "Only a dryer can use a power or energy meter.".into(),
+            ));
+        }
+        if matches!(kind, "shelf" | "cabinet")
+            || (mode.has_printers() && matches!(kind, "ams" | "external"))
+        {
+            return Ok(());
+        }
+        Err(Failure::Refused("This place cannot have a sensor.".into()))
+    }
+}
+
+fn valid_source(mode: Mode, value: &str) -> bool {
+    if mode == Mode::HomeAssistant {
+        return value == "supervisor";
+    }
+    // Keep the host's canonical identifier verbatim so readers can compare it exactly.
     Url::parse(value).is_ok_and(|url| {
         matches!(url.scheme(), "http" | "https")
             && url.has_host()
@@ -174,4 +216,18 @@ fn sensor_id(value: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Mode, valid_source};
+
+    #[test]
+    fn only_the_app_uses_the_supervisor_identity_instead_of_an_address() {
+        for mode in [Mode::HomeAssistant, Mode::Standalone, Mode::Bundled] {
+            let app = mode == Mode::HomeAssistant;
+            assert_eq!(valid_source(mode, "supervisor"), app);
+            assert_eq!(valid_source(mode, "https://ha.example"), !app);
+        }
+    }
 }

@@ -1,6 +1,6 @@
 //! Join Home Assistant's device registry with the entities and states a user can read.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -53,7 +53,7 @@ pub(super) struct Registry {
 }
 
 #[derive(Serialize)]
-pub(super) struct Device {
+pub struct Device {
     pub id: String,
     pub name: String,
     area: Option<String>,
@@ -61,6 +61,12 @@ pub(super) struct Device {
 }
 
 impl Device {
+    pub(crate) fn retain_measurements(&mut self) -> bool {
+        self.entities
+            .retain(|entity| entity.kind != Kind::PlugState);
+        !self.entities.is_empty()
+    }
+
     pub fn supports(&self, id: &str, kind: Kind) -> bool {
         self.entities
             .iter()
@@ -95,12 +101,19 @@ impl Entity {
 }
 
 #[derive(Serialize)]
-pub(super) struct Reading {
+pub struct Reading {
     state: String,
     unit: Option<String>,
 }
 
 impl Reading {
+    pub(crate) fn measured(value: f64, unit: String) -> Self {
+        Self {
+            state: value.to_string(),
+            unit: Some(unit),
+        }
+    }
+
     pub fn unavailable() -> Self {
         Self {
             state: "unavailable".to_owned(),
@@ -111,7 +124,7 @@ impl Reading {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Kind {
+pub enum Kind {
     PlugState,
     Power,
     Energy,
@@ -120,9 +133,43 @@ pub(super) enum Kind {
 }
 
 #[derive(Default)]
-pub(super) struct DeviceReadings(HashMap<String, (String, Entity)>);
+pub struct DeviceReadings(HashMap<String, (String, Entity)>);
 
 impl DeviceReadings {
+    /// Resolve both registry ownership and role on every sample. Do not
+    /// reinterpret interval energy, untyped sensors or an unknown unit as a
+    /// dryer meter. Preserve the configured temperature scale for display.
+    pub(crate) fn measurement(
+        &self,
+        device_id: &str,
+        entity_id: &str,
+        kind: Kind,
+    ) -> Option<(f64, String)> {
+        let (owner, entity) = self.0.get(entity_id)?;
+        if owner != device_id || entity.kind != kind {
+            return None;
+        }
+        let value = entity.state.trim().parse::<f64>().ok()?;
+        let (value, unit) = match (kind, entity.unit.as_deref()?) {
+            (Kind::Humidity, "%") if (0.0..=100.0).contains(&value) => (value, "%"),
+            (Kind::Temperature, unit @ ("°C" | "°F" | "K")) => (value, unit),
+            (Kind::Power, "W") => (value, "W"),
+            (Kind::Power, "kW") => (value * 1000.0, "W"),
+            (Kind::Power, "mW") => (value / 1000.0, "W"),
+            (Kind::Energy, "kWh") => (value, "kWh"),
+            (Kind::Energy, "Wh") => (value / 1000.0, "kWh"),
+            (Kind::Energy, "MWh") => (value * 1000.0, "kWh"),
+            _ => return None,
+        };
+        value.is_finite().then(|| (value, unit.to_owned()))
+    }
+
+    pub(crate) fn climate_preview(&self, id: &str) -> Option<(Kind, Reading)> {
+        let (_, entity) = self.0.get(id)?;
+        matches!(entity.kind, Kind::Humidity | Kind::Temperature)
+            .then(|| (entity.kind, entity.reading()))
+    }
+
     pub fn reading(&self, device_id: &str, entity_id: &str, kind: Kind) -> Reading {
         self.0
             .get(entity_id)
@@ -158,11 +205,21 @@ impl Entities {
     }
 
     fn with_states(self, states: Vec<State>) -> impl Iterator<Item = (String, Entity)> {
+        let mut seen = HashSet::new();
+        let ambiguous: HashSet<_> = self
+            .entities
+            .iter()
+            .filter(|item| !seen.insert(&item.ei))
+            .map(|item| item.ei.clone())
+            .collect();
         let mut states: HashMap<_, _> = states
             .into_iter()
             .map(|state| (state.entity_id.clone(), state))
             .collect();
         self.entities.into_iter().filter_map(move |entry| {
+            if ambiguous.contains(&entry.ei) {
+                return None;
+            }
             let device_id = entry.di?;
             let entity = states.remove(&entry.ei)?.into_entity(entry.en)?;
             Some((device_id, entity))
@@ -236,3 +293,6 @@ fn nonblank(value: Option<String>) -> Option<String> {
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
 }
+
+#[cfg(test)]
+mod tests;

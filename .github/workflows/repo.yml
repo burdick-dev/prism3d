@@ -223,15 +223,21 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
+      - name: Install the Lit workspace for release composition and the bare host
+        run: bun install --frozen-lockfile
       - name: Test and build the web apps
         working-directory: web
         run: |
           bun install --frozen-lockfile
           bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage
           bun run build
+      - name: Check release document artifacts and the Printers-only composition
+        working-directory: web
+        run: |
+          bun run vite build -c vite.printers-only.config.ts
+          bun test ./vite.release-artifacts.test.ts
       - name: Test and build the standalone Lit sample
         run: |
-          bun install --frozen-lockfile
           bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage
           bun run build:bare
       - name: Verify the Lit build gates

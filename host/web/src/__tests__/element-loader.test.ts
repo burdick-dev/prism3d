@@ -1,17 +1,17 @@
 import { afterEach, expect, test } from "bun:test";
+import { elementLoader } from "@prism3d/shared/elements";
 import { stylesheetReplies } from "../../../../shared/web/__tests__/asset-api";
 import type { PublishedElement } from "../../../../shared/web/src/manifest";
-import { elementLoader } from "../element-loader";
 
 const item = (tag: string): PublishedElement => ({
   tag,
   module: `@prism3d/loader/${tag}`,
   script: `elements/${tag}.js`,
-  stylesheet: `elements/${tag}.css`,
+  stylesheet: `./elements/${tag}.css`,
 });
 
 function stylesheet(tag: string) {
-  const link = document.querySelector(`link[href="./elements/${tag}.css"]`);
+  const link = document.querySelector(`link[href="/elements/${tag}.css"]`);
   if (!(link instanceof HTMLLinkElement)) throw new Error(`No pending stylesheet for ${tag}`);
   return link;
 }
@@ -25,7 +25,7 @@ test("parallel placements share the first load but each gets its own element", a
   class Entry extends HTMLElement {}
   const publication = item("loader-shared");
   const reply = Promise.withResolvers<number>();
-  stylesheetReplies.set(`/${publication.stylesheet}`, reply.promise);
+  stylesheetReplies.set(new URL(publication.stylesheet, document.baseURI).pathname, reply.promise);
   const place = elementLoader(async () => ({ element: Entry }));
   const first = place(publication);
   const second = place(publication);
@@ -50,12 +50,25 @@ test("a stylesheet failure leaves no registration and does not retry within the 
   expect(await place(publication).catch((error: unknown) => error)).toBe(failed);
 });
 
+test.each([
+  ["cross-origin CSS", { stylesheet: "https://untrusted.invalid/element.css" }],
+  ["a script instead of CSS", { stylesheet: "/elements/element.js" }],
+  ["a document with a URL fragment", { stylesheet: "/elements/element.css#other" }],
+  ["a foreign module specifier", { module: "/elements/loader-foreign.js" }],
+])("does not load %s as a published element", async (_, override) => {
+  const publication = { ...item("loader-foreign"), ...override };
+  const place = elementLoader(async () => ({ element: class extends HTMLElement {} }));
+  await expect(place(publication)).rejects.toBeInstanceOf(TypeError);
+  expect(document.head.querySelector("link")).toBeNull();
+  expect(customElements.get(publication.tag)).toBeUndefined();
+});
+
 test("an invalid module removes its stylesheet and does not block another element", async () => {
   class Remaining extends HTMLElement {}
   const broken = item("loader-broken-module");
   const other = item("loader-independent");
-  stylesheetReplies.set(`/${broken.stylesheet}`, 200);
-  stylesheetReplies.set(`/${other.stylesheet}`, 200);
+  stylesheetReplies.set(new URL(broken.stylesheet, document.baseURI).pathname, 200);
+  stylesheetReplies.set(new URL(other.stylesheet, document.baseURI).pathname, 200);
   const place = elementLoader(async (name) => (name === other.module ? { element: Remaining } : {}));
   const failure = place(broken);
   const removed = stylesheet(broken.tag);

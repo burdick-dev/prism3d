@@ -20,6 +20,7 @@ from tools.process import ToolError, exit_status
 _CLOSING = re.compile(r"[}\])];?,?")
 # `bun test` in `web/` names its files from there. The elements' report is already rooted at the repository.
 _FROM_WEB = re.compile(r"^SF:(src/.*)$", re.MULTILINE)
+_OUTSIDE_WEB = re.compile(r"^SF:\.\./((?:apps|host/web|shared/web)/.*)$", re.MULTILINE)
 _SOURCE_FILE = re.compile(r"^SF:(.*)$", re.MULTILINE)
 
 
@@ -76,11 +77,35 @@ def untested(path: str, source: str) -> str:
     return "\n".join([f"SF:{path}", *(f"DA:{line},0" for line in lines), f"LF:{len(lines)}", "LH:0", "end_of_record"])
 
 
+def coalesce(report: str) -> str:
+    """When both test harnesses import a module, count each of its lines only once."""
+    counts: dict[str, dict[int, int]] = {}
+    duplicates: set[str] = set()
+    for record in parse_lcov(report):
+        if record.path in counts:
+            duplicates.add(record.path)
+        lines = counts.setdefault(record.path, {})
+        for line, hits in record.lines:
+            lines[line] = lines.get(line, 0) + hits
+    sections = []
+    for section in report.split("end_of_record"):
+        source = _SOURCE_FILE.search(section)
+        if source and source[1] not in duplicates:
+            sections.append(f"{section.strip()}\nend_of_record")
+    for path in sorted(duplicates):
+        lines = counts[path]
+        covered = sum(hits > 0 for hits in lines.values())
+        data = [f"DA:{line},{hits}" for line, hits in sorted(lines.items())]
+        sections.append("\n".join([f"SF:{path}", *data, f"LF:{len(lines)}", f"LH:{covered}", "end_of_record"]))
+    return "\n".join(sections)
+
+
 def complete(report: str, sources: Mapping[str, str], elements: str | None = None) -> Completed:
-    """Root the measured paths at the repository, append the elements' report, and add each unmeasured file at zero."""
+    """Root the reported paths, combine both harnesses' hits, and add each unmeasured source at zero."""
     measured = _FROM_WEB.sub(lambda match: f"SF:web/{match.group(1)}", report)
+    measured = _OUTSIDE_WEB.sub(lambda match: f"SF:{match.group(1)}", measured)
     if elements is not None:
-        measured = f"{measured.rstrip()}\n{elements}"
+        measured = coalesce(f"{measured.rstrip()}\n{elements}")
     covered = set(_SOURCE_FILE.findall(measured))
     missing = tuple(path for path in sources if path not in covered)
     text = "\n".join([measured.rstrip(), *(untested(path, sources[path]) for path in missing)]) + "\n"

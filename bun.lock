@@ -18,6 +18,28 @@
         "typescript": "5.9.3",
       },
     },
+    "apps/filament/web": {
+      "name": "@prism3d/filament",
+      "dependencies": {
+        "@prism3d/shared": "workspace:*",
+        "lit": "3.3.3",
+      },
+      "devDependencies": {
+        "@testing-library/dom": "10.4.2",
+        "vite": "8.4.5",
+      },
+    },
+    "apps/printers/web": {
+      "name": "@prism3d/printers",
+      "dependencies": {
+        "@prism3d/shared": "workspace:*",
+        "lit": "3.3.3",
+      },
+      "devDependencies": {
+        "@testing-library/dom": "10.4.2",
+        "vite": "8.4.5",
+      },
+    },
     "apps/sample/web": {
       "name": "@prism3d/sample",
       "dependencies": {
@@ -111,7 +133,11 @@
 
     "@oxc-project/types": ["@oxc-project/types@0.163.0", "", {}, "sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w=="],
 
+    "@prism3d/filament": ["@prism3d/filament@workspace:apps/filament/web"],
+
     "@prism3d/host": ["@prism3d/host@workspace:host/web"],
+
+    "@prism3d/printers": ["@prism3d/printers@workspace:apps/printers/web"],
 
     "@prism3d/sample": ["@prism3d/sample@workspace:apps/sample/web"],
 

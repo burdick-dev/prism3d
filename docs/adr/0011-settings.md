@@ -25,19 +25,21 @@ Where does workshop configuration live when more than one service acts on it?
 
 Chosen option: "Each service stores the configuration it acts on, and one screen edits those APIs", because the screen stays whole and the value stays next to the code that uses it.
 
-`/settings` is a route of the shell. It calls each service. There is no settings process.
+`/settings` is the Settings app, which every release includes ([ADR 0010](0010-running-services.md)). It has screens only. It owns the common sections and shows the sections each installed app contributes, and it calls each service. There is no settings process.
+
+The Settings screens are one way to change configuration, not where it lives. An app's configuration, and what it needs in order to run, belong to the service that acts on them. An app works when the Settings screens are absent.
 
 The printer service stores notification providers and templates. ntfy takes a server, a topic, and an optional token. Home Assistant may name a notify service. The filament service stores drying defaults, place sensors, and the catalog snapshot settings.
 
 The workflow stores its queue rules. The slicer stores its address. Projects stores model-site credentials. Those sections appear when the service is configured. They are not a second settings screen.
 
-When several areas need the same connection, the host runs the shared implementation. For example, `prism3d` runs model requests in the workshop and standalone Filament runs its own ([ADR 0027](0027-one-ai-provider.md)). One settings screen does not give another service access to a credential.
+When several areas need the same connection, the host runs the shared implementation. For example, the host runs model requests in every release ([ADR 0027](0027-one-ai-provider.md)). One settings screen does not give another service access to a credential.
 
 Helm and Compose hold the database, object storage, OpenTelemetry, and the identity providers ([ADR 0004](0004-oidc-sign-in.md)). The app stores no passwords.
 
 ### Home Assistant connection and device bindings
 
-The host owns one Home Assistant connection per installation: `prism3d` in the workshop, `filament-service` in [standalone Filament](0022-filament-product.md). Share discovery, subscriptions, health checks and reconnect logic. On Compose and Helm, General settings can connect to Home Assistant but do not require it. In a Home Assistant App, use the [Supervisor Core proxy](https://developers.home-assistant.io/docs/apps/communication/) and show connection status without asking for a URL or token. The Supervisor credential has administrative authority; keep it on the server, separate from [human identity](0004-oidc-sign-in.md#home-assistant-apps).
+The host owns one Home Assistant connection per installation, in every release ([ADR 0010](0010-running-services.md)). Until the host is split out ([#566](https://github.com/burdick-dev/prism3d/issues/566)), `prism3d` holds it in the workshop and `filament-service` in [standalone Filament](0022-filament-product.md). Share discovery, subscriptions, health checks and reconnect logic. On Compose and Helm, General settings can connect to Home Assistant but do not require it. In a Home Assistant App, use the [Supervisor Core proxy](https://developers.home-assistant.io/docs/apps/communication/) and show connection status without asking for a URL or token. The Supervisor credential has administrative authority; keep it on the server, separate from [human identity](0004-oidc-sign-in.md#home-assistant-apps).
 
 The service using a device owns the binding. The printer service owns printer sensors and plugs. Filament owns place climate, dryer meters and drying defaults. Only an Admin may discover devices or change shared bindings. A viewer may read only observations bound to visible resources. Expose neither an arbitrary entity lookup nor a generic Home Assistant command to viewers. A background dryer monitor needs no open browser or human session.
 
@@ -85,9 +87,9 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 
 ~~The printer service stores notification providers and templates, the Home Assistant connection, plugs, and printer sensors. ntfy takes a server, a topic, and an optional token. Home Assistant takes the workshop URL and token, and may name a notify service. The filament service stores drying defaults, place sensors, and the catalog snapshot settings.~~
 
-In the bundle the printer service owns the Home Assistant URL and token, printer sensor bindings and notification configuration. Filament owns place climate bindings, drying defaults and catalog snapshot settings. Bundled Filament consumes the host's readings without reading its token. Standalone Filament uses the [same connection rules](#home-assistant-connection-and-device-bindings) locally.
+The target is the rule [above](#home-assistant-connection-and-device-bindings): the host owns the shared Home Assistant connection and its credentials, and each service owns the bindings for the devices it uses. The printer service keeps printer sensor bindings and notification configuration. Today, before the host is split out ([#566](https://github.com/burdick-dev/prism3d/issues/566)), the printer service in the bundle also holds the Home Assistant URL and token. Filament owns place climate bindings, drying defaults and catalog snapshot settings. Bundled Filament consumes the host's readings without reading its token. Standalone Filament uses the [same connection rules](#home-assistant-connection-and-device-bindings) locally.
 
-In the bundle the printer service publishes the current address and its opaque source ID in the shared database through `home_assistant_source`. Standalone Filament must not need this workshop view. In either host, validate the source while saving a binding so a change cannot race with validation. Reject readings from a different source. A switch to a different address changes the source ID, even when the operator switches back to a previously configured address. Keeping the same address while changing the token preserves the source ID. This adds neither a read of another service's token nor a foreign key between services.
+Today the printer service in the bundle publishes the current address and its opaque source ID in the shared database through `home_assistant_source`. How the host makes the source known to other services once each has its own database is open ([#534](https://github.com/burdick-dev/prism3d/issues/534), [#535](https://github.com/burdick-dev/prism3d/issues/535)); the rules below hold whatever carries it. Standalone Filament must not need this workshop view. In either host, validate the source while saving a binding so a change cannot race with validation. Reject readings from a different source. A switch to a different address changes the source ID, even when the operator switches back to a previously configured address. Keeping the same address while changing the token preserves the source ID. This adds neither a read of another service's token nor a foreign key between services.
 
 > The database, the identity providers, and object storage are deployment configuration.
 >

@@ -14,6 +14,7 @@ How should Prism3D run, store the workshop, and learn that a print has started?
 - Workshop records must stay queryable without using the cluster as the database.
 - Desktop slicers already start prints.
 - Service health is not part of the workshop screen.
+- Watching printers must be useful with nothing else installed.
 
 ## Considered Options
 
@@ -26,22 +27,23 @@ How should Prism3D run, store the workshop, and learn that a print has started?
 
 Chosen option: "One Rust service, Postgres for records, and object storage for files", because it keeps a single session owner.
 
-The printer service is the only owner of printer connections. The workshop is more than one process, and [ADR 0010](0010-running-services.md) records them. The UI is web frontends, and WebAssembly is reserved for compute. [ADR 0008](0008-frontend-composition.md) records that composition.
+The printer service is the only owner of printer connections, and printers are all it owns. Sign-in, configuration and the shell belong to the host, a separate piece that every release includes. The printer service is a peer of the filament and project services, not the program the others hang from. [ADR 0010](0010-running-services.md) records the rule for a service, an app and a release, and names each of them. The UI is web frontends, and WebAssembly is reserved for compute. [ADR 0008](0008-frontend-composition.md) records that composition.
 
 Helm and Docker Compose are both ways to run the service, and [ADR 0006](0006-helm-and-compose.md) records that packaging.
 
-A desktop slicer starts a print by sending it to a printer. Prism3D observes that print. The service may emit OpenTelemetry for its own health. The workshop screen does not read that telemetry. Go is not part of the service.
+A desktop slicer starts a print by sending it to a printer. Prism3D observes that print. That makes the printer service worth running alone: Printers by Prism3D is the host, the Printers app and the Settings app, which watch and control every printer and record their prints while desktop slicers send the jobs ([ADR 0006](0006-helm-and-compose.md)). Sending a file from Prism3D belongs to Production, which only the full bundle includes. The service may emit OpenTelemetry for its own health. The workshop screen does not read that telemetry. Go is not part of the service.
 
 ### Consequences
 
 - Good, because one deployment is the only thing allowed to hold printer connections.
 - Good, because records, files, and service telemetry stay in different stores.
 - Bad, because a second replica that also connects to printers is a bug, so the service cannot scale out naively.
+- Good, because a person who only wants to watch their printers installs nothing else.
 - Bad, because the screen cannot start a print until a later decision says it must.
 
 ### Confirmation
 
-Review rejects a change that adds a second printer-connection owner, stores workshop rows as Kubernetes objects, or makes the workshop screen query the telemetry store.
+Review rejects a change that adds a second printer-connection owner, stores workshop rows as Kubernetes objects, or makes the workshop screen query the telemetry store. Review also rejects sign-in, Settings or shell code in the printer service, and a printer service that needs Filament, Projects or Production in order to start.
 
 ## Pros and Cons of the Options
 

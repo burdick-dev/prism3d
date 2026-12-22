@@ -97,6 +97,24 @@ impl Feed {
         pictures
     }
 
+    /// Check the current picture too: a newly opened camera can publish before we subscribe.
+    /// Only JPEGs and H.264 key frames advance this watch, not delta frames.
+    pub(super) async fn picture_after(&self, triggered: Instant) -> Option<Still> {
+        let mut pictures = self.pictures();
+        loop {
+            pictures.changed().await.ok()?;
+            let latest = pictures.borrow_and_update();
+            if let Some((received, still)) = &latest.picture
+                && *received > triggered
+            {
+                return Some(still.clone());
+            }
+            if latest.failure.is_some() {
+                return None;
+            }
+        }
+    }
+
     pub fn send(&self, piece: Piece, keep: Keep) {
         if let Piece::Failed(failure) = piece {
             self.latest

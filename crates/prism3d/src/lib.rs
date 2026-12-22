@@ -25,6 +25,7 @@ pub use printers::Catalog;
 pub use printers::Changes;
 pub use printers::Sessions;
 pub use printers::resume;
+pub use printers::run_timelapses;
 pub use sign_in::Provider;
 pub use sign_in::Secrets;
 pub use sign_in::permissions;

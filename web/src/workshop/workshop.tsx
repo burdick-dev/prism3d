@@ -1,4 +1,5 @@
 import "./workshop.css";
+import "./printer-actions.css";
 import { useEffect, useReducer, useRef } from "react";
 import { useAccess } from "../access";
 import { Banner, Button, PageHeader } from "../ui";
@@ -37,10 +38,13 @@ export function Workshop(props: WorkshopProps) {
         detail={hasPersonal ? undefined : "A live view of the machines in your workshop."}
         action={
           admin && (
-            <Button type="button" className="add" aria-label="Add printer" onClick={props.onAdd}>
-              <span className="long">Add printer</span>
-              <span className="short">+ Add</span>
-            </Button>
+            <div className="printer-actions">
+              <a href="/timelapses">Timelapses</a>
+              <Button type="button" className="add" aria-label="Add printer" onClick={props.onAdd}>
+                <span className="long">Add printer</span>
+                <span className="short">+ Add</span>
+              </Button>
+            </div>
           )
         }
       />

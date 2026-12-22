@@ -7,7 +7,6 @@ use serde_json::Value;
 use super::archive;
 use super::device;
 use super::ftps::Files;
-use super::link::split_port;
 use super::report;
 use super::slicer;
 use super::slicer::Planned;
@@ -55,9 +54,7 @@ async fn read_3mf(
     port: u16,
     job: (&str, Option<&str>),
 ) -> Option<Read> {
-    let (host, _) = split_port(target.address);
-    let config = trust.files_config(target.serial?);
-    let mut files = Files::open(host, port, target.secret?, config).await?;
+    let mut files = Files::open(target, trust, port).await?;
     let (path, size) = locate(&mut files, print).await?;
     let directory = directory(&mut files, &path, size).await?;
     let plate = plate(print);

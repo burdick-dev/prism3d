@@ -26,6 +26,11 @@ export function PrintHistorySettings() {
   return (
     <section className="settings-card printer-settings" aria-labelledby={heading}>
       <SettingsHeading title="Print history" scope="Workshop" id={heading} />
+      <p className="printer-settings-controls">
+        <a className="streaming-settings-link" href="/timelapses?view=settings">
+          Timelapse capture settings
+        </a>
+      </p>
       {policy.isPending && <p role="status">Loading the recording threshold…</p>}
       {policy.isError && (
         <>

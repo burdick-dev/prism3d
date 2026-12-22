@@ -2,6 +2,7 @@
 
 use sha2::Digest;
 use sha2::Sha256;
+use tokio::time::{Instant, timeout_at};
 use url::Url;
 use uuid::Uuid;
 
@@ -222,20 +223,42 @@ pub(in crate::printers) async fn of_printer(
         .and_then(|saved| select(saved, cameras, purpose)))
 }
 
-/// Read the revision and the target from the same database row. Retain
-/// only the revision with the captured image, never its credentials.
+/// Read the revision and target together. Discovered cameras are for interactive viewing only.
+async fn automatic_still(
+    pool: &sqlx::PgPool,
+    cameras: &Cameras,
+    printer: Uuid,
+) -> Option<(Uuid, Source)> {
+    let saved = store::camera(pool, printer).await.ok()??;
+    let revision = saved.external.still_revision;
+    let source = select(saved, cameras, Purpose::Still)?;
+    (!source.discovered()).then_some((revision, source))
+}
+
+/// Retain only the revision with the captured image, never its credentials.
 pub(in crate::printers) async fn finish_frame(
     pool: &sqlx::PgPool,
     cameras: &Cameras,
     printer: Uuid,
 ) -> Option<(Uuid, bytes::Bytes)> {
-    let saved = store::camera(pool, printer).await.ok()??;
-    let revision = saved.external.still_revision;
-    let source = select(saved, cameras, Purpose::Still)?;
-    if source.discovered() {
+    let (revision, source) = automatic_still(pool, cameras, printer).await?;
+    Some((revision, cameras.snapshot(&source).await.ok()?))
+}
+
+/// Only a picture published after this layer was requested can represent it.
+pub(in crate::printers) async fn layer_frame(
+    pool: &sqlx::PgPool,
+    cameras: &Cameras,
+    printer: Uuid,
+    revision: Uuid,
+) -> Option<bytes::Bytes> {
+    let triggered = Instant::now();
+    let lookup = automatic_still(pool, cameras, printer);
+    let (current, source) = timeout_at(triggered + super::WAIT, lookup).await.ok()??;
+    if current != revision {
         return None;
     }
-    Some((revision, cameras.snapshot(&source).await.ok()?))
+    cameras.fresh_snapshot(&source, triggered).await
 }
 
 pub(super) fn builtin(saved: &store::CameraSource, cameras: &Cameras) -> Option<Source> {

@@ -195,7 +195,7 @@ async fn invalid_scopes_labels_and_lifetimes_are_refused_without_echoing_input()
     assert_eq!(tokens(&app).await, json!([]));
 }
 
-async fn private_printer(db: &common::Database) -> Uuid {
+pub(super) async fn private_printer(db: &common::Database) -> Uuid {
     let profile = common::add_profile(&db.pool, "Private owner").await;
     sqlx::query_scalar(
         "with account as (

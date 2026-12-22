@@ -154,6 +154,10 @@ async fn run() -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
+    tokio::spawn(prism3d::run_timelapses(
+        state.pool.clone(),
+        state.sessions.clone(),
+    ));
     serve(listener, prism3d::router(state)).await
 }
 

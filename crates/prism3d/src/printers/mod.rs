@@ -37,6 +37,7 @@ mod session;
 mod status;
 mod store;
 mod temperatures;
+mod timelapses;
 mod usage;
 mod view;
 
@@ -61,6 +62,7 @@ pub(crate) use store::NewPrinter;
 pub use store::Printer;
 pub use store::list;
 pub(crate) use store::lock_idle;
+pub use timelapses::run_timelapses;
 
 /// A printer identity must come from its configured origin. Never forward
 /// printer credentials to a redirect destination or an environment proxy.

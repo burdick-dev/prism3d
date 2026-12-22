@@ -18,6 +18,7 @@ pub(super) struct Open {
     pub name: Option<String>,
     pub paused: bool,
     pub awaiting_flow: bool,
+    pub capture_layers: bool,
 }
 
 /// Evidence supplied only by an active history entry matching the live
@@ -70,6 +71,7 @@ pub(super) async fn correlate(
 pub(super) async fn open_job(pool: &PgPool, printer: Uuid) -> Result<Option<Open>, sqlx::Error> {
     sqlx::query_as(
         "select id, printer_job_id, name,
+                exists(select from timelapses where id=jobs.id and kind='layers' and state='capturing') as capture_layers,
                 recording_threshold is not distinct from 'first_flow' and recorded_at is null as awaiting_flow,
                 coalesce((select kind = 'paused' from job_events
                           where job_id = jobs.id and kind in ('paused', 'resumed')
@@ -126,6 +128,7 @@ pub(super) async fn insert_job(
     .fetch_one(&mut *tx)
     .await?;
     insert_event(&mut tx, id, "started").await?;
+    let capture_layers = super::timelapses::open(&mut tx, id).await?;
     // A door already open when the job starts is timed from the start, not from an earlier job.
     sqlx::query(
         "update printers set door_opened_at = CASE WHEN door_opened_at IS NOT NULL THEN now() END
@@ -145,6 +148,7 @@ pub(super) async fn insert_job(
         name: update.job_name.clone(),
         paused,
         awaiting_flow,
+        capture_layers,
     })
 }
 
@@ -168,10 +172,21 @@ pub(super) async fn event(pool: &PgPool, job: Uuid, kind: &str) -> Result<(), sq
 }
 
 /// Ends a job, with the event for how it ended when the printer said.
-pub(super) async fn close(pool: &PgPool, job: Uuid, end: Option<&str>) -> Result<(), sqlx::Error> {
+pub(super) async fn close(
+    pool: &PgPool,
+    job: Uuid,
+    end: Option<&str>,
+    continuous: bool,
+) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     if let Some(kind) = end {
         insert_event(&mut tx, job, kind).await?;
+        if continuous {
+            sqlx::query("update timelapses set confirmed_end=true where id=$1 and kind='bambu'")
+                .bind(job)
+                .execute(&mut *tx)
+                .await?;
+        }
     }
     sqlx::query(
         "update jobs set ended_at=now(), recorded_at=case
@@ -235,7 +250,7 @@ async fn insert_event(
 /// reports as ended used.
 pub(super) async fn last_ended(pool: &PgPool, printer: Uuid) -> Result<Option<Open>, sqlx::Error> {
     sqlx::query_as(
-        "select id, printer_job_id, name, false as paused,
+        "select id, printer_job_id, name, false as paused, false as capture_layers,
                 recording_threshold is not distinct from 'first_flow' and recorded_at is null as awaiting_flow
          from jobs \
          where printer_id = $1 and ended_at is not null order by ended_at desc limit 1",

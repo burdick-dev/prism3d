@@ -1,6 +1,6 @@
 //! The printer API. Every route here needs a session while sign-in is required.
 //!
-//! Writes take JSON only. A form post is a "simple" cross-site request that a browser sends
+//! Writes require JSON or (for audio uploads) a custom header. A form post is a "simple" cross-site request that a browser sends
 //! without asking, so accepting one would let any page on the network add or re-point a
 //! printer while sign-in is off.
 
@@ -51,6 +51,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/printers/events", get(events::stream))
         .merge(super::recording::routes())
         .merge(super::overlays::admin_routes())
+        .merge(super::timelapses::routes())
         .route("/api/printers/{id}", post(edit).delete(remove))
         .route(
             "/api/printers/{id}/bambu-check",

@@ -97,6 +97,12 @@ A test must not talk to a live workshop.
 
 Before relying on Projects' 3MF part storage, [check round-trips with real MakerWorld and Printables files](3mf-round-trip.md).
 
+## Timelapse checks
+
+With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --test camera timelapse` for loopback FTPS listing and download, layer capture against a fake Moonraker printer, container inspection, retiming, audio, range requests, admin access and render cancellation. The installed-codec cases use generated video and sound; a run without those tools is not evidence of real encoding. `bun test src/timelapses` from `web/` covers the user controls.
+
+Run `e2e/timelapses.spec.ts` in the [USB test-pattern sandbox](#usb-camera-check) with `PRISM3D_E2E_USB_PATTERN=true` for a four-layer mock print, real FFmpeg, the rotated MP4, a byte range and an edited copy. The regular scenarios cover desktop and phone settings and explicit review of ambiguous files. No physical printer, USB device or private account is required.
+
 ## Streaming overlay checks
 
 `cargo test --locked -p prism3d --test camera overlay_` exercises grant scope, expiry, revocation, stale previews, source replacement, recovery and active socket cutoff. The Moonraker WebRTC tests also join the existing peer from an overlay link. `e2e/streaming-overlays.spec.ts` checks desktop and phone settings and a transparent portrait output. The USB test-pattern scenario below additionally creates a real link, opens it in a signed-out Chromium context, checks the rotated picture and revokes the link during playback. This tests the browser source, not OBS Studio itself.

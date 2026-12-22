@@ -1,4 +1,5 @@
 mod files_tests;
+mod timelapse_tests;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -254,11 +255,9 @@ async fn open_files_and_capture_warning(
     let port = listener.local_addr().unwrap().port();
     let warned = Arc::new(AtomicBool::new(false));
     let subscriber = tracing_subscriber::registry().with(FtpsWarning(warned.clone()));
+    let trust = trust();
     let (files, ()) = timeout(WAIT, async {
-        tokio::join!(
-            ftps::Files::open("127.0.0.1", port, CODE, trust().files_config(SERIAL)),
-            peer
-        )
+        tokio::join!(ftps::Files::open(target("127.0.0.1"), &trust, port), peer)
     })
     .with_subscriber(subscriber)
     .await
@@ -305,25 +304,29 @@ async fn reply(stream: &mut FilesPeer, command: &str, response: &str) {
 async fn signed_in_files() -> (ftps::Files, FilesPeer) {
     let control = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = control.local_addr().unwrap().port();
+    let trust = trust();
+    let tls = acceptor(SERIAL);
     let (files, peer) = tokio::join!(
-        ftps::Files::open("127.0.0.1", port, CODE, trust().files_config(SERIAL)),
-        async {
-            let (tcp, _) = control.accept().await.unwrap();
-            let mut stream = BufReader::new(acceptor(SERIAL).accept(tcp).await.unwrap());
-            stream
-                .get_mut()
-                .write_all(b"220 Bambu FTP\r\n")
-                .await
-                .unwrap();
-            reply(&mut stream, "USER bblp", "331 password").await;
-            reply(&mut stream, &format!("PASS {CODE}"), "230 signed in").await;
-            reply(&mut stream, "PBSZ 0", "200 ok").await;
-            reply(&mut stream, "PROT P", "200 ok").await;
-            reply(&mut stream, "TYPE I", "200 ok").await;
-            stream
-        }
+        ftps::Files::open(target("127.0.0.1"), &trust, port),
+        files_peer(&control, &tls)
     );
     (files.expect("trusted control channel must sign in"), peer)
+}
+
+async fn files_peer(control: &TcpListener, tls: &TlsAcceptor) -> FilesPeer {
+    let (tcp, _) = control.accept().await.unwrap();
+    let mut stream = BufReader::new(tls.accept(tcp).await.unwrap());
+    stream
+        .get_mut()
+        .write_all(b"220 Bambu FTP\r\n")
+        .await
+        .unwrap();
+    reply(&mut stream, "USER bblp", "331 password").await;
+    reply(&mut stream, &format!("PASS {CODE}"), "230 signed in").await;
+    reply(&mut stream, "PBSZ 0", "200 ok").await;
+    reply(&mut stream, "PROT P", "200 ok").await;
+    reply(&mut stream, "TYPE I", "200 ok").await;
+    stream
 }
 
 async fn passive(peer: &mut FilesPeer, data: &TcpListener, code: u16) {

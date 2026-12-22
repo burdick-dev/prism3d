@@ -44,7 +44,8 @@ pub fn normalize_address(input: &str) -> Result<String, &'static str> {
     {
         return Err("address must be the PrusaLink host");
     }
-    let url = url::Url::parse(&with_scheme).map_err(|_| "address must be the PrusaLink host")?;
+    let url =
+        url::Url::parse(&with_scheme).map_err(|_invalid| "address must be the PrusaLink host")?;
     Ok(url.origin().ascii_serialization())
 }
 
@@ -52,7 +53,7 @@ pub fn normalize_address(input: &str) -> Result<String, &'static str> {
 pub async fn probe(http: &reqwest::Client, target: Target<'_>) -> Result<(), ProbeError> {
     let response = digest::send(http, Method::GET, target, "/api/version")
         .await
-        .map_err(|_| ProbeError::Unreachable)?;
+        .map_err(|_transport| ProbeError::Unreachable)?;
     match response.status() {
         status if status.is_success() => Ok(()),
         StatusCode::UNAUTHORIZED if target.secret.is_none() => Err(ProbeError::NeedsToken),
@@ -185,7 +186,7 @@ async fn get_json(
 async fn read_json(response: reqwest::Response) -> Result<Option<Value>, ()> {
     match response.status() {
         StatusCode::NO_CONTENT => Ok(None),
-        status if status.is_success() => response.json().await.map(Some).map_err(|_| ()),
+        status if status.is_success() => response.json().await.map(Some).map_err(|_unreadable| ()),
         _ => Err(()),
     }
 }
@@ -221,7 +222,7 @@ pub async fn control(
         .ok_or(ControlError::Refused)?;
     let response = digest::send(http, method, target, &format!("/api/v1/job/{id}{action}"))
         .await
-        .map_err(|_| ControlError::Unreachable)?;
+        .map_err(|_transport| ControlError::Unreachable)?;
     match response.status().as_u16() {
         200..=299 => Ok(()),
         400..=499 => Err(ControlError::Refused),

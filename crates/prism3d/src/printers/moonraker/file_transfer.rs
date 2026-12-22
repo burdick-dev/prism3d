@@ -28,7 +28,7 @@ impl<'a> FileTransfer<'a> {
     pub(in crate::printers) fn new(target: Target<'a>) -> Result<Self, Error> {
         // Existing LAN monitoring can use HTTP. A private toolpath may only
         // leave this host over authenticated TLS, even on a private subnet.
-        let origin = url::Url::parse(target.address).map_err(|_| Error::Unsupported)?;
+        let origin = url::Url::parse(target.address).map_err(|_invalid| Error::Unsupported)?;
         let loopback = match origin.host() {
             Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
             Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
@@ -44,7 +44,7 @@ impl<'a> FileTransfer<'a> {
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(15))
             .build()
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|_build_error| Error::Unavailable)?;
         Ok(Self { http, target })
     }
 
@@ -71,7 +71,7 @@ impl<'a> FileTransfer<'a> {
             .header("Cache-Control", "no-cache")
             .send()
             .await
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|_transport| Error::Unavailable)?;
         // Klipper settings include the entire configuration, not just heaters.
         // They never leave this probe or change the upload receipt budget.
         let limit = if slice.is_some() {
@@ -104,7 +104,7 @@ impl<'a> FileTransfer<'a> {
         let file = multipart::Part::stream_with_length(bytes, size)
             .file_name(filename.clone())
             .mime_str("application/octet-stream")
-            .map_err(|_| Error::Invalid)?;
+            .map_err(|_invalid_mime| Error::Invalid)?;
         let form = multipart::Form::new()
             .text("root", "gcodes")
             .text("print", "false")
@@ -115,7 +115,7 @@ impl<'a> FileTransfer<'a> {
             .multipart(form)
             .send()
             .await
-            .map_err(|_| Error::Unverified)?;
+            .map_err(|_transport| Error::Unverified)?;
         let receipt = json(response, StatusCode::CREATED, SMALL_RESPONSE).await?;
         check_receipt(&receipt, &filename, size)
     }
@@ -136,11 +136,15 @@ impl<'a> FileTransfer<'a> {
             .header("Cache-Control", "no-cache")
             .send()
             .await
-            .map_err(|_| Error::Unverified)?;
+            .map_err(|_transport| Error::Unverified)?;
         if response.status() != StatusCode::OK {
             return Err(Error::Unverified);
         }
-        while let Some(chunk) = response.chunk().await.map_err(|_| Error::Unverified)? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_transport| Error::Unverified)?
+        {
             expected = expected.strip_prefix(&chunk[..]).ok_or(Error::Unverified)?;
         }
         if !expected.is_empty() {
@@ -247,13 +251,17 @@ async fn json(mut response: Response, status: StatusCode, limit: usize) -> Resul
         return Err(Error::Unverified);
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| Error::Unverified)? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_transport| Error::Unverified)?
+    {
         if body.len() + chunk.len() > limit {
             return Err(Error::Unverified);
         }
         body.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&body).map_err(|_| Error::Unverified)
+    serde_json::from_slice(&body).map_err(|_malformed| Error::Unverified)
 }
 
 #[cfg(test)]

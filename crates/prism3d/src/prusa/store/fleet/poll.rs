@@ -150,7 +150,7 @@ impl Batch {
         binding
             .eligible(account.pool, account.profile, action, hardware)
             .await
-            .map_err(|_| Failure::Unavailable)
+            .map_err(|_api_error| Failure::Unavailable)
     }
 }
 

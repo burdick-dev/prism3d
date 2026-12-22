@@ -76,7 +76,9 @@ impl Connector {
                 .add_root_certificate(certificate.clone());
         }
         Ok(Transport {
-            client: client.build().map_err(|_| Failure::Unavailable)?,
+            client: client
+                .build()
+                .map_err(|_build_error| Failure::Unavailable)?,
             fixture: self.fixture.as_ref().map(|(address, _)| *address),
         })
     }

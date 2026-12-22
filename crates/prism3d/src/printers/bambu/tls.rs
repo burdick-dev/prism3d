@@ -108,8 +108,10 @@ impl BambuTrust {
         serial: &str,
         versions: &[&'static rustls::SupportedProtocolVersion],
     ) -> Arc<ClientConfig> {
-        // The rest of the service uses ring, and Bambu LAN printers do not offer PQ exchanges.
-        #[allow(deprecated)]
+        #[expect(
+            deprecated,
+            reason = "the rest of the service uses ring, and Bambu LAN printers do not offer post-quantum exchanges"
+        )]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let verifier = BambuCertificate {
             algorithms: provider.signature_verification_algorithms,

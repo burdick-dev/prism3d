@@ -52,8 +52,8 @@ fn parts(print: &Value) -> Vec<(u64, f64)> {
         .filter_map(|part| {
             let raw = part.get("id").and_then(bits)?;
             let id = packed(part.get("id")?)?;
-            let percent = part.get("state").and_then(bits)? & 0xFF;
-            (raw & 0xF == 0).then_some((id, percent as f64))
+            let [percent, ..] = part.get("state").and_then(bits)?.to_le_bytes();
+            (raw & 0xF == 0).then_some((id, f64::from(percent)))
         })
         .collect()
 }
@@ -124,7 +124,7 @@ pub(super) fn fans(print: &Value) -> Vec<Fan> {
     .enumerate()
     .filter_map(|(byte, (id, key))| {
         let percent = match gear {
-            Some(gear) => ((gear >> (8 * byte)) & 0xFF) as f64 / 255.0 * 100.0,
+            Some(gear) => f64::from(*gear.to_le_bytes().get(byte)?) / 255.0 * 100.0,
             None => {
                 let steps = print.get(*key).and_then(number)?;
                 if !(0.0..=15.0).contains(&steps) {
@@ -161,7 +161,7 @@ pub(super) fn set_fan(report: &Value, fan: &str, percent: u8) -> Result<Value, C
     {
         return Err(ControlError::Unsupported);
     }
-    let id: u8 = fan.parse().map_err(|_| ControlError::Unsupported)?;
+    let id: u8 = fan.parse().map_err(|_invalid| ControlError::Unsupported)?;
     if duct(print).is_some() && report::newer_protocol(report) {
         let tens = (percent + 5) / 10 * 10;
         return Ok(json!({"print": {

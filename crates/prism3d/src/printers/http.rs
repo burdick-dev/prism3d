@@ -155,7 +155,7 @@ async fn connect(
     let address = model
         .protocol
         .normalize_address(&body.address)
-        .map_err(|_| ApiError::Refused("address"))?;
+        .map_err(|_invalid| ApiError::Refused("address"))?;
     let target = Target {
         address: &address,
         username: None,
@@ -241,7 +241,7 @@ async fn edit(
     let address = existing
         .protocol
         .normalize_address(&body.address)
-        .map_err(|_| ApiError::Refused("address"))?;
+        .map_err(|_invalid| ApiError::Refused("address"))?;
     // Older PrusaLink rows can spell the same origin with host capitals
     // or an explicit default port. A label edit must not clear their history.
     let address = if existing.protocol == Protocol::PrusaLink

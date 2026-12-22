@@ -48,7 +48,10 @@ pub(super) async fn poll(url: &Url, peer: IpAddr, feed: &Feed) -> Failure {
 }
 
 async fn frame(request: RequestBuilder) -> Result<Bytes, Failure> {
-    let mut response = request.send().await.map_err(|_| Failure::Unreachable)?;
+    let mut response = request
+        .send()
+        .await
+        .map_err(|_transport| Failure::Unreachable)?;
     if response.status() != StatusCode::OK {
         return Err(Failure::Unreachable);
     }
@@ -60,7 +63,11 @@ async fn frame(request: RequestBuilder) -> Result<Bytes, Failure> {
         return Err(Failure::Unsupported);
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Unreachable)? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_transport| Failure::Unreachable)?
+    {
         if chunk.len() > MAX_BYTES - body.len() {
             return Err(Failure::Unsupported);
         }

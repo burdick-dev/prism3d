@@ -7,6 +7,7 @@ use sqlx::types::chrono::DateTime;
 
 use super::failed;
 use super::printers::{Key, identifier};
+use crate::numbers;
 
 const MAX_JPEG_BYTES: usize = 4 * 1024 * 1024;
 const MAX_METADATA_BYTES: usize = 16 * 1024;
@@ -108,11 +109,7 @@ fn timestamp(stamp: &str) -> Option<String> {
 
 fn seconds(number: &Number) -> Option<u64> {
     // Accept 4.0 as well as 4, without rounding integers through a float.
-    // u64::MAX rounds up to 2^64 as f64, so the upper bound is exclusive.
-    number.as_u64().or_else(|| {
-        let n = number.as_f64()?;
-        ((0.0..u64::MAX as f64).contains(&n) && n.fract() == 0.0).then_some(n as u64)
-    })
+    number.as_u64().or_else(|| numbers::whole(number.as_f64()?))
 }
 
 fn clean_jpeg(data: &str) -> Option<Vec<u8>> {

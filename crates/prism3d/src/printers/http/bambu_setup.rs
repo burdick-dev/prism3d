@@ -34,7 +34,7 @@ pub(super) async fn add_check(
 ) -> ApiResult<Json<Checked>> {
     let address = Protocol::Bambu
         .normalize_address(body.address.as_deref().unwrap_or_default())
-        .map_err(|_| ApiError::Refused("address"))?;
+        .map_err(|_invalid| ApiError::Refused("address"))?;
     check(
         Target {
             address: &address,
@@ -60,7 +60,7 @@ pub(super) async fn edit_check(
     check_revision(&existing, body.connection_revision)?;
     let address = Protocol::Bambu
         .normalize_address(body.address.as_deref().unwrap_or(&existing.address))
-        .map_err(|_| ApiError::Refused("address"))?;
+        .map_err(|_invalid| ApiError::Refused("address"))?;
     let token = edit_token(
         &existing,
         &address,

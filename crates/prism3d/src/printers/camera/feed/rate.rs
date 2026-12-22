@@ -73,7 +73,7 @@ impl Sampled {
             self.latest
                 .changed()
                 .await
-                .map_err(|_| Failure::Unreachable)?;
+                .map_err(|_closed| Failure::Unreachable)?;
             // Never delay a disconnect. At the deadline take the newest available picture.
             if self.due > Instant::now() {
                 tokio::select! {

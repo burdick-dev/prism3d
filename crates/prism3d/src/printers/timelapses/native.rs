@@ -35,7 +35,7 @@ async fn connection(
 ) -> Result<store::Connection, &'static str> {
     let saved = store::connection(pool, printer)
         .await
-        .map_err(|_| REPLACED)?
+        .map_err(unread)?
         .filter(|c| c.protocol == Protocol::Bambu)
         .ok_or(REPLACED)?;
     let valid: bool = sqlx::query_scalar(
@@ -47,8 +47,14 @@ async fn connection(
     .bind(saved.revision)
     .fetch_one(pool)
     .await
-    .map_err(|_| REPLACED)?;
+    .map_err(unread)?;
     if valid { Ok(saved) } else { Err(REPLACED) }
+}
+
+/// Logs why the saved connection could not be read. The clip is refused as if it had changed.
+fn unread(error: sqlx::Error) -> &'static str {
+    tracing::warn!(%error, "the printer connection of a timelapse was not read");
+    REPLACED
 }
 
 pub(super) async fn download(

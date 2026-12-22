@@ -173,8 +173,8 @@ async fn require_identity_tool(session: &RequestBuilder) -> Result<(usize, Adver
     for id in 2..2 + MAX_PAGES {
         let list = json!({"jsonrpc": "2.0", "id": id, "method": "tools/list", "params": params});
         let page = result(post(session, list).await?, id).await?;
-        let page: Catalogue =
-            serde_json::from_value(page).map_err(|_| unavailable("invalid tool catalogue"))?;
+        let page: Catalogue = serde_json::from_value(page)
+            .map_err(|_malformed| unavailable("invalid tool catalogue"))?;
         for tool in page.tools {
             advertised.record(tool)?;
         }
@@ -311,9 +311,9 @@ async fn bounded_result(response: Response, id: usize, limit: usize) -> Result<V
         "application/json" => serde_json::from_slice(
             &bounded(response, limit)
                 .await
-                .map_err(|_| unavailable("JSON response too large or interrupted"))?,
+                .map_err(|_failure| unavailable("JSON response too large or interrupted"))?,
         )
-        .map_err(|_| unavailable("malformed JSON response"))?,
+        .map_err(|_malformed| unavailable("malformed JSON response"))?,
         "text/event-stream" => event(response, id, limit).await?,
         _ => return Err(unavailable("unexpected response content type")),
     };
@@ -336,7 +336,7 @@ async fn event(mut response: Response, id: usize, limit: usize) -> Result<Value,
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|_| unavailable("stream interrupted"))?
+        .map_err(|_transport| unavailable("stream interrupted"))?
     {
         total += chunk.len();
         if total > limit {
@@ -368,8 +368,8 @@ fn event_line(line: &[u8], data: &mut Vec<u8>) -> Result<Option<Value>, Failure>
             tracing::debug!("Received Prusa MCP stream primer");
             return Ok(None);
         }
-        let message =
-            serde_json::from_slice(data).map_err(|_| unavailable("invalid stream JSON"))?;
+        let message = serde_json::from_slice(data)
+            .map_err(|_malformed| unavailable("invalid stream JSON"))?;
         data.clear();
         return Ok(Some(message));
     }

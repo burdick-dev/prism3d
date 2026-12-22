@@ -241,7 +241,10 @@ fn credential(value: &str) -> bool {
 }
 
 async fn send<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, Failure> {
-    let response = request.send().await.map_err(|_| Failure::Unavailable)?;
+    let response = request
+        .send()
+        .await
+        .map_err(|_transport| Failure::Unavailable)?;
     let status = response.status();
     match status {
         StatusCode::TOO_MANY_REQUESTS => return Err(retry::limited(&response)),
@@ -256,14 +259,15 @@ async fn send<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, Failure
     struct Outcome {
         error: Option<String>,
     }
-    let outcome: Outcome = serde_json::from_slice(&bytes).map_err(|_| Failure::Unavailable)?;
+    let outcome: Outcome =
+        serde_json::from_slice(&bytes).map_err(|_malformed| Failure::Unavailable)?;
     match outcome.error.as_deref() {
         Some("invalid_grant") => Err(Failure::Reconnect),
         Some("invalid_client" | "invalid_redirect_uri" | "invalid_client_metadata") => {
             Err(Failure::Registration)
         }
         None if status.is_success() => {
-            serde_json::from_slice(&bytes).map_err(|_| Failure::Unavailable)
+            serde_json::from_slice(&bytes).map_err(|_malformed| Failure::Unavailable)
         }
         _ => Err(Failure::Unavailable),
     }
@@ -271,7 +275,11 @@ async fn send<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, Failure
 
 async fn bounded(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, Failure> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Unavailable)? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_transport| Failure::Unavailable)?
+    {
         if bytes.len() + chunk.len() > limit {
             return Err(Failure::Unavailable);
         }

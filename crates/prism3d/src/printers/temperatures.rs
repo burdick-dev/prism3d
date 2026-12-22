@@ -8,6 +8,7 @@ use super::Protocol;
 use super::protocol::Control;
 use super::protocol::Heater;
 use super::status::Toolhead;
+use crate::numbers;
 
 /// Limits when the printer reports none, in degrees. A chamber's limit is its model's.
 const NOZZLE_LIMIT: f64 = 300.0;
@@ -78,7 +79,7 @@ pub fn check(
     if !rounded.is_finite() || rounded < 0.0 || rounded > limit {
         return Err(Refusal::OutOfRange);
     }
-    let target = rounded as u16;
+    let target = numbers::truncated::<u16>(rounded).ok_or(Refusal::OutOfRange)?;
     Ok(Control::SetTemperature {
         heater: which,
         target,

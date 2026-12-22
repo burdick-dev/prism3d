@@ -96,6 +96,8 @@ impl Dispatch<'_> {
         expected: &str,
     ) -> Result<(), Error> {
         let review = &self.0.review.as_ref().ok_or(Error::ReviewRequired)?.bed;
+        // No allocation is longer than `isize::MAX` bytes, so the length always converts.
+        let size = i64::try_from(self.0.bytes.len()).unwrap_or(i64::MAX);
         let result = sqlx::query(
             "update production_start_authorizations
              set result='started',reconciled_at=clock_timestamp(),acknowledged_at=clock_timestamp(),
@@ -104,7 +106,7 @@ impl Dispatch<'_> {
         )
         .bind(review.id)
         .bind(expected)
-        .bind(self.0.bytes.len() as i64)
+        .bind(size)
         .execute(&mut *guard)
         .await?;
         if result.rows_affected() != 1 {

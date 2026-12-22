@@ -78,7 +78,7 @@ impl Sessions {
         let tasks = self
             .tasks
             .lock()
-            .map_err(|_| SendError::Control(ControlError::Unreachable))?;
+            .map_err(|_poisoned| SendError::Control(ControlError::Unreachable))?;
         tasks
             .get(&id)
             .map(|handle| handle.commands.clone())
@@ -103,8 +103,8 @@ impl Sessions {
                 reply,
             }))
             .await
-            .map_err(|_| SendError::NotWatched)?;
-        answer.await.map_err(|_| SendError::NotWatched)?
+            .map_err(|_closed| SendError::NotWatched)?;
+        answer.await.map_err(|_closed| SendError::NotWatched)?
     }
 }
 

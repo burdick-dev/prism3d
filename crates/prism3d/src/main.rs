@@ -80,7 +80,7 @@ async fn run() -> Result<(), String> {
         .map_err(|error| format!("listening for printer changes failed: {error}"))?;
     let home_assistant = HomeAssistantMonitor::start(&pool)
         .await
-        .map_err(|_| "Home Assistant settings could not be loaded")?;
+        .map_err(|_load_error| "Home Assistant settings could not be loaded")?;
     let state = AppState {
         host: config
             .identity
@@ -113,37 +113,42 @@ fn host_diagnostic(error: StartupError) -> String {
     error.to_string()
 }
 
+/// Writes a command's answer to standard output, which is what the person who ran it reads.
+/// The service's own messages go to the log instead.
+fn answer(line: &str) -> Result<(), String> {
+    use std::io::Write;
+    writeln!(std::io::stdout().lock(), "{line}")
+        .map_err(|error| format!("Cannot write the answer: {error}"))
+}
+
 /// Deployment-only operations use the migrated workshop database, not the
 /// web listener. Never resume printers or emit a recovery code in server logs.
 async fn permissions_command(args: &[String]) -> Result<(), String> {
     use prism3d::permissions;
-    let url = env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
+    let url = env::var("DATABASE_URL").map_err(|_not_set| "DATABASE_URL is required")?;
     let pool = sqlx::PgPool::connect(&url)
         .await
-        .map_err(|_| "Cannot open workshop database")?;
+        .map_err(|_connect_error| "Cannot open workshop database")?;
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["permissions", "list"] => {
             let roster = permissions::roster(&pool)
                 .await
                 .map_err(|e| e.to_string())?;
-            println!(
-                "{}",
-                serde_json::to_string(&roster).map_err(|e| e.to_string())?
-            );
+            answer(&serde_json::to_string(&roster).map_err(|e| e.to_string())?)?;
         }
         ["permissions", "nominate", id] => {
-            let id = uuid::Uuid::parse_str(id).map_err(|_| "Expected a profile UUID")?;
+            let id = uuid::Uuid::parse_str(id).map_err(|_invalid| "Expected a profile UUID")?;
             permissions::nominate(&pool, id)
                 .await
                 .map_err(|e| e.to_string())?;
-            println!("Nomination saved. The selected profile must sign in again.");
+            answer("Nomination saved. The selected profile must sign in again.")?;
         }
         ["permissions", "recover-admin"] => {
             let code = permissions::recovery_code(&pool)
                 .await
                 .map_err(|e| e.to_string())?;
-            println!("{code}");
+            answer(&code.to_string())?;
         }
         _ => {
             return Err(

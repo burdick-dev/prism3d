@@ -60,9 +60,11 @@ impl RemoteSdp {
             ));
         }
         let mut bytes = Vec::new();
-        session.write(&mut bytes).map_err(|_| Error::Invalid)?;
+        session
+            .write(&mut bytes)
+            .map_err(|_write_error| Error::Invalid)?;
         Ok(Negotiated {
-            text: String::from_utf8(bytes).map_err(|_| Error::Invalid)?,
+            text: String::from_utf8(bytes).map_err(|_not_utf8| Error::Invalid)?,
             address: selected.map(|(_, port)| SocketAddr::new(peer, port)),
             formats,
         })
@@ -200,7 +202,7 @@ fn parse(text: &str) -> Result<Session, Error> {
     if text.contains('\0') || !text.starts_with("v=0\r\n") || text.lines().count() > 512 {
         return Err(Error::Invalid);
     }
-    let session = Session::parse(text.as_bytes()).map_err(|_| Error::Invalid)?;
+    let session = Session::parse(text.as_bytes()).map_err(|_parse_error| Error::Invalid)?;
     if session.origin.sess_id.is_empty() || session.times.is_empty() {
         return Err(Error::Invalid);
     }

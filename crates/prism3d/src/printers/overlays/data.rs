@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use super::super::{Printer, models};
+use crate::numbers;
 
 pub(super) fn shared(printer: &Printer, fields: &[String]) -> Value {
     let mut data = json!({});
@@ -33,7 +34,7 @@ pub(super) fn shared(printer: &Printer, fields: &[String]) -> Value {
             "progress" if status != "Preparing" => json!(
                 printer
                     .job_progress
-                    .map(|p| (p.clamp(0., 1.) * 100.).round() as u32)
+                    .and_then(|p| numbers::truncated::<u32>((p.clamp(0., 1.) * 100.).round()))
             ),
             "left" if matches!(status, "Printing" | "Paused") => json!(remaining(printer)),
             _ => continue,
@@ -99,5 +100,6 @@ fn remaining(printer: &Printer) -> Option<u64> {
         ((0.01..1.0).contains(&progress) && elapsed > 0.)
             .then(|| elapsed * (1. - progress) / progress)
     })?;
-    Some(seconds.round() as u64)
+    // A time left below zero reads as none left.
+    numbers::truncated(seconds.round().max(0.))
 }

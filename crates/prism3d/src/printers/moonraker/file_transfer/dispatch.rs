@@ -17,7 +17,7 @@ impl FileTransfer<'_> {
             .header("Cache-Control", "no-cache")
             .send()
             .await
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|_transport| Error::Unavailable)?;
         let body = json(response, StatusCode::OK, SMALL_RESPONSE).await?;
         next_id(&body["result"])
     }
@@ -28,7 +28,7 @@ impl FileTransfer<'_> {
             .json(&serde_json::json!({"filename":filename(transfer)}))
             .send()
             .await
-            .map_err(|_| Error::StartUncertain)?;
+            .map_err(|_transport| Error::StartUncertain)?;
         // The U1 can return a structured refusal even with HTTP 200.
         let body = json(response, StatusCode::OK, SMALL_RESPONSE).await?;
         if body != serde_json::json!({"result":"ok"}) {
@@ -62,7 +62,7 @@ fn next_id(result: &serde_json::Value) -> Result<String, Error> {
         return Err(Error::Conflict);
     }
     let id = job["job_id"].as_str().ok_or(Error::Unverified)?;
-    let n = i64::from_str_radix(id, 16).map_err(|_| Error::Unverified)?;
+    let n = i64::from_str_radix(id, 16).map_err(|_invalid| Error::Unverified)?;
     if n <= 0 || id != format!("{n:06X}") {
         return Err(Error::Unverified);
     }

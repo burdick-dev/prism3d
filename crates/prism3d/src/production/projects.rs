@@ -45,7 +45,7 @@ impl ArtifactStaging {
             .timeout(Duration::from_secs(310))
             .build()
             .map(Self)
-            .map_err(|_| Error::OriginalUnavailable)
+            .map_err(|_build_error| Error::OriginalUnavailable)
     }
 
     /// Acquire both pending references before committing local demand. A
@@ -131,7 +131,7 @@ impl ArtifactStaging {
         operation: &str,
     ) -> Result<[u8; 32], Error> {
         let digest = self.fetch(binding, operation, 256).await?;
-        serde_json::from_slice(&digest).map_err(|_| Error::OriginalUnavailable)
+        serde_json::from_slice(&digest).map_err(|_malformed| Error::OriginalUnavailable)
     }
 
     async fn fetch(
@@ -149,7 +149,7 @@ impl ArtifactStaging {
             .json(binding)
             .send()
             .await
-            .map_err(|_| Error::OriginalUnavailable)?;
+            .map_err(|_transport| Error::OriginalUnavailable)?;
         match response.status() {
             StatusCode::OK => {}
             StatusCode::NOT_FOUND => return Err(Error::Missing),
@@ -159,6 +159,6 @@ impl ArtifactStaging {
         }
         to_bytes(Body::from_stream(response.bytes_stream()), limit)
             .await
-            .map_err(|_| Error::OriginalUnavailable)
+            .map_err(|_transport| Error::OriginalUnavailable)
     }
 }

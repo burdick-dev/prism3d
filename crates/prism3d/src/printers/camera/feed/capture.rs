@@ -28,7 +28,7 @@ impl Cameras {
             Some(still) => still,
             None => tokio::time::timeout(WAIT, viewer.next_picture())
                 .await
-                .map_err(|_| Failure::Unreachable)??,
+                .map_err(|_elapsed| Failure::Unreachable)??,
         };
         still.picture().await.ok_or(Failure::Unsupported)
     }

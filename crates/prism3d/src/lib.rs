@@ -5,6 +5,7 @@ use sqlx::PgPool;
 mod app;
 mod home_assistant;
 mod jpeg;
+mod numbers;
 #[cfg(test)]
 mod permission_tests;
 mod printers;

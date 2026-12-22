@@ -9,6 +9,7 @@ use serde_json::json;
 use super::nozzle::current_extruder;
 use super::nozzle::extruder_count;
 use super::report;
+use crate::numbers;
 use crate::printers::motion::Refusal;
 use crate::printers::motion::STEPS;
 use crate::printers::protocol::Axis;
@@ -72,9 +73,10 @@ pub(super) fn jog(report: &Value, axis: Axis, distance: f64) -> Result<Value, Co
                 None if extruder_count(device) == 0 => 0,
                 None => return Err(ControlError::Motion(Refusal::Cold)),
             };
+            let length = numbers::truncated::<i64>(distance).ok_or(ControlError::Unsupported)?;
             return Ok(json!({"print": {
                 "sequence_id": "0", "command": "set_extrusion_length",
-                "extruder_index": index, "length": distance as i64
+                "extruder_index": index, "length": length
             }}));
         }
         return Ok(gcode(format!("M83 \nG0 E{distance:.1} F900\n")));
@@ -87,7 +89,7 @@ pub(super) fn jog(report: &Value, axis: Axis, distance: f64) -> Result<Value, Co
         };
         return Ok(json!({"print": {
             "sequence_id": "0", "command": "xyz_ctrl", "axis": letter.to_string(),
-            "dir": distance.signum() as i64, "mode": mode
+            "dir": if distance < 0.0 { -1 } else { 1 }, "mode": mode
         }}));
     }
     let speed = if axis == Axis::Z { 900 } else { 3000 };

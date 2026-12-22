@@ -177,7 +177,7 @@ impl Target {
             .body(bytes)
             .send()
             .await
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|_transport| Error::Unavailable)?;
         if response.status() != status {
             return Err(Error::Unavailable);
         }
@@ -197,7 +197,11 @@ impl Target {
             return Err(Error::Invalid);
         }
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| Error::Unavailable)? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_transport| Error::Unavailable)?
+        {
             if chunk.len() > MAX_BODY - body.len() {
                 return Err(Error::Invalid);
             }
@@ -239,7 +243,8 @@ impl CameraStreamer {
         // lifetime of an abandoned session on servers supporting timeout_s.
         let request = json!({"type":"request","iceServers":[],"keepAlive":false,"timeout_s":900});
         let response = self.0.json(request).await?;
-        let offer: Offer = serde_json::from_slice(&response).map_err(|_| Error::Invalid)?;
+        let offer: Offer =
+            serde_json::from_slice(&response).map_err(|_malformed| Error::Invalid)?;
         if offer.r#type != "offer" || offer.error.is_some() || !super::valid_uid(&offer.id) {
             return Err(Error::Invalid);
         }
@@ -258,7 +263,7 @@ impl Reply {
         description::local(local_sdp, MAX_JSON_REQUEST)?;
         let answer = json!({"type":"answer","id":self.id,"sdp":local_sdp});
         let response = self.target.json(answer).await?;
-        let ack: Value = serde_json::from_slice(&response).map_err(|_| Error::Invalid)?;
+        let ack: Value = serde_json::from_slice(&response).map_err(|_malformed| Error::Invalid)?;
         // ayufan returns {}; paxx returns {"type":"ok"} and also uses 200
         // for application errors such as an expired client ID.
         if ack == json!({}) || ack == json!({"type":"ok"}) {
@@ -277,7 +282,8 @@ impl Whep {
             .0
             .post(SDP, local_sdp.as_bytes().to_vec(), StatusCode::CREATED)
             .await?;
-        let remote = RemoteSdp::parse(String::from_utf8(answer).map_err(|_| Error::Invalid)?)?;
+        let remote =
+            RemoteSdp::parse(String::from_utf8(answer).map_err(|_not_utf8| Error::Invalid)?)?;
         Ok((remote, resource))
     }
 }

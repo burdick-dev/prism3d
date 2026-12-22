@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { SearchResult } from "./data/api";
 import { newId } from "./data/id";
-import { DISCOVER, LIBRARY, projectPath, WORKSPACE } from "./paths";
+import { DISCOVER, LIBRARY, projectPath, UPLOADS, WORKSPACE } from "./paths";
 
-export { DISCOVER, LIBRARY, WORKSPACE };
+export { DISCOVER, LIBRARY, UPLOADS, WORKSPACE };
 export const IMPORT_PROJECT = `${LIBRARY}/import`;
 export const ADD_DESIGN = "add-design";
 
@@ -19,6 +19,14 @@ export function projectId(path: string) {
   } catch {
     return null;
   }
+}
+
+export function uploadAddress(id: string) {
+  return `${UPLOADS}/${encodeURIComponent(id)}`;
+}
+
+export function uploadId(path: string) {
+  return /^\/workspace\/uploads\/([\w-]+)$/.exec(path)?.[1];
 }
 
 const pathAt = () => projectPath(window.location.pathname);
@@ -49,7 +57,7 @@ function inLibrary(path: string) {
   return path === LIBRARY || path.startsWith(`${LIBRARY}/`);
 }
 
-const lists = new Set([LIBRARY, WORKSPACE]);
+const lists = new Set([LIBRARY, WORKSPACE, UPLOADS]);
 
 function remember(positions: Map<string, ReturnPoint>, from: Visit, to: Visit, point: ReturnPoint) {
   // Cancelling a handoff returns to the project button. Keep the earlier

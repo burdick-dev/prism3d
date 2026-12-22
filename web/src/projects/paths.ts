@@ -2,6 +2,9 @@
 export const LIBRARY = "/library";
 export const DISCOVER = `${LIBRARY}/discover`;
 export const WORKSPACE = "/workspace";
+export const UPLOADS = `${WORKSPACE}/uploads`;
+
+export const inWorkspace = (path: string) => path === WORKSPACE || path.startsWith(`${WORKSPACE}/`);
 
 /** Resolve saved bookmarks without replacing their history entry, query or fragment. */
 export function projectPath(pathname: string) {
@@ -12,6 +15,6 @@ export function projectPath(pathname: string) {
 
 export function projectDestination(next: string) {
   const path = projectPath(next.split(/[?#]/, 1)[0]);
-  if (path === WORKSPACE) return "Workspace";
+  if (inWorkspace(path)) return "Workspace";
   if (path === LIBRARY || path.startsWith(`${LIBRARY}/`)) return "Library";
 }

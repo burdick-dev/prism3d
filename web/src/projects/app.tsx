@@ -7,8 +7,10 @@ import { ImportPage } from "./library/import-page";
 import { LibraryPage } from "./library/library-page";
 import { ProjectMissing } from "./library/parts";
 import { ProjectDetail } from "./library/project-detail";
-import { DISCOVER, IMPORT_PROJECT, LIBRARY, projectId, useProjectsLocation, WORKSPACE } from "./location";
+import { DISCOVER, IMPORT_PROJECT, LIBRARY, projectId, UPLOADS, useProjectsLocation } from "./location";
+import { inWorkspace } from "./paths";
 import { LibrarySections } from "./sections";
+import { PrintUploads } from "./uploads/page";
 import { Workspace } from "./workspace";
 import "./projects.css";
 
@@ -21,7 +23,7 @@ function Visit({ children }: { children: ReactNode }) {
 
 export function ProjectsApp({ standalone = false }: { standalone?: boolean }) {
   const location = useProjectsLocation();
-  const workspace = location.path === WORKSPACE;
+  const workspace = inWorkspace(location.path);
   const destination = workspace ? "Workspace" : "Library";
   useEffect(() => {
     document.title = `${destination} · ${standalone ? "Projects" : "Prism3D"}`;
@@ -29,16 +31,17 @@ export function ProjectsApp({ standalone = false }: { standalone?: boolean }) {
   return (
     <Shell current={destination} product={standalone ? "projects" : "prism3d"}>
       <Visit key={destination}>
-        <div className="projects">
-          {workspace ? (
-            <Workspace point={location.point} bookmark={location.importContext?.bookmark} onScope={location.onScope} />
-          ) : (
-            <LibraryRoute {...location} />
-          )}
-        </div>
+        <div className="projects">{workspace ? <WorkspaceRoute {...location} /> : <LibraryRoute {...location} />}</div>
       </Visit>
     </Shell>
   );
+}
+
+function WorkspaceRoute({ path, arrived, point, importContext, onScope }: ReturnType<typeof useProjectsLocation>) {
+  if (path === UPLOADS || path.startsWith(`${UPLOADS}/`)) {
+    return <PrintUploads path={path} focus={arrived} point={point} onScope={onScope} />;
+  }
+  return <Workspace point={point} bookmark={importContext?.bookmark} onScope={onScope} />;
 }
 
 function LibraryRoute(location: ReturnType<typeof useProjectsLocation>) {

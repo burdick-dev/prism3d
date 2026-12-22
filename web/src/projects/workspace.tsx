@@ -10,7 +10,15 @@ import { type Show, useDesignNavigation } from "./designs/navigation";
 import { DesignPage } from "./designs/page";
 import { LibraryReadFeedback } from "./library/parts";
 import { ProjectCover } from "./library/project-cover";
-import { type Bookmark, LIBRARY, projectAddress, type ReturnPoint, useReturnFocus, WORKSPACE } from "./location";
+import {
+  type Bookmark,
+  LIBRARY,
+  projectAddress,
+  type ReturnPoint,
+  UPLOADS,
+  useReturnFocus,
+  WORKSPACE,
+} from "./location";
 import { ProjectLink } from "./project-link";
 import "./workspace.css";
 
@@ -113,6 +121,9 @@ function WorkspaceHeader() {
       <nav aria-label="Workspace" className="project-chips">
         <ProjectLink className="project-chip" href={WORKSPACE} aria-current="page">
           My Designs
+        </ProjectLink>
+        <ProjectLink className="project-chip" href={UPLOADS}>
+          Print uploads
         </ProjectLink>
       </nav>
     </>

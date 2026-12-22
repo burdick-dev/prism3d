@@ -133,7 +133,7 @@ function GeneralSettings({
       <SettingsColumns>
         {localAdmin && <SignInSettings onPolicy={standalone ? onPolicy : undefined} />}
         <Appearance />
-        {ingress ? <HomeAssistantIdentity admin={admin} /> : <People />}
+        {!ingress && <People />}
         <PersonalIntegrations admin={admin} targeted={requested === "providers"} />
         {!standalone && <WorkshopAccounts targeted={requested === "accounts"} />}
         {localAdmin && <Network omitted={omitted} />}
@@ -143,23 +143,12 @@ function GeneralSettings({
   );
 }
 
-function HomeAssistantIdentity({ admin }: { admin: boolean }) {
-  return (
-    <section className="settings-card" aria-label="Home Assistant">
-      <SettingsHeading title="Home Assistant" scope="Workshop">
-        {admin
-          ? "Home Assistant manages sign-in. Home Assistant administrators are Filament Admins; other authorized users are Members."
-          : "Home Assistant manages sign-in. You are a Member here. A Home Assistant administrator decides who can open Filament."}
-      </SettingsHeading>
-    </section>
-  );
-}
-
 function PersonalIntegrations({ admin, targeted }: { admin: boolean; targeted: boolean }) {
   const { climate, invoiceAi } = useFilamentCapabilities();
+  const ingress = useHomeAssistantApp();
   return (
     <>
-      {admin && climate && <HomeAssistant />}
+      {climate && (admin || ingress) && <HomeAssistant admin={admin} />}
       {invoiceAi && <AiProviders targeted={targeted} />}
     </>
   );

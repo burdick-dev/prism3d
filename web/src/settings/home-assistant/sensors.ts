@@ -1,9 +1,8 @@
+import { placeRoleLabels, roles } from "../../filament/data/place-climate";
+
 export const roleLabel = {
   plug_state: "Plug state",
-  power: "Live power",
-  energy: "Cumulative energy",
-  humidity: "Humidity",
-  temperature: "Temperature",
+  ...placeRoleLabels,
 };
 
 export type Role = keyof typeof roleLabel;
@@ -22,10 +21,14 @@ export type Discovery = DiscoverySource & { devices: Device[] };
 
 export const sensorTypes = {
   power: { label: "Power meter / smart plug", roles: ["plug_state", "power", "energy"] },
-  climate: { label: "Climate sensor", roles: ["humidity", "temperature"] },
-} satisfies Record<string, { label: string; roles: Role[] }>;
+  climate: { label: "Place sensor", roles },
+} satisfies Record<string, { label: string; roles: readonly Role[] }>;
 
 export type SensorType = keyof typeof sensorTypes;
+
+export function sensorOptions(printers: boolean) {
+  return printers ? (["power", "climate"] as const) : (["climate"] as const);
+}
 
 export function rolesFor(device: Device, type: SensorType) {
   return sensorTypes[type].roles.map((kind) => ({

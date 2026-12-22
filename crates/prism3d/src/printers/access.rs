@@ -36,7 +36,6 @@ pub(crate) async fn authorize(
                 | "/api/printers/{id}/camera/snapshot"
                 | "/api/home-assistant/power/readings"
         ),
-        Method::POST if route == "/api/home-assistant/climate/readings" => true,
         // Each handler rechecks the specific printer before its effect.
         Method::POST
             if matches!(

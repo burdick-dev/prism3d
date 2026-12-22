@@ -1,26 +1,68 @@
-//! Persist the printer service's connection without returning its credential to clients.
+//! One source per installation. Only manually configured hosts persist a token.
 
+use prism3d_identity::ingress::Ingress;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-#[derive(sqlx::FromRow)]
-pub(super) struct Connection {
+#[derive(Clone, sqlx::FromRow)]
+pub struct Connection {
     pub url: String,
-    pub access_token: String,
+    #[sqlx(rename = "access_token", try_from = "String")]
+    pub(crate) auth: Auth,
 }
 
-#[derive(sqlx::FromRow)]
-pub(super) struct SavedConnection {
+#[derive(Clone)]
+pub(crate) enum Auth {
+    Manual(String),
+    Supervisor(Ingress),
+}
+
+impl From<String> for Auth {
+    fn from(token: String) -> Self {
+        Self::Manual(token)
+    }
+}
+
+impl Connection {
+    pub(crate) fn manual(url: String, token: String) -> Self {
+        Self {
+            url,
+            auth: Auth::Manual(token),
+        }
+    }
+
+    pub fn token(&self) -> Option<&str> {
+        match &self.auth {
+            Auth::Manual(token) => Some(token),
+            Auth::Supervisor(_) => None,
+        }
+    }
+}
+
+#[derive(Clone, sqlx::FromRow)]
+pub struct SavedConnection {
     #[sqlx(flatten)]
     pub credentials: Connection,
     pub source_id: Uuid,
     pub revision: Uuid,
 }
 
-pub(super) async fn load(pool: &PgPool) -> Result<Option<SavedConnection>, sqlx::Error> {
+pub async fn load(pool: &PgPool) -> Result<Option<SavedConnection>, sqlx::Error> {
     sqlx::query_as("select url, access_token, source_id, revision from home_assistant_connection")
         .fetch_optional(pool)
         .await
+}
+
+pub(crate) async fn current_source(
+    db: impl sqlx::PgExecutor<'_>,
+    revision: Uuid,
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "select source_id from home_assistant_connection where revision = $1 for share",
+    )
+    .bind(revision)
+    .fetch_optional(db)
+    .await
 }
 
 pub(super) async fn summary(pool: &PgPool) -> Result<Option<(String, Uuid)>, sqlx::Error> {
@@ -68,7 +110,7 @@ pub(super) async fn save(
              returning revision",
         )
         .bind(&connection.url)
-        .bind(&connection.access_token)
+        .bind(connection.token())
         .bind(revision)
         .fetch_optional(&mut *tx)
         .await
@@ -78,11 +120,23 @@ pub(super) async fn save(
              on conflict do nothing returning revision",
         )
         .bind(&connection.url)
-        .bind(&connection.access_token)
+        .bind(connection.token())
         .fetch_optional(&mut *tx)
         .await
     };
     let revision = result?.ok_or(WriteError::ConnectionChanged)?;
+    // A token rotation preserves source identity, not prior access to data.
+    if expected_revision.is_some()
+        && sqlx::query_scalar::<_, bool>(
+            "select to_regclass('place_sensor_observations') is not null",
+        )
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        sqlx::query("delete from place_sensor_observations")
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(revision)
 }
@@ -127,7 +181,7 @@ async fn climate_bound(tx: &mut PgConnection, source_id: Uuid) -> sqlx::Result<b
         .await
 }
 
-pub(super) fn is_power_source_violation(error: &sqlx::Error) -> bool {
+pub fn is_power_source_violation(error: &sqlx::Error) -> bool {
     error.as_database_error().and_then(|db| db.constraint())
         == Some("printer_power_bindings_source_fk")
 }

@@ -12,14 +12,17 @@ use support::Service;
 use support::service;
 use uuid::Uuid;
 
+mod meters;
+
 const CLIMATE: &str = "/api/filament/place-climate";
 const SOURCE: &str = "http://home-assistant.example:8123/workshop";
+const LOCAL_SOURCE: &str = "http://127.0.0.1:1";
 const OTHER_SOURCE: &str = "https://other-home-assistant.example";
 const SOURCE_ID: Uuid = Uuid::from_u128(1);
 const OTHER_SOURCE_ID: Uuid = Uuid::from_u128(2);
 const RETURN_SOURCE_ID: Uuid = Uuid::from_u128(3);
 
-// Set the values published by the printer service; its settings tests exercise source rotation.
+// Set the values published by the host; its settings tests exercise source rotation.
 async fn set_source<'e>(executor: impl sqlx::PgExecutor<'e>, source: &str, source_id: Uuid) {
     sqlx::query(
         "insert into home_assistant_connection (url, source_id, access_token) values ($1, $2, 'fixture-only') \
@@ -77,13 +80,68 @@ async fn detach(service: &Service, id: &str, binding: &Value) -> (u16, Value) {
 }
 
 #[tokio::test]
-async fn standalone_does_not_offer_workshop_climate_bindings() {
-    let service = support::standalone().await;
+async fn standalone_only_allows_a_local_admin_to_change_bindings() {
+    let (service, member) = support::local::with_member().await;
     let shelf = place(&service, "shelf").await;
-    assert_eq!(service.fetch(CLIMATE).await.status(), 404);
-    assert_eq!(put(&service, &shelf, device()).await.0, 404);
-    let binding = json!({ "revision": Uuid::new_v4() });
-    assert_eq!(detach(&service, &shelf, &binding).await.0, 404);
+    let mut sensor = device();
+    sensor["source"] = json!("supervisor");
+    assert_eq!(put(&service, &shelf, sensor.clone()).await.0, 422);
+    sensor["source"] = json!(LOCAL_SOURCE);
+    assert_stale_source(put(&service, &shelf, sensor.clone()).await);
+    set_source(&service.pool, LOCAL_SOURCE, SOURCE_ID).await;
+    let (status, saved) = put(&service, &shelf, sensor.clone()).await;
+    assert_eq!(status, 200, "{saved}");
+    let revision = saved["revision"].as_str().unwrap();
+    let url = service.url(&format!("{CLIMATE}/{shelf}?revision={revision}"));
+    for client in [member.client(0), support::workshop_client("admin")] {
+        for edit in [client.put(&url).json(&sensor), client.delete(&url)] {
+            assert_eq!(edit.send().await.unwrap().status(), 403);
+        }
+        let response = client.get(service.url(CLIMATE)).send().await.unwrap();
+        let body = response.json::<Value>().await.unwrap();
+        let binding = &body["bindings"][0];
+        assert_eq!(binding["entities"], sensor["entities"]);
+        for key in ["device_id", "device_name", "source"] {
+            assert_eq!(binding[key], "");
+        }
+    }
+    assert_eq!(service.get(CLIMATE).await, json!({"bindings": [saved]}));
+    assert_eq!(detach(&service, &shelf, &saved).await.0, 204);
+}
+
+#[tokio::test]
+async fn a_local_edit_or_unlink_cannot_outlive_the_admin_passkey() -> sqlx::Result<()> {
+    for method in [Method::PUT, Method::DELETE] {
+        let service = support::standalone().await;
+        let shelf = place(&service, "shelf").await;
+        let mut sensor = device();
+        sensor["source"] = json!(LOCAL_SOURCE);
+        set_source(&service.pool, LOCAL_SOURCE, SOURCE_ID).await;
+        let (status, saved) = put(&service, &shelf, sensor.clone()).await;
+        assert_eq!(status, 200, "{saved}");
+        let revision = saved["revision"].as_str().unwrap();
+        let url = format!("{CLIMATE}/{shelf}?revision={revision}");
+        // Admission still sees the passkey, but a verified write must wait for this delete.
+        let mut revoke = service.pool.begin().await?;
+        let blocker: i32 = sqlx::query_scalar(
+            "delete from passkeys where profile_id in
+             (select id from profiles where workshop_role = 'admin') returning pg_backend_pid()",
+        )
+        .fetch_one(&mut *revoke)
+        .await?;
+        let body = (method == Method::PUT).then_some(sensor);
+        let request = service.send(method, &url, body);
+        tokio::pin!(request);
+        tokio::select! {
+            response = &mut request => panic!("did not wait for revocation: {response:?}"),
+            _ = wait_until_blocked_by(&service.pool, blocker) => (),
+        }
+        revoke.commit().await?;
+        assert_eq!(request.await.0, 403);
+        let current = service.get(CLIMATE).await;
+        assert_eq!(current["bindings"][0]["revision"], revision);
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -195,11 +253,12 @@ async fn guarded_climate_edit_only_updates_the_matching_binding_revision() {
 }
 
 #[tokio::test]
-async fn competing_devices_cannot_both_bind_one_place() {
+async fn competing_devices_cannot_both_bind_the_same_roles_at_one_place() {
     let service = connected_service().await;
     let cabinet = place(&service, "cabinet").await;
     let mut other = device();
     other["device_id"] = json!("device-2");
+    other["entities"] = json!({"temperature":"sensor.other_temperature"});
     let (first, second) = tokio::join!(
         put(&service, &cabinet, device()),
         put(&service, &cabinet, other),
@@ -265,6 +324,9 @@ async fn a_switch_preserves_existing_bindings_but_refuses_old_source_saves() {
     wrong_address["source_id"] = json!(OTHER_SOURCE_ID);
     assert_stale_source(put(&service, &cabinet, wrong_address).await);
     assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved] }));
+    let guest = support::workshop_client("guest").get(service.url(CLIMATE));
+    let body: Value = guest.send().await.unwrap().json().await.unwrap();
+    assert_eq!(body, json!({ "bindings": [] }));
 }
 
 #[tokio::test]
@@ -365,7 +427,8 @@ async fn wait_until_blocked_by(pool: &PgPool, blocker: i32) -> i32 {
         loop {
             let blocked: Option<i32> = sqlx::query_scalar(
                 "select pid from pg_stat_activity \
-                 where wait_event_type = 'Lock' and $1 = any(pg_blocking_pids(pid))",
+                 where datname = current_database() and wait_event_type = 'Lock' \
+                 and $1 = any(pg_blocking_pids(pid))",
             )
             .bind(blocker)
             .fetch_optional(pool)
@@ -452,11 +515,9 @@ async fn deleting_a_place_removes_only_its_binding() {
 }
 
 #[tokio::test]
-async fn a_missing_place_a_dryer_and_used_up_cannot_bind_sensors() {
+async fn a_missing_place_and_used_up_cannot_bind_sensors() {
     let service = connected_service().await;
     assert_eq!(put(&service, "OOO", device()).await.0, 404);
-    let dryer = place(&service, "dryer").await;
-    assert_eq!(put(&service, &dryer, device()).await.0, 422);
     let used: String = sqlx::query_scalar(
         "insert into places (id, kind, name) values (gen_random_uuid(), 'used', 'Used up') \
          returning code",
@@ -523,6 +584,7 @@ async fn only_device_metadata_with_valid_sensor_ids_is_stored() {
             json!({ "temperature": "sensor.temperature", "humidity": "sensor.bad.id" }),
         ),
         ("source", json!("not a URL")),
+        ("source", json!("supervisor")),
         ("source", json!("ftp://home-assistant.example")),
         ("source", json!("https://user@home-assistant.example")),
         (

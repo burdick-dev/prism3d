@@ -1,22 +1,19 @@
-import type { Climate } from "../data/place-climate";
+import { useAccess } from "../../access";
+import { type Climate, placeRoleLabels } from "../data/place-climate";
 import "./climate.css";
 
 export function PlaceClimate({ climate }: { climate?: Climate }) {
-  if (!climate) return null;
+  const admin = useAccess().role === "admin";
+  if (!climate?.length) return null;
   return (
     <ul className="place-climate" aria-label="External climate">
-      {climate.humidity ? (
-        <li>
-          <span>Humidity</span>
-          <strong>{climate.humidity}</strong>
+      {climate.map(({ role, value, device }, index) => (
+        <li key={role}>
+          <span className={value === "Unavailable" ? undefined : "visually-hidden"}>{placeRoleLabels[role]} </span>
+          <strong>{value}</strong>
+          {admin && device && device !== climate[index + 1]?.device ? <small>{device}</small> : null}
         </li>
-      ) : null}
-      {climate.temperature ? (
-        <li>
-          <span>Temperature</span>
-          <strong>{climate.temperature}</strong>
-        </li>
-      ) : null}
+      ))}
     </ul>
   );
 }

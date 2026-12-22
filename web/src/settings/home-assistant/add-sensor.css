@@ -5,6 +5,19 @@
 
 .ha-device-dialog .dialog-body {
   padding: clamp(0.85rem, 4vw, 1.25rem);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.ha-device-dialog .ha-panel,
+.ha-device-dialog .ha-link-form,
+.ha-device-dialog .field {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ha-device-dialog .actions {
+  flex-wrap: wrap;
 }
 
 .ha-device-dialog h2 {

@@ -22,7 +22,7 @@ const SOURCE_CHANGED: ApiError = ApiError::CodedConflict {
     reason: "The Home Assistant address changed. Choose a device again.",
 };
 
-pub(super) fn routes() -> Router<AppState> {
+pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/settings/home-assistant/power", get(bindings))
         .route(

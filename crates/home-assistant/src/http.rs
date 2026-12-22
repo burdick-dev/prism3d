@@ -7,8 +7,8 @@ use axum::routing::{get, post};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{client, devices, monitor, store};
-use crate::app::AppState;
+use super::{Sensors, client, devices, monitor, store};
+use crate::Manual as AppState;
 use crate::error::{ApiError, ApiResult, internal};
 use crate::permissions::admin_write;
 
@@ -19,8 +19,7 @@ pub(crate) fn routes() -> Router<AppState> {
             get(show).put(save).delete(remove),
         )
         .route("/api/settings/home-assistant/test", post(test))
-        .route("/api/settings/home-assistant/devices", get(discover))
-        .merge(super::power::routes())
+        .route_layer(axum::middleware::from_fn(super::admin))
 }
 
 #[derive(Default, Serialize)]
@@ -234,10 +233,10 @@ async fn prepare(app: &AppState, draft: &Draft) -> ApiResult<PreparedConnection>
         if token.is_empty() {
             return Err(ApiError::Refused("Enter a Home Assistant access token."));
         }
-        return Ok(PreparedConnection::Draft(store::Connection {
+        return Ok(PreparedConnection::Draft(store::Connection::manual(
             url,
-            access_token: token.to_owned(),
-        }));
+            token.to_owned(),
+        )));
     }
     let mut current = app.home_assistant.lock().await;
     let connection = store::load(&app.pool)
@@ -278,22 +277,27 @@ fn write_error(what: &'static str) -> impl FnOnce(store::WriteError) -> ApiError
 }
 
 #[derive(Serialize)]
-struct Devices {
+pub(crate) struct Devices {
     source: String,
     source_id: Uuid,
     devices: Vec<devices::Device>,
 }
 
-async fn discover(State(app): State<AppState>) -> ApiResult<Json<Devices>> {
-    let saved = store::load(&app.pool)
-        .await
-        .map_err(internal("read Home Assistant connection"))?
-        .ok_or(ApiError::Conflict(
-            "Connect Home Assistant before choosing a device.",
-        ))?;
-    let devices = client::discover(&saved.credentials)
+pub(crate) async fn discover(State(app): State<Sensors>) -> ApiResult<Json<Devices>> {
+    let saved = app.connection().await?;
+    let mut devices = client::discover(&saved.credentials)
         .await
         .map_err(connection_error)?;
+    if !app.printers {
+        devices.retain_mut(devices::Device::retain_measurements);
+    }
+    if store::current_source(&app.pool, saved.revision)
+        .await
+        .map_err(internal("verify discovery source"))?
+        != Some(saved.source_id)
+    {
+        return Err(CONNECTION_CHANGED);
+    }
     Ok(Json(Devices {
         source: saved.credentials.url,
         source_id: saved.source_id,
@@ -301,7 +305,7 @@ async fn discover(State(app): State<AppState>) -> ApiResult<Json<Devices>> {
     }))
 }
 
-pub(super) fn connection_error(error: client::Error) -> ApiError {
+pub fn connection_error(error: client::Error) -> ApiError {
     match error {
         client::Error::Rejected => ApiError::Refused(error.reason()),
         _ => ApiError::Unavailable(error.reason()),

@@ -37,16 +37,17 @@ test("standalone ignores the printer filter without losing the inventory search"
   expect(screen.queryByRole("button", { name: /^In printers/ })).toBeNull();
 });
 
-test("standalone Places and place codes keep storage and manual drying without polling climate", async () => {
+test("standalone Places and place codes keep storage and manual drying without a linked sensor", async () => {
   const { api, user } = open("places", {
     "GET /api/filament/places": { body: places },
+    "GET /api/filament/place-climate": { body: { bindings: [] } },
     "GET /api/filament/reusable-spools": { body: { reusable_spools: [] } },
     [`GET /api/filament/places/${SHELF_A}`]: {
       body: { place: { ...places.places[0], path: "Shelf A" }, shelf: { ...shelf, groups: [] } },
     },
   });
   const link = await screen.findByRole("link", { name: "Shelf A" });
-  expect(api.sent("GET", "/api/filament/place-climate")).toEqual([]);
+  expect(api.sent("GET", "/api/filament/place-climate").length).toBeGreaterThan(0);
   expect(screen.queryByRole("heading", { name: "Printers" })).toBeNull();
   expect(screen.queryByText(/H2D Workshop|AMS units/)).toBeNull();
   expect(screen.getByRole("button", { name: /Record drying/ })).toBeTruthy();
@@ -59,7 +60,7 @@ test("standalone Places and place codes keep storage and manual drying without p
   expect(screen.getByRole("link", { name: "Print place code" }).getAttribute("href")).toBe(
     `/api/filament/labels/places/${SHELF_A}.pdf`,
   );
-  expect(api.sent("GET", "/api/filament/place-climate")).toEqual([]);
+  expect(screen.queryByRole("list", { name: "External climate" })).toBeNull();
   expect(api.sent("POST", "/api/home-assistant/climate/readings")).toEqual([]);
 });
 

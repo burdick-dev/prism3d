@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import { absentSensorRoute, assistant } from "./place-sensors";
 
 const desktop = { width: 1280, height: 900 };
 const phone = { width: 390, height: 844 };
@@ -10,7 +11,8 @@ export function watchAbsentServices(page: Page) {
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
     if (
-      /^\/api\/(printers|printer-models|projects|home-assistant|connected-accounts|prusa|settings\/home-assistant|filament\/(ai|printer-slot|rfid-tags|place-climate))\b/.test(
+      absentSensorRoute(pathname, false) ||
+      /^\/api\/(printers|printer-models|projects|connected-accounts|prusa|filament\/(ai|printer-slot|rfid-tags))\b/.test(
         pathname,
       )
     ) {
@@ -145,6 +147,8 @@ export async function memberSettings(page: Page) {
   await expect(keys.getByText("Phone", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create invite code" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^(People|Network|Sign-in)$/ })).toHaveCount(0);
+  await expect(assistant(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add sensor" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await personalSettings(page);
   await expect(page.getByRole("heading", { name: /^(Filament API clients|Spoolman-compatible API)$/ })).toHaveCount(0);

@@ -18,6 +18,9 @@ services:
     # The mocks share this service's network, so the browser reaches the sandbox issuer here.
     ports:
       - "127.0.0.1:9090:9090"
+    networks:
+      default:
+        aliases: [home-assistant]
     environment:
       PRISM3D_PROVIDERS_FILE: /etc/prism3d/providers.toml
       SANDBOX_CLIENT_SECRET: sandbox-secret
@@ -26,6 +29,9 @@ services:
         target: /etc/prism3d/providers.toml
   mocks:
     build: ./e2e/server
+    command: ["bun", "--preload", "/fixtures/home-assistant/manual.mjs", "server.ts"]
+    volumes:
+      - ./e2e/home-assistant:/fixtures/home-assistant:ro
     network_mode: service:prism3d
     depends_on:
       - prism3d

@@ -1,4 +1,5 @@
-import type { Places } from "../../filament/data/places";
+import type { PlaceCard, Places } from "../../filament/data/places";
+import { inPrinter } from "../../filament/data/printer-places";
 import type { Printer } from "../../workshop/data/printers";
 import { type Result, requestEmpty, requestJson } from "./api";
 import type { DiscoverySource, Role, SensorType } from "./sensors";
@@ -8,7 +9,7 @@ const paths = {
   climate: "/api/filament/place-climate",
 };
 
-export type Destination = { id: string; name: string };
+export type Destination = { id: string; name: string; kind?: PlaceCard["kind"] };
 export type EntityChoices = Partial<Record<Role, string>>;
 type LinkedEntities = Partial<Record<Role, string | null>>;
 
@@ -71,13 +72,15 @@ export function readPrinters(signal: AbortSignal): Promise<Result<Destination[]>
   return requestJson<Printer[]>("/api/printers", "Could not read printers.", { signal });
 }
 
-export async function readPlaces(signal: AbortSignal): Promise<Result<Destination[]>> {
+export async function readPlaces(signal: AbortSignal, printers: boolean): Promise<Result<Destination[]>> {
   const result = await requestJson<Places>("/api/filament/places", "Could not read filament places.", { signal });
   // A place is a sensor's target by its code.
   return mapped(result, ({ places }) =>
     places
-      .filter(({ kind }) => kind === "shelf" || kind === "cabinet" || kind === "ams" || kind === "external")
-      .map(({ code, name }) => ({ id: code, name })),
+      .filter(
+        ({ kind }) => kind === "shelf" || kind === "cabinet" || kind === "dryer" || (printers && inPrinter({ kind })),
+      )
+      .map(({ code, name, kind }) => ({ id: code, name, kind })),
   );
 }
 

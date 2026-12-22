@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
+import { useStandaloneFilament } from "../../filament/host";
 import { Banner } from "../../ui";
 import { ConnectionSummary } from "../saved-connection";
 import { SensorBindings } from "./sensor-bindings";
@@ -52,6 +53,7 @@ function canBrowse({ readError, status }: Editor) {
 
 function RemoveConnection({ revision, editor, close }: { revision: string; editor: Editor; close: () => void }) {
   const [error, setError] = useState<string | null>(null);
+  const product = useStandaloneFilament() ? "Filament" : "Prism3D";
   const busy = editor.pending === "remove";
   return (
     <ConfirmDialog
@@ -68,13 +70,22 @@ function RemoveConnection({ revision, editor, close }: { revision: string; edito
         editor.remove(revision, close, setError);
       }}
     >
-      Remove the saved Home Assistant address and token from Prism3D? Nothing is changed in Home Assistant.
+      Remove the saved Home Assistant address and token from {product}? Nothing is changed in Home Assistant.
     </ConfirmDialog>
   );
 }
 
 function StatusNotice({ state }: { state: Editor["status"]["state"] }) {
+  const standalone = useStandaloneFilament();
   if (state === "disconnected") {
+    if (standalone) {
+      return (
+        <Banner>
+          Readings from Home Assistant are paused. Your inventory keeps working. Filament keeps trying to reconnect;
+          nothing needs to be saved again.
+        </Banner>
+      );
+    }
     return (
       <Banner>
         Sensor readings and plug controls from Home Assistant may be unavailable. Prism3D will keep checking; nothing

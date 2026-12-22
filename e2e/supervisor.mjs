@@ -1,9 +1,11 @@
 // Bun supplies both the Core WebSocket and the streaming ingress proxy. Keep
 // the Supervisor credential on the private listener, never in the browser.
+import { homeAssistant, version } from "./home-assistant/core.mjs";
+
 const token = process.env.SUPERVISOR_TOKEN;
 if (!token) throw new Error("Missing disposable Supervisor token");
-const version = "2026.12.4";
 const sessions = new Map();
+const core = homeAssistant({ token, accounts: () => Array.from(sessions.values(), (session) => session.account) });
 
 Bun.serve({
   port: 80,
@@ -13,34 +15,17 @@ Bun.serve({
       if (request.headers.get("authorization") !== `Bearer ${token}`) return new Response(null, { status: 401 });
       return Response.json({ result: "ok", data: { supervisor: version } });
     }
-    if (pathname === "/core/websocket" && server.upgrade(request, { data: { authenticated: false } })) return;
+    if (pathname === "/core/websocket" && server.upgrade(request, { data: {} })) return;
     return new Response(null, { status: 404 });
   },
-  websocket: {
-    open(socket) {
-      socket.send(JSON.stringify({ type: "auth_required", ha_version: version }));
-    },
-    message(socket, message) {
-      const command = JSON.parse(message);
-      if (!socket.data.authenticated) {
-        if (command.type !== "auth" || command.access_token !== token) {
-          socket.send(JSON.stringify({ type: "auth_invalid", message: "Invalid access" }));
-          return socket.close();
-        }
-        socket.data.authenticated = true;
-        return socket.send(JSON.stringify({ type: "auth_ok", ha_version: version }));
-      }
-      if (command.type !== "config/auth/list") return socket.close();
-      const result = Array.from(sessions.values(), (session) => session.account);
-      socket.send(JSON.stringify({ type: "result", id: command.id, success: true, result }));
-    },
-  },
+  websocket: core.websocket,
 });
 
 // The forwarded group is a snapshot. Demote in Core first so a stale Admin
 // header reaches the real service, then let the test refresh the snapshot.
 function fixture(path) {
   const [, , action, id] = path.split("/");
+  if (action === "sensors") return core.control(id);
   if (action === "admin" || action === "member") {
     const group = action === "admin" ? "system-admin" : "system-users";
     const account = {

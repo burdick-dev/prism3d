@@ -1,6 +1,8 @@
 //! Use the Home Assistant WebSocket API. Keep credentials and protocol errors off the wire
 //! back to the browser.
 
+pub(crate) mod subscription;
+
 use std::time::Duration;
 
 use futures::{FutureExt, SinkExt, StreamExt};
@@ -21,7 +23,7 @@ const PONG_DEADLINE: Duration = Duration::from_secs(5);
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Error {
+pub enum Error {
     Rejected,
     RefusedUpgrade,
     Unreachable,
@@ -102,7 +104,7 @@ impl HeartbeatReply {
     }
 }
 
-pub(super) async fn discover(connection: &Connection) -> Result<Vec<Device>, Error> {
+pub async fn discover(connection: &Connection) -> Result<Vec<Device>, Error> {
     timeout(DEADLINE, async {
         let mut socket = authenticate(connection).await?;
         let registry = Registry {
@@ -117,16 +119,7 @@ pub(super) async fn discover(connection: &Connection) -> Result<Vec<Device>, Err
     .map_err(|_| Error::Unreachable)?
 }
 
-pub(super) async fn states(connection: &Connection) -> Result<Vec<State>, Error> {
-    timeout(DEADLINE, async {
-        let mut socket = authenticate(connection).await?;
-        state_snapshot(&mut socket, 1).await
-    })
-    .await
-    .map_err(|_| Error::Unreachable)?
-}
-
-pub(super) async fn device_readings(connection: &Connection) -> Result<DeviceReadings, Error> {
+pub async fn device_readings(connection: &Connection) -> Result<DeviceReadings, Error> {
     timeout(DEADLINE, async {
         let mut socket = authenticate(connection).await?;
         let entities = entity_registry(&mut socket, 1).await?;
@@ -139,19 +132,19 @@ pub(super) async fn device_readings(connection: &Connection) -> Result<DeviceRea
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum SwitchState {
+pub enum SwitchState {
     On,
     Off,
 }
 
 /// A switch whose registry owner and readable on/off state were verified on this connection.
-pub(super) struct VerifiedSwitch {
+pub struct VerifiedSwitch {
     socket: Socket,
     device_id: String,
     entity_id: String,
 }
 
-pub(super) struct SwitchCommand(Socket);
+pub struct SwitchCommand(Socket);
 
 const SWITCH_COMMAND_ID: u32 = 4;
 
@@ -232,6 +225,12 @@ async fn state_snapshot(socket: &mut Socket, id: u32) -> Result<Vec<State>, Erro
 }
 
 async fn authenticate(connection: &Connection) -> Result<Socket, Error> {
+    let token = match &connection.auth {
+        super::store::Auth::Manual(token) => token,
+        super::store::Auth::Supervisor(ingress) => {
+            return ingress.core_socket().await.map_err(|_| Error::Unreachable);
+        }
+    };
     let mut url =
         Url::parse(&format!("{}/api/websocket", connection.url)).map_err(|_| Error::Unreachable)?;
     let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
@@ -241,11 +240,7 @@ async fn authenticate(connection: &Connection) -> Result<Socket, Error> {
     if ready.kind != "auth_required" {
         return Err(Error::UnexpectedReply);
     }
-    send(
-        &mut socket,
-        json!({"type": "auth", "access_token": connection.access_token}),
-    )
-    .await?;
+    send(&mut socket, json!({"type": "auth", "access_token": token})).await?;
     let reply: Auth = receive(&mut socket).await?;
     match reply.kind.as_str() {
         "auth_ok" => Ok(socket),

@@ -40,14 +40,15 @@ async function openSensors() {
   return { user, dialog: within(await screen.findByRole("dialog")) };
 }
 
-test("device search matches names and areas within the chosen sensor type", async () => {
+test("place discovery includes dryer meters and matches devices by name or area", async () => {
   const api = homeAssistantApi(url);
   api.route(`GET ${devicesPath}`, { body: { devices, source, source_id: sourceId } });
   const { user, dialog } = await openSensors();
-  await user.click(dialog.getByRole("button", { name: "Climate sensor" }));
+  await user.click(dialog.getByRole("button", { name: "Place sensor" }));
   const search = dialog.getByRole("searchbox", { name: "Search devices" });
   expect(await dialog.findByRole("button", { name: /Cube shelf monitor/ })).toBeTruthy();
-  expect(dialog.queryByRole("button", { name: /H2D smart plug/ })).toBeNull();
+  expect(dialog.getByRole("button", { name: /H2D smart plug.*Live power, Cumulative energy/ })).toBeTruthy();
+  expect(dialog.queryByText(/Plug state/)).toBeNull();
   await user.type(search, "SHELF");
   expect(dialog.getByText("2 compatible devices")).toBeTruthy();
   await user.clear(search);
@@ -62,7 +63,7 @@ test("a selected device offers only its entities for each climate role", async (
   const api = homeAssistantApi(url);
   api.route(`GET ${devicesPath}`, { body: { devices, source, source_id: sourceId } });
   const { user, dialog } = await openSensors();
-  await user.click(dialog.getByRole("button", { name: "Climate sensor" }));
+  await user.click(dialog.getByRole("button", { name: "Place sensor" }));
   await user.click(await dialog.findByRole("button", { name: /Cube shelf monitor/ }));
   const humidity = within(dialog.getByRole("combobox", { name: /Humidity/ }));
   const temperature = within(dialog.getByRole("combobox", { name: /Temperature/ }));

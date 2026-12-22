@@ -139,7 +139,7 @@ pub(super) async fn lock_binding(
     .bind(revision)
     .bind(&saved.credentials.url)
     .bind(saved.source_id)
-    .bind(&saved.credentials.access_token)
+    .bind(saved.credentials.token())
     .fetch_optional(tx)
     .await
     .map(|found| found.is_some())

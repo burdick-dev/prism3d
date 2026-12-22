@@ -7,7 +7,9 @@ use crate::ids::uuid_id;
 mod replay_v1;
 mod units_v1;
 
+pub mod dispatch_v1;
 pub mod materials_v1;
+pub mod print_records_v1;
 pub mod usage_v1;
 
 uuid_id!(

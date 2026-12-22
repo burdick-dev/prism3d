@@ -27,7 +27,7 @@ export async function guestNavigation(page: Page) {
   const deepLink = "/settings?category=filament";
   const settings = await page.request.get(deepLink, { maxRedirects: 0 });
   expect(settings.status()).toBe(303);
-  expect(settings.headers().location).toBe(`/login?next=${encodeURIComponent(deepLink)}`);
+  expect(settings.headers()["location"]).toBe(`/login?next=${encodeURIComponent(deepLink)}`);
   await expect(page.getByRole("link", { name: /^(Printers|Library|Workspace|Settings)$/ })).toHaveCount(0);
   await expect(page.getByText("In printers", { exact: true })).toHaveCount(0);
   const about = page.getByRole("button", { name: "About Filament" });

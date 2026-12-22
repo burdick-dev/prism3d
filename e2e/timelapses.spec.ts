@@ -62,7 +62,7 @@ async function sample(page: Page, layer: number) {
   expect(response.ok()).toBe(true);
 }
 
-if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
+if (process.env["PRISM3D_E2E_USB_PATTERN"] === "true") {
   test("real layer capture, playback, range download and background render with the USB test pattern", async ({
     page,
   }) => {

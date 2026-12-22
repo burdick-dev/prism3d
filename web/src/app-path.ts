@@ -1,10 +1,10 @@
 /** Only the server's entry document selects the host and supplies its validated ingress path. */
 export function isIngress(): boolean {
-  return document.documentElement.dataset.filamentHost === "home-assistant";
+  return document.documentElement.dataset["filamentHost"] === "home-assistant";
 }
 
 function ingressPath(): string {
-  return isIngress() ? (document.documentElement.dataset.ingressPath ?? "") : "";
+  return isIngress() ? (document.documentElement.dataset["ingressPath"] ?? "") : "";
 }
 
 /** The logical pathname used by the router, never the session-specific ingress prefix. */

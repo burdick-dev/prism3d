@@ -7,10 +7,10 @@ export const filamentBrand = "Filament by Prism3D";
 type Build = { version?: string; revision?: string; published?: boolean; releaseTag?: string };
 
 const installedBuild: Build = {
-  version: import.meta.env.VITE_PRISM3D_VERSION,
-  revision: import.meta.env.VITE_PRISM3D_BUILD,
-  published: import.meta.env.VITE_PRISM3D_PUBLISHED === "true",
-  releaseTag: import.meta.env.VITE_PRISM3D_RELEASE_TAG,
+  version: import.meta.env["VITE_PRISM3D_VERSION"],
+  revision: import.meta.env["VITE_PRISM3D_BUILD"],
+  published: import.meta.env["VITE_PRISM3D_PUBLISHED"] === "true",
+  releaseTag: import.meta.env["VITE_PRISM3D_RELEASE_TAG"],
 };
 
 export function SidebarAbout({ build = installedBuild, filament = false }: { build?: Build; filament?: boolean }) {

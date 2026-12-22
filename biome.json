@@ -45,6 +45,7 @@
         "noNamespace": "error"
       },
       "complexity": {
+        "useLiteralKeys": "off",
         "noExcessiveCognitiveComplexity": {
           "level": "error",
           "options": {

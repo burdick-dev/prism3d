@@ -23,7 +23,7 @@ export const homeAssistantApp: Capabilities = { ...selfHosted, identity: "home-a
 /** The deployment selects the shell. An unavailable workshop API never changes the host. */
 export function filamentHost() {
   if (isIngress()) return homeAssistantApp;
-  return document.documentElement.dataset.filamentHost === "standalone" ? selfHosted : workshop;
+  return document.documentElement.dataset["filamentHost"] === "standalone" ? selfHosted : workshop;
 }
 
 export const FilamentHost = createContext(workshop);

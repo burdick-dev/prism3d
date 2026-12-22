@@ -14,6 +14,7 @@ function calibrationPhoto(data: Calibration, { preview, busy, error }: PlateActi
   const saved = data.references[0];
   if (saved)
     return { image: saved.image, alt: `Empty reference: ${saved.name}`, hint: `Saved reference: ${saved.name}. ` };
+  return undefined;
 }
 
 function areaChanged(area: Area, saved: Area) {

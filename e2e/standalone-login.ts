@@ -43,7 +43,7 @@ async function enroll(page: Page, action: "Set up" | "Join", name: string, code:
 
 async function setup(page: Page, code: string) {
   const root = await page.request.get("/", { maxRedirects: 0 });
-  expect(root.headers().location, "expected the standalone Filament host").toBe("/filament");
+  expect(root.headers()["location"], "expected the standalone Filament host").toBe("/filament");
   await page.goto("/");
   await expect(page.getByText("You have no spools yet.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Add a spool" })).toHaveCount(0);
@@ -186,7 +186,7 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
   browser,
   baseURL,
 }) => {
-  const setupCode = process.env.FILAMENT_SETUP_CODE;
+  const setupCode = process.env["FILAMENT_SETUP_CODE"];
   if (!setupCode || baseURL !== "http://localhost:18080") {
     throw new Error("Run standalone.config.ts with FILAMENT_SETUP_CODE from the disposable standalone service.");
   }

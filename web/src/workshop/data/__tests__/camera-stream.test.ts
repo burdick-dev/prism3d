@@ -53,19 +53,19 @@ class FakeMediaSource extends EventTarget {
 }
 
 const scope = globalThis as unknown as Record<string, unknown>;
-const saved = { WebSocket: scope.WebSocket, MediaSource: scope.MediaSource, objectUrl: URL.createObjectURL };
+const saved = { WebSocket: scope["WebSocket"], MediaSource: scope["MediaSource"], objectUrl: URL.createObjectURL };
 
 beforeEach(() => {
   FakeSocket.blocked = false;
   FakeMediaSource.full = false;
-  scope.WebSocket = FakeSocket;
-  scope.MediaSource = FakeMediaSource;
+  scope["WebSocket"] = FakeSocket;
+  scope["MediaSource"] = FakeMediaSource;
   URL.createObjectURL = () => "blob:camera";
 });
 
 afterEach(() => {
-  scope.WebSocket = saved.WebSocket;
-  scope.MediaSource = saved.MediaSource;
+  scope["WebSocket"] = saved.WebSocket;
+  scope["MediaSource"] = saved.MediaSource;
   URL.createObjectURL = saved.objectUrl;
 });
 

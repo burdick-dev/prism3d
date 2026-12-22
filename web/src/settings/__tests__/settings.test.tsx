@@ -32,13 +32,13 @@ async function shown() {
 describe("appearance settings", () => {
   afterEach(() => {
     localStorage.removeItem("prism3d.appearance");
-    delete document.documentElement.dataset.colorScheme;
+    delete document.documentElement.dataset["colorScheme"];
   });
 
   test("applies a saved dark appearance before Settings is opened", () => {
     localStorage.setItem("prism3d.appearance", "dark");
     startAppearance();
-    expect(document.documentElement.dataset.colorScheme).toBe("dark");
+    expect(document.documentElement.dataset["colorScheme"]).toBe("dark");
   });
 
   test("can change the current theme when the browser blocks storage", async () => {
@@ -56,7 +56,7 @@ describe("appearance settings", () => {
 
       await userEvent.setup().click(screen.getByRole("radio", { name: "Dark" }));
       expect(screen.getByRole("radio", { name: "Dark", checked: true })).toBeTruthy();
-      expect(document.documentElement.dataset.colorScheme).toBe("dark");
+      expect(document.documentElement.dataset["colorScheme"]).toBe("dark");
     } finally {
       Object.defineProperty(window, "localStorage", original);
     }

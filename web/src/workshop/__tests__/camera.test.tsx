@@ -45,17 +45,17 @@ class FakeMediaSource {
 }
 
 const scope = globalThis as unknown as Record<string, unknown>;
-const saved = { WebSocket: scope.WebSocket, MediaSource: scope.MediaSource };
+const saved = { WebSocket: scope["WebSocket"], MediaSource: scope["MediaSource"] };
 
 beforeEach(() => {
   FakeSocket.opened = [];
-  scope.WebSocket = FakeSocket;
-  scope.MediaSource = FakeMediaSource;
+  scope["WebSocket"] = FakeSocket;
+  scope["MediaSource"] = FakeMediaSource;
 });
 
 afterEach(() => {
-  scope.WebSocket = saved.WebSocket;
-  scope.MediaSource = saved.MediaSource;
+  scope["WebSocket"] = saved.WebSocket;
+  scope["MediaSource"] = saved.MediaSource;
 });
 
 function workshop(overrides: Partial<Printer>) {

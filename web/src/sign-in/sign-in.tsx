@@ -162,7 +162,7 @@ function JoinForm({ choices, next }: { choices: SignInChoices; next: string }) {
   const verb = choices.setup ? "Set up" : "Join";
   function submit(event: FormEvent<HTMLFormElement>) {
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    if (!(submitter instanceof HTMLElement) || submitter.dataset.passkey === undefined) return;
+    if (!(submitter instanceof HTMLElement) || submitter.dataset["passkey"] === undefined) return;
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void run(() => joinWithPasskey(String(form.get("code") ?? ""), String(form.get("name") ?? "")));

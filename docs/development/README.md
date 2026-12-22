@@ -417,7 +417,7 @@ For example, plates 2 and 7 share one original ZIP. Give each request and each e
 
 The Library preview follows holds, pins and recorded inputs through edit parents and input dependencies. Snapshots retain their frozen selections and dependencies independently. A move preserves revision IDs. These are logical references, not a count of reclaimable blobs. Identical bytes do not share permissions or pins.
 
-Incomplete uploads publish no artifact. Committed standalone uploads follow [upload retention](#upload-retention-and-recovery), which ends access without deleting anything. There is no physical cleanup operation yet. A released reference, a false `protected` value, a `removed` upload or an `outside` preview must never be treated as permission to delete bytes. See [ADR 0023](../adr/0023-project-app.md#standalone-artifacts-and-print-retention).
+Incomplete uploads publish no artifact. Committed standalone uploads follow [upload retention](#upload-retention-and-recovery), which ends access first. [Cleanup](#removing-unused-files) then deletes only bytes that no record at that location uses. A released reference, a false `protected` value, a `removed` upload or an `outside` preview is never permission to delete bytes by itself. See [ADR 0023](../adr/0023-project-app.md#standalone-artifacts-and-print-retention).
 
 ### Project snapshots
 

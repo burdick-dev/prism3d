@@ -19,6 +19,8 @@ mod h264;
 mod overlay_access;
 #[path = "camera/overlay_tokens.rs"]
 mod overlay_tokens;
+#[path = "camera/plate_check.rs"]
+mod plate_check;
 #[path = "camera/rotation.rs"]
 mod rotation;
 #[path = "camera/timelapse_edits.rs"]

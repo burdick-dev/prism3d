@@ -38,6 +38,29 @@ fn only_the_selected_input_is_opened() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_frame_split_across_a_check_cannot_represent_the_plate() {
+    let (mut camera, output) = tokio::io::duplex(4096);
+    let feed = Feed::new();
+    let mut capture = Box::pin(frames(output, &feed, async { true }));
+    let first = jpeg(20);
+    camera.write_all(&first[..100]).await.unwrap();
+    assert!(futures::poll!(&mut capture).is_pending());
+    tokio::time::advance(std::time::Duration::from_millis(1)).await;
+    let mut check = Box::pin(feed.picture_after(Instant::now()));
+    tokio::time::advance(std::time::Duration::from_millis(1)).await;
+    camera.write_all(&first[100..]).await.unwrap();
+    assert!(futures::poll!(&mut capture).is_pending());
+    assert!(futures::poll!(&mut check).is_pending());
+    let next = jpeg(180);
+    camera.write_all(&next).await.unwrap();
+    assert!(futures::poll!(&mut capture).is_pending());
+    assert_eq!(
+        timeout(WAIT, check).await.unwrap().unwrap().jpeg().unwrap(),
+        next
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn split_markers_and_back_to_back_frames_reach_viewers_and_the_latest_still() {
     let first = jpeg(20);
     let second = jpeg(180);

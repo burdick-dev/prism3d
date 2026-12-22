@@ -149,6 +149,7 @@ export function PrinterCardFrame({
   const readingsId = useId();
   const showDetails = disclosure?.expanded ?? true;
   const { shared, connection } = useConnectionMenu(printer);
+  const local = useLocalMatch(printer.id)?.local ?? ("snapshot" in printer ? undefined : printer);
   const menu = shared ?? actions;
   return (
     <article className={`card ${state}`} aria-label={printer.name}>
@@ -167,6 +168,7 @@ export function PrinterCardFrame({
           {menu?.onEdit || connection ? (
             <CardMenu
               name={printer.name}
+              platePrinter={menu?.onEdit && local?.id}
               onEdit={menu?.onEdit}
               onRemove={menu?.onEdit && menu.onRemove}
               shared={!!shared}

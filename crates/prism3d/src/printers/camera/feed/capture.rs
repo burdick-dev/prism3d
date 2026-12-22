@@ -41,7 +41,8 @@ impl Cameras {
         timeout_at(triggered + WAIT, async {
             // Keep the camera open without retaining the full-rate viewer's head or queue.
             let watch = self.watch(source).watch;
-            watch.feed.picture_after(triggered).await?.picture().await
+            // Keep H.264 conversion bounded even if the caller disconnects.
+            watch.feed.picture_after(triggered).await?.sample().await
         })
         .await
         .ok()?

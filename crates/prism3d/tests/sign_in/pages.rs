@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn a_timelapse_page_needs_an_admin_even_in_an_open_workshop() {
+async fn printer_photo_pages_need_an_admin_even_in_an_open_workshop() {
     let db = common::database().await;
     let provider = common::test_provider();
     let member = common::session_cookie(&db.pool, provider.id).await;
@@ -12,16 +12,26 @@ async fn a_timelapse_page_needs_an_admin_even_in_an_open_workshop() {
         ..Options::default()
     };
     let app = common::serve_with(&db.pool, options).await;
-    let path = format!("{}/timelapses", app.url);
-    let guest = fetch(path.clone(), None).await;
-    assert_eq!(guest.status(), 303);
-    assert_eq!(location(&guest), "/login?next=/timelapses");
-    assert_eq!(fetch(path.clone(), Some(&member)).await.status(), 403);
-    let allowed = fetch(path.clone(), Some(&admin)).await;
-    assert_eq!(allowed.status(), 200);
-    assert_eq!(allowed.text().await.unwrap(), "Timelapse shell");
+    for page in [
+        "/timelapses".to_owned(),
+        format!("/plate-check/{}", Uuid::new_v4()),
+    ] {
+        let path = format!("{}{page}", app.url);
+        let guest = fetch(path.clone(), None).await;
+        assert_eq!(guest.status(), 303);
+        assert_eq!(location(&guest), format!("/login?next={page}"));
+        assert_eq!(fetch(path.clone(), Some(&member)).await.status(), 403);
+        let allowed = fetch(path, Some(&admin)).await;
+        assert_eq!(allowed.status(), 200);
+        assert_eq!(allowed.text().await.unwrap(), "Timelapse shell");
+    }
     db.pool.close().await;
-    assert_eq!(fetch(path, Some(&admin)).await.status(), 500);
+    assert_eq!(
+        fetch(format!("{}/timelapses", app.url), Some(&admin))
+            .await
+            .status(),
+        500
+    );
 }
 
 #[tokio::test]

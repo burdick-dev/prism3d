@@ -58,7 +58,8 @@ export function CameraSharing() {
   return (
     <p className="hint">
       Anyone in this workshop who can see this printer can see its camera. Images from USB cameras and URLs you enter
-      may be shared as finish photos. Camera addresses aren’t shown to viewers.
+      may be shared as finish photos. Camera addresses aren’t shown to viewers. Changing the printer connection, camera,
+      snapshot URL or rotation resets plate calibration and removes its reference photos.
     </p>
   );
 }

@@ -6,6 +6,7 @@ import { type FocusEvent, type KeyboardEvent, useRef, useState } from "react";
  */
 export function CardMenu({
   name,
+  platePrinter,
   defaultOpen = false,
   onEdit,
   onRemove,
@@ -13,6 +14,7 @@ export function CardMenu({
   shared,
 }: {
   name: string;
+  platePrinter?: string;
   defaultOpen?: boolean;
   onEdit?: () => void;
   onRemove?: () => void;
@@ -64,6 +66,11 @@ export function CardMenu({
               <button type="button" onClick={() => choose(onEdit)}>
                 {shared ? "Edit PrusaLink" : "Edit printer"}
               </button>
+            </li>
+          )}
+          {platePrinter && (
+            <li>
+              <a href={`/plate-check/${platePrinter}`}>Plate check</a>
             </li>
           )}
           {connection && (

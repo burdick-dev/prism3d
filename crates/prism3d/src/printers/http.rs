@@ -61,6 +61,7 @@ pub fn routes() -> Router<AppState> {
         .merge(recovery::routes())
         .route("/api/printers/{id}/history", get(history))
         .route("/api/printers/{id}/plate-cleared", post(plate::cleared))
+        .merge(super::plate_check::routes())
         .route("/api/printer-models", get(printer_models))
         .merge(camera::routes())
         .merge(plate_image::routes())

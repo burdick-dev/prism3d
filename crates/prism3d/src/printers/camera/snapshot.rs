@@ -29,7 +29,8 @@ pub(super) async fn poll(url: &Url, peer: IpAddr, feed: &Feed) -> Failure {
         return Failure::Unreachable;
     };
     loop {
-        let next = Instant::now() + PERIOD;
+        let started = Instant::now();
+        let next = started + PERIOD;
         let mut request = http.get(bare.clone()).header(header::ACCEPT, "image/jpeg");
         if let Some((name, password)) = &user {
             request = request.basic_auth(name, Some(password));
@@ -39,7 +40,7 @@ pub(super) async fn poll(url: &Url, peer: IpAddr, feed: &Feed) -> Failure {
             Ok(Err(failure)) => return failure,
             Err(_) => return Failure::Unreachable,
         };
-        feed.keep_still(Still::Jpeg(bytes.clone()));
+        feed.keep_since(started, Still::Jpeg(bytes.clone()));
         feed.send(Piece::Frame { bytes, key: true }, Keep::After(0));
         // A slow camera cannot accumulate ticks or overlap another request.
         sleep_until(next).await;

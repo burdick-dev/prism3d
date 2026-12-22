@@ -515,6 +515,18 @@ The relay waits up to ten seconds for a new frame, sharing any existing reader. 
 
 Migration `0062` adds `camera_rotation` to the shared printer. Add/edit accepts numeric `0`, `90`, `180` or `270`; omit to preserve, or send `null` to clear. Viewers receive an explicit angle independently of the camera's own orientation and revisions. Rotation only changes presentation. See [testing and rotating a camera](../guides/discover.md#test-and-rotate-a-shared-camera).
 
+## Advisory plate checks
+
+The [plate check](../guides/discover.md#check-a-build-plate) at `/plate-check/{id}` and `GET` and `POST /api/printers/{id}/plate-check` require a workshop Admin. `GET` returns the shared printer name, calibration revision, clockwise outline (normalized coordinates in the rotated view) and reference JPEGs as data URLs. It does not open a camera.
+
+Send JSON with `revision` and `action`:
+
+- `preview` waits for a newly published frame from the configured still source. Its `token` identifies that exact photo for `add`. Only the latest preview per printer is available, in memory for five minutes at most (16 previews across the workshop). Another preview, a calibration edit or a restart can invalidate it sooner.
+- `add` needs `token`, `confirmed: true`, `name` (1–40 characters) and `area` (four `[x,y]` pairs). `area` alone updates the outline; `remove` needs the reference `id`. Writes serialize on the printer row. Migration `0066` stores the calibration. The API accepts up to five references per printer, each re-encoded at up to 960 pixels on its longest side and limited to 1 MiB. Changing the address, serial, model, still revision or effective rotation resets calibration. Deleting the printer cascades to the photos.
+- `check` compares a new image against compatible references. Inside the selected region on a 160 × 100 grid, the comparison compensates for a median brightness shift, counts clustered differences and uses the smallest changed fraction, breaking ties by total color distance. Eight clustered cells or more than 0.2% flags a possible obstruction; above 24% it reports an unreliable view. Lighting, contrast and aspect ratio can also prevent a comparison. These are heuristic thresholds, not a safety rating. No check image or verdict is persisted.
+
+Camera work runs outside the database transaction. For JPEGs the relay waits for a poll or frame read begun after the request; for H.264 it waits for a newly published key frame. Neither can detect a camera repeating a frozen image. Access and calibration are rechecked before returning pixels. A missing frame returns 502, concurrent edits or expired previews return 409, and an unusable reference or missing calibration for a check returns 422. No comparison writes `plate_cleared` or a Production bed review.
+
 ## Timelapses
 
 The [timelapse gallery](../guides/discover.md#record-and-edit-timelapses) at `/timelapses` and the API under `/api/printers/timelapses` are Admin-only. The printer service owns these job records, not Library revisions or standalone sliced artifacts. Migration `0065` adds the per-printer mode, job-linked clips, temporary layer frames and pending edits. PostgreSQL stores compressed media as `bytea`; this increases database, WAL and backup size. There is no scheduled deletion or new storage service.

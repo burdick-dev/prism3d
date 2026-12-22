@@ -249,7 +249,9 @@
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
 }
 
-.card-menu li button {
+.card-menu li :is(button, a) {
+  display: block;
+  text-decoration: none;
   width: 100%;
   text-align: left;
   background: transparent;
@@ -259,8 +261,7 @@
   font-weight: 500;
 }
 
-.card-menu li button:hover,
-.card-menu li button:focus-visible {
+.card-menu li :is(button, a):is(:hover, :focus-visible) {
   background: var(--sunken);
 }
 

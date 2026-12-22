@@ -26,6 +26,7 @@ mod nozzle_cache;
 mod overlays;
 mod pictures;
 mod plate;
+mod plate_check;
 mod plate_image;
 mod positions;
 mod profile_preferences;

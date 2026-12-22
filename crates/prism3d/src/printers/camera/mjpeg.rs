@@ -150,8 +150,9 @@ async fn frames(response: reqwest::Response, feed: &Feed) -> Result<(), Problem>
     let mut body = response.bytes_stream();
     let mut buffer = BytesMut::new();
     // Reset only by a whole frame, so a camera that sends bytes but no frames still fails.
-    let mut deadline = tokio::time::Instant::now() + WAIT;
+    let mut started = tokio::time::Instant::now();
     loop {
+        let deadline = started + WAIT;
         let chunk = match tokio::time::timeout_at(deadline, body.next()).await {
             Ok(Some(Ok(chunk))) => chunk,
             Ok(Some(Err(error))) => {
@@ -164,9 +165,10 @@ async fn frames(response: reqwest::Response, feed: &Feed) -> Result<(), Problem>
             }
         };
         buffer.extend_from_slice(&chunk);
+        let received = tokio::time::Instant::now();
         while let Some(frame) = take_frame(&mut buffer) {
-            deadline = tokio::time::Instant::now() + WAIT;
-            feed.keep_still(Still::Jpeg(frame.clone()));
+            feed.keep_since(started, Still::Jpeg(frame.clone()));
+            started = received;
             feed.send(
                 Piece::Frame {
                     bytes: frame,
@@ -273,6 +275,22 @@ mod tests {
         let router = axum::Router::new().route("/", axum::routing::get(stream));
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         Url::parse(&format!("http://{address}/")).unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_camera_that_never_answers_cannot_supply_a_new_picture() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}/stream", listener.local_addr().unwrap())).unwrap();
+        let feed = Feed::new();
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let mut request = Box::pin(read(&http, &url, &feed, false));
+        let (_socket, _) = tokio::select! {
+            result = listener.accept() => result.unwrap(),
+            failure = &mut request => panic!("unexpected early failure: {failure:?}"),
+        };
+        tokio::time::advance(WAIT).await;
+        assert_eq!(request.await, Failure::Unreachable);
+        assert!(feed.still().is_none());
     }
 
     #[tokio::test(start_paused = true)]

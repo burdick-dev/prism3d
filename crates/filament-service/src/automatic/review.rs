@@ -23,7 +23,11 @@ pub(super) struct Correction {
 
 impl Correction {
     fn validate(&mut self) -> Result<(), Failure> {
-        if self.started_at >= self.ended_at || self.ended_at > Utc::now() {
+        // Postgres stores microseconds. A smaller gap would collapse to a
+        // zero-length interval when saved.
+        if self.started_at.timestamp_micros() >= self.ended_at.timestamp_micros()
+            || self.ended_at > Utc::now()
+        {
             return Err(Failure::Refused(
                 "Choose a finish after the start and not in the future.".into(),
             ));
@@ -37,7 +41,7 @@ impl Correction {
             visit.code = SpoolCode::from(visit.code.as_str()).to_string();
             let Some(end) = visit.ended_at.filter(|end| {
                 visit.started_at >= self.started_at
-                    && *end > visit.started_at
+                    && end.timestamp_micros() > visit.started_at.timestamp_micros()
                     && *end <= self.ended_at
             }) else {
                 return Err(Failure::Refused(

@@ -126,12 +126,15 @@ async fn record(db: &mut PgConnection, place: Uuid, finished: Finished) -> sqlx:
         spans.is_empty().then_some("unassigned")
     } else {
         suggestions = visits(db, place, start).await?;
+        // If processing was delayed, stock may have moved after the last
+        // good reading. Do not suggest later arrivals for this session.
+        suggestions.retain(|visit| visit.started_at <= finished.run.last_reading());
         Some("interrupted")
     };
     sqlx::query(
         "insert into dryer_sessions (id, place_id, detected_start, detected_end, started_at,
-            ended_at, peak_watts, energy_kwh, reason, suggestions, last_reading)
-         values ($1, $2, $3, $4, $3, $4, $5, $6, $7, $8, $9)",
+            ended_at, peak_watts, energy_kwh, reason, suggestions, last_reading, meter_revision)
+         values ($1, $2, $3, $4, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(finished.run.id)
     .bind(place)
@@ -142,6 +145,7 @@ async fn record(db: &mut PgConnection, place: Uuid, finished: Finished) -> sqlx:
     .bind(reason)
     .bind(Json(suggestions))
     .bind(finished.run.last_reading())
+    .bind(finished.run.meter)
     .execute(&mut *db)
     .await?;
     history::replace(db, finished.run.id, place, &spans).await

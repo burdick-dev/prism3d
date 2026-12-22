@@ -34,6 +34,7 @@ impl Sample {
 #[derive(Deserialize, Serialize)]
 pub(super) struct Run {
     pub id: Uuid,
+    pub meter: Uuid,
     start: Boundary,
     last: Boundary,
     pub watts: f64,
@@ -160,6 +161,7 @@ impl Detector {
         self.phase = match std::mem::take(&mut self.phase) {
             Phase::Idle if watts >= config.start_watts => Phase::Starting(Run {
                 id: Uuid::new_v4(),
+                meter: sample.meter,
                 start: sample.boundary(),
                 last: sample.boundary(),
                 watts,

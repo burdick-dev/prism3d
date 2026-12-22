@@ -256,9 +256,9 @@ async fn an_automatic_stay_keeps_its_source_and_cannot_be_patched_as_a_manual_ru
     let id: Uuid = sqlx::query_scalar(
         "with session as (
             insert into dryer_sessions (id, place_id, detected_start, detected_end,
-                last_reading, started_at, ended_at, peak_watts)
+                last_reading, started_at, ended_at, peak_watts, meter_revision)
             select gen_random_uuid(), id, now() - interval '1 hour', now(), now(),
-                now() - interval '1 hour', now(), 45 from places where code = $1
+                now() - interval '1 hour', now(), 45, gen_random_uuid() from places where code = $1
             returning id, place_id, ended_at
          ), stay as (
             insert into drying_entries (id, automatic_session_id, place_id, started_at,

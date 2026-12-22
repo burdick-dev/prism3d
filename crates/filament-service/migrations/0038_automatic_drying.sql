@@ -101,6 +101,8 @@ create trigger track_dryer_visit after update of place_id, archived_at, on_order
 create table dryer_sessions (
     id uuid primary key,
     place_id uuid not null references places(id),
+    -- Historical provenance survives unlinking or replacing the power meter.
+    meter_revision uuid not null,
     revision uuid not null default gen_random_uuid(),
     detected_start timestamptz not null,
     detected_end timestamptz,

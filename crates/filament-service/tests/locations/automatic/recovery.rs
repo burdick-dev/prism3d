@@ -1,6 +1,34 @@
 use super::*;
 
 #[tokio::test]
+async fn replacing_the_meter_interrupts_recording_and_preserves_the_original_source() {
+    let dryer = Dryer::new(support::service().await).await;
+    let spool = dryer.spool(Some(&dryer.code)).await;
+    dryer.enable().await;
+    let pool = &dryer.service.pool;
+    let original: uuid::Uuid = sqlx::query_scalar("select revision from place_climate_bindings")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    dryer.publish(&[Watts(-55, 63.), Watts(-45, 59.)]).await;
+    let active = dryer.wait_for("active").await;
+    assert_eq!(active["watts"], 59.);
+    assert_eq!(active["spools"][0]["code"], spool);
+    assert_eq!(active["spools"][0]["ended_at"], Value::Null);
+    dryer.bind(json!({"power":"sensor.replacement"})).await;
+    let review = dryer.wait_for("review").await;
+    assert_eq!(review["id"], active["id"]);
+    assert_eq!(review["reason"], "interrupted");
+    assert_eq!(review["last_reading"], json!(dryer.at(-45)));
+    let preserved: uuid::Uuid = sqlx::query_scalar("select meter_revision from dryer_sessions")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(preserved, original);
+    assert!(dryer.history(&spool).await.is_empty());
+}
+
+#[tokio::test]
 async fn a_second_service_resumes_an_active_session_without_recording_it_twice() {
     let dryer = Dryer::new(support::service().await).await;
     let spool = dryer.spool(Some(&dryer.code)).await;
@@ -118,7 +146,10 @@ async fn an_empty_dryer_keeps_its_times_for_review_and_only_a_valid_assignment_a
     assert_eq!(review["started_at"], json!(dryer.at(-100)));
     assert_eq!(review["ended_at"], json!(dryer.at(-40)));
     let place = format!("/api/filament/places/{}", dryer.code);
-    assert_eq!(dryer.service.send(Method::DELETE, &place, None).await.0, 409);
+    assert_eq!(
+        dryer.service.send(Method::DELETE, &place, None).await.0,
+        409
+    );
     let member = workshop_client("member");
     let url = dryer.review_url(&review);
     let edit = dryer.correction(&review, &spool, -100, -40);

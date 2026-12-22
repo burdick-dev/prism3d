@@ -31,10 +31,11 @@ Chosen option: "SQLx migrations: ordered SQL files, applied by the server before
 **One database per data owner.** Each [backend data owner](0010-running-services.md#storage-and-events) is the only writer of its rows. Settings owns no database.
 
 - The host owns profiles, sign-in, grants and shared configuration.
+- [Storage](0029-managed-storage.md) owns the location registry, encrypted storage credentials, object references and quota accounting. It does not own another module's schema or business records.
 - [Observations](0013-sampled-readings.md) owns one time-series database per installation. Only it migrates measurement history, regardless of how many apps use it.
 - [Machines](0010-running-services.md#machines-and-capabilities) owns equipment identity, capabilities, observed jobs and job events.
 - Filament owns places, spools, drying entries and detector progress.
-- Projects owns files, revisions and their metadata.
+- Projects owns logical files, revisions, manifests and their bindings to stored content.
 - Production owns plate requests, the queue, job reservations and dispatch instructions.
 
 - There is no shared schema. No foreign key, join, query or migration names another app's table. A link to another app's record is stored as its id, and an app tolerates an id whose record the other app no longer has.

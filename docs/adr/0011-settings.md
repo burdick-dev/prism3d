@@ -13,7 +13,7 @@ Where does workshop configuration live when more than one service acts on it?
 - Settings is one of the main screens.
 - Notification providers and Home Assistant are configuration. They are not services.
 - A service should not read another service's private configuration to do its own work.
-- The database, the identity providers, and object storage are deployment configuration.
+- The deployment provides databases, identity providers and allowed filesystem roots. Storage manages locations within those limits.
 
 ## Considered Options
 
@@ -35,9 +35,17 @@ The workflow stores its queue rules. The slicer stores its address. Projects sto
 
 When several areas need the same connection, the host runs the shared implementation. For example, the host runs model requests in every release ([ADR 0027](0027-one-ai-provider.md)). One settings screen does not give another service access to a credential.
 
-Helm and Compose hold the database, object storage, OpenTelemetry, and the identity providers ([ADR 0004](0004-oidc-sign-in.md)). The app stores no passwords.
+The deployment configures the databases and [identity providers](0004-oidc-sign-in.md). The app stores no sign-in passwords.
 
 The deployment configures optional [OpenTelemetry export](0001-runtime-baseline.md#operational-telemetry), not the external observability platform itself. Workshop users do not need an observability account or connection to configure a device or automation.
+
+### Managed storage
+
+[Storage](0029-managed-storage.md) owns named destinations, credentials, quotas and location health. Only an Admin may register, probe or change a shared location. Settings offers deployment-approved roots, not arbitrary paths, and never returns saved credentials. Storage encrypts S3 credentials with a deployment key kept outside its database.
+
+The consuming module owns the choice of location for its records. For example, Projects can offer writers an authorized destination picker without exposing connection settings. Changing the default for new projects does not move old ones or change where Observations writes archives.
+
+Settings lets an Admin define reusable [storage policies](0029-managed-storage.md#automatic-storage-tiering) with primary and archival locations, age or capacity triggers and warning thresholds. Show which content would move before applying a rule to existing data. Report blocked transfers and low space without changing the owning module's retention rules.
 
 ### Device providers
 
@@ -47,7 +55,7 @@ Home Assistant is the first device provider, not a platform dependency. Today st
 
 The provider handles discovery, credentials, protocol details and reconnects. The consuming module owns the binding and behavior. Identify the source, device and capability independently of display names. Carry the source generation, binding revision, observation time, availability and units with readings. Reject stale bindings and readings from a replaced source. Never silently switch providers when a device disappears or appears through two integrations.
 
-[Observations](0013-sampled-readings.md) owns the measurement series and its retention policy. Binding the same capability to another resource does not create a second series or grant access to unrelated history.
+[Observations](0013-sampled-readings.md#capture-policy) owns measurement series, capture profiles and retention policies. Settings lets an Admin set workshop defaults, assign a reusable profile to multiple devices and override individual device or series settings. Before applying a shared change, show which devices and automations it affects and which overrides remain in force. Binding the same capability to another resource does not create a second series or grant access to unrelated history.
 
 With no provider configured, do not make provider requests. With a bound provider offline, mark its observations unavailable rather than substituting zero. Only the dependent behavior is affected. A rule triggered by a machine job, for example, needs no external sensor. Connecting an optional integration must not require configuring Prism3D's internal event routing.
 
@@ -115,10 +123,10 @@ Today the printer service in the bundle publishes the current address and its op
 
 ~~Helm and Compose hold the database, object storage, OpenTelemetry, and the identity providers ([ADR 0004](0004-oidc-sign-in.md)). The app stores no passwords.~~
 
-The database, identity providers, and initial bundled bucket remain deployment configuration. Settings can connect an existing S3-compatible bucket for the whole workshop. The project service owns that connection and encrypts its credentials with a deployment key kept outside the database. The browser can submit replacement credentials but never receives saved credentials. This adds no store for sign-in passwords or separate administrator role: changing the connection requires a signed-in workshop profile under the existing workshop trust model.
+The current alpha provisions a bundled bucket and stores connections in Projects. The [managed storage rule](#managed-storage) moves connection management to Storage while preserving credential protection and the [workshop administration boundary](../development/workshop-permissions.md).
 
 > Settings can connect an existing S3-compatible bucket for the whole workshop.
 
 ~~Settings can connect an existing S3-compatible bucket for the whole workshop.~~
 
-Settings manages [multiple workshop storage locations](0023-project-app.md#multiple-storage-locations) and one default for new projects. Each S3 connection retains the credential protections above. The deployment controls which dedicated filesystem roots the project service can use; Settings selects a named root, not an arbitrary server path. A location must pass an access check before use. Changing the default neither moves existing projects nor changes who may read them.
+Settings edits [multiple workshop storage locations](0029-managed-storage.md#locations-and-access) through Storage and the [default for new projects](0023-project-app.md#multiple-storage-locations) through Projects. A location must pass an access check before use. Changing the default neither moves existing projects nor changes who may read them.

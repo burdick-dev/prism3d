@@ -67,7 +67,7 @@ Chosen option: "A Projects module with immutable file revisions, each with an or
 **Storage:**
 - Blobs are stored by content hash at a named storage location: an S3-compatible bucket or a managed filesystem root ([Multiple storage locations](#multiple-storage-locations)). Their keys come from the content hash in both.
 - The service uses presigned requests for browser transfers where it can. The browser holds no storage credentials and has no filesystem access to the server.
-- RustFS is the recommended S3 store ([ADR 0010](0010-running-services.md)). Any S3-compatible store works. Compose provisions a private RustFS bucket by default.
+- Today Compose provisions a private RustFS bucket. The [Storage module](0029-managed-storage.md) provides a managed local directory by default for new installations and supports optional S3-compatible locations.
 
 **Desktop programs:**
 
@@ -200,7 +200,7 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 
 ~~Compose has an optional `rustfs` profile that runs a bucket with the app for people without an S3 of their own. Helm has the same switch.~~
 
-Compose provisions a private RustFS bucket by default, using credentials generated once and persisted locally. A bundled workshop does not need a profile flag or manual storage setup. A deployment can still use an existing S3-compatible bucket.
+The current Compose workshop provisions a private RustFS bucket using credentials generated once and persisted locally. The [local default for new installations](0006-helm-and-compose.md#databases-in-every-package) does not redirect an existing Library.
 
 The workshop uses one bucket for all its profiles. Settings can select an existing bucket before the first import. After a revision is committed, Settings can rotate the credentials for that same destination, but cannot change the destination or fall back to another bucket. Changing a Library's bucket requires an explicit migration; opening an existing Library against a different bucket is not a migration. A storage change and a concurrent import must not publish a revision pointing at the previous bucket.
 
@@ -218,7 +218,7 @@ The workshop uses one bucket for all its profiles. Settings can select an existi
 
 ~~The workshop uses one bucket for all its profiles. Settings can select an existing bucket before the first import. After a revision is committed, Settings can rotate the credentials for that same destination, but cannot change the destination or fall back to another bucket. Changing a Library's bucket requires an explicit migration; opening an existing Library against a different bucket is not a migration. A storage change and a concurrent import must not publish a revision pointing at the previous bucket.~~
 
-The workshop can register multiple named storage locations at any time. One is the default for new projects. They can be S3-compatible buckets (including bundled RustFS) or managed server filesystem roots, including mounted storage. Both backends preserve content hashes, immutable revisions and project access checks. The browser works through Projects and never needs storage credentials or filesystem access to the server. A managed root is not an Inbox for incoming files.
+[Storage](0029-managed-storage.md#locations-and-access) registers and verifies named locations. Projects selects one default for new projects and owns each project's binding, content hashes, immutable revisions, permissions and retention rules. It uses the Storage contract for bytes on both filesystem and S3 backends. The browser works through Projects and never needs storage credentials or filesystem access to the server. A managed root is not an Inbox for incoming files.
 
 Each project has a stable location ID, not a reference to whichever destination is currently the default. On upgrade, register the existing destination as the initial default and bind existing projects to it without copying or rewriting their data. Never assume a previously configured external Library lives in the bundled bucket. A location change cannot retarget an in-use ID. Renaming a location or replacing its credentials keeps its identity.
 

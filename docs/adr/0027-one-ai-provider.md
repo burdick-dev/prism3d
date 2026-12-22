@@ -61,7 +61,7 @@ The installation's host and client IDs do not identify an owner. Completion, rep
 
 **Enforcement.** Use the trusted session profile, never an owner supplied in the request body. Check access on the server for lists, status, model discovery, tests, edits, removal and every execution, including retries and backups. Do not reveal another person's connection names, models, usage, errors or existence through direct IDs, duplicate checks, caches or events. An open workshop does not give a guest access to providers. Removing a profile removes its credentials, pending sign-ins and preferences, not shared local services, other profiles' connections or saved workshop work.
 
-**Keeping keys safe.** Keys and subscription tokens are encrypted with a deployment key kept outside the database, as the project service does for storage credentials ([ADR 0011](0011-settings.md)), and bound to the owning profile and connection. The browser can send a new key but never receives a saved one or a token.
+**Keeping keys safe.** Keys and subscription tokens are encrypted with a deployment key kept outside the database, as for [storage credentials](0011-settings.md#managed-storage), and bound to the owning profile and connection. The browser can send a new key but never receives a saved one or a token.
 
 **Earlier shared connections.** No deployment kept connections worth carrying over, so the change clears the earlier server-wide connections, the sign-ins started for them and the model choices made from them. Nobody inherits a legacy credential, and each person connects their own. Saved purchases and projects are untouched.
 

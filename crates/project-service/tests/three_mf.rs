@@ -2,7 +2,7 @@
 
 use std::io::{Cursor, Read, Write};
 
-use project_service::three_mf::{Error, Limits, Manifest, rebuild, stage};
+use project_service::three_mf::{Defect, Error, Limits, Manifest, rebuild, stage};
 use sha2::{Digest, Sha256};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
@@ -122,21 +122,24 @@ fn rejects_bad_paths_ambiguous_names_and_missing_model_parts() {
     for (parts, expected) in [
         (
             &[(MODEL, b"model".as_slice()), ("Metadata/../data", b"bytes")][..],
-            "part path",
+            Defect::UnsafePath,
         ),
         (
             &[(MODEL, b"model".as_slice()), ("3D/3DMODEL.MODEL", b"other")][..],
-            "duplicate",
+            Defect::DuplicatePath,
         ),
         (
             &[("Metadata/data.txt", b"bytes".as_slice())][..],
-            "required 3MF",
+            Defect::MissingRequiredParts,
         ),
     ] {
         let error = stage(archive(parts), Limits::default())
             .err()
             .expect("archive refused");
-        assert!(error.to_string().contains(expected), "{error}");
+        assert!(
+            matches!(error, Error::Invalid(defect) if defect == expected),
+            "{error}"
+        );
     }
 }
 
@@ -154,7 +157,7 @@ fn refuses_links_instead_of_turning_them_into_file_parts() {
     let parsed = stage(with_link.finish().unwrap(), Limits::default());
     assert!(matches!(
         parsed,
-        Err(Error::Invalid("part is not a regular file"))
+        Err(Error::Invalid(Defect::NotRegularFile))
     ));
 }
 

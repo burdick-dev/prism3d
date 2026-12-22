@@ -128,7 +128,7 @@ async fn a_late_print_record_wins_over_release_even_after_revocation() {
         file(&history, &first["file_id"])["revisions"][1]["retention"],
         "protected"
     );
-    assert!(!history.to_string().contains(&pending.id.to_string()));
+    assert!(!history.to_string().contains(&pending.id.to_string())); // allow-text-assert: the print record id is private
 }
 
 #[tokio::test]

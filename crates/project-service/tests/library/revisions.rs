@@ -69,11 +69,11 @@ pub(super) fn file<'a>(listing: &'a Value, id: &Value) -> &'a Value {
         .unwrap_or_else(|| panic!("missing file {id} in {listing}"))
 }
 
-fn assert_revision(
+async fn assert_revision(
+    case: &Library,
     revision: &Value,
     receipt: &Value,
     parent: Option<&Value>,
-    profile: Uuid,
     name: &str,
     bytes: &[u8],
 ) {
@@ -83,10 +83,13 @@ fn assert_revision(
     assert_eq!(revision["file_name"], name);
     assert_eq!(revision["size"], bytes.len());
     assert_eq!(revision["sha256"], hex::encode(Sha256::digest(bytes)));
-    assert_eq!(uuid(&revision["saved_by"]), profile);
-    let timestamp = revision["saved_at"].as_str().unwrap();
-    let layout = timestamp.replace(|c: char| c.is_ascii_digit(), "#");
-    assert!(layout.starts_with("####-##-##T##:##:##"), "{timestamp}");
+    assert_eq!(uuid(&revision["saved_by"]), case.writer);
+    let stored = "select saved_at = $2::timestamptz from project_file_revisions where id = $1";
+    let saved_at = &revision["saved_at"];
+    assert!(
+        is_stored_time(case.api.pool(), stored, uuid(&revision["id"]), saved_at).await,
+        "{saved_at}"
+    );
     if parent.is_some() {
         assert_eq!(revision["origin"], "parent");
     }
@@ -114,7 +117,7 @@ async fn identical_downloads_with_different_profile_links_start_separate_files()
         let revisions = &file(&history, &saved["file_id"])["revisions"];
         assert_eq!(revisions.as_array().unwrap().len(), 1);
         let revision = &revisions[0];
-        assert_revision(revision, saved, None, case.writer, FILE_NAME, &bytes);
+        assert_revision(&case, revision, saved, None, FILE_NAME, &bytes).await;
         assert_eq!(revision["origin"], "local_upload");
         let credit = &revision["attribution"];
         assert_eq!(credit["user"], json!({"source_url":url}));
@@ -169,14 +172,7 @@ async fn distinct_files_share_bytes_but_keep_their_own_revision_trees() {
     assert_eq!(primary["revisions"].as_array().unwrap().len(), 1);
     let root = &primary["revisions"][0];
     assert_eq!(root["origin"], "manual_import");
-    assert_revision(
-        root,
-        &case.imported,
-        None,
-        case.writer,
-        FILE_NAME,
-        &fixture(),
-    );
+    assert_revision(&case, root, &case.imported, None, FILE_NAME, &fixture()).await;
 
     let kinds = [
         ("part.FCStd", "source"),
@@ -205,7 +201,7 @@ async fn distinct_files_share_bytes_but_keep_their_own_revision_trees() {
         assert_eq!(entry["revisions"].as_array().unwrap().len(), 1);
         let root = &entry["revisions"][0];
         assert_eq!(root["origin"], "local_upload");
-        assert_revision(root, receipt, None, case.writer, name, CAD);
+        assert_revision(&case, root, receipt, None, name, CAD).await;
     }
     let objects = storage
         .s3
@@ -261,7 +257,7 @@ async fn assert_branches(case: &Library, root: &Value) {
         (&history[2], &tall, Some(root), "tall.FCStd", b"tall"),
         (&history[3], &wider, Some(&wide), "wider.FCStd", b"wider"),
     ] {
-        assert_revision(revision, receipt, parent, case.writer, name, bytes);
+        assert_revision(case, revision, receipt, parent, name, bytes).await;
         let id = uuid(&receipt["revision_id"]);
         for route in ["original", "download"] {
             let path = format!("/{}/revisions/{id}/{route}", case.id);
@@ -277,9 +273,7 @@ async fn assert_attachment(response: Response, name: &str, bytes: &[u8]) {
     assert_eq!(headers["content-type"], "application/octet-stream");
     assert_eq!(headers["x-content-type-options"], "nosniff");
     assert_eq!(headers["cache-control"], "private, no-store");
-    let disposition = headers["content-disposition"].to_str().unwrap();
-    assert!(disposition.starts_with("attachment;"));
-    assert!(disposition.contains(name), "{disposition}");
+    assert_eq!(attachment_name(&response), name);
     assert_eq!(response.bytes().await.unwrap(), bytes);
 }
 
@@ -299,14 +293,8 @@ async fn assert_print_revision(case: &Library, primary: &Value) {
     let history = &file(&listing, &primary["id"])["revisions"];
     assert_eq!(history.as_array().unwrap().len(), 2);
     assert_eq!(history[0], primary["revisions"][0]);
-    assert_revision(
-        &history[1],
-        &receipt,
-        Some(&case.imported),
-        case.writer,
-        FILE_NAME,
-        &bytes,
-    );
+    let parent = Some(&case.imported);
+    assert_revision(case, &history[1], &receipt, parent, FILE_NAME, &bytes).await;
     let path = format!("/{}/revisions/{}", case.id, uuid(&receipt["revision_id"]));
     let original = case
         .api

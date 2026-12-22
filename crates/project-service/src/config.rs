@@ -110,7 +110,8 @@ fn absolute_directory(path: &Path) -> bool {
 fn storage_roots(raw: &str) -> Result<BTreeMap<String, PathBuf>, String> {
     const INVALID: &str =
         "PROJECT_STORAGE_ROOTS must map root names to dedicated absolute directories";
-    let roots: BTreeMap<String, PathBuf> = serde_json::from_str(raw).map_err(|_| INVALID)?;
+    let roots: BTreeMap<String, PathBuf> =
+        serde_json::from_str(raw).map_err(|_parse_error| INVALID)?;
     for (name, path) in &roots {
         if !valid_root(name, path)
             || roots

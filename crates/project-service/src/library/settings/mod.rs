@@ -85,7 +85,7 @@ impl Location {
                 .ok_or_else(|| ApiError::internal("read root binding"))?;
             return tokio::time::timeout(PROBE_TIMEOUT, Backend::filesystem(path, identity, false))
                 .await
-                .map_err(|_| ApiError::storage("time out opening storage root"))?;
+                .map_err(|_elapsed| ApiError::storage("time out opening storage root"))?;
         }
         self.s3(state)
             .map(Backend::S3)

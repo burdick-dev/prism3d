@@ -194,13 +194,9 @@ async fn check_project_copy(case: &Library, entry: &Value, bytes: &[u8], source:
         200,
     )
     .await;
-    assert!(
-        file(&manifest, &entry["file_id"])["path"]
-            .as_str()
-            .unwrap()
-            .starts_with("Sliced/")
-    );
-    assert!(!manifest.to_string().contains(&source.to_string()));
+    let path = file(&manifest, &entry["file_id"])["path"].as_str().unwrap();
+    assert_eq!(folder_and_extension(path).0, "Sliced");
+    assert!(!manifest.to_string().contains(&source.to_string())); // allow-text-assert: the source artifact id is private
     let reader = lineage::add_reader(case).await;
     assert!(
         !case
@@ -325,7 +321,7 @@ async fn a_copy_between_locations_survives_source_damage_and_snapshot_restore() 
     );
     let entry = file(&manifest, &saved["entries"][0]["file_id"]);
     let path = entry["path"].as_str().unwrap();
-    assert!(path.starts_with("Sliced/") && path.ends_with(".gcode"));
+    assert_eq!(folder_and_extension(path), ("Sliced", "gcode"));
     let mut data = Vec::new();
     zip.by_name(path).unwrap().read_to_end(&mut data).unwrap();
     assert_eq!(data, TOOLPATH);

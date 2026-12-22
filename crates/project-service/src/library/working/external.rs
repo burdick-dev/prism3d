@@ -55,7 +55,7 @@ pub(super) struct Baseline {
 
 pub(super) fn baseline(document: &[u8]) -> Result<Baseline, ApiError> {
     serde_json::from_slice(document)
-        .map_err(|_| ApiError::internal("read working directory receipt"))
+        .map_err(ApiError::internal_cause("read working directory receipt"))
 }
 
 pub(super) fn stale() -> ApiError {
@@ -75,11 +75,11 @@ pub(in crate::library) async fn scan(
     path: ProjectPath,
     body: Result<Json<super::Prepare>, JsonRejection>,
 ) -> Result<Json<Scan>, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
-    let Json(_) = body.map_err(|_| ApiError::invalid("Send an empty JSON object."))?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
+    let Json(_) = body.map_err(|_rejection| ApiError::invalid("Send an empty JSON object."))?;
     timeout(STORAGE_TIMEOUT, inspect(&state, profile.0, id, None))
         .await
-        .map_err(|_| unavailable())?
+        .map_err(|_elapsed| unavailable())?
         .map(|review| Json(review.scan))
 }
 
@@ -89,14 +89,14 @@ pub(in crate::library) async fn apply(
     path: ProjectPath,
     body: Result<Json<Apply>, JsonRejection>,
 ) -> Result<Json<Saved>, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
-    let Json(request) = body.map_err(|_| ApiError::invalid("Choose a scanned change."))?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
+    let Json(request) = body.map_err(|_rejection| ApiError::invalid("Choose a scanned change."))?;
     let review = timeout(
         STORAGE_TIMEOUT,
         inspect(&state, profile.0, id, Some(&request)),
     )
     .await
-    .map_err(|_| unavailable())??;
+    .map_err(|_elapsed| unavailable())??;
     review.accept(&state, profile.0, request).await.map(Json)
 }
 
@@ -141,7 +141,7 @@ async fn inspect(
             .clone()
             .try_acquire_owned()
             .map(std::sync::Arc::new)
-            .map_err(|_| {
+            .map_err(|_no_permits| {
                 ApiError(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Working directory scans are busy. Try again shortly.",
@@ -321,7 +321,7 @@ impl Review {
                     backend.publish_working(&path, file, change.size, hash),
                 )
                 .await
-                .map_err(|_| unavailable())??;
+                .map_err(|_elapsed| unavailable())??;
                 self.tx.commit().await?;
                 return existing();
             }
@@ -338,6 +338,8 @@ async fn adopt(
     change: &Change,
     saved: &Saved,
 ) -> Result<(), ApiError> {
+    let size =
+        i64::try_from(change.size).map_err(ApiError::internal_cause("record adopted file size"))?;
     // A known path may advance only from the exact revision reviewed.
     // Unpublished reservations have no base; an explicit add may adopt one.
     let result = sqlx::query(
@@ -350,7 +352,7 @@ async fn adopt(
     .bind(&change.path)
     .bind(saved.revision_id)
     .bind(work.location_revision)
-    .bind(change.size as i64)
+    .bind(size)
     .bind(&change.sha256)
     .bind(change.revision_id)
     .bind(work.location_id)

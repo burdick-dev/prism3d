@@ -61,7 +61,7 @@ impl Request {
             Destination::NewModel { name, .. } => *name = models::valid_name(name)?,
         }
         let bytes = serde_json::to_vec(&("from-revision:v1", &selection))
-            .map_err(|_| ApiError::internal("encode revision start"))?;
+            .map_err(ApiError::internal_cause("encode revision start"))?;
         Ok(Self {
             selection,
             profile,
@@ -186,7 +186,7 @@ pub(super) async fn start(
 ) -> Reply {
     intake::require_local(&headers, profile)?;
     let Json(selection) =
-        body.map_err(|_| ApiError::invalid("Check the source and destination."))?;
+        body.map_err(|_rejection| ApiError::invalid("Check the source and destination."))?;
     let request = Request::new(selection, profile.0)?;
     let mut tx = state.pool.begin().await?;
     if let Some(saved) = request.replay(&mut tx).await? {
@@ -195,7 +195,7 @@ pub(super) async fn start(
     let lease = state.begin_transfer()?;
     let result = tokio::time::timeout(STORAGE_TIMEOUT, request.stage(&mut tx, &state, &lease))
         .await
-        .map_err(|_| ApiError::storage("time out copying revision"))?;
+        .map_err(|_elapsed| ApiError::storage("time out copying revision"))?;
     // A concurrent retry may have advanced the reviewed generation.
     if result.is_ok() {
         request.lock_projects(&mut tx).await?;

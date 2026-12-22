@@ -272,7 +272,7 @@ impl Root {
         }
         Uuid::try_parse_ascii(&bytes)
             .map(Some)
-            .map_err(|_| io::ErrorKind::InvalidData.into())
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
 
     fn verify(&self, id: Uuid) -> io::Result<()> {

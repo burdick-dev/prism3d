@@ -7,7 +7,7 @@ pub(super) fn number(raw: &str) -> Parsed<f64> {
     if raw.len() > 64 {
         return Err(Invalid);
     }
-    let value: f64 = raw.parse().map_err(|_| Invalid)?;
+    let value: f64 = raw.parse().map_err(|_parse_error| Invalid)?;
     bounded(value)
 }
 

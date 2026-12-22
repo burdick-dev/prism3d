@@ -29,7 +29,7 @@ pub(super) async fn preview(
     profile: Profile,
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Result<Response, ApiError> {
-    let Path((project, revision)) = path.map_err(|_| ApiError::not_found())?;
+    let Path((project, revision)) = path.map_err(|_rejection| ApiError::not_found())?;
     let lease = state.begin_transfer()?;
     let saved = store::revision(&state.pool, profile.0, project, revision)
         .await?
@@ -45,10 +45,10 @@ pub(super) async fn preview(
         Ok::<_, ApiError>((links, model))
     })
     .await
-    .map_err(|_| ApiError::storage("time out reading mesh"))??;
+    .map_err(|_elapsed| ApiError::storage("time out reading mesh"))??;
     let bytes = with_codec(lease, move || {
-        xml::check_links(&links.decode()?, &path).map_err(|_| unsupported())?;
-        model::preview(&model.decode()?).map_err(|_| unsupported())
+        xml::check_links(&links.decode()?, &path).map_err(|_invalid| unsupported())?;
+        model::preview(&model.decode()?).map_err(|_invalid| unsupported())
     })
     .await?;
     Ok((
@@ -109,12 +109,13 @@ impl StoredPart {
 
     fn decode(self) -> Result<String, ApiError> {
         let mut gzip = GzDecoder::new(self.compressed.as_slice());
-        let mut bytes = Vec::with_capacity(self.size as usize);
+        // Only a capacity hint: the copy below enforces the size.
+        let mut bytes = Vec::with_capacity(usize::try_from(self.size).unwrap_or_default());
         let digest = three_mf::copy_and_hash(&mut gzip, &mut bytes, "mesh", self.size)
-            .map_err(|_| ApiError::storage("decode mesh part"))?;
+            .map_err(ApiError::storage_cause("decode mesh part"))?;
         if digest != self.key || !gzip.into_inner().is_empty() {
             return Err(ApiError::storage("verify mesh part"));
         }
-        String::from_utf8(bytes).map_err(|_| unsupported())
+        String::from_utf8(bytes).map_err(|_utf8_error| unsupported())
     }
 }

@@ -203,7 +203,7 @@ async fn filesystem_roots_are_allowlisted_and_removed_ids_never_retarget() {
     let api = Api::start(storage.config_with_roots(&storage.server.endpoint, roots)).await;
     let profile = Uuid::new_v4();
     let initial = read(&api, profile).await;
-    assert!(!initial.to_string().contains(path.to_str().unwrap()));
+    assert!(!initial.to_string().contains(path.to_str().unwrap())); // allow-text-assert: the server path is private
     let add = |revision: &Value, root: &str| {
         json!({
             "action":"add_filesystem","root":root,"name":"Archive","revision":revision
@@ -536,7 +536,7 @@ async fn registers_external_without_replacing_bundled_and_encrypts_credentials()
     .await
     .unwrap();
     for credential in [&storage.server.access, &storage.server.secret] {
-        assert!(!saved.to_string().contains(credential));
+        assert!(!saved.to_string().contains(credential)); // allow-text-assert: storage credentials are secrets
         assert!(!persisted.contains(credential));
         assert!(!persisted.contains(&hex::encode(credential)));
     }
@@ -834,7 +834,7 @@ async fn encrypted_credentials_do_not_open_under_a_different_destination() {
 // immutable download a move or restore test intends to interrupt.
 fn matches_gate(request: &axum::extract::Request, method: &reqwest::Method) -> bool {
     request.method() == method
-        && (method == reqwest::Method::HEAD || request.uri().path().contains("/parts/sha256/"))
+        && (method == reqwest::Method::HEAD || addresses_part(request.uri().path()))
 }
 
 type Relay = (

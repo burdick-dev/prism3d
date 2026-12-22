@@ -68,7 +68,8 @@ pub(super) async fn list(pool: &PgPool, owner: Uuid, page: Page) -> Result<Queue
     )
     .bind(owner)
     .bind(position)
-    .bind(PAGE_SIZE as i64 + 1)
+    // One row past the page shows whether another page follows.
+    .bind(i64::try_from(PAGE_SIZE + 1).unwrap_or(i64::MAX))
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -87,7 +88,8 @@ pub(super) async fn create(
     owner: Uuid,
     request: Create,
 ) -> Result<(Uuid, bool), ApiError> {
-    let bytes = serde_json::to_vec(&request).map_err(|_| ApiError::invalid("Invalid design."))?;
+    let bytes = serde_json::to_vec(&request)
+        .map_err(|_encode_error| ApiError::invalid("Invalid design."))?;
     let fingerprint = Sha256::digest(bytes);
     let mut tx = pool.begin().await?;
     sqlx::query(

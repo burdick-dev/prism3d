@@ -117,7 +117,7 @@ async fn only_allowed_profiles_see_or_import_from_a_named_inbox() {
     let unknown = inbox.list(Some(stranger), "Unknown", 404).await;
     assert_eq!(forbidden, unknown);
     let unavailable = inbox.list(Some(stranger), "Workshop", 503).await;
-    assert!(!unavailable.to_string().contains("unmounted"));
+    assert!(!unavailable.to_string().contains("unmounted")); // allow-text-assert: the server path is private
     response_json(
         inbox
             .api

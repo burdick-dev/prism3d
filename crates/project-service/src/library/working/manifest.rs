@@ -225,6 +225,10 @@ impl Manifest {
 }
 
 impl Entry {
+    fn byte_size(&self) -> Result<u64, ApiError> {
+        u64::try_from(self.size).map_err(ApiError::internal_cause("read working file size"))
+    }
+
     async fn publish(
         &mut self,
         publication: &mut Publication<'_>,
@@ -250,7 +254,7 @@ impl Entry {
         let path = format!("{}/{}", work.directory(), self.path);
         publication
             .backend
-            .publish_working(&path, file, self.size as u64, &self.sha256)
+            .publish_working(&path, file, self.byte_size()?, &self.sha256)
             .await?;
         sqlx::query(
             "update project_working_paths set copied_to=$4, size=$5, sha256=$6
@@ -284,9 +288,9 @@ impl Entry {
         }
         let original = original::Original {
             file_name: self.file_name.clone(),
-            size: self.size as u64,
+            size: self.byte_size()?,
             sha256: serde_json::from_value(self.sha256.clone().into())
-                .map_err(|_| ApiError::storage("read working file digest"))?,
+                .map_err(ApiError::storage_cause("read working file digest"))?,
         };
         let (file, _) =
             original::download(original, publication.backend, &publication.lease).await?;
@@ -314,13 +318,14 @@ impl Entry {
         .await?;
         let (file, hash) = with_codec(publication.lease.clone(), move || {
             let hash = three_mf::copy_and_hash(&mut file, &mut std::io::sink(), "rebuilt", size)
-                .map_err(|_| ApiError::local("hash rebuilt working file"))?;
+                .map_err(ApiError::local_cause("hash rebuilt working file"))?;
             file.rewind()
-                .map_err(|_| ApiError::local("rewind rebuilt working file"))?;
+                .map_err(ApiError::local_cause("rewind rebuilt working file"))?;
             Ok((file, hash))
         })
         .await?;
-        self.size = size as i64;
+        self.size =
+            i64::try_from(size).map_err(ApiError::internal_cause("size rebuilt working file"))?;
         self.sha256 = hash.to_string();
         Ok(file)
     }

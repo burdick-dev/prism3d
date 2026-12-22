@@ -187,7 +187,7 @@ impl Bucket {
         for (key, path) in staged.blobs() {
             let body = ByteStream::from_path(path)
                 .await
-                .map_err(|_| ApiError::local("read staged part"))?;
+                .map_err(ApiError::local_cause("read staged part"))?;
             if !self.put_blob(key, body).await? {
                 reused.insert(key);
             }
@@ -242,8 +242,8 @@ impl Bucket {
     ) -> Result<TempDir, ApiError> {
         let directory = tokio::task::spawn_blocking(tempfile::tempdir)
             .await
-            .map_err(|_| ApiError::local("create part temp directory"))?
-            .map_err(|_| ApiError::local("create part temp directory"))?;
+            .map_err(ApiError::local_cause("create part temp directory"))?
+            .map_err(ApiError::local_cause("create part temp directory"))?;
         for key in keys {
             remaining -= self.fetch_part(&directory, key, remaining).await?;
         }
@@ -262,17 +262,17 @@ impl Bucket {
             .ok_or_else(|| ApiError::storage("check compressed part size"))?;
         let mut blob = File::create(directory.path().join(key.to_string()))
             .await
-            .map_err(|_| ApiError::local("create part spool"))?;
+            .map_err(ApiError::local_cause("create part spool"))?;
         let mut stream = response.body.into_async_read().take(size + 1);
         let copied = tokio::io::copy(&mut stream, &mut blob)
             .await
-            .map_err(|_| ApiError::storage("spool part"))?;
+            .map_err(ApiError::storage_cause("spool part"))?;
         if copied != size {
             return Err(ApiError::storage("check compressed part size"));
         }
         blob.flush()
             .await
-            .map_err(|_| ApiError::local("flush part spool"))?;
+            .map_err(ApiError::local_cause("flush part spool"))?;
         Ok(copied)
     }
 
@@ -315,7 +315,7 @@ impl Bucket {
             .set_range(range)
             .send()
             .await
-            .map_err(|_| ApiError::storage("read part"))
+            .map_err(ApiError::storage_cause("read part"))
     }
 }
 
@@ -324,15 +324,15 @@ async fn spooled_body(path: PathBuf) -> Result<ByteStream, ApiError> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let file = tokio::task::spawn_blocking(move || super::filesystem::open_spooled(&path))
         .await
-        .map_err(|_| ApiError::internal("open part spool"))?
+        .map_err(ApiError::internal_cause("open part spool"))?
         .map(File::from_std);
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let file = File::open(path).await;
     ByteStream::read_from()
-        .file(file.map_err(|_| ApiError::local("open part spool"))?)
+        .file(file.map_err(ApiError::local_cause("open part spool"))?)
         .build()
         .await
-        .map_err(|_| ApiError::local("read part spool"))
+        .map_err(ApiError::local_cause("read part spool"))
 }
 
 async fn read_preview(
@@ -340,14 +340,15 @@ async fn read_preview(
     size: u64,
     limit: u64,
 ) -> Result<Vec<u8>, ApiError> {
-    let mut bytes = Vec::with_capacity(size as usize);
+    // Only a capacity hint: the read below is capped at `limit`.
+    let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or_default());
     response
         .body
         .into_async_read()
         .take(limit)
         .read_to_end(&mut bytes)
         .await
-        .map_err(|_| ApiError::storage("read preview part"))?;
+        .map_err(ApiError::storage_cause("read preview part"))?;
     if bytes.len() as u64 != size {
         return Err(ApiError::storage("check compressed part size"));
     }
@@ -359,7 +360,7 @@ fn compressed_size(response: &GetObjectOutput) -> Result<Option<u64>, ApiError> 
         .content_length()
         .map(u64::try_from)
         .transpose()
-        .map_err(|_| ApiError::storage("check compressed part size"))
+        .map_err(|_negative_length| ApiError::storage("check compressed part size"))
 }
 
 fn object_key(key: BlobKey) -> String {

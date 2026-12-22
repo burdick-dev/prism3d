@@ -39,7 +39,7 @@ async fn serve(
     path: RevisionPath,
     exact: bool,
 ) -> Result<Response, ApiError> {
-    let Path((id, revision_id)) = path.map_err(|_| ApiError::not_found())?;
+    let Path((id, revision_id)) = path.map_err(|_rejection| ApiError::not_found())?;
     let lease = state.begin_transfer()?;
     let revision = store::revision(&state.pool, profile.0, id, revision_id)
         .await?
@@ -108,18 +108,18 @@ pub(super) async fn rebuild(
 ) -> Result<(File, u64), ApiError> {
     let directory = tokio::time::timeout(STORAGE_TIMEOUT, backend.fetch(&manifest, limits))
         .await
-        .map_err(|_| ApiError::storage("time out reading package"))??;
+        .map_err(|_elapsed| ApiError::storage("time out reading package"))??;
     with_codec(lease.clone(), move || {
-        let output = tempfile::tempfile().map_err(|_| ApiError::local("create rebuilt spool"))?;
+        let output = tempfile::tempfile().map_err(ApiError::local_cause("create rebuilt spool"))?;
         let mut file = three_mf::rebuild(&manifest, output, |key| {
             storage::open_fetched(&directory, key)
         })
-        .map_err(|_| ApiError::storage("verify and rebuild package"))?;
+        .map_err(ApiError::storage_cause("verify and rebuild package"))?;
         let length = file
             .stream_position()
-            .map_err(|_| ApiError::local("size rebuilt spool"))?;
+            .map_err(ApiError::local_cause("size rebuilt spool"))?;
         file.rewind()
-            .map_err(|_| ApiError::local("rewind rebuilt spool"))?;
+            .map_err(ApiError::local_cause("rewind rebuilt spool"))?;
         Ok((file, length))
     })
     .await

@@ -31,13 +31,15 @@ pub(super) async fn unpack(response: Response) -> (Value, Archive) {
     assert_eq!(headers["content-type"], "application/zip");
     assert_eq!(headers["cache-control"], "private, no-store");
     assert_eq!(headers["x-content-type-options"], "nosniff");
-    let disposition = headers["content-disposition"].to_str().unwrap();
-    assert!(disposition.starts_with("attachment;") && disposition.contains(".zip"));
+    let disposition = headers["content-disposition"].clone();
     let size = response.content_length().unwrap();
     let bytes = response.bytes().await.unwrap();
     assert_eq!(size, bytes.len() as u64);
     let mut zip = ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let detail = serde_json::from_reader(zip.by_name("project.json").unwrap()).unwrap();
+    let detail: Value = serde_json::from_reader(zip.by_name("project.json").unwrap()).unwrap();
+    // Browsers save the download under this name.
+    let name = format!("snapshot-{}.zip", detail["id"].as_str().unwrap());
+    assert_eq!(disposition, format!("attachment; filename=\"{name}\""));
     (detail, zip)
 }
 
@@ -79,11 +81,12 @@ async fn a_reader_gets_the_exact_captured_originals_and_their_edit_parents() {
     assert_eq!(plate["revision_id"], saved["revision_id"]);
     assert_eq!(plate["file_name"], FILE_NAME);
     let path = plate["path"].as_str().unwrap();
-    assert!(path.starts_with("Plates/") && path.ends_with(".3mf"));
+    assert_eq!(folder_and_extension(path), ("Plates", "3mf"));
     assert_eq!(read_entry(&mut zip, plate, false), bytes);
     let input = &manifest["dependencies"][0];
     assert_eq!(input["revision_id"], json!(parent));
-    assert!(input["path"].as_str().unwrap().starts_with("Dependencies/"));
+    let (folder, _) = folder_and_extension(input["path"].as_str().unwrap());
+    assert_eq!(folder, "Dependencies");
     assert_eq!(read_entry(&mut zip, input, false), fixture());
     assert_eq!(case.files(reader).await, before);
 }
@@ -125,8 +128,14 @@ async fn duplicate_and_reserved_names_under_a_hostile_model_stay_distinct_and_po
 }
 
 fn assert_portable_step_path(path: &str) {
-    assert!(path.starts_with("Models/") && path.contains("Axle"));
-    assert!(path.to_lowercase().ends_with(".step"));
+    let (folder, extension) = folder_and_extension(path);
+    assert_eq!(
+        (folder, extension.to_lowercase().as_str()),
+        ("Models", "step")
+    );
+    // The first model's folder: separators and the drive colon become underscores,
+    // and the trailing dots go.
+    assert_eq!(path.split('/').nth(1), Some("M0001 .._Axle_C__"));
     assert!(!path.contains(['\\', ':']));
     assert_eq!(path.split('/').count(), 3);
     for part in path.split('/') {

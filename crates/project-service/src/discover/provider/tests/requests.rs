@@ -165,7 +165,7 @@ async fn brave(headers: HeaderMap, Query(q): Query<Fields>) -> Json<Value> {
     assert_eq!(q["text_decorations"], "false");
     assert_eq!(q["spellcheck"], "false");
     assert_eq!(q["extra_snippets"], "true");
-    assert!(!q.values().any(|value| value.contains("fixture-only-key")));
+    assert!(!q.values().any(|value| value.contains("fixture-only-key"))); // allow-text-assert: the API key is a secret
     Json(json!({
         "query":{"more_results_available": q["offset"] != "1"},
         "web":{"results":[

@@ -156,8 +156,8 @@ async fn a_project_starts_with_the_exact_older_original_and_an_access_checked_or
         .await
         .unwrap();
     let redacted = history(&case, project).await;
-    assert!(!redacted.to_string().contains(&case.id.to_string()));
-    assert!(!redacted.to_string().contains(source.as_str().unwrap()));
+    assert!(!redacted.to_string().contains(&case.id.to_string())); // allow-text-assert: the source project is private to its members
+    assert!(!redacted.to_string().contains(source.as_str().unwrap())); // allow-text-assert: the source revision is private to its members
     assert_eq!(
         redacted["files"][0]["revisions"][0]["attribution"],
         first["attribution"]
@@ -308,7 +308,7 @@ async fn a_new_history_preserves_input_credit_without_requiring_declarations() {
             .any(|item| item["user"]["profile_author"] == "C")
     );
     assert!(revision.get("permissions").is_none());
-    assert!(!current.to_string().contains("Private"));
+    assert!(!current.to_string().contains("Private")); // allow-text-assert: private source permissions
     let snapshot = snapshot_export::snapshot(&case.api, id, writer).await;
     let path = format!("/{id}/snapshots/{snapshot}/download");
     assert_eq!(case.api.get(&path, Some(writer)).await.status(), 200);
@@ -431,7 +431,7 @@ async fn a_new_model_in_another_project_keeps_its_credit_after_export_and_restor
         revision["attribution"]["embedded"]["creator"],
         "Embedded designer"
     );
-    assert!(!after.to_string().contains("Private"));
+    assert!(!after.to_string().contains("Private")); // allow-text-assert: private source permissions
     let snapshot = snapshot_export::snapshot(&case.api, target, writer).await;
     let path = format!("/{target}/snapshots/{snapshot}");
     let (manifest, _) = snapshot_export::unpack(
@@ -440,8 +440,8 @@ async fn a_new_model_in_another_project_keeps_its_credit_after_export_and_restor
             .await,
     )
     .await;
-    assert!(!manifest.to_string().contains(from.as_str().unwrap()));
-    assert!(!manifest.to_string().contains("Private"));
+    assert!(!manifest.to_string().contains(from.as_str().unwrap())); // allow-text-assert: the source revision is private
+    assert!(!manifest.to_string().contains("Private")); // allow-text-assert: private source permissions
     assert_eq!(
         file(&manifest, &new_file["id"])["attribution"],
         revision["attribution"]

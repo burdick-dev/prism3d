@@ -63,8 +63,8 @@ async fn a_reviewed_inbox_and_device_group_replays_without_reopening_the_source(
         plan["entries"][1]["inbox"]["version"].as_str().unwrap(),
         "Private permission",
     ] {
-        assert!(!history.to_string().contains(private));
-        assert!(!saved.to_string().contains(private));
+        assert!(!history.to_string().contains(private)); // allow-text-assert: Inbox names, versions and permissions are private
+        assert!(!saved.to_string().contains(private)); // allow-text-assert: Inbox names, versions and permissions are private
     }
     for field in ["name", "file_name", "version"] {
         let mut changed = plan.clone();

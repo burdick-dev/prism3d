@@ -462,7 +462,7 @@ async fn losing_private_access_during_storage_rejects_the_entire_update() {
     let (relay, task, putting, resume) =
         settings::gated_relay(storage.server.endpoint.clone(), move |request| {
             request.method() == reqwest::Method::PUT
-                && request.uri().path().contains("/parts/sha256/")
+                && addresses_part(request.uri().path())
                 && !request.uri().path().ends_with(&initial)
         })
         .await;

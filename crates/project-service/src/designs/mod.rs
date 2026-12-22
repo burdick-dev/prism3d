@@ -85,7 +85,7 @@ async fn list(
     DesignOwner(owner): DesignOwner,
     query: Result<Query<Page>, QueryRejection>,
 ) -> Result<Json<store::Queue>, ApiError> {
-    let Query(page) = query.map_err(|_| ApiError::invalid("Invalid My Designs page."))?;
+    let Query(page) = query.map_err(|_rejection| ApiError::invalid("Invalid My Designs page."))?;
     store::list(&pool, owner, page).await.map(Json)
 }
 

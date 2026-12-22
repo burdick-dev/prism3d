@@ -46,13 +46,28 @@ pub enum Error {
     #[error("3MF exceeds the {0} limit")]
     Limit(&'static str),
     #[error("invalid 3MF package: {0}")]
-    Invalid(&'static str),
+    Invalid(Defect),
     #[error("size or digest did not match for 3MF part {0:?}")]
     Integrity(String),
     #[error("could not read or write ZIP: {0}")]
     Zip(#[from] ZipError),
     #[error("could not read or write a 3MF part: {0}")]
     Io(#[from] io::Error),
+}
+
+/// What makes a package unusable as a 3MF.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum Defect {
+    #[error("duplicate part path")]
+    DuplicatePath,
+    #[error("overlapping ZIP entries")]
+    OverlappingEntries,
+    #[error("part is not a regular file")]
+    NotRegularFile,
+    #[error("unsafe or unsupported part path")]
+    UnsafePath,
+    #[error("missing required 3MF package parts")]
+    MissingRequiredParts,
 }
 
 /// Object key suffix for a gzip blob; serialized as lowercase hex.
@@ -175,10 +190,10 @@ fn check_archive<R: Read + Seek>(mut input: R, limits: Limits) -> Result<ZipArch
 
 fn check_entry_layout<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<(), Error> {
     if archive.has_duplicate_names() {
-        return Err(Error::Invalid("duplicate part path"));
+        return Err(Error::Invalid(Defect::DuplicatePath));
     }
     if archive.has_overlapping_entries()? {
-        return Err(Error::Invalid("overlapping ZIP entries"));
+        return Err(Error::Invalid(Defect::OverlappingEntries));
     }
     Ok(())
 }
@@ -196,7 +211,7 @@ fn stage_parts<R: Read + Seek>(
             continue;
         }
         if !entry.is_file() {
-            return Err(Error::Invalid("part is not a regular file"));
+            return Err(Error::Invalid(Defect::NotRegularFile));
         }
         let size = entry.size();
         let path = entry.name()?.into_owned();
@@ -280,7 +295,7 @@ fn check_path(path: &str) -> Result<(), Error> {
         || path.chars().any(forbidden_path_character)
         || path.split('/').any(forbidden_path_segment)
     {
-        return Err(Error::Invalid("unsafe or unsupported part path"));
+        return Err(Error::Invalid(Defect::UnsafePath));
     }
     Ok(())
 }
@@ -299,7 +314,7 @@ fn check_paths<'a>(paths: impl Iterator<Item = &'a str>) -> Result<(), Error> {
         .iter()
         .all(|name| names.contains(*name));
     if !has_packaging || !names.iter().any(|path| is_model_part(path)) {
-        return Err(Error::Invalid("missing required 3MF package parts"));
+        return Err(Error::Invalid(Defect::MissingRequiredParts));
     }
     Ok(())
 }
@@ -309,7 +324,7 @@ fn part_names<'a>(paths: impl Iterator<Item = &'a str>) -> Result<HashSet<String
     for path in paths {
         check_path(path)?;
         if !names.insert(path.to_ascii_lowercase()) {
-            return Err(Error::Invalid("duplicate part path"));
+            return Err(Error::Invalid(Defect::DuplicatePath));
         }
     }
     Ok(names)

@@ -21,7 +21,7 @@ pub(super) struct Edit {
 fn require_installed(state: &Discover) -> Api<()> {
     state
         .require_enabled(Provider::Searxng)
-        .map_err(|_| StatusCode::NOT_FOUND)
+        .map_err(|_disabled| StatusCode::NOT_FOUND)
 }
 
 pub(super) async fn read(State(state): State<Discover>, profile: Profile) -> Api<Json<Settings>> {

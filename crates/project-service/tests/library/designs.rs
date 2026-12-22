@@ -449,6 +449,6 @@ async fn database_failure_does_not_claim_the_list_is_empty_or_expose_sql() {
         .unwrap();
     let response = api.designs(owner, Method::GET).send().await.unwrap();
     let error = response_json(response, 500).await.to_string();
-    assert!(!error.contains("project_design_list"));
-    assert!(!error.contains("Private design"));
+    assert!(!error.contains("project_design_list")); // allow-text-assert: database details are private
+    assert!(!error.contains("Private design")); // allow-text-assert: another failure must not expose the design
 }

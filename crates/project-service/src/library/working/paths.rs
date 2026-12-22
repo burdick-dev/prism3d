@@ -26,7 +26,7 @@ impl Default for SupportFolders {
 impl SupportFolders {
     pub(crate) fn parse(raw: &str) -> Result<Self, String> {
         const INVALID: &str = "PROJECT_SUPPORT_FOLDERS must give distinct, safe folder names for documents, images or extras";
-        let value: Self = serde_json::from_str(raw).map_err(|_| INVALID)?;
+        let value: Self = serde_json::from_str(raw).map_err(|_parse_error| INVALID)?;
         let mut names = HashSet::from([
             "models".into(),
             "plates".into(),
@@ -162,6 +162,7 @@ mod tests {
         assert_eq!(file("CLIP.STEP", 1), "Models/CLIP~2.STEP");
         assert_eq!(file("Clip.step", 2), "Models/Clip~r2.step");
         let long = file(&format!("{}.FCStd", "軸".repeat(80)), 10);
-        assert!(long.len() < 200 && long.ends_with("~r10.FCStd"));
+        // The 134-byte stem limit keeps 44 of the three-byte characters.
+        assert_eq!(long, format!("Models/{}~r10.FCStd", "軸".repeat(44)));
     }
 }

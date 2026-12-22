@@ -77,7 +77,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 
 ### Home Assistant Apps
 
-For all three [Home Assistant Apps](0006-helm-and-compose.md#product-and-distribution-are-separate-choices), Home Assistant replaces local authentication, not authorization. There is no local setup, sign-in or sign-out, passkey, invite, People administration, recovery flow or open mode. A manual Home Assistant connection in a Compose or Helm installation does **not** select this policy.
+For every [Home Assistant App](0006-helm-and-compose.md#product-and-distribution-are-separate-choices), whichever release it packages, Home Assistant replaces local authentication, not authorization. There is no local setup, sign-in or sign-out, passkey, invite, People administration, recovery flow or open mode. A manual Home Assistant connection in a Compose or Helm installation does **not** select this policy.
 
 Accept human requests only through trusted Supervisor ingress. Discard caller-supplied internal identity headers and never expose the private listener. Use the verified stable Home Assistant user ID for personal data, not a display name. Map verified administrators to Admin and regular users to Member. Enforce current grants and resource ownership on the server. Neither access to a sidebar panel nor the App's Core API credential proves a person's authority.
 
@@ -161,7 +161,7 @@ Proposed for [#365](https://github.com/burdick-dev/prism3d/issues/365). This ame
 
 ~~Every profile may operate the workshop, invite people, issue recovery codes and remove any profile. There is no role split yet. Roles, such as one that can watch prints but not start them, come in a later decision.~~
 
-Passkeys and linked providers still prove identity. `prism3d` owns the current workshop grants for that local profile. There are two signed-in roles. A **Member** can prepare, queue and start their own work on an available, authorized printer without anyone else's approval. An **Admin** can also manage the shared queue, people, equipment, integrations and automation. **Guest** is the signed-out view, not an account. Check the action and resource on the server, not a role cached in the browser or session. Neither role grants another person's credentials, [project membership or downloads](0023-project-app.md#workshop-permissions-and-project-access).
+Passkeys and linked providers still prove identity. The host owns the current workshop grants for that local profile ([ADR 0010](0010-running-services.md)). There are two signed-in roles. A **Member** can prepare, queue and start their own work on an available, authorized printer without anyone else's approval. An **Admin** can also manage the shared queue, people, equipment, integrations and automation. **Guest** is the signed-out view, not an account. Check the action and resource on the server, not a role cached in the browser or session. Neither role grants another person's credentials, [project membership or downloads](0023-project-app.md#workshop-permissions-and-project-access).
 
 > A new workshop starts open, and while it is open its screens say so: anyone who can reach it can operate it.
 

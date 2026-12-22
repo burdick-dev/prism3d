@@ -277,6 +277,7 @@ test("cards pack into the columns the window allows, and follow it when it narro
         ),
       );
       return {
+        sized: cards.every((card) => card.width > 0 && card.height > 0),
         columns: new Set(cards.map((card) => Math.round(card.left))).size,
         overlap,
         inside: cards.every((card) => card.left >= outer.left - 1 && card.right <= outer.right + 1),
@@ -307,6 +308,7 @@ test("cards pack into the columns the window allows, and follow it when it narro
     await page.setViewportSize({ width, height: 1000 });
     await expect(async () => {
       const now = await layout();
+      expect(now.sized).toBe(true);
       expect(now.columns).toBe(Math.min(columns, now.count));
       expect(now.overlap).toBe(false);
       expect(now.inside).toBe(true);

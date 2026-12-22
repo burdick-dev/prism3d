@@ -44,7 +44,7 @@ const ink = 0.0193;
 function luminance(hex: string | null) {
   const match = hex?.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
   if (!match) return null;
-  const [r, g, b] = match.slice(1).map((channel) => {
+  const [r = 0, g = 0, b = 0] = match.slice(1).map((channel) => {
     const value = Number.parseInt(channel, 16) / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   });

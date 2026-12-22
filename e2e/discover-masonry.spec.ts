@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { required } from "./required";
 import { signIn } from "./sign-in";
 
 const preview = "https://imgs.search.brave.com/masonry-fixture";
@@ -53,6 +54,8 @@ function positions(cards: Locator) {
 
 type CardPosition = Awaited<ReturnType<typeof positions>>[number];
 
+const cardAt = (all: CardPosition[], index: number) => required(all[index], `card ${index + 1}`);
+
 function expectBelow(card: CardPosition, above: CardPosition) {
   expect(card.x, "cards share a column").toBe(above.x);
   expect(Math.abs(card.top - above.bottom - 16), "one 16px gap, allowing for fractional pixels").toBeLessThan(1);
@@ -73,7 +76,8 @@ test("Discover packs mixed heights, appends without moving results, and reflows 
   await expect(cards.first().getByAltText("")).toHaveJSProperty("naturalWidth", 64);
 
   await expect(async () => {
-    const [bracket, hook, guide, stand] = await positions(cards);
+    const all = await positions(cards);
+    const [bracket, hook, guide, stand] = [cardAt(all, 0), cardAt(all, 1), cardAt(all, 2), cardAt(all, 3)];
     expect(hook.x).toBeGreaterThan(bracket.right);
     expect(guide.x).toBeGreaterThan(hook.right);
     expect(hook.top).toBe(bracket.top);
@@ -99,13 +103,14 @@ test("Discover packs mixed heights, appends without moving results, and reflows 
   await expect(async () => {
     const all = await positions(cards);
     expect(all.slice(0, 4)).toEqual(firstPage);
-    expectBelow(all[4], all[0]);
-    expectBelow(all[5], all[2]);
+    expectBelow(cardAt(all, 4), cardAt(all, 0));
+    expectBelow(cardAt(all, 5), cardAt(all, 2));
   }).toPass({ timeout: 5000 });
 
   await page.setViewportSize({ width: 960, height: 900 });
   await expect(async () => {
-    const [bracket, hook, guide, spool] = await positions(cards);
+    const all = await positions(cards);
+    const [bracket, hook, guide, spool] = [cardAt(all, 0), cardAt(all, 1), cardAt(all, 2), cardAt(all, 3)];
     expect(hook.x).toBeGreaterThan(bracket.right);
     expect(hook.top).toBe(bracket.top);
     expectBelow(guide, hook);
@@ -115,7 +120,7 @@ test("Discover packs mixed heights, appends without moving results, and reflows 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(async () => {
     const all = await positions(cards);
-    for (let i = 1; i < all.length; i++) expectBelow(all[i], all[i - 1]);
+    for (let i = 1; i < all.length; i++) expectBelow(cardAt(all, i), cardAt(all, i - 1));
   }).toPass({ timeout: 5000 });
   await expect(headings).toHaveText(titles);
 });

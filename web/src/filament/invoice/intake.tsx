@@ -34,7 +34,7 @@ const PARSERS = "Choose a Bambu Lab or Prusa invoice PDF or a saved Bambu Lab or
 /** What was dropped or chosen, when it is not one file. Size and kind are the service's to judge. */
 function notOneFile(files: ArrayLike<File>, hasFolder: boolean, allowAi: boolean): string | null {
   if (hasFolder || files.length !== 1) return allowAi ? "Choose one invoice PDF, image or saved .eml." : PARSERS;
-  return files[0].size ? null : "This file is empty.";
+  return files[0]?.size ? null : "This file is empty.";
 }
 
 /** 01 Document (Figma 729:202, 729:203): one purchase document. */

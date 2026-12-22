@@ -77,7 +77,7 @@ export async function readInvoice(file: Blob, signal?: AbortSignal): Promise<Inv
 
 /** Bought-on and added-on dates as the review shows them, such as "18 Dec 2026". */
 export function dayOf(iso: string): string {
-  const [year, month, day] = iso.split("-").map(Number);
+  const [year = Number.NaN, month = Number.NaN, day = Number.NaN] = iso.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",

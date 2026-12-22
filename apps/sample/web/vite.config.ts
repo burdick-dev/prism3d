@@ -5,6 +5,7 @@ import manifest from "./manifest.json" with { type: "json" };
 
 checkManifest(manifest);
 const [record] = manifest.elements;
+if (!record) throw new Error("The sample app's manifest publishes no element");
 
 export default defineConfig({
   plugins: [

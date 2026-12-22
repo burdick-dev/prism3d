@@ -4,7 +4,8 @@ import type { Detail, Entry } from "./api";
 type Contents = Pick<Detail, "models" | "files">;
 
 function latest(file: ProjectFile): Entry {
-  const revision = file.revisions[file.revisions.length - 1];
+  const revision = file.revisions.at(-1);
+  if (!revision) throw new Error(`File ${file.id} has no revision`);
   return {
     ...revision,
     id: file.id,

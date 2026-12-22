@@ -83,7 +83,8 @@ function PlaceRow({ location, choice, storage, choose }: RowProps) {
     );
   }
   if (location.kind === "close") {
-    const near = location.places.length === 1 ? location.places[0].name : `${location.places.length} of yours`;
+    const [only] = location.places;
+    const near = only && location.places.length === 1 ? only.name : `${location.places.length} of yours`;
     return (
       <div className="import-place">
         <Named title={location.text} detail={`${spools} · close to ${near}`} />

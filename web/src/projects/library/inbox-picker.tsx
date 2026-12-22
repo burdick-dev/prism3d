@@ -13,11 +13,15 @@ type PickerProps = {
 
 type InboxPickerProps = PickerProps & { initialInbox?: string; children?: ReactNode };
 
+/** The Library's Inboxes, when it has one. */
+type Names = [string, ...string[]];
+
 export function InboxPicker(props: InboxPickerProps) {
   // Both import views already loaded the Library. Opening a dialog must not reread it.
   const { data } = useLibrary({ enabled: false });
-  const names = data?.inboxes;
-  if (!names?.length) return props.children;
+  const [first, ...others] = data?.inboxes ?? [];
+  if (first === undefined) return props.children;
+  const names: Names = [first, ...others];
   const closeLabel = props.children ? "Use a local file" : "Close Inbox";
   return <InboxChooser names={names} closeLabel={closeLabel} {...props} />;
 }
@@ -29,7 +33,7 @@ function InboxChooser({
   onSelect,
   children,
   ...props
-}: InboxPickerProps & { names: string[]; closeLabel: string }) {
+}: InboxPickerProps & { names: Names; closeLabel: string }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(initialInbox);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -65,7 +69,7 @@ function InboxBrowser({
   name,
   setName,
   ...props
-}: PickerProps & { names: string[]; name?: string; setName: (name: string) => void }) {
+}: PickerProps & { names: Names; name?: string; setName: (name: string) => void }) {
   const inbox = name && names.includes(name) ? name : names[0];
   const query = useInbox(inbox);
   return (

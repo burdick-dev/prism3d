@@ -27,7 +27,7 @@ function useConnectionDraft({ settings, clear, location }: FormProps) {
   const canAddFolder = !location && roots.length > 0;
   const canChoose = canAddFolder && can_add_s3;
   const [filesystem, setFilesystem] = useState(canAddFolder);
-  const [root, setRoot] = useState(roots[0]);
+  const [root, setRoot] = useState(roots[0] ?? "");
   const [draft, setDraft] = useState({ ...emptyBucket, name: "" });
   const update = filesystem ? folderUpdate(draft.name.trim(), root) : connectionUpdate(draft, location?.id);
 

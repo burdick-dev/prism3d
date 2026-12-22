@@ -11,6 +11,10 @@ function draft({ id, organization_id, name, proof, local }: Passed): Enrollment 
   return { id, organization_id, name, proof, location: null, ...(local && { local_id: local.id }) };
 }
 
+function LinkTarget({ local }: { local: Passed["local"] }) {
+  return local ? <strong>Link to {local.name}</strong> : null;
+}
+
 export function EnrollPrinters(props: Props) {
   const { passed, back } = props;
   const [drafts, setDrafts] = useState(() => passed.map(draft));
@@ -39,10 +43,10 @@ export function EnrollPrinters(props: Props) {
       {drafts.map((item, index) => (
         <fieldset key={printerKey(item)} className="prusa-flow">
           <legend>
-            {passed[index].name}
+            {passed[index]?.name}
             {item.organization_id && ` · Organization · ${item.organization_id}`}
           </legend>
-          {passed[index].local && <strong>Link to {passed[index].local.name}</strong>}
+          <LinkTarget local={passed[index]?.local} />
           <Field
             label="Printer name"
             value={item.name}
@@ -129,7 +133,7 @@ function Confirmation({ state, account, passed, printers, reviewed, back }: Conf
         <EnrollmentRow
           key={printerKey(item)}
           item={item}
-          local={passed[index].local}
+          local={passed[index]?.local}
           account={account}
           added={state.added}
         />

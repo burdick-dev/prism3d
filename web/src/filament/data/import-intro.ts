@@ -58,5 +58,5 @@ const intros = [filamentsIntro, placesIntro, checkIntro];
 /** The line under the heading on `step`, once the file is previewed. */
 export function introOf(step: number, name: string, preview: Preview | null): string {
   if (step === 1 || !preview) return FIRST;
-  return intros[step - 2](name, preview);
+  return intros[step - 2]?.(name, preview) ?? FIRST;
 }

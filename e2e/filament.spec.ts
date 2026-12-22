@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { required } from "./required";
 import { signIn } from "./sign-in";
 
 /** Opens the first Bambu Lab Basic PLA's first color and starts adding a spool of it. */
@@ -228,10 +229,11 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
   const shelf = `E2E shelf ${stamp}`;
   const dryer = `E2E dryer ${stamp}`;
   await page.goto("/filament/places");
-  for (const [name, kind] of [
+  const places: [string, string][] = [
     [shelf, "Shelf"],
     [dryer, "Dryer"],
-  ]) {
+  ];
+  for (const [name, kind] of places) {
     await page.getByRole("button", { name: "Add a place" }).click();
     const dialog = page.getByRole("dialog", { name: "Add a place" });
     await dialog.getByLabel("Name").fill(name);
@@ -313,6 +315,10 @@ test("a person adds an NFC tag to a spool, is refused it on another, and removes
     await expect(page).toHaveURL(/\/filament\/spools\/[A-HJKMNP-Z2-9]{5}$/);
     spools.push(page.url());
   }
+  const [first, second] = [
+    required(spools[0], "the first spool's page"),
+    required(spools[1], "the second spool's page"),
+  ];
   const addTag = async () => {
     await page.getByRole("region", { name: "Tags" }).getByRole("button", { name: "Add a tag" }).click();
     const dialog = page.getByRole("dialog", { name: "Add a tag" });
@@ -321,17 +327,17 @@ test("a person adds an NFC tag to a spool, is refused it on another, and removes
     return dialog;
   };
 
-  await page.goto(spools[0]);
+  await page.goto(first);
   await expect(await addTag()).toBeHidden();
   const tags = page.getByRole("region", { name: "Tags" });
   await expect(tags.getByText(tag, { exact: true })).toBeVisible();
 
-  await page.goto(spools[1]);
+  await page.goto(second);
   const refused = await addTag();
   await expect(refused.getByText("That NFC tag is already on another spool.")).toBeVisible();
   await refused.getByRole("button", { name: "Cancel" }).click();
 
-  await page.goto(spools[0]);
+  await page.goto(first);
   await tags.getByRole("button", { name: `Remove NFC tag ${tag}` }).click();
   await expect(tags.getByText(tag, { exact: true })).toBeHidden();
 });

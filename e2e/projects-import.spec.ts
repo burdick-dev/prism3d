@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
 import { expect, type Page, type Response, test } from "@playwright/test";
 import { strToU8, type Unzipped, unzipSync, zipSync } from "fflate";
+import { required } from "./required";
 import { signIn } from "./sign-in";
 
 const cover = Buffer.from(
@@ -523,12 +524,12 @@ test("a snapshot exports and restores the exact saves without rewinding the work
 
   const archive = await download(page, "Download ZIP");
   const zip = unzipSync(await buffer(await archive.createReadStream()));
-  const manifest = JSON.parse(Buffer.from(zip["project.json"]).toString());
+  const manifest = JSON.parse(Buffer.from(required(zip["project.json"], "project.json in the ZIP")).toString());
   expect(manifest).toMatchObject({ name: "Test fit", description: "First clamp", release: true });
   expect(manifest.files).toHaveLength(2);
   for (const file of [early, plate]) {
     const entry = manifest.files.find((item: { file_name: string }) => item.file_name === file.name);
-    expect(Buffer.from(zip[entry.path])).toEqual(file.buffer);
+    expect(Buffer.from(required(zip[entry.path], `${entry.path} in the ZIP`))).toEqual(file.buffer);
   }
   await panel.getByRole("button", { name: "Restore as new project" }).click();
   await panel.getByLabel("New project title").fill("Clamp fork");

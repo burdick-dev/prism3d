@@ -80,7 +80,7 @@ export function SpotsView({
   const one = narrow && grid.columns > 1;
   const column = Math.min(shown, grid.columns);
   const rows = cells(grid, placed(spools));
-  const spots = one ? rows.map((row) => row[column - 1]) : rows.flat();
+  const spots = one ? rows.flatMap((row) => row[column - 1] ?? []) : rows.flat();
   const loose = noSpot(placed(spools)).length;
   return (
     <section className="place-card spots-view" aria-labelledby="spots-title">

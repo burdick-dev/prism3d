@@ -186,10 +186,11 @@ function chosenValues(preview: Preview, chosen: Draft["differences"]) {
     preview.differences
       .filter((difference) => chosen[difference.filament])
       .map((difference) => {
-        const fields = chosen[difference.filament];
-        const values = difference.values
-          .filter((value) => fields[value.field] !== undefined)
-          .map((value) => [value.field, value.choices[fields[value.field]].value]);
+        const fields = chosen[difference.filament] ?? {};
+        const values = difference.values.flatMap((value) => {
+          const choice = value.choices[fields[value.field] ?? -1];
+          return choice ? [[value.field, choice.value]] : [];
+        });
         return [difference.filament, Object.fromEntries(values)];
       }),
   );

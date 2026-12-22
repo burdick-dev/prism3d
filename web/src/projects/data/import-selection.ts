@@ -31,7 +31,8 @@ function comparisonKey(segment: string) {
   const key = segment.normalize("NFKC").toLowerCase().toUpperCase().normalize("NFKC");
   const ambiguous = /[<>"|?*∕⁄∖\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff\ufffd]/u;
   const device = /^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$/;
-  if (!validName(key) || ambiguous.test(key) || device.test(key.split(".")[0].trimEnd())) throw new Error(unsafeZip);
+  if (!validName(key) || ambiguous.test(key) || device.test((key.split(".")[0] ?? key).trimEnd()))
+    throw new Error(unsafeZip);
   return key;
 }
 

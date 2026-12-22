@@ -121,11 +121,11 @@ export function combineFleet(
   for (const snapshot of snapshots) {
     const cloud = personalPrinter(snapshot, models);
     const index = snapshot.local_id ? localIndices.get(snapshot.local_id) : undefined;
-    if (index === undefined || !matches(shared[index], snapshot)) {
+    const local = index === undefined ? undefined : shared[index];
+    if (index === undefined || !local || !matches(local, snapshot)) {
       fleet.push(cloud);
       continue;
     }
-    const local = shared[index];
     // Give a private camera its own viewer identity. Losing access must not
     // cause a watched feed to switch to a different, shared source.
     const id = cloud.camera ? cloud.id : local.id;

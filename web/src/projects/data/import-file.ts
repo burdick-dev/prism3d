@@ -50,9 +50,10 @@ function incompleteHistory(byId: ReadonlyMap<string, FileRevision>, ids: string[
 
 export function fileProblem(files: ArrayLike<Pick<File, "name" | "size">>, hasFolder: boolean) {
   if (hasFolder) return "Drop a single .3mf file, not a folder.";
-  if (!files.length) return "Drop the downloaded file, not a link or image from the listing.";
+  const file = files[0];
+  if (!file) return "Drop the downloaded file, not a link or image from the listing.";
   if (files.length !== 1) return "Choose one 3MF file at a time.";
-  const { name, size } = files[0];
+  const { name, size } = file;
   if (!size) return "This file is empty. Wait for the download to finish and try again.";
   return downloadNameProblem(name);
 }

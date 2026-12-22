@@ -80,4 +80,6 @@ class SampleRecord extends LitElement {
   }
 }
 
-customElements.define(manifest.elements[0].tag, SampleRecord);
+const [published] = manifest.elements;
+if (!published) throw new Error("The sample app's manifest publishes no element");
+customElements.define(published.tag, SampleRecord);

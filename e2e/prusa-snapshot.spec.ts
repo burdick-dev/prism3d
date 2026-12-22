@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { required } from "./required";
 import { signIn } from "./sign-in";
 
 const base = "/api/printers/prusa-connect";
@@ -66,7 +67,7 @@ async function setup(page: Page, camera?: "buddy" | "prusalink") {
     const age = requests === 1 ? 720 : 4;
     return route.fulfill({
       contentType: "image/jpeg",
-      body: Buffer.from(jpeg, "base64"),
+      body: Buffer.from(required(jpeg, "an encoded JPEG"), "base64"),
       headers: {
         "Cache-Control": "no-store",
         "X-Prusa-Age-Seconds": String(age),

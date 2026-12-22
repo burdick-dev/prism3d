@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
 import { expect, type Page, test } from "@playwright/test";
+import { required } from "./required";
 import { signIn } from "./sign-in";
 
 const library = "/api/projects/library";
@@ -9,7 +10,7 @@ const library = "/api/projects/library";
 async function importContext(page: Page) {
   await signIn(page);
   const listing = await page.request.get(library);
-  const scope = listing.headers()["x-prism3d-import-scope"];
+  const scope = required(listing.headers()["x-prism3d-import-scope"], "the import scope header");
   expect(scope).toBeTruthy();
   const settings = await page.request.get("/api/projects/storage/settings");
   const { locations } = await settings.json();

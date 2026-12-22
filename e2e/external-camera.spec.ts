@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { required } from "./required";
 import { signIn } from "./sign-in";
 
 async function workshop(page: Page) {
@@ -39,7 +40,7 @@ async function workshop(page: Page) {
   });
   await page.route("**/api/printers/external-jpeg/camera/mjpeg", (route) => {
     opens++;
-    return route.fulfill({ contentType: "image/jpeg", body: Buffer.from(jpeg, "base64") });
+    return route.fulfill({ contentType: "image/jpeg", body: Buffer.from(required(jpeg, "an encoded JPEG"), "base64") });
   });
   await signIn(page);
   return { saves, external, opens: () => opens };

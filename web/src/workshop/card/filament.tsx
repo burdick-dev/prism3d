@@ -20,8 +20,9 @@ type FilamentProps = {
 /** A linked cloud view can show inventory but not stale local sensor readings. */
 export function CardFilament({ manualOnly, ...props }: FilamentProps & { manualOnly?: boolean }) {
   const { slots, units, printerId } = props;
-  if (!units.length && (!slots.length || (slots.length === 1 && manualHolder(slots[0])))) {
-    return <HeldSlot printerId={printerId} slot={slots[0]} standalone />;
+  const [first] = slots;
+  if (!units.length && (!first || (slots.length === 1 && manualHolder(first)))) {
+    return <HeldSlot printerId={printerId} slot={first} standalone />;
   }
   if (!slots.length || manualOnly) return null;
   return <ReportedFilament {...props} />;

@@ -43,8 +43,9 @@ function without(review: Review, removed: Entry) {
   const entries = member(removed)
     ? review.entries.filter((item) => !member(item))
     : review.entries.filter((item) => item !== removed);
-  if (!entries.length) return undefined;
-  const initial = entries.some((item) => item.id === review.initial) ? review.initial : entries[0].id;
+  const [first] = entries;
+  if (!first) return undefined;
+  const initial = entries.some((item) => item.id === review.initial) ? review.initial : first.id;
   return { ...review, entries, initial };
 }
 

@@ -3,8 +3,8 @@ import { Banner } from "../../ui";
 import type { ProjectFile, ProjectHistory } from "../data/file-api";
 
 export function projectFragment() {
-  const match = /^#(model|revision|snapshot)-(.+)$/.exec(window.location.hash);
-  if (match) return { kind: match[1], id: match[2], anchor: match[0].slice(1) };
+  const [hash, kind, id] = /^#(model|revision|snapshot)-(.+)$/.exec(window.location.hash) ?? [];
+  if (hash && kind && id) return { kind, id, anchor: hash.slice(1) };
 }
 
 export type Fragment = ReturnType<typeof projectFragment>;

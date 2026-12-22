@@ -20,8 +20,11 @@ export function EditOrder({
   const [busy, setBusy] = useState(false);
   const swap = (index: number, by: number) =>
     setOrder((list) => {
+      const [moved, other] = [list[index], list[index + by]];
+      if (!moved || !other) return list;
       const next = [...list];
-      [next[index], next[index + by]] = [next[index + by], next[index]];
+      next[index] = other;
+      next[index + by] = moved;
       return next;
     });
   const save = async () => {

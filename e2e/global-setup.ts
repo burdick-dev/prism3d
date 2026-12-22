@@ -1,5 +1,6 @@
 import { chromium, expect, type FullConfig } from "@playwright/test";
 import { connection } from "./place-sensors";
+import { required } from "./required";
 import { setupCode } from "./sign-in";
 
 /**
@@ -8,7 +9,7 @@ import { setupCode } from "./sign-in";
  * that profile.
  */
 export default async function globalSetup(config: FullConfig) {
-  const baseURL = config.projects[0].use.baseURL;
+  const baseURL = required(config.projects[0], "a Playwright project").use.baseURL;
   // Read before anything changes: this throws unless the sandbox's own stack is running.
   const code = setupCode();
   const browser = await chromium.launch();

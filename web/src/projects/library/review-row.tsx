@@ -52,7 +52,10 @@ function Placement({ item, history, target, change }: RowProps) {
     <Select
       label="Placement"
       value={key(target)}
-      onChange={(event) => change({ ...item, target: options[event.currentTarget.selectedIndex].target })}
+      onChange={(event) => {
+        const option = options[event.currentTarget.selectedIndex];
+        if (option) change({ ...item, target: option.target });
+      }}
     >
       {options.map((option) => (
         <option key={key(option.target)} value={key(option.target)}>

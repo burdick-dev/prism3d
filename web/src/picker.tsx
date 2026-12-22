@@ -45,7 +45,8 @@ export function Picker({
     setOpen(true);
   }
   function pick(at: number) {
-    onChange(items[at].id);
+    const item = items[at];
+    if (item) onChange(item.id);
     setOpen(false);
     combobox.current?.focus();
   }

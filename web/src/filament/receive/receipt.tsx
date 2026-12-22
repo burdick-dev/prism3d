@@ -8,7 +8,7 @@ import { LabelLink } from "./label-link";
 
 /** "P7Q3", or "3 spools". */
 export const spoolsWord = (spools: OnOrderSpool[]) =>
-  spools.length === 1 ? spools[0].code : counted(spools.length, "spool", "spools");
+  spools.length === 1 && spools[0] ? spools[0].code : counted(spools.length, "spool", "spools");
 
 /** Where the spools were bought, as the order's first spool records it (Figma 729:283). */
 export function Purchase({ spool, title }: { spool: OnOrderSpool; title: string }) {
@@ -84,7 +84,7 @@ export function Confirm({
           </button>
         </div>
       </section>
-      <Purchase spool={spools[0]} title="Purchase details" />
+      {spools[0] ? <Purchase spool={spools[0]} title="Purchase details" /> : null}
     </div>
   );
 }
@@ -112,7 +112,7 @@ function Labels({ spools }: { spools: OnOrderSpool[] }) {
 /** Choose filament, for a single spool received whose filament is still to be chosen. */
 function ChooseLink({ spools }: { spools: OnOrderSpool[] }) {
   const [spool] = spools;
-  if (spools.length !== 1 || !spool.to_choose) return null;
+  if (spools.length !== 1 || !spool?.to_choose) return null;
   return (
     <Link className="pill secondary" href={`/filament/spools/${spool.code}?choose`}>
       Choose filament
@@ -150,7 +150,7 @@ export function Received({
           <ChooseLink spools={spools} />
         </div>
       </section>
-      <Purchase spool={spools[0]} title="Purchase" />
+      {spools[0] ? <Purchase spool={spools[0]} title="Purchase" /> : null}
     </div>
   );
 }

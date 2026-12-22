@@ -10,8 +10,8 @@ export const initialArea: Area = [
 /** The displayed image has Y increasing downwards, so clockwise turns have a positive cross product. */
 export function validArea(area: Area) {
   return area.every(([x, y], index) => {
-    const [bx, by] = area[(index + 1) % 4];
-    const [cx, cy] = area[(index + 2) % 4];
+    const [bx, by] = area[(index + 1) % 4] ?? [x, y];
+    const [cx, cy] = area[(index + 2) % 4] ?? [x, y];
     return (bx - x) * (cy - y) - (by - y) * (cx - x) >= 0.01;
   });
 }

@@ -154,6 +154,61 @@ async fn consume(pool: &PgPool, place: Uuid) -> sqlx::Result<Detector> {
 }
 
 #[tokio::test]
+async fn power_first_in_a_host_snapshot_still_sees_energy_from_the_same_statement()
+-> sqlx::Result<()> {
+    let pg = test_support::postgres().await;
+    let pool = &pg.pool;
+    let place = setup(pool).await?;
+    sqlx::query("update place_climate_bindings set energy = 'sensor.energy'")
+        .execute(pool)
+        .await?;
+    // The host inserts or updates every bound role in a single statement.
+    // Both the initial INSERT and ON CONFLICT path must see the full snapshot.
+    for (age, watts, kwh) in [(60, 43., 7.1), (45, 41., 7.2), (30, 0., 7.3), (5, 0., 7.4)] {
+        sqlx::query(
+            "insert into place_sensor_observations
+                (place_id, revision, role, entity_id, source_id, value, unit, observed_at)
+             select b.place_id, b.revision, s.role, s.entity, b.source_id, s.reading, s.unit, $3
+             from place_climate_bindings b cross join lateral (values
+                 ('power', b.power, $1::float8, 'W'), ('energy', b.energy, $2::float8, 'kWh')
+             ) s(role, entity, reading, unit)
+             on conflict (place_id, role) do update set value = excluded.value,
+                 observed_at = excluded.observed_at",
+        )
+        .bind(watts)
+        .bind(kwh)
+        .bind(Utc::now() - TimeDelta::seconds(age))
+        .execute(pool)
+        .await?;
+    }
+    consume(pool, place).await?;
+    let energy: f64 = sqlx::query_scalar("select energy_kwh from dryer_sessions")
+        .fetch_one(pool)
+        .await?;
+    assert!((energy - 0.2).abs() < 1e-9);
+    Ok(())
+}
+
+#[tokio::test]
+async fn silence_alone_marks_an_active_session_for_review_without_creating_history()
+-> sqlx::Result<()> {
+    let pg = test_support::postgres().await;
+    let pool = &pg.pool;
+    let place = setup(pool).await?;
+    let start = Utc::now() - TimeDelta::seconds(140);
+    publish(pool, start, 42.).await?;
+    publish(pool, start + TimeDelta::seconds(10), 39.).await?;
+    consume(pool, place).await?;
+    let review: (String, Option<Time>, i64) = sqlx::query_as(
+        "select reason, ended_at, (select count(*) from drying_entries) from dryer_sessions",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(review, ("interrupted".into(), None, 0));
+    Ok(())
+}
+
+#[tokio::test]
 async fn restart_preserves_each_visit_and_competing_consumers_finish_only_once() -> sqlx::Result<()>
 {
     let pg = test_support::postgres().await;

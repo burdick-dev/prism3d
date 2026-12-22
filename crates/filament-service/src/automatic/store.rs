@@ -61,7 +61,7 @@ pub(super) async fn configure(
         .await?;
         sqlx::query(
             "insert into dryer_visits (place_id, spool_id)
-             select place_id, id from spools where place_id = $1 and archived_at is null and not on_order
+             select place_id, spool_id from dryer_contents where place_id = $1
              for share on conflict do nothing",
         )
         .bind(place)

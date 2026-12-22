@@ -72,6 +72,12 @@ create table dryer_visits (
 );
 create unique index dryer_occupant on dryer_visits(place_id, spool_id) where left_at is null;
 
+-- Enabling a dryer and moving stock into it use the same membership rule.
+create view dryer_contents as
+    select d.place_id, s.id as spool_id
+    from dryer_settings d join spools s using (place_id)
+    where s.archived_at is null and not s.on_order;
+
 create function track_dryer_visit() returns trigger language plpgsql as $$
 declare
     moved_at timestamptz := clock_timestamp();
@@ -79,8 +85,7 @@ begin
     update dryer_visits set left_at = moved_at
         where (place_id, spool_id) = (old.place_id, new.id) and left_at is null;
     insert into dryer_visits(place_id, spool_id, arrived_at)
-        select place_id, new.id, moved_at from dryer_settings
-        where place_id = new.place_id and new.archived_at is null and not new.on_order;
+        select place_id, spool_id, moved_at from dryer_contents where spool_id = new.id;
     return null;
 end
 $$;

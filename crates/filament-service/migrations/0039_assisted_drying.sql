@@ -85,6 +85,12 @@ $$;
 
 -- Only record new highs. The first occurrence of each peak is sufficient
 -- to recover the maximum up to any subsequently chosen finish time.
+create function previous_peak(session uuid, at_time timestamptz) returns float8
+language sql stable as $$
+    select max(celsius) from assisted_temperatures
+    where session_id = session and observed_at <= at_time;
+$$;
+
 create function sample_assisted_temperature() returns trigger language plpgsql as $$
 declare
     reading float8 := measured_celsius(new.value, new.unit);
@@ -94,8 +100,7 @@ begin
         from dryer_sessions d join dryer_temperatures b using (place_id)
         where d.active and d.place_id = new.place_id and new.observed_at >= d.started_at
           and (b.revision, b.source_id, b.temperature) = (new.revision, new.source_id, new.entity_id)
-          and not exists (select from assisted_temperatures t where t.session_id = d.id
-              and t.observed_at <= new.observed_at and t.celsius >= reading)
+          and reading > coalesce(previous_peak(d.id, new.observed_at), '-Infinity'::float8)
         for key share of d
         on conflict do nothing;
     return null;

@@ -43,6 +43,15 @@
   flex: 1;
 }
 
+.dryer-current p {
+  flex-basis: 100%;
+}
+
+.dryer-sessions:has(> .dryer-current:only-child:empty),
+.dryer-sessions > .dryer-current:empty {
+  display: none;
+}
+
 .automatic .spool-actions {
   justify-content: flex-start;
   flex-wrap: wrap;
@@ -92,6 +101,10 @@
 }
 
 @media (max-width: 719px) {
+  .dryer-sessions > .dryer-current > span {
+    flex-basis: 100%;
+  }
+
   .automatic .text-link,
   .dryer-sessions .text-link {
     min-height: 44px;

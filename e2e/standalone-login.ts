@@ -1,4 +1,5 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { finishSession, guestDrying, planSession, viewSession } from "./assisted-drying";
 import { monitorDryer, replaceSource, withDryer } from "./place-sensors";
 import { deniedAi, emptyAi, invoiceFlow } from "./standalone-ai";
 import { adminSettings, guestNavigation, memberSettings, watchAbsentServices } from "./standalone-shell";
@@ -198,6 +199,8 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
   try {
     await test.step("monitor stock as a Guest without seeing purchases or changing weight", () =>
       monitor(other, code, admin));
+    const basic = await test.step("a Guest can monitor but cannot start or finish drying", () =>
+      guestDrying(page, other, code));
     const member = await withDryer(page, "standalone", async (binding) => {
       await test.step("a Guest can monitor only bound dryer readings", () => monitorDryer(other, binding, "guest"));
       await other.setViewportSize({ width: 1280, height: 900 });
@@ -210,6 +213,19 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
         monitorDryer(other, binding, "member"));
       await test.step("a replacement source cannot inherit the dryer link", () => replaceSource(page, binding));
       return access;
+    });
+    await test.step("finish an overrun and record an early finish without Home Assistant", async () => {
+      await other.goto(`/filament/places/${basic.place}`);
+      const current = await viewSession(other);
+      await expect(current).toContainText("Target duration reached", { timeout: 12000 });
+      await finishSession(other, basic.place, basic.id);
+      const id = await planSession(other, basic.place, code);
+      await viewSession(other);
+      await finishSession(other, basic.place, id);
+      const history = (await (await other.request.get(`${spools}/${code}`)).json()).drying;
+      expect(history).toHaveLength(2);
+      expect(history[0].hours * 3600).toBeLessThan(history[0].target_seconds);
+      expect(history[1].hours * 3600).toBeGreaterThanOrEqual(history[1].target_seconds);
     });
     await invoiceFlow(page, other);
     checkAdmin();

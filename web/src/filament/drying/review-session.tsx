@@ -5,6 +5,7 @@ import { dayAndTime, measured, span } from "../data/drying";
 import { changeBoundary, correction, type Draft } from "../data/session-times";
 import { usePlaces } from "../data/use-places";
 import { SpoolDialog } from "../spool-page/dialog";
+import { PlanFacts } from "./assisted-session";
 import { ConfirmRemoval } from "./confirm-removal";
 import { Participation, SessionTime } from "./participation";
 
@@ -55,7 +56,7 @@ export function ReviewSession(props: Props) {
   return (
     <SpoolDialog
       title={editing ? "Correct session" : "Review drying session"}
-      detail={`${name} · Detected automatically`}
+      detail={`${name} · ${session.target_seconds ? "Assisted" : "Detected automatically"}`}
       className="automatic"
       onClose={change.close}
     >
@@ -113,7 +114,7 @@ function Review({ session, draft, setDraft, edit }: Fields & { edit: () => void 
     <>
       <div className="session-fact">
         <small>Started</small>
-        {dayAndTime(session.started_at)} · detected from power
+        {dayAndTime(session.started_at)} · {session.target_seconds ? "Assisted" : "detected from power"}
       </div>
       {session.ended_at ? (
         <>
@@ -131,7 +132,7 @@ function Review({ session, draft, setDraft, edit }: Fields & { edit: () => void 
         <>
           <div className="session-fact">
             <small>Last reading</small>
-            {dayAndTime(session.last_reading)}
+            {dayAndTime(session.last_reading ?? session.started_at)}
           </div>
           <div className="spool-form">
             <SessionTime
@@ -181,14 +182,18 @@ function Editor({ name, session, draft, setDraft, busy }: Fields & { name: strin
         update={(spools) => setDraft({ ...draft, spools })}
         disabled={busy}
       />
-      <p>Each spool keeps only its own time in the dryer. The detected times and measurements stay in history.</p>
-      <div className="session-fact">
-        <small>Detected</small>
-        {session.detected_end
-          ? span(session.detected_start, session.detected_end)
-          : `${dayAndTime(session.detected_start)} · finish unknown`}
-        <span>{measured(session.peak_watts, session.energy_kwh)}</span>
-      </div>
+      <p>Each spool keeps only its own time in the dryer. The original measurements stay in history.</p>
+      {session.target_seconds ? (
+        <PlanFacts session={session} />
+      ) : (
+        <div className="session-fact">
+          <small>Detected</small>
+          {session.detected_end
+            ? span(session.detected_start ?? session.started_at, session.detected_end)
+            : `${dayAndTime(session.detected_start ?? session.started_at)} · finish unknown`}
+          <span>{measured(session.peak_watts, session.energy_kwh)}</span>
+        </div>
+      )}
     </>
   );
 }

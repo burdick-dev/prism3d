@@ -1,13 +1,14 @@
 // Drying runs through the filament service (#123 step 5.6), and how Record drying, Edit drying and
 // the Drying card read them. Nothing here renders.
 
+import type { Targets } from "./automatic-drying";
 import type { Drying } from "./catalog";
 import { type Changed, send } from "./spool-changes";
 import { listedText, spoolName } from "./spool-names";
 import type { FilamentName, SpoolColor } from "./spools";
 
 /** A run as a spool's Drying card lists it. */
-export type DryingRun = {
+export type DryingRun = Targets & {
   id: string;
   /** The dryer, or null for somewhere else. */
   place: { code: string; name: string } | null;
@@ -21,6 +22,7 @@ export type DryingRun = {
   /** Whether an AMS recorded it, rather than a person. A person cannot edit it. */
   from_ams: boolean;
   automatic_session_id: string | null;
+  detected_finish: boolean;
   corrected: boolean;
   session_peak_watts: number | null;
   session_energy_kwh: number | null;
@@ -127,6 +129,10 @@ export function runTitle(run: DryingRun, now = new Date()): string {
 
 /** Who recorded a run, as the line under its title says (Figma 266:2636, 143:2387; phone 266:2668, 144:2321). */
 export function runSource(run: DryingRun, narrow: boolean): string {
+  if (run.target_seconds) {
+    const finish = run.detected_finish ? "finished by detected standby" : "finished by hand";
+    return `Assisted · ${finish}${run.corrected ? " · times corrected" : ""}`;
+  }
   if (run.automatic_session_id) return `Detected automatically${run.corrected ? " · times corrected" : ""}`;
   if (!run.from_ams) return "Typed by a person";
   if (run.hours === null) return "Drying now · from the AMS";

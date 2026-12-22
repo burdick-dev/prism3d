@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useAccess } from "../../access";
 import { Banner } from "../../ui";
+import { peakText, targetText } from "../data/assisted";
 import { type DryingRun, measured, runSource, runTitle, runValue, shortDay, span } from "../data/drying";
 import { getSpool, type Spool } from "../data/spools";
 import { type HistoryEntry, HistorySession } from "../drying/history-session";
@@ -16,7 +17,10 @@ function AutomaticDetails({ run, correct }: { run: DryingRun; correct?: (entry: 
     <>
       {end && <small>{span(run.started_at, end.toISOString())}</small>}
       {readings && <small>{readings}</small>}
-      <small>Target: None recorded</small>
+      <small>Target: {targetText(run)}</small>
+      {run.peak_temperature_celsius != null && (
+        <small>Session peak temperature: {peakText(run.peak_temperature_celsius)}</small>
+      )}
       {correct && place && id && (
         <button
           type="button"

@@ -11,21 +11,25 @@ export function useShelf() {
   return { shelf: value, error: spoolsError(error) };
 }
 
-/** When any of the spool's drying runs was last recorded or corrected, or 0 for none. */
-const lastDryingChange = (spool: Spool) => Math.max(0, ...spool.drying.map((run) => Date.parse(run.updated_at)));
+/** Only manual and AMS runs are permanent. A session correction can remove any or all automatic visits. */
+function permanentRuns(spool: Spool) {
+  const runs = spool.drying.filter((run) => !run.automatic_session_id);
+  return { count: runs.length, latest: Math.max(0, ...runs.map((run) => Date.parse(run.updated_at))) };
+}
 
 /**
  * The newer of two answers for one spool. A later read is never behind an earlier one on any of
- * these: its history (every change adds to it, nothing takes from it), its drying runs (never taken
- * away), and when a run was last corrected (a correction adds neither). So an answer behind on the
- * first of them that differs was overtaken by one shown already. On a tie the answer is shown.
+ * these: its history, its permanent drying runs, and when a permanent run was last corrected
+ * (a correction adds neither). So an answer behind on the
+ * first of them that differs was overtaken by one shown already. On a tie, accept the incoming
+ * snapshot, including replacements and deletions of automatic visits.
  */
 export function newer(shown: Spool | null, answer: Spool): Spool {
   if (shown?.code !== answer.code) return answer;
+  const before = permanentRuns(shown);
+  const next = permanentRuns(answer);
   const order =
-    answer.history.length - shown.history.length ||
-    answer.drying.length - shown.drying.length ||
-    lastDryingChange(answer) - lastDryingChange(shown);
+    answer.history.length - shown.history.length || next.count - before.count || next.latest - before.latest;
   return order < 0 ? shown : answer;
 }
 

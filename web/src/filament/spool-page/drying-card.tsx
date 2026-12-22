@@ -1,11 +1,23 @@
 import { useRef, useState } from "react";
 import { useAccess } from "../../access";
 import { Banner } from "../../ui";
-import { type DryingRun, runSource, runTitle, runValue } from "../data/drying";
+import { type DryingRun, measured, runSource, runTitle, runValue, span } from "../data/drying";
 import { getSpool, type Spool } from "../data/spools";
 import "../drying/drying.css";
 
 const UNREAD = "The drying was saved, but this spool could not be read again. Reload the page to see it.";
+
+function AutomaticDetails({ run }: { run: DryingRun }) {
+  const readings = measured(run.session_peak_watts, run.session_energy_kwh);
+  const end = new Date(Date.parse(run.started_at) + Number(run.hours) * 3_600_000);
+  return (
+    <>
+      <small>{span(run.started_at, end.toISOString())}</small>
+      {readings && <small>{readings}</small>}
+      <small>Target: None recorded</small>
+    </>
+  );
+}
 
 /**
  * A drying run spans several spools, so saving one answers with no spool: `reread` reads this one
@@ -65,15 +77,16 @@ export function DryingCard({
       {spool.drying.length ? (
         <ul>
           {spool.drying.map((run) => (
-            <li key={run.id}>
+            <li key={run.id} className={run.automatic_session_id ? "automatic-run" : undefined}>
               <span>
                 <strong>{runTitle(run)}</strong>
                 <small>{runSource(run, narrow)}</small>
+                {run.automatic_session_id && <AutomaticDetails run={run} />}
                 {run.notes ? <small>{run.notes}</small> : null}
               </span>
               <span className="drying-value">{runValue(run)}</span>
               {/* Not while the runs shown may be old: an edit would send their old values back. */}
-              {guest || narrow || unread || run.from_ams ? null : (
+              {guest || narrow || unread || run.from_ams || run.automatic_session_id ? null : (
                 <button
                   type="button"
                   className="text-link"

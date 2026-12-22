@@ -56,7 +56,7 @@ function introduction(target: Target) {
 type PickerProps = { target: Target; places: Places; close: () => void };
 
 /** Keep the query on Back. Choosing a result never writes to inventory (Figma 1056:37722). */
-function Picker({ target, places, close }: PickerProps) {
+export function Picker({ target, places, close }: PickerProps) {
   const [query, setQuery] = useState("");
   const [chosen, choose] = useState<Choice | null>(null);
   const shown = choices(places, target, query);
@@ -72,8 +72,22 @@ function Picker({ target, places, close }: PickerProps) {
       />
     );
   }
+  return <SpoolSearch {...introduction(target)} {...{ query, setQuery, shown, choose, close }} />;
+}
+
+type SearchProps = {
+  title: string;
+  detail: string;
+  query: string;
+  setQuery: (query: string) => void;
+  shown: Choice[];
+  choose: (choice: Choice) => void;
+  close: () => void;
+};
+
+export function SpoolSearch({ title, detail, query, setQuery, shown, choose, close }: SearchProps) {
   return (
-    <SpoolDialog {...introduction(target)} onClose={close}>
+    <SpoolDialog title={title} detail={detail} onClose={close}>
       <div className="spool-form">
         <input
           type="search"

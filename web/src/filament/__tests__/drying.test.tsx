@@ -34,6 +34,35 @@ afterEach(() => {
 });
 
 describe("Drying on a spool's page", () => {
+  test("automatic participation shows the spool's time and the session measurements, never manual Edit", async () => {
+    const visit = run("visit", {
+      automatic_session_id: "session",
+      hours: 3 + 40 / 60,
+      started_at: local("2026-12-08T15:30"),
+      temperature_celsius: null,
+      corrected: true,
+      session_peak_watts: 48,
+      session_energy_kwh: 0.21,
+    });
+    await open({ ...spool12, drying: [visit] });
+    expect(rows()[0]).toContain("Detected automatically · times corrected");
+    expect(rows()[0]).toContain("Session peak 48 W · 0.21 kWh");
+    expect(rows()[0]).toContain("15:30 to 19:10");
+    expect(rows()[0]).toContain("3 h 40 min");
+    expect(within(card()).queryByRole("button", { name: /Edit/ })).toBeNull();
+  });
+
+  test("a brief automatic run on a phone never rounds to zero hours or invents missing readings", async () => {
+    phone();
+    await open({
+      ...spool12,
+      drying: [run("visit", { automatic_session_id: "session", hours: 2 / 3600, temperature_celsius: null })],
+    });
+    expect(rows()[0]).toContain("Detected automatically");
+    expect(rows()[0]).toContain("2 s");
+    expect(rows()[0]).not.toMatch(/kWh|corrected|W\b|°C/);
+  });
+
   test("the card lists its runs newest first, and Details says when it last dried", async () => {
     await open({ ...spool12, drying: [run("sunlu"), oven] });
 

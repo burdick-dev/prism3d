@@ -23,6 +23,10 @@ export const run = (id: string, more: Partial<DryingRun> = {}): DryingRun => ({
   notes: null,
   updated_at: "2026-12-08T20:05:00.123456Z",
   from_ams: false,
+  automatic_session_id: null,
+  corrected: false,
+  session_peak_watts: null,
+  session_energy_kwh: null,
   unit: null,
   spools: [
     { code: "K7Q2M", color: "Aqua Blue" },

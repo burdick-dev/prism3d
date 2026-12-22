@@ -15,6 +15,7 @@
 - The app is per person. People share projects with each other, and a project belongs to its members, with no owner.
 - Like the filament app ([ADR 0022](0022-filament-product.md)), it runs bundled with Prism3D or on its own, from one repository.
 - A browser holds no storage credentials ([ADR 0009](0009-sliced-file-event.md)).
+- Desktop slicers and CAD programs must be able to open and save these files, including through their own Open dialog, without losing a revision.
 - A person who runs it on their own should not need to learn object storage first.
 
 ## Considered Options
@@ -29,12 +30,13 @@
 Chosen option: "A `project-service` program with immutable file revisions, each with an origin", because attribution and the relation between representations are stored data, not a naming convention.
 
 **The program and the products:**
-- A `project-service` crate owns projects, models, file revisions, locks and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is the file service: there is no second one. It does what a person needs to acquire, create and print a model, which overlaps with what a self-hosted model library such as Manyfold offers, so a person has no reason to run both.
-- It follows [ADR 0015](0015-filament-service-process.md) and [ADR 0022](0022-filament-product.md): its own migration history and its own build. The bundled proxy routes `/library`, `/workspace`, existing `/projects` links, `/projects/assets/` and `/api/projects/` to it with a profile check. A standalone host supplies trusted sign-in. The service boundary need not appear in the names of the pages.
-- **Projects by Prism3D** is the standalone application for Library and Workspace. It includes their file storage and access checks, not a printer service or Filament. Printing is a feature that appears when Prism3D is present. The [distribution](0006-helm-and-compose.md#product-and-distribution-are-separate-choices) supplies the trusted host, including [ingress identity](0004-oidc-sign-in.md#home-assistant-apps) in a Home Assistant App. An installation Admin still has no implicit right to another person's files.
+- The `project-service` is the Projects app's service ([ADR 0010](0010-running-services.md)). Projects is files bundled into projects across their life, from CAD source to sliced file, with discovery and import. Plate preparation, the slicer and CAD belong to Production, not to this service ([#568](https://github.com/burdick-dev/prism3d/issues/568)).
+- A `project-service` crate owns projects, models, file revisions, locks and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is the file service: there is no second one. It does what a person needs to acquire and keep a model and its files, which overlaps with what a self-hosted model library such as Manyfold offers, so a person has no reason to run both.
+- It follows [ADR 0015](0015-filament-service-process.md) and [ADR 0022](0022-filament-product.md): its own migration history and its own build. The bundled proxy routes `/library`, `/workspace`, existing `/projects` links, `/projects/assets/` and `/api/projects/` to it with a profile check. Keep these routes until an approved design changes them ([ADR 0008](0008-frontend-composition.md#two-destinations-in-the-projects-frontend)). The host supplies trusted sign-in in every release. The service boundary need not appear in the names of the pages.
+- **Projects by Prism3D** is the release with the host, the Projects app and the Settings app. It includes file storage and access checks, not a printer service, Filament or Production. Plate preparation, slicing, CAD and printing appear with Production, which only the full Prism3D includes. The [distribution](0006-helm-and-compose.md#product-and-distribution-are-separate-choices) supplies the trusted host, including [ingress identity](0004-oidc-sign-in.md#home-assistant-apps) in a Home Assistant App. An installation Admin still has no implicit right to another person's files.
 
 **The shape of the data:**
-- A **project** belongs to its **members** and holds models. It holds nothing else. There is no owner and no manager role. Each member has `read` or `write`. Write covers everything to do with files: import, slice, print, edit and branch.
+- A **project** belongs to its **members** and holds models. It holds nothing else. There is no owner and no manager role. Each member has `read` or `write`. Write covers importing, editing, branching, slicing and offering that project's exact revision for production. It does not authorise operating a printer: submitting and dispatch also need workshop permissions ([Workshop permissions and project access](#workshop-permissions-and-project-access)).
 - Arrangement and material live in the print and sliced revisions, not in the project. Arranging parts on a plate changes the slice, so it is saved as a new revision of the 3MF. When a job finishes, the printer side records it against the sliced revision's id (an id, with no foreign key between the programs' tables). The project page shows that history read-only, for example "this plate was printed 3 times, last on the H3C". The printer service owns the count and the project service only displays it. Without a printer service there is no history and nothing fails.
 - A **model** belongs to one project. A duplicate, into the same or another project, is a new model whose origin names the one it came from.
 - A **file** belongs to a model and has a **kind**: `source` (CAD), `exchange` (STEP), `mesh` (STL, OBJ), `print` (3MF with plates and settings), or `sliced` (G-code or a sliced 3MF).
@@ -58,29 +60,56 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 **Size:**
 - The history is not git's tree. Nothing merges back, and a new line can start from any revision, including one in another project or one shared by someone else, through a derived-from link. Each revision still has one parent.
 - A 3MF is stored as its parts: each mesh, thumbnail and settings file is its own content-hashed blob, and the zip is assembled on download. A 3MF's identity is a manifest listing each part's path in the package and its hash, and the manifest is itself hashed. A re-arranged branch then costs only the changed parts.
-- A sliced revision is a cache. Its record (settings, slicer version, branch position) stays. Its bytes may be dropped after a while unless the revision was printed or pinned. Bytes a pending event still needs are kept until the job has been sent. A revision whose job has been sent counts as printed from then on, whether or not the job finishes, so there is no gap between the send and the printer side's record. Printed revisions are always kept, as the record of what was sent. Choosing a dropped revision to print re-slices it first, with the recorded slicer version. Every sliced revision records the slicer version. A re-slice is a new revision on the same branch. It does not replace a dropped one, which stays as a record.
+- A sliced revision's record (settings, slicer version where known, branch position) stays. Queued, active and uncertain starts are protected until reconciled. Sending is not recording a print, and a print-recorded event protects the exact revision or artifact. Only a reproducible, unprotected slice can become a cache candidate, and until the reference audit and an explicit discard policy exist, committed bytes are kept ([Standalone artifacts and print retention](#standalone-artifacts-and-print-retention), [Resolve revision policy in Projects](#resolve-revision-policy-in-projects)). An externally sliced file's settings and slicer version stay unknown. A re-slice is a new revision on the same branch.
 - Deleting a branch removes a blob only when no revision points at it. A branch cannot be deleted while another revision, in any project, is derived from it. The app lists the dependents and offers to detach them: the dependent keeps its record and its origin, but loses the link. A deleted project's revisions that others derive from are kept.
 - The app shows storage used per project and per branch.
 
 **Storage:**
-- Blobs are stored through the S3 API. Their object keys come from the content hash. The service uses presigned requests for browser transfers where it can, and the browser holds no credentials.
-- RustFS is the recommended deployment ([ADR 0010](0010-running-services.md)). Any S3-compatible store works.
-- Compose has an optional `rustfs` profile that runs a bucket with the app for people without an S3 of their own. Helm has the same switch.
-- There is no disk backend.
+- Blobs are stored by content hash at a named storage location: an S3-compatible bucket or a managed filesystem root ([Multiple storage locations](#multiple-storage-locations)). Their keys come from the content hash in both.
+- The service uses presigned requests for browser transfers where it can. The browser holds no storage credentials and has no filesystem access to the server.
+- RustFS is the recommended S3 store ([ADR 0010](0010-running-services.md)). Any S3-compatible store works. Compose provisions a private RustFS bucket by default.
+
+**Desktop programs:**
+
+Decided:
+- Projects keeps the content-addressed store, immutable revisions, the origin of every revision, and edit locks. Nothing Projects has accepted is later replaced, and there are two paths. A file accepted into a project's history is kept as an immutable revision of that file. A [standalone artifact](#standalone-artifacts-and-print-retention) is kept as immutable bytes that belong to the submitting profile, with no project and no revision. This does not promise that every save a desktop program makes outside Projects is captured.
+- Desktop slicers and CAD programs get native access to Projects' files: they open a file the way they open any other, including through their own Open dialog.
+- Projects offers **Open in slicer** and **Open in CAD** links ([#570](https://github.com/burdick-dev/prism3d/issues/570)).
+- An optional folder that desktop programs open comes first, on a local path or a NAS share ([#571](https://github.com/burdick-dev/prism3d/issues/571)). Cloud storage as a target comes later.
+- Plate preparation, the slicer and CAD in the browser belong to Production. They take files from Projects and return results to it in the same way.
+
+Not decided, and not to be built on until it is:
+- Whether, when and how a save made outside Projects is noticed and accepted, and so which outside saves become revisions.
+- Where the folder adapter runs, and whether it is part of Projects or a client of its API.
+- How a file gets into the folder and is kept up to date there, and whether the folder holds only current files or some history.
+- How a save in the folder is captured: when it is noticed, what its parent is, and what happens to the file it overwrote in the folder.
+- What happens when a save in the folder meets a newer revision in Projects.
+- Whether an edit lock is taken, shown or enforced for a desktop program.
+- How a result returns from an Open link, and how it is tied to the revision that was opened.
+
+[#570](https://github.com/burdick-dev/prism3d/issues/570) and [#571](https://github.com/burdick-dev/prism3d/issues/571) propose answers to several of these. They are proposals until confirmed, and this record does not adopt them.
+
+**Three things that hold files:**
+- The **content-addressed store** is authoritative. It lives at named storage locations, which are S3-compatible buckets or managed filesystem roots, including mounted storage ([Multiple storage locations](#multiple-storage-locations)). A managed filesystem root is a supported backend, so Projects does write to a filesystem, and to a share when a root is mounted from one.
+- **Native working directories** are already built. Projects publishes editable files and a manifest under `Projects/` at a project's storage location, and a writer reviews external edits before they become revisions ([Native working directories](#native-working-directories), [Review external edits](#review-external-edits-against-the-published-baseline)). A revision policy can also let an active writer's browser request automatic capture of a settled in-place edit, which the service rechecks before accepting ([Resolve revision policy in Projects](#resolve-revision-policy-in-projects)). That existing policy covers working directories only. How the proposed folder captures a save is separate and unresolved.
+- The **folder for desktop programs** above is proposed and not built.
+
+Whether working directories and the proposed folder are one thing, or two that coexist, is not decided. Neither replaces the content-addressed store.
 
 **The sliced-file event:**
-- A sliced revision commits with the event from [ADR 0009](0009-sliced-file-event.md) in one transaction. The event carries the object key, which for a 3MF is the manifest's key, and the revision. Slicing never starts a print: a person starts one by choosing a revision and confirming.
+- Saving a sliced revision commits no print event. Projects stores the selected input and resolves its storage reference. Production owns the submission and the confirmed dispatch instruction, and the printer service alone dispatches ([ADR 0009](0009-sliced-file-event.md#dispatch-requires-confirmation)). Slicing never starts a print: a person starts one by choosing a revision and confirming.
 
 ### Consequences
 
 - Good, because attribution and "which 3MF came from which STEP" are queryable.
 - Good, because sharing needs no copying, and history shows who saved what.
 - Good, because the app runs without Prism3D and without printers.
+- Good, because a desktop program can open a file natively, and nothing Projects has accepted is overwritten.
+- Bad, because how a desktop save becomes a revision is still open, so the folder cannot be built yet.
 - Bad, because every tool that saves a file, such as CAD or the slicer, must say what it was derived from.
 - Bad, because a dropped sliced file costs a re-slice and may not reproduce exactly under a newer slicer.
 - Bad, because someone who has accepted an invite cannot be removed by anyone else.
 - Bad, because a lock and a draft are new things to build and explain.
-- Bad, because the storage layer has one backend, so a bare Postgres-and-a-folder install is not possible.
 
 ### Confirmation
 
@@ -95,12 +124,14 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - A test shows that a conversion records its plate and object choice.
 - A test shows that a printed or pinned sliced revision keeps its bytes, and so does one whose job was sent and has not finished.
 - A test shows a revision derived from two revisions naming both.
-- A test shows that a dropped sliced revision is re-sliced before printing.
+- Once dropping bytes is allowed, a test shows that a dropped sliced revision is re-sliced before printing.
 - A test shows that deleting a branch keeps a blob another revision uses.
 - A test shows that a branch with a dependent revision cannot be deleted until the dependent is detached.
 - A test shows that a sliced revision does not start a print.
 - The product starts and passes its tests with no printer service and none of `prism3d`'s tables, as [ADR 0022](0022-filament-product.md) requires of filament.
-- Review rejects an owner or manager role, a browser holding storage credentials, a disk storage backend, a file saved without an origin, a copy made by sharing, a second writer of these tables, a 3MF stored only as one opaque zip, and a plan, run counter or print count stored by the project service.
+- A test shows that a file accepted into a project's history, from any source, adds a revision and leaves every earlier revision's bytes in place.
+- A test shows that a staged standalone artifact keeps its exact bytes and creates no project and no revision.
+- Review rejects an owner or manager role, a browser holding storage credentials, a store that is not content-addressed, a file saved without an origin, a copy made by sharing, a second writer of these tables, a 3MF stored only as one opaque zip, and a plan, run counter or print count stored by the project service. Review also rejects plate preparation, slicer or CAD code in the project service, plain named files in place of the content-addressed store, a network drive served by Projects, a file accepted into a project's history that replaces stored bytes instead of adding a revision, and a standalone artifact whose bytes change after staging.
 
 ## Pros and Cons of the Options
 
@@ -124,14 +155,40 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - Good, because it is the least work now.
 - Bad, because it contradicts [ADR 0010](0010-running-services.md) and cannot run on its own.
 
+## Options considered for desktop access
+
+These are the ways a desktop program's Open dialog could reach Projects' files. A folder beside the content-addressed store was chosen as the direction. Its behaviour is still open, as the decision above says.
+
+### A folder that desktop programs open, beside the content-addressed store
+
+- Good, because any program opens and saves plain files, while Projects keeps the store, the revisions and their origin.
+- Bad, because files are held in two places, and how a save in the folder becomes a revision has to be designed.
+
+### Plain-file storage in place of the content-addressed store
+
+- Good, because there is nothing to keep in step: the files a program opens are the files Projects keeps.
+- Bad, because a save overwrites the bytes it replaces, so an earlier revision, its origin and a printed file cannot be guaranteed to survive.
+- Bad, because identity would come from paths and names, which this record rejects as evidence of origin or ancestry.
+
+### A network drive served by Projects
+
+- Good, because a program opens the files with no second copy.
+- Bad, because Projects would run a file-sharing protocol as a second way in, with its own sign-in beside the proxy and the session ([ADR 0015](0015-filament-service-process.md)).
+- Bad, because a save arrives as an overwrite, with no statement of which revision it came from.
+
+### A tracking-only index of files kept elsewhere
+
+- Good, because people keep their own folders, and nothing is copied.
+- Bad, because Projects would not hold the bytes, so it could not keep a revision that a program overwrites, or one that someone moves or deletes.
+- Bad, because a record of what was printed would point at a file that may have changed.
+
 ## More Information
 
 - [ADR 0024](0024-model-connectors.md) records how models come in from model sites.
-- [ADR 0010](0010-running-services.md) says "Object storage is RustFS". Read it as the recommended store, per this record.
 - #15 becomes the blob store and revisions in this service. #33 is the project and the import. #32 and #34 save revisions through its API.
 - A 3MF stored as parts saves space only if the slicer rewrites unchanged mesh parts byte for byte. Check this against real MakerWorld and Printables files before relying on it.
 - #31 builds the print start on this rule: choosing a revision and confirming.
-- Look at this again when someone asks for a disk backend.
+- Look at this again when the open points under Desktop programs are confirmed.
 
 ## Amendments
 
@@ -237,7 +294,7 @@ Restore into a new writer-private project at the current location rather than re
 
 > A **project** belongs to its **members** and holds models. It holds nothing else.
 
-Keep personal work outside the shared project. The `project-service` owns **My Designs** for each signed-in profile in both [bundled and standalone Projects](0008-frontend-composition.md#two-destinations-in-the-projects-frontend). The list is not derived from Library membership, project recency or the workshop's production schedule.
+Keep personal work outside the shared project. The `project-service` owns **My Designs** for each signed-in profile in both [bundled and standalone Projects](0008-frontend-composition.md#two-destinations-in-the-projects-frontend). Whether the list stays with Projects or moves to Production is not decided: the slicer, CAD and the queue were assigned to Production, and the private list was not. Until it is decided, its placement and access rules stay as written here. The list is not derived from Library membership, project recency or the workshop's production schedule.
 
 Each work item has its own identity. It can start without a project or reference an accessible project, model, revision or snapshot by ID. Two experiments may refer to the same project, even to the same revision. Distinguish an intentional second item from a retry of the first save. Never copy files into the list or silently advance an exact reference to a newer save.
 

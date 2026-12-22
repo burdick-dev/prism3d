@@ -23,7 +23,11 @@ export function usePrintUploads() {
 // change may have been saved, or a print may have started using the file.
 function useRefresh() {
   const client = useQueryClient();
-  return () => client.invalidateQueries({ queryKey: key });
+  return async () => {
+    // A read that started before the change would otherwise be reused.
+    await client.cancelQueries({ queryKey: key });
+    await client.invalidateQueries({ queryKey: key });
+  };
 }
 
 export function useUploadChange(id: string) {
@@ -33,6 +37,8 @@ export function useUploadChange(id: string) {
     onSettled: useRefresh(),
   });
 }
+
+export type SendUpload = ReturnType<typeof useSendUpload>;
 
 export function useSendUpload() {
   return useMutation({

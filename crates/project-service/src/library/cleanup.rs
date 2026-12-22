@@ -4,19 +4,19 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use sqlx::types::Json;
-use sqlx::{PgPool, PgTransaction};
+use sqlx::{PgExecutor, PgPool, PgTransaction};
 use tokio::sync::oneshot;
-use tokio::time::{Instant, MissedTickBehavior, interval_at};
+use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 use uuid::Uuid;
 
 use super::original::{Original, StagedFile};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::storage::Backend;
 use super::{ApiError, Library, accounting, settings, store};
 use crate::three_mf::{BlobKey, Manifest};
 
-const START_DELAY: Duration = Duration::from_secs(5 * 60);
 const PERIOD: Duration = Duration::from_secs(60 * 60);
+/// A stalled share must not hold up the other locations.
+const SWEEP_TIMEOUT: Duration = Duration::from_secs(60);
 
 type Blobs = BTreeSet<BlobKey>;
 
@@ -26,6 +26,23 @@ fn blobs(original: &Original, manifest: Option<&Manifest>) -> Blobs {
         .flat_map(Manifest::blob_keys)
         .chain([original.sha256])
         .collect()
+}
+
+async fn record(
+    db: impl PgExecutor<'_>,
+    location: Uuid,
+    blobs: &Blobs,
+    hours: i32,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar(
+        "insert into project_storage_cleanup(id,location_id,blobs,due_at)
+         values (gen_random_uuid(),$1,$2,now()+make_interval(hours=>$3)) returning id",
+    )
+    .bind(location)
+    .bind(Json(blobs))
+    .bind(hours)
+    .fetch_one(db)
+    .await
 }
 
 /// Record what an upload is about to write, outside its transaction. If the
@@ -42,17 +59,7 @@ pub(super) async fn expect(
             blobs(&file.original, manifest)
         })
         .collect();
-    let id = Uuid::new_v4();
-    sqlx::query(
-        "insert into project_storage_cleanup(id,location_id,blobs,due_at)
-         values ($1,$2,$3,now()+interval '24 hours')",
-    )
-    .bind(id)
-    .bind(location)
-    .bind(Json(blobs))
-    .execute(pool)
-    .await?;
-    Ok(id)
+    Ok(record(pool, location, &blobs, 24).await?)
 }
 
 /// Commit together with the records that use the bytes.
@@ -69,10 +76,12 @@ pub(super) async fn stored(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), A
 pub struct Cleanup(pub(super) Library);
 
 impl Cleanup {
+    pub const START_DELAY: Duration = Duration::from_secs(5 * 60);
+
     /// Runs until `stop` is dropped, then finishes the current pass. Ending it
     /// halfway would release the locks while storage may still be deleting.
-    pub async fn run(self, mut stop: oneshot::Receiver<()>) {
-        let mut ticks = interval_at(Instant::now() + START_DELAY, PERIOD);
+    pub async fn run(self, delay: Duration, mut stop: oneshot::Receiver<()>) {
+        let mut ticks = interval_at(Instant::now() + delay, PERIOD);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
@@ -99,36 +108,52 @@ impl Cleanup {
         }
     }
 
+    async fn online(&self, location: Uuid) -> Option<Backend> {
+        let backend = settings::reader(&self.0, location).await.ok()?;
+        let probe = timeout(settings::PROBE_TIMEOUT, backend.available());
+        probe.await.unwrap_or(false).then_some(backend)
+    }
+
     /// Every writer holds its location row until its records commit. Taking
     /// that row exclusively means no write or new reference is in progress.
     async fn remove(&self, location: Uuid) -> Result<(), ApiError> {
         // Don't make uploads wait on the lock for a location that is offline.
-        let backend = match settings::reader(&self.0, location).await {
-            Ok(backend) if backend.available().await => backend,
-            _ => return Ok(()),
+        let Some(backend) = self.online(location).await else {
+            return Ok(());
         };
         let mut tx = self.0.pool.begin().await?;
         let Some(locations) = settings::try_exclusive(&mut tx, location).await? else {
             return Ok(());
         };
-        let (entries, unused) = due(&mut tx, location).await?;
-        let unused = accounting::unreferenced(&mut tx, &locations, unused).await?;
+        let (entries, blobs) = due(&mut tx, location).await?;
+        let unused = accounting::unreferenced(&mut tx, &[location], blobs).await?;
+        let removed = accounting::unreferenced(&mut tx, &locations, unused.clone()).await?;
+        // Only another S3 address uses these. It may be this same bucket, so
+        // keep them, but look again in case it isn't.
+        let deferred = &unused - &removed;
         // Keep the lock until storage answers. A late deletion must not reach
         // a file that a new upload has since stored or reused.
-        backend.delete(unused).await?;
+        backend.delete(removed).await?;
         sqlx::query("delete from project_storage_cleanup where id=any($1)")
             .bind(entries)
             .execute(&mut *tx)
             .await?;
+        if !deferred.is_empty() {
+            record(&mut *tx, location, &deferred, 24).await?;
+        }
         tx.commit().await?;
         Ok(())
     }
 
     async fn sweep(&self, location: Uuid) -> Result<(), ApiError> {
-        let backend = settings::reader(&self.0, location).await?;
+        let Some(backend) = self.online(location).await else {
+            return Ok(());
+        };
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Backend::Filesystem(folder) = backend {
-            folder.sweep().await?;
+            timeout(SWEEP_TIMEOUT, folder.sweep())
+                .await
+                .map_err(|_| ApiError::storage("time out removing partial files"))??;
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         drop(backend);
@@ -206,14 +231,8 @@ async fn release(pool: &PgPool, id: Uuid) -> Result<(), ApiError> {
     if released.rows_affected() == 0 {
         return Ok(());
     }
-    sqlx::query(
-        "insert into project_storage_cleanup(id,location_id,blobs,due_at)
-         values (gen_random_uuid(),$1,$2,now())",
-    )
-    .bind(expired.location_id)
-    .bind(Json(blobs(&expired.original, manifest)))
-    .execute(&mut *tx)
-    .await?;
+    let blobs = blobs(&expired.original, manifest);
+    record(&mut *tx, expired.location_id, &blobs, 0).await?;
     tx.commit().await?;
     Ok(())
 }

@@ -34,7 +34,8 @@ async fn run() -> Result<(), String> {
     let (listener, router, staging) =
         project_service::start_with_staging(&database_url, bind, config).await?;
     let (stop, stopping) = tokio::sync::oneshot::channel();
-    let cleanup = tokio::spawn(staging.cleanup.clone().run(stopping));
+    let cleanup = staging.cleanup.clone();
+    let cleanup = tokio::spawn(cleanup.run(project_service::Cleanup::START_DELAY, stopping));
     #[cfg(unix)]
     if let Some(directory) = std::env::var_os("PROJECT_STAGING_DIR") {
         let (socket, routes) = staging
@@ -62,7 +63,5 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|error| format!("server failed: {error}"))?;
     drop(stop);
-    cleanup
-        .await
-        .map_err(|error| format!("cleanup failed: {error}"))
+    cleanup.await.map_err(|error| error.to_string())
 }

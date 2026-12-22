@@ -1,15 +1,15 @@
 import { useRef } from "react";
 import { Banner, Button } from "../../ui";
 import { newAttempt, type PrintUploads, UploadRefused } from "../data/print-uploads";
-import { useSendUpload } from "../data/use-print-uploads";
+import type { SendUpload } from "../data/use-print-uploads";
 import { type ReturnPoint, uploadAddress, useReturnFocus } from "../location";
 import { ProjectLink } from "../project-link";
 import { Aside, UploadPage } from "./frame";
 import { status } from "./status";
 
-type Props = PrintUploads & { point?: ReturnPoint; focus: boolean };
+type Props = PrintUploads & { send: SendUpload; point?: ReturnPoint; focus: boolean };
 
-export function UploadList({ uploads, scope, point, focus }: Props) {
+export function UploadList({ uploads, scope, send, point, focus }: Props) {
   useReturnFocus(point, true);
   return (
     <UploadPage title="Your print uploads" focus={focus}>
@@ -26,24 +26,24 @@ export function UploadList({ uploads, scope, point, focus }: Props) {
         ) : (
           <p>No print uploads yet.</p>
         )}
-        <SendFile scope={scope} />
+        <SendFile scope={scope} send={send} />
       </section>
       <Aside title="Only yours">Other people's uploads, projects and prints are never listed here.</Aside>
     </UploadPage>
   );
 }
 
-function SendFile({ scope }: { scope: string }) {
-  const send = useSendUpload();
+function SendFile({ scope, send }: { scope: string; send: SendUpload }) {
   const picker = useRef<HTMLInputElement>(null);
-  const { variables, error, isPending } = send;
+  const { error, isSuccess } = send;
+  // Someone else may have signed in since this file was chosen.
+  const attempt = send.variables?.scope === scope ? send.variables : undefined;
+  const sending = send.isPending && attempt;
   return (
     <>
-      {isPending && variables && <p role="status">Uploading {variables.file.name}…</p>}
-      {send.isSuccess && <p role="status">Uploaded {send.variables.file.name}.</p>}
-      {error && variables && (
-        <Unfinished name={variables.file.name} error={error} retry={() => send.mutate(variables)} />
-      )}
+      {sending && <p role="status">Uploading {sending.file.name}…</p>}
+      {isSuccess && attempt && <p role="status">Uploaded {attempt.file.name}.</p>}
+      {error && attempt && <Unfinished name={attempt.file.name} error={error} retry={() => send.mutate(attempt)} />}
       <input
         ref={picker}
         hidden
@@ -57,7 +57,7 @@ function SendFile({ scope }: { scope: string }) {
           target.value = "";
         }}
       />
-      <Button disabled={isPending} onClick={() => picker.current?.click()}>
+      <Button disabled={Boolean(sending)} onClick={() => picker.current?.click()}>
         Upload a file
       </Button>
     </>

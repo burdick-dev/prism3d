@@ -9,9 +9,11 @@ const path = "/api/projects/artifacts";
 const read = `GET ${path}`;
 const id = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
 const DAY = 86_400_000;
-const ahead = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+// One clock, so that a run across midnight still expects the right day.
+const now = Date.now();
+const ahead = (days: number) => new Date(now + days * DAY).toISOString();
 const shown = (days: number) =>
-  new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(Date.now() + days * DAY);
+  new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(now + days * DAY);
 
 const bracket = {
   id,
@@ -199,6 +201,46 @@ test("a lost upload is sent again as the same upload", async () => {
   expect(new Set(ids).size).toBe(1);
   expect((sent[0].body as FormData).get("location_id")).toBe(workshop.id);
   expect(sent[0].headers.get("X-Prism3D-Import-Scope")).toBe("ada");
+});
+
+test("a lost connection keeps the file, but never shows it to someone else", async () => {
+  const { api, click } = open(list(), "/workspace/uploads");
+  const offline = () => Promise.reject(new TypeError("offline"));
+  await screen.findByText("No print uploads yet.");
+  api.route(`POST ${path}`, offline);
+  api.route(read, offline);
+  await choose();
+  await screen.findByText("Couldn't load your print uploads.");
+  api.route(read, list());
+  await click("Try again");
+  api.route(`POST ${path}`, { status: 201, body: {} });
+  await click("Upload again");
+  expect(await screen.findByText("Uploaded clip.gcode.")).toBeTruthy();
+  const ids = api.sent("POST", path).map(({ body }) => (body as FormData).get("upload_id"));
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(1);
+
+  api.route(read, { ...list(bracket), headers: { "X-Prism3D-Import-Scope": "bob" } });
+  fireEvent.focus(window);
+  expect(await screen.findByRole("link", { name: "bracket.gcode" })).toBeTruthy();
+  expect(screen.queryByText("clip.gcode", { exact: false })).toBeNull();
+});
+
+test("a list read from before a change doesn't replace the result", async () => {
+  const { api, click } = open(list(bracket));
+  const saved = Promise.withResolvers<{ body: unknown }>();
+  api.route(`PUT ${path}/${id}/pin`, () => saved.promise);
+  await click("Pin");
+  const stale = Promise.withResolvers<ReturnType<typeof list>>();
+  api.route(read, () => stale.promise);
+  const reads = api.sent("GET", path).length;
+  fireEvent.focus(window);
+  await waitFor(() => expect(api.sent("GET", path).length).toBeGreaterThan(reads));
+  api.route(read, list(kept("pinned")));
+  saved.resolve({ body: {} });
+  await waitFor(() => expect(api.sent("GET", path).length).toBeGreaterThan(reads + 1));
+  stale.resolve(list(bracket));
+  expect(await screen.findByText("Pinned · Won't expire")).toBeTruthy();
 });
 
 test("a refused file can't be sent again, and no storage is explained", async () => {

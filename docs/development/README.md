@@ -173,10 +173,12 @@ Projects checks for files to remove five minutes after it starts and then every 
 
 Cleanup only considers hashes that Projects recorded. It never lists a bucket or folder to look for unknown content, so other objects in a bucket are left alone. For each location it:
 
-1. Skips the location if storage doesn't answer or a transfer is using it. The entry waits for the next pass.
+1. Skips the location if storage doesn't answer in time or a transfer is using it. The entry waits for the next pass.
 2. Takes the location row exclusively. Every writer and every new reference holds that row until it commits, so nothing can start using a file halfway through. Two S3 addresses can name the same bucket, so all S3 locations are locked and checked together, and nobody can add a location until the deletion ends.
-3. Keeps every hash that a revision or upload there still uses. One unreadable manifest keeps everything.
-4. Deletes the rest, then clears the entries. Deleting a file that is already gone succeeds, so an interrupted pass can simply run again. On shutdown the service finishes the current pass first.
+3. Keeps every hash that a revision or upload there still uses. One unreadable manifest keeps everything. A hash that only another S3 location uses is kept too, and checked again a day later in case that is a different bucket.
+4. Deletes the rest, then clears the entries. Deleting a file that is already gone succeeds, so an interrupted pass can simply run again. On shutdown the service finishes the current pass first. A folder that stalls during a deletion can hold that up until the container runtime stops the process, which is safe.
+
+An S3 deletion that times out can't be called back. If the provider still carries it out later, after someone has stored the same bytes again, those bytes are lost. Projects doesn't retry a deletion within a pass, which keeps that window small but doesn't close it.
 
 On a server folder it also removes `.pending-` files older than 24 hours from the top of the folder. It leaves project working folders alone, because people edit those. Removing a storage location drops its entries and leaves its files where they are. Several Projects instances on **one** database can run cleanup safely.
 

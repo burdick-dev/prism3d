@@ -162,6 +162,16 @@ async fn cleanup_waits_for_a_writer_anywhere_the_bucket_might_be_shared() {
     registering.rollback().await.unwrap();
     api.cleanup.pass().await;
     assert_eq!(object_keys(&case.storage).await, [blob_key(TOOLPATH)]);
+    // The alias could be a different bucket, so this copy is checked again.
+    assert_eq!(waiting(api).await, 1);
+    sqlx::query("update project_artifacts set location_id=null where location_id=$1")
+        .bind(alias)
+        .execute(pool)
+        .await
+        .unwrap();
+    make_due(api).await;
+    api.cleanup.pass().await;
+    assert!(object_keys(&case.storage).await.is_empty());
     assert_eq!(waiting(api).await, 0);
 }
 
@@ -227,10 +237,12 @@ async fn nobody_can_register_a_bucket_or_stop_the_service_in_the_middle_of_a_del
     let (api, pool) = (&case.api, case.api.pool());
     age(api, case.id, 720).await;
     let cleanup = api.cleanup.clone();
-    let pass = tokio::spawn(async move { cleanup.pass().await });
+    let (stop, stopping) = tokio::sync::oneshot::channel();
+    let worker = tokio::spawn(cleanup.run(Duration::ZERO, stopping));
     tokio::time::timeout(Duration::from_secs(10), deleting.notified())
         .await
         .unwrap();
+    drop(stop);
     let register = sqlx::query(
         "insert into project_storage_locations(name,kind,root,root_id)
          values ('New','filesystem','New',gen_random_uuid())",
@@ -238,10 +250,14 @@ async fn nobody_can_register_a_bucket_or_stop_the_service_in_the_middle_of_a_del
     .execute(pool);
     let (registered, ()) = tokio::join!(register, async {
         super::lifecycle::wait_for_lock(api).await;
+        assert!(!worker.is_finished());
         resume.notify_one();
     });
     registered.unwrap();
-    pass.await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), worker)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(waiting(api).await, 0);
     task.abort();
 }

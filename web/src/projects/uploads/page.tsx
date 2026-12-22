@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Banner, Button } from "../../ui";
 import { needsSignIn } from "../data/library-api";
 import type { PrintUploads as PrintUploadList } from "../data/print-uploads";
-import { usePrintUploads } from "../data/use-print-uploads";
+import { type SendUpload, usePrintUploads, useSendUpload } from "../data/use-print-uploads";
 import { type ReturnPoint, UPLOADS, uploadId, WORKSPACE } from "../location";
 import { ProjectLink } from "../project-link";
 import { UploadDetail } from "./detail";
@@ -13,6 +13,8 @@ type Props = { path: string; focus: boolean; point?: ReturnPoint; onScope: (scop
 
 export function PrintUploads({ path, focus, point, onScope }: Props) {
   const { query, concealed } = usePrintUploads();
+  // Losing the connection fails the list too. Keep the attempt so it can be sent again.
+  const send = useSendUpload();
   const scope = query.data?.scope;
   useEffect(() => {
     if (scope) onScope(scope);
@@ -21,15 +23,15 @@ export function PrintUploads({ path, focus, point, onScope }: Props) {
   if (query.isError) return <ReadFailure signIn={needsSignIn(query.error)} retry={() => void query.refetch()} />;
   return (
     <div hidden={concealed}>
-      <Screen path={path} focus={focus} point={point} data={query.data} fetching={query.isFetching} />
+      <Screen path={path} focus={focus} point={point} data={query.data} send={send} fetching={query.isFetching} />
     </div>
   );
 }
 
-type ScreenProps = Omit<Props, "onScope"> & { data: PrintUploadList; fetching: boolean };
+type ScreenProps = Omit<Props, "onScope"> & { data: PrintUploadList; send: SendUpload; fetching: boolean };
 
-function Screen({ path, focus, point, data, fetching }: ScreenProps) {
-  if (path === UPLOADS) return <UploadList {...data} point={point} focus={focus && !point} />;
+function Screen({ path, focus, point, data, send, fetching }: ScreenProps) {
+  if (path === UPLOADS) return <UploadList {...data} send={send} point={point} focus={focus && !point} />;
   const upload = data.uploads.find(({ id }) => id === uploadId(path));
   // Wait for a fresh list before saying that a file is gone.
   if (!upload && fetching) return <p role="status">Loading print uploads…</p>;

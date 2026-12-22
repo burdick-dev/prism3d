@@ -1,10 +1,10 @@
 //! A printer as the card shows it: its saved state, its slots and nozzles described from the
 //! filament catalog, and what the card may set.
 
+use printer_service::Catalog;
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::Catalog;
 use super::Model;
 use super::Sessions;
 use super::camera;

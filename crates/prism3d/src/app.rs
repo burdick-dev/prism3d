@@ -6,6 +6,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::middleware;
 use axum::routing::get;
+use printer_service::Catalog;
 use prism3d_identity::Host;
 
 use crate::home_assistant;
@@ -16,7 +17,7 @@ pub struct AppState {
     pub host: Host,
     pub sessions: printers::Sessions,
     pub web_root: std::path::PathBuf,
-    pub filaments: Arc<printers::Catalog>,
+    pub filaments: Arc<Catalog>,
     pub cameras: printers::Cameras,
     /// The workshop's change streams open on this process (ADR 0020).
     pub changes: printers::Changes,

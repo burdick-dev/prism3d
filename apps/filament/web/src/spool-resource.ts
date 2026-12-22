@@ -38,24 +38,29 @@ export class SpoolReadError extends Error {
   }
 }
 
-function weight(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+function weight(value: unknown) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw new TypeError("Invalid spool weight");
+  return value;
+}
+
+function colorName(color: unknown) {
+  if (color === null) return null;
+  if (!record(color) || typeof color["name"] !== "string") throw new TypeError("Invalid spool color");
+  return color["name"];
 }
 
 function reading(answer: unknown, expectedCode: string): SpoolReading {
   if (!record(answer)) throw new TypeError("Invalid spool answer");
   const { code, color, remaining_grams, starting_grams, archived_at } = answer;
-  const name = record(color) ? color["name"] : color;
-  if (
-    code !== expectedCode ||
-    !(name === null || typeof name === "string") ||
-    !weight(remaining_grams) ||
-    !weight(starting_grams) ||
-    !(archived_at === null || typeof archived_at === "string")
-  ) {
-    throw new TypeError("Invalid spool reading");
-  }
-  return { code, color: name, grams: remaining_grams, startingGrams: starting_grams, archived: archived_at !== null };
+  if (code !== expectedCode) throw new TypeError("Filament replied with a different spool");
+  if (archived_at !== null && typeof archived_at !== "string") throw new TypeError("Invalid spool archive state");
+  return {
+    code,
+    color: colorName(color),
+    grams: weight(remaining_grams),
+    startingGrams: weight(starting_grams),
+    archived: archived_at !== null,
+  };
 }
 
 async function readSpool(code: string, { request, session }: RequestContext) {

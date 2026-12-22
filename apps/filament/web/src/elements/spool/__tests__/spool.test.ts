@@ -204,8 +204,14 @@ test("a late answer from the previous code cannot replace the current spool", as
   expect(remaining()).toBe("167");
 });
 
-test("a malformed successful answer is unavailable, not zero grams", async () => {
-  const { runtime } = fixture(async () => Response.json({ code, remaining_grams: null, starting_grams: 1000 }));
+test.each([
+  ["non-object", null],
+  ["wrong spool", { code: other }],
+  ["missing archive flag", { code }],
+  ["no weight", { code, color: null, archived_at: null, remaining_grams: null }],
+  ["bad color", { code, color: { name: 42 }, archived_at: null, remaining_grams: 0, starting_grams: 1000 }],
+])("a malformed successful answer (%s) is unavailable, not zero grams", async (_description, json) => {
+  const { runtime } = fixture(async () => Response.json(json));
   mount(runtime);
   await screen.findByRole("alert", { name: "Spool unavailable" });
   expect(screen.queryByLabelText("Remaining weight")).toBeNull();

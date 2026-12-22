@@ -1,4 +1,5 @@
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import { absentSensorRoute } from "./place-sensors";
 
 export const permissions = "/api/session/permissions";
 const origin = "http://localhost:18081";
@@ -35,8 +36,13 @@ export async function guardIngress(page: Page, { prefix }: Session) {
     const url = new URL(route.request().url());
     const path = url.pathname.slice(prefix.length);
     const absent =
-      /^\/(login|logout|api\/(people|sign-in|printers|projects|home-assistant|settings\/home-assistant|filament\/(trusted-proxies|tailscale|place-climate|printer-slot|rfid-tags)))\b/;
-    if (url.origin !== origin || !url.pathname.startsWith(`${prefix}/`) || absent.test(path)) {
+      /^\/(login|logout|api\/(people|sign-in|printers|printer-models|projects|connected-accounts|prusa|filament\/(ai|trusted-proxies|tailscale|printer-slot|rfid-tags)))\b/;
+    if (
+      url.origin !== origin ||
+      !url.pathname.startsWith(`${prefix}/`) ||
+      absent.test(path) ||
+      absentSensorRoute(path, true)
+    ) {
       unexpected.push(url.pathname);
       return route.abort();
     }

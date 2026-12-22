@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { guardIngress, permissions, type Session, session } from "./ingress-session";
+import { assistant, connection, dryerReadings, monitorDryer, noOverflow, withDryer } from "./place-sensors";
 import { invoiceFlow } from "./standalone-ai";
 import { vendorInvoice } from "./standalone-shell";
 
@@ -7,6 +8,75 @@ const clients = "/api/filament/clients";
 const addresses = "/api/filament/spoolman/addresses";
 const places = "/api/filament/places";
 const settings = "/settings?category=filament";
+
+async function sensorStatus(page: Page, user: Session, expected: "connected" | "disconnected") {
+  await expect
+    .poll(
+      async () => {
+        const response = await user.api(`${connection}/status`, 200);
+        // Never put a leaked credential into a failed assertion's output.
+        const sensitive = /url|token|supervisor|:\/\/|[0-9a-f]{64}/i.test(await response.text());
+        expect(sensitive).toBe(false);
+        return (await response.json()).state;
+      },
+      { timeout: 30_000, intervals: [250, 500, 1000] },
+    )
+    .toBe(expected);
+  await page.goto(`${user.prefix}/settings`);
+  const card = assistant(page);
+  await expect(card).toContainText(expected === "connected" ? /\bConnected\b/ : /Disconnected.*retrying/is);
+  await expect(card.getByRole("textbox")).toHaveCount(0);
+  await expect(card.getByLabel(/token/i)).toHaveCount(0);
+  await expect(card.getByRole("button", { name: /connection|try now|test and save/i })).toHaveCount(0);
+  await noOverflow(page);
+}
+
+test("App sensor loss and recovery never interrupt ingress identity or stock", async ({ page, browser, baseURL }) => {
+  // A transient outage spans the host's scheduled heartbeat and retry.
+  test.setTimeout(90_000);
+  const admin = await session(page.request, "admin");
+  const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
+  const member = await session(phone.request, "member");
+  const checkAdmin = await guardIngress(page, admin);
+  const checkMember = await guardIngress(phone, member);
+  async function sensors(action: "missing" | "recover" | "disconnect" | "reset") {
+    expect((await page.request.post(`/fixture/sensors/${action}`)).status()).toBe(204);
+  }
+  try {
+    await admin.api(connection, 404);
+    await sensorStatus(page, admin, "connected");
+    await withDryer(page, admin, async (binding) => {
+      await sensorStatus(phone, member, "connected");
+      await expect(assistant(phone).getByRole("button", { name: /sensor|Dryer probe/ })).toHaveCount(0);
+      await monitorDryer(phone, binding, "member", member.prefix);
+      try {
+        await sensors("missing");
+        await dryerReadings(phone, member.prefix, "Unavailable");
+        await sensorStatus(phone, member, "connected");
+        await sensors("recover");
+        await dryerReadings(phone, member.prefix, "37% RH");
+
+        await sensors("disconnect");
+        await sensorStatus(phone, member, "disconnected");
+        expect(await (await member.api(permissions, 200)).json()).toMatchObject({
+          role: "member",
+          profile: member.profile,
+        });
+        await phone.goto(`${member.prefix}/filament/places/${binding.place}`);
+        await expect(phone.getByRole("button", { name: "Record drying" })).toBeVisible();
+        await expect(phone.getByRole("list", { name: "External climate" }).getByText("Unavailable")).toHaveCount(4);
+      } finally {
+        await sensors("reset");
+      }
+      await sensorStatus(phone, member, "connected");
+      await dryerReadings(phone, member.prefix, "41% RH");
+    });
+    await checkAdmin();
+    await checkMember();
+  } finally {
+    await phone.close();
+  }
+});
 
 async function appSettings(page: Page, user: Session) {
   await page.getByRole("link", { name: "Settings", exact: true }).press("Enter");

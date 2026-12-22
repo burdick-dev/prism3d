@@ -1,24 +1,25 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { Button, Select } from "../../ui";
 import type { EntityChoices as Choices } from "./binding-api";
-import { type Device, type Entity, type Role, reading, rolesFor, type SensorType } from "./sensors";
+import { type Device, type Entity, type Role, reading, type rolesFor } from "./sensors";
 
 export function EntityChoices({
   device,
-  type,
+  roles,
+  children,
   choices,
   busy,
   onChoose,
   onBack,
 }: {
   device: Device;
-  type: SensorType;
+  roles: ReturnType<typeof rolesFor>;
+  children: ReactNode;
   choices: Choices;
   busy: boolean;
   onChoose: (role: Role, id: string) => void;
   onBack?: () => void;
 }) {
-  const roles = rolesFor(device, type);
   const count = roles.reduce((total, role) => total + role.entities.length, 0);
   return (
     <>
@@ -35,6 +36,7 @@ export function EntityChoices({
           {[device.area, `${count} compatible ${count === 1 ? "entity" : "entities"}`].filter(Boolean).join(" · ")}
         </p>
       </div>
+      {children}
       {roles.map(({ kind, label, entities }) => (
         <RoleChoice
           key={kind}

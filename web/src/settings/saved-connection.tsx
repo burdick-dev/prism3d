@@ -97,14 +97,20 @@ function ConnectionReport({
   );
 }
 
-function ConnectionState({ status, showBolt }: Pick<SummaryProps, "status" | "showBolt">) {
+export function ConnectionState({
+  status,
+  showBolt,
+  automatic,
+}: Pick<SummaryProps, "status" | "showBolt"> & { automatic?: boolean }) {
   const { state } = status;
   const { label, needsAttention } = statusViews[state];
   const connected = state === "connected";
   return (
     <div className={`saved-connection-state ${state}`}>
-      {needsAttention || connected ? <ConnectionIndicator bolt={showBolt} cut={needsAttention} /> : null}
-      <strong>{label}</strong>
+      {!automatic && (needsAttention || connected) ? (
+        <ConnectionIndicator bolt={showBolt} cut={needsAttention} />
+      ) : null}
+      <strong>{automatic && state === "disconnected" ? "Disconnected · retrying" : label}</strong>
       {connected ? (
         <span className="saved-connection-time">
           <StatusTime at={status.checked_at} checked />

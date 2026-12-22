@@ -1,3 +1,22 @@
+.ha-app-status .connected {
+  color: var(--status-finished);
+}
+
+.ha-app-status .disconnected {
+  color: var(--status-paused);
+}
+
+.ha-app-status strong {
+  font: var(--type-body-strong);
+}
+
+.ha-app-status p,
+.ha-identity {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
 .ha-panel {
   display: grid;
   gap: 0.75rem;

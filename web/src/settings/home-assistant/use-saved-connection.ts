@@ -7,6 +7,7 @@ import {
   type ConnectionInput,
   isConnectionChanged,
   readConnection,
+  readStatus,
   removeConnection,
   saveConnection,
   testConnection,
@@ -17,6 +18,21 @@ const pollMs = 10_000;
 const emptyConnection: Connection = { url: null, token_saved: false };
 
 export type ConnectionAction = "save" | "test" | "remove";
+
+/** In the App only the host can manage the connection. Never request manual settings. */
+export function useAppStatus(visible: boolean) {
+  const query = useQuery(
+    {
+      queryKey: ["home-assistant", "status"],
+      queryFn: ({ signal }) => readStatus(signal),
+      refetchInterval: visible ? pollMs : false,
+      gcTime: 0,
+    },
+    workshopClient,
+  );
+  if (!query.data) return { state: "checking" } as const;
+  return query.data.ok ? query.data.data : ({ state: "disconnected" } as const);
+}
 
 export function useSavedConnection(visible: boolean) {
   const [pending, setPending] = useState<ConnectionAction | null>(null);

@@ -32,7 +32,7 @@ export function SavedSensors({ type, store, edit, onAction }: Actions & { type: 
         const destination = name ?? `${type === "power" ? "Printer" : "Place"} ${binding.target}`;
         return (
           <SavedSensorRow
-            key={binding.target}
+            key={JSON.stringify([binding.target, binding.deviceId])}
             sensor={{ type, binding, destination }}
             edit={edit}
             onAction={onAction}

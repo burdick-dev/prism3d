@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { projectPassed, uploadsReady, waitFor, verdict } from "../codecov";
+import { projectPassed, reportFiles, uploadsReady, waitFor, verdict } from "../codecov";
 
 const uploaded = { upload_type: "uploaded", state: "merged", flags: ["rust"], name: "123-2-rust" };
 const web = { ...uploaded, flags: ["web"], name: "123-2-web" };
@@ -55,6 +55,16 @@ test("checks the exact head's completed project totals without rounding up", () 
   expect(() => projectPassed({ ...report, totals: { hits: 9499, lines: 10000 } }, "head", "95%")).toThrow("95%");
   expect(() => projectPassed({ ...report, totals: { hits: 0, lines: 0 } }, "head", "95%")).toThrow();
   expect(() => projectPassed({ ...report, totals: { hits: 101, lines: 100 } }, "head", "95%")).toThrow();
+});
+
+test("only use complete per-file evidence for the requested commit", () => {
+  const totals = { hits: 92, lines: 100 };
+  const files = [{ name: "web/src/view.ts", totals }];
+  const report = { commitid: "base", state: "complete", totals, report: { files } };
+  expect(reportFiles(report, "base")).toEqual(files);
+  expect(reportFiles(report, "head")).toBeNull();
+  expect(reportFiles({ ...report, state: "pending" }, "base")).toBeNull();
+  expect(() => reportFiles({ ...report, report: { files: [] } }, "base")).toThrow("Missing Codecov file report");
 });
 
 test("a missing verdict times out rather than passing", async () => {

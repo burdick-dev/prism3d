@@ -1,6 +1,8 @@
 # The Repository check enforces both Codecov targets:
 #   project: total coverage must be at least 95%.
 #   patch:   at least 95% of the lines a pull request adds or changes must be covered.
+# The same job checks individual changed files in scripts/file-coverage.ts using
+# Codecov's unrounded hit counts. These statuses alone are aggregate checks.
 # Rust and web are separate flags. A pull request that skips a job, such as a docs-only change,
 # carries that flag forward from the base commit instead of reporting it as zero.
 # CI requests a verdict only after Codecov has processed every selected Rust and web report.

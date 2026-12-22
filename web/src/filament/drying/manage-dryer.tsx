@@ -34,10 +34,31 @@ function Manage({ code, name, onDry, close }: Props & { close: () => void }) {
     return <DetectionDialog {...{ code, name, close, failed }} dryer={value} />;
   }
   return (
+    <DryerMenu
+      {...{ name, onDry, close, failed }}
+      configured={value ? Boolean(value.config) : null}
+      canMove={!!place && !error}
+      error={!!error}
+      choose={setStep}
+    />
+  );
+}
+
+type MenuProps = Omit<Props, "code"> & {
+  close: () => void;
+  failed: boolean;
+  configured: boolean | null;
+  canMove: boolean;
+  error: boolean;
+  choose: (step: "move" | "detect") => void;
+};
+
+function DryerMenu({ name, onDry, close, failed, configured, canMove, error, choose }: MenuProps) {
+  return (
     <SpoolDialog title={`Manage ${name}`} detail="Dryer" className="automatic" onClose={close}>
       <p>Moving a spool and recording a past run are separate actions.</p>
       {error ? <Banner>Spools could not be read. Reopen to try again.</Banner> : null}
-      <button type="button" className="pill secondary" disabled={!place || !!error} onClick={() => setStep("move")}>
+      <button type="button" className="pill secondary" disabled={!canMove} onClick={() => choose("move")}>
         Move a spool here
       </button>
       <button
@@ -51,9 +72,9 @@ function Manage({ code, name, onDry, close }: Props & { close: () => void }) {
         Record drying
       </button>
       {failed && <Banner>Detection settings could not be read. Reopen to try again.</Banner>}
-      {value && (
-        <button type="button" className="pill secondary" disabled={failed} onClick={() => setStep("detect")}>
-          Automatic detection · {value.config ? "On" : "Off"}
+      {configured !== null && (
+        <button type="button" className="pill secondary" disabled={failed} onClick={() => choose("detect")}>
+          Automatic detection · {configured ? "On" : "Off"}
         </button>
       )}
       <button type="button" className="text-link" onClick={close}>

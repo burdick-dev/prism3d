@@ -32,32 +32,7 @@ export function ReviewSession({ code, name, session, failed, close }: Props) {
   };
   const error = failed ? "Session details may be out of date. Close and reopen to try again." : invalid || change.error;
   if (discard) {
-    return (
-      <SpoolDialog
-        title="Discard session?"
-        detail={`${name} · ${dayAndTime(session.started_at)}`}
-        className="automatic"
-        onClose={change.close}
-      >
-        <p>
-          This removes the session and its entries from spool history. It does not move spools or operate the dryer.
-        </p>
-        {error && <Banner>{error}</Banner>}
-        <div className="spool-actions">
-          <button type="button" className="pill secondary" disabled={change.busy} onClick={() => setDiscard(false)}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="pill secondary danger"
-            disabled={blocked}
-            onClick={() => change.save({ session, correction: null })}
-          >
-            Discard session
-          </button>
-        </div>
-      </SpoolDialog>
-    );
+    return <Discard {...{ name, session, change, error, blocked }} cancel={() => setDiscard(false)} />;
   }
   return (
     <SpoolDialog
@@ -76,15 +51,7 @@ export function ReviewSession({ code, name, session, failed, close }: Props) {
         <button type="button" className="pill secondary" disabled={change.busy} onClick={change.close}>
           {editing ? "Cancel" : "Decide later"}
         </button>
-        {editing || interrupted ? (
-          <button type="button" className="pill primary" disabled={blocked} onClick={save}>
-            {editing ? "Save changes" : "Save session"}
-          </button>
-        ) : (
-          <button type="button" className="pill primary" onClick={() => setEditing(true)}>
-            Add spools
-          </button>
-        )}
+        <ReviewAction {...{ editing, interrupted, blocked, save }} edit={() => setEditing(true)} />
       </div>
       <button
         type="button"
@@ -97,6 +64,60 @@ export function ReviewSession({ code, name, session, failed, close }: Props) {
       >
         Discard session
       </button>
+    </SpoolDialog>
+  );
+}
+
+type ActionProps = {
+  editing: boolean;
+  interrupted: boolean;
+  blocked?: boolean;
+  save: () => void;
+  edit: () => void;
+};
+
+function ReviewAction({ editing, interrupted, blocked, save, edit }: ActionProps) {
+  return editing || interrupted ? (
+    <button type="button" className="pill primary" disabled={blocked} onClick={save}>
+      {editing ? "Save changes" : "Save session"}
+    </button>
+  ) : (
+    <button type="button" className="pill primary" onClick={edit}>
+      Add spools
+    </button>
+  );
+}
+
+type DiscardProps = Pick<Props, "name" | "session"> & {
+  change: ReturnType<typeof useDryerChange>;
+  error?: string;
+  blocked?: boolean;
+  cancel: () => void;
+};
+
+function Discard({ name, session, change, error, blocked, cancel }: DiscardProps) {
+  return (
+    <SpoolDialog
+      title="Discard session?"
+      detail={`${name} · ${dayAndTime(session.started_at)}`}
+      className="automatic"
+      onClose={change.close}
+    >
+      <p>This removes the session and its entries from spool history. It does not move spools or operate the dryer.</p>
+      {error && <Banner>{error}</Banner>}
+      <div className="spool-actions">
+        <button type="button" className="pill secondary" disabled={change.busy} onClick={cancel}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="pill secondary danger"
+          disabled={blocked}
+          onClick={() => change.save({ session, correction: null })}
+        >
+          Discard session
+        </button>
+      </div>
     </SpoolDialog>
   );
 }

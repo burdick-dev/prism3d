@@ -54,7 +54,15 @@ impl Run {
     fn update(&mut self, sample: &Sample, watts: f64) {
         self.watts = watts;
         self.peak_watts = self.peak_watts.max(watts);
-        self.last = sample.boundary();
+        let next = sample.boundary();
+        // A reset can be hidden by a later increase above the initial
+        // counter. Once observed, do not report a misleading difference.
+        if let (Some((previous, before)), Some((current, after))) = (self.last.energy, next.energy)
+            && (previous != current || after < before)
+        {
+            self.start.energy = None;
+        }
+        self.last = next;
     }
 
     fn confirms_end(&mut self, config: &Config) -> bool {

@@ -88,6 +88,21 @@ fn interruptions_do_not_invent_a_finish_or_count_the_same_run_again() {
 }
 
 #[test]
+fn counter_recovery_does_not_hide_a_mid_run_reset() {
+    let mut d = Detector::default();
+    feed(&mut d, &[(10, 40.), (20, 42.)]);
+    let reset = Sample {
+        kwh: Some(0.),
+        ..reading(30, Some(50.))
+    };
+    assert!(d.observe(&CONFIG, &reset).is_none());
+    feed(&mut d, &[(40, 51.), (50, 0.)]);
+    let run = d.observe(&CONFIG, &reading(90, Some(0.))).unwrap();
+    assert_eq!(run.ended_at.unwrap().timestamp(), 50);
+    assert!(run.energy_kwh.is_none());
+}
+
+#[test]
 fn an_expired_start_needs_fresh_confirmation_and_a_reset_counter_is_not_consumption() {
     let mut d = Detector::default();
     feed(&mut d, &[(1, 40.), (91, 50.)]);

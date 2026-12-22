@@ -32,6 +32,10 @@ function sessionError(draft: Draft) {
   }
 }
 
+function overlaps(other: Visit, start: number, end: number) {
+  return instant(other.started_at) < end && instant(other.ended_at ?? "") > start;
+}
+
 /** A changed boundary can invalidate several visits. Allow them to be repaired one at a time. */
 export function visitError(draft: Draft, visit: Visit, index: number) {
   const invalid = sessionError(draft);
@@ -41,8 +45,9 @@ export function visitError(draft: Draft, visit: Visit, index: number) {
   if (!(start >= instant(draft.started_at) && start < end && end <= instant(draft.ended_at ?? ""))) {
     return "Keep each spool’s time within the session, with Out at after In from.";
   }
-  const conflict = draft.spools.some((other, i) => i !== index && other.code === visit.code &&
-    instant(other.started_at) < end && instant(other.ended_at ?? "") > start);
+  const conflict = draft.spools.some(
+    (other, i) => i !== index && other.code === visit.code && overlaps(other, start, end),
+  );
   if (conflict) return "The same spool’s times cannot overlap.";
 }
 

@@ -19,6 +19,12 @@ function duration(session: Session) {
 const power = (session: Session) => (session.watts == null ? "Unavailable" : `${session.watts} W`);
 const reason = (session: Session) => (session.reason === "interrupted" ? "Finish unknown" : "Unassigned");
 
+function reviewCount(pending: Session[]) {
+  return pending.length === 1
+    ? `1 session needs review · ${reason(pending[0]).toLowerCase()}`
+    : `${pending.length} sessions need review`;
+}
+
 type View = Session | "pending";
 type Rows = { sessions: Session[]; failed: boolean; choose: (view: View) => void };
 
@@ -66,11 +72,7 @@ function SessionRows({ sessions, failed, choose }: Rows) {
       )}
       {pending.length > 0 && (
         <div>
-          <span>
-            {pending.length === 1
-              ? `1 session needs review · ${reason(pending[0]).toLowerCase()}`
-              : `${pending.length} sessions need review`}
-          </span>
+          <span>{reviewCount(pending)}</span>
           <button
             type="button"
             className="text-link"
@@ -167,7 +169,7 @@ function SessionDetails({ code, name, session, close }: DetailsProps) {
               {dayAndTime(session.ended_at)}
             </div>
           )}
-          {(current || session.ended_at) && (
+          {session.reason !== "interrupted" && (
             <div className="session-fact">
               <small>Elapsed</small>
               {duration(session)}

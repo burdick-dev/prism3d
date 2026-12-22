@@ -210,7 +210,7 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> (Router, Router, C
         limits: Limits::default(),
     };
     let staging = artifacts::staging::routes().with_state(library.clone());
-    let cleanup = Cleanup(library.clone());
+    let cleanup = Cleanup::new(library.clone());
     (public_routes().with_state(library), staging, cleanup)
 }
 

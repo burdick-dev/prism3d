@@ -1,6 +1,7 @@
 import "./card.css";
 import { type ReactNode, useId } from "react";
 import { useAccess } from "../../access";
+import { CardFrame } from "../../lit-slice/card-frame";
 import { noDetails } from "../data/details";
 import { doorRaised, printerMessages, ranOutSlot } from "../data/errors";
 import type { FleetPrinter } from "../data/fleet-printer";
@@ -154,18 +155,15 @@ export function PrinterCardFrame({
   const local = useLocalMatch(printer.id)?.local ?? ("snapshot" in printer ? undefined : printer);
   const menu = shared ?? actions;
   return (
-    <article className={`card ${state}`} aria-label={printer.name}>
-      <header>
-        <span className="well">
-          <Machine drawing={printer.model.drawing} />
-        </span>
-        <div>
-          <h2 title={printer.name}>{printer.name}</h2>
-          <p className="model" title={printer.model.name}>
-            {printer.model.name}
-          </p>
-        </div>
-        <div className="card-tools">
+    <CardFrame
+      name={printer.name}
+      model={printer.model.name}
+      state={state}
+      expanded={showDetails}
+      readingsId={readingsId}
+      machine={<Machine drawing={printer.model.drawing} />}
+      tools={
+        <>
           {cameraButton}
           {menu?.onEdit || connection ? (
             <CardMenu
@@ -179,14 +177,12 @@ export function PrinterCardFrame({
           ) : null}
           {disclosure ? <DetailsDisclosure name={printer.name} panel={readingsId} {...disclosure} /> : null}
           {headerAction}
-        </div>
-      </header>
-      {children}
-      <div id={readingsId} hidden={!showDetails}>
-        {showDetails ? details : null}
-      </div>
-      {footer}
-    </article>
+        </>
+      }
+      summary={children}
+      details={details}
+      actions={footer}
+    />
   );
 }
 

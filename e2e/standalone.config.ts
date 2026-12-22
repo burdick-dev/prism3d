@@ -7,7 +7,7 @@ export default defineConfig({
   retries: 0,
   timeout: 60_000,
   use: {
-    baseURL: "http://localhost:18080",
+    baseURL: `http://localhost:${process.env["FILAMENT_STANDALONE_PORT"] ?? "18080"}`,
     browserName: "chromium",
     trace: "off",
     screenshot: "off",

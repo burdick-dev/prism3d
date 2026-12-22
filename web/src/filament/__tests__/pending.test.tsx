@@ -87,12 +87,11 @@ describe("a change on its way", () => {
     await user.click(within(where()).getByRole("button", { name: "Return to its home" }));
     await user.type(screen.getByLabelText("Or set what is left"), "500");
     await user.click(within(screen.getByRole("form", { name: "Update weight" })).getByRole("button", { name: "Save" }));
-    const left = { selector: ".spool-reading strong" };
-    expect(await screen.findByText("500 g", left)).toBeTruthy();
+    await waitFor(() => expect(screen.getByLabelText("Remaining weight").getAttribute("value")).toBe("500"));
 
     back.send({ body: atHome });
     await screen.findByText("Shelf A", { selector: ".spool-where" });
-    expect(screen.getByText("500 g", left)).toBeTruthy();
+    expect(screen.getByLabelText("Remaining weight").getAttribute("value")).toBe("500");
   });
 
   test("a move on its way keeps Cancel and Escape until it lands", async () => {

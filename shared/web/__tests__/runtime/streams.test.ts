@@ -47,9 +47,12 @@ test("a drop, reset and open leave another owner's pending read and fresh cache 
   await Promise.all([north.ready("Machine"), red.ready("New red")]);
 
   streamAt().emit("error");
+  const duringDrop = await http.at(5);
+  expect(duringDrop.url).toBe("/api/inventory/records/red");
   const extra = reader(runtime, record("north", machines));
   expect(extra.values).toEqual([{ status: "ready", data: { name: "Machine" } }]);
-  expect(http.seen).toHaveLength(5);
+  duringDrop.reply({ name: "Red at drop" });
+  await red.ready("Red at drop");
 });
 
 test("one stream stays open for its last reader and shuts down when nobody uses it", async () => {

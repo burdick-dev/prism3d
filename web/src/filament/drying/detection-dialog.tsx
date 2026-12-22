@@ -75,7 +75,7 @@ export function DetectionDialog({ code, name, dryer, failed, close }: Props) {
           Turn off detection
         </button>
       )}
-      {change.error && <Banner>{change.error}</Banner>}
+      {change.error && <Banner code={change.code}>{change.error}</Banner>}
     </SpoolDialog>
   );
 }
@@ -174,7 +174,7 @@ function DetectionForm({ config, change }: FormProps) {
             />
           </label>
           {errors[key] && (
-            <Banner>
+            <Banner code={key}>
               <span id={`error-${key}`}>{errors[key]}</span>
             </Banner>
           )}

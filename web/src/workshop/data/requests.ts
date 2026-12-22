@@ -29,6 +29,9 @@ export const notices = {
   invalid: "Check the name, model, and address. Nothing was saved.",
   lost: "The connection was lost. Check the printer list before trying again.",
   printerChanged: "The printer connection changed. Reopen Edit printer and check the connection again.",
+  checkUnusable: "The printer check did not return a usable result. Check again before saving.",
+  checkLost: "The connection was lost before the printer check finished. Try the check again.",
+  powerUnconfirmed: "Could not confirm the power change. Check the plug before trying again.",
   unread: "The printer list could not be read.",
   failed: "Prism3D could not save that. Try again.",
   signedOut: "Your session ended. Sign in again to continue.",
@@ -51,6 +54,11 @@ export const notices = {
   outOfBounds: "That move would leave the build volume.",
   noJog: (name: string) => `${name} does not let Prism3D move its toolhead.`,
 };
+
+/** Which fixed notice a message is, so a form can name it in `data-error` for a test. */
+export function noticeName(notice: string | null | undefined) {
+  return Object.entries(notices).find(([, text]) => text === notice)?.[0];
+}
 
 export type Outcome = { ok: true } | { ok: false; notice: string; gone?: boolean };
 

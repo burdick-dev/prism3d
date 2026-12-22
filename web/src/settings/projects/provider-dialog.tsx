@@ -2,7 +2,8 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "rea
 import type { SearchProviderInfo, SettingsAction } from "../../projects/data/api";
 import { Banner, Button, Field } from "../../ui";
 import { SettingsDialog } from "../settings-dialog";
-import { requestLimit, type useEditor } from "./use-editor";
+import { CheckNotice, failureReason } from "./check-notice";
+import type { useEditor } from "./use-editor";
 import type { useProviderCheck } from "./use-provider-check";
 
 type DialogProps = {
@@ -41,7 +42,7 @@ export function ProviderDialog(props: DialogProps) {
       fallbackFocus={fallbackFocus}
     >
       <ProviderPanel {...props} mode={mode} change={setMode} cancel={cancel} />
-      {feedback?.kind === "provider-error" && <Banner>{feedback.message}</Banner>}
+      {feedback?.kind === "provider-error" && <Banner code={feedback.code}>{feedback.message}</Banner>}
     </SettingsDialog>
   );
 }
@@ -130,23 +131,6 @@ function ConnectionActions({ provider, check, vault, close, change, needsEdit }:
       <Button type="button" className="link" disabled={busy} onClick={() => change("Remove")}>
         Remove key
       </Button>
-    </>
-  );
-}
-
-function failureReason(provider: SearchProviderInfo, vault: boolean) {
-  if (!vault) return "Ask the workshop operator to enable hosted search credentials.";
-  if (provider.key_needs_replacement) return "Prism3D can’t read your saved key. Replace it to use this provider.";
-  return provider.connection_error;
-}
-
-function CheckNotice({ check, reason }: { check: DialogProps["check"]; reason: string | null }) {
-  const problem = reason ?? check.problem;
-  return (
-    <>
-      {problem && <Banner>{problem}</Banner>}
-      {check.result === "rate-limited" && <Banner>{requestLimit}</Banner>}
-      {check.result === "verified" && <p role="status">Connection test passed.</p>}
     </>
   );
 }

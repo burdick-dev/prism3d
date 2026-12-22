@@ -25,10 +25,27 @@ export function changeBoundary(draft: Draft, key: "started_at" | "ended_at", val
   return { ...draft, [key]: value, spools };
 }
 
-function sessionError(draft: Draft) {
+/** Why a session's times cannot be saved. */
+export type TimeProblem = "finish" | "no_finish" | "no_spools" | "outside_session" | "overlap" | "no_out";
+
+const PROBLEMS: Record<TimeProblem, string> = {
+  finish: "Choose a finish after the start and not in the future.",
+  no_finish: "Choose a finish time.",
+  no_spools: "Pick at least one spool.",
+  outside_session: "Keep each spool’s time within the session, with Out at after In from.",
+  overlap: "The same spool’s times cannot overlap.",
+  no_out: "Choose when the spool left the dryer.",
+};
+
+/** What the dialog says about a problem. */
+export function problemText(problem: TimeProblem): string {
+  return PROBLEMS[problem];
+}
+
+function sessionError(draft: Draft): TimeProblem | undefined {
   const { started_at, ended_at } = draft;
   if (!started_at || !ended_at || !(instant(ended_at) > instant(started_at)) || Date.parse(ended_at) > Date.now()) {
-    return "Choose a finish after the start and not in the future.";
+    return "finish";
   }
   return undefined;
 }
@@ -38,29 +55,29 @@ function overlaps(other: Visit, start: number, end: number) {
 }
 
 /** A changed boundary can invalidate several visits. Allow them to be repaired one at a time. */
-export function visitError(draft: Draft, visit: Visit, index: number) {
+export function visitError(draft: Draft, visit: Visit, index: number): TimeProblem | undefined {
   const invalid = sessionError(draft);
   if (invalid) return invalid;
   const start = instant(visit.started_at);
   const end = instant(visit.ended_at ?? "");
   if (!(start >= instant(draft.started_at) && start < end && end <= instant(draft.ended_at ?? ""))) {
-    return "Keep each spool’s time within the session, with Out at after In from.";
+    return "outside_session";
   }
   const conflict = draft.spools.some(
     (other, i) => i !== index && other.code === visit.code && overlaps(other, start, end),
   );
-  if (conflict) return "The same spool’s times cannot overlap.";
+  if (conflict) return "overlap";
   return undefined;
 }
 
-export function correction(draft: Draft): Correction | string {
+export function correction(draft: Draft): Correction | TimeProblem {
   const invalid = sessionError(draft);
-  if (invalid || !draft.ended_at) return invalid ?? "Choose a finish time.";
-  if (!draft.spools.length) return "Pick at least one spool.";
+  if (invalid || !draft.ended_at) return invalid ?? "no_finish";
+  if (!draft.spools.length) return "no_spools";
   const spools: Correction["spools"] = [];
   for (const [index, visit] of draft.spools.entries()) {
     const error = visitError(draft, visit, index);
-    if (error || !visit.ended_at) return error ?? "Choose when the spool left the dryer.";
+    if (error || !visit.ended_at) return error ?? "no_out";
     spools.push({ code: visit.code, started_at: visit.started_at, ended_at: visit.ended_at });
   }
   return { started_at: draft.started_at, ended_at: draft.ended_at, spools };

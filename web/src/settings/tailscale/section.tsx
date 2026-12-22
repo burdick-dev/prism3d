@@ -133,15 +133,16 @@ function TokenForm({
   const [secret, setSecret] = useState("");
   const { hint } = tokenCopy(useProduct());
   const [clientId, setClientId] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+  /** Why the form was not saved; `code` names it beside the words shown. */
+  const [problem, setProblem] = useState<{ code: "no_credential" | "not_saved"; message: string } | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!secret.trim()) return setProblem(askForCredential);
+    if (!secret.trim()) return setProblem({ code: "no_credential", message: askForCredential });
     setProblem(null);
     const refused = await write(() => save(secret.trim(), clientId.trim(), screen));
     if (refused === null) onClose();
-    else if (refused) setProblem(refused);
+    else if (refused) setProblem({ code: "not_saved", message: refused });
   }
 
   return (
@@ -164,7 +165,7 @@ function TokenForm({
         />
         <p className="hint">{hint}</p>
       </div>
-      {problem ? <Banner>{problem}</Banner> : null}
+      {problem ? <Banner code={problem.code}>{problem.message}</Banner> : null}
       <div className="actions">
         <Button type="submit" disabled={busy}>
           Save

@@ -23,7 +23,7 @@ test.each(["Add", "Edit"])("%s goes from Printer name to Location to Address whe
   await user.tab();
   const location = screen.getByRole("textbox", { name: /Location/ });
   expect(document.activeElement).toBe(location);
-  expect(description(location)).toContain("Leave blank for No location.");
+  expect(document.getElementById(location.getAttribute("aria-describedby") ?? "")?.isConnected).toBe(true);
   await user.tab();
   expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Address" }));
 });

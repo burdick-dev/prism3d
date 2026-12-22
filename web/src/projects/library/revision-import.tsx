@@ -108,7 +108,7 @@ function ModelDestination({ copy, projects }: { copy: Copy; projects: Project[] 
         maxLength={80}
         onChange={(event) => rename(event.currentTarget.value)}
       />
-      {name.length > 80 && <Banner>Use a model name of up to 80 characters.</Banner>}
+      {name.length > 80 && <Banner code="name_too_long">Use a model name of up to 80 characters.</Banner>}
       {destinationId && (
         <LibraryReadFeedback
           query={destination.query}
@@ -130,7 +130,7 @@ function CopyFeedback({ save, refresh }: Copy) {
   if (!save.error) return null;
   return (
     <>
-      <Banner>{save.error}</Banner>
+      <Banner code={save.code}>{save.error}</Banner>
       {!save.locked && (
         <Button type="button" variant="secondary" onClick={refresh}>
           Refresh selection

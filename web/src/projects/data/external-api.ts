@@ -97,14 +97,17 @@ function matchesReview(change: ExternalChange, reply: { file_id: string; revisio
   return sameRevision === (change.revision_id === reply.revision_id);
 }
 
-const messages = new Map([
-  [409, "The working directory has changed. Scan again and review the latest changes."],
-  [422, "Projects rejected this change. Check the file and scan again."],
-  [503, "Storage is offline. Scan again when it’s available."],
+const problems = new Map([
+  [409, { code: "changed", message: "The working directory has changed. Scan again and review the latest changes." }],
+  [422, { code: "rejected", message: "Projects rejected this change. Check the file and scan again." }],
+  [503, { code: "offline", message: "Storage is offline. Scan again when it’s available." }],
 ]);
 
+/** What a failed scan or save stands for, and the words for it; `fallback` when it could not be confirmed. */
 export function externalError(error: Error, fallback: string) {
-  if (error instanceof TypeError) return "Could not reach Projects. Check your connection and scan again.";
-  if (error instanceof LibraryReadError) return messages.get(error.status) ?? fallback;
-  return fallback;
+  if (error instanceof TypeError) {
+    return { code: "unreachable", message: "Could not reach Projects. Check your connection and scan again." };
+  }
+  const known = error instanceof LibraryReadError ? problems.get(error.status) : undefined;
+  return known ?? { code: "unconfirmed", message: fallback };
 }

@@ -142,5 +142,6 @@ export function useGroupImport(onSaved: (projectId: string) => void) {
     pending: save.isPending,
     locked: save.isPending || !!next,
     error: save.error?.message,
+    code: save.error instanceof Unconfirmed ? "unconfirmed" : "rejected",
   };
 }

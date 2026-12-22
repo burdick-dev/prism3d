@@ -90,7 +90,7 @@ for (const width of [390, 1356]) {
     );
     const requests = await setup(page, "prusalink");
     const card = page.getByRole("article", { name: local.name });
-    await expect(card).toContainText("PrusaLink + Prusa Connect");
+    await expect(card.getByRole("button", { name: /PrusaLink \+ Prusa Connect/ })).toBeVisible();
     await expect(card.getByText("Private · Prusa Connect")).toHaveCount(0);
     await card.getByRole("button", { name: `Camera on ${local.name}` }).click();
     await expect(card.getByRole("img", { name: "Live camera" })).toBeVisible();

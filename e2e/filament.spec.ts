@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { basename, extname } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { required } from "./required";
 import { signIn } from "./sign-in";
@@ -161,7 +162,18 @@ test("a person prints a spool's label and a color's label, and the label's link 
   const download = await page.request.get(saved ?? "");
   expect(download.status()).toBe(200);
   expect(download.headers()["content-type"]).toBe("application/pdf");
-  expect(download.headers()["content-disposition"]).toMatch(/^attachment; filename=".+-label\.pdf"$/);
+  // A saved label is an attachment named for what it labels: `<name>-label.pdf`.
+  const [disposition, quoted] = required(download.headers()["content-disposition"], "a disposition").split(
+    "; filename=",
+  );
+  expect(disposition).toBe("attachment");
+  // The name is a quoted string, which JSON reads.
+  const fileName: unknown = JSON.parse(required(quoted, "a file name"));
+  if (typeof fileName !== "string") throw new Error("The label's file name is not text");
+  expect(extname(fileName)).toBe(".pdf");
+  const words = basename(fileName, ".pdf").split("-");
+  expect(words.length).toBeGreaterThan(1);
+  expect(words.at(-1)).toBe("label");
 
   await page.goto(colorPage);
   await expectPreview(page, "Catalog label");
@@ -374,7 +386,10 @@ test("a person records drying for a spool in a dryer, corrects it, and sees it o
   const drying = page.getByRole("region", { name: "Drying" });
   await drying.getByRole("button", { name: "Record drying" }).click();
   const record = page.getByRole("dialog", { name: "Record drying" });
-  await expect(record.getByRole("combobox", { name: "Where" }).locator("option:checked")).toHaveText(dryer);
+  // The dryer the spool is in is already chosen.
+  const where = record.getByRole("combobox", { name: "Where" });
+  const dryerChoice = await where.getByRole("option", { name: dryer, exact: true }).getAttribute("value");
+  await expect(where).toHaveValue(required(dryerChoice ?? undefined, "the dryer among the places to dry in"));
   await record.getByRole("textbox", { name: "Temperature" }).fill("55");
   await record.getByRole("textbox", { name: "Time" }).fill("6");
   await record.getByRole("button", { name: "Save drying" }).click();

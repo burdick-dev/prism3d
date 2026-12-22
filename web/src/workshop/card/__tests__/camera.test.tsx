@@ -72,7 +72,7 @@ test("a new camera revision reopens a redacted feed, but a still-only change lea
   const replacement = { ...source, revision: "second" };
   rerender(<CameraView printerId="1" camera={replacement} light={null} />);
   expect(image.getAttribute("src")).toBeNull();
-  expect(screen.getByRole("status").textContent).toContain("Connecting");
+  expect(screen.getByRole("status").getAttribute("data-state")).toBe("connecting");
 });
 
 test("JPEG snapshots use the shared relay, preserve zoom on retry and never claim to be live", async () => {
@@ -86,13 +86,13 @@ test("JPEG snapshots use the shared relay, preserve zoom on retry and never clai
   expect(screen.queryByText("Live")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Zoom in" }));
   fireEvent.error(picture);
-  expect((await screen.findByRole("alert")).textContent).toContain("could not be reached");
+  expect((await screen.findByRole("alert")).getAttribute("data-state")).toBe("unreachable");
   expect(screen.queryByText("Snapshots · ~1 s")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Try again" }));
   const retry = screen.getByRole("img", { name: "Camera snapshots" });
   expect(retry.getAttribute("src")).toBe("/api/printers/1/camera/mjpeg");
   fireEvent.load(retry);
-  expect(retry.style.transform).toContain("scale(1.25)");
+  expect(retry.style.transform).toBe("translate(0px, 0px) scale(1.25)");
   expect(screen.getByText("Snapshots · ~1 s")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
   unmount();
@@ -124,11 +124,11 @@ describe("the feed", () => {
     expect(screen.getByText("MJPEG · through Prism3D")).toBeTruthy();
     rerender(renderCamera(camera));
     expect(image.getAttribute("src")).toBeNull();
-    expect(screen.getByRole("alert").textContent).toContain("This browser can't play");
+    expect(screen.getByRole("alert").getAttribute("data-state")).toBe("unplayable");
     expect(screen.getByText("WebRTC · through Prism3D")).toBeTruthy();
     expect(screen.queryByRole("img")).toBeNull();
     rerender(renderCamera({ kind: "rtsp", shown: "Rear", mjpeg_fallback: true }));
-    expect(screen.getByRole("alert").textContent).toContain("This browser can't play");
+    expect(screen.getByRole("alert").getAttribute("data-state")).toBe("unplayable");
     expect(screen.queryByRole("img")).toBeNull();
   });
 
@@ -161,7 +161,7 @@ describe("the feed", () => {
     const api = fakeApi({ "GET /api/printers/1/camera/failure": { body: { error: "liveview" } } });
     view(mjpeg);
     fireEvent.error(screen.getByRole("img", { name: "Live camera" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("LAN Mode Liveview");
+    expect((await screen.findByRole("alert")).getAttribute("data-state")).toBe("liveview");
     api.route("GET /api/printers/1/camera/failure", { body: { error: "page" } });
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     expect(screen.getByRole("img", { name: "Live camera" })).toBeTruthy();
@@ -172,7 +172,7 @@ describe("the feed", () => {
     const api = fakeApi({ "GET /api/printers/1/camera/failure": { body: { error: "certificate" } } });
     view({ kind: "mjpeg", shown: "bambu-chamber://printer.local:6000/" });
     fireEvent.error(screen.getByRole("img", { name: "Live camera" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Check the printer's address and serial");
+    expect((await screen.findByRole("alert")).getAttribute("data-state")).toBe("certificate");
     api.route("GET /api/printers/1/camera/failure", { status: 204 });
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     fireEvent.load(screen.getByRole("img", { name: "Live camera" }));

@@ -123,7 +123,7 @@ function MaterialGuidance({ picked }: { picked: Choice[] }) {
       {suggestion ? (
         <p>Suggested from the material guidance for these spools. Change either value if you need to.</p>
       ) : (
-        <Banner>
+        <Banner code={missing ? "guidance_incomplete" : "guidance_differs"}>
           {missing
             ? "Drying guidance is incomplete. No values are suggested. Enter targets yourself."
             : "These spools have different drying guidance, so no values are suggested. A setting that suits one may harm another. Enter targets yourself, or dry them separately."}

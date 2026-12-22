@@ -33,7 +33,9 @@ function RecoverableFault({ printer, state, error, announcement }: Props) {
       <RecoveryPlacement error={error} code={code} recovery={recovery}>
         {message ? <RecoveryStatus recovery={recovery} /> : null}
       </RecoveryPlacement>
-      <JobAnnouncement>{message ? statusAnnouncement(message, recovery) : announcement}</JobAnnouncement>
+      <JobAnnouncement recovery={message ? recovery : undefined}>
+        {message ? statusAnnouncement(message, recovery) : announcement}
+      </JobAnnouncement>
     </>
   );
 }
@@ -74,9 +76,21 @@ function statusAnnouncement(message: string, { checking, unread }: ReturnType<ty
   return unread ? `Printer status could not be read. ${message}` : message;
 }
 
-function JobAnnouncement({ children }: { children: string | null }) {
+/** Names the recovery state it announces, and whether the last status read failed, beside the words. */
+function JobAnnouncement({
+  children,
+  recovery,
+}: {
+  children: string | null;
+  recovery?: ReturnType<typeof useRecovery> | undefined;
+}) {
   return (
-    <p className="visually-hidden" role="status">
+    <p
+      className="visually-hidden"
+      role="status"
+      data-state={recovery?.view.state}
+      data-unread={recovery?.unread || undefined}
+    >
       {children}
     </p>
   );

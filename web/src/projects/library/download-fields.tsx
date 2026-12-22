@@ -1,14 +1,15 @@
 import { Field } from "../../ui";
 import { useDownloadMatches } from "../data/download-matches";
 import type { FileRevision, ProjectHistory } from "../data/file-api";
+import type { Problem } from "../data/import-file";
 
 type Props = {
   file?: File | undefined;
   setFile: (file?: File) => void;
-  fileError?: string | undefined;
+  fileError?: Problem | null | undefined;
   listing: string;
   setListing: (value: string) => void;
-  urlError?: string | undefined;
+  urlError?: Problem | undefined;
   history?: ProjectHistory | undefined;
   parent?: FileRevision | undefined;
   disabled: boolean;

@@ -136,7 +136,7 @@ function SaveFeedback(state: State) {
   if (!save.error) return null;
   return (
     <>
-      <Banner>{save.error}</Banner>
+      <Banner code={save.code}>{save.error}</Banner>
       {!save.locked && <RefreshDestination {...state} />}
     </>
   );

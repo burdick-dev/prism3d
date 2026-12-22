@@ -37,7 +37,7 @@ test("the builder links to playback on this origin and keeps the token out of th
   expect(url.pathname).toBe("/overlay");
   expect(url.hash).toBe(`#${token}`);
   expect(url.search).not.toContain(token);
-  expect(url.search).not.toContain("token");
+  expect(url.searchParams.has("token")).toBe(false);
   expect(parseOverlay(url.search)).toEqual(options);
 });
 

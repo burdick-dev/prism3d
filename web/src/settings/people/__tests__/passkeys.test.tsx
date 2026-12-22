@@ -104,7 +104,7 @@ describe("device and recovery codes", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a device" }));
     const shown = await screen.findByRole("status");
     expect(within(shown).getByText(code.code)).toBeTruthy();
-    expect(shown.textContent).toContain("Enter this code on your new device");
+    expect(shown.getAttribute("data-code")).toBe("device");
     expect(api.sent("POST", "/api/people/device-code")).toHaveLength(1);
   });
 
@@ -116,7 +116,7 @@ describe("device and recovery codes", () => {
     expect(within(row).queryByRole("button", { name: "Recovery code" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Recovery code" }));
     const shown = await screen.findByRole("status");
-    expect(shown.textContent).toContain("Save this recovery code offline");
+    expect(shown.getAttribute("data-code")).toBe("recovery");
     expect(within(shown).getByText(code.code)).toBeTruthy();
 
     fireEvent.click(within(shown).getByRole("button", { name: "Done" }));

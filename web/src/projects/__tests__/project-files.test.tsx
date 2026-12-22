@@ -56,7 +56,7 @@ test("a large native file can be saved without a client size cutoff", () => {
 
 test("extensionless files can branch only to another extensionless name", () => {
   expect(revisionProblem({ name: "Instructions", size: 12 }, "README")).toBeNull();
-  expect(revisionProblem({ name: "Instructions.txt", size: 12 }, "README")).toMatch(/without an extension/i);
+  expect(revisionProblem({ name: "Instructions.txt", size: 12 }, "README")?.code).toBe("extension");
 });
 
 test("a service without file counts retains the import without requesting file history", async () => {
@@ -214,7 +214,7 @@ test("history failures keep legacy imports downloadable, with a retry for the re
     [`GET ${files}`]: { status: 503 },
   });
   const user = openProject();
-  expect((await screen.findByRole("alert")).textContent).toMatch(/load.*files/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
   expect(screen.getByRole("link", { name: "Download 3MF" })).toBeTruthy();
   api.route(`GET ${files}`, {
     body: { files: [{ ...imported, revisions: [{ ...root, sha256: null, size: null }] }, exchange] },
@@ -248,7 +248,7 @@ test("adding an arbitrary file saves once without a parent and refreshes the pro
     fireEvent.submit(form);
     fireEvent.submit(form);
   });
-  expect((await dialog.findByRole("status")).textContent).toMatch(/saving/i);
+  expect((await dialog.findByRole("status")).getAttribute("data-state")).toBe("pending");
   expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
   expect(input.disabled).toBe(true);
   const requests = api.sent("POST", files);
@@ -288,7 +288,7 @@ test.each([
     expect(dialog.getByText(label, { exact: false })).toBeTruthy();
     await user.upload(dialog.getByLabelText("Project file"), new File(["edited"], name));
     await user.click(dialog.getByRole("button", { name: "Save revision" }));
-    expect((await dialog.findByRole("alert")).textContent).toMatch(/could not save/i);
+    expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("failed");
     const child = { ...second, id: "child", parent_revision_id: parent, file_name: name };
     const updated = { ...base, revisions: [...base.revisions, child] };
     api.route(`GET ${files}`, { body: { files: base === imported ? [updated, exchange] : [imported, updated] } });
@@ -319,10 +319,10 @@ test("invalid revisions cannot be saved; changing a rejected file starts a new a
   const input = dialog.getByLabelText("Project file");
   const save = dialog.getByRole<HTMLButtonElement>("button", { name: "Save revision" });
   await user.upload(input, new File([], "empty.step"));
-  expect(dialog.getByRole("alert").textContent).toMatch(/empty/i);
+  expect(dialog.getByRole("alert").getAttribute("data-error")).toBe("empty");
   expect(save.disabled).toBe(true);
   await user.upload(input, new File(["wrong"], "wrong.stl"));
-  expect(dialog.getByRole("alert").textContent).toMatch(/\.step/i);
+  expect(dialog.getByRole("alert").getAttribute("data-error")).toBe("extension");
   expect(save.disabled).toBe(true);
   await user.upload(input, new File(["one"], "one.step"));
   await user.click(save);
@@ -351,6 +351,6 @@ test.each([
   const dialog = within(screen.getByRole("dialog"));
   await user.upload(dialog.getByLabelText("Project file"), new File(["design"], "clip.FCStd"));
   await user.click(dialog.getByRole("button", { name: "Add file" }));
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/could not save/i);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("failed");
   expect(dialog.getByRole("button", { name: "Retry save" })).toBeTruthy();
 });

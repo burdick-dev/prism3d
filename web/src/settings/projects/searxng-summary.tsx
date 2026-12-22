@@ -85,7 +85,9 @@ export function catalogUnavailable({ data, isError }: Catalog) {
 export function CatalogNotice({ catalog }: Pick<EnginesState, "catalog">) {
   if (catalog.isFetching) return <p role="status">Loading SearXNG engines…</p>;
   if (catalogUnavailable(catalog)) {
-    return <Banner>The engine list is unavailable. Your saved selection hasn’t changed.</Banner>;
+    return (
+      <Banner code="catalog_unavailable">The engine list is unavailable. Your saved selection hasn’t changed.</Banner>
+    );
   }
   return null;
 }
@@ -100,7 +102,7 @@ function connectionStatus({ busy, result }: Check, testable: boolean) {
 
 function TestNotice({ check: { busy, result } }: { check: Check }) {
   if (!result || busy) return null;
-  if (result === "rate-limited") return <Banner>{requestLimit}</Banner>;
+  if (result === "rate-limited") return <Banner code="rate_limited">{requestLimit}</Banner>;
   if (result === "failed" || !result.partial) return null;
   return (
     <p role="status">

@@ -145,7 +145,9 @@ describe("Importing spools that arrived", () => {
     const done = card("Added to My spools");
     expect(within(done).getByText("5 rolls added · Shelf A · Column 2, row 1")).toBeTruthy();
     expect(within(done).getAllByRole("link", { name: /^Label for/ })).toHaveLength(5);
-    expect(opened[0]?.location.href).toContain("A1AAA");
+    expect(new URL(opened[0]?.location.href ?? "", window.location.origin).pathname).toBe(
+      "/api/filament/labels/spools/A1AAA.png",
+    );
     // The fifth spool is the one whose filament is to be chosen.
     expect(within(done).getByRole("link", { name: "Choose filament" }).getAttribute("href")).toBe(
       "/filament/spools/E5EEE?choose",

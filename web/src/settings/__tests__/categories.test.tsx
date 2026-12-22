@@ -73,7 +73,7 @@ test("an expired session returns to the selected Settings category after sign-in
   api.route("GET /api/filament/clients", { status: 401 });
   window.history.replaceState(null, "", "/settings?category=filament");
   render(<Settings />);
-  await waitFor(() => expect(api.navigations()).toContain("/login?next=%2Fsettings%3Fcategory%3Dfilament"));
+  await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dfilament"]));
 });
 
 test("an unavailable category doesn't leave Settings blank or redirect an anonymous visitor", async () => {

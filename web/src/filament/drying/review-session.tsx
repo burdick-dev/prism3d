@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Banner } from "../../ui";
 import { type Session, useDryerChange } from "../data/automatic-drying";
 import { dayAndTime, measured, span } from "../data/drying";
-import { changeBoundary, correction, type Draft } from "../data/session-times";
+import { changeBoundary, correction, type Draft, problemText, type TimeProblem } from "../data/session-times";
 import { usePlaces } from "../data/use-places";
 import { SpoolDialog } from "../spool-page/dialog";
 import { PlanFacts } from "./assisted-session";
@@ -20,22 +20,24 @@ type Props = {
 /** Keep the exact snapshot (including revision) the person chose, independent of live readings. */
 function useReview({ code, session, failed, close }: Props) {
   const [draft, setDraft] = useState<Draft>(session);
-  const [invalid, setInvalid] = useState("");
+  const [invalid, setInvalid] = useState<TimeProblem | null>(null);
   const change = useDryerChange(code, close);
   const blocked = failed || change.blocked;
   const save = () => {
     const result = correction(draft);
     if (typeof result === "string") return setInvalid(result);
-    setInvalid("");
+    setInvalid(null);
     change.save({ session, correction: result });
   };
-  const error = failed ? "Session details may be out of date. Close and reopen to try again." : invalid || change.error;
-  return { draft, setDraft, change, blocked, save, error, clear: () => setInvalid("") };
+  const said = invalid ? problemText(invalid) : change.error;
+  const error = failed ? "Session details may be out of date. Close and reopen to try again." : said;
+  const problem = failed ? "out_of_date" : (invalid ?? change.code);
+  return { draft, setDraft, change, blocked, save, error, problem, clear: () => setInvalid(null) };
 }
 
 export function ReviewSession(props: Props) {
   const { name, session } = props;
-  const { draft, setDraft, change, blocked, save, error, clear } = useReview(props);
+  const { draft, setDraft, change, blocked, save, error, problem, clear } = useReview(props);
   const [editing, setEditing] = useState(session.status === "recorded");
   const [discard, setDiscard] = useState(false);
   const interrupted = session.reason === "interrupted";
@@ -65,7 +67,7 @@ export function ReviewSession(props: Props) {
       ) : (
         <Review {...{ session, draft, setDraft }} edit={() => setEditing(true)} />
       )}
-      {error && <Banner>{error}</Banner>}
+      {error && <Banner code={problem}>{error}</Banner>}
       <div className="spool-actions">
         <button type="button" className="pill secondary" disabled={change.busy} onClick={change.close}>
           {editing ? "Cancel" : "Decide later"}

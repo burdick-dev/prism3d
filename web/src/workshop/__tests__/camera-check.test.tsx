@@ -31,7 +31,7 @@ test("Add tests only the chosen URL and format, never the printer or the other a
   expect(api.sent("POST", path)).toEqual([]);
   await user.click(button("Test camera"));
   const status = await screen.findByText(/640 × 360/);
-  expect(status.textContent).toMatch(/MJPEG.*20 KiB.*42 ms/);
+  expect(status.textContent).toBe("MJPEG frame received · 640 × 360 · 20 KiB JPEG · 42 ms");
   expect(status.textContent).not.toContain(url);
   expect(api.sent("POST", path)[0]).toMatchObject({ query: "" });
   expect(nth(api.sent("POST", path), 0).body).toEqual({ source: "url", camera: url, camera_kind: "mjpeg" });
@@ -210,14 +210,16 @@ test("Bambu tests the saved printer connection, not draft settings, and distingu
   expect(screen.getByText(/saved printer connection/)).toBeTruthy();
   api.route(route, { status: 502, body: { error: "liveview", port: 322 } });
   await user.click(button("Test camera"));
-  expect((await screen.findByText(/LAN Mode Liveview/)).textContent).toMatch(/322.*closed/);
+  expect((await screen.findByText(/LAN Mode Liveview/)).getAttribute("data-outcome")).toBe("liveview");
   expect(nth(api.sent("POST", path), 0).body).toEqual({ source: "builtin", printer_id: "1" });
   api.route(route, { status: 502, body: { error: "no_frame", port: 322 } });
   await user.click(button("Test camera"));
   await screen.findByText(/322.*open.*no usable frame/i);
   api.route(route, { body: { ...frame, kind: "rtsp", port: 322 } });
   await user.click(button("Test camera"));
-  expect((await screen.findByText(/640 × 360/)).textContent).toMatch(/port 322/i);
+  expect((await screen.findByText(/640 × 360/)).textContent).toBe(
+    "RTSP frame received · 640 × 360 · 20 KiB JPEG · 42 ms · Port 322",
+  );
   await user.type(primary(), "rtsp://other.example/live");
   expect(screen.queryByText(/saved printer connection/)).toBeNull();
   expect(screen.queryByText(/640 × 360/)).toBeNull();

@@ -68,7 +68,7 @@ export function Unavailable({ kind }: { kind: string }) {
   }, []);
   return (
     <div tabIndex={-1} ref={notice}>
-      <Banner>This {kind} is unavailable.</Banner>
+      <Banner code={`${kind}_unavailable`}>This {kind} is unavailable.</Banner>
     </div>
   );
 }

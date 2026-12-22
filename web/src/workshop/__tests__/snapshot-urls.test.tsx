@@ -73,7 +73,7 @@ test("editing never submits display text or reasserts a saved camera format on a
   expect(body).not.toHaveProperty("camera_kind");
   expect(body).not.toHaveProperty("camera_source");
   expect(body).not.toHaveProperty("snapshot_url");
-  expect(JSON.stringify(body)).not.toContain(".example");
+  expect(JSON.stringify(body)).not.toContain(".example"); // allow-text-assert: proves no camera address is submitted
 });
 
 test("replacing a camera starts with auto and explicitly clears the old still address", async () => {
@@ -102,7 +102,7 @@ test("changing the saved HTTP format to snapshots drops a secondary draft and do
   const body = await save();
   expect(body).toMatchObject({ camera_kind: "snapshot" });
   expect(body).not.toHaveProperty("snapshot_url");
-  expect(JSON.stringify(body)).not.toContain(".example");
+  expect(JSON.stringify(body)).not.toContain(".example"); // allow-text-assert: proves no camera address is submitted
 });
 
 test("returning to Auto warns when the saved URL implies a snapshot-only camera", async () => {
@@ -153,7 +153,7 @@ test("a rejected snapshot never echoes secrets or previews a draft; the correcte
   await user.type(still(), `ftp://camera.example/path?token=${secret}`);
   await user.click(button("Save changes"));
   const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toContain("HTTP or HTTPS for JPEG snapshots");
+  expect(alert.getAttribute("data-error")).toBe("badCamera");
   expect(alert.textContent?.includes(secret)).toBe(false);
   expect(window.location.href.includes(secret)).toBe(false);
   expect(screen.queryByText("Show preview")).toBeNull();

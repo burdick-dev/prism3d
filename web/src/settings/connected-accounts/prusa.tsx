@@ -22,7 +22,7 @@ export function PrusaAccounts({ callback }: { callback: PrusaReturn }) {
 }
 
 export function Feedback({ state: { notice, error } }: { state: Prusa }) {
-  if (error) return <Banner>{error}</Banner>;
+  if (error) return <Banner code={error.code}>{error.message}</Banner>;
   return notice ? <p role="status">{notice}</p> : null;
 }
 
@@ -92,7 +92,7 @@ export function Loading({ state: { error, start } }: { state: Prusa }) {
   if (!error) return <p role="status">Loading Prusa accounts…</p>;
   return (
     <div className="connection-row">
-      <Banner>{error}</Banner>
+      <Banner code={error.code}>{error.message}</Banner>
       <Button type="button" variant="secondary" onClick={() => start({ action: "load" })}>
         Retry
       </Button>

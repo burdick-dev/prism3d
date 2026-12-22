@@ -266,7 +266,7 @@ test("editing explains when discovery no longer contains the saved device withou
   api.route(`GET ${powerPath}`, { body: { bindings: [savedPower] } });
   api.route(`GET ${devicesPath}`, { body: { devices: [monitor], source, source_id: sourceId } });
   const { user, dialog } = await edit("Edit Smart plug for Prism printer");
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/saved device.*not available.*still linked/i);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("device_unavailable");
   expect(dialog.queryByRole("button", { name: "Save changes" })).toBeNull();
   await user.click(dialog.getByRole("button", { name: "Cancel" }));
   expect(screen.getByText("Prism printer · Live power")).toBeTruthy();
@@ -294,7 +294,7 @@ test("a saved climate source cannot be edited against a different source with th
     body: { devices: [monitor], source, source_id: "428d6ca7-2463-46fb-b774-6eea8f90a423" },
   });
   const { dialog } = await edit("Edit Climate monitor for Cube shelf");
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/different home assistant connection/i);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("different_source");
   expect(dialog.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 

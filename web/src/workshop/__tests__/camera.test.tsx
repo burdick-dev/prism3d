@@ -142,7 +142,7 @@ describe("limited camera playback", () => {
       expect(screen.getByText("Waiting for a new frame…")).toBeTruthy();
       expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
       act(() => stream.onclose?.());
-      expect(screen.getByRole("alert").textContent).toContain("could not be reached");
+      expect(screen.getByRole("alert").getAttribute("data-state")).toBe("unreachable");
       expect(screen.queryByText("Waiting for a new frame…")).toBeNull();
     } finally {
       jest.useRealTimers();
@@ -210,7 +210,7 @@ describe("the camera feed", () => {
     workshop({ camera: mjpeg });
     const { user, feed } = await openCamera();
     fireEvent.error(feed.getByRole("img", { name: "Live camera" }));
-    expect((await feed.findByRole("alert")).textContent).toContain("The camera could not be reached.");
+    expect((await feed.findByRole("alert")).getAttribute("data-state")).toBe("unreachable");
     expect(feed.queryByRole("img")).toBeNull();
     await user.click(feed.getByRole("button", { name: "Try again" }));
     expect(feed.getByRole("img", { name: "Live camera" })).toBeTruthy();
@@ -230,7 +230,7 @@ describe("the camera feed", () => {
     workshop({ camera: rtsp });
     const { feed } = await openCamera();
     nth(FakeSocket.opened, 0).say(JSON.stringify({ error: "unreachable" }));
-    await waitFor(() => expect(feed.getByRole("alert").textContent).toContain("The camera could not be reached."));
+    await waitFor(() => expect(feed.getByRole("alert").getAttribute("data-state")).toBe("unreachable"));
   });
 
   test("an RTSP camera whose video Prism3D cannot pass on says so", async () => {
@@ -285,7 +285,7 @@ describe("Moonraker WebRTC playback", () => {
     expect(feed.getByRole("status").textContent).toBe("Connecting to the camera…");
     const picture = feed.getByRole("img", { name: "Live camera" });
     expect(picture.getAttribute("src")).toBe("/api/printers/chamber%202/camera/mjpeg");
-    expect(picture.style.transform).toContain("scale(1.25) var(--camera-transform)");
+    expect(picture.style.transform).toBe("translate(0px, 0px) scale(1.25) var(--camera-transform)");
     expect(feed.getByRole("button", { name: "Zoom in" })).toBe(zoom);
     fireEvent.load(picture);
     expect(feed.getByText("Live")).toBeTruthy();
@@ -302,7 +302,7 @@ describe("Moonraker WebRTC playback", () => {
     fireEvent.error(feed.getByLabelText("Live camera"));
     const picture = feed.getByRole("img", { name: "Live camera" });
     fireEvent.error(picture);
-    expect((await feed.findByRole("alert")).textContent).toContain("could not be reached");
+    expect((await feed.findByRole("alert")).getAttribute("data-state")).toBe("unreachable");
     await user.click(feed.getByRole("button", { name: "Try again" }));
     expect(picture.getAttribute("src")).toBeNull();
     expect(feed.getByText("WebRTC · through Prism3D")).toBeTruthy();
@@ -316,7 +316,7 @@ describe("Moonraker WebRTC playback", () => {
     workshop({ camera: webrtc });
     const { user, feed } = await openCamera();
     act(() => nth(FakeSocket.opened, 0).onclose?.());
-    expect(feed.getByRole("alert").textContent).toContain("could not be reached");
+    expect(feed.getByRole("alert").getAttribute("data-state")).toBe("unreachable");
     expect(feed.queryByRole("img", { name: "Live camera" })).toBeNull();
     await user.click(feed.getByRole("button", { name: "Try again" }));
     fireEvent.playing(feed.getByLabelText("Live camera"));
@@ -342,7 +342,7 @@ describe("why an MJPEG camera failed", () => {
     api.route("GET /api/printers/1/camera/failure", () => new Promise(() => {}));
     const { feed } = await openCamera();
     fireEvent.error(feed.getByRole("img", { name: "Live camera" }));
-    expect((await feed.findByRole("alert")).textContent).toContain("The camera could not be reached.");
+    expect((await feed.findByRole("alert")).getAttribute("data-state")).toBe("unreachable");
     expect(feed.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
@@ -383,7 +383,7 @@ describe("a Bambu printer's camera", () => {
     workshop({ camera: bambu });
     const { feed } = await openCamera();
     nth(FakeSocket.opened, 0).say(JSON.stringify({ error: "certificate" }));
-    expect((await feed.findByRole("alert")).textContent).toContain("Check the printer's address and serial");
+    expect((await feed.findByRole("alert")).getAttribute("data-state")).toBe("certificate");
   });
 
   test("turned away by the printer, asks for LAN Mode Liveview, and Try again asks again", async () => {
@@ -484,7 +484,7 @@ describe("Moonraker camera selection", () => {
     workshop({ camera: { ...mjpeg, orientation } });
     const { feed } = await openCamera();
     const media = feed.getByRole("img", { name: "Live camera" });
-    expect(media.style.transform).toContain("var(--camera-transform)");
+    expect(media.style.transform).toBe("translate(0px, 0px) scale(1) var(--camera-transform)");
     expect(media.getAttribute("src")).toBe("/api/printers/1/camera/mjpeg");
   });
 

@@ -11,7 +11,8 @@ import "../invoice/invoice.css";
  */
 export function ChooseStart() {
   const heading = useArrivalFocus<HTMLHeadingElement>();
-  const documents = useFilamentCapabilities().invoiceAi ? "PDF, receipt image or order email" : "PDF or order email";
+  const { invoiceAi } = useFilamentCapabilities();
+  const documents = invoiceAi ? "PDF, receipt image or order email" : "PDF or order email";
   return (
     <div className="add-from-invoice">
       <header className="filament-header">
@@ -24,7 +25,11 @@ export function ChooseStart() {
           <h2 id="add-start">How would you like to start?</h2>
           <ul className="invoice-options">
             <li>
-              <Link className="invoice-option" href={ADD_FROM_INVOICE}>
+              <Link
+                className="invoice-option"
+                href={ADD_FROM_INVOICE}
+                data-accepts={invoiceAi ? "images" : "documents"}
+              >
                 <span className="invoice-identity">
                   <strong>
                     Add from invoice <span aria-hidden="true">›</span>

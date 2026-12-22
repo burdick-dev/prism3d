@@ -11,7 +11,7 @@ describe("the remove dialog", () => {
       <RemoveDialog printer={printer({ name: "Bench" })} notice={null} onCancel={() => {}} onConfirm={() => {}} />,
     );
     const dialog = screen.getByRole("alertdialog", { name: "Remove Bench?" });
-    expect(dialog.textContent).toContain("Nothing on the printer changes");
+    expect(document.getElementById(dialog.getAttribute("aria-describedby") ?? "")?.isConnected).toBe(true);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
   });
 

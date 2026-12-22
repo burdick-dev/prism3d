@@ -103,7 +103,7 @@ test("Back to an unavailable revision clears the previous latest-only file selec
   await user.click(browser.getByRole("button", { name: /wide\.obj/ }));
   expect(screen.queryByRole("group", { name: "clip.obj, revision 1" })).toBeNull();
   act(() => window.history.back());
-  expect((await screen.findByRole("alert")).textContent).toMatch(/revision is unavailable/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("revision_unavailable");
   expect(await screen.findByRole("group", { name: "clip.obj, revision 1" })).toBeTruthy();
   expect(browser.queryByRole("button", { pressed: true })).toBeNull();
 });
@@ -136,7 +136,7 @@ test.each(["model", "revision", "snapshot"])(
   "a missing %s is explicit and never selects another save",
   async (kind) => {
     open(`${kind}-12345678-ffff-4000-8000-123456789abc`);
-    expect((await screen.findByRole("alert")).textContent?.toLowerCase()).toContain(`${kind} is unavailable`);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe(`${kind}_unavailable`);
     expect(screen.queryByRole("link", { name: "Download ZIP" })).toBeNull();
     expect(screen.queryByRole("button", { pressed: true })).toBeNull();
   },
@@ -145,7 +145,7 @@ test.each(["model", "revision", "snapshot"])(
 test("a snapshot link with no snapshot support reports unavailability without hiding file history", async () => {
   const { api } = open(`snapshot-${first.id}`);
   api.route(`GET ${detail}/files`, { body: history });
-  expect((await screen.findByRole("alert")).textContent).toMatch(/snapshot is unavailable/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("snapshot_unavailable");
   expect(screen.getByRole("group", { name: "clip.obj, revision 1" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Snapshots" })).toBeNull();
 });

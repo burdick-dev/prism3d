@@ -36,7 +36,7 @@ test("a stopped check keeps the card busy until the list has been read again", a
   let answer = (_: ReturnType<typeof listed>) => {};
   api.route(`GET ${path}`, () => new Promise((resolve) => (answer = resolve)));
   await user.click(await screen.findByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("status").textContent).toContain("Checking the connection");
+  expect(screen.getByRole("status").getAttribute("data-state")).toBe("checking_change");
   expect(screen.queryByRole("button", { name: "Check and save" })).toBeNull();
 
   answer(listed(moved));
@@ -55,10 +55,10 @@ test("a stopped check whose list cannot be read says it may have been saved, and
   await user.click(screen.getByRole("button", { name: "Connect" }));
   api.route(`GET ${path}`, { status: 500 });
   await user.click(await screen.findByRole("button", { name: "Cancel" }));
-  expect((await screen.findByRole("alert")).textContent).toContain("The provider may have been saved.");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unread");
   await user.click(screen.getByRole("button", { name: "Add a provider" }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("alert").textContent).toContain("may be out of date");
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("list_stale");
   await user.click(screen.getByRole("button", { name: "Read again" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Could not read the AI providers.");
 

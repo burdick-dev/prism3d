@@ -17,7 +17,7 @@ type EditorProps = { heading: string; settings: StorageSettings } & Pick<
   "save" | "reload"
 >;
 
-type Feedback = { kind: "saved" | "failed" | "conflict"; message: string };
+type Feedback = { kind: "saved" | "failed" | "conflict"; message: string; code?: string };
 
 function useStorageEditor({ settings, save, reload }: EditorProps) {
   const [dialog, setDialog] = useState<"add" | StorageLocation>();
@@ -61,7 +61,11 @@ function useStorageEditor({ settings, save, reload }: EditorProps) {
         setDialog(undefined);
         setFeedback(undefined);
       } else {
-        setFeedback({ kind: "conflict", message: "Could not reload storage settings. Try again." });
+        setFeedback({
+          kind: "conflict",
+          code: "reload_failed",
+          message: "Could not reload storage settings. Try again.",
+        });
       }
     });
   }
@@ -82,12 +86,15 @@ function rejection(error: unknown, action: StorageUpdate["action"]): Feedback {
   if (error instanceof StorageConflict) {
     return {
       kind: "conflict",
+      code: "conflict",
       message:
         "Storage settings changed or the location is in use. Reload to discard edits and review the latest settings.",
     };
   }
-  if (error instanceof StorageInvalid) return { kind: "failed", message: invalidMessages[action] };
-  return { kind: "failed", message: "Could not save storage settings. Try again." };
+  if (error instanceof StorageInvalid) {
+    return { kind: "failed", code: `${action}_invalid`, message: invalidMessages[action] };
+  }
+  return { kind: "failed", code: "save_failed", message: "Could not save storage settings. Try again." };
 }
 
 function StorageFeedback({ busy, feedback, reloadLatest }: ReturnType<typeof useStorageEditor>) {
@@ -96,7 +103,7 @@ function StorageFeedback({ busy, feedback, reloadLatest }: ReturnType<typeof use
   if (feedback.kind === "saved") return <p role="status">{feedback.message}</p>;
   return (
     <>
-      <Banner>{feedback.message}</Banner>
+      <Banner code={feedback.code}>{feedback.message}</Banner>
       {feedback.kind === "conflict" && (
         <Button type="button" variant="secondary" onClick={reloadLatest}>
           Reload storage settings

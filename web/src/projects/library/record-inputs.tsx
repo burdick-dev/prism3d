@@ -34,7 +34,12 @@ function RecordDialog({ project, revision, label, dismiss }: DialogProps) {
   const title = picker.current?.label ?? label;
   if (recorded && !record.isPending) {
     return (
-      <FileForm title="Record inputs" dismiss={dismiss} message="Inputs already recorded. These are the saved inputs.">
+      <FileForm
+        title="Record inputs"
+        dismiss={dismiss}
+        message="Inputs already recorded. These are the saved inputs."
+        code="already_recorded"
+      >
         <p>{title}</p>
         <SavedInputs inputs={recorded} choices={picker.choices} />
       </FileForm>
@@ -63,7 +68,8 @@ function inputSubmission(
   return {
     submit,
     status: record.isPending ? "Recording inputs…" : undefined,
-    message: problem || record.error?.message,
+    message: problem?.message || record.error?.message,
+    code: problem?.code ?? (record.error ? "record_failed" : undefined),
     reset: record.reset,
   };
 }

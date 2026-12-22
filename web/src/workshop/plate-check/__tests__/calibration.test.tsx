@@ -19,7 +19,9 @@ test("an uncalibrated printer never takes a photo until asked; add saves the out
   expect(api.sent("POST", path).at(-1)?.body).toEqual({ action: "preview", revision: "first" });
   button("Corner 1").focus();
   await user.keyboard("{ArrowRight}{ArrowUp}");
-  expect(button("Corner 1").getAttribute("aria-description")).toContain("21% from left, 29% from top");
+  expect(button("Corner 1").getAttribute("aria-description")).toBe(
+    "21% from left, 29% from top. Move with the arrow keys.",
+  );
   const add = button("Add empty reference");
   await user.type(nameField(), "   ");
   await user.click(confirm());
@@ -82,7 +84,9 @@ test("a retake requires another inspection; invalid geometry blocks both saves u
   api.route(post, { body: preview });
   await click("Take new photo");
   expect(api.sent("POST", path).at(-1)?.body).toEqual({ action: "preview", revision: "saved" });
-  expect(button("Corner 1").getAttribute("aria-description")).toContain("25% from left");
+  expect(button("Corner 1").getAttribute("aria-description")).toBe(
+    "25% from left, 25% from top. Move with the arrow keys.",
+  );
 });
 
 test("editing from a saved reference does not re-use it as an inspected new photo", async () => {
@@ -109,7 +113,9 @@ test("editing from a saved reference does not re-use it as an inspected new phot
   expect(screen.queryByText(/Detection area saved/)).toBeNull();
   await click("Check plate");
   await click("Calibration");
-  expect(button("Corner 2").getAttribute("aria-description")).toContain("74% from left");
+  expect(button("Corner 2").getAttribute("aria-description")).toBe(
+    "74% from left, 25% from top. Move with the arrow keys.",
+  );
 });
 
 test("a full library can be inspected; removing a specific reference requires confirmation", async () => {

@@ -114,11 +114,10 @@ test("same-name profiles with identical originals remain separate choices, never
   const matches = within(await dialog.findByRole("group", { name: "Matching saves" }));
   await waitFor(() => expect(matches.getAllByText(/same bytes/i)).toHaveLength(2));
   const [pla, petg] = firstItems(matches.getAllByRole("listitem"), 2);
-  expect(pla.textContent).toContain("Fast PLA");
-  expect(pla.textContent).toContain("revision 1 · import");
-  expect(pla.textContent).not.toMatch(/same listing/i);
-  expect(petg.textContent).toContain("Fine PETG");
-  expect(petg.textContent).toMatch(/same listing/i);
+  expect(pla.textContent).toBe("Project files · clip.3mf, revision 1 · import · Fast PLASame bytes · Same name");
+  expect(petg.textContent).toBe(
+    "Project files · clip.3mf, revision 1 · other · Fine PETGSame bytes · Same listing · Same name",
+  );
   expect(matches.getByText(/separate file/i)).toBeTruthy();
   expect(api.sent("POST", files)).toHaveLength(0);
   await user.click(submit);
@@ -215,7 +214,7 @@ test("a rejected replay after a lost reply cannot unlock a potentially committed
   expect(url.disabled).toBe(true);
   expect(dialog.getByLabelText<HTMLInputElement>("Project file").disabled).toBe(true);
   expect(dialog.getByRole<HTMLSelectElement>("combobox", { name: "Model" }).disabled).toBe(true);
-  expect(dialog.getByRole("alert").textContent).toMatch(/may have succeeded/i);
+  expect(dialog.getByRole("alert").getAttribute("data-error")).toBe("uncertain");
 
   api.route(`POST ${files}`, { ...saved, status: 200 });
   await user.click(dialog.getByRole("button", { name: "Retry save" }));
@@ -229,10 +228,15 @@ test("a rejected replay after a lost reply cannot unlock a potentially committed
 test("an invalid or oversized listing blocks transfer and can be removed for a local save", async () => {
   const { api, user, dialog, submit } = await addFile();
   const url = dialog.getByLabelText("Listing URL (optional)");
-  for (const value of ["file:///clip", "https://user@example.org", `https://example.org/${"é".repeat(2048)}`]) {
+  const refused = [
+    ["file:///clip", "listing_invalid"],
+    ["https://user@example.org", "listing_invalid"],
+    [`https://example.org/${"é".repeat(2048)}`, "listing_too_long"],
+  ] as const;
+  for (const [value, problem] of refused) {
     fireEvent.change(url, { target: { value } });
     expect(submit.disabled).toBe(true);
-    expect(dialog.getByRole("alert").textContent).toMatch(/listing/i);
+    expect(dialog.getByRole("alert").getAttribute("data-error")).toBe(problem);
   }
   expect(api.sent("POST", files)).toHaveLength(0);
   await user.clear(url);
@@ -272,7 +276,7 @@ test("incomplete input history asks for a reload without sending the file", asyn
   const { user, api, dialog, submit } = await addFile({ models, files: [{ ...plate, revisions: [converted] }] });
   const plateInput = await dialog.findByRole("checkbox", { name: /clip.3mf/ });
   await user.click(plateInput);
-  expect(dialog.getByRole("alert").textContent).toMatch(/reload.*revision/i);
+  expect(dialog.getByRole("alert").getAttribute("data-error")).toBe("sources_missing");
   expect(submit.disabled).toBe(true);
   expect(api.sent("POST", files)).toHaveLength(0);
 });
@@ -396,15 +400,16 @@ test.each([
 });
 
 test.each([
-  ["Tool", 120],
-  ["Settings", 1024],
-] as const)("%s rejects overlong text but accepts the limit in Unicode characters", async (name, limit) => {
+  ["Tool", 120, "tool_too_long"],
+  ["Settings", 1024, "settings_too_long"],
+] as const)("%s rejects overlong text but accepts the limit in Unicode characters", async (name, limit, problem) => {
   const { user, dialog, submit } = await addFile();
   await user.click(await dialog.findByRole("checkbox", { name: /revision 2/ }));
   const field = dialog.getByRole("textbox", { name });
   const text = "🛠".repeat(limit);
   fireEvent.input(field, { target: { value: `${text}!` } });
   expect(dialog.getByRole("alert").textContent).toContain(String(limit));
+  expect(dialog.getByRole("alert").getAttribute("data-error")).toBe(problem);
   expect(submit.disabled).toBe(true);
   fireEvent.input(field, { target: { value: text } });
   expect(submit.disabled).toBe(false);
@@ -505,7 +510,7 @@ test("a competing record stays visible with the actual inputs rather than dismis
   await user.click(dialog.getByRole("button", { name: "Record inputs" }));
   await screen.findByRole("link", { name: "Project files · clip.3mf, revision 1" });
   const conflict = within(screen.getByRole("dialog"));
-  expect(conflict.getByRole("alert").textContent).toContain("Inputs already recorded");
+  expect(conflict.getByRole("alert").getAttribute("data-error")).toBe("already_recorded");
   expect(conflict.getByText("Project files · clip.3mf, revision 1")).toBeTruthy();
   expect(conflict.getByText("CAD editor")).toBeTruthy();
   expect(conflict.queryByRole("checkbox")).toBeNull();
@@ -598,6 +603,7 @@ test.each([
   await user.click(input);
   await user.click(confirm);
   expect((await dialog.findByRole("alert")).textContent).toContain(message ?? "Could not record inputs");
+  expect(dialog.getByRole("alert").getAttribute("data-error")).toBe("record_failed");
   expect(input.checked).toBe(true);
   expect(confirm.disabled).toBe(false);
 });

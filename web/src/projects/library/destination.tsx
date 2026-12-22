@@ -106,7 +106,7 @@ function Availability({ choice, label }: DestinationProps) {
     locations.length === 0 ? `${action} in Settings → Library, then try again.` : "No available storage locations.";
   return (
     <>
-      <Banner>{message}</Banner>
+      <Banner code={locations.length === 0 ? "no_location" : "none_available"}>{message}</Banner>
       <Button type="button" variant="secondary" onClick={refresh}>
         Try again
       </Button>

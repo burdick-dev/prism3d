@@ -45,8 +45,9 @@ The code is not in this layout yet. Each restructuring issue under [#564](https:
 
 | Today | Goes to | Cargo member |
 | --- | --- | --- |
-| `crates/prism3d`: `printers`, `prusa`, `jpeg`, and the printer plugs and sensors in `home_assistant` | `apps/printers/service` | `printer-service` |
-| `crates/prism3d`: `app`, `pages`, and the Home Assistant connection in `home_assistant` | `host/service` | `prism3d-host` |
+| `crates/prism3d`: `printers`, `prusa`, `jpeg`, and the printer power bindings in `home_assistant` | `apps/printers/service` | `printer-service` |
+| `crates/prism3d`: `app`, `pages` | `host/service` | `prism3d-host` |
+| `crates/home-assistant` | `host/service` | part of `prism3d-host` |
 | `crates/prism3d`: `production` | `apps/production/service` | Not decided |
 | `crates/identity` | `host/service` | part of `prism3d-host` |
 | `crates/ai` | `host/service` | part of `prism3d-host` |

@@ -46,7 +46,7 @@ async fn mjpeg_frames(response: &mut reqwest::Response, count: usize) {
     }
 }
 
-async fn socket_jpegs(socket: &mut Socket, count: usize, size: (u32, u32)) {
+pub(super) async fn socket_jpegs(socket: &mut Socket, count: usize, size: (u32, u32)) {
     for _ in 0..count {
         let Message::Binary(bytes) = next(socket).await else {
             panic!("expected a JPEG without a codec announcement");
@@ -127,7 +127,7 @@ async fn one_rtsp_connection_serves_capped_jpegs_and_full_rate_fmp4() {
     assert_eq!(camera.taken.load(Ordering::SeqCst), 1);
 }
 
-async fn usb_workshop(db: &common::Database) -> (App, Uuid) {
+pub(super) async fn usb_workshop(db: &common::Database) -> (App, Uuid) {
     let (_, id) = workshop(db, "").await;
     let options = common::Options {
         cameras: prism3d::Cameras::new(WAIT).with_usb_test_pattern(),

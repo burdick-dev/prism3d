@@ -77,6 +77,10 @@ A test must not talk to a live workshop.
 
 Before relying on Projects' 3MF part storage, [check round-trips with real MakerWorld and Printables files](3mf-round-trip.md).
 
+## Streaming overlay checks
+
+`cargo test --locked -p prism3d --test camera overlay_` exercises grant scope, expiry, revocation, stale previews, source replacement, recovery and active socket cutoff. The Moonraker WebRTC tests also join the existing peer from an overlay link. `e2e/streaming-overlays.spec.ts` checks desktop and phone settings and a transparent portrait output. The USB test-pattern scenario below additionally creates a real link, opens it in a signed-out Chromium context, checks the rotated picture and revokes the link during playback. This tests the browser source, not OBS Studio itself.
+
 ## USB camera check
 
 `cargo test --locked -p prism3d --test camera usb::` uses a simulated device, not the host's cameras. The regular browser suite exercises the picker, disconnection and missing-device states. To exercise actual capture and playback with **no USB device**, start a fresh E2E sandbox on a machine with ports 8080 and 9090 free. Do not use a running workshop. From the repository root, with Chromium and the `e2e` dependencies installed:

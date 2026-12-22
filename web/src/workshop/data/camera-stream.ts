@@ -109,8 +109,17 @@ export function playStream(
   onState: (state: FeedState) => void,
   buddy?: Camera["buddy"],
 ) {
+  return playVideo(() => openSocket(printerId, buddy), video, onState);
+}
+
+/** The OBS source authenticates a different socket but plays the same fMP4. */
+export function playVideo(
+  connect: () => WebSocket | null,
+  video: HTMLVideoElement,
+  onState: (state: FeedState) => void,
+) {
   const Source = mediaSource();
-  const socket = Source && openSocket(printerId, buddy);
+  const socket = Source && connect();
   if (!Source || !socket) {
     onState("unplayable");
     return () => {};

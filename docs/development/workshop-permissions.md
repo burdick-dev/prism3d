@@ -27,6 +27,8 @@ In **Settings → People**, Admins can invite Members and change access. `PUT /a
 | Admin | Manage equipment | Enroll, probe, edit or delete printers, change camera sources, device credentials, manual control consent and printer-slot configuration. |
 | Admin | Manage services | Workshop storage, location and workshop revision defaults, shared AI endpoints, Home Assistant connections and bindings, network trust, API clients, shared slicer defaults, notifications and automation. |
 
+Only Admins can issue, list or revoke [streaming overlay links](README.md#streaming-overlays). A link is not a workshop role. Even with sign-in required, it allows read-only access to the explicitly shared fields and optional camera of one shared printer. It grants no fleet access, personal camera access or commands.
+
 ## Printing without an approval step
 
 Members can use the workshop's local printers by default. An Admin can restrict a Member to specific printers without creating another role. An explicit empty set grants none. A personal cloud printer still requires the caller's own verified provider access.

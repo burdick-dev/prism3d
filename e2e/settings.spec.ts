@@ -78,7 +78,7 @@ test("General links a dryer across devices and rejects an old Home Assistant sou
 });
 
 for (const [category, names] of [
-  ["Printers", ["Fleet display", "Cameras view", "Print history"]],
+  ["Printers", ["Fleet display", "Cameras view", "Streaming overlays", "Print history"]],
   ["Filament", ["Filament API clients", "Spoolman-compatible API", "Model for reading invoices"]],
 ] as const) {
   test(`${category} settings share the desktop columns and stack on a phone`, async ({ page }) => {

@@ -2,14 +2,26 @@
   "name": "prism3d-tooling",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "apps/*/web",
+    "host/web",
+    "shared/web"
+  ],
   "scripts": {
     "check": "biome check .",
     "fix": "biome check --write .",
+    "build:bare": "bun run --filter @prism3d/sample build && bun run --filter @prism3d/host build",
+    "check:elements": "depcruise --config shared/web/dependency-cruiser.mjs apps host/web/src shared/web/src && tsc -p shared/web && lit-analyzer --strict --maxWarnings 0 apps/*/web/src",
+    "test:elements": "bun test --preload ./shared/web/__tests__/setup.ts apps",
     "api:lint": "spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spectral.mjs crates/filament-service/api/v1.yaml && spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spoolman/spectral.mjs crates/filament-service/api/spoolman/spoolman.yaml"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
-    "@stoplight/spectral-cli": "6.17.1"
+    "@stoplight/spectral-cli": "6.17.1",
+    "@types/bun": "1.4.5",
+    "dependency-cruiser": "18.9.1",
+    "lit-analyzer": "2.0.3",
+    "typescript": "5.9.3"
   },
   "overrides": {
     "@rollup/plugin-commonjs": "28.0.9"

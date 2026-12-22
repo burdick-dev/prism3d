@@ -1,0 +1,15 @@
+body {
+  max-inline-size: 48rem;
+  margin: 2rem auto;
+  padding-inline: 1rem;
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+h1 {
+  font: var(--type-page-title);
+}
+
+#sample {
+  margin-block-start: 1rem;
+}

@@ -6,6 +6,37 @@ import { join, resolve } from "node:path";
 const workflow = Bun.YAML.parse(readFileSync(resolve(import.meta.dir, "../../.github/workflows/repo.yml"), "utf8"));
 const gate = workflow.jobs.repository;
 
+test.each([
+  ["apps/sample/web/src/record.ts", false, true],
+  ["host/web/src/main.ts", false, true],
+  ["shared/web/src/config.ts", false, true],
+  ["shared/contracts/src/lib.rs", true, false],
+  ["docs/development/ci.md", false, false],
+  ["bun.lock", false, true],
+  [".github/workflows/main-coverage.yml", true, true],
+])("select the existing CI suites for %s", (path, rust, web) => {
+  const dir = mkdtempSync(join(tmpdir(), "ci-filter-"));
+  try {
+    writeFileSync(
+      join(dir, "git"),
+      '#!/bin/sh\n[ "$*" = "diff --no-renames --name-only base HEAD" ] || exit 2\nprintf "%s\\n" "$CHANGED"\n',
+      { mode: 0o700 },
+    );
+    const output = join(dir, "outputs");
+    const filter = workflow.jobs.changes.steps.find((step: { id?: string }) => step.id === "filter");
+    const result = Bun.spawnSync(["bash", "-c", filter.run], {
+      env: { PATH: `${dir}:${process.env.PATH}`, BASE: "base", RUNNER_TEMP: dir, GITHUB_OUTPUT: output, CHANGED: path },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("=")))).toEqual({
+      rust: String(rust),
+      web: String(web),
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function results(rust: boolean, web: boolean) {
   const selected = (needed: boolean) => ({ result: needed ? "success" : "skipped" });
   return {

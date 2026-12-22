@@ -76,6 +76,11 @@ test("use the old path for a rename, but not for a move from outside production 
   expect(failures).toEqual([]);
 });
 
+test("new-layout app, host and shared sources qualify for whole-file coverage", () => {
+  const paths = ["apps/sample/web/src/elements/record/record.ts", "host/web/src/session.ts", "shared/web/src/config.ts"];
+  expect(changedSources(paths.map((name) => `A\0${name}\0`).join(""), ignore)).toEqual(paths.map((path) => ({ path })));
+});
+
 test("exclude test sources, declarations, entry points, non-source and Codecov ignores", () => {
   const skipped = [
     "crates/filament/tests/inventory.rs",
@@ -89,6 +94,10 @@ test("exclude test sources, declarations, entry points, non-source and Codecov i
     "web/src/filament/main.tsx",
     "web/src/vite-env.d.ts",
     "web/src/layout.css",
+    "apps/sample/web/src/elements/record/__tests__/record.test.ts",
+    "apps/sample/web/vite.config.ts",
+    "host/web/src/main.ts",
+    "shared/web/src/sample-api.d.ts",
     "e2e/workshop.spec.ts",
     "scripts/codecov.ts",
   ];

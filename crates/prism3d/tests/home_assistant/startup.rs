@@ -105,6 +105,36 @@ async fn the_binary_reports_when_home_assistant_settings_cannot_be_loaded() {
     assert!(!logs.contains("unavailable_connection"));
 }
 
+#[tokio::test]
+async fn the_proxy_check_only_serves_after_the_identity_store_can_be_prepared() {
+    let db = test_support::migrated_by_prism3d().await;
+    sqlx::query("alter table profile_sign_ins rename to unavailable_sign_ins")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let failed = timeout(Duration::from_secs(10), command(&db.url).output())
+        .await
+        .expect("startup must exit instead of serving with an unavailable identity store")
+        .unwrap();
+    assert_eq!(failed.status.code(), Some(1));
+
+    sqlx::query("alter table unavailable_sign_ins rename to profile_sign_ins")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let mut server = command(&db.url).spawn().unwrap();
+    let mut output = BufReader::new(server.stdout.take().unwrap());
+    let address = ready_address(&mut output, &mut String::new()).await;
+    let admitted = common::client()
+        .get(format!("http://{address}/api/session/check"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(admitted.status(), StatusCode::NO_CONTENT);
+    assert_eq!(admitted.headers()["x-prism3d-role"], "guest");
+    stop(&mut server).await;
+}
+
 async fn open_printer_events(http: &Client, address: SocketAddr) -> Response {
     let mut stream = timeout(
         Duration::from_secs(5),

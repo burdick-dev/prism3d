@@ -18,6 +18,7 @@ Scripts, scales, slicer plugins, dryers and other integrations need a contract t
 - People sign in with passkeys, or with an identity provider the deployment configures, and the app stores no passwords ([ADR 0004](0004-oidc-sign-in.md)). Those sign people in; they issue no tokens for another app's API.
 - The web app is being regionalized. The API gets the same units a person can choose.
 - Spoolman's clients cannot be changed and send no credentials.
+- Apps share no database ([ADR 0007](0007-schema-migrations.md)), so what one app needs from another reaches it only through an API.
 
 ## Considered Options
 
@@ -28,6 +29,15 @@ Scripts, scales, slicer plugins, dryers and other integrations need a contract t
 ## Decision Outcome
 
 Chosen option: "A public API at `/api/filament/v1`, separate from the app's own API, with Spoolman's API as a translation over it", because the app's API can keep changing with its screens while the public contract changes only by version, and Spoolman compatibility is a view of Prism3D's operations rather than their design.
+
+**Every app offers the others a contract:**
+- Each [data owner](0010-running-services.md#storage-and-events) publishes a versioned contract. Filament's is the public API below. [#535](https://github.com/burdick-dev/prism3d/issues/535) defines the others from what crosses between apps today through shared tables, foreign keys and `NOTIFY`.
+- The [Observations contract](0013-sampled-readings.md#recording-and-reading-observations) separates measurement submission, authorized history queries and ordered recovery. Reading a series grants no authority to operate its device.
+- The [Machines contract](0010-running-services.md#machines-and-capabilities) identifies the physical machine separately from the requested process. A job outcome identifies the machine and job without requiring FDM fields. Filament usage is an FDM fact, not a required part of every job outcome.
+- A contract covers queries, commands and notifications. Modules call it in process. Publishing a contract does not automatically expose an HTTP endpoint. A future network adapter must preserve the same semantics. [#535](0010-running-services.md#what-535-must-define) replaces today's cross-app writes with operations on the owning module. A notification alone cannot replace a transactional check.
+- Each contract follows the conventions, versions and contract tests below, unless #535 records a reason for a difference. Routes shaped for one screen stay private to their app.
+- An app's contract is the same whether its code runs in a program of its own or inside another, and whether that app is bundled or alone.
+- How one app proves to another that it may call, and which scopes it holds, is #535's to decide. A contract that crosses between apps never relies on reaching the other app's database.
 
 **Two APIs over one service:**
 - The public API is `/api/filament/v1`. The app's API stays at `/api/filament`, may change with the app, and is promised to no one.
@@ -57,7 +67,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 - A print is never removed with its spool, so a print already charged cannot be charged again to whichever spool is in that spot later. A moved print keeps the weights it was charged from, and the replacement keeps what was actually taken off it: the moved grams, or nothing if the request did not ask. A later correction to that print changes the replacement only by the difference from what was taken off it, never by a figure worked out from the replacement's own starting weight.
 - A used-up spool can be removed, so it no longer clutters the app. A removed spool leaves My spools, Used up, search and every spool picker. A print and a printer's history still name it and link to its page, which opens with a "Removed" note and a Restore button. Restoring brings it back as used up. Through this API, lists leave removed spools out unless asked with `?removed=true`, and reading one by its code still works. Only a used-up spool can be removed.
 - Every operation needs a client's token. The token endpoint is the exception: it takes the client's id and secret instead, and refuses wrong or revoked ones.
-- The change stream ([ADR 0020](0020-server-data-and-change-stream.md)) is not part of the public API. It stays the app's. It is added under the read scopes when a client needs it: a client would receive only events for areas it can read.
+- The [browser change stream](0020-server-data-and-change-stream.md) is not part of the public API. Internal subscriptions do not require exposing it. If external subscriptions are added, clients may only receive events for areas they can read.
 - An MCP server for assistants is not part of this decision. If one is built, it calls this API with the same scopes, authorized by the same authorization server.
 
 **Identifiers:**
@@ -167,7 +177,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 - [ADR 0022](0022-filament-product.md) makes the filament app a product of its own; this API is the same bundled or standalone.
 - [ADR 0004](0004-oidc-sign-in.md) is sign-in. [ADR 0011](0011-settings.md) puts each setting in the service that acts on it.
 - #123 step 6 becomes this API, then Spoolman over it.
-- Look at this again when Prism3D is localized, or when a client needs the change stream.
+- Look at this again when Prism3D is localized or external clients need a change stream.
 
 ## Amendments
 

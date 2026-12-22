@@ -18,18 +18,19 @@ How should filament, and later the slicer, stay separate on the server without b
 ## Considered Options
 
 - One Cargo workspace, library crates, and one connection owner
-- Module federation for the services, with filament as a runtime JavaScript remote
 - A separate filament webapp on day one
 - A runtime plugin loader
 - A repository for each app
 
 ## Decision Outcome
 
-Chosen option: "One Cargo workspace, library crates, and one connection owner", because the boundaries are compile-time and the spool stays in one database.
+Chosen option: "One Cargo workspace, library crates, and one connection owner", because the boundaries are compile-time and the spool has one owner and one writer, the filament service, with a database of its own ([ADR 0007](0007-schema-migrations.md)).
 
-Printer protocols are library crates in the printer service, behind the one connection owner. The filament service owns the spool. Nothing is loaded into a process after it starts, and a runtime plugin loader is rejected.
+Each backend module is a Rust library crate. A thin release entry point links the host and selected implementations, registers their contracts and wires subscriptions at startup. It is the only place that needs the concrete implementations together. The host and individual modules build and test against contracts without depending on one another's internals.
 
-[ADR 0008](0008-frontend-composition.md) records the frontends, and [ADR 0010](0010-running-services.md) records the services, the apps and the host. The filament app is not a second origin. How one app's screens are loaded into a page composes screens, not services, and does not change how the services are built. That mechanism is not chosen; [#549](https://github.com/burdick-dev/prism3d/issues/549) decides it.
+For example, the Filament release registers the host, Observations and Filament. The bundle also registers Machines, Projects and Production. Reject duplicate providers or missing required contracts before starting workers. A missing optional contract disables that integration. Do not load third-party code at runtime. Printer protocols stay behind the single connection owner.
+
+[ADR 0010](0010-running-services.md) records the services, the apps and the host. The browser [loads published Lit elements](0008-frontend-composition.md#loading-a-published-element) as native modules from the owning app on the same origin. This composes screens, not services. It neither links one app's source into another's build nor loads a plugin into a server.
 
 ### One repository, laid out by app
 
@@ -51,23 +52,25 @@ apps/
   filament/     service/   web/
   projects/     service/   web/
   production/   service/   web/
+  automations/             web/
   settings/                web/
 host/           service/   web/      sign-in, configuration, the shell
+observations/   service/             workshop time series
 shared/                              code more than one app uses
 ```
 
 - An app's server code and web code sit together under its folder. Settings has screens only.
-- `host/` is the piece every release includes.
+- Every release includes `host/` and the [Observations module](0013-sampled-readings.md). Only its contract belongs in `shared/`, not its storage implementation.
 - `shared/` holds what more than one app uses: the web runtime, design tokens, contract definitions and their stand-ins, the filament rules library, and test helpers.
 - Nothing under one app's folder is imported by another app. Code two apps need moves to `shared/`, or is reached through a contract.
-- `apps/production/service/` is the target folder for Production's server code. The folder does not decide whether that code is a crate, a program or a service of its own. That is open ([ADR 0010](0010-running-services.md)).
+- `apps/production/service/` holds Production's library crate. Only the full release registers it ([ADR 0010](0010-running-services.md)).
 
 The [code-structure guide](../development/code-structure.md#repository-layout) lists where each of today's crates and web folders goes, and the names of the Cargo and web workspace members. Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/issues/564) moves the code it touches into this layout. There is no separate move of everything at once.
 
 ### Consequences
 
-- Good, because the filament service became its own program from the same crates without a rewrite ([ADR 0015](0015-filament-service-process.md)).
-- Good, because a new protocol is a new crate and a new build, not a plugin format.
+- Good, because both releases use the same [Filament module](0015-filament-service-process.md).
+- Bad, because a new backend module requires a new build.
 - Good, because each app's server and web code are found in one folder, and shared code is visibly separate.
 - Bad, because today filament is built and released with the rest of the workspace, not versioned apart from it. That is current practice, not a rule of this record: apps are built and tested independently, and whether one is versioned or released on its own is not decided.
 - Bad, because one repository does not keep apps apart by itself, so the import rule needs a check that fails the build.
@@ -82,11 +85,6 @@ Review rejects a runtime plugin loader, an import from one app's folder into ano
 
 - Good, because the AMS update and the filament screen share one spool.
 - Bad, because a change to filament ships with the whole app.
-
-### Module federation for the services, with filament as a runtime JavaScript remote
-
-- Good, because a JavaScript host can load a remote UI after startup.
-- Bad, because it composes screens, not services: the spool, its rows and the AMS update still need one owner on the server. For screens it is one candidate, not a requirement ([ADR 0008](0008-frontend-composition.md)).
 
 ### A separate filament webapp on day one
 

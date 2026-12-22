@@ -1,4 +1,4 @@
-# Hand a sliced file to the print workflow with an event
+# Start a print only through a confirmed command
 
 - Status: proposed
 - Deciders: coffeehorn
@@ -14,7 +14,7 @@ How does a sliced file become a print, without the slicer or the file store open
 - One process owns every printer connection.
 - A desktop slicer can still start a print on its own.
 - Saving a file must never start a print.
-- The deployment has no message broker today.
+- The deployment runs no message broker, and each app has a database of its own ([ADR 0010](0010-running-services.md#storage-and-events)).
 
 ## Considered Options
 
@@ -44,10 +44,24 @@ Saving a sliced revision or staging an immutable standalone artifact in Projects
 
 Observing an external job does not authorize file retrieval. See [#31](https://github.com/burdick-dev/prism3d/issues/31) and [#299](https://github.com/burdick-dev/prism3d/issues/299).
 
+### How the instruction and the print-recorded event travel
+
+Production calls Machines directly through its [in-process contract](0010-running-services.md#events-between-apps). A start is a command, never a subscription to a job event. The print-recorded notice only prompts a read of Machines' committed history. Projects can replay that history to protect a file, but replay cannot claim a start authorization.
+
+Sharing an executable does not make the stores transactional together. Preserve the [single-use start authorization](../development/README.md#single-use-u1-start-authorization) and existing interruption safeguards. The following division of durable records is proposed for [#535](https://github.com/burdick-dev/prism3d/issues/535) and [#569](https://github.com/burdick-dev/prism3d/issues/569):
+
+- **Production commits the confirmed dispatch instruction** in its own database. It holds the job, the exact revision or artifact and its digest, the service-resolved storage reference, plate, printer and printer revision, mapping, and the confirming profile. It is Production's recovery journal.
+- **Machines keeps the authority to start.** Production owns the queue reservation. The printer service must enforce exclusive use of the [physical machine](0010-running-services.md#machines-and-capabilities) across capabilities. It records the single-use claim and the attempt marker in its own database before sending a start. A second capability must not bypass an outstanding claim or an uncertain attempt.
+- **The request carries the instruction's id and its exact payload.** The same id with the same payload is answered with the instruction's current status, and never starts a second job. The same id with a different payload is refused.
+- **Authority is checked again where the start happens.** Before it claims, the printer service checks the grant, the reservation, the printer revision and that the bed review is still fresh, in that order. Production's confirmation does not stand in for those checks.
+- **Status is durable and readable.** The instruction's journal state (Confirmed, Claimed, Expired, Uncertain, Reconciled) is kept by the printer service and readable through the Printers contract. Production resolves a call that never answered by reading that status, never by sending a new start. An Uncertain attempt is never retried. It is reconciled.
+- **The request is not queued for later.** A lost reply is not proof of failure: keep the reservation and input protected until the outcome is known. Losing the single-use authorization or reaching its expiry requires a fresh bed review and confirmation if no attempt was made. Neither the module boundary nor a restart extends its lifetime.
+- **Projects' input is read through Projects' contract** when the request is confirmed. That read resolves the storage reference. Production keeps no copy of Projects' rows.
+- **Machines records a print in its own database.** Projects uses a verified association to protect the exact managed input. Production tracks the workflow outcome separately. A missing, ambiguous or reused printer job id is not evidence of a match. A verified association arriving later must still protect that input without counting a second print. [Reconciliation](0010-running-services.md#when-an-app-is-absent-or-restored) must work even if the application stops before delivering the notice.
+
 ### What is still open
 
-- **How the instruction and the print-recorded event travel** between Production, Projects and the printer service. Today the services share one Postgres and there is no broker. [#534](https://github.com/burdick-dev/prism3d/issues/534) decides the transport for data-owning backends that no longer share a database, and edits this record then. That decision comes before the databases are separated. An event bus such as MQTT is among the options it weighs, and this record does not rule one out as the transport.
-- **Whether Production runs as a process of its own.** Its server code sits in the `prism3d` server today. [#569](https://github.com/burdick-dev/prism3d/issues/569) covers that boundary. Who owns each step above does not depend on the answer.
+How the final checks coordinate with concurrent cancellation, grant revocation and printer reconfiguration across separate stores. The contract must define when a start becomes irrevocable and fail closed if authority cannot be established.
 
 ### Consequences
 
@@ -56,10 +70,19 @@ Observing an external job does not authorize file retrieval. See [#31](https://g
 - Good, because a slice, an upload or a submission cannot start a machine.
 - Bad, because a print can start from two places: the desktop slicer, or a confirmed request.
 - Bad, because the in-app path needs Projects, Production and the printer service.
+- Bad, because an interrupted start can require reconciliation before another job may use the machine.
 
 ### Confirmation
 
-Review rejects a browser that publishes the instruction or holds object-storage credentials, a worker that opens its own printer connection, and a broker added for this handoff ahead of [#534](https://github.com/burdick-dev/prism3d/issues/534)'s decision. Review also rejects a print event committed by saving, slicing or uploading, and a dispatch instruction committed by Projects or by the printer service.
+Review rejects a browser that publishes the instruction or holds object-storage credentials, a worker that opens its own printer connection, and a broker added for this handoff. Once the proposal above is confirmed, review also rejects:
+
+- a dispatch request the printer service accepts twice for one instruction id, or accepts with a different payload;
+- a claim made without rechecking authority in the printer service;
+- an unanswered request resolved by a new start rather than a status read;
+- a request queued for delivery after the caller gave up;
+- a print-recorded event sent only as a notice with no durable record behind it.
+
+Review also rejects a print event committed by saving, slicing or uploading, and a dispatch instruction committed by Projects or by the printer service.
 
 ## Pros and Cons of the Options
 
@@ -81,11 +104,11 @@ Review rejects a browser that publishes the instruction or holds object-storage 
 ### A new broker and a separate worker
 
 - Good, because a later consumer outside the process would have a familiar queue.
-- Bad, because that worker would become a second printer connection, and Helm and Compose would gain a broker before they need one.
+- Bad, because delayed delivery could outlive the authorization. A [broker](0010-running-services.md#an-event-bus-such-as-mqtt) does not remove the need for a single machine owner.
 
 ### No in-app path; only desktop slicers start prints
 
-- Good, because a desktop-started print does not need the slicer process.
+- Good, because a desktop-started print does not need Production.
 - Bad, because the slicer would have no way to hand a file on.
 
 ## More Information

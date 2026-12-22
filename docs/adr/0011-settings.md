@@ -37,9 +37,23 @@ When several areas need the same connection, the host runs the shared implementa
 
 Helm and Compose hold the database, object storage, OpenTelemetry, and the identity providers ([ADR 0004](0004-oidc-sign-in.md)). The app stores no passwords.
 
+The deployment configures optional [OpenTelemetry export](0001-runtime-baseline.md#operational-telemetry), not the external observability platform itself. Workshop users do not need an observability account or connection to configure a device or automation.
+
+### Device providers
+
+Home Assistant is the first device provider, not a platform dependency. Today storage climate, automatic dryer monitoring and external printer outlets use its integration. The target is for a module to request a capability, such as temperature, humidity, power in watts, cumulative energy in kWh or a controllable switch. A power meter does not imply a switch.
+
+[Milestone 1](https://github.com/burdick-dev/prism3d/issues/585) includes Home Assistant, direct Tasmota over HTTP, generic MQTT, native ESPHome, Matter and HomeKit providers. Only the MQTT integration needs access to the user's external MQTT broker. It is not the transport for Prism3D's own rules.
+
+The provider handles discovery, credentials, protocol details and reconnects. The consuming module owns the binding and behavior. Identify the source, device and capability independently of display names. Carry the source generation, binding revision, observation time, availability and units with readings. Reject stale bindings and readings from a replaced source. Never silently switch providers when a device disappears or appears through two integrations.
+
+[Observations](0013-sampled-readings.md) owns the measurement series and its retention policy. Binding the same capability to another resource does not create a second series or grant access to unrelated history.
+
+With no provider configured, do not make provider requests. With a bound provider offline, mark its observations unavailable rather than substituting zero. Only the dependent behavior is affected. A rule triggered by a machine job, for example, needs no external sensor. Connecting an optional integration must not require configuring Prism3D's internal event routing.
+
 ### Home Assistant connection and device bindings
 
-The host owns one Home Assistant connection per installation, in every release ([ADR 0010](0010-running-services.md)). Until the host is split out ([#566](https://github.com/burdick-dev/prism3d/issues/566)), `prism3d` holds it in the workshop and `filament-service` in [standalone Filament](0022-filament-product.md). Share discovery, subscriptions, health checks and reconnect logic. On Compose and Helm, General settings can connect to Home Assistant but do not require it. In a Home Assistant App, use the [Supervisor Core proxy](https://developers.home-assistant.io/docs/apps/communication/) and show connection status without asking for a URL or token. The Supervisor credential has administrative authority; keep it on the server, separate from [human identity](0004-oidc-sign-in.md#home-assistant-apps).
+When Home Assistant provides devices, the host owns one shared connection per installation ([ADR 0010](0010-running-services.md)). Until the host is split out ([#566](https://github.com/burdick-dev/prism3d/issues/566)), `prism3d` holds it in the workshop and `filament-service` in [standalone Filament](0022-filament-product.md). Share discovery, subscriptions, health checks and reconnect logic. On Compose and Helm, General settings can connect to Home Assistant but do not require it. In a Home Assistant App, use the [Supervisor Core proxy](https://developers.home-assistant.io/docs/apps/communication/) and show connection status without asking for a URL or token. The Supervisor credential has administrative authority; keep it on the server, separate from [human identity](0004-oidc-sign-in.md#home-assistant-apps).
 
 The service using a device owns the binding. The printer service owns printer sensors and plugs. Filament owns place climate, dryer meters and drying defaults. Only an Admin may discover devices or change shared bindings. A viewer may read only observations bound to visible resources. Expose neither an arbitrary entity lookup nor a generic Home Assistant command to viewers. A background dryer monitor needs no open browser or human session.
 
@@ -55,6 +69,8 @@ Reuse the same settings sections in each host, preserving browser, profile and i
 ### Confirmation
 
 Review rejects a settings process, a notify process, and a deployment value such as the database URL edited as a workshop setting.
+
+Test the device contract without Home Assistant. Run the same recorded readings and outages through a provider stand-in and the Home Assistant adapter with fixtures. Require the same dryer history and verify that a read-only meter cannot offer a power command. Test ingress identity separately; a failed sensor provider must never relax access checks.
 
 ## Pros and Cons of the Options
 
@@ -89,7 +105,7 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 
 The target is the rule [above](#home-assistant-connection-and-device-bindings): the host owns the shared Home Assistant connection and its credentials, and each service owns the bindings for the devices it uses. The printer service keeps printer sensor bindings and notification configuration. Today, before the host is split out ([#566](https://github.com/burdick-dev/prism3d/issues/566)), the `prism3d` server hosts the shared connection in the bundle, so the program that holds the printer service also holds the Home Assistant URL and token. Filament owns place climate bindings, drying defaults and catalog snapshot settings. Bundled Filament consumes the host's readings without reading its token. Standalone Filament uses the [same connection rules](#home-assistant-connection-and-device-bindings) locally.
 
-Today the printer service in the bundle publishes the current address and its opaque source ID in the shared database through `home_assistant_source`. How the host makes the source known to other services once each has its own database is open ([#534](https://github.com/burdick-dev/prism3d/issues/534), [#535](https://github.com/burdick-dev/prism3d/issues/535)); the rules below hold whatever carries it. Standalone Filament must not need this workshop view. In either host, validate the source while saving a binding so a change cannot race with validation. Reject readings from a different source. A switch to a different address changes the source ID, even when the operator switches back to a previously configured address. Keeping the same address while changing the token preserves the source ID. This adds neither a read of another service's token nor a foreign key between services.
+Today the printer service in the bundle publishes the current address and its opaque source ID in the shared database through `home_assistant_source`. Once each app has its own database, the validation below can no longer run in the same transaction as the source. The proposal is that the host publishes the current source id with a revision in its contract. A service saves a binding with the source id and revision it checked, on condition that the revision is still current, and refuses readings from any other source. The host's change stream only prompts a service to check again; it does not stand in for that conditional save ([ADR 0010](0010-running-services.md#what-535-must-define)). [#535](https://github.com/burdick-dev/prism3d/issues/535) defines that contract. The rules below hold whatever carries it. Standalone Filament must not need this workshop view. In either host, validate the source while saving a binding so a change cannot race with validation. Reject readings from a different source. A switch to a different address changes the source ID, even when the operator switches back to a previously configured address. Keeping the same address while changing the token preserves the source ID. This adds neither a read of another service's token nor a foreign key between services.
 
 > The database, the identity providers, and object storage are deployment configuration.
 >

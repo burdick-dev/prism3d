@@ -271,10 +271,15 @@ Do not ask for a Testcontainers harness beyond the shared Postgres one until obj
 
 ### Web component tests
 
-Component tests run in a simulated DOM (happy-dom, preloaded by `web/bunfig.toml`) with Testing Library and user-event. `web/src/__tests__/fake-api.ts` answers `fetch`. Reject a web test when any of these are true:
+Test a [Lit element](../adr/0008-frontend-composition.md#the-element-contract) by mounting its real tag with a fresh runtime, without its page, shell or Settings. Set public attributes and properties, use controls by role, label or visible text, and check the visible outcome or published DOM event. Preserve the behaviors covered by existing tests. Exercise loading, empty, success, error, recovery and lost access where they apply. Change the identifier or remove the element to check that a late answer cannot replace the current record.
+
+Today Bun preloads happy-dom through `web/bunfig.toml`. Tests use Testing Library and user-event; `web/src/__tests__/fake-api.ts` answers `fetch`. Verify custom element registration, updates and disconnects in the harness before relying on them. Light DOM does not guarantee accessibility or simulated browser behavior. Check real browser behavior in Playwright. [#560](https://github.com/burdick-dev/prism3d/issues/560) covers per-app browser suites, not a change to today's commands.
+
+Reject a web test when any of these are true:
 
 - It finds an element by class name, markup structure, or an HTML substring, instead of by role, label, or visible text.
-- It fakes anything other than the API. The component tree under test is real.
+- It stubs the element under test, its runtime or its children instead of faking the API boundary.
+- It needs the whole page to test one element, reads private state or calls a private method to simulate a user action.
 - It asserts how something happened, such as how many requests were sent, when it could assert the outcome, such as the card being gone.
 - It waits with a fixed delay instead of waiting for the result.
 - It fakes a browser behavior the simulated DOM does not have. Native dialog Escape handling and focus trapping belong in Playwright.

@@ -129,11 +129,11 @@ export function runTitle(run: DryingRun, now = new Date()): string {
 
 /** Who recorded a run, as the line under its title says (Figma 266:2636, 143:2387; phone 266:2668, 144:2321). */
 export function runSource(run: DryingRun, narrow: boolean): string {
-  if (run.target_seconds) {
+  if (run.automatic_session_id) {
     const finish = run.detected_finish ? "finished by detected standby" : "finished by hand";
-    return `Assisted · ${finish}${run.corrected ? " · times corrected" : ""}`;
+    const source = run.target_seconds ? `Assisted · ${finish}` : "Detected automatically";
+    return run.corrected ? `${source} · times corrected` : source;
   }
-  if (run.automatic_session_id) return `Detected automatically${run.corrected ? " · times corrected" : ""}`;
   if (!run.from_ams) return "Typed by a person";
   if (run.hours === null) return "Drying now · from the AMS";
   return narrow ? "From the AMS" : "Recorded from the AMS";

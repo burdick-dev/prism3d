@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, Fragment, useState } from "react";
 import { appHref } from "../../app-path";
 import { Banner } from "../../ui";
 import { type Detection, type Dryer, useDryerChange } from "../data/automatic-drying";
@@ -11,88 +11,110 @@ const fields = [
   ["standby_watts", "Standby at or below (W)"],
   ["stop_seconds", "Confirm finish after (seconds)"],
 ] as const;
-const defaults: Detection = { start_watts: 40, start_seconds: 120, standby_watts: 5, stop_seconds: 900 };
+const examples: Detection = { start_watts: 40, start_seconds: 120, standby_watts: 5, stop_seconds: 900 };
+type Errors = Partial<Record<keyof Detection, string>>;
 
-function checked(form: FormData): Detection | string {
+function thresholds(start: number, standby: number) {
+  const errors: Errors = {};
+  if (!(start > 0 && start <= 100000)) errors.start_watts = "Enter more than 0 and at most 100000 W.";
+  if (!(standby >= 0 && standby < 100000)) errors.standby_watts = "Enter at least 0 and less than 100000 W.";
+  else if (standby >= start) errors.standby_watts = "Standby must be lower than start.";
+  return errors;
+}
+
+function checked(form: FormData) {
   const number = (key: keyof Detection) => {
     const text = String(form.get(key)).trim().replace(",", ".");
     return /^\d+(\.\d+)?$/.test(text) ? Number(text) : Number.NaN;
   };
   const start_watts = number("start_watts");
   const standby_watts = number("standby_watts");
-  if (!(standby_watts >= 0 && standby_watts < start_watts && start_watts <= 100000)) {
-    return "Use 0 to 100000 W. Start must be higher than standby.";
-  }
+  const errors = thresholds(start_watts, standby_watts);
   const start_seconds = number("start_seconds");
   const stop_seconds = number("stop_seconds");
-  if (![start_seconds, stop_seconds].every((n) => Number.isInteger(n) && n >= 1 && n <= 86400)) {
-    return "Use whole seconds from 1 to 86400 for both confirmation periods.";
-  }
-  return { start_watts, standby_watts, start_seconds, stop_seconds };
+  const valid = (n: number) => Number.isInteger(n) && n >= 1 && n <= 86400;
+  if (!valid(start_seconds)) errors.start_seconds = "Enter whole seconds from 1 to 86400.";
+  if (!valid(stop_seconds)) errors.stop_seconds = "Enter whole seconds from 1 to 86400.";
+  return { errors, config: { start_watts, standby_watts, start_seconds, stop_seconds } };
 }
 
 type Props = { code: string; name: string; dryer: Dryer; failed: boolean; close: () => void };
 
 export function DetectionDialog({ code, name, dryer, failed, close }: Props) {
-  const { config, meter_name, power_linked } = dryer;
-  const [enable, setEnable] = useState(false);
+  const { config, meter_name } = dryer;
   const [confirm, setConfirm] = useState(false);
-  const [invalid, setInvalid] = useState("");
   const change = useDryerChange(code, close);
   const active = dryer.sessions.some((session) => session.status === "active");
   const detail = [name, config ? "On" : "Off", active ? "recording a session" : meter_name].filter(Boolean).join(" · ");
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const result = checked(new FormData(event.currentTarget));
-    if (typeof result === "string") return setInvalid(result);
-    setInvalid("");
-    change.save({ config: result });
-  };
-  const canEdit = !active && !failed;
-  const showForm = canEdit && power_linked && (config || enable);
-  const error = invalid || change.error;
-  if (confirm && canEdit && config) {
+  if (active || failed) {
+    return <ReadOnly {...{ detail, config, failed, active, close }} />;
+  }
+  if (confirm && config) {
     return (
-      <ConfirmRemoval action="Turn off detection" detail={detail} change={change} cancel={() => setConfirm(false)}
-        confirm={() => change.save({ config: null })}>
+      <ConfirmRemoval
+        action="Turn off detection"
+        detail={detail}
+        change={change}
+        cancel={() => setConfirm(false)}
+        confirm={() => change.save({ config: null })}
+      >
         Recorded sessions stay in history. This does not switch the dryer off.
       </ConfirmRemoval>
     );
   }
   return (
     <SpoolDialog title="Automatic detection" detail={detail} className="automatic" onClose={change.close}>
+      <Setup dryer={dryer} change={change} />
+      {config && (
+        <button type="button" className="text-link" disabled={change.blocked} onClick={() => setConfirm(true)}>
+          Turn off detection
+        </button>
+      )}
+      {change.error && <Banner>{change.error}</Banner>}
+    </SpoolDialog>
+  );
+}
+
+type ReadOnlyProps = Pick<Props, "failed" | "close"> & { active: boolean; detail: string; config: Detection | null };
+
+function ReadOnly({ detail, failed, active, config, close }: ReadOnlyProps) {
+  return (
+    <SpoolDialog title="Automatic detection" detail={detail} className="automatic" onClose={close}>
       {failed && <Banner>Settings may be out of date. Close and reopen to try again.</Banner>}
       {active && <Banner>Detection settings cannot be changed or turned off until this session finishes.</Banner>}
-      {!canEdit &&
-        config &&
+      {config &&
         fields.map(([key, label]) => (
           <div key={key} className="session-fact">
             <small>{label}</small>
             {config[key]}
           </div>
         ))}
-      {canEdit && !showForm && <Explanation dryer={dryer} />}
-      {showForm ? (
-        <DetectionForm config={config ?? defaults} submit={submit} change={change} />
-      ) : (
-        <div className="spool-actions">
-          <button type="button" className="pill secondary" onClick={change.close}>
-            Close
-          </button>
-          {canEdit && power_linked && (
-            <button type="button" className="pill primary" onClick={() => setEnable(true)}>
-              Turn on detection
-            </button>
-          )}
-        </div>
-      )}
-      {config && canEdit && (
-        <button type="button" className="text-link" disabled={change.blocked} onClick={() => setConfirm(true)}>
-          Turn off detection
-        </button>
-      )}
-      {error && <Banner>{error}</Banner>}
+      <button type="button" className="pill secondary" onClick={close}>
+        Close
+      </button>
     </SpoolDialog>
+  );
+}
+
+function Setup({ dryer, change }: { dryer: Dryer; change: FormProps["change"] }) {
+  const [enable, setEnable] = useState(false);
+  if (dryer.power_linked && (dryer.config || enable)) {
+    return <DetectionForm config={dryer.config} change={change} />;
+  }
+  return (
+    <>
+      <Explanation dryer={dryer} />
+      <div className="spool-actions">
+        <button type="button" className="pill secondary" onClick={change.close}>
+          Close
+        </button>
+        {dryer.power_linked && (
+          <button type="button" className="pill primary" onClick={() => setEnable(true)}>
+            Turn on detection
+          </button>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -118,24 +140,40 @@ function Explanation({ dryer }: { dryer: Dryer }) {
 }
 
 type FormProps = {
-  config: Detection;
-  submit: (event: FormEvent<HTMLFormElement>) => void;
+  config: Detection | null;
   change: ReturnType<typeof useDryerChange>;
 };
 
-function DetectionForm({ config, submit, change }: FormProps) {
+function DetectionForm({ config, change }: FormProps) {
+  const [errors, setErrors] = useState<Errors>({});
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const result = checked(new FormData(event.currentTarget));
+    setErrors(result.errors);
+    if (!Object.keys(result.errors).length) change.save({ config: result.config });
+  };
   return (
     <form className="spool-form" onSubmit={submit} noValidate>
       {fields.map(([key, label]) => (
-        <label key={key}>
-          <span>{label}</span>
-          <input
-            name={key}
-            inputMode={key.endsWith("watts") ? "decimal" : "numeric"}
-            defaultValue={config[key]}
-            disabled={change.busy}
-          />
-        </label>
+        <Fragment key={key}>
+          <label>
+            <span>{label}</span>
+            <input
+              name={key}
+              inputMode={key.endsWith("watts") ? "decimal" : "numeric"}
+              defaultValue={config?.[key]}
+              placeholder={`e.g. ${examples[key]}`}
+              aria-invalid={Boolean(errors[key])}
+              aria-describedby={errors[key] ? `error-${key}` : undefined}
+              disabled={change.busy}
+            />
+          </label>
+          {errors[key] && (
+            <Banner>
+              <span id={`error-${key}`}>{errors[key]}</span>
+            </Banner>
+          )}
+        </Fragment>
       ))}
       <p>
         Periods are whole seconds, from 1 to 86400. A spike shorter than the start period is ignored. A heater pause

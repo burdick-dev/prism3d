@@ -12,6 +12,14 @@
   overflow-wrap: anywhere;
 }
 
+.filament .spool-drying .automatic-run .text-link {
+  align-self: flex-start;
+  min-height: 36px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .drying-spools {
   display: flex;
   min-width: 0;

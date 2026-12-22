@@ -153,7 +153,13 @@ async function assignRun(page: Page, member: Session, place: string) {
   const drying = page.getByRole("region", { name: "Drying" });
   await expect(drying.getByText(/Detected automatically/)).toBeVisible();
   await noOverflow(page);
-  await member.api(`${path}/${id}?revision=${sessions[0].revision}`, 204, { method: "DELETE" });
+  await drying.getByRole("button", { name: /Correct session/ }).press("Enter");
+  const correct = page.getByRole("dialog", { name: "Correct session" });
+  await correct.getByRole("button", { name: "Discard session" }).press("Enter");
+  const discard = page.getByRole("dialog", { name: "Discard session?" });
+  await noOverflow(page, discard);
+  await discard.getByRole("button", { name: "Discard session" }).press("Enter");
+  await expect(drying.getByText(/Detected automatically/)).toHaveCount(0);
   expect(await history()).toEqual([]);
 }
 

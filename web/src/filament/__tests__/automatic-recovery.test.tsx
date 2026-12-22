@@ -1,7 +1,19 @@
 import { expect, test } from "bun:test";
 import { fireEvent, screen, within } from "@testing-library/react";
 import type { GlobalWindow } from "happy-dom";
-import { active, base, button, config, dryer, field, findButton, interrupted, openDryer, path, session } from "./automatic-fixtures";
+import {
+  active,
+  base,
+  button,
+  config,
+  dryer,
+  field,
+  findButton,
+  interrupted,
+  openDryer,
+  path,
+  session,
+} from "./automatic-fixtures";
 
 test("a phone lets a Member correct by keyboard, but not configure; failed writes keep the original revision", async () => {
   const { happyDOM, innerWidth } = window as unknown as GlobalWindow;
@@ -15,7 +27,9 @@ test("a phone lets a Member correct by keyboard, but not configure; failed write
     field("Started").focus();
     await user.tab();
     expect(document.activeElement).toBe(field("Finished"));
-    api.route(`PUT ${path}`, () => { throw new Error("offline"); });
+    api.route(`PUT ${path}`, () => {
+      throw new Error("offline");
+    });
     await user.click(button("Save changes"));
     await screen.findByText(/change could not be saved/i);
     api.route(`PUT ${path}`, { status: 409 });
@@ -42,6 +56,20 @@ test("a stale reread warns above the old session, prevents writes and recovers o
   await user.click(button("Try again"));
   expect(await findButton("Review")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a failed refresh during discard blocks confirmation while preserving the record", async () => {
+  const { api, user, changed } = openDryer({ sessions: [interrupted] });
+  await user.click(await findButton("Review"));
+  await user.click(button("Discard session"));
+  api.route(`GET ${base}`, { status: 503 });
+  await changed();
+  const confirm = within(screen.getByRole("dialog", { name: "Discard session?" }));
+  await confirm.findByText(/Session details may be out of date/);
+  expect(confirm.getByRole("button", { name: "Discard session" })).toHaveProperty("disabled", true);
+  await user.click(button("Cancel"));
+  await user.click(button("Decide later"));
+  expect(screen.getByText(/1 session needs review/)).toBeTruthy();
 });
 
 test("the live dialog updates measurements and remains read-only through completion or discard", async () => {
@@ -74,7 +102,13 @@ test("an interrupted session can correct its start even if the inventory cannot 
   await user.click(button("Save changes"));
   await screen.findByRole("button", { name: "Review" });
   expect(api.sent("PUT", path)[0]?.body).toMatchObject({
-    spools: [{ code: "K7Q2M", started_at: new Date("2026-01-03T12:00:01").toISOString(), ended_at: new Date("2026-01-03T12:00:10").toISOString() }],
+    spools: [
+      {
+        code: "K7Q2M",
+        started_at: new Date("2026-01-03T12:00:01").toISOString(),
+        ended_at: new Date("2026-01-03T12:00:10").toISOString(),
+      },
+    ],
   });
 });
 
@@ -89,6 +123,6 @@ test("after shrinking a session two visits can be fixed one at a time", async ()
     await user.click(button(new RegExp(code)));
     fireEvent.change(field("Out at"), { target: { value: "2026-01-04T12:00" } });
     await user.click(button("Save"));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("alert")?.textContent).toBeUndefined();
   }
 });

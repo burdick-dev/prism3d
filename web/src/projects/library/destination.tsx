@@ -46,7 +46,7 @@ export function Destination(props: DestinationProps) {
 
 function DestinationControl({ choice, label, disabled }: DestinationProps) {
   const { locations, selected, choose } = choice;
-  if (label === "Save to" && locations.length === 1) {
+  if (label === "Save to" && locations.length === 1 && locations[0]) {
     return <SingleDestination location={locations[0]} choice={choice} />;
   }
   return (

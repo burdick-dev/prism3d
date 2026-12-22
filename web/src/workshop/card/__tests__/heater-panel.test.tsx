@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { history, printer, x1cModel } from "../../__tests__/fixtures";
 import { type NozzleInfo, noDetails } from "../../data/details";
 import { setAirDuct, setTemperature } from "../../data/printer-api";
@@ -152,7 +153,7 @@ describe("a temperature tile's panel, setting", () => {
     const shown = within(panel("Bed") as HTMLElement);
     await user.click(fold(shown));
     const chips = ["Off", "PLA 55°", "PETG 75°", "ABS 90°"].map((name) => shown.getByRole("button", { name }));
-    expect(chips[0].getAttribute("aria-pressed")).toBe("true");
+    expect(nth(chips, 0).getAttribute("aria-pressed")).toBe("true");
     expect(shown.getByText("Up to 120 °C for the bed.")).toBeTruthy();
   });
 
@@ -303,7 +304,7 @@ describe("a temperature tile's panel, dismissal and updates", () => {
     await act(async () => answer({ ok: true }));
     expect(panel("Right nozzle")).toBeTruthy();
     const warmer = h2c();
-    warmer.toolheads = [warmer.toolheads[0], { ...warmer.toolheads[1], temperature: 120 }];
+    warmer.toolheads = [nth(warmer.toolheads, 0), { ...nth(warmer.toolheads, 1), temperature: 120 }];
     view.rerender(<PrinterCard printer={warmer} actions={actions} />);
     expect(within(panel("Right nozzle") as HTMLElement).getByText("120°")).toBeTruthy();
     expect(within(panel("Right nozzle") as HTMLElement).getByText("Cooling")).toBeTruthy();

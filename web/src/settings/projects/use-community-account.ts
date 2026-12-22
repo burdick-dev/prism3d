@@ -25,9 +25,11 @@ const returns: Record<string, string> = {
 type Feedback = { kind: "error" | "success"; message: string };
 
 export function callbackNotice(values: string[]): Feedback | undefined {
-  if (values.length !== 1) return;
+  const [value, ...others] = values;
+  if (value === undefined || others.length) return;
   // Even a `connected` return is not evidence of a grant. Only show the status read from Settings.
-  if (Object.hasOwn(returns, values[0])) return { kind: "error", message: returns[values[0]] };
+  const message = Object.hasOwn(returns, value) ? returns[value] : undefined;
+  if (message !== undefined) return { kind: "error", message };
   return undefined;
 }
 

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { coreOneModel, u1Model } from "../../__tests__/fixtures";
 import type { PrusaPrinter } from "../../data/use-prusa-fleet";
 import { AddPrusaLink } from "../add-prusalink";
@@ -78,7 +79,7 @@ test("only the Connect model prefills; preview shows shared labels and requires 
   api.route(post, { status: 201, body: { id: "local" } });
   await user.click(connect());
   await waitFor(() => expect(linked).toEqual(["local"]));
-  const request = api.sent("POST", path)[0];
+  const request = nth(api.sent("POST", path), 0);
   expect(request.query).toBe("");
   expect(request.headers.get("Content-Type")).toBe("application/json");
   const { token, ...body } = request.body as Record<string, unknown>;
@@ -144,7 +145,7 @@ test("an existing local printer is returned after the check; blank location send
   expect(button("Connecting…")).toHaveProperty("disabled", true);
   expect(button("Back")).toHaveProperty("disabled", true);
   expect(button("Cancel")).toHaveProperty("disabled", true);
-  const { location } = api.sent("POST", path)[0].body as Record<string, unknown>;
+  const { location } = nth(api.sent("POST", path), 0).body as Record<string, unknown>;
   expect(location).toBeNull();
   pending.resolve({ body: { id: "existing" } });
   await waitFor(() => expect(linked).toEqual(["existing"]));

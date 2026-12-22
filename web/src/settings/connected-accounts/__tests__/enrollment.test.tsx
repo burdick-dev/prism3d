@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { act, screen, within } from "@testing-library/react";
+import { nth } from "../../../__tests__/items";
 import { callback, home, open, path, read, saved, target } from "./fixtures";
 
 const personal = { id: "1", organization_id: null };
@@ -35,7 +36,7 @@ test("only passing printers go to a separate confirmation, with trimmed edits sc
   });
   await user.click(button("Test selected"));
   expect(await screen.findByText(/1 of 2 printers passed/)).toBeTruthy();
-  expect(api.sent("POST", check)[0].body).toEqual({ ...target, printers: [personal, org] });
+  expect(nth(api.sent("POST", check), 0).body).toEqual({ ...target, printers: [personal, org] });
   await user.click(button("Continue with 1 printer"));
   const group = within(screen.getByRole("group", { name: /Lab.*42/ }));
   const name = group.getByRole("textbox", { name: "Printer name" });
@@ -59,7 +60,7 @@ test("only passing printers go to a separate confirmation, with trimmed edits sc
   api.route(`POST ${enroll}`, { status: 204 });
   await user.click(button("Add 1 printer"));
   expect(await screen.findByText(/1 printer added for your profile/)).toBeTruthy();
-  expect(api.sent("POST", enroll)[0].body).toEqual({
+  expect(nth(api.sent("POST", enroll), 0).body).toEqual({
     ...target,
     printers: [{ ...org, name: "Studio", location: "Loft", proof: orgPass.proof }],
   });
@@ -88,7 +89,7 @@ test("retry targets only failed checks and retains passes, even across a transpo
   api.route(`POST ${enroll}`, { status: 204 });
   await user.click(button("Add 2 printers"));
   expect(await screen.findByText(/2 printers added for your profile/)).toBeTruthy();
-  expect(api.sent("POST", enroll)[0].body).toEqual({
+  expect(nth(api.sent("POST", enroll), 0).body).toEqual({
     ...target,
     printers: [
       { ...personal, name: "Desk", location: null, proof: personalPass.proof },
@@ -131,7 +132,7 @@ test("a mixed review links only verified hardware and keeps private edits separa
   api.route(`POST ${enroll}`, { status: 204 });
   await user.click(button("Add 1 printer and link 1 printer"));
   expect(await screen.findByRole("link", { name: "Done" })).toBeTruthy();
-  expect(api.sent("POST", enroll)[0].body).toEqual({
+  expect(nth(api.sent("POST", enroll), 0).body).toEqual({
     ...target,
     printers: [
       { ...personal, proof: personalPass.proof, name: "Desk", location: null },
@@ -180,7 +181,7 @@ test("distinct shared printers are reviewed and linked together across organizat
   await act(async () => pending.resolve({ status: 204 }));
   expect(await screen.findByText("Linked to Shared XL")).toBeTruthy();
   expect(screen.getByText("Linked to Shared MK4")).toBeTruthy();
-  expect(api.sent("POST", enroll)[0].body).toEqual({
+  expect(nth(api.sent("POST", enroll), 0).body).toEqual({
     ...target,
     printers: [
       { ...personal, proof: personalPass.proof, name: "Desk", location: null, local_id: local.local_id },

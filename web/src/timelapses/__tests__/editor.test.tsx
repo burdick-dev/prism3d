@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { fireEvent, screen, within } from "@testing-library/react";
+import { nth } from "../../__tests__/items";
 import { path, printers, vase, visit } from "./fixtures";
 
 const render = { id: "cut", state: "running", progress: 64, error: null } as const;
@@ -62,7 +63,7 @@ test("a four-frame recording keeps its exact endpoint when rendering without a t
   api.route(`GET ${path}`, { body: { printers, clips: [vase, { ...vase, id: "copy", kind: "edited" }] } });
   await user.click(screen.getByText("Render copy"));
   await screen.findByText("Edited");
-  const body = api.sent("POST", `${path}/vase/render`)[0].body as FormData;
+  const body = nth(api.sent("POST", `${path}/vase/render`), 0).body as FormData;
   expect(body.get("start")).toBe("0");
   expect(body.get("end")).toBe(String(duration));
 });

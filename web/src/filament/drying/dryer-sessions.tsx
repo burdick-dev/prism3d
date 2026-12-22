@@ -19,9 +19,8 @@ const reason = (session: Session) => (session.reason === "interrupted" ? "Finish
 const source = (session: Session) => (session.target_seconds ? "assisted" : "detected");
 
 function reviewCount(pending: Session[]) {
-  return pending.length === 1
-    ? `1 session needs review · ${reason(pending[0]).toLowerCase()}`
-    : `${pending.length} sessions need review`;
+  const only = pending.length === 1 ? pending[0] : undefined;
+  return only ? `1 session needs review · ${reason(only).toLowerCase()}` : `${pending.length} sessions need review`;
 }
 
 type View = Session | "pending";
@@ -101,7 +100,7 @@ function SessionRows({ sessions, failed, choose }: Rows) {
             type="button"
             className="text-link"
             disabled={failed}
-            onClick={() => choose(pending.length === 1 ? pending[0] : "pending")}
+            onClick={() => choose((pending.length === 1 && pending[0]) || "pending")}
           >
             {guest ? "View details" : "Review"}
           </button>

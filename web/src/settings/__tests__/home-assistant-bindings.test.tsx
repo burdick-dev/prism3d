@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, within } from "../../__tests__/as-admin";
+import { nth } from "../../__tests__/items";
 import { Settings } from "../settings";
 import {
   climatePath,
@@ -97,7 +98,7 @@ test("saving a power sensor requires a reading and a printer and lists the saved
   expect(await screen.findByText("Smart plug")).toBeTruthy();
   expect(screen.getByText(/Prism printer · Live power/)).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(api.sent("PUT", `${powerPath}/${printer.id}`)[0].body).toEqual({
+  expect(nth(api.sent("PUT", `${powerPath}/${printer.id}`), 0).body).toEqual({
     device_id: "plug",
     source,
     entities: { power: "sensor.plug_power" },
@@ -118,7 +119,7 @@ test("a climate sensor can link to physical storage and holders, not unsupported
   await user.selectOptions(destination, place.id);
   await user.click(dialog.getByRole("button", { name: "Add sensor" }));
   expect(await screen.findByText(/Cube shelf · Humidity/)).toBeTruthy();
-  expect(api.sent("PUT", `${climatePath}/${place.id}`)[0].body).toEqual({
+  expect(nth(api.sent("PUT", `${climatePath}/${place.id}`), 0).body).toEqual({
     device_id: "climate",
     device_name: "Climate monitor",
     source,
@@ -192,7 +193,7 @@ test.each([
   expect(document.activeElement).toBe(opener);
   expect(screen.getByText(`${target.name} · ${newLabel}`)).toBeTruthy();
   expect(api.sent("DELETE", address)).toEqual([]);
-  expect(api.sent("PUT", address)[0].body).toEqual({
+  expect(nth(api.sent("PUT", address), 0).body).toEqual({
     device_id: saved.device_id,
     source,
     ...(example.type === "climate" ? { device_name: saved.device_name, source_id: sourceId } : {}),
@@ -343,7 +344,7 @@ test.each(["power", "climate"] as const)("a stale %s source sends the picker bac
   async function save() {
     await user.selectOptions(
       dialog.getByRole("combobox", { name: isPower ? /Live power/ : /Humidity/ }),
-      device.entities[0].id,
+      nth(device.entities, 0).id,
     );
     await user.selectOptions(
       await dialog.findByRole("combobox", { name: isPower ? "Link to printer" : "Link to place" }),
@@ -359,7 +360,7 @@ test.each(["power", "climate"] as const)("a stale %s source sends the picker bac
   await user.click(next);
   await save();
   expect(await screen.findByText("Replacement sensor")).toBeTruthy();
-  expect(api.sent("PUT", target)[1].body).toMatchObject({
+  expect(nth(api.sent("PUT", target), 1).body).toMatchObject({
     device_id: replacement.id,
     source: replacementSource,
     ...(isPower ? {} : { source_id: replacementId }),

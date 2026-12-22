@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import {
   archive,
@@ -315,7 +316,7 @@ test("move confirms the original and selected locations, retries failed verifica
     { source_id: workshop.id, location_id: archive.id, location_revision: original.location_revision },
     { source_id: workshop.id, location_id: archive.id, location_revision: original.location_revision },
   ]);
-  expect(api.sent("POST", movePath)[0].headers.get("Content-Type")).toBe("application/json");
+  expect(nth(api.sent("POST", movePath), 0).headers.get("Content-Type")).toBe("application/json");
   await act(async () => pending.resolve({ body: moved }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(await screen.findByText(archive.name)).toBeTruthy();
@@ -333,7 +334,7 @@ test("move confirms the original and selected locations, retries failed verifica
   const back = within(await screen.findByRole("dialog"));
   await user.selectOptions(await back.findByRole("combobox", { name: "To" }), workshop.id);
   await user.click(back.getByRole("button", { name: "Move project" }));
-  expect(api.sent("POST", movePath)[2].body).toEqual({
+  expect(nth(api.sent("POST", movePath), 2).body).toEqual({
     source_id: archive.id,
     location_id: workshop.id,
     location_revision: moved.location_revision,
@@ -436,14 +437,14 @@ test("each saved project has one scannable row using its resolved title and avai
   const saved = within(await screen.findByRole("region", { name: "Saved projects" }));
   const rows = saved.getAllByRole("listitem");
   expect(rows).toHaveLength(2);
-  const row = within(rows[0]);
+  const row = within(nth(rows, 0));
   expect(row.getByRole("link", { name: project.title }).getAttribute("href")).toBe(projectPath);
   expect(row.getByText("MakerWorld · Ada Workshop")).toBeTruthy();
   expect(row.getByText("First line", { exact: false })).toBeTruthy();
   expect(row.queryByText(richProject.discovery.snippet)).toBeNull();
   expect(row.getByText("1 file · 2 plates")).toBeTruthy();
   expect(row.getByRole("img").getAttribute("src")).toBe(`${libraryApi}/proj-1/cover`);
-  const legacy = within(rows[1]);
+  const legacy = within(nth(rows, 1));
   expect(legacy.getByText("1 file")).toBeTruthy();
   expect(legacy.queryByRole("img")).toBeNull();
 });
@@ -734,7 +735,7 @@ test("only a confirmed receipt miss for the original profile resends the same mu
   expect(screen.getByText(archive.name)).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: "Save to" })).toBeNull();
 
-  const first = api.sent("POST", libraryApi)[0].body as FormData;
+  const first = nth(api.sent("POST", libraryApi), 0).body as FormData;
   const importId = first.get("import_id");
   expect(first.get("location_id")).toBe(archive.id);
   expect(importId).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
@@ -753,10 +754,10 @@ test("only a confirmed receipt miss for the original profile resends the same mu
   });
   await user.click(screen.getByRole("button", { name: "Retry import" }));
   expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
-  expect(api.sent("GET", path)[0].headers.get("X-Prism3D-Import-Scope")).toBe("writer");
+  expect(nth(api.sent("GET", path), 0).headers.get("X-Prism3D-Import-Scope")).toBe("writer");
   for (const post of api.sent("POST", libraryApi)) expect(post.headers.get("X-Prism3D-Import-Scope")).toBe("writer");
   expect(window.location.pathname).toBe(projectPath);
-  const retry = api.sent("POST", libraryApi)[1].body as FormData;
+  const retry = nth(api.sent("POST", libraryApi), 1).body as FormData;
   expect(retry.get("import_id")).toBe(importId);
   expect(retry.get("location_id")).toBe(archive.id);
   expect((retry.get("file") as File).name).toBe(project.file_name);
@@ -774,7 +775,7 @@ test("an interrupted import stays pinned across ambiguous lookups and a rejected
   await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
   await user.click(await screen.findByRole("button", { name: "Save project" }));
   await screen.findByRole("alert");
-  const first = api.sent("POST", libraryApi)[0].body as FormData;
+  const first = nth(api.sent("POST", libraryApi), 0).body as FormData;
   const path = `${libraryApi}/receipts/${first.get("import_id")}`;
   const retry = async () => user.click(await screen.findByRole("button", { name: "Retry import" }));
   for (const reply of [
@@ -822,7 +823,7 @@ test("a pending manual save stays on import and a 201 opens the saved project", 
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save project" }).disabled).toBe(true);
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
   expect(window.location.pathname).toBe(importPath);
-  const request = api.sent("POST", libraryApi)[0];
+  const request = nth(api.sent("POST", libraryApi), 0);
   expect(request.headers.has("Content-Type")).toBe(false);
   const body = request.body as FormData;
   expect(body.get("location_id")).toBe(workshop.id);
@@ -891,7 +892,7 @@ test.each([
   await user.upload(screen.getByLabelText("3MF file"), new File(["mesh"], project.file_name));
   await user.click(screen.getByRole("button", { name: "Save project" }));
   expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
-  const body = api.sent("POST", libraryApi)[0].body as FormData;
+  const body = nth(api.sent("POST", libraryApi), 0).body as FormData;
   expect(body.get("source_url")).toBe(source);
   expect(body.get("title")).toBeNull();
   expect({
@@ -987,7 +988,10 @@ test("a stale destination still requires consent after a failed refresh, keeping
   await user.click(save);
   expect(await screen.findByRole("heading", { name: "Keep this title" })).toBeTruthy();
   expect(screen.getByText(archive.name)).toBeTruthy();
-  const [first, second] = api.sent("POST", libraryApi).map(({ body }) => body as FormData);
+  const [first, second] = firstItems(
+    api.sent("POST", libraryApi).map(({ body }) => body as FormData),
+    2,
+  );
   expect(first.get("location_id")).toBe(workshop.id);
   expect(second.get("location_id")).toBe(archive.id);
   expect(second.get("import_id")).not.toBe(first.get("import_id"));

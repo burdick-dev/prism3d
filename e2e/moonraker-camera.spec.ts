@@ -1,4 +1,5 @@
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import { required } from "./required";
 import { signIn } from "./sign-in";
 
 test("a capped camera stops claiming Live between sparse key frames and resumes on the same socket", async ({
@@ -36,16 +37,17 @@ test("a capped camera stops claiming Live between sparse key frames and resumes 
   await signIn(page);
   await page.getByRole("button", { name: "Camera on Sparse camera" }).click();
   await expect.poll(() => sockets.length).toBe(1);
+  const socket = required(sockets[0], "the camera stream");
   const jpeg = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg").split(",")[1]);
   const live = page.getByText("Live", { exact: true });
-  sockets[0].send(Buffer.from(jpeg, "base64"));
+  socket.send(Buffer.from(required(jpeg, "an encoded JPEG"), "base64"));
   await expect(live).toBeVisible();
   await page.clock.fastForward(15_000);
   await expect(live).toBeHidden();
   const waiting = page.getByText("Waiting for a new frame…");
   await expect(waiting).toBeVisible();
   await expect(page.getByRole("img", { name: "Last camera frame" })).toBeVisible();
-  sockets[0].send(Buffer.from(jpeg, "base64"));
+  socket.send(Buffer.from(required(jpeg, "an encoded JPEG"), "base64"));
   await expect(live).toBeVisible();
   await expect(waiting).toBeHidden();
   expect(sockets).toHaveLength(1);
@@ -133,7 +135,7 @@ for (const width of [390, 1356]) {
     await expect(page.getByText("WebRTC · through Prism3D")).toBeVisible();
     await expect.poll(() => relays.length).toBe(1);
     expect(opened).toBe(false);
-    relays[0].send(JSON.stringify({ codec: "unsupported" }));
+    required(relays[0], "the relay stream").send(JSON.stringify({ codec: "unsupported" }));
     const media = page.getByRole("img", { name: "Live camera" });
     await expect(media).toBeVisible();
     await expect.poll(() => relayClosed).toBe(true);

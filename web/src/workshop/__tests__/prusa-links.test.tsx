@@ -2,6 +2,7 @@ import { expect, jest, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { render as member } from "../../__tests__/as-member";
+import { firstItems, nth } from "../../__tests__/items";
 import { clockAt } from "../data/card-text";
 import { STREAM } from "../data/changes";
 import { noDetails } from "../data/details";
@@ -238,14 +239,14 @@ test.each([
   const at = (ms: number) => combineFleet([shared], [snapshot], null, now + ms);
   const before = at(seconds * 1000 - 1);
   expect(before.expires).toBe(now + seconds * 1000);
-  expect([...before.links.values()][0].extra?.targets.get("Bed")).toBe(60);
+  expect(nth([...before.links.values()], 0).extra?.targets.get("Bed")).toBe(60);
   const expired = at(seconds * 1000);
-  const [link] = expired.links.values();
+  const [link] = firstItems([...expired.links.values()], 1);
   expect(link.fresh).toBe(false);
   expect(link.extra?.targets.size).toBe(0);
   expect(link.extra?.hardware).toContain("Firmware 6.4.1");
   expect(expired.expires).toBe(now + 86_400_000);
-  expect([...at(86_400_000).links.values()][0].extra).toBeUndefined();
+  expect(nth([...at(86_400_000).links.values()], 0).extra).toBeUndefined();
 });
 
 test("an unchanged mounted fleet drops expired live readings but keeps hardware without a refresh", async () => {
@@ -381,7 +382,7 @@ test("a local command always addresses the actual workshop printer, never the li
   const control = `/api/printers/${local.id}/controls`;
   api.route(`POST ${control}`, { status: 204 });
   await userEvent.setup().click(screen.getByRole("button", { name: "Pause" }));
-  expect(api.sent("POST", control)[0].body).toMatchObject({ control: "pause" });
+  expect(nth(api.sent("POST", control), 0).body).toMatchObject({ control: "pause" });
   expect(api.sent("POST", `${path}/refresh`)).toHaveLength(0);
 });
 
@@ -440,7 +441,7 @@ test("unlinking only the personal connection keeps the local session and removes
   api.route(`POST ${path}/remove`, { status: 204 });
   api.route(`GET ${path}`, { body: { printers: [] } });
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Unlink Prusa Connect" }));
-  expect(api.sent("POST", `${path}/remove`)[0].body).toEqual({ ...account, id: cloud.id });
+  expect(nth(api.sent("POST", `${path}/remove`), 0).body).toEqual({ ...account, id: cloud.id });
   expect(api.sent("DELETE", `/api/printers/${local.id}`)).toHaveLength(0);
   expect(screen.getByRole("heading", { name: local.name })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Camera on/ })).toBeNull();

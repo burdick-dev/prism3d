@@ -140,7 +140,8 @@ type Follow = (id: string) => void;
 type StepsProps = { steps: (Step | Input)[]; follow: Follow; title: string; empty: string };
 
 function Steps({ steps, follow, title, empty }: StepsProps) {
-  if (!steps.length)
+  const [first] = steps;
+  if (!first)
     return (
       <div>
         <h3 className="project-label">{title}</h3>
@@ -151,7 +152,7 @@ function Steps({ steps, follow, title, empty }: StepsProps) {
     <div>
       <div className="trace-heading">
         <h3 className="project-label">{title}</h3>
-        {"distance" in steps[0] && <span>Steps back from this revision</span>}
+        {"distance" in first && <span>Steps back from this revision</span>}
       </div>
       <ol className="trace-steps" aria-label={title}>
         {steps.map((step) => (

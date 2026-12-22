@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { FilamentHost, homeAssistantApp, selfHosted } from "../../filament/host";
 import { Settings } from "../settings";
 import {
@@ -102,7 +103,7 @@ test.each([true, false])(
     await user.click(dialog.getByRole("button", { name: "Add sensor" }));
     expect(await screen.findByText("Bench dryer · Live power")).toBeTruthy();
     expect(document.activeElement).toBe(opener);
-    expect(api.sent("PUT", address)[0].body).toEqual(assignment);
+    expect(nth(api.sent("PUT", address), 0).body).toEqual(assignment);
     expect(api.sent("GET", mount + powerPath)).toEqual([]);
     expect(api.sent("GET", `${mount}/api/printers`)).toEqual([]);
     if (app) expect(api.sent("GET", mount + connectionPath)).toEqual([]);
@@ -122,7 +123,7 @@ test.each([true, false])(
     await user.selectOptions(edit.getByRole("combobox", { name: /Cumulative energy/ }), "sensor.meter");
     await user.click(edit.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Bench dryer · Cumulative energy")).toBeTruthy();
-    expect(api.sent("PUT", address)[1].body).toEqual(updated);
+    expect(nth(api.sent("PUT", address), 1).body).toEqual(updated);
     api.route(`DELETE ${address}`, ({ query }) => ({ status: query === "?revision=second" ? 204 : 409 }));
     await user.click(screen.getByRole("button", { name: "Remove Outlet from Bench dryer" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove sensor" }));
@@ -149,7 +150,7 @@ test("an existing device cannot be added again and a shelf never accepts a meter
   api.route(`PUT ${climatePath}/SH2`, { body: { ...assignment, place: "SH2", revision: "shelf" } });
   await user.click(dialog.getByRole("button", { name: "Add sensor" }));
   expect(await screen.findByText("Storage · Humidity")).toBeTruthy();
-  expect(api.sent("PUT", `${climatePath}/SH2`)[0].body).toEqual(assignment);
+  expect(nth(api.sent("PUT", `${climatePath}/SH2`), 0).body).toEqual(assignment);
 });
 
 test("an edit waits for place eligibility and can retry the place lookup", async () => {

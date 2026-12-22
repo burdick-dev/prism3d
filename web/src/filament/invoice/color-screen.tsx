@@ -32,7 +32,7 @@ type Props = {
  */
 export function ChooseColor({ spot, line, current, currency, onColor, onClose }: Props) {
   const candidates = candidatesOf(line);
-  const product = candidates.length ? productOf(candidates[0]) : line.name;
+  const product = candidates[0] ? productOf(candidates[0]) : line.name;
   return (
     <Columns
       main={

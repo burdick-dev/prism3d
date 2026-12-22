@@ -96,8 +96,8 @@ function BrowserFilters({ browser }: { browser: Browser }) {
 function FileGroup({ label, entries, browser }: { label: string; entries: Entry[]; browser: Browser }) {
   const title = useId();
   const [collapsed, setCollapsed] = useState(false);
-  const names = entries.map((item) => displayName(item, browser.folders));
-  const duplicates = duplicateNames(names);
+  const named = entries.map((entry) => ({ entry, name: displayName(entry, browser.folders) }));
+  const duplicates = duplicateNames(named.map(({ name }) => name));
   return (
     <fieldset aria-labelledby={title}>
       <button
@@ -111,13 +111,13 @@ function FileGroup({ label, entries, browser }: { label: string; entries: Entry[
         <span aria-hidden="true">{entries.length}</span>
       </button>
       {!collapsed &&
-        entries.map((entry, index) => (
+        named.map(({ entry, name }) => (
           <FileButton
             key={entry.file.id}
             browser={browser}
             entry={entry}
-            name={names[index]}
-            detail={duplicates.has(names[index]) ? (entry.path ?? entry.file.id) : undefined}
+            name={name}
+            detail={duplicates.has(name) ? (entry.path ?? entry.file.id) : undefined}
           />
         ))}
     </fieldset>

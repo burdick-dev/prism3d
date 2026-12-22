@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { firstItems } from "../../__tests__/items";
 import type { InvoiceReview } from "../data/invoice";
 import { openImport } from "./import-fixtures";
 import { choose, line, open, pdf, REVIEW, review } from "./invoice-fixtures";
@@ -29,7 +30,7 @@ test("the file is sent as it is, and its review shows each line, the order and t
   await choose(user);
 
   expect(await screen.findByRole("heading", { level: 1, name: "Review purchase" })).toBeTruthy();
-  const [sent] = api.sent("POST", "/api/filament/invoices/review");
+  const [sent] = firstItems(api.sent("POST", "/api/filament/invoices/review"), 1);
   expect(sent.headers.get("content-type")).toBe("application/octet-stream");
   expect(sent.body).toBeInstanceOf(File);
   expect(screen.getByRole("heading", { name: "Bambu Lab parser · No AI · invoice.pdf" })).toBeTruthy();

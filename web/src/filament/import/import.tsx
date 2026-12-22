@@ -74,8 +74,8 @@ const choosing = [FilamentsStep, PlacesStep, CheckStep];
 function StepView({ step, flow }: { step: number; flow: Flow }) {
   const { preview, draft, change } = flow;
   if (step === 1) return <FileStep flow={flow} />;
-  if (!preview || !draft) return null;
   const Choosing = choosing[step - 2];
+  if (!preview || !draft || !Choosing) return null;
   return <Choosing preview={preview} draft={draft} change={change} />;
 }
 
@@ -108,8 +108,7 @@ function Actions({ step, flow, back, next }: ActionsProps) {
 const nexts = ["Next: filaments", "Next: places", "Next: check"];
 
 function nextLabel(step: number, flow: Flow): string {
-  if (step < 4) return nexts[step - 1];
-  return flow.busy ? "Importing…" : `Import ${spoolsImported(flow)}`;
+  return nexts[step - 1] ?? (flow.busy ? "Importing…" : `Import ${spoolsImported(flow)}`);
 }
 
 const spoolsImported = ({ preview, draft }: Flow) =>

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import { detail, history, mesh, project } from "./directory-fixtures";
 
@@ -9,7 +10,7 @@ const model = { id: "12345678-aaaa-4000-8000-123456789abc", name: "Clamp" };
 const empty = { id: "12345678-bbbb-4000-8000-123456789abc", name: "Spare" };
 const earlier = { ...mesh, id: "12345678-cccc-4000-8000-123456789abc" };
 const latest = { ...mesh, file_name: "wide.obj", parent_revision_id: earlier.id, origin: "parent" };
-const part = { ...history.files[1], model_id: model.id, revisions: [earlier, latest] };
+const part = { ...nth(history.files, 1), model_id: model.id, revisions: [earlier, latest] };
 const files = { generation: 7, models: [model, empty], files: [history.files[0], part] };
 const first = {
   id: "12345678-dddd-4000-8000-123456789abc",

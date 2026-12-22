@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { enginesPath, settings, settingsPath, testPath } from "../../projects/__tests__/fixtures";
 import { Settings } from "../settings";
 
@@ -129,7 +130,7 @@ test("an unsafe catalog retains saved engines and a recovered catalog marks miss
   await user.click(picker.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("SearXNG engines saved.")).toBeTruthy();
   expect(region(manageName).queryByText(/Retired engine/)).toBeNull();
-  expect(api.sent("PUT", enginesPath)[0].body).toEqual({ engines: [example] });
+  expect(nth(api.sent("PUT", enginesPath), 0).body).toEqual({ engines: [example] });
 });
 
 test("reloading a changed engine catalog after a failed save retains only draft choices still offered", async () => {
@@ -173,6 +174,6 @@ test("the built-in test uses only saved engines and names failures without chang
   expect(await overview.findByText("Partly available")).toBeTruthy();
   expect(overview.getByText(`Did not answer: ${other}. Your saved selection hasn’t changed.`)).toBeTruthy();
   expect(overview.getByText(available.join(", "))).toBeTruthy();
-  expect(api.sent("POST", testPath)[0].body).toEqual({ provider: "searxng" });
+  expect(nth(api.sent("POST", testPath), 0).body).toEqual({ provider: "searxng" });
   expect(api.sent("PUT", enginesPath)).toEqual([]);
 });

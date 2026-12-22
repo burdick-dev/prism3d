@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { firstItems, nth } from "../../../__tests__/items";
 import { addressLine, addressRows } from "../addresses";
 
 describe("allowlist rows", () => {
@@ -24,10 +25,10 @@ describe("allowlist rows", () => {
       { ...gone, id: "t2", network: "fd7a::20", last_request_at: "2026-12-17T07:00:00Z" },
     ]);
     expect(rows.map((row) => row.label ?? row.name)).toEqual(["Voron", "mk4 · tailnet device"]);
-    expect(rows[1].ids).toEqual(["t1", "t2"]);
-    expect(rows[1].last_request_at).toBe("2026-12-17T07:00:00Z");
-    expect(addressLine(rows[0])).toMatch(/^Added .* · no request yet$/);
-    expect(addressLine(rows[1])).toMatch(/kept at its last addresses until you remove it$/);
+    expect(nth(rows, 1).ids).toEqual(["t1", "t2"]);
+    expect(nth(rows, 1).last_request_at).toBe("2026-12-17T07:00:00Z");
+    expect(addressLine(nth(rows, 0))).toMatch(/^Added .* · no request yet$/);
+    expect(addressLine(nth(rows, 1))).toMatch(/kept at its last addresses until you remove it$/);
   });
 
   test("say when a device's entry was last used, and when a typed entry was", () => {
@@ -40,13 +41,13 @@ describe("allowlist rows", () => {
       tailnet_device: "n1",
       device_gone_since: null,
     };
-    const [row] = addressRows([followed]);
+    const [row] = firstItems(addressRows([followed]), 1);
     expect(row.label).toBe("voron · tailnet device");
     expect(addressLine(row)).toMatch(/^Follows the tailnet device voron · last request /);
     expect(addressLine({ ...row, device_gone_since: "2026-12-17T08:00:00Z" })).toMatch(
       /kept at its last address until you remove it$/,
     );
-    const [typed] = addressRows([{ ...followed, tailnet_device: null, last_request_at: null }]);
+    const [typed] = firstItems(addressRows([{ ...followed, tailnet_device: null, last_request_at: null }]), 1);
     expect(typed.label).toBeUndefined();
     expect(addressLine(typed)).toMatch(/^Added .* · no request yet$/);
   });

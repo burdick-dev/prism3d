@@ -47,7 +47,7 @@ export function DropZone({
     setError(problem);
     if (problem) return;
     if (multiple) onSelect(Array.from(files));
-    else onSelect(files[0]);
+    else if (files[0]) onSelect(files[0]);
   }
 
   function choose({ currentTarget }: ChangeEvent<HTMLInputElement>) {

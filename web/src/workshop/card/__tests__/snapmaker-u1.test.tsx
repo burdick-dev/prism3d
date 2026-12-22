@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { nth } from "../../../__tests__/items";
 import { genericModel, printer } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
 import type { Toolhead } from "../../data/printers";
@@ -41,10 +42,10 @@ test("a U1 lists sizes by tool label independently of temperatures; Cloud mode i
   const sizes = within(screen.getByRole("list", { name: "Nozzle diameters" }));
   const tiles = sizes.getAllByRole("listitem");
   expect(tiles).toHaveLength(4);
-  expect(within(tiles[0]).getByText("0.25 mm")).toBeTruthy();
-  expect(within(tiles[1]).getByText("not reported")).toBeTruthy();
-  expect(within(tiles[2]).getByText("0.6 mm")).toBeTruthy();
-  expect(within(tiles[3]).getByText("not reported")).toBeTruthy();
+  expect(within(nth(tiles, 0)).getByText("0.25 mm")).toBeTruthy();
+  expect(within(nth(tiles, 1)).getByText("not reported")).toBeTruthy();
+  expect(within(nth(tiles, 2)).getByText("0.6 mm")).toBeTruthy();
+  expect(within(nth(tiles, 3)).getByText("not reported")).toBeTruthy();
   await user.click(pill);
   const panel = within(screen.getByRole("dialog", { name: "Connection" }));
   expect(panel.getByText("Cloud mode")).toBeTruthy();

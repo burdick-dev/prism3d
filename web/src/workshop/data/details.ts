@@ -86,7 +86,7 @@ export function plateAndLayer(details: Details) {
     parts.push(`layer ${details.layer} of ${details.total_layers}`);
   }
   const line = parts.join(" · ");
-  return line ? line[0].toUpperCase() + line.slice(1) : null;
+  return line ? line.charAt(0).toUpperCase() + line.slice(1) : null;
 }
 
 export type PassiveFact = {

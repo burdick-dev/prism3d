@@ -30,7 +30,7 @@ const messages: Record<string, string> = {
 };
 
 export function signInError(error: string | null): string | null {
-  return error && Object.hasOwn(messages, error) ? messages[error] : null;
+  return error && Object.hasOwn(messages, error) ? (messages[error] ?? null) : null;
 }
 
 /** True when an error is about joining, so the code form opens with it. */

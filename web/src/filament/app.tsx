@@ -159,7 +159,7 @@ const CODE = "([A-HJKMNP-Z2-9]{5})";
 
 /** The code in a spool page's address, such as /filament/spools/K7Q2M, in capitals. */
 function spoolCode(path: string): string | null {
-  return new RegExp(`^/filament/spools/${CODE}$`, "i").exec(path)?.[1].toUpperCase() ?? null;
+  return new RegExp(`^/filament/spools/${CODE}$`, "i").exec(path)?.[1]?.toUpperCase() ?? null;
 }
 
 /**
@@ -167,13 +167,13 @@ function spoolCode(path: string): string | null {
  * (ADR 0017). The service sends a link with a number from before codes on to the code's page.
  */
 function scannedSpool(path: string): string | null {
-  return new RegExp(`^/filament/s/${CODE}$`, "i").exec(path)?.[1].toUpperCase() ?? null;
+  return new RegExp(`^/filament/s/${CODE}$`, "i").exec(path)?.[1]?.toUpperCase() ?? null;
 }
 
 /** The place code in a place's address, such as /filament/places/R7K, in capitals (ADR 0021). */
 function placeKey(path: string): string | null {
   const match = /^\/filament\/places\/([A-HJKMNP-Z2-9]{3})$/i.exec(path);
-  return match ? match[1].toUpperCase() : null;
+  return match?.[1]?.toUpperCase() ?? null;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { unchanged, unconfirmed } from "../../address-list/requests";
 import { type Connection, unread } from "../connection";
 import { forget, load, type Screen, save } from "../requests";
@@ -51,7 +52,7 @@ describe("Tailscale requests", () => {
     const saved = recorder();
     expect(await save("tskey-api-abc", "", saved.screen)).toBeNull();
     expect(saved.told).toEqual(["show 2"]);
-    expect(api.sent("PUT", path)[0].body).toEqual({ secret: "tskey-api-abc", client_id: null });
+    expect(nth(api.sent("PUT", path), 0).body).toEqual({ secret: "tskey-api-abc", client_id: null });
     api.route(`PUT ${path}`, { status: 422, body: { error: "Tailscale refused the credential." } });
     expect(await save("tskey-api-bad", "", recorder().screen)).toBe("Tailscale refused the credential.");
     api.route(`PUT ${path}`, { status: 422 });

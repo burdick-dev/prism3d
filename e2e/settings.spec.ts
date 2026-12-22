@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { replaceSource, withDryer } from "./place-sensors";
+import { required } from "./required";
 import { signIn } from "./sign-in";
 
 function categories(page: Page) {
@@ -22,12 +23,15 @@ function settingsCards(page: Page, names: readonly string[]) {
 
 async function expectPacked(cards: Locator[]) {
   await expect(async () => {
-    const [left, right, ...rest] = await Promise.all(cards.map(cardBox));
+    const [first, second, ...rest] = await Promise.all(cards.map(cardBox));
+    const left = required(first, "a first settings card");
+    const right = required(second, "a second settings card");
     expect(right.x).toBeGreaterThan(left.x);
     expect(right.y).toBe(left.y);
     const columns = [left, right];
     for (const card of rest) {
-      const [shorter] = columns.sort((a, b) => a.y + a.height - (b.y + b.height) || a.x - b.x);
+      columns.sort((a, b) => a.y + a.height - (b.y + b.height) || a.x - b.x);
+      const shorter = required(columns[0], "a shorter column");
       expect(card.x).toBe(shorter.x);
       expect(Math.abs(card.y - (shorter.y + shorter.height) - 20)).toBeLessThan(1);
       columns[0] = card;
@@ -39,8 +43,9 @@ async function expectStacked(cards: Locator[]) {
   await expect(async () => {
     const stacked = await Promise.all(cards.map(cardBox));
     for (const [index, card] of stacked.entries()) {
-      expect(card.x).toBe(stacked[0].x);
-      if (index > 0) expect(card.y).toBeGreaterThan(stacked[index - 1].y + stacked[index - 1].height);
+      expect(card.x).toBe(required(stacked[0], "a first settings card").x);
+      const above = stacked[index - 1];
+      if (above) expect(card.y).toBeGreaterThan(above.y + above.height);
     }
   }).toPass({ timeout: 3000 });
 }

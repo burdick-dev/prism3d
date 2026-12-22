@@ -43,7 +43,7 @@ function useReceiving(onDone: (done: Done) => void) {
       destination.to,
     );
     setBusy(false);
-    showLabel(tab, saved.ok ? spools[0].code : undefined);
+    showLabel(tab, saved.ok ? spools[0]?.code : undefined);
     if (!saved.ok) return setError(saved.error);
     setError(null);
     void refresh(keys.onOrder);

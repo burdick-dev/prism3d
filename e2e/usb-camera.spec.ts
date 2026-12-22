@@ -1,4 +1,5 @@
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import { required } from "./required";
 import { signIn } from "./sign-in";
 
 const inventory = "/api/printers/usb-cameras";
@@ -61,10 +62,11 @@ for (const width of [390, 1356]) {
     await camera.click();
     await expect.poll(() => connections.length).toBe(1);
     const frame = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg").split(",")[1]);
-    connections[0].send(Buffer.from(frame, "base64"));
+    const connection = required(connections[0], "the camera stream");
+    connection.send(Buffer.from(required(frame, "an encoded JPEG"), "base64"));
     await expect(page.getByText("Live", { exact: true })).toBeVisible();
     connected = false;
-    await connections[0].close();
+    await connection.close();
     await expect(page.getByText(/USB camera unavailable/)).toBeVisible();
     await expect(page.getByText("Live", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("img", { name: "Live camera" })).toHaveCount(0);
@@ -166,7 +168,7 @@ if (process.env["PRISM3D_E2E_USB_PATTERN"] === "true") {
     await expect(image).toHaveCSS("transform", "matrix(0, 1, -1, 0, 0, 0)");
     await expect(page.getByText("USB camera · through Prism3D · Up to 2 fps")).toBeVisible();
     await expect.poll(() => frames.length).toBeGreaterThanOrEqual(4);
-    expect(frames[3] - frames[0]).toBeGreaterThanOrEqual(1300);
+    expect(required(frames[3], "a fourth frame") - required(frames[0], "a first frame")).toBeGreaterThanOrEqual(1300);
     const printers = await (await page.request.get("/api/printers")).json();
     const printer = printers.find((p: { name: string }) => p.name === "USB fixture");
     expect(printer.camera.kind).toBe("usb");

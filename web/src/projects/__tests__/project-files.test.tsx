@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import { revisionProblem } from "../data/import-file";
 import { workshop } from "./fixtures";
@@ -192,7 +193,7 @@ test("read-only history shows both branches with their actual parent and exact d
   expect(details.getByText(`SHA-256: ${second.sha256}`)).toBeTruthy();
   expect(history.getByText("wide.step")).toBeTruthy();
   expect(history.getAllByText(/Exchange · 3.2 kB/)).toHaveLength(3);
-  expect(history.getAllByRole("time")[0].getAttribute("datetime")).toBe(root.saved_at);
+  expect(nth(history.getAllByRole("time"), 0).getAttribute("datetime")).toBe(root.saved_at);
   for (const [name, id] of [
     ["clip.step, revision 1", "first"],
     ["thin.STEP, revision 2", "second"],
@@ -252,9 +253,9 @@ test("adding an arbitrary file saves once without a parent and refreshes the pro
   expect(input.disabled).toBe(true);
   const requests = api.sent("POST", files);
   expect(requests).toHaveLength(1);
-  expect(requests[0].headers.get("X-Prism3D-Upload")).toBe("1");
-  expect(requests[0].headers.has("Content-Type")).toBe(false);
-  const body = requests[0].body as FormData;
+  expect(nth(requests, 0).headers.get("X-Prism3D-Upload")).toBe("1");
+  expect(nth(requests, 0).headers.has("Content-Type")).toBe(false);
+  const body = nth(requests, 0).body as FormData;
   expect(body.has("parent_revision_id")).toBe(false);
   expect(body.get("save_id")).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
   expect(await (body.get("file") as File).text()).toBe("instructions");
@@ -298,7 +299,10 @@ test.each([
     expect(screen.getAllByText(ancestry)).toHaveLength(base === imported ? 2 : 1);
     expect(screen.getByRole("link", { name: "Download original" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Download wide.step, revision 3" })).toBeTruthy();
-    const [attempt, retry] = api.sent("POST", files).map(({ body }) => body as FormData);
+    const [attempt, retry] = firstItems(
+      api.sent("POST", files).map(({ body }) => body as FormData),
+      2,
+    );
     expect(attempt.get("parent_revision_id")).toBe(parent);
     expect(retry.get("parent_revision_id")).toBe(parent);
     expect(attempt.get("save_id")).toBeTruthy();
@@ -327,7 +331,10 @@ test("invalid revisions cannot be saved; changing a rejected file starts a new a
   expect(dialog.queryByRole("alert")).toBeNull();
   await user.click(dialog.getByRole("button", { name: "Save revision" }));
   await dialog.findByRole("alert");
-  const [one, two] = api.sent("POST", files).map(({ body }) => body as FormData);
+  const [one, two] = firstItems(
+    api.sent("POST", files).map(({ body }) => body as FormData),
+    2,
+  );
   expect(two.get("save_id")).not.toBe(one.get("save_id"));
   await user.click(dialog.getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();

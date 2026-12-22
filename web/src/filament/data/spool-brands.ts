@@ -14,10 +14,10 @@ export const sameBrand = (brand: string | undefined, chosen: string) =>
 type Spelling = { name: string; spools: number; catalog: boolean };
 
 /** The spelling most spools use; on a tie the catalog's, then the first by name. */
+const shownFirst = (a: Spelling, b: Spelling) =>
+  b.spools - a.spools || Number(b.catalog) - Number(a.catalog) || a.name.localeCompare(b.name);
 const shownOf = (spellings: Spelling[]) =>
-  [...spellings].sort(
-    (a, b) => b.spools - a.spools || Number(b.catalog) - Number(a.catalog) || a.name.localeCompare(b.name),
-  )[0].name;
+  spellings.reduce((shown, next) => (shownFirst(next, shown) < 0 ? next : shown)).name;
 
 const spoolsOf = (spellings: Spelling[]) => spellings.reduce((sum, spelling) => sum + spelling.spools, 0);
 

@@ -26,22 +26,25 @@ export type ScreenContext = {
   close: () => void;
 };
 
-const lineProps = (at: number, context: ScreenContext): LineScreenProps => ({
+/** A screen's context once its line is known to be in the review. */
+type LineContext = ScreenContext & Pick<LineScreenProps, "line" | "original">;
+
+const lineProps = (at: number, context: LineContext): LineScreenProps => ({
   at,
-  line: context.lines[at],
-  original: context.review.lines[at],
+  line: context.line,
+  original: context.original,
   currency: context.review.order.currency,
   onApply: (edit) => context.change(at, edit),
   onClose: context.close,
 });
 
-function chooseColor(at: number, spot: number, context: ScreenContext) {
+function chooseColor(at: number, spot: number, context: LineContext) {
   const edit = context.edits[at];
   const onColor = (color: InvoiceColor | null) => context.change(at, { colors: { ...edit?.colors, [spot]: color } });
   return (
     <ChooseColor
       spot={spot}
-      line={context.lines[at]}
+      line={context.line}
       current={colorAt(edit, spot)}
       currency={context.review.order.currency}
       onColor={onColor}
@@ -50,7 +53,7 @@ function chooseColor(at: number, spot: number, context: ScreenContext) {
   );
 }
 
-type Views = { [K in Screen["kind"]]: (screen: Extract<Screen, { kind: K }>, context: ScreenContext) => ReactNode };
+type Views = { [K in Screen["kind"]]: (screen: Extract<Screen, { kind: K }>, context: LineContext) => ReactNode };
 
 const views: Views = {
   match: ({ at }, context) => <ChooseFilament {...lineProps(at, context)} />,
@@ -64,6 +67,9 @@ const views: Views = {
 
 /** The screen the review opened, in its place. */
 export function ScreenView({ screen, context }: { screen: Screen; context: ScreenContext }) {
-  const view = views[screen.kind] as (screen: Screen, context: ScreenContext) => ReactNode;
-  return view(screen, context);
+  const line = context.lines[screen.at];
+  const original = context.review.lines[screen.at];
+  if (!line || !original) return null;
+  const view = views[screen.kind] as (screen: Screen, context: LineContext) => ReactNode;
+  return view(screen, { ...context, line, original });
 }

@@ -70,7 +70,7 @@ function expectedSize(headers: Headers, limit: number, size: number | null) {
 }
 
 function attachmentSize(headers: Headers, limit: number, size: number | null) {
-  const type = headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+  const type = headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/octet-stream") throw new PreviewProblem("Unexpected file type.");
   return expectedSize(headers, limit, size);
 }

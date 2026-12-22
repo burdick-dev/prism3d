@@ -7,8 +7,9 @@ export type Change = (next: Partial<SpoolFilters>, replace?: boolean) => void;
 type Tile = { key: keyof Counts; label: string; tone?: string; in: PlaceGroup | null; low: boolean };
 
 /** Each count, and the spools it filters the list to: Spools is every spool with filament left. */
+const spoolsTile: Tile = { key: "spools", label: "Spools", in: null, low: false };
 const tiles: Tile[] = [
-  { key: "spools", label: "Spools", in: null, low: false },
+  spoolsTile,
   { key: "in_printers", label: "In printers", tone: "printing", in: "printers", low: false },
   { key: "drying", label: "In dryers", tone: "drying", in: "dryers", low: false },
   { key: "running_low", label: "Running low", tone: "low", in: null, low: true },
@@ -21,7 +22,7 @@ const chosen = (tile: Tile, filters: SpoolFilters) =>
   !outOfStock(filters) && filters.in === tile.in && filters.low === tile.low;
 
 /** Whether the list shows every spool with filament left, as the Spools tile and chip do. */
-export const showsEverySpool = (filters: SpoolFilters) => chosen(tiles[0], filters);
+export const showsEverySpool = (filters: SpoolFilters) => chosen(spoolsTile, filters);
 
 const narrowed = (filters: SpoolFilters) =>
   filters.q.trim() !== "" || !!filters.material || !!filters.brand || !!filters.place;

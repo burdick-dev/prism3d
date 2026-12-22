@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { act, screen, within } from "@testing-library/react";
+import { nth } from "../../__tests__/items";
 import { detail, history, mesh, openProject, project } from "./directory-fixtures";
 import { archive, storagePath, workshop } from "./fixtures";
 
@@ -14,7 +15,7 @@ const edit = {
   retention: "outside",
 };
 const branch = { ...edit, session: 3, id: "branch", automatic: false, pinned: true, retention: "protected" };
-const plate = history.files[0];
+const plate = nth(history.files, 0);
 const imported = {
   ...plate,
   revisions: [
@@ -92,12 +93,12 @@ test("writers can pin and unpin an exact revision and see the updated preview", 
   api.route(`GET ${detail}/files`, { body: files(true) });
   await user.click(row.getByRole("button", pin));
   expect(await row.findByText("Retention preview: Protected")).toBeTruthy();
-  expect(api.sent("PUT", path)[0].body).toEqual({ pinned: true });
+  expect(nth(api.sent("PUT", path), 0).body).toEqual({ pinned: true });
   api.route(`PUT ${path}`, { body: { pinned: false } });
   api.route(`GET ${detail}/files`, { body: files() });
   await user.click(row.getByRole("button", { name: "Unpin clip.obj, revision 2" }));
   expect(await row.findByText("Retention preview: Outside policy")).toBeTruthy();
-  expect(api.sent("PUT", path)[1].body).toEqual({ pinned: false });
+  expect(nth(api.sent("PUT", path), 1).body).toEqual({ pinned: false });
   expect(row.getByRole("button", pin)).toBeTruthy();
 });
 

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import { importScopeHeader } from "../data/upload";
 import { history, mesh, project } from "./directory-fixtures";
@@ -99,7 +100,7 @@ test("a new project from an older save sends only exact revision and destination
   expect(api.sent("POST", start)).toHaveLength(0);
   await user.click(save());
   await screen.findByText("Project changed.");
-  const [request] = api.sent("POST", start);
+  const [request] = firstItems(api.sent("POST", start), 1);
   expect(request.body).toEqual({
     import_id: expect.any(String),
     source,
@@ -118,7 +119,7 @@ test("a new project from an older save sends only exact revision and destination
   await user.selectOptions(choice, workshop.id);
   await user.click(save());
   await waitFor(() => expect(api.sent("POST", start)).toHaveLength(2));
-  expect(api.sent("POST", start)[1].body).toMatchObject({
+  expect(nth(api.sent("POST", start), 1).body).toMatchObject({
     source: { ...source, generation: 6 },
     location_id: workshop.id,
   });
@@ -143,13 +144,13 @@ test("a new model in the source project shares one generation and pins a lost co
   await user.click(save());
   const retry = await screen.findByRole("button", { name: "Retry import" });
   expect(api.sent("GET", `${library}/bracket/files`)).toHaveLength(1);
-  expect(api.sent("POST", start)[0].body).toMatchObject({
+  expect(nth(api.sent("POST", start), 0).body).toMatchObject({
     source,
     destination: { type: "new_model", project_id: project.id, generation: 5 },
   });
   await user.click(retry);
   await waitFor(() => expect(api.sent("POST", start)).toHaveLength(2));
-  expect(api.sent("POST", start)[1].body).toEqual(api.sent("POST", start)[0].body);
+  expect(nth(api.sent("POST", start), 1).body).toEqual(nth(api.sent("POST", start), 0).body);
   expect(api.sent("POST", `${library}/grouped`)).toHaveLength(0);
 });
 
@@ -186,7 +187,7 @@ test("a new model uses the existing project's storage and recovers the exact cop
   await user.click(save());
   await waitFor(() => expect(window.location.pathname).toBe("/library/dest"));
   expect(api.sent("POST", start)).toHaveLength(1);
-  expect(api.sent("POST", start)[0].body).toMatchObject({
+  expect(nth(api.sent("POST", start), 0).body).toMatchObject({
     source,
     location_id: archive.id,
     destination: { type: "new_model", project_id: "dest", name: "Variant", location_revision: "b", generation: 9 },

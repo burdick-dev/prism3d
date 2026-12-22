@@ -4,6 +4,7 @@
 import { expect, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { Sent } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import { choose, open, REVIEW, review } from "./invoice-fixtures";
 
 const READ = "POST /api/ai/invoices/read";
@@ -56,11 +57,11 @@ test("a photo no parser reads is read by the preferred model and reviewed as rea
 
   expect(await screen.findByRole("heading", { level: 1, name: "Review purchase" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Read with AI · receipt.jpg" })).toBeTruthy();
-  const [sent] = api.sent("POST", "/api/ai/invoices/read");
+  const [sent] = firstItems(api.sent("POST", "/api/ai/invoices/read"), 1);
   expect(sent.query).toBe("?model=preferred");
   expect(sent.headers.get("content-type")).toBe("application/octet-stream");
   expect(sent.body).toBeInstanceOf(File);
-  expect(api.sent("POST", "/api/filament/invoices/review/found")[0].body).toEqual(found);
+  expect(nth(api.sent("POST", "/api/filament/invoices/review/found"), 0).body).toEqual(found);
   expect(screen.queryByText(/backup model/)).toBeNull();
 });
 

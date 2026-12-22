@@ -20,5 +20,5 @@ const formats = new Map<string, PreviewFormat>([
 
 export function formatOf(name: string) {
   const extension = /\.([a-z0-9]+)$/i.exec(name);
-  return extension && formats.get(extension[1].toLowerCase());
+  return extension && formats.get(extension[1]?.toLowerCase() ?? "");
 }

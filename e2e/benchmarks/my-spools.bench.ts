@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { required } from "../required";
 import { signIn } from "../sign-in";
 import { evidenceOf } from "./summary";
 
@@ -90,7 +91,7 @@ test(METRIC, async ({ page, baseURL, browser }, info) => {
     const sample = await measureSearch(page, search, tally);
     await expect(rows).toHaveCount(MATCHES);
     await expect(rows.first()).toBeVisible();
-    if (round >= WARMUPS) samples.push(sample);
+    if (round >= WARMUPS) samples.push(required(sample, "a measured search"));
   }
   const evidence = evidenceOf(METRIC, samples);
   const contentType = "application/json";
@@ -105,5 +106,7 @@ test(METRIC, async ({ page, baseURL, browser }, info) => {
     }),
     contentType,
   });
-  console.log(`${METRIC}: ${evidence.benchmarks[0].median.toFixed(1)} ms median over ${samples.length} rounds`);
+  console.log(
+    `${METRIC}: ${required(evidence.benchmarks[0], "the benchmark summary").median.toFixed(1)} ms median over ${samples.length} rounds`,
+  );
 });

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
 import { act, fireEvent, render, screen, waitFor, within } from "../../__tests__/as-admin";
+import { nth } from "../../__tests__/items";
 import { WorkshopScreen } from "../screen";
 import { printer } from "./fixtures";
 import { workshop } from "./workshop-api";
@@ -52,7 +53,7 @@ test("the same per-feed limit follows cards, compact, tiles and the floating cam
   await user.click(screen.getByRole("button", { name: "Cameras" }));
   await capped();
   await screen.findByRole("img", { name: "Snapshot from Lab" });
-  expect(api.sent("GET", "/api/printers/2/camera/snapshot")[0].query).toBe("");
+  expect(nth(api.sent("GET", "/api/printers/2/camera/snapshot"), 0).query).toBe("");
   await user.click(tile("Atlas").getByRole("button", { name: "Float camera, Atlas" }));
   await capped();
   await user.click(screen.getByRole("button", { name: "Close" }));

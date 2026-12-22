@@ -15,7 +15,7 @@ import { FileAction } from "./save-file";
 const saved = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function RevisionFacts({ file, revision }: { file: ProjectFile; revision: FileRevision }) {
-  const kind = file.kind[0].toUpperCase() + file.kind.slice(1);
+  const kind = file.kind.charAt(0).toUpperCase() + file.kind.slice(1);
   const size = revision.origin !== "manual_import" && projectSize(revision.size);
   return (
     <p className="library-file-meta">
@@ -50,9 +50,9 @@ export function FileHistory({ project, file, path, latest, children }: FileProps
             parent={numbers.get(revision.parent_revision_id ?? "")}
           />
         ));
-        if (!session) return <Fragment key={revisions[0].id}>{rows}</Fragment>;
+        if (!session) return <Fragment key={revisions[0]?.id}>{rows}</Fragment>;
         return (
-          <fieldset key={revisions[0].id} className="revision-session">
+          <fieldset key={revisions[0]?.id} className="revision-session">
             <legend className="project-label">Session from revision {session}</legend>
             {rows}
           </fieldset>

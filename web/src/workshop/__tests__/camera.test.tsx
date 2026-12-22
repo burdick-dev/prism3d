@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import type { PrinterError } from "../data/errors";
 import type { Camera, Printer } from "../data/printers";
 import { notices } from "../data/requests";
@@ -92,7 +93,7 @@ describe("limited camera playback", () => {
     limitedCamera(chamber);
     const { feed } = await openCamera();
     await waitFor(() => expect(FakeSocket.opened[0]?.url).toEndWith("/camera/stream?fps=5"));
-    const [stream] = FakeSocket.opened;
+    const [stream] = firstItems(FakeSocket.opened, 1);
     const image = feed.getByRole("img", { name: "Live camera" });
     jest.useFakeTimers();
     try {
@@ -132,7 +133,7 @@ describe("limited camera playback", () => {
     await user.click(await screen.findByRole("button", { name: "Cameras" }));
     if (view === "floating") await user.click(await screen.findByRole("button", { name: "Float camera, U1" }));
     const image = await screen.findByRole("img", { name: "Live camera" });
-    const stream = FakeSocket.opened[FakeSocket.opened.length - 1];
+    const stream = nth(FakeSocket.opened, FakeSocket.opened.length - 1);
     jest.useFakeTimers();
     try {
       stream.say(new ArrayBuffer(10));
@@ -222,20 +223,20 @@ describe("the camera feed", () => {
     expect(FakeSocket.opened.map((socket) => socket.url)).toEqual(["ws://localhost/api/printers/1/camera/stream"]);
     expect(feed.getByText("RTSP · through Prism3D · about a second behind")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Camera on U1" }));
-    expect(FakeSocket.opened[0].closed).toBe(true);
+    expect(nth(FakeSocket.opened, 0).closed).toBe(true);
   });
 
   test("an RTSP camera Prism3D cannot reach says so", async () => {
     workshop({ camera: rtsp });
     const { feed } = await openCamera();
-    FakeSocket.opened[0].say(JSON.stringify({ error: "unreachable" }));
+    nth(FakeSocket.opened, 0).say(JSON.stringify({ error: "unreachable" }));
     await waitFor(() => expect(feed.getByRole("alert").textContent).toContain("The camera could not be reached."));
   });
 
   test("an RTSP camera whose video Prism3D cannot pass on says so", async () => {
     workshop({ camera: rtsp });
     const { feed } = await openCamera();
-    FakeSocket.opened[0].say(JSON.stringify({ error: "unsupported" }));
+    nth(FakeSocket.opened, 0).say(JSON.stringify({ error: "unsupported" }));
     await waitFor(() =>
       expect(feed.getByRole("alert").textContent).toBe("Prism3D can't show this camera's video format yet."),
     );
@@ -256,7 +257,7 @@ describe("Moonraker WebRTC playback", () => {
     await screen.findByRole("button", { name: "Camera on U1" });
     expect(FakeSocket.opened).toEqual([]);
     const { user, feed } = await openCamera();
-    const [stream] = FakeSocket.opened;
+    const [stream] = firstItems(FakeSocket.opened, 1);
     expect(stream.url).toBe("ws://localhost/api/printers/1/camera/stream");
     const video = feed.getByLabelText("Live camera");
     fireEvent.playing(video);
@@ -276,7 +277,7 @@ describe("Moonraker WebRTC playback", () => {
     await user.click(zoom);
     const video = feed.getByLabelText("Live camera");
     fireEvent.playing(video);
-    const [stream] = FakeSocket.opened;
+    const [stream] = firstItems(FakeSocket.opened, 1);
     stream.say(JSON.stringify({ error: "unsupported" }));
     expect(stream.closed).toBe(true);
     expect(video.isConnected).toBe(false);
@@ -305,7 +306,7 @@ describe("Moonraker WebRTC playback", () => {
     await user.click(feed.getByRole("button", { name: "Try again" }));
     expect(picture.getAttribute("src")).toBeNull();
     expect(feed.getByText("WebRTC · through Prism3D")).toBeTruthy();
-    expect(FakeSocket.opened[1].url).toBe("ws://localhost/api/printers/1/camera/stream");
+    expect(nth(FakeSocket.opened, 1).url).toBe("ws://localhost/api/printers/1/camera/stream");
     fireEvent.playing(feed.getByLabelText("Live camera"));
     expect(feed.getByText("Live")).toBeTruthy();
     expect(feed.queryByRole("alert")).toBeNull();
@@ -314,7 +315,7 @@ describe("Moonraker WebRTC playback", () => {
   test("without a fallback a dropped connection offers Retry, not an image", async () => {
     workshop({ camera: webrtc });
     const { user, feed } = await openCamera();
-    act(() => FakeSocket.opened[0].onclose?.());
+    act(() => nth(FakeSocket.opened, 0).onclose?.());
     expect(feed.getByRole("alert").textContent).toContain("could not be reached");
     expect(feed.queryByRole("img", { name: "Live camera" })).toBeNull();
     await user.click(feed.getByRole("button", { name: "Try again" }));
@@ -381,14 +382,14 @@ describe("a Bambu printer's camera", () => {
   test("an RTSPS certificate failure asks the operator to verify the printer's identity", async () => {
     workshop({ camera: bambu });
     const { feed } = await openCamera();
-    FakeSocket.opened[0].say(JSON.stringify({ error: "certificate" }));
+    nth(FakeSocket.opened, 0).say(JSON.stringify({ error: "certificate" }));
     expect((await feed.findByRole("alert")).textContent).toContain("Check the printer's address and serial");
   });
 
   test("turned away by the printer, asks for LAN Mode Liveview, and Try again asks again", async () => {
     workshop({ camera: bambu });
     const { user, feed } = await openCamera();
-    FakeSocket.opened[0].say(JSON.stringify({ error: "liveview" }));
+    nth(FakeSocket.opened, 0).say(JSON.stringify({ error: "liveview" }));
     await waitFor(() =>
       expect(feed.getByRole("alert").textContent).toContain(
         "Turn on LAN Mode Liveview in the printer's network settings.",
@@ -415,7 +416,7 @@ describe("a printer's camera address", () => {
     await user.type(screen.getByLabelText("Camera URL"), "rtsp://maker:pw@192.168.1.20/stream");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({
       camera: "rtsp://maker:pw@192.168.1.20/stream",
     });
   });
@@ -427,7 +428,7 @@ describe("a printer's camera address", () => {
     await user.type(screen.getByLabelText("Camera URL (optional)"), url);
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ camera: url });
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({ camera: url });
   });
 
   test("once saved, shows without its password, is kept when left empty, and can be forgotten", async () => {
@@ -438,7 +439,7 @@ describe("a printer's camera address", () => {
     await user.click(screen.getByRole("button", { name: "Forget the saved camera" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ camera: "", forget_camera: true });
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({ camera: "", forget_camera: true });
   });
 
   test("that Prism3D cannot open is refused on the form", async () => {
@@ -456,7 +457,7 @@ describe("a printer's camera address", () => {
     await user.type(screen.getByLabelText("Snapshot URL (optional)"), "https://camera.example/still");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    const body = api.sent("POST", "/api/printers/1")[0].body;
+    const body = nth(api.sent("POST", "/api/printers/1"), 0).body;
     expect(body).toMatchObject({ snapshot_url: "https://camera.example/still" });
     expect(body).not.toHaveProperty("bambu_controls");
     expect(body).not.toHaveProperty("camera_source");
@@ -495,7 +496,7 @@ describe("Moonraker camera selection", () => {
     await user.type(screen.getByLabelText("Printer name"), " renamed");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    const body = api.sent("POST", "/api/printers/1")[0].body;
+    const body = nth(api.sent("POST", "/api/printers/1"), 0).body;
     for (const field of ["camera_source", "initial_camera_source", "camera_uid"])
       expect(body).not.toHaveProperty(field);
   });
@@ -519,7 +520,7 @@ describe("Moonraker camera selection", () => {
     expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    const body = api.sent("POST", "/api/printers/1")[0].body;
+    const body = nth(api.sent("POST", "/api/printers/1"), 0).body;
     expect(body).toMatchObject({ camera_source: "uid:top" });
     expect(body).not.toHaveProperty("camera");
   });
@@ -535,7 +536,7 @@ describe("Moonraker camera selection", () => {
     expect(screen.getByText("Live video · WebRTC")).toBeTruthy();
     expect(FakeSocket.opened).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Show preview" }));
-    FakeSocket.opened[0].say(JSON.stringify({ error: "unreachable" }));
+    nth(FakeSocket.opened, 0).say(JSON.stringify({ error: "unreachable" }));
     const picture = screen.getByRole("img", { name: "Live camera" });
     expect(screen.getByText("MJPEG · through Prism3D")).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: "A specific camera" }));
@@ -543,7 +544,7 @@ describe("Moonraker camera selection", () => {
     await user.click(screen.getByRole("radio", { name: "Rear" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    const body = api.sent("POST", "/api/printers/1")[0].body;
+    const body = nth(api.sent("POST", "/api/printers/1"), 0).body;
     expect(body).toMatchObject({ camera_source: "uid:other" });
     expect(body).not.toHaveProperty("camera");
   });
@@ -560,6 +561,6 @@ describe("Moonraker camera selection", () => {
     expect(screen.queryByText(/Anyone in this workshop/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ camera_source: "disabled" });
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({ camera_source: "disabled" });
   });
 });

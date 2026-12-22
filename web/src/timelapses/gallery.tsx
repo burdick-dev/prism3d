@@ -23,11 +23,12 @@ export function Gallery({
     if (!names.has(clip.printer_id)) names.set(clip.printer_id, clip.printer_name);
   }
   const active = names.has(filter) ? filter : "";
+  const chips: [string, string][] = [["", "All printers"], ...names];
   const shown = clips.filter((clip) => !active || clip.printer_id === active);
   return (
     <>
       <fieldset className="chips" aria-label="Filter by printer">
-        {[["", "All printers"], ...names].map(([id, name]) => (
+        {chips.map(([id, name]) => (
           <Button
             key={id}
             className={active === id ? "chip current" : "chip"}

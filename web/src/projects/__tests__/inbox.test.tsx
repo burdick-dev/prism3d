@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import { archive, emptyPage, searchPath, settings, settingsPath, storagePath, workshop } from "./fixtures";
 
@@ -73,7 +74,7 @@ test("Discover only imports on request and recovers the receipt without reopenin
   expect(dialog.getByText(listing.title)).toBeTruthy();
   expect(dialog.getByLabelText<HTMLSelectElement>("Save to").value).toBe(archive.id);
   expect(dialog.queryByRole("button", { name: "Choose from Inbox" })).toBeNull();
-  const [first] = api.sent("POST", grouped);
+  const [first] = firstItems(api.sent("POST", grouped), 1);
   const body = first.body as FormData;
   const plan = JSON.parse(String(body.get("plan")));
   const path = `${library}/receipts/${plan.import_id}`;
@@ -141,7 +142,7 @@ test("Discover keeps the Inbox version and listing while a rejected destination 
   api.route(`GET ${library}/${saved.id}`, { body: saved });
   await user.click(screen.getByRole("button", { name: "Save to Library" }));
   expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
-  const retry = api.sent("POST", grouped)[1].body as FormData;
+  const retry = nth(api.sent("POST", grouped), 1).body as FormData;
   const plan = JSON.parse(String(retry.get("plan")));
   expect(plan.location_id).toBe(workshop.id);
   expect(plan.entries[0]).toMatchObject({
@@ -244,7 +245,7 @@ test("manual Inbox selection replaces a local file, but saves only with a listin
   expect(api.sent("POST", library)).toHaveLength(0);
   await user.click(save);
   expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
-  expect(Object.fromEntries(api.sent("POST", library)[0].body as FormData)).toEqual({
+  expect(Object.fromEntries(nth(api.sent("POST", library), 0).body as FormData)).toEqual({
     import_id: expect.any(String),
     location_id: archive.id,
     source_url: listing.url,
@@ -266,7 +267,7 @@ test("manual selection can switch back to a local upload without sending Inbox f
   await user.type(screen.getByLabelText("Original listing URL"), listing.url);
   await user.click(screen.getByRole("button", { name: "Save project" }));
   expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
-  const body = api.sent("POST", library)[0].body as FormData;
+  const body = nth(api.sent("POST", library), 0).body as FormData;
   expect((body.get("file") as File).name).toBe("local.3mf");
   expect(body.has("inbox")).toBe(false);
   expect(body.has("inbox_file")).toBe(false);
@@ -295,7 +296,7 @@ test("manual import can correct overlong text without reselecting the Inbox file
   api.route(`POST ${library}`, { status: 201, body: saved });
   await user.click(save);
   expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
-  const retry = api.sent("POST", library)[1].body as FormData;
+  const retry = nth(api.sent("POST", library), 1).body as FormData;
   expect(Object.fromEntries(retry)).toMatchObject({
     location_id: archive.id,
     source_url: listing.url,
@@ -330,7 +331,10 @@ test("a rejected Inbox version requires a fresh choice without losing the manual
   api.route(`POST ${library}`, { status: 201, body: saved });
   await user.click(save);
   expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
-  const [first, second] = api.sent("POST", library).map(({ body }) => body as FormData);
+  const [first, second] = firstItems(
+    api.sent("POST", library).map(({ body }) => body as FormData),
+    2,
+  );
   expect(second.get("import_id")).not.toBe(first.get("import_id"));
   expect(second.get("location_id")).toBe(archive.id);
   expect(second.get("source_url")).toBe(listing.url);

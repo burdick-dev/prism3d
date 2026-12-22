@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import type { Screen } from "../requests";
 import { type Device, noDevices, pickIntro } from "../tailnet";
 import { TailnetPicker } from "../tailnet-picker";
@@ -41,7 +42,7 @@ describe("the tailnet picker", () => {
     const { onAdded } = picker([octopi]);
     fireEvent.click(screen.getByRole("button", { name: "Add octopi" }));
     await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
-    expect(api.sent("POST", `${path}/tailnet`)[0].body).toEqual({ device: "n3" });
+    expect(nth(api.sent("POST", `${path}/tailnet`), 0).body).toEqual({ device: "n3" });
   });
 
   test("shows why a device was not added, and does not read again", async () => {

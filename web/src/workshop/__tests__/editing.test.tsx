@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, within } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { notices } from "../data/requests";
 import { WorkshopScreen } from "../screen";
 import { coreOneModel, genericModel as generic, printer, u1Model } from "./fixtures";
@@ -23,7 +24,7 @@ describe("editing and removing a printer", () => {
     await user.click(screen.getByRole("button", { name: "Forget the saved key" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ forget_token: true, name: "U1" });
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({ forget_token: true, name: "U1" });
   });
 
   test.each([
@@ -42,7 +43,7 @@ describe("editing and removing a printer", () => {
     if (nextLocation) await user.type(location, nextLocation);
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ location: nextLocation });
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({ location: nextLocation });
   });
 
   test("saving a printer that was removed returns to the list and says so", async () => {
@@ -105,7 +106,7 @@ describe("editing a Prusa", () => {
     api.route("POST /api/printers/1", { status: 204 });
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers/1")[1].body).toMatchObject({
+    expect(nth(api.sent("POST", "/api/printers/1"), 1).body).toMatchObject({
       address: "other.local",
       forget_token: true,
       token: "",

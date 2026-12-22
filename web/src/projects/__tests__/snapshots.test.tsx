@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { screen, within } from "@testing-library/react";
+import { firstItems, nth } from "../../__tests__/items";
 import { detail, history, mesh, openProject, project, scan } from "./directory-fixtures";
 
 const path = `${detail}/snapshots`;
@@ -80,7 +81,7 @@ test("readers open captured groups and download exact revisions, legacy parents 
   await section.findByRole("heading", { name: "First assembly" });
   expect(section.getByText(summary.description)).toBeTruthy();
   expect(section.getAllByText(/Alex/).length).toBeGreaterThan(0);
-  expect(section.getAllByRole("time")[0].getAttribute("datetime")).toBe(summary.created_at);
+  expect(nth(section.getAllByRole("time"), 0).getAttribute("datetime")).toBe(summary.created_at);
   expect(section.getAllByText("Release").length).toBeGreaterThan(0);
   const group = within(section.getByRole("region", { name: "Clasp" }));
   expect(group.getByText(/2 kB/)).toBeTruthy();
@@ -150,8 +151,8 @@ test("legacy histories without a generation keep their original download and off
 });
 
 test("comparison uses the last saved revision and reports a model rename even without a new save", async () => {
-  const [first, second] = history.files;
-  const latest = { ...first.revisions[0], id: "final", file_name: "final.3mf" };
+  const [first, second] = firstItems(history.files, 2);
+  const latest = { ...nth(first.revisions, 0), id: "final", file_name: "final.3mf" };
   const { user, section, view, api } = await browse([{ ...first, revisions: [...first.revisions, latest] }, second]);
   await user.click(view);
   const compare = await section.findByRole("combobox", { name: "Compare with" });

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { act, screen, within } from "@testing-library/react";
+import { nth } from "../../../__tests__/items";
 import { callback, garage, home, open, path, read, saved, target } from "./fixtures";
 
 const printers = `${path}/printers`;
@@ -109,7 +110,7 @@ test("manual discovery handles a throttle, an empty response, and a retry withou
   api.route(check, { body: { printers: [personal], truncated: false } });
   await user.click(panel.getByRole("button", { name: /retry/i }));
   expect(await panel.findByText(/1 printer found/i)).toBeTruthy();
-  expect(api.sent("POST", printers)[0].body).toEqual({ id: home.id, revision: home.revision });
+  expect(nth(api.sent("POST", printers), 0).body).toEqual({ id: home.id, revision: home.revision });
   api.route(check, { body: { ...result, printers: [{ ...team, name: {} }] } });
   await user.click(panel.getByRole("button", { name: "Check for new printers" }));
   expect(await panel.findByRole("alert")).toBeTruthy();

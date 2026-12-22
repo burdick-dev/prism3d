@@ -13,7 +13,7 @@ function buddyIp(address: string) {
   if (parts.length !== 4 || !parts.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)) {
     return null;
   }
-  const [a, b] = parts.map(Number);
+  const [a = 0, b = 0] = parts.map(Number);
   return privateNetwork(a, b) ? ip : null;
 }
 

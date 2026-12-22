@@ -243,12 +243,13 @@ test("on a phone, the menu shows the navigation and long names stay on one line"
 
 test("cards pack into the columns the window allows, and follow it when it narrows", async ({ page }) => {
   await signIn(page);
-  for (const [name, token] of [
+  const printers: [string, string][] = [
     ["Pack A", "sandbox-token"],
     ["Pack B", "idle-token"],
     ["Pack C", "idle-token"],
     ["Pack D", "long-job-token"],
-  ] as const) {
+  ];
+  for (const [name, token] of printers) {
     await page.getByRole("button", { name: "Add printer" }).first().click();
     await page.getByLabel("Printer name").fill(name);
     await page.getByLabel("Address").fill("127.0.0.1:9090");

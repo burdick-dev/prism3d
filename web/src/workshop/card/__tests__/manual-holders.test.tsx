@@ -2,6 +2,7 @@ import { expect, jest, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { STREAM } from "../../../filament-events";
 import { genericModel, printer } from "../../__tests__/fixtures";
 import { workshop } from "../../__tests__/workshop-api";
@@ -32,7 +33,7 @@ test("a generic printer only gains a holder once Places confirms it and loses it
   api.route(`GET ${path}`, assigned);
   await act(async () => events.send("places", {}));
   expect(await screen.findByRole("button", { name: /Sea.*PLA.*523 g.*SEA01/ })).toBeTruthy();
-  expect(Object.fromEntries(new URLSearchParams(api.sent("GET", path)[0].query))).toEqual({
+  expect(Object.fromEntries(new URLSearchParams(nth(api.sent("GET", path), 0).query))).toEqual({
     printer: generic.id,
     holder: "external",
   });
@@ -95,7 +96,7 @@ test("a mixed report looks up only the manual holder, even when inventory lacks 
   render(<PrinterCard printer={printer({ slots: [external, manual] })} />);
   expect(await screen.findByRole("button", { name: /Ext 2.*523 g.*SEA01/ })).toBeTruthy();
   expect(screen.getByText("Empty")).toBeTruthy();
-  expect(new URLSearchParams(api.sent("GET", path)[0].query).get("holder")).toBe("external:2");
+  expect(new URLSearchParams(nth(api.sent("GET", path), 0).query).get("holder")).toBe("external:2");
 });
 
 test("polls when the stream drops, not while connected or after unmount", async () => {

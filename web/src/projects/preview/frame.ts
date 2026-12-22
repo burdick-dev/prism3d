@@ -13,12 +13,15 @@ function project(mesh: Float32Array, { turn, tilt }: Pose, width: number, height
   let top = Infinity;
   let bottom = -Infinity;
   for (let i = 0; i < mesh.length; i += 3) {
-    const x = mesh[i] * c - mesh[i + 1] * s;
-    const back = mesh[i] * s + mesh[i + 1] * c;
-    const y = -back * st - mesh[i + 2] * ct;
+    const mx = mesh[i] ?? 0;
+    const my = mesh[i + 1] ?? 0;
+    const mz = mesh[i + 2] ?? 0;
+    const x = mx * c - my * s;
+    const back = mx * s + my * c;
+    const y = -back * st - mz * ct;
     points[i] = x;
     points[i + 1] = y;
-    points[i + 2] = -back * ct + mesh[i + 2] * st;
+    points[i + 2] = -back * ct + mz * st;
     left = Math.min(x, left);
     right = Math.max(x, right);
     top = Math.min(y, top);
@@ -26,9 +29,9 @@ function project(mesh: Float32Array, { turn, tilt }: Pose, width: number, height
   }
   const scale = 0.9 * Math.min(width / (right - left), height / (bottom - top));
   for (let i = 0; i < points.length; i += 3) {
-    points[i] = width / 2 + (points[i] - (left + right) / 2) * scale;
-    points[i + 1] = height / 2 + (points[i + 1] - (top + bottom) / 2) * scale;
-    points[i + 2] *= scale;
+    points[i] = width / 2 + ((points[i] ?? 0) - (left + right) / 2) * scale;
+    points[i + 1] = height / 2 + ((points[i + 1] ?? 0) - (top + bottom) / 2) * scale;
+    points[i + 2] = (points[i + 2] ?? 0) * scale;
   }
   return points;
 }
@@ -48,31 +51,37 @@ function inside(u: number, v: number) {
 // supplies the actual color from the theme.
 function shadePixel(frame: Frame, pixel: number, u: number, v: number, depth: number, shade: number) {
   if (!inside(u, v)) return;
-  if (frame.depth[pixel] >= depth) return;
+  // A pixel outside the frame has no depth, and nothing is drawn there.
+  const nearest = frame.depth[pixel];
+  if (nearest === undefined || nearest >= depth) return;
   frame.depth[pixel] = depth;
   frame.pixels[pixel * 4 + 3] = shade;
 }
 
 function paint(frame: Frame, p: Float64Array, i: number) {
-  const x = p[i];
-  const y = p[i + 1];
-  const z = p[i + 2];
-  const ax = p[i + 3] - x;
-  const ay = p[i + 4] - y;
-  const az = p[i + 5] - z;
-  const bx = p[i + 6] - x;
-  const by = p[i + 7] - y;
-  const bz = p[i + 8] - z;
+  const x = p[i] ?? 0;
+  const y = p[i + 1] ?? 0;
+  const z = p[i + 2] ?? 0;
+  const x1 = p[i + 3] ?? 0;
+  const y1 = p[i + 4] ?? 0;
+  const x2 = p[i + 6] ?? 0;
+  const y2 = p[i + 7] ?? 0;
+  const ax = x1 - x;
+  const ay = y1 - y;
+  const az = (p[i + 5] ?? 0) - z;
+  const bx = x2 - x;
+  const by = y2 - y;
+  const bz = (p[i + 8] ?? 0) - z;
   const nx = ay * bz - az * by;
   const ny = az * bx - ax * bz;
   const nz = ax * by - ay * bx;
   if (!nz) return;
   const light = Math.abs(-0.4 * nx - 0.6 * ny + 0.69 * nz) / Math.hypot(nx, ny, nz);
   const shade = Math.round(80 + 175 * light);
-  const left = Math.floor(Math.min(x, p[i + 3], p[i + 6]));
-  const right = Math.ceil(Math.max(x, p[i + 3], p[i + 6]));
-  const top = Math.floor(Math.min(y, p[i + 4], p[i + 7]));
-  const bottom = Math.ceil(Math.max(y, p[i + 4], p[i + 7]));
+  const left = Math.floor(Math.min(x, x1, x2));
+  const right = Math.ceil(Math.max(x, x1, x2));
+  const top = Math.floor(Math.min(y, y1, y2));
+  const bottom = Math.ceil(Math.max(y, y1, y2));
   // Triangle count alone doesn't bound the cost of repeatedly covering the screen.
   frame.work += (right - left) * (bottom - top);
   checkSize(frame.work, 32_000_000);

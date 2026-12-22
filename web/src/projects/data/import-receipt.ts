@@ -50,7 +50,7 @@ export type GroupAttempt = {
 type SavedEntry = ExpectedEntry & { file_id: string; revision_id: string; model_id?: string; bundle_sha256?: string };
 type GroupReceipt = { project_id: string; entries: SavedEntry[] };
 
-function matches(entry: SavedEntry, expected: ExpectedEntry) {
+function matches(entry: SavedEntry | undefined, expected: ExpectedEntry) {
   if (entry?.id !== expected.id || entry.member !== expected.member) return false;
   if (!isNonEmptyString(entry.file_id) || !isNonEmptyString(entry.revision_id)) return false;
   if (expected.startsModel) return isNonEmptyString(entry.model_id) && entry.bundle_sha256 === undefined;
@@ -69,7 +69,7 @@ function matchesDestination(result: GroupReceipt, destination: GroupAttempt["des
 
 function matchesEntries(saved: SavedEntry[], expected: readonly ExpectedEntry[]) {
   if (!Array.isArray(saved) || saved.length !== expected.length) return false;
-  return saved.every((entry, index) => matches(entry, expected[index]));
+  return expected.every((entry, index) => matches(saved[index], entry));
 }
 
 export async function groupReceipt(response: Response, attempt: GroupAttempt): Promise<GroupReceipt> {

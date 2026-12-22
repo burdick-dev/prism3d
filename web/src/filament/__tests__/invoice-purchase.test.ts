@@ -1,6 +1,7 @@
 // What an invoice import sends (#361): each kept line with one entry per spool, a bundle's spools by
 // the colors chosen for them. The orders are invented.
 import { describe, expect, test } from "bun:test";
+import { nth } from "../../__tests__/items";
 import { editedLines } from "../invoice/edits";
 import { countedNames, purchaseLines, spoolNames } from "../invoice/purchase";
 import { color, line, review } from "./invoice-fixtures";
@@ -20,7 +21,7 @@ const bundle = line({
 });
 const uncounted = line({ name: "Starter Bundle", pack: null, spools: null, match: { kind: "bundle", candidates: [] } });
 const gift = line({ name: "PLA Basic", quantity: 1, pack: 1, spools: 1, total: 0, gift: true, color: null });
-const nozzle = review.lines[2];
+const nozzle = nth(review.lines, 2);
 
 describe("The lines an import sends", () => {
   const purchase = { ...review, lines: [bundle, uncounted, gift, nozzle] };

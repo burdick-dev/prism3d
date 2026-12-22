@@ -58,7 +58,7 @@ export function Review({ name, review, note = null, onAgain, onTitle }: Props) {
     lines,
     edits,
     change: (at, edit) => save(at, (was) => ({ ...was, ...edit })),
-    count: (at, pack) => save(at, (was) => withCount(was, pack, lines[at].quantity)),
+    count: (at, pack) => save(at, (was) => withCount(was, pack, lines[at]?.quantity ?? 0)),
     close: () => go(null),
   };
   const back = () => {
@@ -167,7 +167,9 @@ function OrderDetails({ order }: { order: InvoiceReview["order"] }) {
 type SummaryProps = { lines: InvoiceLine[]; currency: string | null; onAgain: () => void; onImport: () => void };
 
 function Summary({ lines, currency, onAgain, onImport }: SummaryProps) {
-  const uncounted = lines.flatMap((line, at) => (isBundle(line) && line.pack === null ? [at] : []));
+  const uncounted = lines.flatMap((line, at) =>
+    isBundle(line) && line.pack === null ? [{ at, name: line.name }] : [],
+  );
   return (
     <section className="invoice-card" aria-labelledby="invoice-summary">
       <h2 id="invoice-summary">Import summary</h2>
@@ -182,9 +184,9 @@ function Summary({ lines, currency, onAgain, onImport }: SummaryProps) {
         </div>
       </dl>
       <p className="invoice-note">Promotions included. No tax or shipping.</p>
-      {uncounted.map((at) => (
+      {uncounted.map(({ at, name }) => (
         // Two bundles can share a name; the line's place tells them apart.
-        <p key={at}>{lines[at].name} isn’t counted until you enter the quantity.</p>
+        <p key={at}>{name} isn’t counted until you enter the quantity.</p>
       ))}
       <p className="invoice-note">You can import unmatched rolls and choose the filament later.</p>
       <div className="invoice-actions">

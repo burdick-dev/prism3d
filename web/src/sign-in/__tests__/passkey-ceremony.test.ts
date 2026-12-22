@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { addPasskey, joinWithPasskey, type Prompt, signInWithPasskey } from "../passkey";
 
 // The ceremonies take the browser's prompt as an argument; here it is a stand-in that records what
@@ -52,10 +53,10 @@ describe("passkey ceremonies", () => {
     });
     const { asked, stand } = prompt("yes");
     expect(await signInWithPasskey(stand)).toEqual({ kind: "signed-in" });
-    const request = asked.get[0].publicKey;
+    const request = nth(asked.get, 0).publicKey;
     expect(request ? [...(request.challenge as Uint8Array)] : null).toEqual([0, 1, 2]);
     expect(request?.allowCredentials).toEqual([]);
-    expect(api.sent("POST", "/login/passkey")[0].body).toEqual({
+    expect(nth(api.sent("POST", "/login/passkey"), 0).body).toEqual({
       id: "AQI",
       rawId: "AQI",
       type: "public-key",
@@ -89,10 +90,10 @@ describe("passkey ceremonies", () => {
     });
     const { asked, stand } = prompt("yes");
     expect(await joinWithPasskey("7KQM-2RX9", "Ada", stand)).toEqual({ kind: "signed-in" });
-    expect(api.sent("POST", "/login/passkey/join/options")[0].body).toEqual({ code: "7KQM-2RX9", name: "Ada" });
-    const creation = asked.create[0].publicKey;
+    expect(nth(api.sent("POST", "/login/passkey/join/options"), 0).body).toEqual({ code: "7KQM-2RX9", name: "Ada" });
+    const creation = nth(asked.create, 0).publicKey;
     expect(creation ? [...(creation.user.id as Uint8Array)] : null).toEqual([9]);
-    expect(api.sent("POST", "/login/passkey/join")[0].body).toEqual({
+    expect(nth(api.sent("POST", "/login/passkey/join"), 0).body).toEqual({
       credential: {
         id: "AQI",
         rawId: "AQI",
@@ -133,12 +134,12 @@ describe("passkey ceremonies", () => {
     });
     const { asked, stand } = prompt("yes");
     expect(await addPasskey("7KQM-2RX9", stand)).toEqual({ kind: "signed-in" });
-    expect(api.sent("POST", "/login/passkey/add/options")[0].body).toEqual({ code: "7KQM-2RX9" });
+    expect(nth(api.sent("POST", "/login/passkey/add/options"), 0).body).toEqual({ code: "7KQM-2RX9" });
     // The profile's passkeys go to the browser as bytes, so a device holding one makes no other over it.
-    const excluded = asked.create[0].publicKey?.excludeCredentials ?? [];
+    const excluded = nth(asked.create, 0).publicKey?.excludeCredentials ?? [];
     expect(excluded.map((one) => [one.type, [...(one.id as Uint8Array)]])).toEqual([["public-key", [1, 2]]]);
     expect(api.sent("POST", "/login/passkey/join")).toHaveLength(0);
-    expect((api.sent("POST", "/login/passkey/add")[0].body as { credential: { id: string } }).credential.id).toBe(
+    expect((nth(api.sent("POST", "/login/passkey/add"), 0).body as { credential: { id: string } }).credential.id).toBe(
       "AQI",
     );
   });

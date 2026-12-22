@@ -2,6 +2,7 @@ import { expect, jest, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { render as member } from "../../__tests__/as-member";
+import { nth } from "../../__tests__/items";
 import { WorkshopScreen } from "../screen";
 import { printer, x1cModel } from "./fixtures";
 import { workshop } from "./workshop-api";
@@ -70,7 +71,7 @@ test.each(["printing", "paused"] as const)(
     expect(document.activeElement === power).toBe(true);
     expect(within(power).getByText("Power: off")).toBeTruthy();
     expect(screen.queryByText("9 W")).toBeNull();
-    expect(api.sent("POST", switchPath)[0].body).toEqual({ state: "off", revision });
+    expect(nth(api.sent("POST", switchPath), 0).body).toEqual({ state: "off", revision });
   },
 );
 
@@ -120,7 +121,7 @@ test("a switch linked to several printers keeps its reported state when the comm
   const power = screen.getByRole("switch", { name: switchName, checked: false });
   expect(within(power).getByText("Power: off")).toBeTruthy();
   expect(screen.queryByText("9 W")).toBeNull();
-  expect(api.sent("POST", switchPath)[0].body).toEqual({ state: "on", revision });
+  expect(nth(api.sent("POST", switchPath), 0).body).toEqual({ state: "on", revision });
 });
 
 test("an accepted command does not change the displayed plug state before a reading confirms it", async () => {
@@ -269,7 +270,7 @@ test("a reachable plug can cut power even when its Bambu printer is offline", as
   await user.click(await screen.findByRole("switch", { name: switchName, checked: true }));
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Turn power off" }));
   expect(await screen.findByRole("switch", { name: switchName, checked: false })).toBeTruthy();
-  expect(api.sent("POST", switchPath)[0].body).toEqual({ state: "off", revision });
+  expect(nth(api.sent("POST", switchPath), 0).body).toEqual({ state: "off", revision });
 });
 
 test("reports an unavailable switch without offering a power command", async () => {

@@ -25,7 +25,7 @@ function selection(sources: Entry["source"][], listing?: SearchResult): Review {
     if (listing) item.credit.source_url = listing.url;
     return item;
   });
-  return { entries, initial: entries[0].id, title: "", listing };
+  return { entries, initial: entries[0]?.id ?? "", title: "", listing };
 }
 
 function append(review: Review, selected: SelectedDesign[]): Review {

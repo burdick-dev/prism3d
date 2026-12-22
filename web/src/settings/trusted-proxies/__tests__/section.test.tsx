@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { unchanged, unconfirmed } from "../../address-list/requests";
 import { empty, serveDetail, unread } from "../proxies";
 import { TrustedProxies } from "../section";
@@ -95,7 +96,7 @@ describe("the Trusted proxies section, adding", () => {
     render(<TrustedProxies />);
     await fill(" 192.168.1.5 ", "Caddy on the NAS");
     expect(await screen.findByRole("button", { name: "Remove Caddy on the NAS" })).toBeTruthy();
-    expect(api.sent("POST", path)[0].body).toEqual({ network: "192.168.1.5", name: "Caddy on the NAS" });
+    expect(nth(api.sent("POST", path), 0).body).toEqual({ network: "192.168.1.5", name: "Caddy on the NAS" });
     expect(screen.queryByRole("textbox", { name: "Address" })).toBeNull();
   });
 

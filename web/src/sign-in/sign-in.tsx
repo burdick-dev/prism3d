@@ -29,8 +29,9 @@ export function SignIn() {
     void readChoices().then((body) => {
       if (stop) return;
       if (!body) return setFailed(true);
-      if (shouldSkipSignIn(body, queryError, stay)) {
-        window.location.assign(signInStart(body.providers[0].id, next));
+      const [only] = body.providers;
+      if (only && shouldSkipSignIn(body, queryError, stay)) {
+        window.location.assign(signInStart(only.id, next));
         return;
       }
       setChoices(body);

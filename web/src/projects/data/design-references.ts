@@ -35,10 +35,10 @@ async function readProject(id: string, signal: AbortSignal) {
 }
 
 function exact<T extends { id: string }>(items: T[], id: string) {
-  const matches = items.filter((item) => item.id === id);
-  if (!matches.length) throw new LibraryReadError(404);
-  if (matches.length !== 1) throw new Error();
-  return matches[0];
+  const [match, ...others] = items.filter((item) => item.id === id);
+  if (!match) throw new LibraryReadError(404);
+  if (others.length) throw new Error();
+  return match;
 }
 
 async function readHistory(id: string, signal: AbortSignal) {

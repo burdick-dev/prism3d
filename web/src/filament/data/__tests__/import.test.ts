@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { firstItems, nth } from "../../../__tests__/items";
 import { preview } from "../../__tests__/import-fixtures";
 import { swatchFill } from "../format";
 import { draftOf, filamentName, importBody, type Preview, put, swatchOf } from "../import";
@@ -58,10 +59,10 @@ describe("what Import sends", () => {
   });
 
   test("spools of a filament chosen not to import are left out, once, with the ones left out otherwise", () => {
-    const [first] = preview.filaments;
+    const [first] = firstItems(preview.filaments, 1);
     const draft = { usedUp: true, skip: [], filaments: { [first.key]: "skip" } };
     expect(importing(preview, draft)).toBe(12 - first.source_ids.length);
-    const both = { ...draft, skip: [first.source_ids[0]] };
+    const both = { ...draft, skip: [nth(first.source_ids, 0)] };
     expect(importing(preview, both)).toBe(12 - first.source_ids.length);
   });
 
@@ -79,7 +80,7 @@ describe("what Import sends", () => {
   });
 
   test("a filament's swatch shows its one color, or each of its colors", () => {
-    const [, moss] = preview.filaments;
+    const [, moss] = firstItems(preview.filaments, 2);
     const fill = (hexes: string[]) => {
       const swatch = swatchOf({ ...moss, hexes });
       return swatchFill(swatch.hex, swatch.hexes);
@@ -90,7 +91,7 @@ describe("what Import sends", () => {
   });
 
   test("a filament reads by brand, product or material, and color", () => {
-    const [red] = preview.filaments;
+    const [red] = firstItems(preview.filaments, 1);
     expect(filamentName({ ...red, product: null })).toBe("Acme PLA · Red");
     expect(filamentName({ ...red, brand: null, product: null, material: null, color_name: null })).toBe("");
   });

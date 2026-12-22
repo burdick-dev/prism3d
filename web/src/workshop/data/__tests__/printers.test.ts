@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { nth } from "../../../__tests__/items";
 import { printer, x1cModel } from "../../__tests__/fixtures";
 import { noDetails } from "../details";
 import {
@@ -148,9 +149,9 @@ describe("printer readings", () => {
   });
 
   test("does not infer a bed target or use one as a temperature", () => {
-    expect(enclosureReadings(printer({ bed_temp: 60 }))[0].target).toBeUndefined();
+    expect(nth(enclosureReadings(printer({ bed_temp: 60 })), 0).target).toBeUndefined();
     const unknown = printer({ bed_temp: 60, details: { ...noDetails, bed_target: null } });
-    expect(enclosureReadings(unknown)[0].target).toBeNull();
+    expect(nth(enclosureReadings(unknown), 0).target).toBeNull();
     expect(enclosureReadings(printer({ details: { ...noDetails, bed_target: 60 } }))).toEqual([]);
   });
 

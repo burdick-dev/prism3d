@@ -18,7 +18,7 @@ function calibrationPhoto(data: Calibration, { preview, busy, error }: PlateActi
 }
 
 function areaChanged(area: Area, saved: Area) {
-  return area.some(([x, y], index) => x !== saved[index][0] || y !== saved[index][1]);
+  return area.some(([x, y], index) => x !== saved[index]?.[0] || y !== saved[index]?.[1]);
 }
 
 export function Calibrate({ data, action, children }: Props & { children: ReactNode }) {

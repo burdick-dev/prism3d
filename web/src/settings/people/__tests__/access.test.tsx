@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "../../../__tests__/as-admin";
 import { render as member } from "../../../__tests__/as-member";
+import { nth } from "../../../__tests__/items";
 import { People } from "../section";
 import { changes, workshop } from "./workshop";
 
@@ -40,7 +41,7 @@ test("restricting a Member sends the selected local printers and the roster vers
   fireEvent.click(screen.getByLabelText("Core"));
   fireEvent.click(screen.getByText("Save access"));
   await screen.findByText("Change access for Grace");
-  expect(api.sent("PUT", "/api/people/grace/access")[0].body).toEqual({
+  expect(nth(api.sent("PUT", "/api/people/grace/access"), 0).body).toEqual({
     role: "member",
     version: 3,
     printer_ids: ["b"],
@@ -78,7 +79,11 @@ test("a conflict refreshes the roster and the next edit uses the new grant versi
   api.route(save, { status: 204 });
   fireEvent.click(screen.getByText("Save access"));
   await screen.findByText("Change access for Grace");
-  expect(api.sent("PUT", "/api/people/grace/access")[1].body).toEqual({ role: "member", version: 4, printer_ids: [] });
+  expect(nth(api.sent("PUT", "/api/people/grace/access"), 1).body).toEqual({
+    role: "member",
+    version: 4,
+    printer_ids: [],
+  });
 });
 
 test("last Admin and unconfirmed changes are not presented as saved", async () => {

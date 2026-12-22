@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { defaultOverlay, fieldLabels, overlayUrl } from "../../../overlays/options";
 import { printer } from "../../../workshop/__tests__/fixtures";
 import { copyUrl } from "../link";
@@ -113,7 +114,7 @@ test("confirming scope creates a single-use display of the configured OBS URL", 
   await user.click(button("Create link"));
   const link = await screen.findByRole<HTMLInputElement>("textbox", { name: "OBS URL" });
   const fields = [...defaultOverlay.fields, "file" as const];
-  expect(api.sent("POST", path)[0].body).toEqual({
+  expect(nth(api.sent("POST", path), 0).body).toEqual({
     printer_id: "1",
     revision: source.overlay_revision,
     label: "Studio",

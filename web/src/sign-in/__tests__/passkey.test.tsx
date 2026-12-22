@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { signInError } from "../flow";
 import { ask, assertionJson, attestationJson, bytes, text } from "../passkey";
 import { SignIn } from "../sign-in";
@@ -44,7 +45,7 @@ describe("passkeys on the sign-in page", () => {
     await submitSetup("OLD");
 
     expect((await screen.findByRole("alert")).textContent).toBe(signInError("code") ?? "");
-    expect(api.sent("POST", "/login/passkey/join/options")[0].body).toEqual({ code: "OLD", name: "Ada" });
+    expect(nth(api.sent("POST", "/login/passkey/join/options"), 0).body).toEqual({ code: "OLD", name: "Ada" });
     expect(api.sent("POST", "/login/passkey/join")).toHaveLength(0);
     expect(api.navigations()).toEqual([]);
   });
@@ -73,7 +74,7 @@ describe("adding a device on the sign-in page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add a passkey" }));
 
     expect((await screen.findByRole("alert")).textContent).toBe(signInError("code") ?? "");
-    expect(api.sent("POST", "/login/passkey/add/options")[0].body).toEqual({ code: "OLD" });
+    expect(nth(api.sent("POST", "/login/passkey/add/options"), 0).body).toEqual({ code: "OLD" });
     expect(api.sent("POST", "/login/passkey/add")).toHaveLength(0);
     expect(api.navigations()).toEqual([]);
   });

@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from tools.ci.ratchet import limit, measure_clippy, measure_source
+from tools.ci.ratchet import TscFailedError, limit, measure_clippy, measure_source, measure_tsc
 
 
 def diagnostic(rule: str, path: str, line: int, column: int = 5, primary: bool = True) -> str:
@@ -152,3 +152,50 @@ class Clippy(unittest.TestCase):
             "    Finished `dev` profile",
         ]
         self.assertEqual(measure_clippy(messages), {})
+
+
+class Tsc(unittest.TestCase):
+    INDEX = "src/card.tsx(4,9): error TS2532: Object is possibly 'undefined'."
+
+    def test_each_flag_is_counted_per_file_from_the_repository_root(self) -> None:
+        runs = [
+            (
+                "noUncheckedIndexedAccess",
+                "web",
+                [self.INDEX, "src/card.tsx(9,1): error TS18048: 'spool' is possibly 'undefined'."],
+            ),
+            ("noImplicitReturns", "web", ["src/card.tsx(4,9): error TS7030: Not all code paths return a value."]),
+            ("noImplicitReturns", "e2e", ["workshop.spec.ts(2,3): error TS7030: Not all code paths return a value."]),
+        ]
+        self.assertEqual(
+            measure_tsc(runs),
+            {
+                ("tsc::noUncheckedIndexedAccess", "web/src/card.tsx"): 2,
+                ("tsc::noImplicitReturns", "web/src/card.tsx"): 1,
+                ("tsc::noImplicitReturns", "e2e/workshop.spec.ts"): 1,
+            },
+        )
+
+    def test_a_file_two_projects_include_is_counted_once_under_its_own_path(self) -> None:
+        error = "(4,9): error TS2532: Object is possibly 'undefined'."
+        runs = [
+            ("noUncheckedIndexedAccess", "shared/web", ["../../host/web/src/session.ts" + error]),
+            ("noUncheckedIndexedAccess", "host/web", ["src/session.ts" + error]),
+        ]
+        self.assertEqual(measure_tsc(runs), {("tsc::noUncheckedIndexedAccess", "host/web/src/session.ts"): 1})
+
+    def test_the_lines_that_continue_an_error_are_not_counted(self) -> None:
+        lines = [self.INDEX, "  Type 'undefined' is not assignable to type 'Spool'.", ""]
+        self.assertEqual(
+            measure_tsc([("noUncheckedIndexedAccess", "web", lines)]),
+            {("tsc::noUncheckedIndexedAccess", "web/src/card.tsx"): 1},
+        )
+
+    def test_a_compiler_that_could_not_check_the_project_is_not_read_as_no_errors(self) -> None:
+        lines = ["error TS2688: Cannot find type definition file for 'bun'."]
+        with self.assertRaises(TscFailedError) as failed:
+            measure_tsc([("noImplicitReturns", "web", lines)])
+        self.assertEqual(failed.exception.project, "web")
+
+    def test_a_file_with_an_error_and_no_entry_is_over_the_limit_of_zero(self) -> None:
+        self.assertEqual(limit("tsc::noImplicitReturns", "web/src/card.tsx"), 0)

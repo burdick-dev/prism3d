@@ -65,6 +65,7 @@ A `biome-ignore` names the rule and gives the reason on the same line, as [code 
 | --- | --- |
 | `strict`, unused locals and parameters, no switch fall-through | `tsc`, through `web/tsconfig.json` |
 | Formatting, import order, function length and complexity, the recommended lint rules | Biome, through `biome.json`, with `--error-on-warnings` in CI |
+| Indexed access that may be `undefined`, exact optional properties, index-signature access by brackets, a return on every path | The [ratchet](ci.md#ratchet): existing errors are budgeted per file and may only fall; new code has none |
 | Everything else in this guide | Review |
 
 When a rule here gains a compiler option or a Biome rule that enforces it, turn it on in the same pull request that removes the last violation, and move the rule up this table.

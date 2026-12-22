@@ -5,18 +5,30 @@ use crate::ids::uuid_id;
 
 use super::InputError;
 
-uuid_id!(/// Identity of a private upload, independent of shareable bytes.
-    ArtifactId);
-uuid_id!(/// Identity of the project that owns the selected revision.
-    ProjectId);
-uuid_id!(/// Identity of a single saved revision, never the latest file.
-    RevisionId);
-uuid_id!(/// Projects' stable reference to the exact original, not a Storage credential.
-    OriginalId);
-uuid_id!(/// Projects store identity, unique to an installation.
-    StoreId);
-uuid_id!(/// Generation of Projects' hold history; changes on divergent restore.
-    RestoreGeneration);
+uuid_id!(
+    /// Identity of a private upload, independent of shareable bytes.
+    ArtifactId
+);
+uuid_id!(
+    /// Identity of the project that owns the selected revision.
+    ProjectId
+);
+uuid_id!(
+    /// Identity of a single saved revision, never the latest file.
+    RevisionId
+);
+uuid_id!(
+    /// Projects' stable reference to the exact original, not a Storage credential.
+    OriginalId
+);
+uuid_id!(
+    /// Projects store identity, unique to an installation.
+    StoreId
+);
+uuid_id!(
+    /// Generation of Projects' hold history; changes on divergent restore.
+    RestoreGeneration
+);
 
 /// History against which a hold or verified absence can be resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -5,10 +5,14 @@ use crate::machines::JobId;
 
 use super::{BoundInput, InputError};
 
-uuid_id!(/// Production plate request; one obligation even if it has multiple executions.
-    RequestId);
-uuid_id!(/// One Production execution; never a Machines job or an authorization.
-    ExecutionId);
+uuid_id!(
+    /// Production plate request; one obligation even if it has multiple executions.
+    RequestId
+);
+uuid_id!(
+    /// One Production execution; never a Machines job or an authorization.
+    ExecutionId
+);
 
 /// Durable obligation identities, separated by role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -284,6 +284,29 @@ mod tests {
     use super::Heap;
     use super::Heard;
 
+    #[tokio::test]
+    async fn an_unreadable_or_missed_printer_update_requests_a_fresh_list() {
+        use super::{Catalog, Message, Sessions, Source};
+        use std::sync::Arc;
+
+        let db = test_support::postgres().await;
+        crate::migrate(&db.pool).await.unwrap();
+        let source = Source {
+            pool: db.pool.clone(),
+            listening: db.pool.clone(),
+            filaments: Arc::new(Catalog::default()),
+            sessions: Sessions::default(),
+        };
+        let mut missed = Heap::default();
+        missed.add(Heard::Missed);
+        assert!(matches!(source.message(missed).await, Message::Reset));
+
+        let mut changed = Heap::default();
+        changed.add(Heard::Printer(Uuid::new_v4()));
+        db.pool.close().await;
+        assert!(matches!(source.message(changed).await, Message::Reset));
+    }
+
     #[test]
     fn a_notice_names_a_printer_or_its_new_sample() {
         let id = Uuid::from_u128(7);

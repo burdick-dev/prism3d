@@ -24,7 +24,7 @@ async fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-async fn run() -> Result<(), String> {
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let database_url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
     let bind = std::env::var("PROJECT_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
@@ -63,5 +63,6 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|error| format!("server failed: {error}"))?;
     drop(stop);
-    cleanup.await.map_err(|error| error.to_string())
+    cleanup.await?;
+    Ok(())
 }

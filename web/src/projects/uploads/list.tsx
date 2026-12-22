@@ -35,15 +35,11 @@ export function UploadList({ uploads, scope, send, point, focus }: Props) {
 
 function SendFile({ scope, send }: { scope: string; send: SendUpload }) {
   const picker = useRef<HTMLInputElement>(null);
-  const { error, isSuccess } = send;
   // Someone else may have signed in since this file was chosen.
   const attempt = send.variables?.scope === scope ? send.variables : undefined;
-  const sending = send.isPending && attempt;
   return (
     <>
-      {sending && <p role="status">Uploading {sending.file.name}…</p>}
-      {isSuccess && attempt && <p role="status">Uploaded {attempt.file.name}.</p>}
-      {error && attempt && <Unfinished name={attempt.file.name} error={error} retry={() => send.mutate(attempt)} />}
+      {attempt && <Progress name={attempt.file.name} send={send} retry={() => send.mutate(attempt)} />}
       <input
         ref={picker}
         hidden
@@ -57,11 +53,16 @@ function SendFile({ scope, send }: { scope: string; send: SendUpload }) {
           target.value = "";
         }}
       />
-      <Button disabled={Boolean(sending)} onClick={() => picker.current?.click()}>
+      <Button disabled={Boolean(attempt) && send.isPending} onClick={() => picker.current?.click()}>
         Upload a file
       </Button>
     </>
   );
+}
+
+function Progress({ name, send, retry }: { name: string; send: SendUpload; retry: () => void }) {
+  if (send.error) return <Unfinished name={name} error={send.error} retry={retry} />;
+  return <p role="status">{send.isPending ? `Uploading ${name}…` : `Uploaded ${name}.`}</p>;
 }
 
 function Unfinished({ name, error, retry }: { name: string; error: Error; retry: () => void }) {

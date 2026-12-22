@@ -1,17 +1,27 @@
+import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
-import manifest from "../../apps/sample/web/dist/manifest.json" with { type: "json" };
-import { type AppManifest, checkManifest } from "../../shared/web/manifest.ts";
+import { importsFor, isAppId, readPublishedApp } from "../../shared/web/src/manifest.ts";
 
-const sample: AppManifest = manifest;
-checkManifest(sample);
-const publication = sample.elements.find(({ tag }) => tag === sample.routes.find(({ path }) => path === "/")?.element);
-if (!publication) throw new Error("The bare host needs a published element for the sample's / route");
+const { PRISM3D_BARE_APP: selectedApp } = process.env;
+const id = selectedApp ?? "sample";
+if (!isAppId(id)) throw new Error(`Invalid bare host app ID: ${id}`);
+const artifacts = resolve(import.meta.dirname, "../../apps", id, "web/dist");
+const published: unknown = JSON.parse(readFileSync(resolve(artifacts, "manifest.json"), "utf8"));
+const manifest = readPublishedApp(published);
+if (manifest.id !== id) throw new Error(`Expected manifest for app ${id}, found ${manifest.id}`);
+for (const { script, stylesheet } of manifest.elements) {
+  for (const asset of [script, stylesheet]) {
+    if (!statSync(resolve(artifacts, asset), { throwIfNoEntry: false })?.isFile()) {
+      throw new Error(`Missing published asset for ${id}: ${asset}`);
+    }
+  }
+}
 
 export default defineConfig({
   base: "./",
-  publicDir: "../../apps/sample/web/dist",
-  define: { __PUBLICATION__: JSON.stringify(publication) },
+  publicDir: artifacts,
+  define: { __BARE_APP__: JSON.stringify(manifest), __BARE_SAMPLE__: id === "sample" },
   plugins: [
     {
       name: "bare-host-import-map",
@@ -21,7 +31,7 @@ export default defineConfig({
           {
             tag: "script",
             attrs: { type: "importmap" },
-            children: JSON.stringify({ imports: { lit: "./lit.js", [publication.module]: `./${publication.script}` } }),
+            children: JSON.stringify({ imports: importsFor([{ manifest, base: "./" }], "./lit.js") }),
             injectTo: "head-prepend",
           },
         ],

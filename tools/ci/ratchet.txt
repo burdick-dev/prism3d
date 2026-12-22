@@ -738,8 +738,6 @@ tsc::noPropertyAccessFromIndexSignature web/src/workshop/data/requests.ts 27
 tsc::noPropertyAccessFromIndexSignature web/src/workshop/forms/__tests__/printer-forms.test.tsx 10
 tsc::noPropertyAccessFromIndexSignature web/src/workshop/forms/edit-printer.tsx 1
 tsc::noPropertyAccessFromIndexSignature web/src/workshop/forms/use-bambu-edit.ts 4
-tsc::noUncheckedIndexedAccess apps/sample/web/src/elements/record/record.ts 1
-tsc::noUncheckedIndexedAccess apps/sample/web/vite.config.ts 2
 tsc::noUncheckedIndexedAccess e2e/benchmarks/my-spools.bench.ts 2
 tsc::noUncheckedIndexedAccess e2e/benchmarks/summary.ts 2
 tsc::noUncheckedIndexedAccess e2e/discover-masonry.spec.ts 20

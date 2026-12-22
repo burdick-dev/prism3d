@@ -77,7 +77,10 @@ def write_probe(root: Path) -> None:
         folder = root / "src/elements" / job
         folder.mkdir(parents=True)
         (folder / f"{job}.ts").write_text(ENTRY.format(job=job))
-        (folder / f"{job}.css").write_text(f"{tag} > p {{ color: var(--ink); }}\n")
+        (folder / f"{job}.css").write_text(
+            f"{tag} > p {{ color: var(--ink); }}\n"
+            f"@media (min-width: 12rem) {{ {tag} .{tag}-note {{ color: var(--muted); }} }}\n"
+        )
 
 
 def verify_output(root: Path) -> None:

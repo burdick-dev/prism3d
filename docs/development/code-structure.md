@@ -132,7 +132,11 @@ An app declares its folder ID, routes, sidebar entries, Settings section IDs, pu
 
 Use the [shared app Vite configuration](../../shared/web/app.config.ts). For each `<app>-<job>` tag, it builds `src/elements/<job>/<job>.ts`, whose named `element` export is the custom element class. The class renders in light DOM and imports its companion stylesheet. Do not call `customElements.define` from the entry: the host registers the published tag. The build derives the module name `@prism3d/<app>/<job>` and writes the actual JS and CSS paths into `dist/manifest.json`. It rejects a missing entry or stylesheet, a tag or route conflict, or bundled Lit. The build and the host both reject invalid declarations.
 
+Every selector in the emitted stylesheet starts with the published tag. Target the element itself, a direct child (`sample-record > h2`), or one descendant marked with an element-owned class (`sample-record .sample-record-caption`). Write flat selectors, including inside `@media`, `@supports` or `@container`. Do not use sibling combinators, global at-rules, `::part` or `::slotted` in an element stylesheet. The build rejects extra CSS assets outside the manifest and checks selector scope; review still checks that the class belongs to the element and that colors and typography use shared tokens.
+
 The bare host reads the chosen app's **built** manifest. It uses an import map, waits for the stylesheet before importing the module, registers the tag and reuses the same load for subsequent placements. To try a different app, build it, then run `PRISM3D_BARE_APP=<app> bun run --filter @prism3d/host build`. The default is the sample. Run the preview with the same app selection; it never installs that app's dependencies or draws release navigation or Settings.
+
+Use `createRenderRoot()` to return the element itself instead of Lit's default shadow root. The bare host registers published tags with the browser's shadow feature disabled, so it rejects both open and closed roots at placement. This is a browser check, not a TypeScript lint or a sandbox for app code.
 
 ### Worked example: the bare-host sample
 

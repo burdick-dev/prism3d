@@ -17,7 +17,7 @@ class Gates(unittest.TestCase):
     def test_every_gate_changes_the_sample_as_it_stands_in_this_checkout(self) -> None:
         originals = dict(zip((RECORD, MANIFEST, CONFIG), SOURCES, strict=True))
         broken = gates(*SOURCES)
-        self.assertEqual(len(broken), 14)
+        self.assertEqual(len(broken), 19)
         for gate in broken:
             for name, text in gate.files.items():
                 with self.subTest(gate=gate.label, name=name):

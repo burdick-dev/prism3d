@@ -67,3 +67,28 @@ test("placing another instance reuses the registered element and stylesheet", as
     ),
   ).toBe(1);
 });
+
+for (const mode of ["open", "closed"]) {
+  test(`the bare host prevents a published element from attaching shadow DOM with mode ${mode}`, async ({ page }) => {
+    await page.route("**/elements/sample-record.js", (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: `export class element extends HTMLElement {
+          connectedCallback() {
+            const result = document.createElement("output");
+            try {
+              HTMLElement.prototype.attachShadow.call(this, { mode: "${mode}" });
+              result.dataset.outcome = "attached";
+            } catch (error) {
+              result.dataset.outcome = error.name;
+            }
+            this.append(result);
+          }
+        }`,
+      }),
+    );
+    await page.goto("/");
+    await page.getByRole("button", { name: "Show sample-record" }).click();
+    await expect(page.getByRole("status")).toHaveAttribute("data-outcome", "NotSupportedError");
+  });
+}

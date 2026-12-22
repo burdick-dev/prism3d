@@ -2,7 +2,11 @@ import type { PublishedElement } from "../../../shared/web/src/manifest";
 
 type ImportElement = (name: string) => Promise<unknown>;
 
-function isElementModule(value: unknown): value is { readonly element: CustomElementConstructor } {
+interface PublishedConstructor extends CustomElementConstructor {
+  readonly disabledFeatures?: readonly string[];
+}
+
+function isElementModule(value: unknown): value is { readonly element: PublishedConstructor } {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -10,6 +14,14 @@ function isElementModule(value: unknown): value is { readonly element: CustomEle
     typeof value.element === "function" &&
     value.element.prototype instanceof HTMLElement
   );
+}
+
+function registerLightDom(tag: string, element: PublishedConstructor) {
+  // Native registration also blocks closed roots and calls to Element.prototype.attachShadow.
+  class LightDomEntry extends element {
+    static readonly disabledFeatures = [...(element.disabledFeatures ?? []), "shadow"];
+  }
+  customElements.define(tag, LightDomEntry);
 }
 
 function addStylesheet(href: string) {
@@ -30,7 +42,7 @@ async function register(publication: PublishedElement, importElement: ImportElem
     await ready;
     const module = await importElement(publication.module);
     if (!isElementModule(module)) throw new Error(`Missing element constructor: ${publication.module}`);
-    customElements.define(publication.tag, module.element);
+    registerLightDom(publication.tag, module.element);
   } catch (error) {
     link.remove();
     throw error;

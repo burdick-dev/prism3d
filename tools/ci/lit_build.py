@@ -22,6 +22,7 @@ WORKSPACE = (".gitignore", "package.json", "bun.lock", "biome.json", "apps/sampl
 STYLES = ("web/src/appearance-canvas.css", "web/src/tokens.css")
 SOURCE = "apps/sample/web/src"
 RECORD = f"{SOURCE}/elements/record/record.ts"
+STYLE = f"{SOURCE}/elements/record/record.css"
 MANIFEST = "apps/sample/web/manifest.json"
 CONFIG = "shared/web/app.config.ts"
 PROBE = f"{SOURCE}/probe.ts"
@@ -101,6 +102,31 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
         Gate("undeclared sidebar route", {MANIFEST: json.dumps(bad_sidebar)}),
         Gate("self dependency", {MANIFEST: json.dumps(bad_dependency)}),
         Gate("missing published stylesheet", {RECORD: edited(RECORD, record, 'import "./record.css";', "")}),
+        Gate("unscoped selector list", {STYLE: "sample-record > p, button { color: red; }\n"}, command=APP_BUILD),
+        Gate(
+            "broad descendant under the element tag",
+            {STYLE: "sample-record button { color: red; }\n"},
+            command=APP_BUILD,
+        ),
+        Gate("selector escapes to a sibling", {STYLE: "sample-record + p { color: red; }\n"}, command=APP_BUILD),
+        Gate(
+            "global CSS rule",
+            {STYLE: 'sample-record { color: red; } @font-face {font-family: fixture; src: local("fixture");}\n'},
+            command=APP_BUILD,
+        ),
+        Gate(
+            "stylesheet outside the publication",
+            {
+                RECORD: edited(
+                    RECORD,
+                    record,
+                    "private select() {",
+                    'private select() {\n    void import("./unpublished.css");',
+                ),
+                f"{SOURCE}/elements/record/unpublished.css": "sample-record { color: red; }\n",
+            },
+            command=APP_BUILD,
+        ),
         Gate(
             "missing published constructor export",
             {RECORD: edited(RECORD, record, "export { SampleRecord as element };", "export { SampleRecord };")},

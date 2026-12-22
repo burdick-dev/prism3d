@@ -1,5 +1,6 @@
 import { basename, dirname, resolve } from "node:path";
 import type { Plugin, UserConfig } from "vite";
+import { requireScopedCss } from "./element-styles.ts";
 import {
   type AppManifest,
   elementJob,
@@ -21,7 +22,7 @@ function elementEntries(manifest: AppManifest, root: string) {
 type ElementEntries = Readonly<Record<string, string>>;
 type BundleGraph = Readonly<Record<string, BundleNode | undefined>>;
 type BundleNode =
-  | { readonly type: "asset" }
+  | { readonly type: "asset"; readonly source: string | Uint8Array }
   | {
       readonly type: "chunk";
       readonly isEntry: boolean;
@@ -67,10 +68,19 @@ function emittedElement(bundle: BundleGraph, tag: string, id: string, entries: E
   }
   const css = [...(chunk.viteMetadata?.importedCss ?? [])];
   const [stylesheet] = css;
-  if (css.length !== 1 || !stylesheet || bundle[stylesheet]?.type !== "asset") {
+  const asset = stylesheet ? bundle[stylesheet] : undefined;
+  if (css.length !== 1 || !stylesheet || asset?.type !== "asset") {
     throw new Error(`Published element ${tag} needs one emitted stylesheet`);
   }
+  requireScopedCss(tag, stylesheet, asset.source);
   return { tag, module: moduleName(id, tag), script, stylesheet };
+}
+
+function requirePublishedStyles(bundle: BundleGraph, elements: readonly PublishedElement[]) {
+  const published = new Set(elements.map(({ stylesheet }) => stylesheet));
+  for (const name of Object.keys(bundle)) {
+    if (name.endsWith(".css") && !published.has(name)) throw new Error(`Unpublished element stylesheet: ${name}`);
+  }
 }
 
 function publishApp(manifest: AppManifest, entries: ElementEntries): Plugin {
@@ -80,6 +90,7 @@ function publishApp(manifest: AppManifest, entries: ElementEntries): Plugin {
       requireExternalLit(bundle);
       const elements = manifest.elements.map(({ tag }) => emittedElement(bundle, tag, manifest.id, entries));
       const published = readPublishedApp({ ...manifest, elements });
+      requirePublishedStyles(bundle, published.elements);
       this.emitFile({ type: "asset", fileName: "manifest.json", source: JSON.stringify(published) });
     },
   };

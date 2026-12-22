@@ -7,6 +7,15 @@ reviews:
       min_blocking_severity: major
       max_merge_risk: low
       max_security_risk: moderate
+    code_guidelines:
+      enabled: true
+      filePatterns:
+        - AGENTS.md
+        - docs/development/rust.md
+        - docs/development/typescript.md
+        - docs/development/testing.md
+        - docs/development/ci.md
+        - docs/development/code-structure.md
   auto_review:
     pause_after_reviewed_commits: 0
   output:

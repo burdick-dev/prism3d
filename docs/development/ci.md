@@ -1,0 +1,295 @@
+# CI and tooling
+
+This guide covers how workflows and build tooling are written, which language each kind of code uses, and how to run the checks. How a test is written and judged is in [testing](testing.md).
+
+Report the command, the result, and what it did not cover. A missing toolchain is a blocked check, not a pass.
+
+## Tooling languages
+
+Each kind of code has one language. Do not introduce another.
+
+| Code | Language | Tests |
+| --- | --- | --- |
+| Services and libraries under `crates/` | Rust ([guide](rust.md)) | `cargo test` |
+| Web apps under `web/`, and the Playwright scenarios and fixtures under `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
+| Build, CI and release tooling with logic, under `scripts/` | Python | `unittest` files named `*_test.py` under `scripts/__tests__/` |
+| Thin wrappers around `docker`, `helm` or `kubectl`, and scripts that run inside an image | POSIX `sh` | A shell or Python test under `scripts/__tests__/` when the script decides anything |
+
+- TypeScript is for the web apps and their browser tests. Do not add a TypeScript tooling script or tooling test. Port an existing one under `scripts/` to Python when a change would rewrite most of it.
+- Python is for tooling only. It never tests or probes product behavior ([which suite proves it](testing.md#which-suite-proves-it)), and nothing under `crates/` or `web/` depends on it.
+- A shell script that parses structured data, keeps state across steps or grows branches that need tests is a Python script.
+- Nothing in `scripts/` ships in a release image except what the Dockerfile copies by name.
+
+### Python
+
+- Target Python 3.11 or later. Use the standard library only. A third-party package needs a reason in the pull request and a pinned version.
+- Annotate every function's parameters and return type. Prefer `pathlib`, `subprocess.run` with an argument list and `check=True`, and `argparse` for more than one argument. Never build a shell command by joining strings.
+- Keep the logic in functions a test can import. `main` parses arguments, calls them and returns the exit status.
+- Exit non-zero with one line that says what failed and where. Do not print a traceback for an expected failure.
+- A script that can publish, delete or contact a service outside the runner says so in its first line, and only a workflow calls its write commands.
+- Its tests follow [the testing guide](testing.md), including [values, not text](testing.md#assert-on-values-not-text): assert the plan, the exit status or the files written, not captured output.
+
+### Shell
+
+- Start with `#!/bin/sh` and `set -eu`. The `scripts` check runs `sh -n` and ShellCheck on every script.
+- Quote every expansion. Remove what the script creates with a `trap`, including Compose projects and temporary directories.
+- A script that starts containers uses its own project name and never an existing workshop, cluster context or volume.
+
+## Writing workflows
+
+- **No logic in YAML.** A `run:` step calls a script that has tests. Keep an inline step to a few commands. The `Repository` gate is inline because that job has no checkout; its test runs the step itself against each combination of job results. Any other inline logic needs the same kind of test.
+- **Test what a workflow does, not its text.** Evaluate the condition or run the step with each input that matters. Do not assert that a YAML value contains an expression.
+- **Pin every action to a commit SHA**, with the release in a comment. Pin tool versions the same way.
+- **Least privilege.** Set `permissions` on every workflow and widen it per job. A job that needs no token uses `permissions: {}`.
+- **Pull requests only read.** A pull request never writes a cache, publishes an image or package, or receives a secret. Do not use `pull_request_target`.
+- **Secrets stay out of logs and arguments.** Prefer GitHub OIDC to a stored token. Pass a secret through `env`, never in a command line or an artifact.
+- **Every job joins the gate.** Add a new job to `repository.needs` and account for its intentional skips. A failure, cancellation or unexpected skip blocks the merge.
+- **Cancel superseded runs** with a `concurrency` group per pull request. Do not cancel a run that publishes.
+- **Publishing is separate and explicit.** Only the publish workflow writes to a registry, only from a protected tag, and each step requires the one before it. Nothing deploys to a workshop, cluster or Home Assistant from CI.
+- **A check is never weakened to land a change.** Do not lower a threshold, add `continue-on-error`, skip a job or suppress a finding. Fix the cause.
+
+## What review rejects
+
+- A new tooling script or tooling test in TypeScript, or Python used to test product behavior.
+- Logic in a workflow step with no test that runs it.
+- A test that reads a workflow, Dockerfile or script as text and searches it.
+- An action or tool referenced by a tag or branch.
+- A workflow without `permissions`, or a pull request job that writes a cache, publishes or reads a secret.
+- A job missing from `repository.needs`.
+- A script that can reach a live printer, Home Assistant, cluster or registry without being told to by a workflow input.
+
+## Today
+
+The Repository workflow runs on pull requests. A new run cancels the previous run for that PR, including any wait for Codecov. Other PRs and the workflows on `main` run independently.
+
+`main` requires the separate `Check PR and commit attribution` check. It runs on PR opens, reopens, edits and pushes. It flags common agent credits and signatures in the description and commits unique to the PR, skipping fenced code examples. Keep human co-author trailers and factual notes about tools used for validation. CodeRabbit summaries belong in its walkthrough comment, not the description.
+
+The checks are:
+
+- `changes`: selects the suites and checks for duplicate migration numbers before Rust builds or E2E start
+- `scripts`: `sh -n` and ShellCheck on the repository scripts, and `scripts/size-budget.sh`
+- `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app, the behavioral tests, and `scripts/`, and `tsc` on the behavioral tests
+- `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), and the tests under `cargo llvm-cov`
+- `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps)
+- `e2e`: the Playwright scenarios against the Compose sandbox
+- `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow
+
+Semgrep Guardian scans each file an agent writes, but with a smaller rule set than `semgrep/ci`. `.semgrep/guardian-rules/` holds repository rules that copy the CI rules this repository has tripped, so an agent sees them before pushing. When `semgrep/ci` raises a new rule here, add a copy there.
+
+Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vulnerable `glob` 7. The root `package.json` overrides the plugin to version 28, which supports Spectral's Rollup 2 without `glob`. Remove the override when the bundler no longer needs it and check both rulesets with `bun run api:lint`.
+
+`Repository` is the final GitHub Actions check for this workflow. It runs even if a dependency fails and checks every job against the change filter. A failure, cancellation or unexpected skip blocks it. When adding a job, include it in `repository.needs` and account for any intentional skips. CodeQL, CodeRabbit and Repowise checks are independent. Do not weaken any checks to land a change.
+
+Run `python3 scripts/check_migration_numbers.py` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. Each service has its own numbering, but [Filament's shared and standalone migrations](../../crates/filament-service/migrations/README.md) reserve numbers together. If two files collide, renumber only the new, unshipped migration. This check does not replace the database tests.
+
+In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the application suites. The `rust` and `web` checks still report success. A change under `web/` selects web tests, not Rust. A workflow, the coverage publishing action, `codecov.yml` or an empty diff selects both suites. Other non-documentation files select Rust. These rules do not determine which tests to run locally.
+
+When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy alongside four `rust-shard` jobs. `rust-build` combines coverage only after all four pass. The `rust` check waits for both lint and the combined report. Main coverage still runs the full workspace in one job and seeds the dependency cache the shards restore. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only` to keep source locations without linking full debug information into each test executable.
+
+## Local preflight
+
+Fetch the base and inspect the full PR diff (`git diff --name-status origin/main...HEAD` for `main`). On every candidate, run `git diff --check origin/main...HEAD` and the [pinned Repowise check](../../AGENTS.md#before-pushing-code). Combine the rows below for mixed changes. After a base merge, check the PR's changes against the new base, not unrelated changes that already landed.
+
+| Changed area | Local checks |
+| --- | --- |
+| Documentation or agent instructions | Verify links, examples and consistency with the behavior described. |
+| GitHub Actions or Codecov configuration | Run actionlint for workflows, validate changed configuration and exercise affected workflow or coverage tests. For job conditions, check success, failure, cancellation and intentional skips. |
+| Dockerfile or Compose | Validate affected Compose configurations, build the affected targets and smoke-test the changed behavior. For caching, check [which builds rerun](#e2e-build-cache) and compare release binaries when they should be unchanged. |
+| Scripts or CI tooling | Run the relevant script tests and linters, such as ShellCheck, `bun test scripts` or `python3 -B -m unittest discover -s scripts/__tests__ -p '*_test.py'`. |
+| Rust or web code | Run affected tests and lint checks, plus type checking for web changes. Collect [LCOV](#coverage) for coverage-eligible code. |
+| Shared libraries, dependencies or build inputs | Check affected consumers. Widen the test selection when the impact cannot be isolated. |
+| Playwright scenarios or browser behavior | Type-check and run the affected scenarios against the disposable sandbox. |
+
+Changes confined to workflows, scripts or container builds do not require full local Rust, web or Playwright runs. Hosted CI still runs its normal checks. For example, changing when coverage uploads start calls for workflow tests, not a fresh workspace LCOV report. If the same PR also changes a Rust handler, test that handler with coverage too.
+
+### Local development commands
+
+Use these broader checks when needed, not as a mandatory sequence for every push:
+
+```sh
+sh -n .agents/prepare .agents/setup
+.agents/setup
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
+```
+
+`setup` succeeds when `cargo` and `rustc` from `rust-toolchain.toml` are on `PATH`. It does not download crates.
+
+`docker compose up` is the throwaway workshop. It uses real services, Postgres, and a private RustFS bucket, with no mocks. `e2e/run.sh` starts that same file plus `e2e/compose.yaml`, runs Playwright, and removes the sandbox. The extra file serves the Mock Service Worker handlers. It is not a substitute for `cargo test`, which uses its own disposable Postgres and object store.
+
+After installing the Playwright dependencies and Chromium in `e2e/`, run `sh e2e/run-standalone.sh` from the repository root to check standalone Filament on `localhost:18080`. It uses a separate Compose project, key and database, then removes the sandbox. CI sets `FILAMENT_E2E_IMAGE` to reuse the bundled build. The standalone scenario uses a virtual passkey to set up the first Admin, require sign-in, invite a Member and revoke access. It also checks desktop and phone navigation, Guest and Member restrictions, Settings deep links, draft retention and the absence of requests to uninstalled services. The [test overlay](../../e2e/standalone.yaml) adds a private OpenAI-compatible fixture: the first model fails and the backup returns an invented purchase. Provider setup, model choices, review and import use the real service. Never use personal credentials or a live model in these tests.
+
+Run `sh e2e/run-ingress.sh` for the [Home Assistant App boundary](workshop-permissions.md#home-assistant-app). This starts disposable Postgres, the invoice reader and a [Supervisor fixture](../../e2e/supervisor.mjs) on a private Docker network with the documented ingress peer. Keep `172.30.32.0/28` and `localhost:18081` free. Never run this on a Home Assistant host. The fixture supplies a session cookie, replaces identity headers, serves `/info` and answers Core WebSocket commands. It can expire a session or change the Core user without refreshing the forwarded group. The browser exercises the actual Filament service, not an intercepted permissions API. This does not install or publish an App. `cargo test --locked -p filament-service --test application ingress::` also checks direct access, private AI and machine routes.
+
+The bundled, standalone and ingress suites exercise place sensors against a private WebSocket fixture, not a live Home Assistant. For the host protocol and authorization checks, run `cargo test --locked -p prism3d --test home_assistant`, `cargo test --locked -p prism3d-home-assistant --lib` and `cargo test --locked -p filament-service --test application --test locations`. The latter also checks that bound dryer observations update without browser polling.
+
+Run `cargo test --locked -p filament-service --lib --test locations --test application --test public_api automatic` for dryer detection. The tests replay measured power and energy, move spools, resume from Postgres, check concurrent workers and exercise outage review, correction, discard and history. The App fixture sends real WebSocket changes; no test needs a controllable outlet.
+
+Use the same command with `assisted` instead of `automatic` for manual timing, targets, measured temperature, duplicate prevention and reconciliation with detection. The standalone browser scenario checks a timer without Home Assistant; the App scenario attaches power readings to an existing plan and a plan to a detected run. Neither uses live equipment.
+
+### Package checks
+
+From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernetes 1.33 support, `jq`, Mike Farah's `yq` v4 and OpenSSL. These [alpha deployments](../guides/deployment.md) are separate from the Testcontainers databases used by `cargo test`.
+
+- `sh scripts/check-filament-deployment.sh` and `sh scripts/check-workshop-deployment.sh` validate Compose, lint and render the charts, check profile combinations, private ports, mounts, origin and Secret references, and reject incompatible settings. They do not contact a cluster.
+- `sh scripts/check-health-telemetry.sh` runs the pinned collector against synthetic HTTP failures and a private HTTPS OTLP receiver. No real collector is needed.
+- `sh scripts/check-package-recovery.sh` builds local images. With current builds already available, use `sh scripts/check-package-recovery.sh --images PRINTER_IMAGE FILAMENT_IMAGE`. Both runs use new, isolated Compose projects, replay the shipped workshop `0001` and standalone `0000` baselines, check inventory backfills and label codes through Caddy, recreate containers, restore a dump into an empty database and verify wrong-mode and forged-header denial. This checks schema upgrades, not a previously published image.
+
+Only with permission to create a disposable cluster, run the following **local Docker** test. It requires `kind` with Kubernetes 1.33 or later, `kubectl` and Docker with `save --platform`. Use non-`latest` local tags. The script creates a fresh single-node cluster with its own kubeconfig, never uses a current cluster, and removes the test cluster on exit. It installs both products in separate namespaces, tests an upgrade and restores into new Postgres instances with fresh claims. It checks database readiness with and without application ownership and exercises workshop ingress while Filament and Projects are unavailable and as they recover. It does not install a TLS controller or contact phones, printers or Home Assistant.
+
+```sh
+docker compose --env-file /dev/null -p alpha -f compose.yaml build prism3d filament projects
+docker tag alpha-prism3d prism3d:alpha
+docker tag alpha-filament filament:alpha
+docker tag alpha-projects projects:alpha
+docker pull caddy:2-alpine
+docker pull postgres:17-alpine
+sh scripts/check-helm-sandbox.sh --create-kind prism3d:alpha filament:alpha projects:alpha
+```
+
+A test must not talk to a live workshop.
+
+Before relying on Projects' 3MF part storage, [check round-trips with real MakerWorld and Printables files](3mf-round-trip.md).
+
+## Plate checks
+
+Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_check printer_photo_pages` for simulated JPEGs, reference storage, camera changes during capture, access checks and isolation from human clearance. Run `cd web && bun test src/workshop/plate-check` for the screen. In the [USB test-pattern sandbox](#usb-camera-check), run `e2e/plate-check.spec.ts` with `PRISM3D_E2E_USB_PATTERN=true` for keyboard and pointer calibration, saving, comparison and deletion. The moving test pattern exercises the relay, not real-world detection accuracy.
+
+For automatic checks, run `cargo test --locked -p prism3d --lib --test camera --test production --test bambu -- plate_check pre_print a_late_preparation` on Linux or macOS. The tests use a loopback JPEG server, a simulated Bambu MQTT printer and a staged U1 transfer. The plate-check browser scenarios cover the Admin opt-in, reset after removing the last reference and preparation warnings at desktop and phone widths.
+
+## Timelapse checks
+
+With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --test camera timelapse` for loopback FTPS listing and download, layer capture against a fake Moonraker printer, container inspection, retiming, audio, range requests, admin access and render cancellation. The installed-codec cases use generated video and sound; a run without those tools is not evidence of real encoding. `bun test src/timelapses` from `web/` covers the user controls.
+
+Run `e2e/timelapses.spec.ts` in the [USB test-pattern sandbox](#usb-camera-check) with `PRISM3D_E2E_USB_PATTERN=true` for a four-layer mock print, real FFmpeg, the rotated MP4, a byte range and an edited copy. The regular scenarios cover desktop and phone settings and explicit review of ambiguous files. No physical printer, USB device or private account is required.
+
+## Streaming overlay checks
+
+`cargo test --locked -p prism3d --test camera overlay_` exercises grant scope, expiry, revocation, stale previews, source replacement, recovery and active socket cutoff. The Moonraker WebRTC tests also join the existing peer from an overlay link. `e2e/streaming-overlays.spec.ts` checks desktop and phone settings and a transparent portrait output. The USB test-pattern scenario below additionally creates a real link, opens it in a signed-out Chromium context, checks the rotated picture and revokes the link during playback. This tests the browser source, not OBS Studio itself.
+
+## USB camera check
+
+`cargo test --locked -p prism3d --test camera usb::` uses a simulated device, not the host's cameras. The regular browser suite exercises the picker, disconnection and missing-device states. To exercise actual capture and playback with **no USB device**, start a fresh E2E sandbox on a machine with ports 8080 and 9090 free. Do not use a running workshop. From the repository root, with Chromium and the `e2e` dependencies installed:
+
+```sh
+export COMPOSE_PROJECT_NAME=prism3d-usb-e2e
+docker compose -f compose.yaml -f e2e/compose.yaml -f compose.camera-test.yaml up --build -d --wait
+(cd e2e && PRISM3D_E2E_USB_PATTERN=true bunx playwright test usb-camera.spec.ts)
+docker compose -f compose.yaml -f e2e/compose.yaml -f compose.camera-test.yaml down -v
+```
+
+The extra scenario sets **Maximum frame rate** to 2 fps, reloads and tests the pattern before saving a mock printer. It verifies a persisted quarter turn and measures the arrival times of four WebSocket messages. A separate check compares successive snapshot responses to confirm the picture changes. The scenario disables the camera and restores **Original**. `cargo test --locked -p prism3d --test camera frame_rate::` also exercises simultaneous limited and full-rate viewers with fakes.
+
+This does not validate camera firmware, the Linux UVC driver or permissions. For a physical acceptance check use an authorized Linux test host and the [USB overlay](../guides/discover.md#usb-cameras-on-the-prism3d-host). Verify that the intended view opens, a second viewer shares it, capture stops when both leave, disconnect does not switch to another feed, and reconnect plus retry restores it.
+
+## E2E build cache
+
+[Cache E2E Rust builds](../../.github/workflows/e2e-cache.yml) builds the Dockerfile's `rust-cache` target on `main` when its inputs change. It exports three binary-only layers and the shared Rust dependency layer to the `e2e-rust` GitHub Actions cache. The seed and runtime images use matching `COPY --link` instructions so a cached executable can be restored without unpacking the Cargo builder. Pull requests read that cache, never write it. A miss builds from source. No test results, databases or workshop volumes are restored.
+
+The `e2e` job gets the image names and targets from `docker compose ... build --print`, builds them with Bake, then starts Compose with `--no-build`. To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` before and after an edit. Look for `CACHED` on the three `RUN cargo build` steps. The printer and filament builds both select the same two packages to preserve Cargo feature resolution, but each builds only its own `--bin`.
+
+| Changed input | Rust release builds that should run |
+| --- | --- |
+| `project-service` source, build script or migrations | Projects only |
+| `prism3d` source, build script or migrations | Printer only |
+| `filament-service` source, build script or migrations | Filament service only |
+| Shared `prism3d-identity`, `prism3d-ai`, `prism3d-home-assistant` or `filament` library source or fonts | Printer and filament services only |
+| Web assets, `crates/*/tests/`, filament API documents or test-support source | None |
+| Workspace or crate manifests, `Cargo.lock` or `rust-toolchain.toml` | All three, including the shared dependency layer |
+
+These boundaries apply to the sandbox images, not test selection. If a service gains a local dependency, include that crate in the service's Dockerfile `COPY` inputs.
+
+CI installs Chromium and the test dependencies while Compose starts the sandbox. Playwright runs only after both succeed. Cleanup always runs and gives the disposable containers two seconds to stop before forcing them down. Local `e2e/run.sh` and production shutdown settings are unchanged.
+
+To compare CI timings, record the image build, combined sandbox and browser setup, Playwright and teardown steps separately. Compare the same revision with cold and warm caches separately, including cache transfer time and failed attempts.
+
+## Rust coverage shards
+
+[The shard script](../../scripts/rust_shards.py) reads the workspace's test targets from Cargo. Shards are balanced by CI runtime, so a shard can run tests from more than one service.
+
+| Shard | Targets |
+| --- | --- |
+| `prism3d` | Printer service integration tests except `ai_chatgpt` and `ai_providers` |
+| `projects` | Projects, filament library, test support and any new package's integration tests |
+| `filament` | Printer service `ai_chatgpt` and `ai_providers`, plus filament service integration tests other than the three below |
+| `interfaces` | Filament `public_api`, `spoolman` and `printers`, plus all workspace library and binary unit tests |
+
+Cargo selects integration tests by name across the workspace. The script rejects a name assigned to two shards and checks the test executables Cargo built against the plan before running them. Each runner keeps its binaries local so tests that launch a service can find it. Only the LLVM coverage mappings and execution profiles travel to `rust-build`. LLVM merges the counters before exporting one `coverage-rust/lcov.info`, including coverage of library code exercised by more than one shard.
+
+PRs keep shard inputs and both coverage reports for GitHub's 30-day rerun window. `changes` resolves stable to an exact Rust release once for all shards and the merger. **Re-run failed jobs** reuses that version along with artifacts from successful jobs, even after stable updates. If an artifact was deleted or has expired, choose **Re-run all jobs** to regenerate it. Missing inputs fail the merge rather than publishing partial coverage.
+
+For normal local development use `cargo test`. To reproduce the PR split with `llvm-tools-preview` and the [CI version of cargo-llvm-cov](../../.github/actions/setup-rust-coverage/action.yml), use a fresh directory for each run:
+
+```sh
+(
+  set -eu
+  export CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_INCREMENTAL=0
+  inputs=$(mktemp -d)
+  for shard in prism3d projects filament interfaces; do
+    python3 scripts/rust_shards.py "$shard" "$inputs"
+  done
+  python3 scripts/rust_shards.py report "$inputs"
+)
+```
+
+The local loop runs sequentially. For CI wall time measure from the first shard starting through `rust-build` finishing, including transfers and report generation. Compare test names and coverable lines against `cargo llvm-cov --workspace --lcov --output-path unsharded.info` on the same revision and toolchain.
+
+## Coverage
+
+On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests publish once scripts, lint and the selected Rust and web checks pass, without waiting for Playwright. An E2E failure still blocks `Repository` but does not prevent coverage feedback. A Repowise upload failure warns without failing CI.
+
+The `coverage` job checks every expected LCOV file before uploading any of them. It waits for Codecov to merge the `rust` and/or `web` uploads for this commit, run and attempt before calling `send-notifications`. `manual_trigger` keeps Codecov from judging an incomplete upload. Codecov must not wait for other CI checks because `Repository` waits for Codecov.
+
+On PRs, [the coverage check](../../scripts/codecov.ts) uses the PR head SHA, not GitHub's temporary merge commit:
+
+- Require a fresh, successful `codecov/patch` check or commit status from Codecov. The target is 95% of changed lines.
+- Check the processed commit's combined Rust and web totals against the 95% project target in `codecov.yml`, even when Codecov does not post a `codecov/project` status.
+- A flag whose job did not run, such as `rust` on a web-only change, carries its last result forward.
+- Documentation-only PRs skip coverage. Otherwise, each wait times out after three minutes and fails the job. Re-run `coverage` after a service outage to upload fresh reports from the retained artifacts.
+
+Web coverage counts every source file under `web/src`. `bun test --coverage` reports only the files a test imports, so `scripts/web-coverage.ts` adds the rest at zero. A screen without a test lowers coverage rather than disappearing from the report. Integration tests count toward Rust coverage. The Playwright scenarios do not count toward either.
+
+For local patch coverage, use the flags and exclusions in [`codecov.yml`](../../codecov.yml) to identify eligible lines added or changed by the PR. Run the relevant tests with LCOV and compare the changed lines against the reports. At least 95% must be covered. If the selection misses changed code, expand it; a missing report or untested file is not an exemption. A passing test count or Playwright run is not coverage evidence.
+
+If there are no eligible changed lines, record **patch coverage: not applicable** with the reason. A rename can still require [whole-file coverage](#whole-file-coverage). If neither check applies, do not generate application coverage solely for that determination.
+
+To collect full local reports when needed:
+
+```sh
+cargo llvm-cov --workspace --lcov --output-path lcov.info
+cd web && bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage && cd .. \
+  && bun scripts/web-coverage.ts web/coverage/lcov.info
+```
+
+Do not lower the thresholds in `codecov.yml` to land a change. Add the test.
+
+### Whole-file coverage
+
+The required `Repository` check also evaluates each changed production file separately. A well-tested file cannot compensate for a poorly tested one. The 95% project and patch checks still apply.
+
+| File on the PR base | Minimum on the PR head |
+| --- | --- |
+| New file or no previous measurement | 95% |
+| Below 90% | 90% |
+| From 90% to below 95% | Keep at least its previous coverage |
+| At least 95% | 95% |
+
+[The file check](../../scripts/file-coverage.ts) compares the tested merge tree with the PR base. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/burdick-dev/prism3d/issues/574) tracks existing files below 90%.
+
+The check covers Rust sources under `crates/*/src` and TypeScript and TSX under `web/src`. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web `main.tsx` entry points. Missing head coverage for an eligible file fails the check. The Actions summary lists failing files, actual coverage and the required minimum.
+
+For local preflight, compare the whole file's covered and executable lines in LCOV, not just the edited lines. At 95% or higher no baseline is needed. Otherwise, for a modified file, look up its `hits` and `lines` in `report.files` at `https://api.codecov.io/api/v2/github/burdick-dev/repos/prism3d/commits/<base-sha>/` using the PR base commit. Compare exact ratios, not rounded percentages. CI waits for the matching completed report when needed; a timeout is not a pass.
+
+## Runtime evidence
+
+[Repowise runtime evidence](../../.github/workflows/repowise-evidence.yml) is manual-only while Repowise returns HTTP 502 or 503 for Rust profiles. To check recovery, choose **Actions → Repowise runtime evidence → Run workflow** on `main` with the default `collapsed` format. Restore the `push` trigger for `main` after a manual upload succeeds. This pause does not affect Rust or web coverage uploads.
+
+The workflow profiles ten runs of the release build of `filament-service check-catalog` and logs the sample count and uploaded file size. It uses the same pinned catalog and command as the image build, and needs no database or workshop connection. The profile measures opening and validating the catalog, not serving HTTP requests or running the test suite. To compare formats, choose `profile_format: speedscope` to re-encode the folded stacks as Speedscope JSON, preserving their sample weights and source positions.
+
+The workflow sends the CPU profile and its explicit format to Repowise using GitHub OIDC. The standalone evidence workflow fails unless Repowise returns HTTP 202 with `"status":"accepted"`; it does not affect the repository's required test checks. A refused upload logs the HTTP status and response, including a request ID when provided. For an upstream 502 or 503, rerun the evidence workflow on `main` after service recovers. Accepted runs appear under **Code Health → Performance** in [Prism3D on Repowise](https://repowise.dev/repo/burdick-dev/prism3d).
+
+Run [My Spools browser benchmark](../../.github/workflows/web-benchmark.yml) manually on `main` to measure search in Chromium against the built app. The disposable workshop uses a separate port (`18080`) and seeds 400 spools through the API. The browser measures from the search input event to a paint opportunity after the 80 matching results are rendered. Sign-in, seeding, the first page load and inventory request, and resetting the search are outside the timer. My Spools filters the loaded inventory locally, so the result is browser interaction latency, not API latency.
+
+The workflow runs three warmups and keeps 20 rounds. Its `my-spools-benchmark` artifact contains the raw samples and the median, mean, minimum, maximum, and standard deviation. It saves the artifact before attempting the Repowise benchmark upload. An upload failure does not discard the result or block merges, and the benchmark is not part of the regular Playwright suite.

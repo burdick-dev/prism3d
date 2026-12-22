@@ -3,7 +3,9 @@
 These documents tell a developer how to work in the repository. They are not a product requirements write-up. Work items belong on the [Prism3D GitHub Project](https://github.com/orgs/burdick-dev/projects/1).
 
 - [Development](development/README.md) covers branches, review, and what this repository refuses to store.
-- [Testing](development/testing.md) covers the checks that exist today and the ones that start with the first crate.
+- [Rust](development/rust.md) and [TypeScript](development/typescript.md) are the coding guides, and [code structure](development/code-structure.md) is how code is laid out.
+- [Testing](development/testing.md) covers how a test is written and how a reviewer judges one.
+- [CI and tooling](development/ci.md) covers the checks, how to run them, and how workflows and build scripts are written.
 - [Public alpha packages](guides/alpha.md) covers GHCR images and charts, Compose downloads and the first publication checklist.
 - [ADRs](adr/README.md) record a decision that later code has to follow.
 - [Design mandates](design/README.md) record how the workshop must behave. They are not a visual design.

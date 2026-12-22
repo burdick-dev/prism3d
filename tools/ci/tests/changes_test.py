@@ -37,6 +37,7 @@ class Changes(unittest.TestCase):
             "e2e/bare-host.browser.ts",
             "tools/ci/coverage/web_lcov.py",
             "tools/ci/lit_build.py",
+            "tools/ci/lit_publications.py",
         ):
             with self.subTest(path=path):
                 self.assertEqual(select([path]), Selection(rust=False, web=True))

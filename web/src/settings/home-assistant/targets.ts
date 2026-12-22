@@ -12,18 +12,22 @@ export function targetOptions(
   edit?: Binding,
 ): Target[] {
   if (!bindings.result?.ok || !destinations.result?.ok) return [];
-  const others = bindings.result.data.filter((binding) => !edit || binding.revision !== edit.revision);
+  const others = bindings.result.data.filter((binding) => binding.revision !== edit?.revision);
   const compatible = rolesFor(device, type).filter(({ entities, kind }) => entities.length || edit?.entities[kind]);
   const options: Target[] = [];
   for (const item of destinations.result.data) {
     const kinds = compatible.map(({ kind }) => kind).filter((role) => validRole(type, item, role));
     if (!kinds.length) continue;
     const existing = others.filter((binding) => binding.target === item.id);
-    const roles = kinds.filter((role) => !existing.some(({ entities }) => entities[role]));
-    const linked = !roles.length || existing.some((binding) => type === "power" || binding.deviceId === device.id);
-    options.push({ ...item, linked, roles });
+    options.push({ ...item, ...availability(existing, kinds, type, device.id) });
   }
   return options;
+}
+
+function availability(existing: Binding[], kinds: Role[], type: SensorType, deviceId: string) {
+  const roles = kinds.filter((role) => !existing.some(({ entities }) => entities[role]));
+  const linked = !roles.length || existing.some((binding) => type === "power" || binding.deviceId === deviceId);
+  return { linked, roles };
 }
 
 function validRole(type: SensorType, target: Destination, role: Role) {

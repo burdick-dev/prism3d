@@ -162,6 +162,22 @@ function TargetField({
       </dl>
     );
   }
+  return <TargetPicker noun={noun} options={options} target={target} busy={busy} onChange={onChange} />;
+}
+
+function TargetPicker({
+  noun,
+  options,
+  target,
+  busy,
+  onChange,
+}: {
+  noun: "printer" | "place";
+  options: ReturnType<typeof targetOptions>;
+  target: string;
+  busy: boolean;
+  onChange: (target: string) => void;
+}) {
   if (options.length === 0) return <p>No eligible {noun}s found.</p>;
   return (
     <div className="field">
@@ -181,7 +197,7 @@ function TargetField({
       </Select>
       {options.some((item) => item.linked) ? (
         <p className="hint">
-          {type === "power"
+          {noun === "printer"
             ? "Remove the existing sensor before linking a new one to the same printer."
             : "Edit an existing link to change its readings. A place can use each reading only once."}
         </p>

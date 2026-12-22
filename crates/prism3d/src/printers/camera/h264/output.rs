@@ -62,6 +62,7 @@ impl Output {
                 parameters: parameters.clone(),
                 length: *length,
                 frame: data.clone(),
+                jpeg: Default::default(),
             });
         }
         self.pending = Some(Pending { elapsed, key, data });

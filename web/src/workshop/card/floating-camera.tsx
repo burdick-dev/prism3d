@@ -2,6 +2,7 @@ import "./floating-camera.css";
 import { CameraIdentity, CameraPrintOverlay } from "../cameras/camera-overlay";
 import { useCanFloatCamera } from "../cameras/camera-viewport";
 import { useFullScreen } from "../cameras/full-screen";
+import { feedActive } from "../data/camera-stream";
 import type { FleetPrinter } from "../data/fleet-printer";
 import type { Camera } from "../data/printers";
 import { type CameraOverlayView, CameraSurface } from "./camera";
@@ -38,7 +39,7 @@ function Viewer({ printer, light, onDock, camera }: ViewerProps & { camera: Came
               {...placement.move}
             />
             <CameraIdentity printer={printer} />
-            <FloatingControls view={view} onDock={onDock} canZoom={state === "connecting" || state === "live"} />
+            <FloatingControls view={view} onDock={onDock} canZoom={feedActive(state)} />
             <CameraPrintOverlay printer={printer} light={light} />
             <button
               type="button"

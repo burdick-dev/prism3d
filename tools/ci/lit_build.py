@@ -1,0 +1,160 @@
+"""Prove each Lit build gate rejects a broken copy of the sample app.
+
+The gates run in a disposable copy of the web workspace, never in the checkout.
+
+    python3 -m tools.ci.lit_build
+"""
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from tools.process import ROOT, ToolError, exit_status, run
+
+WORKSPACE = (".gitignore", "package.json", "bun.lock", "biome.json", "apps/sample/web", "host/web", "shared/web")
+# The sample's stylesheets import these two from the first web app.
+STYLES = ("web/src/appearance-canvas.css", "web/src/tokens.css")
+SOURCE = "apps/sample/web/src"
+RECORD = f"{SOURCE}/elements/record/record.ts"
+MANIFEST = "apps/sample/web/manifest.json"
+CONFIG = "apps/sample/web/vite.config.ts"
+PROBE = f"{SOURCE}/probe.ts"
+BUILD = ("bun", "run", "build:bare")
+
+
+class StaleGateError(ToolError):
+    """A gate's edit no longer applies, so the gate would pass or fail for the wrong reason."""
+
+    def __init__(self, path: str, text: str) -> None:
+        super().__init__(f"{path} no longer contains {text!r}; update the Lit build gate that edits it")
+        self.path, self.text = path, text
+
+
+@dataclass(frozen=True)
+class Gate:
+    """One broken workspace: the files to write, a command that must still pass, and the one that must fail."""
+
+    label: str
+    files: Mapping[str, str]
+    command: Sequence[str] = BUILD
+    still_passes: Sequence[str] = field(default=())
+
+
+def edited(path: str, text: str, old: str, new: str) -> str:
+    """Replace the one place a gate breaks. A source that has moved on is an error, not a silent no-op."""
+    if text.count(old) != 1:
+        raise StaleGateError(path, old)
+    return text.replace(old, new)
+
+
+def gates(record: str, manifest: str, config: str) -> list[Gate]:
+    """Build every broken workspace from the sample's element, manifest and Vite settings."""
+    sibling = f"{SOURCE}/elements/sibling/probe.ts"
+    twice = json.loads(manifest)
+    twice["elements"] += twice["elements"]
+    # Type-only re-exports would disappear from Vite's output and must still be rejected.
+    private_field = {sibling: "export type PrivateField = string;\n"}
+    return [
+        Gate(
+            "cross-app import",
+            {
+                "apps/sibling/web/src/probe.ts": "export type PrivateRecord = string;\n",
+                PROBE: 'export type { PrivateRecord } from "../../../sibling/web/src/probe";\n',
+            },
+        ),
+        Gate(
+            "another element private source import",
+            {
+                **private_field,
+                f"{SOURCE}/elements/record/probe.ts": 'export type { PrivateField } from "../sibling/probe";\n',
+            },
+        ),
+        Gate(
+            "direct page import of an element",
+            {**private_field, PROBE: 'export type { PrivateField } from "./elements/sibling/probe";\n'},
+        ),
+        # The private method stays in use, so only the template analyzer rejects the binding.
+        Gate(
+            "noncallable Lit template handler",
+            {RECORD: edited(RECORD, record, "@click=${this.select}", "@click=${[123, this.select]}")},
+            still_passes=("bunx", "tsc", "-p", "shared/web"),
+        ),
+        Gate(
+            "tag with the wrong app prefix",
+            {MANIFEST: edited(MANIFEST, manifest, '"tag": "sample-record"', '"tag": "wrong-record"')},
+        ),
+        Gate("duplicate published tag", {MANIFEST: json.dumps(twice)}),
+        Gate("bundled copy of Lit", {CONFIG: edited(CONFIG, config, 'external: ["lit"]', "external: []")}),
+        Gate("TypeScript type mismatch", {PROBE: "export const wrongType: string = 42;\n"}),
+        Gate(
+            "Biome formatting violation",
+            {PROBE: "export const badSpacing      = 42;\n"},
+            command=("bunx", "biome", "ci", "--error-on-warnings", PROBE),
+        ),
+    ]
+
+
+def copy_workspace(source: Path, fixture: Path) -> None:
+    """Copy the web workspace without installed packages or build output."""
+    skipped = shutil.ignore_patterns("node_modules", "dist")
+    for name in (*WORKSPACE, *STYLES):
+        target = fixture / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if (source / name).is_dir():
+            shutil.copytree(source / name, target, ignore=skipped)
+        else:
+            shutil.copyfile(source / name, target)
+
+
+def check_gate(gate: Gate, fixture: Path, env: Mapping[str, str]) -> None:
+    """Break the workspace, require the gate's command to fail, and put the workspace back."""
+    before = {name: (fixture / name).read_text() if (fixture / name).exists() else None for name in gate.files}
+    try:
+        for name, text in gate.files.items():
+            (fixture / name).parent.mkdir(parents=True, exist_ok=True)
+            (fixture / name).write_text(text)
+        if gate.still_passes:
+            run(gate.still_passes, cwd=fixture, env=env, capture=True)
+        if run(gate.command, cwd=fixture, env=env, capture=True, check=False).returncode == 0:
+            raise ToolError(f"Unexpected pass: {gate.label}")
+    finally:
+        for name, original in before.items():
+            if original is None:
+                (fixture / name).unlink()
+            else:
+                (fixture / name).write_text(original)
+    print(f"Rejected: {gate.label}")
+
+
+def check(source: Path = ROOT) -> None:
+    """Build the copied workspace, reject each broken one, then build it again unbroken."""
+    env = {**os.environ, "CI": "1", "NO_COLOR": "1"}
+    broken = gates(*((source / name).read_text() for name in (RECORD, MANIFEST, CONFIG)))
+    with tempfile.TemporaryDirectory() as directory:
+        fixture = Path(directory)
+        copy_workspace(source, fixture)
+        # Biome reads .gitignore only inside a repository.
+        run(["git", "init", "-q"], cwd=fixture)
+        run(["bun", "install", "--frozen-lockfile"], cwd=fixture, env=env)
+        run(BUILD, cwd=fixture, env=env)
+        run(["bunx", "biome", "ci", "--error-on-warnings", "apps", "host", "shared"], cwd=fixture, env=env)
+        for gate in broken:
+            check_gate(gate, fixture, env)
+        run(BUILD, cwd=fixture, env=env)
+
+
+def main(argv: Sequence[str]) -> int:
+    """Return the exit status for the command line."""
+    if argv:
+        print("Usage: python3 -m tools.ci.lit_build", file=sys.stderr)
+        return 2
+    return exit_status(check)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

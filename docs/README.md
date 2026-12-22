@@ -6,6 +6,7 @@ These documents tell a developer how to work in the repository. They are not a p
 - [Rust](development/rust.md) and [TypeScript](development/typescript.md) are the coding guides, and [code structure](development/code-structure.md) is how code is laid out.
 - [Testing](development/testing.md) covers how a test is written and how a reviewer judges one.
 - [CI and tooling](development/ci.md) covers the checks, how to run them, and how workflows and build scripts are written.
+- [In-process module contracts](development/module-contracts.md) documents versioned Rust boundaries and links to the inventory of current crossings.
 - [Public alpha packages](guides/alpha.md) covers GHCR images and charts, Compose downloads and the first publication checklist.
 - [ADRs](adr/README.md) record a decision that later code has to follow.
 - [Design mandates](design/README.md) record how the workshop must behave. They are not a visual design.

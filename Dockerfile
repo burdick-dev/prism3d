@@ -135,7 +135,7 @@ FROM runtime AS printer-service
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
-COPY docker/entrypoint.sh /entrypoint.sh
+COPY deploy/container/entrypoint.sh /entrypoint.sh
 COPY --link --from=printer-rust /src/target/release/prism3d /usr/local/bin/
 COPY --from=web /src/web/dist /app/web/dist
 COPY --from=filaments /out/ /usr/share/prism3d/

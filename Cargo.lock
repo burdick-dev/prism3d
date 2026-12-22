@@ -4925,6 +4925,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "prism3d-contracts"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "prism3d-home-assistant"
 version = "0.1.0"
 dependencies = [

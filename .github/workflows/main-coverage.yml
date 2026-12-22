@@ -43,7 +43,7 @@ jobs:
           bun install --frozen-lockfile
           bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage
       - name: Count untested screens at zero
-        run: bun scripts/web-coverage.ts web/coverage/lcov.info coverage/lcov.info
+        run: python3 -m tools.ci.coverage.web_lcov web/coverage/lcov.info coverage/lcov.info
       - name: Publish coverage
         uses: ./.github/actions/publish-coverage
         with:

@@ -1,0 +1,15 @@
+[package]
+name = "prism3d-contracts"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Versioned in-process boundaries between Prism3D data owners."
+
+[dependencies]
+chrono = { version = "0.4", default-features = false }
+thiserror = "2"
+uuid = "1.29.3"
+
+[lints]
+workspace = true

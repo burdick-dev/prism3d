@@ -62,7 +62,7 @@ Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/iss
 | `crates/project-service`: reusable location management and filesystem and S3 operations in `library/settings` and `library/storage` | `storage/service` | Storage library |
 | `crates/project-service`: plate preparation identified in [#568](https://github.com/burdick-dev/prism3d/issues/568) | `apps/production/service` | same Production library |
 | `crates/test-support` | `shared/test-support` | `test-support` |
-| What one service offers another, and the stand-ins tests use for it | `shared/contracts` | `prism3d-contracts` |
+| `crates/contracts`: what one service offers another, and the stand-ins tests use for it | `shared/contracts` | `prism3d-contracts` |
 
 - Each release builds one application executable. The service entries above are independently testable libraries, not processes. A module receives the contracts it needs, never another module's database pool.
 - The printer service implements [Machines](../adr/0010-running-services.md#machines-and-capabilities). The app folder and product still use **Printers**. Model equipment identity and availability once, not once per process it can perform.

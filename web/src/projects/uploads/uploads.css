@@ -22,12 +22,12 @@
   overflow-wrap: anywhere;
 }
 
-.project-panel p.upload-recovered {
+.design-workspace .project-panel p.upload-recovered {
   color: var(--status-finished);
   font: var(--type-body-strong);
 }
 
-.project-panel p:is(.upload-blocked, .upload-soon) {
+.design-workspace .project-panel p:is(.upload-blocked, .upload-soon) {
   color: var(--danger);
   font: var(--type-body-strong);
 }

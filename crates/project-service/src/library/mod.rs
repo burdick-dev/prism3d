@@ -101,7 +101,10 @@ impl Library {
 // lease and timeout. Text fields, plans and archive expansion stay bounded.
 fn uploads() -> Router<Library> {
     Router::new()
-        .route("/api/projects/artifacts", post(artifacts::upload))
+        .route(
+            "/api/projects/artifacts",
+            post(artifacts::upload).get(artifacts::lifecycle::list),
+        )
         .route("/api/projects/library", post(intake::listing))
         .route("/api/projects/library/local", post(intake::local))
         .route("/api/projects/library/{id}/files", post(files::save))
@@ -115,6 +118,12 @@ fn public_routes() -> Router<Library> {
         .route(
             "/api/projects/artifacts/{id}/original",
             get(artifacts::original),
+        )
+        .route(
+            "/api/projects/artifacts/{id}/retention",
+            get(artifacts::lifecycle::show)
+                .put(artifacts::lifecycle::decide)
+                .layer(DefaultBodyLimit::max(4096)),
         )
         .route("/api/projects/library", get(list))
         .merge(grouped::routes())

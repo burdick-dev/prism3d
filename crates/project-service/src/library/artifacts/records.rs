@@ -5,6 +5,7 @@ use sqlx::{PgExecutor, PgPool, PgTransaction};
 use uuid::Uuid;
 
 use super::inspect::Plate;
+use super::lifecycle::State;
 use crate::library::original::{Original, StagedFile};
 use crate::library::{ApiError, store};
 
@@ -23,13 +24,21 @@ pub(in crate::library) struct Artifact {
 pub(super) async fn get(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Artifact, ApiError> {
     sqlx::query_as(
         "select id, profile_id, location_id, origin, scope, kind, original, plates
-         from project_artifacts where profile_id=$1 and id=$2",
+         from project_artifacts where profile_id=$1 and id=$2 and exists (
+             select from project_artifact_retention where artifact_id=$2 and state<>'removed')",
     )
     .bind(profile)
     .bind(id)
     .fetch_optional(pool)
     .await?
     .ok_or(ApiError(StatusCode::NOT_FOUND, "Artifact not found."))
+}
+
+#[derive(sqlx::FromRow)]
+struct Saved {
+    #[sqlx(flatten)]
+    artifact: Artifact,
+    state: State,
 }
 
 pub(super) struct Receipt {
@@ -44,23 +53,32 @@ impl Receipt {
         db: impl PgExecutor<'a>,
         original: &Original,
     ) -> Result<Option<Artifact>, ApiError> {
-        let saved: Option<Artifact> = sqlx::query_as(
-            "select id, profile_id, location_id, origin, scope, kind, original, plates
-             from project_artifacts where profile_id=$1 and upload_id=$2",
+        let saved: Option<Saved> = sqlx::query_as(
+            "select id, profile_id, location_id, origin, scope, kind, original, plates, state
+             from project_artifacts join project_artifact_retention on artifact_id=id
+             where profile_id=$1 and upload_id=$2",
         )
         .bind(self.profile_id)
         .bind(self.upload_id)
         .fetch_optional(db)
         .await?;
-        if let Some(artifact) = &saved
-            && (artifact.location_id != self.location_id || artifact.original.0 != *original)
-        {
+        let Some(Saved { artifact, state }) = saved else {
+            return Ok(None);
+        };
+        if artifact.location_id != self.location_id || artifact.original.0 != *original {
             return Err(ApiError(
                 StatusCode::CONFLICT,
                 "This upload ID was used for another file or location.",
             ));
         }
-        Ok(saved)
+        // A delayed retry must not bring back a file its owner discarded.
+        if matches!(state, State::Discarded | State::Removed) {
+            return Err(ApiError(
+                StatusCode::GONE,
+                "This upload was discarded or expired. Choose the file again to start a new one.",
+            ));
+        }
+        Ok(Some(artifact))
     }
 
     pub async fn claim(

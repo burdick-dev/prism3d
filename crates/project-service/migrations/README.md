@@ -180,3 +180,9 @@ the package. Existing holds keep their state and a null plate number, even
 on multi-plate packages. Stop older Projects writers before upgrading: they
 cannot distinguish two plates on the same input when applying a transition.
 No bytes move and no print, queue entry or new hold is inferred.
+
+Migration 28 adds the discard time and the start of the unused period to
+private uploads, and the `project_artifact_retention` view that derives
+whether each one can still be used. Existing uploads get a full 30 days from
+the upgrade. Stop older Projects writers first: they ignore a discard. No
+rows or bytes are deleted.

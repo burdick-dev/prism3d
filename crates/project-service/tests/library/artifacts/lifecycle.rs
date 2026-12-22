@@ -291,7 +291,7 @@ async fn a_hold_waits_for_a_discard_and_then_refuses() {
     assert!(matches!(result, Err(Error::Unavailable)));
 }
 
-async fn wait_for_lock(api: &Api) {
+pub(super) async fn wait_for_lock(api: &Api) {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let waiting: bool = sqlx::query_scalar(

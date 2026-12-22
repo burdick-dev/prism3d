@@ -71,6 +71,19 @@ test("Workspace leads to an empty list", async () => {
   await user.click(await screen.findByRole("link", { name: "Print uploads" }));
   expect(await screen.findByText("No print uploads yet.")).toBeTruthy();
   expect(document.title).toContain("Workspace");
+  expect(await heading("Your print uploads")).toBe(document.activeElement as HTMLElement);
+});
+
+test("returning to the tab hides the old list until the profile is confirmed", async () => {
+  const { api } = open(list(bracket), "/workspace/uploads");
+  const row = await screen.findByRole("link", { name: "bracket.gcode" });
+  const reply = Promise.withResolvers<ReturnType<typeof list>>();
+  api.route(read, () => reply.promise);
+  fireEvent.focus(window);
+  await waitFor(() => expect(screen.queryByRole("link", { name: "bracket.gcode" })).toBeNull());
+  expect(row.isConnected).toBe(true);
+  reply.resolve(list());
+  expect(await screen.findByText("No print uploads yet.")).toBeTruthy();
 });
 
 test("discarding asks first, can be cancelled and can be undone", async () => {

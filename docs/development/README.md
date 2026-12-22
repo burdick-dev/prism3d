@@ -174,11 +174,11 @@ Projects checks for files to remove five minutes after it starts and then every 
 Cleanup only considers hashes that Projects recorded. It never lists a bucket or folder to look for unknown content, so other objects in a bucket are left alone. For each location it:
 
 1. Skips the location if storage doesn't answer or a transfer is using it. The entry waits for the next pass.
-2. Takes the location row exclusively. Every writer and every new reference holds that row until it commits, so nothing can start using a file halfway through. Two S3 addresses can name the same bucket, so all S3 locations are locked and checked together.
+2. Takes the location row exclusively. Every writer and every new reference holds that row until it commits, so nothing can start using a file halfway through. Two S3 addresses can name the same bucket, so all S3 locations are locked and checked together, and nobody can add a location until the deletion ends.
 3. Keeps every hash that a revision or upload there still uses. One unreadable manifest keeps everything.
-4. Deletes the rest, then clears the entries. Deleting a file that is already gone succeeds, so an interrupted pass can simply run again.
+4. Deletes the rest, then clears the entries. Deleting a file that is already gone succeeds, so an interrupted pass can simply run again. On shutdown the service finishes the current pass first.
 
-On a server folder it also removes `.pending-` files older than 24 hours from the top of the folder. Removing a storage location drops its entries and leaves its files where they are. Several Projects instances on **one** database can run cleanup safely.
+On a server folder it also removes `.pending-` files older than 24 hours from the top of the folder. It leaves project working folders alone, because people edit those. Removing a storage location drops its entries and leaves its files where they are. Several Projects instances on **one** database can run cleanup safely.
 
 **Give every installation its own bucket or folder.** Content is stored by its hash, so a second installation, or a restored copy of the database that still points at the same bucket, can remove files the other one uses.
 

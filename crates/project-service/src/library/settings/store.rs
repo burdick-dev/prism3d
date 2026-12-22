@@ -125,11 +125,21 @@ pub(in crate::library) async fn reserve(
 }
 
 /// Shut out every writer until this transaction ends, or return None if one is
-/// busy. Two S3 addresses can name the same bucket, so take those together.
+/// busy. Two S3 addresses can name the same bucket, so take those together and
+/// let nobody register another one meanwhile. That needs the table lock: row
+/// locks only cover locations that already exist.
 pub(in crate::library) async fn try_exclusive(
     tx: &mut PgTransaction<'_>,
     id: Uuid,
 ) -> Result<Option<Vec<Uuid>>, ApiError> {
+    let table = sqlx::query("lock table project_storage_locations in share mode nowait")
+        .execute(&mut **tx)
+        .await;
+    match table {
+        Ok(_) => (),
+        Err(error) if busy(&error) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    }
     let locked = sqlx::query_scalar(
         "select id from project_storage_locations where id=$1 or (root is null and exists (
              select from project_storage_locations where id=$1 and root is null))

@@ -148,6 +148,18 @@ async fn cleanup_waits_for_a_writer_anywhere_the_bucket_might_be_shared() {
     .await
     .unwrap();
     writer.commit().await.unwrap();
+    // A third address could be registered with the same bytes meanwhile.
+    let mut registering = pool.begin().await.unwrap();
+    sqlx::query(
+        "insert into project_storage_locations(name,kind,root,root_id)
+         values ('New','filesystem','New',gen_random_uuid())",
+    )
+    .execute(&mut *registering)
+    .await
+    .unwrap();
+    api.cleanup.pass().await;
+    assert_eq!(waiting(api).await, 1);
+    registering.rollback().await.unwrap();
     api.cleanup.pass().await;
     assert_eq!(object_keys(&case.storage).await, [blob_key(TOOLPATH)]);
     assert_eq!(waiting(api).await, 0);
@@ -202,6 +214,36 @@ async fn an_unreadable_record_keeps_everything_at_its_location() {
     assert_eq!(object_keys(&case.storage).await, all);
     assert_eq!(waiting(api).await, 1);
     case.assert_removed().await;
+}
+
+#[tokio::test]
+async fn nobody_can_register_a_bucket_or_stop_the_service_in_the_middle_of_a_deletion() {
+    let storage = Rustfs::start().await;
+    let (relay, task, deleting, resume) =
+        settings::gated_rustfs_relay(storage.server.endpoint.clone(), reqwest::Method::DELETE)
+            .await;
+    let config = storage.config_at(&relay);
+    let case = Case::start_on(storage, config).await;
+    let (api, pool) = (&case.api, case.api.pool());
+    age(api, case.id, 720).await;
+    let cleanup = api.cleanup.clone();
+    let pass = tokio::spawn(async move { cleanup.pass().await });
+    tokio::time::timeout(Duration::from_secs(10), deleting.notified())
+        .await
+        .unwrap();
+    let register = sqlx::query(
+        "insert into project_storage_locations(name,kind,root,root_id)
+         values ('New','filesystem','New',gen_random_uuid())",
+    )
+    .execute(pool);
+    let (registered, ()) = tokio::join!(register, async {
+        super::lifecycle::wait_for_lock(api).await;
+        resume.notify_one();
+    });
+    registered.unwrap();
+    pass.await.unwrap();
+    assert_eq!(waiting(api).await, 0);
+    task.abort();
 }
 
 #[tokio::test]

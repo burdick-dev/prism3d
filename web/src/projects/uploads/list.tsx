@@ -7,10 +7,12 @@ import { ProjectLink } from "../project-link";
 import { Aside, UploadPage } from "./frame";
 import { status } from "./status";
 
-export function UploadList({ uploads, scope, point }: PrintUploads & { point?: ReturnPoint }) {
+type Props = PrintUploads & { point?: ReturnPoint; focus: boolean };
+
+export function UploadList({ uploads, scope, point, focus }: Props) {
   useReturnFocus(point, true);
   return (
-    <UploadPage title="Your print uploads">
+    <UploadPage title="Your print uploads" focus={focus}>
       <section className="card project-panel" aria-label="Uploads">
         {uploads.length ? (
           <ul className="upload-list">

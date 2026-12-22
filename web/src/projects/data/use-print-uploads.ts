@@ -1,18 +1,22 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Attempt, type Change, changeUpload, getUploads, sendUpload } from "./print-uploads";
+import { useRecheck } from "./use-recheck";
 
 const key = ["print-uploads"] as const;
 
 export function usePrintUploads() {
-  return useQuery({
-    queryKey: key,
+  const { hidden, check } = useRecheck();
+  const query = useQuery({
+    queryKey: [...key, check],
     queryFn: ({ signal }) => getUploads(signal),
     networkMode: "always",
-    // Another tab can sign in as someone else, and a deadline can pass.
-    refetchOnMount: "always",
-    refetchOnWindowFocus: "always",
+    // Keep an upload in progress mounted while checking who is signed in.
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     gcTime: 0,
   });
+  return { query, concealed: hidden || query.isPlaceholderData };
 }
 
 // Wait for the new list before reporting a result, even after a failure: the

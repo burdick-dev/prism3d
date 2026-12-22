@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use sqlx::types::Json;
 use sqlx::{PgPool, PgTransaction};
+use tokio::sync::oneshot;
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use uuid::Uuid;
 
@@ -68,12 +69,16 @@ pub(super) async fn stored(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), A
 pub struct Cleanup(pub(super) Library);
 
 impl Cleanup {
-    pub async fn run(self) {
+    /// Runs until `stop` is dropped, then finishes the current pass. Ending it
+    /// halfway would release the locks while storage may still be deleting.
+    pub async fn run(self, mut stop: oneshot::Receiver<()>) {
         let mut ticks = interval_at(Instant::now() + START_DELAY, PERIOD);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
-            ticks.tick().await;
-            self.pass().await;
+            tokio::select! {
+                _ = &mut stop => return,
+                _ = ticks.tick() => self.pass().await,
+            }
         }
     }
 

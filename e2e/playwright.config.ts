@@ -2,6 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
+  // Bun runs the unit tests of the helpers here; they are not browser scenarios.
+  testIgnore: "**/__tests__/**",
   globalSetup: "./global-setup.ts",
   timeout: 30_000,
   use: {

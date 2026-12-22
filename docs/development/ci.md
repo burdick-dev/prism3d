@@ -6,34 +6,66 @@ Report the command, the result, and what it did not cover. A missing toolchain i
 
 ## Tooling languages
 
-Each kind of code has one language. Do not introduce another.
+Each kind of code has one language and one place. Do not introduce another.
 
-| Code | Language | Tests |
-| --- | --- | --- |
-| Services and libraries under `crates/` | Rust ([guide](rust.md)) | `cargo test` |
-| Web apps, and the Playwright scenarios and fixtures under `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
-| Build, CI and release tooling with logic, under `scripts/` | Python | `unittest` files named `*_test.py` under `scripts/__tests__/` |
-| Thin wrappers around `docker`, `helm` or `kubectl`, and scripts that run inside an image | POSIX `sh` | A shell or Python test under `scripts/__tests__/` when the script decides anything |
+| Code | Where | Language | Tests |
+| --- | --- | --- | --- |
+| Services and libraries | `crates/` | Rust ([guide](rust.md)) | `cargo test` |
+| Web apps, and the Playwright scenarios and their fixtures | `web/`, `apps/*/web/`, `host/web/`, `shared/web/`, `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
+| Build, CI and release tooling that runs on a runner or a developer's machine | `tools/` | Python | `unittest` files named `*_test.py` in a `tests/` folder beside the code |
+| What runs or is read inside a container | `deploy/container/` | POSIX `sh` | A Python test under `tools/` that runs the script with stand-in commands |
+| Wrappers of a few lines that start Compose or Playwright | `e2e/run*.sh`, `.agents/` | POSIX `sh` | None while they decide nothing |
 
-- TypeScript is for the web apps and their browser tests. Do not add a TypeScript tooling script or tooling test. Port an existing one under `scripts/` to Python when a change would rewrite most of it.
+- TypeScript is for the web apps and their browser tests. Do not write tooling in it.
 - Python is for tooling only. It never tests or probes product behavior ([which suite proves it](testing.md#which-suite-proves-it)), and nothing under `crates/` or `web/` depends on it.
-- A shell script that parses structured data, keeps state across steps or grows branches that need tests is a Python script.
-- Nothing in `scripts/` ships in a release image except what the Dockerfile copies by name.
+- Shell is for a container that has no Python, or for a wrapper with nothing to decide. A script that parses data, keeps state across steps or has a branch worth testing is Python under `tools/`.
+- Do not add a `scripts/` folder or a loose script at the root. New tooling goes in the area of `tools/` it belongs to.
+
+Two files predate this layout and stay where they are until the catalog build replaces them: `scripts/filaments.ts`, which a Bun build stage runs, and `docker/fetch-catalog.sh`.
+
+### What is in `tools/`
+
+| Area | Holds |
+| --- | --- |
+| `tools/ci/` | What every pull request runs: the change filter, the `Repository` gate, migration numbers, attribution, Rust shards, the [ratchet](#ratchet), and coverage under `tools/ci/coverage/` |
+| `tools/packaging/` | Checks of the Compose and Helm packages under `deploy/` |
+| `tools/release/` | Staging the alpha downloads and publishing to GHCR |
+| `tools/profiling/` | Turning a `perf` recording into the profile Repowise receives |
+| `tools/process.py`, `tools/repowise.py`, `tools/workflows.py` | Running commands, the Repowise client, and reading workflow files as data |
+
+`deploy/charts/` holds the Helm charts, each with the proxy and health files it loads. `deploy/container/` holds what a container runs or reads.
 
 ### Python
 
-- Target Python 3.11 or later. Use the standard library only. A third-party package needs a reason in the pull request and a pinned version.
-- Annotate every function's parameters and return type. Prefer `pathlib`, `subprocess.run` with an argument list and `check=True`, and `argparse` for more than one argument. Never build a shell command by joining strings.
-- Keep the logic in functions a test can import. `main` parses arguments, calls them and returns the exit status.
-- Exit non-zero with one line that says what failed and where. Do not print a traceback for an expected failure.
-- A script that can publish, delete or contact a service outside the runner says so in its first line, and only a workflow calls its write commands.
-- Its tests follow [the testing guide](testing.md), including [values, not text](testing.md#assert-on-values-not-text): assert the plan, the exit status or the files written, not captured output.
+- Target Python 3.11.4 or later. Use the standard library only. A third-party package needs a reason in the pull request and a pinned version. Read YAML by asking `yq` or the tool itself for JSON.
+- Run a module from the repository root as `python3 -m tools.<area>.<name>`. Each has `main(argv) -> int`.
+- Annotate every function's parameters and return type. `ruff check`, `ruff format --check` and `mypy --strict` pass with the settings in `pyproject.toml`.
+- Keep deciding apart from doing. A decision is a function that takes parsed data and returns typed problems: a frozen dataclass or an enum, not a string. The code that runs `docker`, `helm` or `git` stays thin and calls it.
+- Run commands through `tools.process` with an argument list. Never build a shell command by joining strings.
+- An expected failure is a typed exception or a returned problem. `main` prints one line that says what failed and where, and returns non-zero. Do not print a traceback for one.
+- A module that can publish, delete, start containers or contact a service outside the runner says so in its first line. Only a workflow calls a write command.
+- Clean up what a module creates, including Compose projects, clusters and temporary directories, in `try`/`finally` or a context manager. Use a unique project name and never an existing workshop, cluster context or volume.
+- Its tests follow [the testing guide](testing.md), including [values, not text](testing.md#assert-on-values-not-text): assert the typed problem, the exit status or the files written, not captured output. Unit tests need no Docker, cluster or network.
 
 ### Shell
 
 - Start with `#!/bin/sh` and `set -eu`. The `scripts` check runs `sh -n` and ShellCheck on every script.
-- Quote every expansion. Remove what the script creates with a `trap`, including Compose projects and temporary directories.
-- A script that starts containers uses its own project name and never an existing workshop, cluster context or volume.
+- Quote every expansion, and remove what the script creates with a `trap`.
+
+### Ratchet
+
+`python3 -m tools.ci.ratchet source` and `python3 -m tools.ci.ratchet clippy` hold rules that existing code does not meet yet. [The budget](../../tools/ci/ratchet.txt) lists, per rule and file, how many are allowed. An entry may only go down.
+
+| Rule | Counts | Limit |
+| --- | --- | --- |
+| `lines` | Lines in a source file | The [file limits](code-structure.md#limits) |
+| `text-assert` | Assertions that search text ([values, not text](testing.md#assert-on-values-not-text)) | 0 |
+| `as-unknown-as` | `as unknown as` in production web code | 0 |
+| `clippy::…` | Clippy lints the [Rust guide](rust.md) names, on production code: `unwrap_used`, `panic`, `todo`, `unimplemented`, `dbg_macro`, `print_stdout`, `print_stderr`, the four lossy cast lints, `map_err_ignore`, `allow_attributes` and `allow_attributes_without_reason` | 0 |
+
+- A file over a limit with no entry fails. Nothing adds an entry: fix the code.
+- A file above its entry fails. A file below its entry also fails until the entry is lowered, so the budget cannot hold slack. `--update` lowers and removes entries; it never raises one.
+- `text-assert` matches by pattern. A line that is one of the two cases the testing guide allows carries a comment with `allow-text-assert:` and the reason.
 
 ## Writing workflows
 
@@ -50,7 +82,8 @@ Each kind of code has one language. Do not introduce another.
 
 ## What review rejects
 
-- A new tooling script or tooling test in TypeScript, or Python used to test product behavior.
+- Tooling in TypeScript, tooling outside `tools/`, or Python used to test product behavior.
+- A shell script with logic that could run on a runner, or a new entry or a raised count in the ratchet budget.
 - Logic in a workflow step with no test that runs it.
 - A test that reads a workflow, Dockerfile or script as text and searches it.
 - An action or tool referenced by a tag or branch.
@@ -67,10 +100,10 @@ The Repository workflow runs on pull requests. A new run cancels the previous ru
 The checks are:
 
 - `changes`: selects the suites and checks for duplicate migration numbers before Rust builds or E2E start
-- `scripts`: `sh -n` and ShellCheck on the repository scripts, and `scripts/size-budget.sh`
-- `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app, the behavioral tests, and `scripts/`, and `tsc` on the behavioral tests
-- `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), and the tests under `cargo llvm-cov`
-- `web`: the existing `web/` tests and builds, plus `bun run test:elements` with coverage and `bun run build:bare` from the root
+- `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); and the [package checks](#package-checks) that only render configuration: `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. The recovery check runs in `e2e`. No job runs the telemetry check or the Helm sandbox
+- `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
+- `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), the Clippy [ratchet](#ratchet), and the tests under `cargo llvm-cov`
+- `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps); from the root, `bun run test:elements` with coverage, `bun run build:bare`, and `python3 -m tools.ci.lit_build`, which proves each Lit build gate rejects a broken copy of the sample
 - `e2e`: the Playwright scenarios against the Compose sandbox
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow
 
@@ -80,7 +113,7 @@ Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vu
 
 `Repository` is the final GitHub Actions check for this workflow. It runs even if a dependency fails and checks every job against the change filter. A failure, cancellation or unexpected skip blocks it. When adding a job, include it in `repository.needs` and account for any intentional skips. CodeQL, CodeRabbit and Repowise checks are independent. Do not weaken any checks to land a change.
 
-Run `python3 scripts/check_migration_numbers.py` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. Each service has its own numbering, but [Filament's shared and standalone migrations](../../crates/filament-service/migrations/README.md) reserve numbers together. If two files collide, renumber only the new, unshipped migration. This check does not replace the database tests.
+Run `python3 -m tools.ci.migration_numbers` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. Each service has its own numbering, but [Filament's shared and standalone migrations](../../crates/filament-service/migrations/README.md) reserve numbers together. If two files collide, renumber only the new, unshipped migration. This check does not replace the database tests.
 
 In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the application suites. The `rust` and `web` checks still report success. Changes under `web/`, `apps/*/web/`, `host/web/`, `shared/web/`, or to the root Bun workspace, Biome configuration, bare-host tests or web-only coverage script select web tests, not Rust. A workflow, the coverage publishing action, `codecov.yml` or an empty diff selects both suites. Other non-documentation files select Rust. These rules do not determine which tests to run locally.
 
@@ -95,7 +128,7 @@ Fetch the base and inspect the full PR diff (`git diff --name-status origin/main
 | Documentation or agent instructions | Verify links, examples and consistency with the behavior described. |
 | GitHub Actions or Codecov configuration | Run actionlint for workflows, validate changed configuration and exercise affected workflow or coverage tests. For job conditions, check success, failure, cancellation and intentional skips. |
 | Dockerfile or Compose | Validate affected Compose configurations, build the affected targets and smoke-test the changed behavior. For caching, check [which builds rerun](#e2e-build-cache) and compare release binaries when they should be unchanged. |
-| Scripts or CI tooling | Run the relevant script tests and linters, such as ShellCheck, `bun test scripts` or `python3 -B -m unittest discover -s scripts/__tests__ -p '*_test.py'`. |
+| Tooling under `tools/` | Run `ruff check tools`, `ruff format --check tools`, `uvx mypy==2.5.0` and `python3 -B -m unittest discover -s tools -t . -p '*_test.py'`. For a shell script, run ShellCheck and the Python test that runs it. |
 | Rust or web code | Run affected tests and lint checks, plus type checking for web changes. Collect [LCOV](#coverage) for coverage-eligible code. |
 | Shared libraries, dependencies or build inputs | Check affected consumers. Widen the test selection when the impact cannot be isolated. |
 | Playwright scenarios or browser behavior | Type-check and run the affected scenarios against the disposable sandbox. |
@@ -133,11 +166,11 @@ Use the same command with `assisted` instead of `automatic` for manual timing, t
 
 ### Package checks
 
-From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernetes 1.33 support, `jq`, Mike Farah's `yq` v4 and OpenSSL. These [alpha deployments](../guides/deployment.md) are separate from the Testcontainers databases used by `cargo test`.
+From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernetes 1.33 support, Mike Farah's `yq` v4 and OpenSSL. These [alpha deployments](../guides/deployment.md) are separate from the Testcontainers databases used by `cargo test`.
 
-- `sh scripts/check-filament-deployment.sh` and `sh scripts/check-workshop-deployment.sh` validate Compose, lint and render the charts, check profile combinations, private ports, mounts, origin and Secret references, and reject incompatible settings. They do not contact a cluster.
-- `sh scripts/check-health-telemetry.sh` runs the pinned collector against synthetic HTTP failures and a private HTTPS OTLP receiver. No real collector is needed.
-- `sh scripts/check-package-recovery.sh` builds local images. With current builds already available, use `sh scripts/check-package-recovery.sh --images PRINTER_IMAGE FILAMENT_IMAGE`. Both runs use new, isolated Compose projects, replay the shipped workshop `0001` and standalone `0000` baselines, check inventory backfills and label codes through Caddy, recreate containers, restore a dump into an empty database and verify wrong-mode and forged-header denial. This checks schema upgrades, not a previously published image.
+- `python3 -m tools.packaging.filament` and `python3 -m tools.packaging.workshop` validate Compose, lint and render the charts, check profile combinations, private ports, mounts, origin and Secret references, and reject incompatible settings. They do not contact a cluster.
+- `python3 -m tools.packaging.health_telemetry` runs the pinned collector against synthetic HTTP failures and a private HTTPS OTLP receiver. No real collector is needed.
+- `python3 -m tools.packaging.recovery` builds local images. With current builds already available, use `python3 -m tools.packaging.recovery --images PRINTER_IMAGE FILAMENT_IMAGE`. Both runs use new, isolated Compose projects, replay the shipped workshop `0001` and standalone `0000` baselines, check inventory backfills and label codes through Caddy, recreate containers, restore a dump into an empty database and verify wrong-mode and forged-header denial. This checks schema upgrades, not a previously published image.
 
 Only with permission to create a disposable cluster, run the following **local Docker** test. It requires `kind` with Kubernetes 1.33 or later, `kubectl` and Docker with `save --platform`. Use non-`latest` local tags. The script creates a fresh single-node cluster with its own kubeconfig, never uses a current cluster, and removes the test cluster on exit. It installs both products in separate namespaces, tests an upgrade and restores into new Postgres instances with fresh claims. It checks database readiness with and without application ownership and exercises workshop ingress while Filament and Projects are unavailable and as they recover. It does not install a TLS controller or contact phones, printers or Home Assistant.
 
@@ -148,7 +181,7 @@ docker tag alpha-filament filament:alpha
 docker tag alpha-projects projects:alpha
 docker pull caddy:2-alpine
 docker pull postgres:17-alpine
-sh scripts/check-helm-sandbox.sh --create-kind prism3d:alpha filament:alpha projects:alpha
+python3 -m tools.packaging.helm_sandbox --create-kind prism3d:alpha filament:alpha projects:alpha
 ```
 
 A test must not talk to a live workshop.
@@ -209,7 +242,7 @@ To compare CI timings, record the image build, combined sandbox and browser setu
 
 ## Rust coverage shards
 
-[The shard script](../../scripts/rust_shards.py) reads the workspace's test targets from Cargo. Shards are balanced by CI runtime, so a shard can run tests from more than one service.
+[The shard tool](../../tools/ci/rust_shards.py) reads the workspace's test targets from Cargo. Shards are balanced by CI runtime, so a shard can run tests from more than one service.
 
 | Shard | Targets |
 | --- | --- |
@@ -230,9 +263,9 @@ For normal local development use `cargo test`. To reproduce the PR split with `l
   export CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_INCREMENTAL=0
   inputs=$(mktemp -d)
   for shard in prism3d projects filament interfaces; do
-    python3 scripts/rust_shards.py "$shard" "$inputs"
+    python3 -m tools.ci.rust_shards "$shard" "$inputs"
   done
-  python3 scripts/rust_shards.py report "$inputs"
+  python3 -m tools.ci.rust_shards report "$inputs"
 )
 ```
 
@@ -244,14 +277,14 @@ On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) 
 
 The `coverage` job checks every expected LCOV file before uploading any of them. It waits for Codecov to merge the `rust` and/or `web` uploads for this commit, run and attempt before calling `send-notifications`. `manual_trigger` keeps Codecov from judging an incomplete upload. Codecov must not wait for other CI checks because `Repository` waits for Codecov.
 
-On PRs, [the coverage check](../../scripts/codecov.ts) uses the PR head SHA, not GitHub's temporary merge commit:
+On PRs, [the coverage check](../../tools/ci/coverage/codecov.py) uses the PR head SHA, not GitHub's temporary merge commit:
 
 - Require a fresh, successful `codecov/patch` check or commit status from Codecov. The target is 95% of changed lines.
 - Check the processed commit's combined Rust and web totals against the 95% project target in `codecov.yml`, even when Codecov does not post a `codecov/project` status.
 - A flag whose job did not run, such as `rust` on a web-only change, carries its last result forward.
 - Documentation-only PRs skip coverage. Otherwise, each wait times out after three minutes and fails the job. Re-run `coverage` after a service outage to upload fresh reports from the retained artifacts.
 
-Web coverage combines the Bun reports for `web/src`, `apps/*/web/src`, `host/web/src` and `shared/web/src` under the existing web flag. `bun test --coverage` reports only the files a test imports, so `scripts/web-coverage.ts` adds untested sources at zero. Integration tests count toward Rust coverage. The Playwright scenarios do not count toward either.
+Web coverage combines the Bun reports for `web/src`, `apps/*/web/src`, `host/web/src` and `shared/web/src` under the existing web flag. `bun test --coverage` reports only the files a test imports, so `tools.ci.coverage.web_lcov` adds the rest at zero. A screen without a test lowers coverage rather than disappearing from the report. Integration tests count toward Rust coverage. The Playwright scenarios do not count toward either.
 
 For local patch coverage, use the flags and exclusions in [`codecov.yml`](../../codecov.yml) to identify eligible lines added or changed by the PR. Run the relevant tests with LCOV and compare the changed lines against the reports. At least 95% must be covered. If the selection misses changed code, expand it; a missing report or untested file is not an exemption. A passing test count or Playwright run is not coverage evidence.
 
@@ -263,7 +296,7 @@ To collect full local reports when needed:
 cargo llvm-cov --workspace --lcov --output-path lcov.info
 (cd web && bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage)
 bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage
-bun scripts/web-coverage.ts web/coverage/lcov.info coverage/lcov.info
+python3 -m tools.ci.coverage.web_lcov web/coverage/lcov.info coverage/lcov.info
 ```
 
 Do not lower the thresholds in `codecov.yml` to land a change. Add the test.
@@ -279,7 +312,7 @@ The required `Repository` check also evaluates each changed production file sepa
 | From 90% to below 95% | Keep at least its previous coverage |
 | At least 95% | 95% |
 
-[The file check](../../scripts/file-coverage.ts) compares the tested merge tree with the PR base. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/burdick-dev/prism3d/issues/574) tracks existing files below 90%.
+[The file check](../../tools/ci/coverage/file_floors.py) compares the tested merge tree with the PR base. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/burdick-dev/prism3d/issues/574) tracks existing files below 90%.
 
 The check covers Rust sources under `crates/*/src` and TypeScript and TSX under the web source roots above. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web entry points exercised by Playwright. Missing head coverage for an eligible file fails the check. The Actions summary lists failing files, actual coverage and the required minimum.
 

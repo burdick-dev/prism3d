@@ -13,7 +13,7 @@ Behavior is proven by a test in the suite that owns the code, in that code's lan
 | Rust services and libraries | `cargo test`: unit tests beside the code, integration tests under the crate's `tests/` |
 | Web screens and elements | `bun test src` from `web/` |
 | Behavior that needs a real browser, or that crosses apps | A Playwright scenario in `e2e/` |
-| Build, CI and release tooling | Its own tests under `scripts/__tests__/` ([tooling languages](ci.md#tooling-languages)) |
+| Build, CI and release tooling | Its own tests under `tools/` ([tooling languages](ci.md#tooling-languages)) |
 
 - Do not write a Python, shell, `curl` or Node script to check product behavior, whether it is committed or thrown away. If a behavior is worth checking, add or run a test in the table above.
 - Output from an ad hoc script is not validation. Report the suite command and its result.

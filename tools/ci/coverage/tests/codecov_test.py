@@ -1,0 +1,347 @@
+import os
+import unittest
+from contextlib import redirect_stdout
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import ClassVar
+
+from tools.ci.coverage.codecov import (
+    Check,
+    CodecovRejectedError,
+    MissingFileReportError,
+    Outcome,
+    ProjectBelowTargetError,
+    Report,
+    Settings,
+    Status,
+    TimedOutError,
+    Upload,
+    check,
+    parse_checks,
+    parse_report,
+    parse_settings,
+    parse_statuses,
+    parse_uploads,
+    project_passed,
+    report_files,
+    result_for,
+    results_ready,
+    uploads_merged,
+    uploads_ready,
+    verdict,
+    wait_for,
+)
+from tools.ci.coverage.file_floors import Change, FileFailure, FileFloorsError, FileReport, InvalidTotalsError, Totals
+from tools.process import ToolError
+
+RUST = Upload("uploaded", "merged", ("rust",), "123-2-rust")
+WEB = Upload("uploaded", "merged", ("web",), "123-2-web")
+
+SINCE = "2026-12-19T20:43:44Z"
+LATER = "2026-12-19T20:44:47Z"
+CHECK = Check("codecov/patch", 254, "completed", "success", LATER)
+STATUS = Status("codecov/patch", 22429695, "success", LATER)
+
+COMMITS = "https://codecov.invalid/commits"
+GITHUB = "https://github.invalid/commits/head"
+PATH = "web/src/view.ts"
+SETTINGS = Settings((), "95%")
+
+
+def quietly(task: object) -> object:
+    """Call a function with its progress lines discarded."""
+    assert callable(task)
+    with Path(os.devnull).open("w", encoding="utf-8") as quiet, redirect_stdout(quiet):
+        return task()
+
+
+class Answers:
+    """Stands in for Codecov and GitHub: answers each URL from a table and records what was asked."""
+
+    def __init__(self, answers: dict[str, object | None]) -> None:
+        self.answers = answers
+        self.asked: list[tuple[str, str | None]] = []
+
+    def __call__(self, url: str, token: str | None) -> object | None:
+        self.asked.append((url, token))
+        return self.answers.get(url)
+
+
+def commit_report(sha: str, hits: int, files: list[tuple[str, int]] | None = None) -> dict[str, object]:
+    listed = [{"name": name, "totals": {"hits": count, "lines": 100}} for name, count in files or []]
+    return {"commitid": sha, "state": "complete", "totals": {"hits": hits, "lines": 10000}, "report": {"files": listed}}
+
+
+def passing(head: dict[str, object], base: dict[str, object] | None = None) -> Answers:
+    patch = {"name": "codecov/patch", "app": {"id": 254}, "status": "completed", "conclusion": "success"}
+    return Answers(
+        {
+            f"{GITHUB}/check-runs?app_id=254&per_page=100": {"check_runs": [{**patch, "completed_at": LATER}]},
+            f"{GITHUB}/statuses?per_page=100": [],
+            f"{COMMITS}/head/": head,
+            f"{COMMITS}/base/": base,
+        }
+    )
+
+
+def ready(fetch: Answers, changes: list[Change], summary: Path | None = None) -> bool:
+    return bool(
+        quietly(
+            lambda: results_ready(
+                fetch,
+                commits=COMMITS,
+                sha="head",
+                base_sha="base",
+                github=GITHUB,
+                token="token",
+                since=SINCE,
+                settings=SETTINGS,
+                changes=changes,
+                summary=summary,
+            )
+        )
+    )
+
+
+class Uploads(unittest.TestCase):
+    def test_every_selected_flag_must_be_merged_on_this_run_attempt_not_just_queued(self) -> None:
+        self.assertTrue(uploads_ready([RUST, WEB], ["rust", "web"], "123-2"))
+        self.assertFalse(uploads_ready([RUST, replace(WEB, state="pending")], ["rust", "web"], "123-2"))
+        self.assertFalse(uploads_ready([RUST, replace(WEB, name="123-1-web")], ["rust", "web"], "123-2"))
+        self.assertFalse(uploads_ready([RUST, replace(WEB, upload_type="carriedforward")], ["rust", "web"], "123-2"))
+        self.assertFalse(uploads_ready([RUST, replace(WEB, flags=("rust",))], ["rust", "web"], "123-2"))
+        self.assertTrue(uploads_ready([WEB], ["web"], "123-2"))
+
+    def test_no_selected_flag_is_never_ready(self) -> None:
+        self.assertFalse(uploads_ready([], [], "123-2"))
+
+    def test_codecov_is_asked_for_the_commits_uploads_and_an_unanswered_request_is_not_ready(self) -> None:
+        url = f"{COMMITS}/head/uploads/?page_size=100"
+        listed = {"results": [{"upload_type": "uploaded", "state": "merged", "flags": ["web"], "name": "123-2-web"}]}
+        fetch = Answers({url: listed})
+        self.assertTrue(uploads_merged(fetch, f"{COMMITS}/head/", ["web"], "123-2"))
+        self.assertEqual(fetch.asked, [(url, None)])
+        self.assertFalse(uploads_merged(Answers({}), f"{COMMITS}/head/", ["web"], "123-2"))
+
+    def test_uploads_are_read_from_codecovs_answer(self) -> None:
+        listed = {"results": [{"upload_type": "uploaded", "state": "merged", "flags": ["rust"], "name": "123-2-rust"}]}
+        self.assertEqual(parse_uploads(listed), [RUST])
+
+
+class Verdict(unittest.TestCase):
+    def test_a_fresh_codecov_check_or_commit_status_is_accepted(self) -> None:
+        self.assertTrue(verdict([CHECK], [], SINCE))
+        self.assertTrue(verdict([], [STATUS], SINCE))
+
+    def test_a_namesake_that_is_not_codecov_is_not_accepted(self) -> None:
+        self.assertFalse(verdict([replace(CHECK, app=1)], [replace(STATUS, creator=1)], SINCE))
+        self.assertFalse(verdict([replace(CHECK, app=None)], [replace(STATUS, creator=None)], SINCE))
+
+    def test_a_result_from_before_the_reports_were_merged_is_not_accepted(self) -> None:
+        self.assertFalse(verdict([], [replace(STATUS, updated_at="2026-12-19T20:00:00Z")], SINCE))
+        self.assertFalse(verdict([replace(CHECK, completed_at=SINCE)], [replace(STATUS, updated_at=SINCE)], SINCE))
+
+    def test_an_unfinished_result_is_not_accepted(self) -> None:
+        self.assertFalse(verdict([replace(CHECK, status="in_progress", completed_at=None)], [], SINCE))
+        self.assertFalse(verdict([], [replace(STATUS, state="pending")], SINCE))
+
+    def test_a_pending_project_status_holds_a_passing_patch(self) -> None:
+        project = replace(STATUS, context="codecov/project", state="pending")
+        self.assertEqual(result_for("codecov/project", [], [project], SINCE), Outcome.PENDING)
+        self.assertFalse(verdict([CHECK], [project], SINCE))
+        self.assertEqual(result_for("codecov/project", [CHECK], [STATUS], SINCE), Outcome.ABSENT)
+
+    def test_a_failing_result_is_not_masked_by_a_success(self) -> None:
+        cases: list[tuple[list[Check], list[Status], str, str]] = [
+            ([replace(CHECK, conclusion="failure")], [], "codecov/patch", "failure"),
+            ([replace(CHECK, conclusion=None)], [], "codecov/patch", "error"),
+            ([CHECK], [replace(STATUS, state="error")], "codecov/patch", "error"),
+            ([CHECK], [replace(STATUS, context="codecov/project", state="failure")], "codecov/project", "failure"),
+        ]
+        for checks, statuses, name, result in cases:
+            with self.subTest(name=name, result=result), self.assertRaises(CodecovRejectedError) as raised:
+                verdict(checks, statuses, SINCE)
+            self.assertEqual((raised.exception.name, raised.exception.result), (name, result))
+
+    def test_checks_and_statuses_are_read_from_githubs_answers(self) -> None:
+        run = {"name": "codecov/patch", "app": {"id": 254}, "status": "completed", "conclusion": "success"}
+        self.assertEqual(parse_checks({"check_runs": [{**run, "completed_at": LATER}]}), [CHECK])
+        self.assertEqual(
+            parse_checks({"check_runs": [{"name": "build", "app": None, "status": "queued", "conclusion": None}]}),
+            [Check("build", None, "queued", None, None)],
+        )
+        posted = {"context": "codecov/patch", "creator": {"id": 22429695}, "state": "success", "updated_at": LATER}
+        self.assertEqual(parse_statuses([posted]), [STATUS])
+
+
+class Project(unittest.TestCase):
+    def test_the_exact_heads_completed_totals_meet_the_target_without_rounding_up(self) -> None:
+        report = Report("head", "complete", Totals(9500, 10000))
+        self.assertTrue(project_passed(report, "head", "95%"))
+        with self.assertRaises(ProjectBelowTargetError) as raised:
+            project_passed(replace(report, totals=Totals(9499, 10000)), "head", "95%")
+        self.assertEqual((raised.exception.totals, raised.exception.target), (Totals(9499, 10000), "95%"))
+
+    def test_a_fractional_target_is_compared_exactly(self) -> None:
+        self.assertTrue(project_passed(Report("head", "complete", Totals(955, 1000)), "head", "95.5%"))
+        with self.assertRaises(ProjectBelowTargetError):
+            project_passed(Report("head", "complete", Totals(954, 1000)), "head", "95.5%")
+
+    def test_another_commit_or_an_unfinished_report_is_not_a_result_yet(self) -> None:
+        report = Report("head", "complete", Totals(9500, 10000))
+        self.assertFalse(project_passed(report, "other", "95%"))
+        self.assertFalse(project_passed(replace(report, state="pending"), "head", "95%"))
+
+    def test_missing_or_impossible_totals_are_refused(self) -> None:
+        for totals, missing in [(Totals(0, 0), False), (Totals(101, 100), False), (None, True)]:
+            with self.subTest(totals=totals), self.assertRaises(InvalidTotalsError) as raised:
+                project_passed(Report("head", "complete", totals), "head", "95%")
+            self.assertEqual((raised.exception.label, raised.exception.missing), ("project", missing))
+
+    def test_a_target_that_is_not_a_percentage_is_refused(self) -> None:
+        with self.assertRaises(ToolError):
+            project_passed(Report("head", "complete", Totals(9500, 10000)), "head", "auto")
+
+    def test_the_target_and_ignore_globs_are_read_from_the_codecov_settings(self) -> None:
+        parsed = {"coverage": {"status": {"project": {"default": {"target": "95%"}}}}, "ignore": ["e2e/**"]}
+        self.assertEqual(parse_settings(parsed), Settings(("e2e/**",), "95%"))
+
+
+class FileEvidence(unittest.TestCase):
+    def test_only_complete_per_file_evidence_for_the_requested_commit_is_used(self) -> None:
+        files = (FileReport(PATH, Totals(92, 100)),)
+        report = Report("base", "complete", Totals(92, 100), files)
+        self.assertEqual(report_files(report, "base"), files)
+        self.assertIsNone(report_files(report, "head"))
+        self.assertIsNone(report_files(replace(report, state="pending"), "base"))
+
+    def test_a_complete_report_with_no_files_is_refused(self) -> None:
+        for files in [(), None]:
+            with self.subTest(files=files), self.assertRaises(MissingFileReportError) as raised:
+                report_files(Report("base", "complete", Totals(92, 100), files), "base")
+            self.assertEqual(raised.exception.sha, "base")
+
+    def test_a_commit_report_is_read_from_codecovs_answer(self) -> None:
+        self.assertEqual(
+            parse_report(commit_report("head", 9500, [(PATH, 92)])),
+            Report("head", "complete", Totals(9500, 10000), (FileReport(PATH, Totals(92, 100)),)),
+        )
+        self.assertEqual(
+            parse_report({"commitid": "head", "state": "pending", "totals": None}),
+            Report("head", "pending", None, None),
+        )
+        partial = {"commitid": "head", "state": "complete", "totals": {"hits": 1.5, "lines": 2}}
+        self.assertEqual(parse_report(partial), Report("head", "complete", None, None))
+
+
+class Results(unittest.TestCase):
+    def test_a_pull_request_with_no_changed_sources_passes_on_patch_and_project_alone(self) -> None:
+        fetch = passing(commit_report("head", 9500))
+        self.assertTrue(ready(fetch, []))
+        self.assertEqual(
+            fetch.asked,
+            [
+                (f"{GITHUB}/check-runs?app_id=254&per_page=100", "token"),
+                (f"{GITHUB}/statuses?per_page=100", "token"),
+                (f"{COMMITS}/head/", None),
+            ],
+        )
+
+    def test_an_unanswered_request_is_not_a_pass(self) -> None:
+        for missing in [
+            f"{GITHUB}/check-runs?app_id=254&per_page=100",
+            f"{GITHUB}/statuses?per_page=100",
+            f"{COMMITS}/head/",
+        ]:
+            with self.subTest(missing=missing):
+                fetch = passing(commit_report("head", 9500))
+                fetch.answers[missing] = None
+                self.assertFalse(ready(fetch, []))
+
+    def test_a_changed_file_at_its_floor_passes_without_reading_the_base_report(self) -> None:
+        fetch = passing(commit_report("head", 9500, [(PATH, 95)]))
+        self.assertTrue(ready(fetch, [Change(PATH, PATH)]))
+        self.assertNotIn((f"{COMMITS}/base/", None), fetch.asked)
+
+    def test_a_changed_file_below_ninety_five_percent_is_held_to_what_the_base_had(self) -> None:
+        changes = [Change(PATH, PATH)]
+        kept = passing(commit_report("head", 9500, [(PATH, 93)]), commit_report("base", 9500, [(PATH, 93)]))
+        self.assertTrue(ready(kept, changes))
+        dropped = passing(commit_report("head", 9500, [(PATH, 92)]), commit_report("base", 9500, [(PATH, 93)]))
+        with TemporaryDirectory() as directory, self.assertRaises(FileFloorsError) as raised:
+            ready(dropped, changes, Path(directory) / "summary")
+        self.assertEqual(list(raised.exception.failures), [FileFailure(PATH, Totals(92, 100), Totals(93, 100))])
+
+    def test_the_file_check_waits_for_a_base_report_that_is_not_complete(self) -> None:
+        changes = [Change(PATH, PATH)]
+        self.assertFalse(ready(passing(commit_report("head", 9500, [(PATH, 93)])), changes))
+        pending = {**commit_report("base", 9500, [(PATH, 93)]), "state": "pending"}
+        self.assertFalse(ready(passing(commit_report("head", 9500, [(PATH, 93)]), pending), changes))
+
+    def test_changed_sources_with_no_file_report_on_the_head_are_refused(self) -> None:
+        with self.assertRaises(MissingFileReportError):
+            ready(passing(commit_report("head", 9500)), [Change(PATH)])
+
+    def test_project_coverage_below_target_fails_even_when_patch_passed(self) -> None:
+        with self.assertRaises(ProjectBelowTargetError):
+            ready(passing(commit_report("head", 9499)), [])
+
+
+class Waiting(unittest.TestCase):
+    def test_a_missing_verdict_times_out_rather_than_passing(self) -> None:
+        with self.assertRaises(TimedOutError) as raised:
+            wait_for("patch", lambda: False, 0)
+        self.assertEqual(raised.exception.label, "patch")
+
+    def test_it_asks_again_after_a_pause_until_the_time_is_up(self) -> None:
+        now = [0.0]
+        pauses: list[float] = []
+
+        def sleep(seconds: float) -> None:
+            pauses.append(seconds)
+            now[0] += seconds
+
+        with self.assertRaises(TimedOutError):
+            wait_for("patch", lambda: False, 30, clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(pauses, [10.0, 10.0, 10.0])
+
+    def test_it_stops_asking_once_the_answer_is_yes(self) -> None:
+        answers = iter([False, True])
+        pauses: list[float] = []
+        quietly(lambda: wait_for("patch", lambda: next(answers), 30, clock=lambda: 0.0, sleep=pauses.append))
+        self.assertEqual(pauses, [10.0])
+
+
+class CommandLine(unittest.TestCase):
+    ENV: ClassVar[dict[str, str]] = {
+        "GITHUB_REPOSITORY": "owner/repo",
+        "HEAD_SHA": "head",
+        "GITHUB_RUN_ID": "123",
+        "GITHUB_RUN_ATTEMPT": "2",
+    }
+
+    def test_uploads_asks_codecov_about_this_repositorys_commit_and_run_attempt(self) -> None:
+        url = "https://api.codecov.io/api/v2/github/owner/repos/repo/commits/head/uploads/?page_size=100"
+        listed = {"results": [{"upload_type": "uploaded", "state": "merged", "flags": ["web"], "name": "123-2-web"}]}
+        fetch = Answers({url: listed})
+        quietly(lambda: check(["uploads"], {**self.ENV, "WEB_REPORT": "web/lcov.info", "RUST_REPORT": ""}, fetch))
+        self.assertEqual(fetch.asked, [(url, None)])
+
+    def test_a_missing_repository_commit_or_command_is_refused_without_asking_anyone(self) -> None:
+        fetch = Answers({})
+        for argv, env in [
+            (["uploads"], {"HEAD_SHA": "head"}),
+            (["uploads"], {"GITHUB_REPOSITORY": "owner/repo"}),
+            (["uploads"], {"GITHUB_REPOSITORY": "owner", "HEAD_SHA": "head"}),
+            ([], self.ENV),
+            (["other"], self.ENV),
+            (["verdict"], self.ENV),
+        ]:
+            with self.subTest(argv=argv, env=env), self.assertRaises(ToolError):
+                check(argv, env, fetch)
+        self.assertEqual(fetch.asked, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

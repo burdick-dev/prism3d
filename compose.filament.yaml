@@ -50,7 +50,7 @@ services:
     ports:
       - "127.0.0.1:${FILAMENT_STANDALONE_PORT:-18080}:8081"
     volumes:
-      - ./docker/filament/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/charts/filament/Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:
       filament:
         condition: service_healthy

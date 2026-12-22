@@ -1,0 +1,64 @@
+import io
+import json
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from tools.ci.lit_build import CONFIG, MANIFEST, PROBE, RECORD, Gate, StaleGateError, check_gate, gates
+from tools.process import ROOT, ToolError
+
+SOURCES = [(ROOT / name).read_text() for name in (RECORD, MANIFEST, CONFIG)]
+PASS = ("python3", "-c", "")
+FAIL = ("python3", "-c", "raise SystemExit(1)")
+
+
+class Gates(unittest.TestCase):
+    def test_every_gate_changes_the_sample_as_it_stands_in_this_checkout(self) -> None:
+        originals = dict(zip((RECORD, MANIFEST, CONFIG), SOURCES, strict=True))
+        broken = gates(*SOURCES)
+        self.assertEqual(len(broken), 9)
+        for gate in broken:
+            for name, text in gate.files.items():
+                with self.subTest(gate=gate.label, name=name):
+                    self.assertNotEqual(text, originals.get(name))
+
+    def test_the_duplicate_tag_gate_publishes_the_same_element_twice(self) -> None:
+        duplicate = next(gate for gate in gates(*SOURCES) if gate.label == "duplicate published tag")
+        tags = [element["tag"] for element in json.loads(duplicate.files[MANIFEST])["elements"]]
+        self.assertEqual(tags, ["sample-record", "sample-record"])
+
+    def test_a_source_the_edit_no_longer_matches_is_reported_and_not_skipped(self) -> None:
+        record, manifest, config = SOURCES
+        with self.assertRaises(StaleGateError) as stale:
+            gates(record, manifest, config.replace('external: ["lit"]', "external: [lit]"))
+        self.assertEqual(stale.exception.path, CONFIG)
+
+
+class CheckGate(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.fixture = Path(directory.name)
+        (self.fixture / "kept.ts").write_text("original")
+
+    def files(self) -> dict[str, str]:
+        return {
+            path.relative_to(self.fixture).as_posix(): path.read_text()
+            for path in self.fixture.rglob("*")
+            if path.is_file()
+        }
+
+    def test_a_rejected_workspace_is_put_back_as_it_was(self) -> None:
+        with redirect_stdout(io.StringIO()):
+            check_gate(Gate("broken", {"kept.ts": "changed", PROBE: "added"}, command=FAIL), self.fixture, {})
+        self.assertEqual(self.files(), {"kept.ts": "original"})
+
+    def test_a_gate_that_lets_the_broken_workspace_through_fails_and_still_restores_it(self) -> None:
+        with self.assertRaises(ToolError):
+            check_gate(Gate("let through", {"kept.ts": "changed"}, command=PASS), self.fixture, {})
+        self.assertEqual(self.files(), {"kept.ts": "original"})
+
+    def test_a_gate_whose_other_check_stops_passing_fails(self) -> None:
+        with self.assertRaises(ToolError):
+            check_gate(Gate("wrong reason", {PROBE: "added"}, command=FAIL, still_passes=FAIL), self.fixture, {})

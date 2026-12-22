@@ -984,7 +984,7 @@ async fn a_configured_web_root_serves_its_page_and_asset() {
 }
 
 // The proxy sends a signed-out browser opening a filament page here, with the page's path and
-// query as typed (docker/Caddyfile). Sign-in must come back to the same search.
+// query as typed (deploy/charts/prism3d/Caddyfile). Sign-in must come back to the same search.
 #[tokio::test]
 async fn a_page_opened_signed_out_returns_after_sign_in_with_its_search() {
     let db = common::database().await;

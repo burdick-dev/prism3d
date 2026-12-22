@@ -9,12 +9,12 @@ CI fails when a limit is passed. Do not raise a limit to fit a change. Split the
 | What | Limit | Enforced by |
 | --- | --- | --- |
 | Rust function | 80 lines, cognitive complexity 20, nesting depth 4, 6 arguments | Clippy, through `clippy.toml` and `[workspace.lints]` |
-| Rust source file | 400 lines | `scripts/size-budget.sh` |
+| Rust source file | 400 lines | The [ratchet](ci.md#ratchet) |
 | Web function or component | 80 lines, cognitive complexity 15 | Biome, through `biome.json` |
-| Web TypeScript file | 250 lines | `scripts/size-budget.sh` |
-| Web CSS file | 300 lines | `scripts/size-budget.sh` |
+| Web TypeScript file | 250 lines | The [ratchet](ci.md#ratchet) |
+| Web CSS file | 300 lines | The [ratchet](ci.md#ratchet) |
 
-Files already over a limit are listed in `scripts/size-budget.txt` and may only shrink. Tests are exempt from the file limit, but not from the function limit.
+Files already over a limit are listed in `tools/ci/ratchet.txt` and may only shrink. Tests are exempt from the file limit, but not from the function limit.
 
 An exemption is written where it applies, with its reason and the change that removes it. Examples are a `biome-ignore` with a reason, or an `overrides` entry in `biome.json`. An exemption with no reason is rejected in review.
 
@@ -42,7 +42,7 @@ shared/                              code more than one app uses
 - `storage/service/` owns [managed storage](../adr/0029-managed-storage.md). Extract the reusable adapters and registry, not Projects' revision, membership or retention rules.
 - `shared/` holds what more than one app uses: the web runtime, design tokens, contract definitions and their stand-ins, the filament rules library, and test helpers.
 - Nothing under one app's folder is imported by another app. Code two apps need moves to `shared/`, or is reached through a contract.
-- `e2e/`, `scripts/`, `docker/` and `docs/` stay at the root. `e2e/` covers what crosses apps.
+- `e2e/`, `tools/`, `deploy/` and `docs/` stay at the root. `e2e/` covers what crosses apps. [Tooling languages](ci.md#tooling-languages) says what `tools/` and `deploy/` hold.
 
 Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/issues/564) moves the code it touches and updates the size budget, coverage paths and CI job selection that name the old paths. There is no separate move of everything at once.
 
@@ -132,7 +132,7 @@ For example, Filament publishes its spool element in its manifest. A printer car
 
 The host sets `record-id="demo"` for the simple identifier and assigns an `api` object as a property, not a serialized attribute. The element owns loading, empty, failed and signed-out states, and ignores stale reads when the ID changes or the element is removed. It emits `sample-record-selected` with `{ recordId }` on selection. A caller uses that event and the public inputs rather than reaching into the element's DOM or importing its files. The sample API is a fixture, not a runtime or a workshop API.
 
-From the repository root, run `bun install --frozen-lockfile`, `bun run build:bare`, then `bun run --filter @prism3d/host preview --host 127.0.0.1`. Open the local URL printed by Vite. Run `bun run test:elements` for role/label tests. The build runs TypeScript, Lit template analysis, and dependency checks. `sh scripts/__tests__/lit-build.sh` proves the build and lint gates reject broken examples in a disposable copy (requires `jq`). None of these steps replaces or serves the existing builds under `web/`.
+From the repository root, run `bun install --frozen-lockfile`, `bun run build:bare`, then `bun run --filter @prism3d/host preview --host 127.0.0.1`. Open the local URL printed by Vite. Run `bun run test:elements` for role/label tests. The build runs TypeScript, Lit template analysis, and dependency checks. `python3 -m tools.ci.lit_build` proves the build and lint gates reject broken examples in a disposable copy. None of these steps replaces or serves the existing builds under `web/`.
 
 ## What review rejects
 

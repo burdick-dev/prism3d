@@ -134,7 +134,7 @@ fn plain_login(
 }
 
 /// The proxy sends a browser here when it opens a page of another frontend, such as the filament
-/// app, without a session (`docker/Caddyfile`). The proxy cannot encode an address, so the page's
+/// app, without a session (`deploy/charts/prism3d/Caddyfile`). The proxy cannot encode an address, so the page's
 /// path and query arrive as they were, and leave as one encoded `next`: sign-in then returns the
 /// browser to the same page and search.
 async fn return_to(Path(page): Path<String>, RawQuery(query): RawQuery) -> Response {

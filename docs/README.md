@@ -4,6 +4,7 @@ These documents tell a developer how to work in the repository. They are not a p
 
 - [Development](development/README.md) covers branches, review, and what this repository refuses to store.
 - [Testing](development/testing.md) covers the checks that exist today and the ones that start with the first crate.
+- [Public alpha packages](guides/alpha.md) covers GHCR images and charts, Compose downloads and the first publication checklist.
 - [ADRs](adr/README.md) record a decision that later code has to follow.
 - [Design mandates](design/README.md) record how the workshop must behave. They are not a visual design.
 - [Alpha deployment](guides/deployment.md) covers Compose, Helm, private ingress, backups and recovery for Prism3D and standalone Filament.

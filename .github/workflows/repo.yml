@@ -36,6 +36,10 @@ jobs:
           sh scripts/check-filament-deployment.sh
       - name: Keep source files within their size budget
         run: scripts/size-budget.sh
+      - name: Check public alpha packaging without publishing
+        run: |
+          shellcheck scripts/package-alpha.sh scripts/__tests__/package-alpha.sh
+          bash scripts/__tests__/package-alpha.sh
       - name: Build the catalog stage with FILAMENT_CATALOG_REFERENCE naming another catalog
         run: scripts/check-catalog-override.sh
       - name: Check bundled Projects storage provisioning

@@ -1,8 +1,8 @@
 # Install Prism3D or Filament by Prism3D (alpha)
 
 Pick **one product per installation**. The same `filament` image runs in
-both. These are alpha packages built from a checkout, not published images
-or an offer to upgrade a live workshop. Home Assistant App packaging is
+both. This guide builds from a checkout. For a tagged prerelease, use the
+[public alpha packages](alpha.md) instead of building locally. Home Assistant App packaging is
 separate from using Home Assistant sensors.
 
 | Product | Compose | Helm | Sign-in owner |

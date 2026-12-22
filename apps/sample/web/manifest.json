@@ -3,13 +3,6 @@
   "routes": [{ "path": "/", "element": "sample-record" }],
   "sidebar": [{ "label": "Sample", "path": "/" }],
   "settingsSections": [],
-  "elements": [
-    {
-      "tag": "sample-record",
-      "module": "@prism3d/sample/record",
-      "script": "sample-record.js",
-      "stylesheet": "sample-record.css"
-    }
-  ],
+  "elements": [{ "tag": "sample-record" }],
   "uses": []
 }

@@ -1,6 +1,5 @@
 import type { SampleApi, SampleRecordId, SampleResult } from "@prism3d/shared/sample-api";
 import { html, LitElement } from "lit";
-import manifest from "../../../manifest.json";
 import "./record.css";
 
 type View = SampleResult | { readonly status: "loading" };
@@ -80,6 +79,4 @@ class SampleRecord extends LitElement {
   }
 }
 
-const [published] = manifest.elements;
-if (!published) throw new Error("The sample app's manifest publishes no element");
-customElements.define(published.tag, SampleRecord);
+export { SampleRecord as element };

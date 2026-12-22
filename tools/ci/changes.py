@@ -32,6 +32,7 @@ WEB = (
     "e2e/bare-host.*.ts",
     "tools/ci/coverage/web_lcov.py",
     "tools/ci/lit_build.py",
+    "tools/ci/lit_publications.py",
 )
 BOTH = (".github/workflows/*", ".github/actions/publish-coverage/*", "codecov.yml")
 EVERYTHING = None

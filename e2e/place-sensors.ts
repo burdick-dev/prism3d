@@ -5,6 +5,8 @@ const manualUrl = "http://home-assistant:8123";
 const places = "/api/filament/places";
 const climate = "/api/filament/place-climate";
 const readings = "/api/home-assistant/climate/readings";
+export const automatic = "/api/filament/automatic-drying";
+const thresholds = { start_watts: 200, standby_watts: 5, start_seconds: 1, stop_seconds: 1 };
 const dryer = "Probe and meter dryer";
 const entities = {
   humidity: "sensor.dryer_humidity",
@@ -37,8 +39,9 @@ export function assistant(page: Page) {
   return page.getByRole("region", { name: "Home Assistant", exact: true });
 }
 
-export async function noOverflow(page: Page) {
+export async function noOverflow(page: Page, dialog?: Locator) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (dialog) expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
 }
 
 async function manualSetup(page: Page) {
@@ -100,8 +103,7 @@ async function link(
     await dialog.getByRole("combobox", { name: /Cumulative energy/ }).selectOption(energy);
   }
   await expect(dialog.getByRole("combobox", { name: /Plug state/ })).toHaveCount(0);
-  await noOverflow(page);
-  expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await noOverflow(page, dialog);
   const [response] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith(`${prefix}${climate}/${code}`) && r.request().method() === "PUT", {
       timeout: 10_000,
@@ -136,8 +138,42 @@ export async function dryerReadings(page: Page, prefix: string, humidity: string
   await noOverflow(page);
 }
 
+export async function configureDetection(page: Page, place: string, prefix = "") {
+  const path = `${prefix}${automatic}/${place}`;
+  const detection = async () => (await page.request.get(path)).json();
+  expect(await detection()).toMatchObject({ power_linked: true, config: null, sessions: [] });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${prefix}/filament/places/${place}`);
+  const manage = page.getByRole("button", { name: "Manage", exact: true });
+  await manage.press("Enter");
+  const dialog = page.getByRole("dialog");
+  const off = dialog.getByRole("button", { name: "Automatic detection · Off" });
+  await expect(off).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(manage).toBeFocused();
+  await page.keyboard.press("Enter");
+  await off.press("Enter");
+  await dialog.getByRole("button", { name: "Turn on detection" }).press("Enter");
+  const start = dialog.getByLabel("Start at or above (W)");
+  await start.fill(String(thresholds.start_watts));
+  await noOverflow(page, dialog);
+  await start.press("Tab");
+  const confirm = dialog.getByLabel("Confirm start after (seconds)");
+  await expect(confirm).toBeFocused();
+  await confirm.fill(String(thresholds.start_seconds));
+  await dialog.getByLabel("Standby at or below (W)").fill(String(thresholds.standby_watts));
+  await dialog.getByLabel("Confirm finish after (seconds)").fill(String(thresholds.stop_seconds));
+  await dialog.getByRole("button", { name: "Save detection" }).press("Enter");
+  await expect(dialog).toBeHidden();
+  expect(await detection()).toMatchObject({ config: thresholds, sessions: [] });
+}
+
 export async function monitorDryer(page: Page, binding: Binding, role: "guest" | "member", prefix = "") {
   const { place, revision, device_id, device_name, source, source_id } = binding;
+  const detection = `${prefix}${automatic}/${place}`;
+  expect(await (await page.request.get(detection)).json()).toMatchObject({ power_linked: true });
+  expect((await page.request.put(detection, { data: thresholds })).status()).toBe(403);
+  expect((await page.request.delete(detection)).status()).toBe(403);
   const target = `${prefix}${climate}/${place}?revision=${revision}`;
   const data = { device_id, device_name, source, source_id, entities: { humidity: entities.humidity } };
   expect((await page.request.put(target, { data })).status()).toBe(403);
@@ -163,6 +199,7 @@ export async function monitorDryer(page: Page, binding: Binding, role: "guest" |
   await page.goto(`${prefix}/filament/places/${place}`);
   await expect(page.getByRole("heading", { level: 1, name: dryer })).toBeVisible();
   await measurements(page.getByRole("list", { name: "External climate" }), "41% RH");
+  await expect(page.getByRole("button", { name: "Manage", exact: true })).toHaveCount(0);
   await noOverflow(page);
 }
 
@@ -224,6 +261,11 @@ export async function withDryer<T>(page: Page, host: Host, check: (binding: Bind
       await test.step("lose only humidity and recover on the same source", async () => {
         await rotate(page, binding, true);
         await rotate(page, binding, false);
+      });
+      await test.step("configure and disable automatic detection on a phone", async () => {
+        await configureDetection(page, code);
+        expect((await page.request.delete(`${automatic}/${code}`)).status()).toBe(204);
+        await page.setViewportSize({ width: 1280, height: 900 });
       });
     }
     return await check(binding);

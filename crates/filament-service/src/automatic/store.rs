@@ -10,9 +10,7 @@ pub(super) async fn clock_and_meter(
     place: Uuid,
 ) -> sqlx::Result<(Time, Option<Uuid>)> {
     sqlx::query_as(
-        "select clock_timestamp(), (select b.revision from place_climate_bindings b
-         join home_assistant_source h on h.source_id = b.source_id and h.url = b.source
-         where b.place_id = $1 and b.power is not null)",
+        "select clock_timestamp(), (select revision from dryer_meters where place_id = $1)",
     )
     .bind(place)
     .fetch_one(db)
@@ -129,15 +127,11 @@ pub(super) async fn load(pool: &PgPool, code: &str, admin: bool) -> Result<Dryer
         .execute(&mut *tx)
         .await?;
     let place = places::known(&mut *tx, code).await?;
-    let (_, meter) = clock_and_meter(&mut tx, place).await?;
-    let meter_name = sqlx::query_scalar(
-        "select device_name from place_climate_bindings where place_id = $1 and revision = $2 and $3",
-    )
-    .bind(place)
-    .bind(meter)
-    .bind(admin)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let meter: Option<String> =
+        sqlx::query_scalar("select device_name from dryer_meters where place_id = $1")
+            .bind(place)
+            .fetch_optional(&mut *tx)
+            .await?;
     let settings: Option<worker::Settings> =
         sqlx::query_as("select * from dryer_settings where place_id = $1")
             .bind(place)
@@ -168,7 +162,7 @@ pub(super) async fn load(pool: &PgPool, code: &str, admin: bool) -> Result<Dryer
     tx.commit().await?;
     Ok(Dryer {
         power_linked: meter.is_some(),
-        meter_name,
+        meter_name: meter.filter(|_| admin),
         config: settings.map(|s| s.config),
         sessions,
     })

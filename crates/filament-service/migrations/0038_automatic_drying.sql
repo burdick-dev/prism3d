@@ -27,6 +27,19 @@ create table dryer_samples (
 );
 create index dryer_samples_time on dryer_samples(place_id, at, seq);
 
+-- The service and the capture trigger must agree on the current meter.
+create view dryer_meters as
+    select b.place_id, b.source_id, b.revision, b.power, b.device_name
+    from place_climate_bindings b
+    join home_assistant_source h on h.source_id = b.source_id and h.url = b.source
+    where b.power is not null;
+
+create view dryer_energy as
+    select o.place_id, o.source_id, o.revision, o.value, o.observed_at
+    from place_sensor_observations o
+    join place_climate_bindings c using (place_id, revision, source_id)
+    where o.role = 'energy' and o.entity_id = c.energy and o.unit = 'kWh' and o.value >= 0;
+
 -- AFTER sees both measurements of the subscription's multi-row upsert.
 -- Never bridge an unavailable snapshot, even if a reconnect replaces it
 -- before the service next wakes. Do not treat a different role as power.
@@ -37,14 +50,8 @@ begin
            case when new.unit = 'W' and new.value >= 0 then new.value end,
            e.revision, e.value
     from dryer_settings d
-    join place_climate_bindings b using (place_id)
-    join home_assistant_source h on h.source_id = b.source_id and h.url = b.source
-    left join (
-        select o.* from place_sensor_observations o
-        join place_climate_bindings c using (place_id, revision, source_id)
-        where o.role = 'energy' and o.entity_id = c.energy and o.unit = 'kWh'
-          and o.value >= 0
-    ) e on e.place_id = d.place_id and e.source_id = b.source_id
+    join dryer_meters b using (place_id)
+    left join dryer_energy e on e.place_id = d.place_id and e.source_id = b.source_id
          and abs(extract(epoch from e.observed_at - new.observed_at)) < 1
     where d.place_id = new.place_id and new.observed_at >= d.enabled_at
       and b.revision = new.revision and b.source_id = new.source_id and b.power = new.entity_id
@@ -69,10 +76,6 @@ create function track_dryer_visit() returns trigger language plpgsql as $$
 declare
     moved_at timestamptz := clock_timestamp();
 begin
-    if tg_op = 'UPDATE' and old.place_id is not distinct from new.place_id
-       and old.archived_at is not distinct from new.archived_at and old.on_order = new.on_order then
-        return null;
-    end if;
     update dryer_visits set left_at = moved_at
         where place_id = old.place_id and spool_id = new.id and left_at is null;
     if new.archived_at is null and not new.on_order then
@@ -82,8 +85,12 @@ begin
     return null;
 end
 $$;
-create trigger track_dryer_visit after insert or update of place_id, archived_at, on_order on spools
-    for each row execute function track_dryer_visit();
+create trigger start_dryer_visit after insert on spools
+    for each row when (new.place_id is not null) execute function track_dryer_visit();
+create trigger track_dryer_visit after update of place_id, archived_at, on_order on spools
+    for each row when ((old.place_id, old.archived_at, old.on_order)
+                       is distinct from (new.place_id, new.archived_at, new.on_order))
+    execute function track_dryer_visit();
 
 -- An interrupted run has no known end. Its suggested participants do not
 -- become inventory history unless a person supplies the missing interval.

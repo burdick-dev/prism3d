@@ -22,7 +22,11 @@ function humidity(value) {
   return reading("sensor.dryer_humidity", "humidity", value, "%");
 }
 
-function query(type, value) {
+function power(watts) {
+  return reading("sensor.dryer_power", "power", watts, "W");
+}
+
+function query(type, value, watts, energy) {
   switch (type) {
     case "config/device_registry/list":
       return devices;
@@ -37,8 +41,8 @@ function query(type, value) {
         humidity(value),
         reading("sensor.dryer_temperature", "temperature", "46", "°C"),
         reading("sensor.room_temperature", "temperature", "19", "°C"),
-        reading("sensor.dryer_power", "power", "187", "W"),
-        reading("sensor.dryer_energy", "energy", "12.5", "kWh"),
+        power(watts),
+        reading("sensor.dryer_energy", "energy", energy, "kWh"),
       ];
   }
 }
@@ -64,10 +68,13 @@ export function homeAssistant(supervisor) {
   const sensors = new Set();
   let online = true;
   let value = "41";
+  let watts = "187";
+  let energy = "12.5";
+  let snapshots = 0;
+  let serviceCalls = 0;
 
-  function change(next) {
-    const data = { entity_id: "sensor.dryer_humidity", old_state: humidity(value), new_state: humidity(next) };
-    value = next;
+  function change(old_state, new_state) {
+    const data = { entity_id: new_state.entity_id, old_state, new_state };
     const event = { event_type: "state_changed", data, origin: "LOCAL", time_fired: new Date().toISOString() };
     for (const socket of sensors) {
       const id = socket.data.subscription;
@@ -75,21 +82,48 @@ export function homeAssistant(supervisor) {
     }
   }
 
+  function setHumidity(next) {
+    change(humidity(value), humidity(next));
+    value = next;
+  }
+
+  function setPower(next) {
+    if (watts !== next) snapshots = 0;
+    change(power(watts), power(next));
+    watts = next;
+  }
+
   function control(action) {
     switch (action) {
       case "missing":
-        change("unavailable");
+        setHumidity("unavailable");
         break;
       case "recover":
-        change("37");
+        setHumidity("37");
         break;
+      case "heat":
+        // The subscriber may still know only the first device linked.
+        setHumidity("40");
+        setPower("241");
+        break;
+      case "standby":
+        energy = "12.5001";
+        setPower("2");
+        break;
+      case "power-missing":
+        setPower("unavailable");
+        break;
+      case "stats":
+        return Response.json({ snapshots, serviceCalls });
       case "disconnect":
         online = false;
         for (const socket of sensors) socket.terminate();
         break;
       case "reset":
         online = true;
-        change("41");
+        energy = "12.5";
+        setPower("187");
+        setHumidity("41");
         break;
       default:
         return new Response(null, { status: 404 });
@@ -112,12 +146,14 @@ export function homeAssistant(supervisor) {
     if (socket.data.identity) return socket.close();
     if (!online) return socket.terminate();
     sensors.add(socket);
+    if (type === "call_service") serviceCalls++;
     if (type === "ping") return send(socket, { type: "pong", id });
     if (type === "subscribe_events" && command.event_type === "state_changed") {
       socket.data.subscription = id;
       return reply(null);
     }
-    const result = query(type, socket.data.missing ? "unavailable" : value);
+    if (type === "get_states") snapshots++;
+    const result = query(type, socket.data.missing ? "unavailable" : value, watts, energy);
     if (result === undefined) return socket.close();
     reply(result);
   }

@@ -30,3 +30,8 @@ mod binding {
 }
 
 pub mod machines;
+
+/// Projects-owned immutable input and retention.
+pub mod projects {
+    pub mod protected_input_v1;
+}

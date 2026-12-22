@@ -11,7 +11,7 @@ const item = (tag: string): PublishedElement => ({
 });
 
 function stylesheet(tag: string) {
-  const link = document.querySelector(`link[href="./elements/${tag}.css"]`);
+  const link = document.querySelector(`link[href="/elements/${tag}.css"]`);
   if (!(link instanceof HTMLLinkElement)) throw new Error(`No pending stylesheet for ${tag}`);
   return link;
 }
@@ -48,6 +48,19 @@ test("a stylesheet failure leaves no registration and does not retry within the 
   expect(customElements.get(publication.tag)).toBeUndefined();
   expect(document.head.querySelector("link")).toBeNull();
   expect(await place(publication).catch((error: unknown) => error)).toBe(failed);
+});
+
+test.each([
+  ["cross-origin CSS", { stylesheet: "https://untrusted.invalid/element.css" }],
+  ["a script instead of CSS", { stylesheet: "/elements/element.js" }],
+  ["a document with a URL fragment", { stylesheet: "/elements/element.css#other" }],
+  ["a foreign module specifier", { module: "/elements/loader-foreign.js" }],
+])("does not load %s as a published element", async (_, override) => {
+  const publication = { ...item("loader-foreign"), ...override };
+  const place = elementLoader(async () => ({ element: class extends HTMLElement {} }));
+  await expect(place(publication)).rejects.toBeInstanceOf(TypeError);
+  expect(document.head.querySelector("link")).toBeNull();
+  expect(customElements.get(publication.tag)).toBeUndefined();
 });
 
 test("an invalid module removes its stylesheet and does not block another element", async () => {

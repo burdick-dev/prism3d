@@ -51,10 +51,10 @@ begin
            e.revision, e.value
     from dryer_settings d
     join dryer_meters b using (place_id)
-    left join dryer_energy e on e.place_id = d.place_id and e.source_id = b.source_id
+    left join dryer_energy e on (e.place_id, e.source_id) = (d.place_id, b.source_id)
          and abs(extract(epoch from e.observed_at - new.observed_at)) < 1
     where d.place_id = new.place_id and new.observed_at >= d.enabled_at
-      and b.revision = new.revision and b.source_id = new.source_id and b.power = new.entity_id
+      and (b.revision, b.source_id, b.power) = (new.revision, new.source_id, new.entity_id)
     for key share of d;
     return null;
 end
@@ -77,11 +77,10 @@ declare
     moved_at timestamptz := clock_timestamp();
 begin
     update dryer_visits set left_at = moved_at
-        where place_id = old.place_id and spool_id = new.id and left_at is null;
-    if new.archived_at is null and not new.on_order then
-        insert into dryer_visits(place_id, spool_id, arrived_at)
-            select place_id, new.id, moved_at from dryer_settings where place_id = new.place_id;
-    end if;
+        where (place_id, spool_id) = (old.place_id, new.id) and left_at is null;
+    insert into dryer_visits(place_id, spool_id, arrived_at)
+        select place_id, new.id, moved_at from dryer_settings
+        where place_id = new.place_id and new.archived_at is null and not new.on_order;
     return null;
 end
 $$;

@@ -117,6 +117,8 @@ async fn an_empty_dryer_keeps_its_times_for_review_and_only_a_valid_assignment_a
     assert_eq!(review["spools"], json!([]));
     assert_eq!(review["started_at"], json!(dryer.at(-100)));
     assert_eq!(review["ended_at"], json!(dryer.at(-40)));
+    let place = format!("/api/filament/places/{}", dryer.code);
+    assert_eq!(dryer.service.send(Method::DELETE, &place, None).await.0, 409);
     let member = workshop_client("member");
     let url = dryer.review_url(&review);
     let edit = dryer.correction(&review, &spool, -100, -40);

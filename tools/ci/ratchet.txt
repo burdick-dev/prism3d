@@ -668,8 +668,6 @@ tsc::exactOptionalPropertyTypes web/src/workshop/forms/use-camera-format.ts 1
 tsc::exactOptionalPropertyTypes web/src/workshop/plate-check/comparison.tsx 3
 tsc::exactOptionalPropertyTypes web/src/workshop/screen.tsx 1
 tsc::exactOptionalPropertyTypes web/src/workshop/workshop.tsx 3
-tsc::noUncheckedIndexedAccess apps/sample/web/src/elements/record/record.ts 1
-tsc::noUncheckedIndexedAccess apps/sample/web/vite.config.ts 2
 tsc::noUncheckedIndexedAccess e2e/benchmarks/my-spools.bench.ts 2
 tsc::noUncheckedIndexedAccess e2e/benchmarks/summary.ts 2
 tsc::noUncheckedIndexedAccess e2e/discover-masonry.spec.ts 20

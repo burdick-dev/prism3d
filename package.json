@@ -12,7 +12,7 @@
     "fix": "biome check --write .",
     "build:bare": "bun run --filter @prism3d/sample build && bun run --filter @prism3d/host build",
     "check:elements": "depcruise --config shared/web/dependency-cruiser.mjs apps host/web/src shared/web/src && tsc -p shared/web && lit-analyzer --strict --maxWarnings 0 apps/*/web/src",
-    "test:elements": "bun test --preload ./shared/web/__tests__/setup.ts apps",
+    "test:elements": "bun test --preload ./shared/web/__tests__/setup.ts apps host/web shared/web",
     "api:lint": "spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spectral.mjs crates/filament-service/api/v1.yaml && spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spoolman/spectral.mjs crates/filament-service/api/spoolman/spoolman.yaml"
   },
   "devDependencies": {

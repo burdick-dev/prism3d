@@ -105,7 +105,7 @@ The checks are:
 - `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); and the [package checks](#package-checks) that only render configuration: `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. The recovery check runs in `e2e`. No job runs the telemetry check or the Helm sandbox
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, `tsc` on the behavioral tests, and the compiler-option [ratchet](#ratchet)
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), the Clippy [ratchet](#ratchet), and the tests under `cargo llvm-cov`
-- `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps); from the root, `bun run test:elements` with coverage, `bun run build:bare`, and `python3 -m tools.ci.lit_build`, which proves each Lit build gate rejects a broken copy of the sample
+- `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps); from the root, `bun run test:elements` with coverage, `bun run build:bare`, and `python3 -m tools.ci.lit_build`. The fixture suite rejects broken builds and verifies that a second app publishes two independent entries and can be selected in the bare host without bundling the sample
 - `e2e`: the Playwright scenarios against the Compose sandbox
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow
 

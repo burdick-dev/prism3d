@@ -3,7 +3,9 @@ import type { SampleInput, SampleResult } from "@prism3d/shared/sample-api";
 import { fireEvent, screen } from "@testing-library/dom";
 import { LitElement } from "lit";
 import { fakeSampleApi } from "../../../../../../../shared/web/__tests__/sample-api";
-import "../record";
+import { element } from "../record";
+
+customElements.define("sample-record", element);
 
 function mount(input: SampleInput, id = "first") {
   const element = Object.assign(document.createElement("sample-record"), input);

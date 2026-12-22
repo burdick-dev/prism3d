@@ -28,7 +28,7 @@ async fn submit(inbox: &Inbox, plan: &Value, status: u16) -> Value {
 }
 
 #[tokio::test]
-async fn a_reviewed_inbox_and_device_group_replays_without_reopening_the_source() {
+async fn a_reviewed_inbox_and_device_group_replays_without_reopening_or_exposing_the_source() {
     let inbox = Inbox::start().await;
     let mut plan = plan(&inbox).await;
     let saved = submit(&inbox, &plan, 201).await;

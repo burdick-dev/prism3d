@@ -67,7 +67,7 @@ async fn release_is_per_claim_and_uncertain_starts_need_reconciliation() {
 }
 
 #[tokio::test]
-async fn a_late_print_record_wins_over_release_even_after_revocation() {
+async fn a_late_print_record_wins_over_release_even_after_revocation_without_exposing_its_id() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let pool = case.api.pool();

@@ -106,7 +106,7 @@ async fn following_an_origin_needs_read_access_to_both_projects() {
 }
 
 #[tokio::test]
-async fn a_project_starts_with_the_exact_older_original_and_an_access_checked_origin() {
+async fn a_project_starts_with_the_exact_older_original_and_a_private_access_checked_origin() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let source = &case.imported["revision_id"];
@@ -278,7 +278,7 @@ async fn a_cross_location_copy_does_not_read_from_the_old_bucket_after_publicati
 }
 
 #[tokio::test]
-async fn a_new_history_preserves_input_credit_without_requiring_declarations() {
+async fn a_new_history_keeps_input_credit_and_private_source_permissions_without_declarations() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
@@ -402,7 +402,7 @@ async fn copying_a_copy_keeps_the_step_original_and_flat_credit() {
 }
 
 #[tokio::test]
-async fn a_new_model_in_another_project_keeps_its_credit_after_export_and_restore() {
+async fn a_new_model_elsewhere_keeps_its_credit_and_a_private_source_after_export_and_restore() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();

@@ -192,7 +192,7 @@ fn download_path(project: &Value) -> String {
 }
 
 #[tokio::test]
-async fn filesystem_roots_are_allowlisted_and_removed_ids_never_retarget() {
+async fn filesystem_roots_are_allowlisted_stay_private_and_removed_ids_never_retarget() {
     let root = tempdir().await;
     let mounts = tokio::fs::canonicalize(root.path()).await.unwrap();
     let path = mounts.join("archive");

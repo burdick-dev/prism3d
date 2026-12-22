@@ -32,6 +32,8 @@ Choose **Library → Projects** (`/library`) to browse saved projects or **Libra
 
 **Workspace → My Designs** (`/workspace`) is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
 
+**Workspace → Print uploads** (`/workspace/uploads`) lists the sliced files you uploaded without a project: `.gcode`, `.bgcode` and sliced `.3mf`. Only you can see them. An upload you never use is removed after 30 days. **Pin** it to keep it, or **Discard** it yourself and **Recover** it within 7 days. A file that a print needs is always kept.
+
 Library (including Discover) and Workspace require your Prism3D profile even when **Require sign-in** is off. Sign in to continue to the requested page, or choose **Back to workshop**. You don't have to turn on sign-in for everyone. On a phone, open **Menu** to switch destinations.
 
 ## Add files to Library
@@ -290,7 +292,7 @@ Moving a project does **not** reclaim disk space. Source parts may be shared wit
 
 Choose **Add location** and, if prompted, **S3-compatible**. Enter a friendly name, endpoint, bucket name, region and access keys. Leave the endpoint blank for Amazon S3. For a custom endpoint use HTTPS, or use HTTP only between trusted machines on a private network. **Test and save** checks bucket access. The check doesn't write an object, so make sure the account also has upload and download permissions.
 
-Use a private bucket and credentials scoped to it. For Amazon S3, the connection check and missing-object responses need `s3:ListBucket`. Projects needs `s3:PutObject` and `s3:GetObject` for `parts/sha256/` (immutable storage) and `Projects/` (working copies). The provider must enforce conditional PUTs with `If-None-Match` and `If-Match` and return ETags on reads. Give external tools access only to the working paths they need. Anyone with direct storage access can bypass Library membership checks.
+Use a private bucket and credentials scoped to it. For Amazon S3, the connection check and missing-object responses need `s3:ListBucket`. Projects needs `s3:PutObject` and `s3:GetObject` for `parts/sha256/` (immutable storage) and `Projects/` (working copies), and `s3:DeleteObject` for `parts/sha256/` to remove files nothing uses any more. Without it everything else works, but unused files stay in the bucket. If the bucket keeps old versions, add a lifecycle rule to free the space. Don't share the bucket with another Prism3D installation: each can remove files the other still uses. The provider must enforce conditional PUTs with `If-None-Match` and `If-Match` and return ETags on reads. Give external tools access only to the working paths they need. Anyone with direct storage access can bypass Library membership checks.
 
 Saved credentials are encrypted on the server and never shown again. Keep the `project_storage_settings_keys` volume securely backed up, separately from the database backup.
 

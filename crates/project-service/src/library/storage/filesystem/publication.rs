@@ -10,6 +10,9 @@ use uuid::Uuid;
 use super::{ApiError, Filesystem, Reader, Root, directory_flags};
 use crate::library::storage::publication::{MANIFEST_LIMIT, ProjectManifest, WorkingFile};
 
+/// Followed by a new ID while a file is being written.
+pub(super) const PENDING: &str = ".pending-";
+
 impl Filesystem {
     pub(in crate::library::storage) async fn publish_working(
         &self,
@@ -135,7 +138,7 @@ impl Root {
         replacing: Option<&File>,
         write: impl FnOnce(&mut File) -> io::Result<()>,
     ) -> io::Result<bool> {
-        let temp = format!(".pending-{}", Uuid::new_v4());
+        let temp = format!("{PENDING}{}", Uuid::new_v4());
         let flags =
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW;
         let mut file = File::from(fs::openat(&self.0, &temp, flags, Mode::RUSR | Mode::WUSR)?);

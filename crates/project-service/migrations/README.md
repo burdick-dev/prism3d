@@ -186,3 +186,10 @@ private uploads, and the `project_artifact_retention` view that derives
 whether each one can still be used. Existing uploads get a full 30 days from
 the upgrade. Stop older Projects writers first: they ignore a discard. No
 rows or bytes are deleted.
+
+Migration 29 adds `project_storage_cleanup`, the list of stored bytes to
+check, and lets a private upload lose its location once it has expired and
+been handed to cleanup. Such an upload always reads as removed. The migration
+deletes nothing itself, but the service starts removing expired uploads'
+unused bytes soon after it starts. Stop older Projects writers first: they
+don't record unfinished uploads and can't read an upload without a location.

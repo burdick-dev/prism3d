@@ -3,7 +3,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 
 const STEP: &[u8] = b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n";
-const SCOPE: &str = "X-Prism3D-Import-Scope";
+pub(super) const SCOPE: &str = "X-Prism3D-Import-Scope";
 
 pub(super) async fn location(api: &Api, profile: Uuid) -> Uuid {
     uuid(&settings::read(api, profile).await["locations"][0]["id"])

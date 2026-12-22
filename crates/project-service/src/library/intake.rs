@@ -14,8 +14,8 @@ use super::original::StagedOriginal;
 use super::storage::Backend;
 use super::upload::Failure;
 use super::{
-    ApiError, Import, Lease, Library, Profile, Project, STORAGE_TIMEOUT, settings, store, upload,
-    with_codec, working,
+    ApiError, Import, Lease, Library, Profile, Project, STORAGE_TIMEOUT, cleanup, settings, store,
+    upload, with_codec, working,
 };
 
 pub(super) const SCOPE: &str = "X-Prism3D-Import-Scope";
@@ -269,6 +269,7 @@ async fn publish(
     let staged = with_codec(lease.clone(), move || original.validate(limits))
         .await
         .map_err(Failure::File)?;
+    let leftovers = cleanup::expect(&state.pool, location, [&staged]).await?;
     tokio::time::timeout(STORAGE_TIMEOUT, staged.store(&backend, &lease))
         .await
         .map_err(|_| ApiError::storage("time out storing project file"))??;
@@ -295,6 +296,7 @@ async fn publish(
         staged.embedded.as_ref(),
     )
     .await?;
+    cleanup::stored(&mut tx, leftovers).await?;
     let incoming = (project.revision_id, staged.content);
     working::commit(state, tx, project.id, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(project)))

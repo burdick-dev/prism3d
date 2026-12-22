@@ -156,13 +156,35 @@ The periods are fixed. There is no setting for them.
 
 `reasons` lists `pinned`, `library` (attached to a project), `print` (waiting or running), `unconfirmed_print` (the start or outcome is unknown) and `recorded_print`. Any reason overrides both periods.
 
-- `GET /api/projects/artifacts` returns the current profile's uploads as `{"artifacts":[...]}`, newest first. Each has the upload's fields plus `state`, `reasons` and `removes_at` (UTC).
+- `GET /api/projects/artifacts` returns the current profile's uploads as `{"artifacts":[...]}`, newest first, and the profile's `X-Prism3D-Import-Scope`. Each has the upload's fields plus `uploaded_at`, `state`, `reasons` and `removes_at` (UTC).
 - `GET /api/projects/artifacts/{id}/retention` returns those three fields for one upload.
 - `PUT` the same path with `{"discarded":true}` or `{"discarded":false}` to discard or recover. Repeating a choice does not move its deadline. Discarding a kept upload returns `409`. Recovery starts a new 30-day period.
 
-Only the uploader can use these routes; an Admin gets `404` for someone else's file. A discarded upload can be viewed and downloaded, but must be recovered before it can be pinned, attached or printed. After `removes_at` passes, every route returns `404` and no new print can use the file. A print recorded late still makes its file `kept` again.
+Only the uploader can use these routes; an Admin gets `404` for someone else's file. A discarded upload can be viewed and downloaded, but must be recovered before it can be pinned, attached or printed. After `removes_at` passes, every route returns `404` and no new print can use the file. A print recorded late still makes its file `kept` again, until its bytes have been handed to cleanup.
 
-The `project_artifact_retention` view works out the state on each read, so no cleanup worker is needed. **Expiry ends access only.** The record, receipt and stored bytes all remain, and deleting bytes is separate work. Anything that takes a new hold or link must lock the artifact row first and check the view in a later statement.
+The `project_artifact_retention` view works out the state on each read, so access ends on time even if cleanup is late. Anything that takes a new hold or link must lock the artifact row first and check the view in a later statement.
+
+### Removing unused files
+
+Projects checks for files to remove five minutes after it starts and then every hour. It handles two cases:
+
+- **Expired print uploads.** The upload gives up its location for good. Its row stays, so a delayed retry still gets `410`, but the file can no longer be recovered.
+- **Unfinished uploads.** Before writing, a print upload or a file added to Library records its content hashes in `project_storage_cleanup`. The transaction that saves the upload clears that entry. Anything left is checked after 24 hours. Copies and moves between locations are not covered.
+
+Cleanup only considers hashes that Projects recorded. It never lists a bucket or folder to look for unknown content, so other objects in a bucket are left alone. For each location it:
+
+1. Skips the location if storage doesn't answer in time or a transfer is using it. The entry waits for the next pass.
+2. Takes the location row exclusively. Every writer and every new reference holds that row until it commits, so nothing can start using a file halfway through. Two S3 addresses can name the same bucket, so all S3 locations are locked and checked together, and nobody can add a location until the deletion ends.
+3. Keeps every hash that a revision or upload there still uses. One unreadable manifest keeps everything. A hash that only another S3 location uses is kept too, and checked again a day later in case that is a different bucket.
+4. Deletes the rest, then clears the entries. Deleting a file that is already gone succeeds, so an interrupted pass can simply run again. On shutdown the service finishes the current pass first. A folder that stalls during a deletion can hold that up until the container runtime stops the process, which is safe.
+
+An S3 deletion that times out can't be called back. If the provider still carries it out later, after someone has stored the same bytes again, those bytes are lost. Projects doesn't retry a deletion within a pass, which keeps that window small but doesn't close it.
+
+On a server folder it also removes `.pending-` files older than 24 hours from the top of the folder. It leaves project working folders alone, because people edit those. Removing a storage location drops its entries and leaves its files where they are. Several Projects instances on **one** database can run cleanup safely.
+
+**Give every installation its own bucket or folder.** Content is stored by its hash, so a second installation, or a restored copy of the database that still points at the same bucket, can remove files the other one uses.
+
+New code that writes content must call `settings::reserve` first and keep that transaction open until its records commit.
 
 ### Attach a staged artifact to an existing project
 

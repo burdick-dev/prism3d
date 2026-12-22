@@ -54,7 +54,8 @@ impl Selection {
         self.check(tx, profile).await?;
         let source = sqlx::query_as(
             "select location_id, original->>'file_name' as file_name, original, manifest, manifest_sha256
-             from project_artifacts where profile_id=$1 and id=$2 for share",
+             from project_artifacts where profile_id=$1 and id=$2
+               and location_id is not null for share",
         )
         .bind(profile)
         .bind(self.artifact_id)

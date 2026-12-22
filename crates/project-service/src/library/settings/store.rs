@@ -124,13 +124,48 @@ pub(in crate::library) async fn reserve(
     Ok(())
 }
 
+/// Shut out every writer until this transaction ends, or return None if one is
+/// busy. Two S3 addresses can name the same bucket, so take those together and
+/// let nobody register another one meanwhile. That needs the table lock: row
+/// locks only cover locations that already exist.
+pub(in crate::library) async fn try_exclusive(
+    tx: &mut PgTransaction<'_>,
+    id: Uuid,
+) -> Result<Option<Vec<Uuid>>, ApiError> {
+    let table = sqlx::query("lock table project_storage_locations in share mode nowait")
+        .execute(&mut **tx)
+        .await;
+    match table {
+        Ok(_) => (),
+        Err(error) if busy(&error) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    }
+    let locked = sqlx::query_scalar(
+        "select id from project_storage_locations where id=$1 or (root is null and exists (
+             select from project_storage_locations where id=$1 and root is null))
+         order by id for update nowait",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await;
+    match locked {
+        Ok(ids) => Ok(ids.contains(&id).then_some(ids)),
+        Err(error) if busy(&error) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn busy(error: &sqlx::Error) -> bool {
+    error.as_database_error().and_then(|e| e.code()).as_deref() == Some("55P03")
+}
+
 pub(super) async fn remove(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), ApiError> {
     sqlx::query("select id from project_storage_locations where id=$1 for update nowait")
         .bind(id)
         .fetch_one(&mut **tx)
         .await
         .map_err(|error| {
-            if error.as_database_error().and_then(|e| e.code()).as_deref() == Some("55P03") {
+            if busy(&error) {
                 conflict()
             } else {
                 error.into()

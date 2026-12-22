@@ -1,6 +1,7 @@
 //! The marker, blobs and Projects directory are siblings so a single
 //! open directory pins the verified mount for the duration of each operation.
 
+mod cleanup;
 mod inventory;
 mod publication;
 

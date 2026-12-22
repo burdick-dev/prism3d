@@ -17,6 +17,8 @@ In Prism3D, use **Printers**, **Filament**, **Library**, **Workspace**, **Settin
 | `/library/import` | Import a project |
 | `/library/{id}` | The requested project, not the list |
 | `/workspace` | Workspace → My Designs |
+| `/workspace/uploads` | Workspace → Print uploads |
+| `/workspace/uploads/{id}` | The requested print upload, only for the person who uploaded it |
 
 Keep `/projects`, `/projects/` and `/projects/discover` as Discover bookmarks. Existing `/projects/library` and `/projects/workspace` links, including imports and project details, still work. Use the short paths for new links. Explain on the sign-in screen that Library and Workspace need a profile even when the workshop is open, and offer a way back.
 
@@ -31,6 +33,10 @@ Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=
 - Keep **Set aside** and **Resume** distinct from **Complete** and **Reopen**. All four actions and **Remove** affect only the personal item. A design can be ready for production without being complete.
 - Resume the chosen work, not the latest project revision. If access has changed, show the reference as unavailable without displaying cached project details. Check this with two profiles sharing a project and after switching profiles.
 - Show preparation progress in context when available. Do not add a separate workflow or slicing queue tab. Sending a plate to production is a separate choice from saving or completing a design and never starts the printer.
+
+### Print uploads
+
+[Print uploads](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8916) lists a person's own sliced files, how long each stays, and why one can't be discarded. Discarding asks first and can be undone for 7 days. The frames also show actions that need features Projects doesn't have yet: **Choose plates & copies**, **View print** and printer names arrive with [#31](https://github.com/burdick-dev/prism3d/issues/31). Don't show them, or tell people to print or attach a file, before they work. The frames for turning automatic removal off don't apply, because the periods are fixed.
 
 ## Library intake beyond one 3MF
 

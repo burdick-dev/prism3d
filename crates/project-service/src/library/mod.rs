@@ -1,6 +1,7 @@
 pub mod accounting;
 mod artifacts;
 mod bundle;
+mod cleanup;
 mod credit;
 mod download;
 mod files;
@@ -38,6 +39,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use url::Url;
 use uuid::Uuid;
 
+pub use cleanup::Cleanup;
 pub(crate) use inbox::Inboxes;
 pub(crate) use settings::{StorageKey, register_deployment};
 pub(crate) use storage::Storage;
@@ -192,7 +194,7 @@ fn public_routes() -> Router<Library> {
         .layer(axum::middleware::from_fn(crate::no_store))
 }
 
-pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> (Router, Router) {
+pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> (Router, Router, Cleanup) {
     let library = Library {
         pool,
         storage: config.storage.clone(),
@@ -208,7 +210,8 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> (Router, Router) {
         limits: Limits::default(),
     };
     let staging = artifacts::staging::routes().with_state(library.clone());
-    (public_routes().with_state(library), staging)
+    let cleanup = Cleanup(library.clone());
+    (public_routes().with_state(library), staging, cleanup)
 }
 
 /// The private proxy (or the standalone host) must assert administration

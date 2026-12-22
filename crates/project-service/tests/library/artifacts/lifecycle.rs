@@ -32,7 +32,7 @@ pub(super) async fn retention(api: &Api, profile: Uuid, id: Uuid) -> Value {
 }
 
 /// Move every recorded time back instead of waiting for the fixed periods.
-async fn age(api: &Api, id: Uuid, hours: i32) {
+pub(super) async fn age(api: &Api, id: Uuid, hours: i32) {
     for query in [
         "update project_artifacts set unused_since=unused_since-make_interval(hours=>$2),
             discarded_at=discarded_at-make_interval(hours=>$2) where id=$1",
@@ -60,13 +60,14 @@ async fn hours_left(api: &Api, id: Uuid) -> i32 {
     .unwrap()
 }
 
-async fn listed(api: &Api, profile: Uuid) -> Vec<Value> {
+pub(super) async fn listed(api: &Api, profile: Uuid) -> Vec<Value> {
     let request = axum::http::Request::get("/api/projects/artifacts")
         .header("X-Prism3D-Profile", profile.to_string())
         .body(axum::body::Body::empty())
         .unwrap();
     let response = api.router.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()[local::SCOPE], profile.to_string());
     let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
         .await
         .unwrap();
@@ -74,20 +75,25 @@ async fn listed(api: &Api, profile: Uuid) -> Vec<Value> {
     body["artifacts"].as_array().unwrap().clone()
 }
 
-struct Case {
-    _storage: Rustfs,
-    api: Api,
-    owner: Uuid,
-    location: Uuid,
+pub(super) struct Case {
+    pub storage: Rustfs,
+    pub api: Api,
+    pub owner: Uuid,
+    pub location: Uuid,
     upload: Uuid,
     saved: Value,
-    id: Uuid,
+    pub id: Uuid,
 }
 
 impl Case {
-    async fn start() -> Self {
+    pub async fn start() -> Self {
         let storage = Rustfs::start().await;
-        let api = Api::start(storage.config()).await;
+        let config = storage.config();
+        Self::start_on(storage, config).await
+    }
+
+    pub async fn start_on(storage: Rustfs, config: project_service::Config) -> Self {
+        let api = Api::start(config).await;
         let owner = Uuid::new_v4();
         let location = local::location(&api, owner).await;
         let upload = Uuid::new_v4();
@@ -95,7 +101,7 @@ impl Case {
         let saved = response_json(send(&api, owner, form).await, 201).await;
         Self {
             id: uuid(&saved["id"]),
-            _storage: storage,
+            storage,
             api,
             owner,
             location,
@@ -104,7 +110,7 @@ impl Case {
         }
     }
 
-    fn hold(&self) -> Reference {
+    pub fn hold(&self) -> Reference {
         Reference {
             id: Uuid::new_v4(),
             profile: self.owner,
@@ -117,8 +123,8 @@ impl Case {
         response_json(send(&self.api, self.owner, form).await, expected).await
     }
 
-    /// Gone for every new use, while the stored bytes and receipt remain.
-    async fn assert_removed(&self) {
+    /// Gone for every new use, before and after its bytes are removed.
+    pub async fn assert_removed(&self) {
         let Self { api, owner, id, .. } = self;
         for suffix in ["", "/original", "/retention"] {
             response_json(get(api, *owner, *id, suffix).await, 404).await;
@@ -132,11 +138,6 @@ impl Case {
             Err(Error::Unavailable)
         ));
         self.retry(410).await;
-        assert_eq!(
-            object_keys(&self._storage).await,
-            [blob_key(TOOLPATH)],
-            "ending access must not delete stored bytes"
-        );
     }
 }
 
@@ -290,7 +291,7 @@ async fn a_hold_waits_for_a_discard_and_then_refuses() {
     assert!(matches!(result, Err(Error::Unavailable)));
 }
 
-async fn wait_for_lock(api: &Api) {
+pub(super) async fn wait_for_lock(api: &Api) {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let waiting: bool = sqlx::query_scalar(
@@ -323,6 +324,7 @@ async fn the_list_is_private_to_the_uploader_even_from_an_admin() {
         assert_eq!(&mine[0][key], value);
     }
     assert_eq!(mine[0]["state"], "unused");
+    assert!(mine[0]["uploaded_at"].as_str().unwrap().ends_with('Z'));
     assert_eq!(listed(api, other).await[0]["id"], theirs["id"]);
     let path = format!("/api/projects/artifacts/{id}/retention");
     assert_hidden_from_admin(api, other, &path).await;

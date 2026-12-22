@@ -16,7 +16,9 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::original::StagedFile;
-use super::{ApiError, Library, STORAGE_TIMEOUT, models, settings, store, upload, with_codec};
+use super::{
+    ApiError, Library, STORAGE_TIMEOUT, cleanup, models, settings, store, upload, with_codec,
+};
 use crate::Profile;
 use lineage::Derivation;
 pub(super) use lineage::record_inputs;
@@ -151,6 +153,7 @@ pub(super) async fn save(
     save.check_targets(&mut tx).await?;
     settings::reserve(&mut tx, binding.0).await?;
     let backend = settings::backend(&mut tx, &state, binding.0).await?;
+    let leftovers = cleanup::expect(&state.pool, binding.0, [save.file]).await?;
     timeout(STORAGE_TIMEOUT, save.file.store(&backend, &lease))
         .await
         .map_err(|_| ApiError::storage("time out storing project file"))??;
@@ -167,6 +170,7 @@ pub(super) async fn save(
         ));
     }
     let saved = save.publish_upload(&mut tx).await?;
+    cleanup::stored(&mut tx, leftovers).await?;
     let incoming = (saved.revision_id, file.content);
     super::working::commit(&state, tx, project, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(saved)))

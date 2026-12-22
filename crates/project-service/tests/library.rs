@@ -56,7 +56,7 @@ use std::time::Duration;
 use aws_sdk_s3::Client as S3;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_s3::primitives::ByteStream;
-use project_service::{Config, start_configured};
+use project_service::{Cleanup, Config, start_with_staging};
 use reqwest::multipart::{Form, Part};
 use reqwest::{Client, Response};
 use serde_json::{Value, json};
@@ -226,6 +226,7 @@ async fn overlapping_rustfs_fixtures_share_a_server_but_isolate_the_same_key() {
 struct Api {
     postgres: Arc<test_support::Postgres>,
     router: axum::Router,
+    cleanup: Cleanup,
     server: tokio::task::JoinHandle<Result<(), std::io::Error>>,
     endpoint: String,
     client: Client,
@@ -237,13 +238,14 @@ impl Api {
     }
 
     async fn start_on(postgres: Arc<test_support::Postgres>, config: Config) -> Self {
-        let (listener, router) =
-            start_configured(&postgres.url, "127.0.0.1:0".parse().unwrap(), config)
+        let (listener, router, staging) =
+            start_with_staging(&postgres.url, "127.0.0.1:0".parse().unwrap(), config)
                 .await
                 .unwrap();
         Self {
             postgres,
             router: router.clone(),
+            cleanup: staging.cleanup.clone(),
             endpoint: format!(
                 "http://{}/api/projects/library",
                 listener.local_addr().unwrap()

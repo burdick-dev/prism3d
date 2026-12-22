@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 import {
   changeDesign,
   createDesign,
@@ -10,12 +10,12 @@ import {
   getDesigns,
   type LibraryTarget,
 } from "./designs";
+import { useRecheck } from "./use-recheck";
 
 // Never reuse a previous visit's private work, including while a new read is pending.
 export function useDesigns() {
   const visit = useId();
-  const [hidden, setHidden] = useState(document.hidden);
-  const [check, setCheck] = useState(0);
+  const { hidden, check, recheck } = useRecheck();
   const query = useQuery({
     queryKey: ["designs", visit, check],
     queryFn: ({ signal }) => getDesigns(signal),
@@ -27,28 +27,8 @@ export function useDesigns() {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  useEffect(() => {
-    const hide = () => setHidden(true);
-    function verify() {
-      setHidden(document.hidden);
-      if (!document.hidden) setCheck((value) => value + 1);
-    }
-    const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) verify();
-    };
-    document.addEventListener("visibilitychange", verify);
-    window.addEventListener("pagehide", hide);
-    window.addEventListener("pageshow", restore);
-    window.addEventListener("focus", verify);
-    return () => {
-      document.removeEventListener("visibilitychange", verify);
-      window.removeEventListener("pagehide", hide);
-      window.removeEventListener("pageshow", restore);
-      window.removeEventListener("focus", verify);
-    };
-  }, []);
   async function refresh(resetProfile = false) {
-    if (resetProfile) setCheck((value) => value + 1);
+    if (resetProfile) recheck();
     else await query.refetch();
   }
   return { query, check, refresh, concealed: hidden || query.isPlaceholderData };

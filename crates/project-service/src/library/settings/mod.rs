@@ -19,10 +19,10 @@ use store::Location;
 
 pub(super) use edit::put;
 pub(crate) use store::register_deployment;
-pub(super) use store::{default_id, lock, reserve};
+pub(super) use store::{default_id, lock, reserve, try_exclusive};
 pub(crate) use vault::StorageKey;
 
-const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+pub(super) const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Serialize)]
 pub(super) struct Settings {

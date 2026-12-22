@@ -3,24 +3,13 @@
 // report's paths from the web directory to the repository root, and adds every untested source
 // file with each code line at zero hits.
 //
-//   bun scripts/web-coverage.ts web/coverage/lcov.info
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+//   bun scripts/web-coverage.ts web/coverage/lcov.info coverage/lcov.info
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { webSource, webSourceRoots } from "./file-coverage";
 
 const report = process.argv[2] ?? "web/coverage/lcov.info";
-const webRoot = "web";
-const sourceRoot = join(webRoot, "src");
-
-function sourceFiles(directory: string): string[] {
-  return readdirSync(directory).flatMap((name) => {
-    const path = join(directory, name);
-    if (statSync(path).isDirectory()) return sourceFiles(path);
-    const isSource = /\.(ts|tsx)$/.test(name);
-    // main.tsx only mounts the app; the Playwright scenarios run it.
-    const isTestSupport = /\.test\.(ts|tsx)$/.test(name) || name === "main.tsx" || path.includes("/__tests__/");
-    return isSource && !isTestSupport ? [path] : [];
-  });
-}
+const elementsReport = process.argv[3];
 
 /** Lines that hold code: not blank, not only a comment, not only an import or closing brace. */
 function codeLines(path: string): number[] {
@@ -45,12 +34,15 @@ function untested(path: string): string {
   );
 }
 
-const measured = readFileSync(report, "utf8").replace(
-  /^SF:(?!web\/)(.*)$/gm,
-  (_, path: string) => `SF:${join(webRoot, path)}`,
+const legacy = readFileSync(report, "utf8").replace(
+  /^SF:src\/(.*)$/gm,
+  (_, path: string) => `SF:${join("web/src", path)}`,
 );
+const measured = elementsReport ? `${legacy.trimEnd()}\n${readFileSync(elementsReport, "utf8")}` : legacy;
 const covered = new Set([...measured.matchAll(/^SF:(.*)$/gm)].map((match) => match[1]));
-const missing = sourceFiles(sourceRoot).filter((path) => !covered.has(path));
+const missing = webSourceRoots.flatMap((root) =>
+  [...new Bun.Glob(`${root}/**/*.{ts,tsx}`).scanSync()].filter((path) => webSource(path) && !covered.has(path)),
+);
 
 writeFileSync(report, `${[measured.trimEnd(), ...missing.map(untested)].join("\n")}\n`);
-for (const path of missing) console.log(`no test imports ${relative(".", path)}; counted at 0%`);
+for (const path of missing) console.log(`no test imports ${path}; counted at 0%`);

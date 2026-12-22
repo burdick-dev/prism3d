@@ -5,16 +5,25 @@ export type Change = { path: string; previous?: string };
 export type Totals = { hits: number; lines: number };
 export type FileReport = { name: string; totals: Totals };
 
+export const webSourceRoots = ["web/src", "apps/*/web/src", "host/web/src", "shared/web/src"];
+const webSources = webSourceRoots.map((root) => new Bun.Glob(`${root}/**/*.{ts,tsx}`));
+
+export function webSource(path: string) {
+  return (
+    webSources.some((pattern) => pattern.match(path)) &&
+    !path.includes("/__tests__/") &&
+    !/\.test\.tsx?$/.test(path) &&
+    !path.endsWith(".d.ts") &&
+    !path.endsWith("/main.tsx") &&
+    path !== "host/web/src/main.ts"
+  );
+}
+
 // Match the production sources instrumented by cargo-llvm-cov and web-coverage.ts.
 function production(path: string, ignored: Bun.Glob[]) {
   if (ignored.some((pattern) => pattern.match(path))) return false;
   if (/^crates\/[^/]+\/src\/.*\.rs$/s.test(path)) return !/[/_]tests(?:\.rs$|\/)/.test(path);
-  return (
-    /^web\/src\/.*\.tsx?$/s.test(path) &&
-    !path.includes("/__tests__/") &&
-    !path.endsWith(".d.ts") &&
-    !path.endsWith("/main.tsx")
-  );
+  return webSource(path);
 }
 
 export function changedSources(diff: string, ignore: string[]): Change[] {

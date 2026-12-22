@@ -58,6 +58,65 @@ async fn weighing_takes_off_the_empty_spool_and_reaching_nothing_uses_it_up() {
 }
 
 #[tokio::test]
+async fn a_failed_history_write_rolls_back_the_weight_and_only_contention_invites_a_retry() {
+    let service = service().await;
+    let code = service.add(on_its_own_spool()).await;
+    let path = format!("/api/filament/spools/{code}");
+    let weight = format!("{path}/weight");
+
+    // Abort after the weight update, without racing another transaction to cause a deadlock.
+    sqlx::raw_sql(
+        "create table history_failure (code text not null);
+         create function check_history() returns trigger language plpgsql as $$
+         declare failure text;
+         begin
+             select code into failure from history_failure;
+             if found then
+                 raise exception 'private database detail' using errcode = failure;
+             end if;
+             return new;
+         end; $$;
+         create trigger check_history before insert on spool_events
+             for each row execute function check_history();",
+    )
+    .execute(&service.pool)
+    .await
+    .expect("install history failure fixture");
+
+    let retry = "Another change to the same spools was happening. Try again.";
+    let internal = "The filament service could not reach its database.";
+    for (state, status, message) in [
+        ("40P01", 409, retry),
+        ("40001", 409, retry),
+        ("23505", 500, internal),
+    ] {
+        sqlx::query("insert into history_failure values ($1)")
+            .bind(state)
+            .execute(&service.pool)
+            .await
+            .unwrap();
+        let response = service
+            .post(&weight, json!({ "remaining_grams": 600 }))
+            .await;
+        assert_eq!(response, (status, json!({ "error": message })), "{state}");
+        let unchanged = service.get(&path).await;
+        assert_eq!(unchanged["remaining_grams"], 1000.0);
+        assert_eq!(kinds(&unchanged), ["added"]);
+        sqlx::query("delete from history_failure")
+            .execute(&service.pool)
+            .await
+            .unwrap();
+    }
+
+    let (status, spool) = service
+        .post(&weight, json!({ "remaining_grams": 600 }))
+        .await;
+    assert_eq!(status, 200, "{spool}");
+    assert_eq!(spool["remaining_grams"], 600.0);
+    assert_eq!(kinds(&spool), ["added", "weighed"]);
+}
+
+#[tokio::test]
 async fn a_used_up_spool_leaves_my_spools_and_comes_back_with_the_weight_given() {
     let service = service().await;
     let code = service.add(on_its_own_spool()).await;

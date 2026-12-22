@@ -211,9 +211,49 @@ pub(super) fn publish_if_current<T, E>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::printers::recovery::Error as RecoveryError;
 
     fn unexpected_publish() -> Result<(), ControlError> {
         panic!("a retired session published a command")
+    }
+
+    fn register_inbox(sessions: &Sessions, id: Uuid) -> mpsc::Receiver<Command> {
+        let (commands, inbox) = mpsc::channel(1);
+        sessions.tasks.lock().unwrap().insert(
+            id,
+            Handle {
+                task: tokio::spawn(std::future::pending()),
+                commands,
+                transfers: mpsc::channel(1).0,
+                bed_changes: tokio::sync::watch::channel(()).0,
+            },
+        );
+        inbox
+    }
+
+    #[tokio::test]
+    async fn recovery_distinguishes_a_lost_worker_from_an_unwatched_printer() {
+        let sessions = Sessions::default();
+        let id = Uuid::new_v4();
+        let mut inbox = register_inbox(&sessions, id);
+        let request = sessions.recovery(id, true);
+        tokio::pin!(request);
+        // The worker received the request but disappeared before replying.
+        tokio::select! {
+            command = inbox.recv() => assert!(matches!(command, Some(Command::Recovery(_)))),
+            _ = &mut request => panic!("recovery finished before dispatch"),
+        }
+        assert_eq!(request.await, Err(RecoveryError::Unreachable));
+        drop(inbox);
+        assert_eq!(
+            sessions.recovery(id, false).await,
+            Err(RecoveryError::Unreachable)
+        );
+        sessions.stop(id);
+        assert_eq!(
+            sessions.recovery(id, false).await,
+            Err(RecoveryError::NotWatched)
+        );
     }
 
     #[tokio::test]
@@ -240,16 +280,7 @@ mod tests {
         .unwrap();
         let sessions = Sessions::default();
         let id = Uuid::new_v4();
-        let (commands, mut inbox) = mpsc::channel(1);
-        sessions.tasks.lock().unwrap().insert(
-            id,
-            Handle {
-                task: tokio::spawn(std::future::pending()),
-                commands,
-                transfers: mpsc::channel(1).0,
-                bed_changes: tokio::sync::watch::channel(()).0,
-            },
-        );
+        let mut inbox = register_inbox(&sessions, id);
         let request = sessions.send(id, Control::Stop, false, caller);
         tokio::pin!(request);
         let command = tokio::select! {
@@ -277,16 +308,7 @@ mod tests {
     async fn a_replaced_session_cannot_publish() {
         let sessions = Sessions::default();
         let id = Uuid::new_v4();
-        let (commands, _inbox) = mpsc::channel(1);
-        sessions.tasks.lock().expect("test registry").insert(
-            id,
-            Handle {
-                task: tokio::spawn(std::future::pending()),
-                commands,
-                transfers: mpsc::channel(1).0,
-                bed_changes: tokio::sync::watch::channel(()).0,
-            },
-        );
+        let _inbox = register_inbox(&sessions, id);
         let tasks = sessions.tasks.clone();
         let result = tokio::spawn(async move {
             publish_if_current(&tasks, id, ControlError::Unreachable, unexpected_publish)
@@ -310,6 +332,10 @@ mod tests {
         assert_eq!(
             sessions.commands(Uuid::new_v4()).unwrap_err(),
             SendError::Control(ControlError::Unreachable)
+        );
+        assert_eq!(
+            sessions.recovery(Uuid::new_v4(), true).await,
+            Err(RecoveryError::Unreachable)
         );
         assert_eq!(
             publish_if_current(

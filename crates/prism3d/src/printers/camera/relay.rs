@@ -241,6 +241,51 @@ mod tests {
             .expect("still waiting")
     }
 
+    #[tokio::test]
+    async fn an_invalid_host_is_not_a_liveview_refusal() {
+        let feed = Feed::new();
+        let tls = crate::BambuTrust::default().config("test-printer");
+        // An embedded NUL fails address conversion locally, before DNS or TCP.
+        let problem = connect("bad\0host", 322, tls, &feed).await.unwrap_err();
+        assert_eq!(problem.failure, Failure::Unreachable);
+        assert!(problem.detail.starts_with("connect:"));
+        assert!(!feed.port_open());
+    }
+
+    #[tokio::test]
+    async fn a_silent_or_disconnected_tls_peer_still_counts_as_an_open_port() {
+        check_tls_interruption(false).await;
+        check_tls_interruption(true).await;
+    }
+
+    async fn check_tls_interruption(stall: bool) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let feed = Arc::new(Feed::new());
+        let reading = feed.clone();
+        let tls = crate::BambuTrust::default().config("test-printer");
+        let attempt =
+            tokio::spawn(
+                async move { connect("127.0.0.1", port, tls, &reading).await.unwrap_err() },
+            );
+        let (mut stream, _) = finished(listener.accept()).await.unwrap();
+        // Wait for the TLS client hello, not just the TCP accept.
+        assert_ne!(finished(stream.read(&mut [0; 4096])).await.unwrap(), 0);
+        if stall {
+            tokio::time::pause();
+        } else {
+            drop(stream);
+        }
+        let problem = tokio::time::timeout(WAIT * 2, attempt)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(problem.failure, Failure::Unreachable);
+        assert!(feed.port_open());
+        assert!(problem.detail.starts_with("TLS:"));
+        assert_eq!(problem.detail.contains("no answer"), stall);
+    }
+
     // The clock is paused, so a read that would wait forever fails at once.
     #[tokio::test(start_paused = true)]
     async fn a_reply_after_retina_stops_sending_still_reaches_it() {
@@ -259,6 +304,22 @@ mod tests {
         let mut replied = Vec::new();
         finished(retina.read_to_end(&mut replied)).await.unwrap();
         assert_eq!(replied, reply);
+    }
+
+    #[tokio::test]
+    async fn a_truncated_request_does_not_forward_partial_headers_or_body() {
+        let complete = b"OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n";
+        for partial in [
+            &b"DESCRIBE rtsp://camera/1 RTSP/1.0\r\nCSeq: 2\r\n"[..],
+            b"SET_PARAMETER rtsp://camera/1 RTSP/1.0\r\nContent-Length: 5\r\n\r\nhi",
+            b"$\x01\x00\x03\x07",
+        ] {
+            let sent = [complete.as_slice(), partial].concat();
+            let mut passed = Vec::new();
+            let error = requests(&sent[..], &mut passed).await.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::UnexpectedEof);
+            assert_eq!(passed, complete);
+        }
     }
 
     #[tokio::test]

@@ -81,8 +81,8 @@ async fn playback(service: &str, path: &str, early: bool) {
     let (_db, app) = common::serve_with_database().await;
     let (send, posts) = mpsc::channel::<Post>(2);
     let released = Arc::new(tokio::sync::Notify::new());
-    let (address, socket) = serve(router(service, path, send, released.clone())).await;
-    let saved = add_printer(&app, "", &snapmaker(&address)).await;
+    let (address, socket) = peer::serve(router(service, path, send, released.clone())).await;
+    let saved = add_printer(&app, "", &snapmaker(&address.to_string())).await;
     assert_eq!(saved.status(), 201);
     let printer =
         common::listed_when(&app, Duration::from_secs(5), |p| !p["camera"].is_null()).await;
@@ -104,19 +104,6 @@ async fn playback(service: &str, path: &str, early: bool) {
     }
 }
 
-/// A loopback origin is allowed to serve UDP only on its own HTTP port.
-async fn serve(router: axum::Router) -> (String, tokio::net::UdpSocket) {
-    for _ in 0..10 {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        if let Ok(socket) = tokio::net::UdpSocket::bind(addr).await {
-            tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-            return (addr.to_string(), socket);
-        }
-    }
-    panic!("no shared TCP/UDP fixture port");
-}
-
 async fn camera_session(
     mut posts: mpsc::Receiver<Post>,
     service: &str,
@@ -130,15 +117,7 @@ async fn camera_session(
         let request: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(request["type"], "request");
         assert_eq!(request["iceServers"], json!([]));
-        let mut sdp = camera.offer();
-        if early {
-            sdp = sdp
-                .split_inclusive('\n')
-                .filter(|line| {
-                    !line.starts_with("a=candidate:") && !line.starts_with("a=end-of-candidates")
-                })
-                .collect();
-        }
+        let sdp = camera.offer(early);
         let offer = json!({"type":"offer","id":"cam","sdp":sdp});
         reply.send(Json(offer).into_response()).unwrap();
         let (body, reply) = posts.recv().await.unwrap();

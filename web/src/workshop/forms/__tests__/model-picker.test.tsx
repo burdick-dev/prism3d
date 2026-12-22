@@ -1,18 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { genericModel, u1Model } from "../../__tests__/fixtures";
+import { coreOneModel, genericModel, u1Model } from "../../__tests__/fixtures";
+import type { PrinterModel } from "../../data/printers";
 import { ModelPicker } from "../model-picker";
 
 /** Renders the picker in a form and returns what the form would post as `model`. */
-function inForm(initial?: string) {
+function inForm(initial?: string, models = [u1Model, genericModel]) {
   render(
-    <form>
-      <ModelPicker models={[u1Model, genericModel]} initial={initial} />
+    <form aria-label="Printer">
+      <ModelPicker models={models} initial={initial} />
       <button type="button">elsewhere</button>
     </form>,
   );
-  return () => new FormData(screen.getByRole("combobox").closest("form") as HTMLFormElement).get("model");
+  return () => new FormData(screen.getByRole<HTMLFormElement>("form", { name: "Printer" })).get("model");
 }
 
 describe("the model picker", () => {
@@ -22,6 +23,28 @@ describe("the model picker", () => {
 
   test("keeps the model a printer already has", () => {
     expect(inForm("other-moonraker")()).toBe("other-moonraker");
+  });
+
+  test("the illustrated Prusa options name the frame and post the selected model", async () => {
+    const user = userEvent.setup();
+    const models: PrinterModel[] = [
+      { ...coreOneModel, id: "prusa-mk4s", name: "Prusa MK4S", description: "Open frame", drawing: "open-frame" },
+      {
+        ...coreOneModel,
+        id: "prusa-xl",
+        name: "Prusa XL",
+        description: "Large-format toolchanger",
+        drawing: "open-toolchanger",
+      },
+    ];
+    const posted = inForm("prusa-xl", models);
+    const picker = screen.getByRole("combobox", { name: "Model" });
+    expect(picker.textContent).toBe("Prusa XL");
+    await user.click(picker);
+    expect(screen.getByRole("option", { name: "Prusa XL Large-format toolchanger", selected: true })).toBeTruthy();
+    await user.click(screen.getByRole("option", { name: "Prusa MK4S Open frame", selected: false }));
+    expect(picker.textContent).toBe("Prusa MK4S");
+    expect(posted()).toBe("prusa-mk4s");
   });
 
   test("arrow keys move through the models, Enter picks one, and focus stays on the field", async () => {

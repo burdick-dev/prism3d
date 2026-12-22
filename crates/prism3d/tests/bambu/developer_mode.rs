@@ -137,6 +137,21 @@ async fn commands_fail_closed_when_the_binding_cannot_be_read() -> TestResult {
         refused.json::<Value>().await?,
         json!({"error": "unreachable"})
     );
+    let recovery = format!("/{id}/recovery");
+    let read = reqwest::get(format!("{}/api/printers{recovery}", app.url)).await?;
+    let attempt = post(
+        &app,
+        &recovery,
+        json!({"offer": uuid::Uuid::new_v4(), "action": "refill_resume"}),
+    )
+    .await?;
+    for response in [read, attempt] {
+        assert_eq!(response.status(), 503);
+        assert_eq!(
+            response.json::<Value>().await?,
+            json!({"error": "permissions_unavailable"})
+        );
+    }
     assert!(received(&printer, 1).await.is_empty());
     Ok(())
 }

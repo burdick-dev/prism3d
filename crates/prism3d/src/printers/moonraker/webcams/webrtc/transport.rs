@@ -16,6 +16,9 @@ use tokio::net::UdpSocket;
 use super::camera::{Failure, Feed, Video};
 use super::{Error, Signaling, peer};
 
+#[cfg(test)]
+mod tests;
+
 const FRAME_WAIT: Duration = Duration::from_secs(10);
 
 struct Connection {

@@ -6,6 +6,7 @@ use filament::catalog::Entry;
 use filament::catalog::ErratumKind;
 use filament::catalog::Error;
 use filament::catalog::Family;
+use filament::catalog::Hardness;
 use filament::catalog::MAX_QUERY;
 use filament::catalog::MAX_WORDS;
 use filament::catalog::Made;
@@ -346,6 +347,46 @@ fn a_filament_shows_its_settings_and_colors_with_where_each_value_came_from() {
     // FilamentColors.xyz was retired, its rows removed: Prism3D knows it no more.
     assert_eq!(Source::from_id("filamentcolors"), None);
     assert_eq!(basic.colors[0].origin, Source::OpenPrintTag);
+}
+
+#[test]
+fn shore_hardness_keeps_the_scale_and_prefers_a_when_both_are_given() {
+    let soft = Hardness {
+        scale: 'A',
+        value: 95.0,
+    };
+    let hard = Hardness {
+        scale: 'D',
+        value: 83.0,
+    };
+    assert_eq!(Hardness::of(None, None), None);
+    assert_eq!(Hardness::of(Some(95.0), None), Some(soft));
+    assert_eq!(Hardness::of(None, Some(83.0)), Some(hard));
+    assert_eq!(Hardness::of(Some(95.0), Some(83.0)), Some(soft));
+}
+
+#[test]
+fn a_filaments_field_credits_include_only_the_sources_that_supplied_values() {
+    let rows = rows_with("'{\"density\":\"ofdb\"}'", "NULL");
+    let folder = written("field-credits", test_support::CATALOG_SCHEMA, &rows);
+    let catalog = Catalog::open(&folder).expect("readable").expect("catalog");
+    let basic = catalog.filament("bambu-pla-basic").unwrap().unwrap();
+    let credit = catalog
+        .credit(&basic.sources.used().collect())
+        .expect("query")
+        .expect("credit");
+    assert!(credit.contains("Open Filament Database"), "{credit}");
+    assert!(credit.contains("OpenPrintTag"), "{credit}");
+    assert!(!credit.contains("technical data sheets"), "{credit}");
+
+    // A missing sources map does not imply the origin supplied each value.
+    let silk = catalog.filament("bambu-pla-silk").unwrap().unwrap();
+    assert_eq!(silk.origin, Source::OpenFilamentDatabase);
+    assert_eq!(silk.density, Some(1.32));
+    assert_eq!(
+        catalog.credit(&silk.sources.used().collect()).unwrap(),
+        None
+    );
 }
 
 #[test]

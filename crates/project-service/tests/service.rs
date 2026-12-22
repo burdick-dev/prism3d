@@ -77,6 +77,40 @@ async fn private_staging_reopens_only_a_stale_socket_in_a_private_directory() {
 }
 
 #[cfg(unix)]
+#[tokio::test]
+async fn the_binary_refuses_to_serve_when_staging_is_not_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let db = test_support::postgres().await;
+    let dir = tempfile::tempdir().unwrap();
+    tokio::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755))
+        .await
+        .unwrap();
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_project-service"));
+    command
+        .env_remove("RUST_LOG")
+        .env("DATABASE_URL", &db.url)
+        .env("PROJECT_BIND", "127.0.0.1:0")
+        .env("PROJECT_STAGING_DIR", dir.path())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(std::time::Duration::from_secs(10), command.output())
+        .await
+        .expect("an unsafe staging directory must prevent startup")
+        .unwrap();
+    assert!(!output.status.success());
+    let log = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        log.contains("could not open private staging socket"),
+        "{log}"
+    );
+    assert!(
+        log.contains("expected a private staging directory"),
+        "{log}"
+    );
+    assert!(!dir.path().join("staging.sock").exists());
+}
+
+#[cfg(unix)]
 async fn check_private_listener(directory: &std::path::Path) {
     let private = reqwest::Client::builder()
         .unix_socket(directory.join("staging.sock"))

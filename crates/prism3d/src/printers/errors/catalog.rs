@@ -318,6 +318,32 @@ pub fn message(id: &str) -> &'static Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::printers::errors::{Raised, SlotPlace, shown};
+
+    #[test]
+    fn every_known_error_reaches_the_card_with_its_catalog_guidance() {
+        for expected in MESSAGES {
+            let raised = Raised::new(expected.id);
+            let located = match expected.place {
+                Place::Slot => raised.in_slot(Some(SlotPlace { unit: 0, index: 1 })),
+                Place::Unit => raised.in_unit(Some(0)),
+                Place::Heater => raised.on_heater(Some("bed".into())),
+                _ => raised,
+            };
+            let card = shown(&[located], None);
+            assert_eq!(card.len(), 1, "{}", expected.id);
+            let error = &card[0];
+            let displayed = m(
+                error.message,
+                error.category,
+                error.level,
+                error.place,
+                error.title,
+                error.detail,
+            );
+            assert_eq!(&displayed, expected);
+        }
+    }
 
     #[test]
     fn every_message_has_a_unique_id_in_its_own_category() {

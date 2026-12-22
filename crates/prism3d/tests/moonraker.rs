@@ -490,18 +490,19 @@ async fn a_failed_printer_query_is_not_an_empty_workshop() {
         },
     )
     .await;
-    let page = common::client()
-        .get(format!("{}/api/printers", app.url))
-        .header(
-            "cookie",
-            common::session_cookie(&db.pool, provider.id).await,
-        )
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(page.status(), 500);
-    let body = page.text().await.unwrap();
-    assert!(!body.contains("No printers connected"));
+    let cookie = common::session_cookie(&db.pool, provider.id).await;
+    for path in ["/api/printers", "/"] {
+        let response = common::client()
+            .get(format!("{}{path}", app.url))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 500, "{path}");
+        let body = response.text().await.unwrap();
+        assert!(!body.contains("No printers connected"));
+        assert!(!body.contains("address_moved"));
+    }
 }
 
 /// The app with one saved Snapmaker U1, behind a fake Moonraker that requires its key.

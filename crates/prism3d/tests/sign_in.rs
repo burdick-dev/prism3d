@@ -28,6 +28,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 mod common;
+#[path = "sign_in/pages.rs"]
+mod pages;
 #[path = "sign_in/permissions.rs"]
 mod permissions;
 
@@ -525,6 +527,75 @@ async fn an_oidc_sign_in_sets_a_session_once_and_cannot_be_replayed() {
 
     let printers = fetch(format!("{}/api/printers", app.url), Some(cookie)).await;
     assert_eq!(printers.status(), 200);
+}
+
+#[tokio::test]
+async fn a_form_post_callback_requires_the_starting_browser_and_keeps_the_destination() {
+    let db = common::database().await;
+    let issuer = start_issuer().await;
+    let mut providers = common::providers(&providers_file(&issuer, false), SECRET);
+    providers[0].scope = None;
+    providers[0].response_mode = "form_post".into();
+    let provider = providers[0].id;
+    let app = common::serve_with(
+        &db.pool,
+        Options {
+            providers,
+            ..Options::default()
+        },
+    )
+    .await;
+    link(&db.pool, &issuer, "user-1").await;
+    require_sign_in(&db.pool).await;
+
+    let url = format!("{}/login/start?provider={provider}&next=/settings", app.url);
+    let started = fetch(url, None).await;
+    let redirect = url::Url::parse(&location(&started)).unwrap();
+    let query: std::collections::HashMap<_, _> = redirect.query_pairs().collect();
+    assert_eq!(query["response_mode"], "form_post");
+    assert_eq!(query["scope"], "openid");
+    let (state, cookie) = authorize(&started).await;
+    let callback = || {
+        common::client()
+            .post(format!("{}/login/callback", app.url))
+            .form(&[("state", state.as_str()), ("code", "good-code")])
+    };
+    let denied = callback().send().await.unwrap();
+    assert_eq!(location(&denied), "/login?error=denied&next=%2Fsettings");
+    assert!(!denied.headers().contains_key("set-cookie"));
+
+    let done = callback().header("cookie", cookie).send().await.unwrap();
+    assert_eq!(location(&done), "/settings");
+    let signed_in = fetch(
+        format!("{}/login?next=/settings", app.url),
+        Some(&session_of(&done)),
+    )
+    .await;
+    assert_eq!(location(&signed_in), "/settings");
+}
+
+#[tokio::test]
+async fn missing_discovery_returns_to_login_without_starting_a_session() {
+    let db = common::database().await;
+    let issuer = format!("http://{}", common::serve_fake(Router::new()).await);
+    let providers = common::providers(&providers_file(&issuer, false), SECRET);
+    let provider = providers[0].id;
+    let app = common::serve_with(
+        &db.pool,
+        Options {
+            providers,
+            ..Options::default()
+        },
+    )
+    .await;
+    let url = format!("{}/login/start?provider={provider}&next=/settings", app.url);
+    let failed = fetch(url, None).await;
+    assert_eq!(failed.status(), 303);
+    assert_eq!(
+        location(&failed),
+        "/login?error=unavailable&next=%2Fsettings"
+    );
+    assert!(!failed.headers().contains_key("set-cookie"));
 }
 
 #[tokio::test]

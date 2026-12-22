@@ -160,7 +160,8 @@ async fn live(listener: TcpListener) {
             .unwrap();
     }
     let mut sequence = 1;
-    for (index, frame) in frames.iter().enumerate() {
+    // Join partway through a GOP. The initial dependent frames cannot start playback.
+    for (index, frame) in frames.iter().skip(1).enumerate() {
         writer
             .write_all(&h264::packets(frame, &mut sequence, index as u32 * 9000))
             .await
@@ -224,10 +225,19 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     let (mut socket, _) = tokio_tungstenite::connect_async(ws).await.unwrap();
     let codec = socket.next().await.unwrap().unwrap();
     assert!(matches!(codec, Message::Text(text) if text.contains("avc1.42")));
-    for kind in [b"ftyp", b"moof"] {
-        let message = socket.next().await.unwrap().unwrap();
-        assert!(matches!(message, Message::Binary(data) if &data[4..8] == kind));
-    }
+    let init = socket.next().await.unwrap().unwrap();
+    assert!(matches!(init, Message::Binary(data) if &data[4..8] == b"ftyp"));
+    let Message::Binary(first) = socket.next().await.unwrap().unwrap() else {
+        panic!("expected a video fragment");
+    };
+    assert_eq!(&first[4..8], b"moof");
+    let frames = h264::frames();
+    let next_idr = frames[1..]
+        .iter()
+        .flatten()
+        .find(|nal| nal[0] & 0x1f == 5)
+        .unwrap();
+    assert!(first.ends_with(next_idr));
     let response = capture(&cameras, id, || ready(Ok(url.clone())))
         .await
         .unwrap();

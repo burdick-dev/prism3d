@@ -8,13 +8,13 @@ Existing code that predates a rule is fixed when it is next changed. A pull requ
 
 ## Unsafe
 
-The workspace has no `unsafe` code. Safe Rust is the default answer, not the first attempt.
+The workspace forbids `unsafe` code, and there is none. Safe Rust is the default answer, not the first attempt.
 
 - **Do not write `unsafe` when safe code can do the job** ([Google](https://google.github.io/styleguide/rustguide.html#unsafe-code)). The only reasons that can justify it are a foreign or platform call with no safe binding, a measured performance need, or an abstraction that cannot be built otherwise ([M-UNSAFE](https://microsoft.github.io/rust-guidelines/guidelines/correctness/#M-UNSAFE)). Shortening safe code, or getting past a `Send` bound or a lifetime, is never a reason.
 - **Look for a maintained crate first.** A dependency that already wraps the call safely is preferred to new `unsafe` here.
 - **A pull request that needs `unsafe` says so in its description** and does all of the following in the same change:
   - Puts the `unsafe` in one small module of one crate, behind a safe function. Nothing outside that module can cause undefined behavior through it ([M-UNSOUND](https://microsoft.github.io/rust-guidelines/guidelines/correctness/#M-UNSOUND)).
-  - Marks the module `#[expect(unsafe_code, reason = "…")]`, so the exception is visible where it applies.
+  - Lowers the lint to `deny` for that crate only, and marks the module `#[expect(unsafe_code, reason = "…")]`. The workspace setting stays `forbid`.
   - Writes a `// SAFETY:` comment above every `unsafe` block and `unsafe impl` that says why the requirements hold here, and a `# Safety` section on every `unsafe fn` and trait that says what the caller must guarantee.
   - Records why safe code would not do, with the benchmark when the reason is speed.
   - Tests the module under Miri, including inputs meant to break it, and adds that run to CI.
@@ -92,6 +92,7 @@ Google's guide has no general async rules. These follow Microsoft's where linked
 
 | Rule | Enforced by |
 | --- | --- |
+| No `unsafe` | `unsafe_code = "forbid"` in `[workspace.lints.rust]` |
 | Formatting | `cargo fmt --check` |
 | Clippy's default lints, as errors | `cargo clippy --all-targets -- -D warnings` |
 | Function length, complexity, nesting, arguments and boolean parameters | Clippy, through `clippy.toml` and `[workspace.lints.clippy]` ([limits](code-structure.md#limits)) |
@@ -101,7 +102,7 @@ When a rule here gains a lint that enforces it, turn the lint on in the same pul
 
 ## What review rejects
 
-- `unsafe` without everything in [Unsafe](#unsafe).
+- `unsafe` without everything in [Unsafe](#unsafe), or a weaker workspace lint.
 - `unwrap`, `todo!`, `unimplemented!` or an unexplained `expect` outside tests, or a panic that outside input can reach.
 - An error that is a string, `anyhow` or `Box<dyn Error>`, or a cause thrown away.
 - A bare `Uuid`, `String` or number for an identifier or unit across a module boundary, or a newtype whose check can be skipped.

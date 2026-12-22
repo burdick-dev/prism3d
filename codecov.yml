@@ -36,6 +36,10 @@ flags:
   web:
     paths:
       - web/src/
+      # A wildcard pattern matches the full path, unlike the literal prefixes.
+      - "apps/*/web/src/**"
+      - host/web/src/
+      - shared/web/src/
     carryforward: true
 
 ignore:
@@ -46,6 +50,12 @@ ignore:
   - "web/src/workshop/fixtures.ts"
   - "web/src/test/**"
   - "web/src/main.tsx"
+  - "apps/*/web/**/__tests__/**"
+  - "apps/*/web/**/*.test.ts"
+  - "apps/*/web/**/*.test.tsx"
+  - "host/web/**/__tests__/**"
+  - "host/web/src/main.ts" # Bare-host entry exercised by Playwright.
+  - "shared/web/**/__tests__/**"
   - "e2e/**"
 
 comment:

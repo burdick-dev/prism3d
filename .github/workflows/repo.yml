@@ -105,7 +105,7 @@ jobs:
             case "$file" in
               README.md|LICENSE|AGENTS.md|CONTRIBUTING.md|SECURITY.md|docs/*|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md|.github/CODEOWNERS|*.md)
                 ;;
-              web/*)
+              web/*|apps/*/web/*|host/web/*|shared/web/*|package.json|bun.lock|biome.json|e2e/bare-host.*.ts|scripts/web-coverage.ts|scripts/__tests__/lit-build.sh|scripts/__tests__/web-coverage.sh)
                 web=true
                 ;;
               .github/workflows/*|.github/actions/publish-coverage/*|codecov.yml)
@@ -261,8 +261,18 @@ jobs:
           bun install --frozen-lockfile
           bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage
           bun run build
+      - name: Test and build the standalone Lit sample
+        run: |
+          bun install --frozen-lockfile
+          bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage
+          bun run build:bare
+      - name: Verify Lit build gates and web coverage assembly
+        run: |
+          shellcheck scripts/__tests__/lit-build.sh scripts/__tests__/web-coverage.sh
+          sh scripts/__tests__/lit-build.sh
+          sh scripts/__tests__/web-coverage.sh
       - name: Count untested screens at zero
-        run: bun scripts/web-coverage.ts web/coverage/lcov.info
+        run: bun scripts/web-coverage.ts web/coverage/lcov.info coverage/lcov.info
       - name: Keep web coverage for the coverage job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -367,6 +377,14 @@ jobs:
         run: sh e2e/run-ingress.sh
       - name: Exercise both packages with fresh, upgraded and restored databases
         run: sh scripts/check-package-recovery.sh --images prism3d-e2e-prism3d prism3d-e2e-filament
+      # Run the fixture last so it cannot interrupt release admission, ingress or recovery checks.
+      - name: Check the bare host with the standalone Lit sample
+        if: needs.changes.outputs.web == 'true'
+        run: |
+          bun install --frozen-lockfile
+          bun run build:bare
+          cd e2e
+          bunx playwright test -c bare-host.config.ts
       - name: Remove the sandbox
         if: always()
         run: docker compose -f compose.yaml -f e2e/compose.yaml down -v --timeout 2

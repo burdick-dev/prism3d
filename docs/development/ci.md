@@ -11,7 +11,7 @@ Each kind of code has one language. Do not introduce another.
 | Code | Language | Tests |
 | --- | --- | --- |
 | Services and libraries under `crates/` and `host/service/` | Rust ([guide](rust.md)) | `cargo test` |
-| Web apps under `web/`, and the Playwright scenarios and fixtures under `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
+| Web apps, and the Playwright scenarios and fixtures under `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
 | Build, CI and release tooling with logic, under `scripts/` | Python | `unittest` files named `*_test.py` under `scripts/__tests__/` |
 | Thin wrappers around `docker`, `helm` or `kubectl`, and scripts that run inside an image | POSIX `sh` | A shell or Python test under `scripts/__tests__/` when the script decides anything |
 
@@ -70,7 +70,7 @@ The checks are:
 - `scripts`: `sh -n` and ShellCheck on the repository scripts, and `scripts/size-budget.sh`
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app, the behavioral tests, and `scripts/`, and `tsc` on the behavioral tests
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), and the tests under `cargo llvm-cov`
-- `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps)
+- `web`: the existing `web/` tests and builds, plus `bun run test:elements` with coverage and `bun run build:bare` from the root
 - `e2e`: the Playwright scenarios against the Compose sandbox
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow
 
@@ -82,7 +82,7 @@ Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vu
 
 Run `python3 scripts/check_migration_numbers.py` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. Each service has its own numbering, but [Filament's shared and standalone migrations](../../crates/filament-service/migrations/README.md) reserve numbers together. If two files collide, renumber only the new, unshipped migration. This check does not replace the database tests.
 
-In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the application suites. The `rust` and `web` checks still report success. A change under `web/` selects web tests, not Rust. A workflow, the coverage publishing action, `codecov.yml` or an empty diff selects both suites. Other non-documentation files select Rust. These rules do not determine which tests to run locally.
+In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the application suites. The `rust` and `web` checks still report success. Changes under `web/`, `apps/*/web/`, `host/web/`, `shared/web/`, or to the root Bun workspace, Biome configuration, bare-host tests or web-only coverage script select web tests, not Rust. A workflow, the coverage publishing action, `codecov.yml` or an empty diff selects both suites. Other non-documentation files select Rust. These rules do not determine which tests to run locally.
 
 When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy alongside four `rust-shard` jobs. `rust-build` combines coverage only after all four pass. The `rust` check waits for both lint and the combined report. Main coverage still runs the full workspace in one job and seeds the dependency cache the shards restore. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only` to keep source locations without linking full debug information into each test executable.
 
@@ -114,6 +114,8 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
 ```
+
+For the bare host, run `bun install --frozen-lockfile`, `bun run test:elements` and `bun run build:bare` from the root. In `e2e/`, run `bun install --frozen-lockfile`, then `bunx playwright install chromium` if needed, and `bunx playwright test -c bare-host.config.ts`. That suite serves only the built fixture, without Compose or workshop services.
 
 `setup` succeeds when `cargo` and `rustc` from `rust-toolchain.toml` are on `PATH`. It does not download crates.
 
@@ -249,7 +251,7 @@ On PRs, [the coverage check](../../scripts/codecov.ts) uses the PR head SHA, not
 - A flag whose job did not run, such as `rust` on a web-only change, carries its last result forward.
 - Documentation-only PRs skip coverage. Otherwise, each wait times out after three minutes and fails the job. Re-run `coverage` after a service outage to upload fresh reports from the retained artifacts.
 
-Web coverage counts every source file under `web/src`. `bun test --coverage` reports only the files a test imports, so `scripts/web-coverage.ts` adds the rest at zero. A screen without a test lowers coverage rather than disappearing from the report. Integration tests count toward Rust coverage. The Playwright scenarios do not count toward either.
+Web coverage combines the Bun reports for `web/src`, `apps/*/web/src`, `host/web/src` and `shared/web/src` under the existing web flag. `bun test --coverage` reports only the files a test imports, so `scripts/web-coverage.ts` adds untested sources at zero. Integration tests count toward Rust coverage. The Playwright scenarios do not count toward either.
 
 For local patch coverage, use the flags and exclusions in [`codecov.yml`](../../codecov.yml) to identify eligible lines added or changed by the PR. Run the relevant tests with LCOV and compare the changed lines against the reports. At least 95% must be covered. If the selection misses changed code, expand it; a missing report or untested file is not an exemption. A passing test count or Playwright run is not coverage evidence.
 
@@ -259,8 +261,9 @@ To collect full local reports when needed:
 
 ```sh
 cargo llvm-cov --workspace --lcov --output-path lcov.info
-cd web && bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage && cd .. \
-  && bun scripts/web-coverage.ts web/coverage/lcov.info
+(cd web && bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage)
+bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage
+bun scripts/web-coverage.ts web/coverage/lcov.info coverage/lcov.info
 ```
 
 Do not lower the thresholds in `codecov.yml` to land a change. Add the test.
@@ -278,7 +281,7 @@ The required `Repository` check also evaluates each changed production file sepa
 
 [The file check](../../scripts/file-coverage.ts) compares the tested merge tree with the PR base. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/burdick-dev/prism3d/issues/574) tracks existing files below 90%.
 
-The check covers Rust sources under `crates/*/src` and `host/service/src`, and TypeScript and TSX under `web/src`. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web `main.tsx` entry points. Missing head coverage for an eligible file fails the check. The Actions summary lists failing files, actual coverage and the required minimum.
+The check covers Rust sources under `crates/*/src` and `host/service/src`, and TypeScript and TSX under the web source roots above. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web entry points exercised by Playwright. Missing head coverage for an eligible file fails the check. The Actions summary lists failing files, actual coverage and the required minimum.
 
 For local preflight, compare the whole file's covered and executable lines in LCOV, not just the edited lines. At 95% or higher no baseline is needed. Otherwise, for a modified file, look up its `hits` and `lines` in `report.files` at `https://api.codecov.io/api/v2/github/burdick-dev/repos/prism3d/commits/<base-sha>/` using the PR base commit. Compare exact ratios, not rounded percentages. CI waits for the matching completed report when needed; a timeout is not a pass.
 

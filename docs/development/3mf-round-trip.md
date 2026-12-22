@@ -6,23 +6,15 @@ For each sample:
 
 1. Open the original in a slicer that understands its project settings. Note the slicer and version, the plates and objects, their placements, and the settings the file carries.
 2. Save a baseline copy without editing anything. Then move one object on a plate without editing its geometry and save a separate 3MF in the same slicer. The baseline separates changes made by the first save (such as adding default slicer settings) from changes made by moving the object.
-3. Rebuild the packages from their content-hashed parts and compare the revisions. Run from the repository root with Python 3:
-
-   ```sh
-   python3 scripts/3mf-roundtrip.py original.3mf rebuilt.3mf --revision baseline.3mf
-   python3 scripts/3mf-roundtrip.py baseline.3mf baseline-rebuilt.3mf --revision rearranged.3mf
-   python3 scripts/3mf-roundtrip.py rearranged.3mf rearranged-rebuilt.3mf
-   ```
-
-   The output paths must be new. The script checks that every part has the same path and SHA-256 in the rebuilt archive. ZIP compression and container metadata can differ. With `--revision`, `reused_part_count` includes files whose bytes match a part at **any** path in the first archive supplied, while `new_unique_part_bytes` counts only distinct new part contents. These are uncompressed part bytes, not a prediction of S3 charges or ZIP size. Check the changed paths to see whether the slicer rewrote a mesh or just the plate data and previews.
+3. Import each package into a project in Library on a local stack, then download it again. Projects stages every part under the SHA-256 of its bytes and checks each part's size and hash while rebuilding, so a download that completes has the original part paths and bytes. ZIP compression and container metadata can differ. [`crates/project-service/tests/three_mf.rs`](../../crates/project-service/tests/three_mf.rs) proves the same on fixtures, including reuse of a part saved under a new path.
 
 4. Reopen the rebuilt files in the same slicer. Compare each one with its corresponding input. Check the same plates, objects, placements, and settings. Report any missing data or unexpected defaults even if the package check passed.
 
-This check reads local samples only. It does not validate model semantics or implement upload, object storage, or the Projects import flow. Record results separately for each site; a slicer fixture can check the tool, but it does not count as a download from either site.
+This check does not validate model semantics. Record results separately for each site; a slicer fixture can check the codec, but it does not count as a download from either site.
 
 ## First measurements
 
-The original downloads and both saved revisions of each sample rebuilt with matching part paths and hashes. The table compares the two saves from the same slicer (before and after moving one object).
+These were taken with a prototype of part storage, before the `project-service` codec replaced it. The original downloads and both saved revisions of each sample rebuilt with matching part paths and hashes. The table compares the two saves from the same slicer (before and after moving one object).
 
 | Sample | Parts reused | New compressed payload | What changed |
 | --- | ---: | ---: | --- |

@@ -136,11 +136,31 @@ Decoded toolpaths must be UTF-8 text without binary controls, with lines up to 6
 
 Standalone [Prusa BGCODE v1](https://github.com/prusa3d/libbgcode/blob/main/doc/specifications.md) accepts INI metadata, plain or canonical MeatPack toolpaths, and uncompressed, zlib or Heatshrink 11/4 and 12/4 payloads. Check CRC32 when present. Limit stored and uncompressed blocks to 1 MiB each, 32,768 blocks and a 256 MiB processing budget including decoded text. A thumbnail signature is not image validation. Keep the original binary, not a text conversion. Binary toolpaths inside 3MFs are not supported.
 
-Repeating the same upload ID for that profile, filename, exact bytes and location returns `200` with the original receipt, even if storage is now offline. Changed intent or an unknown location returns `409`. A different upload ID creates an independent artifact even for identical bytes. A failed transfer publishes no receipt. Retry a lost response with the same fields.
+Repeating the same upload ID for that profile, filename, exact bytes and location returns `200` with the original receipt, even if storage is now offline. Changed intent or an unknown location returns `409`. A different upload ID creates an independent artifact even for identical bytes. Once an upload is discarded or expired, repeating its ID returns `410` instead of bringing it back; choose the file again with a new ID. A failed transfer publishes no receipt. Retry a lost response with the same fields.
 
-Only the submitting profile can `GET /api/projects/artifacts/{id}` or `GET /api/projects/artifacts/{id}/original`; other profiles receive `404`. Downloads verify the original size and SHA-256 before sending an attachment. Missing or damaged bytes return `503`, never a rebuilt ZIP or another file with the same name. The selected location stays in use. No automatic expiry or reclamation is enabled.
+Only the submitting profile can `GET /api/projects/artifacts/{id}` or `GET /api/projects/artifacts/{id}/original`; other profiles receive `404`. Downloads verify the original size and SHA-256 before sending an attachment. Missing or damaged bytes return `503`, never a rebuilt ZIP or another file with the same name. The selected location stays in use. An upload stays available for the periods in [upload retention](#upload-retention-and-recovery).
 
 This API does not create Library entries, working copies, queue items, dispatch instructions or print history. It cannot archive an observed printer job. See [the storage and handoff contract](../adr/0023-project-app.md#standalone-artifacts-and-print-retention).
+
+### Upload retention and recovery
+
+The periods are fixed. There is no setting for them.
+
+| `state` | Meaning | `removes_at` |
+| --- | --- | --- |
+| `kept` | At least one of the `reasons` below applies. | null |
+| `unused` | Nothing needs the file yet. | 30 days (720 hours) after it was uploaded, unpinned, recovered or released by a print, whichever is latest |
+| `discarded` | The uploader discarded it and can still recover it. | 7 days (168 hours) after the discard |
+
+`reasons` lists `pinned`, `library` (attached to a project), `print` (waiting or running), `unconfirmed_print` (the start or outcome is unknown) and `recorded_print`. Any reason overrides both periods.
+
+- `GET /api/projects/artifacts` returns the current profile's uploads as `{"artifacts":[...]}`, newest first. Each has the upload's fields plus `state`, `reasons` and `removes_at` (UTC).
+- `GET /api/projects/artifacts/{id}/retention` returns those three fields for one upload.
+- `PUT` the same path with `{"discarded":true}` or `{"discarded":false}` to discard or recover. Repeating a choice does not move its deadline. Discarding a kept upload returns `409`. Recovery starts a new 30-day period.
+
+Only the uploader can use these routes; an Admin gets `404` for someone else's file. A discarded upload can be viewed and downloaded, but must be recovered before it can be pinned, attached or printed. After `removes_at` passes, every route returns `404` and no new print can use the file. A print recorded late still makes its file `kept` again.
+
+The `project_artifact_retention` view works out the state on each read, so no cleanup worker is needed. **Expiry ends access only.** The record, receipt and stored bytes all remain, and deleting bytes is separate work. Anything that takes a new hold or link must lock the artifact row first and check the view in a later statement.
 
 ### Attach a staged artifact to an existing project
 
@@ -373,7 +393,7 @@ For example, plates 2 and 7 share one original ZIP. Give each request and each e
 
 The Library preview follows holds, pins and recorded inputs through edit parents and input dependencies. Snapshots retain their frozen selections and dependencies independently. A move preserves revision IDs. These are logical references, not a count of reclaimable blobs. Identical bytes do not share permissions or pins.
 
-Incomplete uploads publish no artifact. Committed standalone uploads, including abandoned ones, do not expire automatically. There is no discard or physical cleanup operation yet. A released reference, a false `protected` value or an `outside` preview must never be treated as permission to delete bytes. See [ADR 0023](../adr/0023-project-app.md#standalone-artifacts-and-print-retention).
+Incomplete uploads publish no artifact. Committed standalone uploads follow [upload retention](#upload-retention-and-recovery), which ends access without deleting anything. There is no physical cleanup operation yet. A released reference, a false `protected` value, a `removed` upload or an `outside` preview must never be treated as permission to delete bytes. See [ADR 0023](../adr/0023-project-app.md#standalone-artifacts-and-print-retention).
 
 ### Project snapshots
 

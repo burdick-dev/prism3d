@@ -144,6 +144,12 @@ async fn a_confirmed_plate_starts_one_sliced_history_with_private_provenance() {
         response_json(status, 200).await,
         json!({"pinned":false,"protected":true})
     );
+    let id = uuid(&source["id"]);
+    assert_eq!(
+        lifecycle::retention(api, writer, id).await["reasons"],
+        json!(["library"])
+    );
+    lifecycle::discard(api, writer, id, true, 409).await;
     let path = format!("/receipts/{}", uuid(&plan["import_id"]));
     assert_eq!(
         response_json(api.get(&path, Some(writer)).await, 200).await,
@@ -219,6 +225,10 @@ async fn intent_and_access_are_not_inferred_from_identical_bytes() {
     response_json(attach(api, writer, &foreign).await, 404).await;
     response_json(attach(api, other, &foreign).await, 404).await;
     let plan = intent(&case.imported, &mine);
+    let spare = stage(api, writer, &case.imported, NAME, TOOLPATH).await;
+    lifecycle::discard(api, writer, uuid(&spare["id"]), true, 200).await;
+    let refused = intent(&case.imported, &spare);
+    response_json(attach(api, writer, &refused).await, 409).await;
     for (key, value, status) in [
         ("generation", json!(2), 409),
         ("location_revision", json!(Uuid::new_v4()), 409),

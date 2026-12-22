@@ -140,7 +140,22 @@ impl Target {
                 .await?
             }
         };
-        row.map(|_| ()).ok_or(Error::Unavailable)
+        row.ok_or(Error::Unavailable)?;
+        // Read after taking the lock, so a discard this waited for counts.
+        // An upload already held by a print is always usable.
+        let (_, _, artifact) = self.ids();
+        let usable: bool = sqlx::query_scalar(
+            "select $1::uuid is null or exists (select from project_artifact_retention
+                where artifact_id=$1 and state in ('kept','unused'))",
+        )
+        .bind(artifact)
+        .fetch_one(&mut **tx)
+        .await?;
+        if usable {
+            Ok(())
+        } else {
+            Err(Error::Unavailable)
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 //! A deliberate device upload, independent of Library membership and print jobs.
 mod inspect;
+pub(super) mod lifecycle;
 mod records;
 pub(super) mod staging;
 

@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{ApiError, Effective, KINDS, Layers, Rule, Scope};
 use crate::Profile;
-use crate::library::{Library, settings, store};
+use crate::library::{Library, artifacts::lifecycle, settings, store};
 
 pub(in crate::library) fn routes() -> Router<Library> {
     Router::new()
@@ -200,12 +200,9 @@ async fn artifact_status(
     let Path(id) = path.map_err(|_| ApiError::not_found())?;
     // Neither a hold nor a provenance link grants access to its other end.
     sqlx::query_as(
-        "select a.pinned, a.pinned or exists (
-            select from project_production_references where artifact_id=a.id and state <> 'released'
-         ) or exists (
-            select from project_file_revisions where source_artifact_id=a.id
-         ) as protected
-         from project_artifacts a where a.id=$1 and a.profile_id=$2",
+        "select a.pinned, r.state='kept' as protected
+         from project_artifacts a join project_artifact_retention r on r.artifact_id=a.id
+         where a.id=$1 and a.profile_id=$2 and r.state<>'removed'",
     )
     .bind(id)
     .bind(profile.0)
@@ -223,16 +220,9 @@ async fn pin_artifact(
 ) -> Result<Json<Pin>, ApiError> {
     let Path(id) = path.map_err(|_| ApiError::not_found())?;
     let Json(pin) = body.map_err(|_| ApiError::invalid("Choose whether to pin this artifact."))?;
-    let result =
-        sqlx::query("update project_artifacts set pinned=$3 where id=$1 and profile_id=$2")
-            .bind(id)
-            .bind(profile.0)
-            .bind(pin.pinned)
-            .execute(&state.pool)
-            .await?;
-    if result.rows_affected() != 1 {
-        return Err(ApiError::not_found());
-    }
+    let mut tx = state.pool.begin().await?;
+    lifecycle::pin(&mut tx, profile.0, id, pin.pinned).await?;
+    tx.commit().await?;
     Ok(Json(pin))
 }
 

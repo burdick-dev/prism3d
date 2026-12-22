@@ -11,7 +11,7 @@ use super::{
     ApiError, Lease, Library, Profile, Receipt, Reply, STORAGE_TIMEOUT, SavedEntry, StagedFile,
 };
 use super::{conflict, from_revision, intake, private_project, settings, store, working};
-use crate::library::{files, models};
+use crate::library::{artifacts::lifecycle, files, models};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -61,6 +61,7 @@ impl Selection {
         .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(ApiError::not_found)?;
+        lifecycle::require_usable(tx, self.artifact_id).await?;
         let staged =
             from_revision::stage_original(tx, state, lease, source, self.location_id).await?;
         self.check(tx, profile).await?;

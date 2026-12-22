@@ -547,7 +547,7 @@ async fn monitoring_only_reads_bound_climate_and_hides_the_connection() {
     sqlx::raw_sql(
         "insert into places (id, name, kind) values ('6b923e9d-1e89-463c-bcea-45ce6bda376a', 'Shelf', 'shelf');
          insert into place_climate_bindings (place_id, revision, device_id, device_name, source, source_id, humidity)
-         select '6b923e9d-1e89-463c-bcea-45ce6bda376a', gen_random_uuid(), 'meter', 'Meter', url, source_id, 'sensor.shelf_rh'
+         select '6b923e9d-1e89-463c-bcea-45ce6bda376a', gen_random_uuid(), 'weather', 'Weather', url, source_id, 'sensor.shelf_rh'
          from home_assistant_source",
     ).execute(&db.pool).await.unwrap();
     let read = |entities: Value| {

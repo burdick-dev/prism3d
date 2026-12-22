@@ -17,7 +17,7 @@ export const workshop: Capabilities = {
   climate: true,
   invoiceAi: true,
 };
-export const selfHosted: Capabilities = { ...workshop, product: "filament", printers: false, climate: false };
+export const selfHosted: Capabilities = { ...workshop, product: "filament", printers: false };
 export const homeAssistantApp: Capabilities = { ...selfHosted, identity: "home-assistant" };
 
 /** The deployment selects the shell. An unavailable workshop API never changes the host. */

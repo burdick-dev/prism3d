@@ -62,9 +62,13 @@ pub async fn start_home_assistant(
     let key = prism3d_ai::key_check::checked(&state.pool, key, replace)
         .await
         .map_err(|_| "Cannot check the App settings key")?;
+    let sensors = prism3d_home_assistant::supervisor_routes(state.pool.clone(), verifier.clone())
+        .await
+        .map_err(|_| "Cannot load Home Assistant App sensor source")?;
     let router = human(
         state.clone(),
         verifier,
+        sensors,
         index,
         key.map(Arc::new),
         &settings.web_root,
@@ -86,6 +90,7 @@ pub async fn start_home_assistant(
 fn human(
     state: AppState,
     verifier: Ingress,
+    sensors: Router,
     index: Option<Arc<str>>,
     key: Option<Arc<prism3d_ai::SettingsKey>>,
     root: &std::path::Path,
@@ -111,6 +116,7 @@ fn human(
     crate::private_routes(&state)
         .merge(clients)
         .merge(ai.with_state(()))
+        .merge(sensors.with_state(()))
         .route("/api/session/permissions", get(permissions))
         .merge(pages)
         .route_layer(middleware::from_fn_with_state(

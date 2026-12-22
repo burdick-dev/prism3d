@@ -1,8 +1,10 @@
 import { expect, jest, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
+import { render as renderAdmin } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
-import { place, places, SHELF_A } from "./place-fixtures";
+import { FilamentHost, selfHosted, workshop } from "../host";
+import { DRYER, place, places, SHELF_A } from "./place-fixtures";
 import { shelf } from "./spool-fixtures";
 
 const bindingsPath = "/api/filament/place-climate";
@@ -29,6 +31,56 @@ function routes(readingSource = source, readingSourceId = sourceId) {
   };
 }
 
+for (const host of [workshop, selfHosted]) {
+  test(`${host.product} combines independent dryer readings without filling in missing or stale values`, async () => {
+    window.history.replaceState(null, "", "/filament/places");
+    const dryer = { ...binding, place: DRYER };
+    const bindings = [
+      { ...dryer, entities: { humidity: "sensor.shelf_humidity" } },
+      {
+        ...dryer,
+        device_id: "probe",
+        device_name: "Probe",
+        source_id: "previous",
+        entities: { temperature: "sensor.temp" },
+      },
+      {
+        ...dryer,
+        device_id: "meter",
+        device_name: "Dryer plug",
+        entities: { power: "sensor.power", energy: "sensor.energy" },
+      },
+    ];
+    const values = {
+      ...readings,
+      "sensor.temp": { kind: "temperature", state: "54", unit: "°C" },
+      "sensor.power": { kind: "power", state: "0", unit: "W" },
+      "sensor.energy": { kind: "energy", state: "2.317", unit: "kWh" },
+    };
+    const api = fakeApi({
+      "GET /api/filament/places": { body: places },
+      [bindingsRoute]: { body: { bindings } },
+      [`POST ${readingsPath}`]: { body: { source, source_id: sourceId, readings: values } },
+    });
+    renderAdmin(
+      <FilamentHost value={host}>
+        <FilamentApp />
+      </FilamentHost>,
+    );
+    const card = within(await screen.findByRole("region", { name: "Sunlu dryer" }));
+    const list = within(await card.findByRole("list", { name: "External climate" }));
+    expect(list.getByText("41% RH")).toBeTruthy();
+    expect(list.getByText("Unavailable")).toBeTruthy();
+    expect(list.getByText("0 W")).toBeTruthy();
+    expect(list.getByText("2.317 kWh")).toBeTruthy();
+    expect(list.getByText("Dryer plug")).toBeTruthy();
+    expect(list.getByText("Shelf monitor")).toBeTruthy();
+    expect(list.queryByText("54 °C")).toBeNull();
+    expect(list.queryByRole("button")).toBeNull();
+    expect(api.sent("POST", readingsPath)[0].body).toEqual({ entities: Object.keys(values) });
+  });
+}
+
 test("Places shows humidity once on its bound shelf without a dehumidifier", async () => {
   window.history.replaceState(null, "", "/filament/places");
   fakeApi({ "GET /api/filament/places": { body: places }, ...routes() });
@@ -37,6 +89,7 @@ test("Places shows humidity once on its bound shelf without a dehumidifier", asy
   expect(await card.findByText("41% RH")).toBeTruthy();
   expect(card.getAllByText("41% RH")).toHaveLength(1);
   expect(card.getByText("Unavailable")).toBeTruthy();
+  expect(card.queryByText("Shelf monitor")).toBeNull();
   expect(within(screen.getByRole("region", { name: "Dry cabinet" })).queryByText("Humidity")).toBeNull();
 });
 

@@ -98,7 +98,7 @@ impl Core {
         Ok(())
     }
 
-    async fn users(&self) -> Result<Vec<User>, StatusCode> {
+    pub(super) async fn socket(&self) -> Result<Socket, StatusCode> {
         let url = format!("ws://{}/core/websocket", self.authority());
         let config = WebSocketConfig::default()
             .max_message_size(Some(LIMIT))
@@ -110,6 +110,11 @@ impl Core {
         let auth = json!({"type":"auth","access_token":self.token.as_ref()});
         send(&mut socket, auth).await?;
         expect(&mut socket, "auth_ok").await?;
+        Ok(socket)
+    }
+
+    async fn users(&self) -> Result<Vec<User>, StatusCode> {
+        let mut socket = self.socket().await?;
         send(&mut socket, json!({"id":1,"type":"config/auth/list"})).await?;
         let reply: Reply = receive(&mut socket).await?;
         if reply.kind != "result" || reply.id != 1 || !reply.success {

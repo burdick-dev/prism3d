@@ -1,4 +1,5 @@
 import { chromium, expect, type FullConfig } from "@playwright/test";
+import { connection } from "./place-sensors";
 import { setupCode } from "./sign-in";
 
 /**
@@ -53,6 +54,10 @@ export default async function globalSetup(config: FullConfig) {
       ).status(),
     ).toBe(403);
     expect((await guest.request.get("/api/filament/trusted-proxies", { headers })).status()).toBe(403);
+    for (const path of [connection, `${connection}/devices`]) {
+      expect((await guest.request.get(path, { headers })).status()).toBe(401);
+    }
+    expect((await guest.request.put("/api/filament/place-climate/ABC", { headers, data: {} })).status()).toBe(403);
     expect((await guest.request.get("/api/projects/storage/settings", { headers })).status()).toBe(401);
     await guest.getByRole("link", { name: "Filament", exact: true }).click();
     await expect(guest.getByRole("searchbox", { name: "Find a spool" })).toBeVisible();

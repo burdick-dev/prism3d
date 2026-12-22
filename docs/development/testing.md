@@ -67,6 +67,8 @@ After installing the Playwright dependencies and Chromium in `e2e/`, run `sh e2e
 
 Run `sh e2e/run-ingress.sh` for the [Home Assistant App boundary](workshop-permissions.md#home-assistant-app). This starts disposable Postgres, the invoice reader and a [Supervisor fixture](../../e2e/supervisor.mjs) on a private Docker network with the documented ingress peer. Keep `172.30.32.0/28` and `localhost:18081` free. Never run this on a Home Assistant host. The fixture supplies a session cookie, replaces identity headers, serves `/info` and answers Core WebSocket commands. It can expire a session or change the Core user without refreshing the forwarded group. The browser exercises the actual Filament service, not an intercepted permissions API. This does not install or publish an App. `cargo test --locked -p filament-service --test application ingress::` also checks direct access, private AI and machine routes.
 
+The bundled, standalone and ingress suites exercise place sensors against a private WebSocket fixture, not a live Home Assistant. For the host protocol and authorization checks, run `cargo test --locked -p prism3d --test home_assistant`, `cargo test --locked -p prism3d-home-assistant --lib` and `cargo test --locked -p filament-service --test application --test locations`. The latter also checks that bound dryer observations update without browser polling.
+
 Run `sh scripts/check-filament-deployment.sh` to check [Compose, Helm and the shared Caddy policy](../guides/filament-standalone.md).
 
 A test must not talk to a live workshop.
@@ -97,7 +99,7 @@ The `e2e` job gets the image names and targets from `docker compose ... build --
 | `project-service` source, build script or migrations | Projects only |
 | `prism3d` source, build script or migrations | Printer only |
 | `filament-service` source, build script or migrations | Filament service only |
-| Shared `prism3d-identity`, `prism3d-ai` or `filament` library source or fonts | Printer and filament services only |
+| Shared `prism3d-identity`, `prism3d-ai`, `prism3d-home-assistant` or `filament` library source or fonts | Printer and filament services only |
 | Web assets, `crates/*/tests/`, filament API documents or test-support source | None |
 | Workspace or crate manifests, `Cargo.lock` or `rust-toolchain.toml` | All three, including the shared dependency layer |
 

@@ -8,6 +8,7 @@ pub const MIGRATION_HISTORY: &str = "_filament_migrations";
 
 const FILAMENT: Migrator = sqlx::migrate!();
 static STANDALONE: Migrator = sqlx::migrate!("./migrations/standalone");
+static APP: Migrator = sqlx::migrate!("./migrations/home-assistant");
 
 /// Applies pending migrations in the shared workshop. A failure here must stop startup.
 pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
@@ -35,9 +36,12 @@ pub async fn migrate_home_assistant(pool: &PgPool) -> Result<(), MigrateError> {
         .into_sql_str(),
         false,
     );
-    // Share the AI tables, never local sign-in or future local-only upgrades.
+    // Share the AI tables, never local sign-in or the local Home Assistant connection.
     let ai = STANDALONE.iter().filter(|m| m.version == 34).cloned();
-    run(pool, standalone(std::iter::once(baseline).chain(ai))).await
+    let host = std::iter::once(baseline)
+        .chain(ai)
+        .chain(APP.iter().cloned());
+    run(pool, standalone(host)).await
 }
 
 fn standalone(host: impl Iterator<Item = Migration>) -> Migrator {

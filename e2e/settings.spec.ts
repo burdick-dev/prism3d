@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { replaceSource, withDryer } from "./place-sensors";
 import { signIn } from "./sign-in";
 
 function categories(page: Page) {
@@ -67,6 +68,13 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expectStacked(cards);
+});
+
+// Keep the real installation change in the same worker as the empty card
+// layout check. Remove the temporary place and connection before returning.
+test("General links a dryer across devices and rejects an old Home Assistant source", async ({ page }) => {
+  await signIn(page);
+  await withDryer(page, "bundled", (binding) => replaceSource(page, binding));
 });
 
 for (const [category, names] of [

@@ -27,7 +27,7 @@ inventory is open. A link such as `/settings?category=filament` returns
 to that tab after sign-in for an Admin.
 
 Use **General** for appearance, personal devices and AI providers. Admins
-also manage sign-in, People, trusted proxies and Tailscale there.
+also manage sign-in, People, Home Assistant, trusted proxies and Tailscale there.
 **Filament** holds personal invoice model choices and, for Admins, API
 clients and the Spoolman allowlist. Unavailable integrations have no
 controls or background requests. The self-hosted app does not require a
@@ -62,6 +62,28 @@ Replace the example image and origin before deployment. Route the entire HTTPS
 origin to `filament-<release>` on port 80, preserving the host. This ClusterIP
 reaches only Caddy. Filament listens on pod loopback. Read the setup code from
 the `filament` container's log. Probe `/api/filament/health` through Caddy.
+
+## Optional Home Assistant readings
+
+Inventory and manual drying work without Home Assistant. On Compose or Helm,
+an Admin can open **Settings → General → Home Assistant** and connect using
+an address reachable from Filament and a long-lived access token. Use HTTPS
+outside a trusted LAN. Filament tests the connection before saving and never
+shows a saved token again. Protect Postgres and its backups accordingly.
+Connecting for sensors does not change how people sign in.
+
+Add a sensor, select a device and link its measurements to a place.
+Temperature and humidity can come from different devices. A dryer can also
+show live power in watts and cumulative energy in kWh. These readings do not
+switch the dryer on or off. Everyone with inventory access can see linked
+readings in **Places**. An unavailable reading is not a zero or a failure
+of the other sensors.
+
+Replacing the token at the same address preserves links. After changing the
+address, unlink old sensors and select them again, even if you switch back.
+Unlink sensors before removing the connection. In the Home Assistant App
+the connection is automatic: check the App configuration in Home Assistant
+instead of entering a URL or token in Filament.
 
 ## Optional settings key for AI providers
 

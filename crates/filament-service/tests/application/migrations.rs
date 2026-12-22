@@ -1,4 +1,4 @@
-//! Inventory migrations are shared. Each host provisions its own identities and AI settings.
+//! Inventory migrations are shared. Each host provisions its own identities and connections.
 
 use std::collections::BTreeSet;
 
@@ -80,6 +80,8 @@ const HOST_TABLES: &[&str] = &[
     "ai_settings_key_check",
     "ai_chatgpt_sign_ins",
     "ai_chatgpt_host",
+    "home_assistant_connection",
+    "home_assistant_source",
 ];
 
 async fn definitions(pool: &PgPool) -> Vec<(String, String)> {
@@ -122,11 +124,13 @@ async fn assert_empty_ai_settings(pool: &PgPool) {
 }
 
 #[tokio::test]
-async fn standalone_matches_bundled_inventory_identity_and_ai_without_workshop_tables() {
+async fn standalone_matches_bundled_inventory_identity_and_settings_without_workshop_tables() {
     let bundled = test_support::migrated_by_prism3d().await;
     let mut workshop = tables(&bundled.pool).await;
     for &table in HOST_TABLES {
-        assert!(workshop.remove(table));
+        if table != "home_assistant_source" {
+            assert!(workshop.remove(table));
+        }
     }
     sqlx::query("insert into ai_settings_key_check (sealed) values ('bundled')")
         .execute(&bundled.pool)
@@ -153,7 +157,7 @@ async fn standalone_matches_bundled_inventory_identity_and_ai_without_workshop_t
 
     let mut standalone_history = history(&standalone.pool).await;
     assert_eq!(standalone_history.remove(0).0, 0);
-    for local in [33, 34] {
+    for local in [33, 34, 36] {
         assert!(
             standalone_history
                 .iter()
@@ -192,8 +196,95 @@ async fn home_assistant_shares_inventory_and_ai_but_not_local_sign_in() {
     let (version, checksum) = app_history.remove(0);
     assert_eq!(version, 0);
     assert_ne!(checksum, local_history.remove(0).1);
-    local_history.retain(|(version, _)| *version != 33);
+    assert!(app_history.iter().any(|(version, _)| *version == 37));
+    app_history.retain(|(version, _)| *version != 37);
+    local_history.retain(|(version, _)| !matches!(version, 33 | 36));
     assert_eq!(app_history, local_history);
+}
+
+#[tokio::test]
+async fn home_assistant_seeds_a_stable_source_without_a_credential() -> sqlx::Result<()> {
+    let app = test_support::postgres().await;
+    let pool = &app.pool;
+    migrate_home_assistant(pool).await.unwrap();
+    let columns: Vec<String> = sqlx::query_scalar(
+        "select column_name::text from information_schema.columns
+         where table_schema='public' and table_name='home_assistant_connection'
+         order by column_name",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(columns, ["revision", "singleton", "source_id", "url"]);
+    let (url, source_id, revision): (String, Uuid, Uuid) =
+        sqlx::query_as("select url, source_id, revision from home_assistant_connection")
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(url, "supervisor");
+    for forbidden in [
+        "insert into home_assistant_connection default values",
+        "update home_assistant_connection set url = 'https://other.example'",
+    ] {
+        assert!(sqlx::query(forbidden).execute(pool).await.is_err());
+    }
+    migrate_home_assistant(pool).await.expect("restart App");
+    let sources: Vec<(String, Uuid)> =
+        sqlx::query_as("select url, source_id from home_assistant_source for share")
+            .fetch_all(pool)
+            .await?;
+    assert_eq!(sources, [(url, source_id)]);
+    let current: Uuid = sqlx::query_scalar(
+        "select source_id from home_assistant_connection where revision = $1 for share",
+    )
+    .bind(revision)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(current, source_id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn upgrading_retains_climate_bindings_and_accepts_a_second_device() -> sqlx::Result<()> {
+    let db = test_support::migrated_by_prism3d().await;
+    let pool = &db.pool;
+    let mut old = sqlx::migrate!("./migrations");
+    old.dangerous_set_table_name(MIGRATION_HISTORY);
+    old.run_to(32, pool).await.unwrap();
+    let place: Uuid = sqlx::query_scalar(
+        "insert into places (id, kind, name, column_count, row_count)
+         values (gen_random_uuid(), 'shelf', 'Old shelf', 1, 1) returning id",
+    )
+    .fetch_one(pool)
+    .await?;
+    let (revision, source): (Uuid, Uuid) = sqlx::query_as(
+        "insert into place_climate_bindings
+         (place_id, revision, device_id, device_name, source, source_id, humidity)
+         values ($1, gen_random_uuid(), 'old', 'Humidity', 'https://ha.example',
+                 gen_random_uuid(), 'sensor.humidity') returning revision, source_id",
+    )
+    .bind(place)
+    .fetch_one(pool)
+    .await?;
+    migrate(pool).await.expect("upgrade workshop");
+    sqlx::query(
+        "insert into place_climate_bindings
+         (place_id, revision, device_id, device_name, source, source_id, temperature)
+         values ($1, gen_random_uuid(), 'new', 'Temperature', 'https://ha.example', $2, 'sensor.temp')",
+    )
+    .bind(place)
+    .bind(source)
+    .execute(pool)
+    .await?;
+    let preserved: Uuid = sqlx::query_scalar(
+        "select revision from place_climate_bindings where place_id = $1 and device_id = 'old'
+         and device_name = 'Humidity' and source = 'https://ha.example' and source_id = $2
+         and humidity = 'sensor.humidity' and temperature is null and power is null and energy is null",
+    )
+    .bind(place)
+    .bind(source)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(preserved, revision);
+    Ok(())
 }
 
 #[tokio::test]
@@ -280,11 +371,12 @@ async fn standalone_ai_upgrade_rejects_foreign_settings_then_resumes() -> sqlx::
 }
 
 #[test]
-fn every_filament_migration_has_a_unique_version_across_both_folders() {
+fn every_filament_migration_has_a_unique_version_across_all_folders() {
     let shared = sqlx::migrate!("./migrations");
     let standalone = sqlx::migrate!("./migrations/standalone");
+    let app = sqlx::migrate!("./migrations/home-assistant");
     let mut versions = BTreeSet::new();
-    for migration in shared.iter().chain(standalone.iter()) {
+    for migration in shared.iter().chain(standalone.iter()).chain(app.iter()) {
         assert!(
             versions.insert(migration.version),
             "duplicate migration {}",
@@ -346,7 +438,7 @@ async fn home_assistant_rejects_other_hosts_and_local_recovery() {
     ));
     assert!(matches!(
         migrate_standalone(pool).await,
-        Err(MigrateError::VersionMismatch(0))
+        Err(MigrateError::VersionMissing(37))
     ));
     for action in ["list", "recover-admin"] {
         let result = std::process::Command::new(env!("CARGO_BIN_EXE_filament-service"))
@@ -410,7 +502,7 @@ async fn all_hosts_reject_changed_migrations_including_the_host_specific_ones() 
     let standalone = test_support::postgres().await;
     let pool = &standalone.pool;
     migrate_standalone(pool).await.expect("standalone");
-    for version in [34, 33, 13, 0] {
+    for version in [36, 35, 34, 33, 13, 0] {
         corrupt_checksum(pool, version).await;
         assert!(matches!(
             migrate_standalone(pool).await,
@@ -420,7 +512,7 @@ async fn all_hosts_reject_changed_migrations_including_the_host_specific_ones() 
 
     let app = test_support::postgres().await;
     migrate_home_assistant(&app.pool).await.unwrap();
-    for version in [34, 0] {
+    for version in [37, 35, 34, 0] {
         corrupt_checksum(&app.pool, version).await;
         assert!(matches!(
             migrate_home_assistant(&app.pool).await,

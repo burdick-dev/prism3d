@@ -72,7 +72,6 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::prusa::routes());
     let equipment = Router::new()
         .merge(home_assistant::routes())
-        .merge(home_assistant::climate_routes())
         .merge(printers::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -82,6 +81,10 @@ pub fn router(state: AppState) -> Router {
     pages::routes()
         .merge(profile_only)
         .merge(equipment)
+        .merge(
+            prism3d_home_assistant::manual_routes(state.host.clone(), state.home_assistant.clone())
+                .with_state(()),
+        )
         // The same URL can return different data after a grant or session change.
         .route_layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,

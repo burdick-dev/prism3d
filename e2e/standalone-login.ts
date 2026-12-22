@@ -1,4 +1,5 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { monitorDryer, replaceSource, withDryer } from "./place-sensors";
 import { deniedAi, emptyAi, invoiceFlow } from "./standalone-ai";
 import { adminSettings, guestNavigation, memberSettings, watchAbsentServices } from "./standalone-shell";
 
@@ -197,11 +198,19 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
   try {
     await test.step("monitor stock as a Guest without seeing purchases or changing weight", () =>
       monitor(other, code, admin));
-    await test.step("require sign-in, sign out and return to a deep link with the same passkey", () =>
-      requireSignIn(page, other, code, admin));
-    const member = await test.step("join as a Member and maintain stock without administering the service", () =>
-      joinAndWeigh(other, page.request, code, admin));
-    await test.step("open personal settings from the phone menu", () => memberSettings(other));
+    const member = await withDryer(page, "standalone", async (binding) => {
+      await test.step("a Guest can monitor only bound dryer readings", () => monitorDryer(other, binding, "guest"));
+      await other.setViewportSize({ width: 1280, height: 900 });
+      await test.step("require sign-in, sign out and return to a deep link with the same passkey", () =>
+        requireSignIn(page, other, code, admin));
+      const access = await test.step("join as a Member and maintain stock without administering the service", () =>
+        joinAndWeigh(other, page.request, code, admin));
+      await test.step("open personal settings from the phone menu", () => memberSettings(other));
+      await test.step("a Member can monitor but not change dryer sensors", () =>
+        monitorDryer(other, binding, "member"));
+      await test.step("a replacement source cannot inherit the dryer link", () => replaceSource(page, binding));
+      return access;
+    });
     await invoiceFlow(page, other);
     checkAdmin();
     checkMember();

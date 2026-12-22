@@ -5,12 +5,14 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentRoot } from "../../filament/app";
 import { FilamentHost, filamentHost } from "../../filament/host";
 import { choicesPath, localModels, modelsPath, none, ollama, on } from "../invoice-models/__tests__/fixtures";
+import { climatePath, connectionPath, devicesPath, powerPath } from "./home-assistant-fixtures";
 
 const prefix = "/api/hassio_ingress/opaque";
 const permissions = `GET ${prefix}/api/session/permissions`;
 const providers = `${prefix}/api/ai/providers`;
 const clients = `${prefix}/api/filament/clients`;
 const addresses = `${prefix}/api/filament/spoolman/addresses`;
+const statusPath = `${prefix}${connectionPath}/status`;
 const member = { profile: "ada", role: "member", version: 0, printer_ids: [] };
 const admin = { profile: "grace", role: "admin", version: 0 };
 const expired = "Filament can't tell who you are";
@@ -32,6 +34,9 @@ function open(path = "/settings", person: unknown = member) {
     [`GET ${prefix}${choicesPath}`]: { body: none },
     [`GET ${clients}`]: { body: { clients: [] } },
     [`GET ${addresses}`]: { body: { addresses: [] } },
+    [`GET ${statusPath}`]: { body: { state: "connected" } },
+    [`GET ${prefix}${climatePath}`]: { body: { bindings: [] } },
+    [`GET ${prefix}/api/filament/places`]: { body: { places: [] } },
   });
   render(
     <FilamentHost value={filamentHost()}>
@@ -54,7 +59,8 @@ function expectNoLocalServices(api: ReturnType<typeof fakeApi>) {
     "/api/filament/trusted-proxies",
     "/api/filament/tailscale",
     "/api/filament/tailscale/devices",
-    "/api/settings/home-assistant",
+    connectionPath,
+    powerPath,
     "/api/printers",
     "/api/projects/storage/settings",
   ]) {
@@ -80,7 +86,12 @@ test("an App Member follows a protected invoice bookmark back to personal provid
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "AI providers" }));
   expect(screen.getByText(/Home Assistant manages sign-in. You are a Member here/)).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
-  expect(screen.queryByText(/^(Disconnected|Not connected|Connected)$/)).toBeNull();
+  expect(await screen.findByText("Connected")).toBeTruthy();
+  const card = within(screen.getByRole("region", { name: "Home Assistant" }));
+  expect(card.queryByRole("button")).toBeNull();
+  expect(card.queryByLabelText(/token|url/i)).toBeNull();
+  expect(api.sent("GET", prefix + devicesPath)).toEqual([]);
+  expect(api.sent("GET", prefix + climatePath)).toEqual([]);
   expect(
     categories()
       .getAllByRole("link")
@@ -112,7 +123,10 @@ test("an App Admin manages integrations without local sign-in policy or a tailne
   await screen.findByText(/Home Assistant administrators are Filament Admins/);
   expect(screen.getByRole("region", { name: "AI providers" })).toBeTruthy();
   const note = within(screen.getByRole("region", { name: "Home Assistant" }));
-  expect(note.queryByText(/^(Disconnected|Not connected|Connected)$/)).toBeNull();
+  expect(await note.findByText("Connected")).toBeTruthy();
+  expect(note.getByRole("button", { name: "Add sensor" })).toBeTruthy();
+  expect(note.queryByRole("button", { name: /connection|Try now/ })).toBeNull();
+  expect(note.queryByLabelText(/token|url/i)).toBeNull();
   expect(note.queryByRole("textbox")).toBeNull();
   expectNoLocalServices(api);
   await user.click(categories().getByRole("link", { name: "Filament" }));
@@ -137,6 +151,44 @@ test("an App Admin manages integrations without local sign-in policy or a tailne
   await screen.findByRole("button", { name: "Remove Bench" });
   expect(screen.queryByRole("button", { name: "Copy spoolman server" })).toBeNull();
   expectNoLocalServices(api);
+});
+
+for (const [state, label] of [
+  ["disconnected", "Disconnected · retrying"],
+  ["not_connected", "Not connected"],
+  ["checking", "Checking…"],
+] as const) {
+  test(`App shows ${label} without manual diagnostics or invalidating identity`, async () => {
+    const { api } = open("/settings", admin);
+    api.route(`GET ${statusPath}`, { body: { state, reason: "supervisor" } });
+    const card = within(await screen.findByRole("region", { name: "Home Assistant" }));
+    expect(await card.findByText(label)).toBeTruthy();
+    if (state === "not_connected") expect(card.getByText(/Check the Filament App configuration/)).toBeTruthy();
+    if (state === "disconnected") expect(card.getByText(/Your inventory keeps working/)).toBeTruthy();
+    expect(card.queryByText(/supervisor|token|url/i)).toBeNull();
+    expect(card.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
+    expectNoLocalServices(api);
+  });
+}
+
+test("a failed App status read retries without interrupting a verified Member", async () => {
+  const { api } = open();
+  api.route(`GET ${statusPath}`, { status: 503 });
+  const card = within(await screen.findByRole("region", { name: "Home Assistant" }));
+  await card.findByText("Disconnected · retrying");
+  api.route(`GET ${statusPath}`, { body: { state: "connected" } });
+  expect(await card.findByText("Connected", {}, { timeout: 12_000 })).toBeTruthy();
+  expect(card.queryByRole("button")).toBeNull();
+  expectNoLocalServices(api);
+}, 13_000);
+
+test("an App Member can ask for help without being offered connection or sensor setup", async () => {
+  const { api } = open();
+  api.route(`GET ${statusPath}`, { body: { state: "not_connected" } });
+  const card = within(await screen.findByRole("region", { name: "Home Assistant" }));
+  expect(await card.findByText(/Ask a Home Assistant administrator/)).toBeTruthy();
+  expect(card.queryByRole("button")).toBeNull();
 });
 
 for (const [status, heading] of [

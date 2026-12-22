@@ -1,0 +1,123 @@
+# Public alpha packages
+
+Use a version listed on the [GitHub Releases page](https://github.com/burdick-dev/prism3d/releases).
+If there isn't a prerelease yet, there isn't an installable alpha yet. The
+version below is an example. An alpha is for evaluation; back up your data
+and keys before changing versions.
+
+The four images and three OCI charts are public on GHCR after initial setup.
+Neither a GitHub account nor a registry login is needed to install them.
+Images support Linux on `amd64` and `arm64`.
+
+| Product | Images under `ghcr.io/burdick-dev/` | Charts under `oci://ghcr.io/burdick-dev/charts/` |
+| --- | --- | --- |
+| Prism3D workshop | `prism3d`, `prism3d-filament`, `prism3d-projects` | `prism3d` |
+| Workshop with a Linux USB camera | `prism3d-usb` instead of `prism3d` | Use the Compose camera overlay for device access |
+| Standalone Filament | `prism3d-filament` | `filament` |
+| Optional single-instance Postgres | Upstream Postgres | `prism3d-postgres` |
+
+## Install a specific version
+
+Choose one product per installation. The deployment guide shipped in the
+tagged source (`docs/guides/deployment.md`) describes databases, secrets,
+HTTPS, backups and recovery. Use those instructions with the following
+published packages **instead of** building images or using chart paths.
+Do not share databases, settings keys or sessions across installations.
+
+### Compose
+
+Download `SHA256SUMS` and the selected product's `*-compose-*.tar.gz` from
+the same prerelease into an empty directory. For standalone Filament:
+
+```sh
+version=0.1.0-alpha.1
+archive="filament-compose-$version.tar.gz"
+grep -F "  $archive" SHA256SUMS | sha256sum --check -
+tar -xzf "$archive"
+```
+
+For a disposable local sandbox, in a private shell:
+
+```sh
+export FILAMENT_STANDALONE_SESSION_KEY="$(openssl rand -base64 32)"
+docker compose -p inventory -f compose.filament.yaml up -d --wait --no-build
+docker compose -p inventory -f compose.filament.yaml logs filament | grep 'Setup code'
+```
+
+Open `http://localhost:18080/login`. For the workshop, verify and extract
+`prism3d-compose-$version.tar.gz` instead. Use `PRISM3D_SESSION_KEY`, project
+`workshop`, file `compose.yaml`, service `prism3d` and port `8080`. Use
+separate browser profiles on localhost; cookies are shared across ports.
+Keep the setup code private. On a persistent installation, preserve the
+session key across restarts and supply it from a secret manager.
+
+### Helm
+
+Use a prepared namespace with the required Secrets and database. For
+example, `inventory` needs its own `auth` Secret with `DATABASE_URL` and
+`PRISM3D_SESSION_KEY`. The workshop requires Kubernetes 1.33 or later and
+separate settings and Projects storage encryption keys.
+
+```sh
+version=0.1.0-alpha.1
+helm install inventory oci://ghcr.io/burdick-dev/charts/filament \
+  --version "$version" -n inventory --wait \
+  --set publicUrl=https://filament.example.org,existingSecret=auth
+```
+
+The application charts default to the same image version. For upgrades,
+review old image overrides; reusing them can keep an old image installed.
+
+## Verify an image
+
+`digests.json` on each prerelease records the immutable OCI digests. Verify
+the signature on the image index, not an individual architecture:
+
+```sh
+version=0.1.0-alpha.1
+image=ghcr.io/burdick-dev/prism3d-filament
+digest=$(jq -er --arg ref "$image:$version" '.[$ref]' digests.json)
+cosign verify "$image@$digest" \
+  --certificate-identity "https://github.com/burdick-dev/prism3d/.github/workflows/publish.yml@refs/tags/v$version" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+docker buildx imagetools inspect "$image@$digest" --format '{{json .SBOM}}'
+docker buildx imagetools inspect "$image@$digest" --format '{{json .Provenance}}'
+```
+
+## Maintainers: enable publishing only after approval
+
+[Publish public packages](../../.github/workflows/publish.yml) is off by
+default. Merging this workflow is **not** approval to publish. For a local
+dry run after [#584](https://github.com/burdick-dev/prism3d/pull/584) lands,
+run `bash scripts/__tests__/package-alpha.sh` at the repository root with
+Helm, Compose, `jq`, mikefarah `yq` v4 and GNU coreutils installed. It never
+publishes. `python3 -B -m unittest discover -s scripts/__tests__ -p '*_test.py'`
+exercises the publishing safeguards without registry credentials.
+
+1. Protect `v*` tags with a ruleset limiting creation to release managers
+   and prohibiting updates and deletion. Allow the repository's Actions
+   token to write its packages and the organization to host public packages.
+   Do not supply a personal access token.
+2. After authorization, set the Actions repository variable `GHCR_PUBLISH`
+   to `true`. This also enables public **development** images. Successful
+   `Main coverage` runs for pushes to `main` publish `sha-<full-commit>` and
+   move `edge` only if that commit is still the tip. A protected, newly
+   created `vX.Y.Z-alpha.N` tag on a reviewed commit from `main` builds
+   versioned images and charts, advances the image-only `alpha` channel and
+   creates a GitHub prerelease. Use increasing versions with a positive `N`.
+   Tagged assets have release links built in and do not replace SHA builds.
+   No path publishes `latest`. Wait for one alpha to finish before tagging another.
+3. **First publication:** [GHCR defaults new packages to private](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+   In the [organization's packages](https://github.com/orgs/burdick-dev/packages),
+   open each new package's **Package settings → Change visibility → Public**.
+   A package admin must do this once per package, including all three charts.
+   Visibility applies to the entire package, **not** to individual tags.
+4. If `public` stops on a private package, fix visibility and choose **Re-run
+   failed jobs** on the same run. A clean runner checks both platforms, the
+   image signatures, and each chart against the release download before any
+   channel moves or release is announced. For a partial upload, use the same
+   retry: existing indexes and charts must match the original run's artifacts.
+   Never move a Git tag or replace an existing version. If artifacts expired
+   or differ, investigate and choose a new version. If GitHub failed during
+   asset upload, inspect any draft before retrying. Registry writes and the
+   GitHub release are not one atomic operation.

@@ -1,0 +1,196 @@
+name: Publish public packages
+
+on:
+  workflow_run:
+    workflows: [Main coverage]
+    branches: [main]
+    types: [completed]
+  push:
+    tags: ["v*.*.*-alpha.*"]
+
+permissions:
+  contents: read
+
+# Re-running the failed public check must not replace any versioned artifact.
+concurrency:
+  group: ghcr-${{ github.event_name == 'push' && 'alpha' || 'edge' }}
+  cancel-in-progress: false
+
+env:
+  # workflow_run's github.sha is the current default branch, not necessarily
+  # the revision that passed. Never consume artifacts from the upstream run.
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  GHCR_PUBLISH: ${{ vars.GHCR_PUBLISH }}
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'burdick-dev/prism3d' && vars.GHCR_PUBLISH == 'true' &&
+      ((github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted &&
+        github.event.created && github.ref_protected) ||
+       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: python3 scripts/ghcr.py plan >> "$GITHUB_OUTPUT"
+      - name: Prepare and check the downloadable alpha assets before any push
+        if: github.ref_type == 'tag'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: bash scripts/package-alpha.sh "$VERSION" "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          name: alpha-assets
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Push native builds by digest, without moving any tags
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          python3 scripts/ghcr.py bake "$ARCH" > "$RUNNER_TEMP/bake.json"
+          docker buildx bake -f "$RUNNER_TEMP/bake.json" --metadata-file "$RUNNER_TEMP/$ARCH.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ matrix.arch }}.json
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/packages
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish signed image indexes and versioned OCI charts
+        run: |
+          export HELM_REGISTRY_CONFIG="$HOME/.docker/config.json"
+          python3 scripts/ghcr.py assemble "$RUNNER_TEMP/packages"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: published-digests
+          path: ${{ runner.temp }}/packages/digests.json
+          if-no-files-found: error
+
+  public:
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/packages
+          merge-multiple: true
+      - name: Require anonymous access (make new GHCR packages public, then re-run failed jobs)
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/anonymous"
+          mkdir "$DOCKER_CONFIG"
+          export HELM_REGISTRY_CONFIG="$DOCKER_CONFIG/config.json"
+          echo '{"auths":{}}' > "$HELM_REGISTRY_CONFIG"
+          python3 scripts/ghcr.py verify "$RUNNER_TEMP/packages"
+
+  promote:
+    needs: public
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: published-digests
+          path: ${{ runner.temp }}/packages
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Advance only the verified channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ghcr.py promote "$RUNNER_TEMP/packages"
+
+  prerelease:
+    needs: promote
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alpha-assets
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: published-digests
+          path: dist
+      - name: Announce the public alpha without making it latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --prerelease --latest=false --generate-notes --title "Prism3D $GITHUB_REF_NAME" \
+            --notes "Alpha build. See https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/guides/alpha.md for installation and verification." \
+            ./*.tgz ./*.tar.gz SHA256SUMS digests.json

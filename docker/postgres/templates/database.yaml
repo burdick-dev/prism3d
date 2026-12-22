@@ -63,8 +63,19 @@ spec:
             - name: postgres
               containerPort: 5432
           readinessProbe:
+            periodSeconds: 5
+            timeoutSeconds: 4
             exec:
-              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", {{ .Values.database | quote }}]
+              # A retained claim may have skipped an interrupted 10-owner.sh.
+              command:
+                - sh
+                - -ec
+                - |
+                  owner=$(PGPASSWORD="$(cat /run/postgres/app-password)" \
+                    psql -XwAt -h 127.0.0.1 -U "$POSTGRES_DB" -d "$POSTGRES_DB" -c "
+                      SELECT datdba = current_user::regrole AND has_schema_privilege('public', 'CREATE')
+                      FROM pg_database WHERE datname = current_database()")
+                  test "$owner" = t
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data

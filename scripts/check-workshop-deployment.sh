@@ -56,6 +56,8 @@ render "$full,providersSecret=identity,projects.storageSecret=s3,projects.connec
     .ConfigMap.data.Caddyfile == $policy and .ConfigMap.data["health.yaml"] == $health and
     .StatefulSet.spec.replicas == 1 and ($pod.automountServiceAccountToken == false) and
     .Service.spec.type == "ClusterIP" and [.Service.spec.ports[].targetPort] == ["proxy"] and
+    .Service.spec.publishNotReadyAddresses and
+    $c.proxy.readinessProbe.httpGet == {path:"/health",port:"proxy"} and
     $c.prism3d.command == ["prism3d"] and
     $c.prism3d.restartPolicy == "Always" and $c.prism3d.startupProbe.exec != null and
     $c.prism3d.image == "printer:alpha" and $c.projects.image == "projects:alpha" and

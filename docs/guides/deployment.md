@@ -50,7 +50,8 @@ These omit the bundled database. Supply a `postgres://` URL from a secret
 manager, percent-encoding the credentials. In the workshop all application
 processes use this URL. Keep the same `-p` and ordered `-f` arguments for
 every operation, including logs and backups. Add profile overlays **after**
-the database choice and local custom mounts last.
+the database choice and local custom mounts last. For an existing project,
+follow [Upgrade and restore](#upgrade-and-restore) before changing overlays.
 
 ## Ingress and identity
 
@@ -160,8 +161,19 @@ independent slicer or CAD processes to enable today; see
 
 Probe `/health` on the workshop proxy and `/api/filament/health` on
 standalone. Private checks run against each application's own listener.
-Postgres uses `pg_isready` over TCP. These check startup and availability,
-not printer connectivity or the contents of a backup.
+The workshop Service publishes its sole Caddy endpoint even when the pod
+is unready. This keeps sign-in and Printers available during a Filament or
+Projects outage. Use `/health`, not endpoint presence, to check the proxy
+and host. A failed app probe still blocks `helm --wait`.
+
+Compose checks Postgres with `pg_isready` over TCP. The Postgres chart
+connects over TCP with `APP_PASSWORD` as the application role and checks
+database ownership and permission to create in `public`. If first startup
+was interrupted, preserve the claim, check the Secret and private logs,
+and initialize a fresh claim under a new release name. Restore any data
+before switching the application URL. Restarting with a nonempty data
+directory does not rerun initialization. Probes do not check printer
+connectivity or the contents of a backup.
 
 Telemetry is off by default. Supply only `host[:port]` (for example
 `collector.example.org:4318`); the collector sends status and duration of
@@ -187,8 +199,9 @@ telemetry. Neither the collector nor its destination is a sign-in service.
 3. **Before the first upgrade from an anonymous Postgres volume**, dump
    the old database using the old Compose files. Both sandboxes now mount
    a project-scoped `postgres_data` volume. A new named volume does not
-   adopt the old data automatically. Start only `postgres` with the new
-   files and restore the dump into the empty database before starting apps.
+   adopt the old data automatically. If keeping bundled Postgres, start
+   only `postgres` with the new files and restore the dump into the empty
+   database before starting apps.
    Retain the old volume until you verify recovery. Do not run `down -v`
    on retained installations. Helm's `data-db-local-0` claim survives
    uninstall; do not reuse it for another product.
@@ -198,15 +211,27 @@ telemetry. Neither the collector nor its destination is a sign-in service.
    listening. If initialization fails, keep traffic off, inspect private
    logs, and correct configuration or recover forward. Do not edit SQLx
    history or assume rolling back an image rolls back the database.
-5. To recover, restore into a **fresh** dedicated database, restore the
+5. **When changing Compose profiles or database overlays**, keep the same
+   dedicated project name. After backup, run `docker compose ... stop`
+   using the old files. For an external database cutover,
+   restore the dump to the new empty database before starting applications.
+   Review `docker compose ... config --services` with the complete **new**
+   file list. Use `docker compose ... up --build -d --wait --remove-orphans`
+   with that list to remove omitted containers, not their named volumes.
+   Verify `docker compose ... ps --all --orphans --services` against the
+   new list before reopening traffic. Expect no `postgres` after switching
+   to external Postgres, and no `projects`, `project-storage-init`, `rustfs`
+   or `searxng` with `compose.no-projects.yaml`. Keep the old volumes and
+   backups until recovery is verified.
+6. To recover, restore into a **fresh** dedicated database, restore the
    matching files and keys, and start compatible images with the original
    origin. For Helm use a new `existingSecret` pointing at the restored
    database so the pod is recreated. Before enabling traffic, check health,
    sign-in, a known place and spool, their labels, permissions and a Projects
    file if applicable. Never start a second printer owner for verification.
 
-For example, in a protected backup directory with the workshop sandbox
-stopped except for Postgres (use `filament` for standalone user/database):
+Run from the checkout with `BACKUP_DIR` set to a protected backup directory.
+For the workshop sandbox stopped except for Postgres:
 
 ```sh
 umask 077
@@ -215,6 +240,18 @@ docker compose -p workshop -f compose.yaml exec -T postgres \
 # On the fresh destination, with Postgres running and no application writers:
 docker compose -p workshop -f compose.yaml exec -T postgres \
   pg_restore -U prism3d -d prism3d --exit-on-error < "$BACKUP_DIR/workshop.dump"
+```
+
+For the standalone sandbox, keep `FILAMENT_STANDALONE_SESSION_KEY` set.
+Replace `prism3d-filament` if you chose a different project name:
+
+```sh
+umask 077
+docker compose -p prism3d-filament -f compose.filament.yaml exec -T postgres \
+  pg_dump -U filament -Fc filament > "$BACKUP_DIR/filament.dump"
+# On the fresh destination, with Postgres running and no application writers:
+docker compose -p prism3d-filament -f compose.filament.yaml exec -T postgres \
+  pg_restore -U filament -d filament --exit-on-error < "$BACKUP_DIR/filament.dump"
 ```
 
 ### Physical label acceptance

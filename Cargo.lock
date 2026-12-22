@@ -4850,6 +4850,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "printer-service"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "prism3d-identity",
+ "serde",
+ "sqlx",
+ "uuid",
+]
+
+[[package]]
 name = "prism3d"
 version = "0.1.0"
 dependencies = [
@@ -4866,6 +4877,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "openh264",
  "p256",
+ "printer-service",
  "prism3d-ai",
  "prism3d-home-assistant",
  "prism3d-host",

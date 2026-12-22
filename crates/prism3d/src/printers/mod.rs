@@ -3,10 +3,8 @@
 mod access;
 mod bambu;
 mod camera;
-mod camera_preferences;
 mod changes;
 mod controls;
-mod display_preference;
 mod drying;
 mod errors;
 mod events;
@@ -29,7 +27,6 @@ mod plate;
 mod plate_check;
 mod plate_image;
 mod positions;
-mod profile_preferences;
 mod protocol;
 mod prusalink;
 mod recording;
@@ -57,7 +54,6 @@ pub(crate) use overlays::routes as overlay_routes;
 pub use plate_check::PlateAdvisory;
 #[cfg(unix)]
 pub(crate) use plate_check::Probe as PlateProbe;
-pub(crate) use profile_preferences::routes as profile_preference_routes;
 pub use protocol::Control;
 pub use protocol::ControlError;
 pub use protocol::Protocol;

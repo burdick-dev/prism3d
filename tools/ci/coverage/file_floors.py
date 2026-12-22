@@ -63,7 +63,7 @@ class FileFloorsError(ToolError):
 FLOOR = Totals(hits=90, lines=100)
 TARGET = Totals(hits=95, lines=100)
 
-_RUST_SOURCE = re.compile(r"(?:crates/[^/]+|host/service)/src/.*\.rs", re.DOTALL)
+_RUST_SOURCE = re.compile(r"(?:crates/[^/]+|host/service|apps/[^/]+/service)/src/.*\.rs", re.DOTALL)
 _RUST_TEST = re.compile(r"[/_]tests(?:\.rs$|/)")
 # The web source roots: the first apps, then each app's own, the host's and the shared library's.
 WEB_SOURCE_ROOTS = ("web/src", "apps/*/web/src", "host/web/src", "shared/web/src")

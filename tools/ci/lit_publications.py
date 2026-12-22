@@ -102,6 +102,7 @@ def verify_host(root: Path) -> None:
     imports: dict[str, str] = json.loads(document_map.raw)["imports"]
     expected = {
         "lit": "./lit.js",
+        "@prism3d/shared/runtime": "./runtime.js",
         "@prism3d/probe/card": "./elements/probe-card.js",
         "@prism3d/probe/palette": "./elements/probe-palette.js",
     }

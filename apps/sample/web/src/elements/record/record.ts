@@ -1,57 +1,34 @@
-import type { SampleApi, SampleRecordId, SampleResult } from "@prism3d/shared/sample-api";
+import { type BrowserRuntime, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement } from "lit";
+import { SampleReadError, type SampleRecordData, type SampleRecordId, sampleRecord } from "../../record-data";
 import "./record.css";
-
-type View = SampleResult | { readonly status: "loading" };
 
 class SampleRecord extends LitElement {
   static override properties = {
     recordId: { attribute: "record-id" },
-    api: { attribute: false },
-    view: { state: true },
+    runtime: { attribute: false },
   };
 
   declare recordId: SampleRecordId | null | undefined;
-  declare api: SampleApi | undefined;
-  declare private view: View;
-  private read: AbortController | undefined;
-
-  constructor() {
-    super();
-    this.view = { status: "empty" };
-  }
+  declare runtime: BrowserRuntime | undefined;
+  private readonly record = new ResourceController<SampleRecordData | null>(this);
 
   protected override createRenderRoot() {
     return this;
   }
 
-  override connectedCallback() {
-    super.connectedCallback();
-    // Reconnects need a new read even if both public inputs are unchanged.
-    this.requestUpdate("recordId");
-  }
-
-  override disconnectedCallback() {
-    this.read?.abort();
-    super.disconnectedCallback();
-  }
-
   protected override willUpdate(changes: ReadonlyMap<PropertyKey, unknown>) {
-    if (this.isConnected && (changes.has("recordId") || changes.has("api"))) void this.load();
+    if (changes.has("recordId") || changes.has("runtime")) {
+      const { recordId, runtime, ownerDocument } = this;
+      this.record.use(
+        recordId ? (runtime ?? runtimeFor(ownerDocument)) : undefined,
+        recordId ? sampleRecord(recordId) : undefined,
+      );
+    }
   }
 
-  private async load() {
-    this.read?.abort();
-    const { api, recordId } = this;
-    if (!api || !recordId) {
-      this.view = { status: "empty" };
-      return;
-    }
-    const request = new AbortController();
-    this.read = request;
-    this.view = { status: "loading" };
-    const result = await api.read(recordId, request.signal).catch((): SampleResult => ({ status: "failed" }));
-    if (!request.signal.aborted && recordId === this.recordId && api === this.api) this.view = result;
+  private retry() {
+    this.record.retry();
   }
 
   private select() {
@@ -61,22 +38,37 @@ class SampleRecord extends LitElement {
   }
 
   protected override render() {
-    switch (this.view.status) {
-      case "ready":
-        return html`<h2>${this.view.name}</h2><button type="button" @click=${this.select}>Select sample</button>`;
+    const value = this.record.value;
+    switch (value?.status) {
       case "loading":
         return html`<p role="status" aria-label="Loading record">Loading record…</p>`;
-      case "empty":
-        return html`<p role="status" aria-label="No record">No sample record.</p>`;
       case "signed-out":
-        return html`<p role="status" aria-label="Signed out">Sign in to see this record.</p>`;
+        return signedOut();
+      case "ready":
+        return this.answer(value.data);
+      case "not-installed":
+        return html`<p role="status" aria-label="Not installed">The sample is not installed.</p>`;
       case "failed":
-        return html`<p role="alert">The sample record is unavailable.</p>
-          <button type="button" @click=${this.load}>Try again</button>`;
+        if (value.error instanceof SampleReadError && value.error.status === 401) return signedOut();
+        return html`<p role="alert">${value.data ? "This record may be out of date." : "The sample record is unavailable."}</p>
+          <button type="button" @click=${this.retry}>Try again</button>
+          ${value.data && this.answer(value.data)}`;
+      case undefined:
+        return this.answer(null);
       default:
-        return this.view satisfies never;
+        return value satisfies never;
     }
   }
+
+  private answer(data: SampleRecordData | null) {
+    return data
+      ? html`<h2>${data.name}</h2><button type="button" @click=${this.select}>Select sample</button>`
+      : html`<p role="status" aria-label="No record">No sample record.</p>`;
+  }
+}
+
+function signedOut() {
+  return html`<p role="status" aria-label="Signed out">Sign in to see this record.</p>`;
 }
 
 export { SampleRecord as element };

@@ -7,18 +7,16 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
+use prism3d_identity::Host;
+use prism3d_identity::error::{ApiError, ApiResult, internal};
 use serde::Deserialize;
 use serde::Serialize;
 
 use super::profile_preferences::ScopedPreference;
 use super::profile_preferences::SignedInProfile;
 use super::profile_preferences::save_response;
-use crate::app::AppState;
-use crate::error;
-use crate::error::ApiError;
-use crate::error::ApiResult;
 
-pub(super) fn routes() -> Router<AppState> {
+pub(super) fn routes() -> Router<Host> {
     Router::new().route("/api/printers/camera-preferences", get(read).put(save))
 }
 
@@ -50,19 +48,20 @@ fn sent_fps<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<i16>, D
     i16::deserialize(input).map(Some)
 }
 
-pub(in crate::printers) fn valid_limit(fps: u8) -> bool {
+/// Frame rate caps accepted by both the saved preference and camera streams.
+pub fn valid_camera_frame_rate(fps: u8) -> bool {
     matches!(fps, 1 | 2 | 5 | 10 | 15)
 }
 
-async fn read(State(state): State<AppState>, profile: SignedInProfile) -> ApiResult {
+async fn read(State(state): State<Host>, profile: SignedInProfile) -> ApiResult {
     let preferences = store::read(&state.pool, profile.0)
         .await
-        .map_err(error::internal("read camera preferences"))?;
+        .map_err(internal("read camera preferences"))?;
     profile.read_response(preferences)
 }
 
 async fn save(
-    State(state): State<AppState>,
+    State(state): State<Host>,
     profile: SignedInProfile,
     Json(input): Json<ScopedPreference<Preferences>>,
 ) -> ApiResult<StatusCode> {
@@ -70,7 +69,7 @@ async fn save(
     validate(&preferences)?;
     let saved = store::save(&state.pool, profile.0, preferences)
         .await
-        .map_err(error::internal("save camera preferences"))?;
+        .map_err(internal("save camera preferences"))?;
     save_response(saved)
 }
 
@@ -88,7 +87,7 @@ fn validate(preferences: &Preferences) -> ApiResult<()> {
     }
     if let Some(fps) = preferences.max_fps
         && fps != 0
-        && !u8::try_from(fps).is_ok_and(valid_limit)
+        && !u8::try_from(fps).is_ok_and(valid_camera_frame_rate)
     {
         return Err(ApiError::Refused("max_fps must be 0, 1, 2, 5, 10, or 15"));
     }

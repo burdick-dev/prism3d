@@ -1,4 +1,5 @@
 import "@fontsource-variable/figtree";
+import { installRuntime } from "@prism3d/shared/runtime";
 import "@prism3d/shared/tokens.css";
 import type { PublishedApp, PublishedElement } from "../../../shared/web/src/manifest";
 import { elementLoader } from "./element-loader";
@@ -8,6 +9,12 @@ declare const __BARE_APP__: PublishedApp;
 declare const __BARE_SAMPLE__: boolean;
 
 const app = __BARE_APP__;
+const sample = __BARE_SAMPLE__ ? await import("../fixtures/sample") : undefined;
+const runtime = installRuntime(document, {
+  installed: [{ id: app.id, apiBase: `/api/${app.id}/` }],
+  ...sample?.transport,
+});
+if (sample) runtime.setSession({ epoch: 0, access: { role: "guest" } });
 const place = elementLoader();
 const title = document.getElementById("app-title");
 const placements = document.getElementById("placements");
@@ -35,10 +42,7 @@ function placement(publication: PublishedElement) {
 async function mount(publication: PublishedElement, show: HTMLButtonElement, outlet: HTMLElement) {
   try {
     const element = await place(publication);
-    if (__BARE_SAMPLE__ && publication.tag === "sample-record") {
-      const { configureSample } = await import("../fixtures/sample");
-      configureSample(element);
-    }
+    if (publication.tag === "sample-record") sample?.configureSample(element);
     outlet.append(element);
     show.disabled = false;
   } catch {

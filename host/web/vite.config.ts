@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 import { importsFor, isAppId, readPublishedApp } from "../../shared/web/src/manifest.ts";
 
 const { PRISM3D_BARE_APP: selectedApp } = process.env;
+const shared = { lit: "./lit.js", runtime: "./runtime.js" };
 const id = selectedApp ?? "sample";
 if (!isAppId(id)) throw new Error(`Invalid bare host app ID: ${id}`);
 const artifacts = resolve(import.meta.dirname, "../../apps", id, "web/dist");
@@ -31,7 +32,7 @@ export default defineConfig({
           {
             tag: "script",
             attrs: { type: "importmap" },
-            children: JSON.stringify({ imports: importsFor([{ manifest, base: "./" }], "./lit.js") }),
+            children: JSON.stringify({ imports: importsFor([{ manifest, base: "./" }], shared) }),
             injectTo: "head-prepend",
           },
         ],
@@ -40,7 +41,11 @@ export default defineConfig({
   ],
   build: {
     rolldownOptions: {
-      input: { host: resolve(import.meta.dirname, "index.html"), lit: resolve(import.meta.dirname, "lit.ts") },
+      input: {
+        host: resolve(import.meta.dirname, "index.html"),
+        lit: resolve(import.meta.dirname, "lit.ts"),
+        runtime: resolve(import.meta.dirname, "../../shared/web/src/runtime/index.ts"),
+      },
       preserveEntrySignatures: "strict",
       output: { entryFileNames: "[name].js" },
     },

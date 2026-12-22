@@ -263,7 +263,10 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await nav.getByRole("link", { name: "Settings" }).focus();
   await page.keyboard.press("Tab");
   await expect(nav).toBeHidden();
-  await expect(page.getByRole("main").getByRole("button", { name: "Add printer" })).toBeFocused();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: "Timelapses" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(main.getByRole("button", { name: "Add printer" })).toBeFocused();
 
   await menu.click();
   await nav.getByRole("link", { name: "Filament" }).click();

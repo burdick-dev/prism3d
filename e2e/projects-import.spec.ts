@@ -248,7 +248,7 @@ test("MakerWorld keeps the profile link and only visits the site on a user actio
   await expect(dialog.getByText(/permission to store/)).toHaveCount(0);
   const zone = dialog.getByRole("group", { name: "Design files" });
   await zone.drop({ data: { "text/uri-list": url } });
-  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveAttribute("data-error", "no_files");
   await zone.drop({ files: clipFile("community.3mf") });
   await expect(dialog.getByText(url, { exact: false })).toBeVisible();
   await dialog.getByRole("button", { name: "Save to Library" }).click();
@@ -295,7 +295,7 @@ test("dropping a Discover 3MF keeps its listing and retries a lost response with
   const zone = dialog.getByRole("group", { name: "Design files" });
   await expect(dialog.getByRole("button", { name: "Choose files" })).toBeEnabled();
   await zone.drop({ data: { "text/uri-list": listing } });
-  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveAttribute("data-error", "no_files");
   const firstSaveStatus = await loseFirstSaveResponse(
     page,
     async () => {
@@ -590,7 +590,7 @@ test("an import publishes its working directory and keeps project.json current",
   const clip = await importClip(page, "assembly.3mf", "Desk bracket");
   const panel = page.getByRole("region", { name: "Working directory" });
   await expect(panel.getByText(/^Projects\/Desk bracket \[[a-f0-9]{12}\]$/)).toBeVisible();
-  await expect(panel.getByRole("status")).toContainText(/up to date at last publish/i);
+  await expect(panel.getByRole("status")).toHaveAttribute("data-state", "ready");
   const initial = await downloadManifest(page);
   expect(initial.files).toMatchObject([
     {

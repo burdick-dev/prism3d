@@ -19,6 +19,11 @@ export function PrintUploads({ path, focus, point, onScope }: Props) {
   useEffect(() => {
     if (scope) onScope(scope);
   }, [scope, onScope]);
+  // Someone else signed in. Forget the file, also if the first person returns.
+  const { variables: attempt, reset } = send;
+  useEffect(() => {
+    if (scope && attempt && attempt.scope !== scope) reset();
+  }, [scope, attempt, reset]);
   if (query.isPending) return <p role="status">Loading print uploads…</p>;
   if (query.isError) return <ReadFailure signIn={needsSignIn(query.error)} retry={() => void query.refetch()} />;
   return (

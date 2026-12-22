@@ -54,6 +54,16 @@ function requireExternalLit(bundle: BundleGraph) {
   }
 }
 
+function emittedStylesheet(bundle: BundleGraph, tag: string, styles: ReadonlySet<string> | undefined) {
+  const [stylesheet] = styles ?? [];
+  const asset = stylesheet ? bundle[stylesheet] : undefined;
+  if (styles?.size !== 1 || !stylesheet || asset?.type !== "asset") {
+    throw new Error(`Published element ${tag} needs one emitted stylesheet`);
+  }
+  requireScopedCss(tag, stylesheet, asset.source);
+  return stylesheet;
+}
+
 function emittedElement(bundle: BundleGraph, tag: string, id: string, entries: ElementEntries): PublishedElement {
   const script = `elements/${tag}.js`;
   const chunk = bundle[script];
@@ -66,13 +76,7 @@ function emittedElement(bundle: BundleGraph, tag: string, id: string, entries: E
   if (reachesOtherElement(bundle, script, otherFolders)) {
     throw new Error(`Published element ${tag} eagerly loads another element`);
   }
-  const css = [...(chunk.viteMetadata?.importedCss ?? [])];
-  const [stylesheet] = css;
-  const asset = stylesheet ? bundle[stylesheet] : undefined;
-  if (css.length !== 1 || !stylesheet || asset?.type !== "asset") {
-    throw new Error(`Published element ${tag} needs one emitted stylesheet`);
-  }
-  requireScopedCss(tag, stylesheet, asset.source);
+  const stylesheet = emittedStylesheet(bundle, tag, chunk.viteMetadata?.importedCss);
   return { tag, module: moduleName(id, tag), script, stylesheet };
 }
 

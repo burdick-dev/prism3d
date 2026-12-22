@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { nth } from "../../__tests__/items";
 import type { FileRevision, ProjectFile, ProjectHistory } from "../data/file-api";
 import { filesKey } from "../data/use-library";
 import { FileDialogs } from "../library/file-dialogs";
@@ -61,16 +62,18 @@ test("a reader sees every recorded step back to CAD, not a later mesh save", asy
   const inputs = within(dialog.getByRole("list", { name: "Input chain" }));
   const steps = inputs.getAllByRole("listitem");
   expect(steps).toHaveLength(3);
-  expect(within(steps[0]).getByRole("button", { name: "Follow Project files · hinge.3mf, revision 1" })).toBeTruthy();
-  expect(within(steps[0]).getByText("OrcaSlicer")).toBeTruthy();
   expect(
-    within(steps[1]).getByRole("button", {
+    within(nth(steps, 0)).getByRole("button", { name: "Follow Project files · hinge.3mf, revision 1" }),
+  ).toBeTruthy();
+  expect(within(nth(steps, 0)).getByText("OrcaSlicer")).toBeTruthy();
+  expect(
+    within(nth(steps, 1)).getByRole("button", {
       name: "Follow Project files · hinge.stl, revision 1",
       description: /2 steps back.*FreeCAD.*Used in Project files · hinge.3mf, revision 1/,
     }),
   ).toBeTruthy();
-  expect(within(steps[1]).getByText("FreeCAD")).toBeTruthy();
-  expect(within(steps[2]).getByRole("button", { name: "Follow Lid · hinge.FCStd, revision 1" })).toBeTruthy();
+  expect(within(nth(steps, 1)).getByText("FreeCAD")).toBeTruthy();
+  expect(within(nth(steps, 2)).getByRole("button", { name: "Follow Lid · hinge.FCStd, revision 1" })).toBeTruthy();
   expect(dialog.queryByText(/revision 2/)).toBeNull();
 });
 
@@ -90,7 +93,7 @@ test("following a step reveals its direct outputs and opens the selected revisio
 });
 
 test("the same file's edit parent is separate, with no inherited inputs or outputs", async () => {
-  const edit = chain.files[1].revisions[1];
+  const edit = nth(nth(chain.files, 1).revisions, 1);
   const { user, dialog, trigger } = await trace(edit, chain, 2);
   expect(dialog.getByText("Edit parent: Project files · hinge.stl, revision 1")).toBeTruthy();
   expect(dialog.getByText("No recorded inputs.")).toBeTruthy();
@@ -110,10 +113,10 @@ test("a shared input appears once and identifies both outputs even with matching
   const steps = within(dialog.getByRole("list", { name: "Input chain" })).getAllByRole("listitem");
   expect(steps).toHaveLength(3);
   const label = "Project files · hinge.stl, revision 1";
-  expect(within(steps[0]).getByRole("button", { name: `Follow ${label} · other` })).toBeTruthy();
-  expect(within(steps[1]).getByRole("button", { name: `Follow ${label} · part` })).toBeTruthy();
-  expect(steps[2].textContent).toContain(`Used in ${label} · other`);
-  expect(steps[2].textContent).toContain(`${label} · part`);
+  expect(within(nth(steps, 0)).getByRole("button", { name: `Follow ${label} · other` })).toBeTruthy();
+  expect(within(nth(steps, 1)).getByRole("button", { name: `Follow ${label} · part` })).toBeTruthy();
+  expect(nth(steps, 2).textContent).toContain(`Used in ${label} · other`);
+  expect(nth(steps, 2).textContent).toContain(`${label} · part`);
   await user.click(dialog.getByRole("button", { name: /Follow .*FCStd/ }));
   expect(dialog.getByRole("heading", { name: "Lid · hinge.FCStd, revision 1" })).toBeTruthy();
   await user.click(dialog.getByRole("button", { name: "Back to start" }));

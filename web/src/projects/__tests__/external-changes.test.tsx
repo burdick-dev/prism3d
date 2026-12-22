@@ -1,6 +1,7 @@
 import { expect, jest, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import { act, screen, within } from "@testing-library/react";
+import { nth } from "../../__tests__/items";
 import {
   apply,
   detail,
@@ -72,8 +73,8 @@ test("one read-only scan on open, then a manual rescan checks the working copies
   expect(view.getByRole("heading", changesPanel)).toBeTruthy();
   const scans = api.sent("POST", scan);
   expect(scans).toHaveLength(1);
-  expect(scans[0].headers.get("Content-Type")).toBe("application/json");
-  expect(scans[0].body).toEqual({});
+  expect(nth(scans, 0).headers.get("Content-Type")).toBe("application/json");
+  expect(nth(scans, 0).body).toEqual({});
   api.route(`POST ${scan}`, { body: { ...binding, changes: [modified] } });
   await user.click(view.getByRole("button", again));
   const change = await row();
@@ -425,8 +426,8 @@ test("saving an edit sends the reviewed snapshot once and refreshes history, pro
   expect(panel.getByRole<HTMLButtonElement>("button", { name: "Add file" }).disabled).toBe(true);
   const requests = api.sent("POST", apply);
   expect(requests).toHaveLength(1);
-  expect(requests[0].headers.get("Content-Type")).toBe("application/json");
-  expect(requests[0].body).toEqual({ ...binding, change: modified });
+  expect(nth(requests, 0).headers.get("Content-Type")).toBe("application/json");
+  expect(nth(requests, 0).body).toEqual({ ...binding, change: modified });
   const child = { ...external, parent_revision_id: mesh.id };
   const part = { ...history.files[1], revisions: [mesh, child] };
   api.route(`GET ${detail}/files`, { body: { ...history, files: [history.files[0], part] } });
@@ -462,7 +463,7 @@ test.each([
     api.route(`POST ${scan}`, { body: empty });
     await user.click(item.getByRole("button", { name: "Add file" }));
     expect(await screen.findByText("No external changes.")).toBeTruthy();
-    expect(api.sent("POST", apply)[0].body).toEqual({ ...binding, change, model_id: choice });
+    expect(nth(api.sent("POST", apply), 0).body).toEqual({ ...binding, change, model_id: choice });
   },
 );
 
@@ -485,7 +486,7 @@ test("a conflict explicitly branches from the older revision and requires a fres
   api.route(`POST ${scan}`, { body: empty });
   await user.click(refreshed.getByRole("button", branch));
   expect(await screen.findByText("No external changes.")).toBeTruthy();
-  expect(api.sent("POST", apply)[0].body).toEqual({ ...binding, change: conflict });
+  expect(nth(api.sent("POST", apply), 0).body).toEqual({ ...binding, change: conflict });
 });
 
 test("the pending follow-up never replaces a stale write error with a new review", async () => {
@@ -517,7 +518,7 @@ test.each([
   api.route(`POST ${scan}`, { body: empty });
   await user.click(item.getByRole("button", { name: action }));
   expect(await screen.findByText("No external changes.")).toBeTruthy();
-  expect(api.sent("POST", apply)[0].body).toEqual({ ...binding, change });
+  expect(nth(api.sent("POST", apply), 0).body).toEqual({ ...binding, change });
 });
 
 test.each([

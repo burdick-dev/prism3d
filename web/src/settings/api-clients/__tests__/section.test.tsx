@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { noName, noScope, signInFirst, unread } from "../clients";
 import { ApiClients } from "../section";
 
@@ -116,7 +117,7 @@ describe("the API clients section, registering", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Spools: read" }));
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
     const shown = await screen.findByRole("status");
-    expect(api.sent("POST", path)[0].body).toEqual({ name: "Kitchen scale", scopes: ["condition:write"] });
+    expect(nth(api.sent("POST", path), 0).body).toEqual({ name: "Kitchen scale", scopes: ["condition:write"] });
     expect(within(shown).getByText("example-secret")).toBeTruthy();
     expect(within(shown).getByText(scale.id)).toBeTruthy();
     expect(within(shown).getByText(`${window.location.origin}/api/filament/v1/token`)).toBeTruthy();

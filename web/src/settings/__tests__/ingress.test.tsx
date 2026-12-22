@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { FilamentRoot } from "../../filament/app";
 import { FilamentHost, filamentHost } from "../../filament/host";
 import { choicesPath, localModels, modelsPath, none, ollama, on } from "../invoice-models/__tests__/fixtures";
@@ -256,7 +257,7 @@ test("a denied personal write overrides an in-flight permissions recheck", async
   api.route(`POST ${providers}`, { status: 401 });
   await user.click(screen.getByRole("button", { name: "Connect" }));
   await screen.findByRole("heading", { name: expired });
-  expect(api.sent("POST", providers)[0].headers.get("X-Filament-If-Profile")).toBe(member.profile);
+  expect(nth(api.sent("POST", providers), 0).headers.get("X-Filament-If-Profile")).toBe(member.profile);
   await act(async () => finish());
   expect(screen.getByRole("heading", { name: expired })).toBeTruthy();
   expect(screen.queryByLabelText("API key")).toBeNull();

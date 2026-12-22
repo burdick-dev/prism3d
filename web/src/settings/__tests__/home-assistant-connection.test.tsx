@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, waitFor, within } from "../../__tests__/as-admin";
+import { nth } from "../../__tests__/items";
 import { Settings } from "../settings";
 import { connectionPath, homeAssistantApi, revision, testPath, token, url } from "./home-assistant-fixtures";
 
@@ -44,7 +45,7 @@ test("first setup saves the credentials through one tested write and focuses the
   expect(screen.getByText("Connected")).toBeTruthy();
   expect(screen.queryByLabelText(/access token/i)).toBeNull();
   expect(screen.queryByText(token)).toBeNull();
-  expect(api.sent("PUT", connectionPath)[0].body).toEqual({ url, token });
+  expect(nth(api.sent("PUT", connectionPath), 0).body).toEqual({ url, token });
   expect(api.sent("POST", testPath)).toEqual([]);
 });
 
@@ -86,7 +87,7 @@ test("Replace opens an empty token field and Keep discards the replacement", asy
   await user.type(await urlField(), "/");
   await user.click(saveButton());
   expect(await screen.findByText("Connected")).toBeTruthy();
-  expect(api.sent("PUT", connectionPath)[0].body).toEqual({ url });
+  expect(nth(api.sent("PUT", connectionPath), 0).body).toEqual({ url });
 });
 
 test("a changed URL requires a new token instead of reusing the saved one", async () => {
@@ -106,7 +107,7 @@ test("a changed URL requires a new token instead of reusing the saved one", asyn
   await user.type(tokenField(), token);
   await user.click(saveButton());
   expect(await screen.findByText("Connected")).toBeTruthy();
-  expect(api.sent("PUT", connectionPath)[0].body).toEqual({ url: replacementUrl, token });
+  expect(nth(api.sent("PUT", connectionPath), 0).body).toEqual({ url: replacementUrl, token });
 });
 
 test("a failed edit leaves the old connection and sensor setup usable without echoing the draft token", async () => {
@@ -143,7 +144,7 @@ test("a saved test waits for a fresh public snapshot and sends only the saved UR
   expect(await screen.findByText(/checking/i)).toBeTruthy();
   expect(((await editButton()) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByLabelText("Home Assistant URL")).toBeNull();
-  expect(api.sent("POST", testPath)[0].body).toEqual({ url });
+  expect(nth(api.sent("POST", testPath), 0).body).toEqual({ url });
 
   api.route(`GET ${connectionPath}`, {
     body: {
@@ -197,7 +198,7 @@ test("Try now recovers a disconnected saved connection without editing its crede
   await user.click(retry);
   expect(await screen.findByText("Connected")).toBeTruthy();
   expect(screen.queryByText(url)).toBeNull();
-  expect(api.sent("POST", testPath)[0].body).toEqual({ url });
+  expect(nth(api.sent("POST", testPath), 0).body).toEqual({ url });
 });
 
 test("a mounted saved card picks up status changes using only public settings reads", async () => {

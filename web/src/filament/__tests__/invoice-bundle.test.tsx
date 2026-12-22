@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { screen, within } from "@testing-library/react";
 import type userEvent from "@testing-library/user-event";
+import { nth } from "../../__tests__/items";
 import type { InvoiceLine } from "../data/invoice";
 import { choose, color, line, open, REVIEW, review } from "./invoice-fixtures";
 
@@ -79,7 +80,7 @@ test("each spool's color is chosen on its own screen, from the bundle's brand an
     [1, 2, 3, 4, 5, 6].map((n) => `Spool ${n}: To be chosen. Choose a color`),
   );
 
-  await user.click(rows()[1]);
+  await user.click(nth(rows(), 1));
   expect(screen.getByRole("heading", { level: 1, name: "Choose a color" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Spool 2 · Prusament ASA" })).toBeTruthy();
   expect(screen.getByText("Only Prusament ASA colors are shown. This changes one roll, not its price.")).toBeTruthy();
@@ -89,28 +90,28 @@ test("each spool's color is chosen on its own screen, from the bundle's brand an
   await user.click(screen.getByRole("button", { name: "Galaxy Black" }));
 
   expect(screen.getByRole("heading", { level: 1, name: "Review purchase" })).toBeTruthy();
-  expect(rows()[1].getAttribute("aria-label")).toBe("Spool 2: Galaxy Black. Choose a color");
-  await user.click(rows()[0]);
+  expect(nth(rows(), 1).getAttribute("aria-label")).toBe("Spool 2: Galaxy Black. Choose a color");
+  await user.click(nth(rows(), 0));
   await user.click(screen.getByRole("button", { name: "Prusa Orange" }));
-  expect(rows()[0].getAttribute("aria-label")).toBe("Spool 1: Prusa Orange. Choose a color");
-  expect(rows()[1].getAttribute("aria-label")).toBe("Spool 2: Galaxy Black. Choose a color");
-  await user.click(rows()[1]);
+  expect(nth(rows(), 0).getAttribute("aria-label")).toBe("Spool 1: Prusa Orange. Choose a color");
+  expect(nth(rows(), 1).getAttribute("aria-label")).toBe("Spool 2: Galaxy Black. Choose a color");
+  await user.click(nth(rows(), 1));
   expect(within(screen.getByRole("region", { name: "Selected spool" })).getByText("Galaxy Black")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(rows()[1].getAttribute("aria-label")).toBe("Spool 2: Galaxy Black. Choose a color");
-  await user.click(rows()[1]);
+  expect(nth(rows(), 1).getAttribute("aria-label")).toBe("Spool 2: Galaxy Black. Choose a color");
+  await user.click(nth(rows(), 1));
   await user.click(screen.getByRole("button", { name: "Choose later" }));
-  expect(rows()[1].getAttribute("aria-label")).toBe("Spool 2: To be chosen. Choose a color");
-  await user.click(rows()[2]);
+  expect(nth(rows(), 1).getAttribute("aria-label")).toBe("Spool 2: To be chosen. Choose a color");
+  await user.click(nth(rows(), 2));
   await user.click(screen.getByRole("button", { name: "ASA" }));
-  expect(rows()[2].getAttribute("aria-label")).toBe("Spool 3: ASA. Choose a color");
+  expect(nth(rows(), 2).getAttribute("aria-label")).toBe("Spool 3: ASA. Choose a color");
   expect(spoolsToAdd()).toBe("6 spools");
 });
 
 test("a bundle's count is changed on its own screen, and fewer spools drop the last rows' colors", async () => {
   const user = await openBundle([bundle({}), single]);
 
-  await user.click(rows()[4]);
+  await user.click(nth(rows(), 4));
   await user.click(screen.getByRole("button", { name: "Prusa Orange" }));
   await user.click(within(card("01")).getByRole("button", { name: "Change count" }));
   expect(screen.getByRole("heading", { level: 1, name: "How many spools?" })).toBeTruthy();
@@ -134,7 +135,7 @@ test("a bundle's count is changed on its own screen, and fewer spools drop the l
   await user.click(screen.getByRole("button", { name: "Increase Spools" }));
   await user.click(screen.getByRole("button", { name: "Increase Spools" }));
   await user.click(screen.getByRole("button", { name: "Save count" }));
-  expect(rows()[4].getAttribute("aria-label")).toBe("Spool 5: To be chosen. Choose a color");
+  expect(nth(rows(), 4).getAttribute("aria-label")).toBe("Spool 5: To be chosen. Choose a color");
 
   await user.click(within(card("01")).getByRole("button", { name: "Change count" }));
   await user.click(screen.getByRole("button", { name: "Decrease Spools" }));

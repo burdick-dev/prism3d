@@ -75,10 +75,6 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bunx tsc --noEmit -p .
-      - name: Keep the stricter compiler options within their budget
-        run: |
-          (cd web && bun install --frozen-lockfile)
-          python3 -m tools.ci.ratchet tsc
 
   changes:
     runs-on: ubuntu-latest

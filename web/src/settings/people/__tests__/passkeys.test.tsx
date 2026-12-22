@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, within } from "../../../__tests__/as-admin";
+import { nth } from "../../../__tests__/items";
 import { badLabel, lastPasskey, unchanged } from "../people";
 import { People } from "../section";
 import { changes, workshop as openWorkshop } from "./workshop";
@@ -50,7 +51,7 @@ describe("passkeys in the people list", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Passkey name" }), { target: { value: " Work phone " } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Work phone")).toBeTruthy();
-    expect(api.sent("PATCH", "/api/people/passkeys/k2")[0].body).toEqual({ label: "Work phone" });
+    expect(nth(api.sent("PATCH", "/api/people/passkeys/k2"), 0).body).toEqual({ label: "Work phone" });
     expect(screen.queryByRole("textbox", { name: "Passkey name" })).toBeNull();
   });
 

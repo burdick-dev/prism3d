@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { type Details, noDetails } from "../data/details";
 import type { Printer } from "../data/printers";
 import { notices } from "../data/requests";
@@ -75,7 +76,7 @@ describe("setting a fan's speed", () => {
     expect(shown.getByText("The slicer may change this again at the next layer.")).toBeTruthy();
     await user.click(shown.getByRole("button", { name: "75%" }));
     await user.click(shown.getByRole("button", { name: "Set to 75%" }));
-    expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({
+    expect(nth(api.sent("POST", "/api/printers/1/controls"), 0).body).toEqual({
       control: "set_fan",
       fan: "1",
       percent: 75,
@@ -98,7 +99,7 @@ describe("setting a fan's speed", () => {
     await user.clear(field);
     await user.type(field, "33.4");
     await user.click(shown.getByRole("button", { name: "Set to 33%" }));
-    expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({
+    expect(nth(api.sent("POST", "/api/printers/1/controls"), 0).body).toEqual({
       control: "set_fan",
       fan: "2",
       percent: 33,
@@ -147,7 +148,7 @@ describe("the air duct", () => {
     );
     expect(mode("Heating").getAttribute("aria-pressed")).toBe("false");
     await user.click(mode("Heating"));
-    expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({ control: "set_air_duct", mode: 1 });
+    expect(nth(api.sent("POST", "/api/printers/1/controls"), 0).body).toEqual({ control: "set_air_duct", mode: 1 });
     await waitFor(() => expect(mode("Heating").getAttribute("aria-pressed")).toBe("true"));
   });
 
@@ -204,7 +205,7 @@ describe("the air duct in the chamber's panel", () => {
     expect(chamber.getByText("Air duct · Exhaust")).toBeTruthy();
     expect(chamber.getByText("Cooling: venting chamber air out")).toBeTruthy();
     await user.click(chamber.getByRole("button", { name: "Air duct: Exhaust" }));
-    expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({ control: "set_air_duct", mode: 1 });
+    expect(nth(api.sent("POST", "/api/printers/1/controls"), 0).body).toEqual({ control: "set_air_duct", mode: 1 });
     expect(await chamber.findByRole("button", { name: "Air duct: Recirculate" })).toBeTruthy();
     expect(chamber.getByText("Heating: keeping warm air in")).toBeTruthy();
   });
@@ -228,7 +229,7 @@ describe("the air duct in the chamber's panel", () => {
     const chamber = await openChamber(user);
     expect(chamber.getByText("Air duct · Mode 2")).toBeTruthy();
     await user.click(chamber.getByRole("button", { name: "Air duct: Mode 2" }));
-    expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({ control: "set_air_duct", mode: 0 });
+    expect(nth(api.sent("POST", "/api/printers/1/controls"), 0).body).toEqual({ control: "set_air_duct", mode: 0 });
   });
 
   test("a refusal shows under the switch, which keeps its mode", async () => {

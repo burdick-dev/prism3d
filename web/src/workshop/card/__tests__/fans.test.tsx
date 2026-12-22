@@ -3,6 +3,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { description } from "../../../__tests__/a11y";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { history, printer } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
 import { setAirDuct } from "../../data/printer-api";
@@ -88,7 +89,7 @@ describe("the fans on a card without controls", () => {
     await user.click(screen.getByRole("button", { name: /^Part/ }));
     const panel = within(screen.getByRole("dialog", { name: "Part fan" }));
     const samples = await panel.findByRole("table", { name: "Part fan history" });
-    expect(within(samples).getAllByRole("row")[1].textContent).toContain("25%");
+    expect(nth(within(samples).getAllByRole("row"), 1).textContent).toContain("25%");
     expect(panel.queryByText("Details")).toBeNull();
     expect(panel.queryByRole("form", { name: "Set speed" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Air duct/ })).toBeNull();

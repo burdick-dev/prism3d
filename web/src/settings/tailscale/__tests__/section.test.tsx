@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { unchanged, unconfirmed } from "../../address-list/requests";
 import { askForCredential, changedEvent, noToken, savedLine, unread } from "../connection";
 import { TailscaleSettings } from "../section";
@@ -83,7 +84,7 @@ describe("the Tailscale section, saving and removing the token", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a token" }));
     await fill(" tskey-api-abc ");
     expect(await screen.findByText(/^example-tailnet\.ts\.net · 7 devices/)).toBeTruthy();
-    expect(api.sent("PUT", path)[0].body).toEqual({ secret: "tskey-api-abc", client_id: null });
+    expect(nth(api.sent("PUT", path), 0).body).toEqual({ secret: "tskey-api-abc", client_id: null });
     expect(screen.queryByLabelText("Access token or OAuth client secret")).toBeNull();
     expect(heard.length).toBeGreaterThanOrEqual(2);
   });
@@ -95,7 +96,7 @@ describe("the Tailscale section, saving and removing the token", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a token" }));
     await fill("tskey-client-abc", " k123 ");
     await waitFor(() => expect(api.sent("PUT", path)).toHaveLength(1));
-    expect(api.sent("PUT", path)[0].body).toEqual({ secret: "tskey-client-abc", client_id: "k123" });
+    expect(nth(api.sent("PUT", path), 0).body).toEqual({ secret: "tskey-client-abc", client_id: "k123" });
   });
 
   test("asks for a secret before sending, and keeps the form with Tailscale's refusal", async () => {

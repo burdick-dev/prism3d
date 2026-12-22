@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { firstItems } from "../../__tests__/items";
 import type { Preview } from "../data/import";
 import { DRYER, FILE, IMPORT, openImport, PETG_CABINET, PREVIEW, preview } from "./import-fixtures";
 
@@ -196,8 +197,8 @@ describe("importing spools: a refusal", () => {
 describe("importing spools: nothing to ask", () => {
   test("a file whose filaments and places all match goes straight through", async () => {
     const user = userEvent.setup();
-    const [red] = preview.filaments;
-    const [rack] = preview.places.locations;
+    const [red] = firstItems(preview.filaments, 1);
+    const [rack] = firstItems(preview.places.locations, 1);
     const simple: Preview = {
       ...preview,
       file: {

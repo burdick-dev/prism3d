@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { description } from "../../../__tests__/a11y";
 import { act, render, screen } from "../../../__tests__/as-admin";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { coreOneModel, genericModel, printer, u1Model, x1cModel } from "../../__tests__/fixtures";
 import type { PrinterDraft } from "../../data/bambu-setup";
 import type { Printer } from "../../data/printers";
@@ -108,11 +109,11 @@ describe("adding a Bambu Lab printer", () => {
     await user.click(screen.getByRole("button", { name: "Check connection" }));
     const heading = await screen.findByRole("heading", { name: "Developer Mode is on" });
     expect(document.activeElement).toBe(heading);
-    expect(api.sent("POST", "/api/printers/bambu-check")[0].body).toEqual(newPrinter);
+    expect(nth(api.sent("POST", "/api/printers/bambu-check"), 0).body).toEqual(newPrinter);
     expect(api.sent("POST", "/api/printers")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Save printer" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers")[0].body).toEqual({
+    expect(nth(api.sent("POST", "/api/printers"), 0).body).toEqual({
       ...newPrinter,
       bambu_controls: "verified",
     });
@@ -137,7 +138,7 @@ describe("adding a Bambu Lab printer", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: primary }));
     await user.keyboard("{Enter}");
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers")[0].body).toMatchObject({ bambu_controls: "monitoring_only" });
+    expect(nth(api.sent("POST", "/api/printers"), 0).body).toMatchObject({ bambu_controls: "monitoring_only" });
   });
 });
 
@@ -208,7 +209,7 @@ describe("confirming and saving a Bambu Lab printer", () => {
     await user.keyboard(" ");
     await user.click(screen.getByRole("button", { name: "Save and allow controls" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers")[0].body).toMatchObject({ ...newPrinter, bambu_controls: "manual" });
+    expect(nth(api.sent("POST", "/api/printers"), 0).body).toMatchObject({ ...newPrinter, bambu_controls: "manual" });
   });
 
   test("focuses the checking heading until a useful status arrives", async () => {
@@ -303,8 +304,8 @@ describe("changing saved Bambu Lab controls", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
     expect(api.sent("POST", "/api/printers/1/bambu-check")).toHaveLength(0);
-    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ name: "Printing lab", token: "" });
-    expect(api.sent("POST", "/api/printers/1")[0].body).not.toHaveProperty("bambu_controls");
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({ name: "Printing lab", token: "" });
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).not.toHaveProperty("bambu_controls");
   });
 
   test("stages Return to monitoring only without probing or writing before Save changes", async () => {
@@ -315,7 +316,7 @@ describe("changing saved Bambu Lab controls", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
     expect(api.sent("POST", "/api/printers/1/bambu-check")).toHaveLength(0);
-    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ bambu_controls: "monitoring_only" });
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({ bambu_controls: "monitoring_only" });
   });
 
   test("a recheck reporting Off does not offer manual controls or resubmit manual permission", async () => {
@@ -324,7 +325,7 @@ describe("changing saved Bambu Lab controls", () => {
     await user.click(screen.getByRole("button", { name: "Recheck controls" }));
     await screen.findByRole("heading", { name: "Developer Mode is off" });
     expect(screen.queryByRole("button", { name: "I checked Developer Mode" })).toBeNull();
-    expect(api.sent("POST", "/api/printers/1/bambu-check")[0].body).toMatchObject({
+    expect(nth(api.sent("POST", "/api/printers/1/bambu-check"), 0).body).toMatchObject({
       address: x1c.address,
       serial: x1c.serial,
       token: "",
@@ -333,7 +334,7 @@ describe("changing saved Bambu Lab controls", () => {
     await user.click(screen.getByRole("button", { name: "Continue monitoring only" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ bambu_controls: "monitoring_only" });
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({ bambu_controls: "monitoring_only" });
   });
 
   test("a changed address drops manual permission staged from a confirmation", async () => {
@@ -348,7 +349,7 @@ describe("changing saved Bambu Lab controls", () => {
     expect(screen.queryByRole("button", { name: "I checked Developer Mode" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({
       address: "printer2.local",
       bambu_controls: "monitoring_only",
     });
@@ -370,7 +371,7 @@ describe("saving after a Bambu control check", () => {
       expect(api.sent("POST", editPath)).toHaveLength(0);
       await user.click(screen.getByRole("button", { name: "Save changes" }));
       await screen.findByRole("button", { name: "Add printer" });
-      expect(api.sent("POST", editPath)[0].body).not.toHaveProperty("bambu_controls");
+      expect(nth(api.sent("POST", editPath), 0).body).not.toHaveProperty("bambu_controls");
     },
   );
 
@@ -394,7 +395,7 @@ describe("saving after a Bambu control check", () => {
     expect(api.sent("POST", "/api/printers/1")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("button", { name: "Add printer" });
-    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({
+    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({
       token: "",
       bambu_controls: "manual",
     });
@@ -422,7 +423,7 @@ describe("rechecking the Bambu edit draft", () => {
     expect(api.sent("POST", editPath)).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("button", { name: "Add printer" });
-    expect(api.sent("POST", editPath)[0].body).toMatchObject({ ...draft, bambu_controls: "manual" });
+    expect(nth(api.sent("POST", editPath), 0).body).toMatchObject({ ...draft, bambu_controls: "manual" });
   });
 
   test("an Unverified recheck replaces staged verified controls even when dismissed", async () => {
@@ -438,7 +439,7 @@ describe("rechecking the Bambu edit draft", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("button", { name: "Add printer" });
 
-    expect(api.sent("POST", editPath)[0].body).toMatchObject({ bambu_controls: "monitoring_only" });
+    expect(nth(api.sent("POST", editPath), 0).body).toMatchObject({ bambu_controls: "monitoring_only" });
   });
 
   test("cancelling a pending recheck leaves the staged choice intact", async () => {
@@ -453,7 +454,7 @@ describe("rechecking the Bambu edit draft", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("button", { name: "Add printer" });
 
-    expect(api.sent("POST", editPath)[0].body).toMatchObject({ bambu_controls: "manual" });
+    expect(nth(api.sent("POST", editPath), 0).body).toMatchObject({ bambu_controls: "manual" });
   });
 });
 
@@ -476,7 +477,7 @@ describe("recovering from a refused Bambu edit check or save", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("button", { name: "Add printer" });
 
-    expect(api.sent("POST", editPath)[0].body).toMatchObject({
+    expect(nth(api.sent("POST", editPath), 0).body).toMatchObject({
       address: x1c.address,
       token: "",
       connection_revision: revision,
@@ -494,7 +495,7 @@ describe("recovering from a refused Bambu edit check or save", () => {
     expect(screen.getByText("Controls not checked for this connection")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "I checked Developer Mode" })).toBeNull();
     expect(screen.queryByText("Save changes to apply this choice.")).toBeNull();
-    expect(api.sent("POST", editPath)[0].body).toMatchObject({
+    expect(nth(api.sent("POST", editPath), 0).body).toMatchObject({
       connection_revision: revision,
       bambu_controls: "manual",
     });
@@ -530,7 +531,7 @@ describe("binding an open Bambu edit to its saved connection", () => {
     refresh({ connection_revision: replacementRevision, developer_mode: "off", bambu_controls: "monitoring_only" });
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    expect(api.sent("POST", `${editPath}/bambu-check`)[0].body).toMatchObject({ connection_revision: revision });
+    expect(nth(api.sent("POST", `${editPath}/bambu-check`), 0).body).toMatchObject({ connection_revision: revision });
     expect(submitted[0]).toMatchObject({ connection_revision: revision, token: "", bambu_controls: "manual" });
   });
 
@@ -712,7 +713,7 @@ describe("reconciling fleet reports with a Bambu edit check", () => {
       await user.click(screen.getByRole("button", { name: "Allow controls" }));
       await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-      expect(api.sent("POST", `${editPath}/bambu-check`)[0].body).toMatchObject({
+      expect(nth(api.sent("POST", `${editPath}/bambu-check`), 0).body).toMatchObject({
         token: newPrinter.token,
         connection_revision: revision,
       });

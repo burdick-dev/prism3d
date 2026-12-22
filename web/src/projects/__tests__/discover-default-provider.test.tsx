@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import type { DiscoverSettings } from "../data/api";
 import {
@@ -43,7 +44,7 @@ test("a fresh visit uses the saved default without searching and switching never
   expect(api.sent("PUT", settingsPath)).toEqual([]);
   await user.click(screen.getByRole("button", { name: "Search" }));
   expect(await screen.findByText("SearXNG: “clip”")).toBeTruthy();
-  expect(api.sent("POST", searchPath)[0].body).toEqual({
+  expect(nth(api.sent("POST", searchPath), 0).body).toEqual({
     provider: "searxng",
     query: "clip",
     domains: ["printables.com"],
@@ -125,7 +126,7 @@ test("a temporary request limit offers a retry with the same default rather than
   await screen.findByText("Brave Search: “clip”");
   const requests = api.sent("POST", searchPath);
   expect(requests).toHaveLength(2);
-  expect(requests[0].body).toEqual(requests[1].body);
+  expect(nth(requests, 0).body).toEqual(nth(requests, 1).body);
   expect(api.sent("PUT", settingsPath)).toEqual([]);
 });
 

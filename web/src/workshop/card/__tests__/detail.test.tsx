@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
+import { nth } from "../../../__tests__/items";
 import { printer } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
 import type { Printer, PrinterModel } from "../../data/printers";
@@ -93,8 +94,8 @@ describe("a printer card's detail", () => {
     const tools = within(screen.getByRole("heading", { name: "Toolheads" }).parentElement as HTMLElement);
     const items = tools.getAllByRole("listitem");
     expect(items).toHaveLength(6);
-    expect(items.filter((item) => item.getAttribute("aria-current") === "true")).toEqual([items[0]]);
-    expect(within(items[0]).getByText(spoken("0.4 mm nozzle"))).toBeTruthy();
+    expect(items.filter((item) => item.getAttribute("aria-current") === "true")).toEqual([nth(items, 0)]);
+    expect(within(nth(items, 0)).getByText(spoken("0.4 mm nozzle"))).toBeTruthy();
   });
 
   test("shows each fan's speed", () => {

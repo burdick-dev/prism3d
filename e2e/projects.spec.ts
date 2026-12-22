@@ -5,7 +5,9 @@ import { signIn } from "./sign-in";
 test("Projects redirects unsigned visitors to sign-in and preserves the destination", async ({ request }) => {
   const response = await request.get("/projects?view=list", { maxRedirects: 0 });
   expect(response.status()).toBe(302);
-  const login = await request.get(required(response.headers()["location"], "a redirect to sign-in"), { maxRedirects: 0 });
+  const login = await request.get(required(response.headers()["location"], "a redirect to sign-in"), {
+    maxRedirects: 0,
+  });
   expect(login.status()).toBe(303);
   const url = new URL(required(login.headers()["location"], "a redirect to the login page"), login.url());
   expect(url.pathname).toBe("/login");

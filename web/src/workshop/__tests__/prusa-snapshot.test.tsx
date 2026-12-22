@@ -4,6 +4,7 @@ import { render as guest } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { render as member } from "../../__tests__/as-member";
+import { nth } from "../../__tests__/items";
 import { STREAM } from "../data/changes";
 import { combineFleet, snapshotSource } from "../data/prusa-links";
 import { successfulPrinterList } from "../data/query";
@@ -126,8 +127,8 @@ test("linked cards use the private binding when local or cloud readings lead, ev
 test("Connect waits for a linked printer's camera settings, but not for an unlinked printer", () => {
   const standalone = { ...core, id: crypto.randomUUID() };
   const pending = combineFleet(null, [linked, standalone], null);
-  expect(snapshotSource(pending.fleet[0], pending.links)).toBeUndefined();
-  expect(snapshotSource(pending.fleet[1], pending.links)).toBe(standalone);
+  expect(snapshotSource(nth(pending.fleet, 0), pending.links)).toBeUndefined();
+  expect(snapshotSource(nth(pending.fleet, 1), pending.links)).toBe(standalone);
 });
 
 test("a PrusaLink camera replaces the cloud photo across layouts and status fallback", async () => {
@@ -172,7 +173,7 @@ test("a failed Buddy3D stream leaves a distinct manual choice, not an automatic 
   expect(api.sent("POST", photo)).toEqual([]);
   await click(view.name);
   await photoUrl();
-  expect(api.sent("POST", photo)[0].body).toEqual(target);
+  expect(nth(api.sent("POST", photo), 0).body).toEqual(target);
   expect(screen.getByRole("button", { name: `Camera on ${local.name}`, pressed: true })).toBeTruthy();
 });
 
@@ -219,7 +220,7 @@ test("a member can disable snapshots in Manage Prusa Connect independently of lo
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByRole("button", view)).toBeNull();
   expect(resolveObjectURL(url)).toBeUndefined();
-  expect(api.sent("POST", `${path}/edit`)[0].body).toEqual({ ...target, ...labels, cloud_snapshots: false });
+  expect(nth(api.sent("POST", `${path}/edit`), 0).body).toEqual({ ...target, ...labels, cloud_snapshots: false });
 });
 
 test("an admin can enable snapshots without changing Buddy3D, then save untouched settings", async () => {
@@ -235,11 +236,11 @@ test("an admin can enable snapshots without changing Buddy3D, then save untouche
   api.route(`GET ${path}`, { body: { printers: [{ ...core, ...buddy }] } });
   await click("Save changes");
   await screen.findByRole("button", view);
-  expect(api.sent("POST", `${path}/edit`)[0].body).toEqual({ ...target, ...labels, cloud_snapshots: true });
+  expect(nth(api.sent("POST", `${path}/edit`), 0).body).toEqual({ ...target, ...labels, cloud_snapshots: true });
   await click(`Actions for ${core.name}`);
   await click("Edit printer");
   await click("Save changes");
-  expect(api.sent("POST", `${path}/edit`)[1].body).toEqual({ ...target, ...labels });
+  expect(nth(api.sent("POST", `${path}/edit`), 1).body).toEqual({ ...target, ...labels });
   expect(api.sent("POST", photo)).toEqual([]);
 });
 

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { render as member } from "../../../__tests__/as-member";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import {
   authorize,
   garage,
@@ -60,7 +61,7 @@ test("Add printer offers Prusa Connect independently of local models and goes st
   expect(screen.queryByRole("radio", { name: "USB camera" })).toBeNull();
   expect(api.sent("GET", "/api/printers/usb-cameras")).toEqual([]);
   expect(screen.queryByLabelText(/API key|Address/)).toBeNull();
-  expect(api.sent("POST", `${path}/printers`)[0].body).toEqual(target);
+  expect(nth(api.sent("POST", `${path}/printers`), 0).body).toEqual(target);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(cancelled).toBe(true);
 });
@@ -71,7 +72,7 @@ test("a Member returns to personal printer review without gaining shared setup",
   member(<WorkshopScreen />);
   expect(await screen.findByRole("checkbox", { name: /Blue/ })).toBeTruthy();
   expect(window.location.search).toBe("");
-  expect(api.sent("POST", `${path}/printers`)[0].body).toEqual(target);
+  expect(nth(api.sent("POST", `${path}/printers`), 0).body).toEqual(target);
   await userEvent.setup().click(screen.getByRole("button", { name: /Fleet/ }));
   await screen.findByRole("heading", { name: "Printers" });
   expect(screen.queryByRole("button", { name: "Add printer" })).toBeNull();
@@ -89,7 +90,7 @@ test("returning to Printers consumes the callback once, and focus clears the old
   const api = returning(`prusa=connected&prusa_id=${garage.id}&keep=1`);
   expect(await screen.findByRole("checkbox", { name: /Blue/ })).toBeTruthy();
   expect(window.location.search).toBe("?keep=1");
-  expect(api.sent("POST", `${path}/printers`)[0].body).toEqual(target);
+  expect(nth(api.sent("POST", `${path}/printers`), 0).body).toEqual(target);
   api.route(read, { status: 401 });
   await act(async () => window.dispatchEvent(new Event("focus")));
   expect(await screen.findByRole("link", { name: "Sign in to Prism3D" })).toBeTruthy();
@@ -113,7 +114,7 @@ test("returning without a target still requires testing and a final explicit lin
   api.route(`POST ${enroll}`, { status: 204 });
   await user.click(screen.getByRole("button", { name: "Link to Shared XL" }));
   expect(await screen.findByRole("link", { name: "Done" })).toBeTruthy();
-  expect(api.sent("POST", enroll)[0].body).toEqual({
+  expect(nth(api.sent("POST", enroll), 0).body).toEqual({
     ...target,
     printers: [
       { id: "a", organization_id: null, proof: pass.proof, name: "Blue", location: null, local_id: localTarget.id },
@@ -153,7 +154,7 @@ test("a targeted link accepts only the tested local ID, never a standalone pass 
   api.route(`POST ${enroll}`, { status: 204 });
   await user.click(screen.getByRole("button", { name: "Link to Renamed XL" }));
   expect(await screen.findByRole("link", { name: "Done" })).toBeTruthy();
-  expect(api.sent("POST", enroll)[0].body).toEqual({
+  expect(nth(api.sent("POST", enroll), 0).body).toEqual({
     ...target,
     printers: [
       { id: "b", organization_id: null, proof: pass.proof, name: "Red", location: null, local_id: localTarget.id },
@@ -196,7 +197,7 @@ test.each([true, false])(
     await user.type(await screen.findByRole("textbox", { name: "Connection name" }), " Studio ");
     await user.click(screen.getByRole("button", { name: /Sign in on Prusa/ }));
     await waitFor(() => expect(api.navigations()).toEqual([authorize]));
-    expect(api.sent("POST", `${path}/connect`)[0].body).toEqual({ name: "Studio", return_to: "printers" });
+    expect(nth(api.sent("POST", `${path}/connect`), 0).body).toEqual({ name: "Studio", return_to: "printers" });
   },
 );
 

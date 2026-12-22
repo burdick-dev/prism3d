@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 
 const path = "/api/projects/designs";
@@ -58,7 +59,7 @@ test("a lost idea response retries the original save without creating another ex
   api.route(read, queue([hinge], "v2"));
   await click("Retry save");
   expect(await screen.findByRole("heading", { name: "Hinge", level: 1 })).toBeTruthy();
-  const [first, retry] = api.sent("POST", path);
+  const [first, retry] = firstItems(api.sent("POST", path), 2);
   expect(first.body).toEqual({ request_id: expect.any(String), details });
   expect(retry.body).toEqual(first.body);
   expect(screen.getByText(details.notes)).toBeTruthy();
@@ -101,7 +102,7 @@ test("a saved link is private text and a rejected entry can be corrected", async
   api.route(read, queue([saved], "v2"));
   await click("Save link");
   expect(await screen.findByText(url)).toBeTruthy();
-  expect(api.sent("POST", path)[1].body).toMatchObject({ details: saved.details });
+  expect(nth(api.sent("POST", path), 1).body).toMatchObject({ details: saved.details });
   expect(api.sent("GET", "/clip")).toHaveLength(0);
 });
 
@@ -121,14 +122,14 @@ test("edits keep the selected design and allow stages, preferences and priority 
   await click("Save changes");
   expect(await screen.findByText("Ready")).toBeTruthy();
   expect(screen.getByText("CoreXY")).toBeTruthy();
-  expect(api.sent("PUT", path)[0].body).toMatchObject({
+  expect(nth(api.sent("PUT", path), 0).body).toMatchObject({
     revision: "v1",
     change: { action: "edit", id: "one", details: changes },
   });
   await click("Back to My Designs");
   const cards = screen.getAllByRole("article");
-  expect(within(cards[0]).getByText("Low")).toBeTruthy();
-  expect(within(cards[1]).getByText("High")).toBeTruthy();
+  expect(within(nth(cards, 0)).getByText("Low")).toBeTruthy();
+  expect(within(nth(cards, 1)).getByText("High")).toBeTruthy();
 });
 
 test("reorder uses active neighbours, supports keys and restores the invoking control", async () => {
@@ -143,12 +144,12 @@ test("reorder uses active neighbours, supports keys and restores the invoking co
   await click("Done");
   await screen.findByRole("article", { name: "Hinge" });
   const cards = screen.getAllByRole("article");
-  expect(within(cards[0]).getByText("Clip")).toBeTruthy();
-  expect(api.sent("PUT", path)[0].body).toEqual({
+  expect(within(nth(cards, 0)).getByText("Clip")).toBeTruthy();
+  expect(nth(api.sent("PUT", path), 0).body).toEqual({
     revision: "v1",
     change: { action: "move", id: "one", before: null },
   });
-  expect(document.activeElement === within(cards[1]).getByRole("button", { name: "Reorder" })).toBe(true);
+  expect(document.activeElement === within(nth(cards, 1)).getByRole("button", { name: "Reorder" })).toBe(true);
 });
 
 test("Back and cancel return to the opener without saving", async () => {

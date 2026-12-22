@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { history, printer } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
 import type { History } from "../../data/history";
@@ -46,7 +47,7 @@ describe("a panel's history", () => {
   test("shows this print's readings: the legend, the stats, and a table of the samples", async () => {
     const api = card();
     const panel = await open(/^Bed/, "Bed");
-    const sent = api.sent("GET", "/api/printers/1/history")[0];
+    const sent = nth(api.sent("GET", "/api/printers/1/history"), 0);
     expect(new URLSearchParams(sent.query).get("series")).toBe("bed");
     expect(new URLSearchParams(sent.query).get("range")).toBe("print");
     expect(panel.getByRole("button", { name: "This print" }).getAttribute("aria-pressed")).toBe("true");
@@ -110,7 +111,9 @@ describe("a panel's history", () => {
     });
     const api = card(() => fan);
     const panel = await open(/^Part/, "Part fan");
-    expect(new URLSearchParams(api.sent("GET", "/api/printers/1/history")[0].query).get("series")).toBe("fan:Part");
+    expect(new URLSearchParams(nth(api.sent("GET", "/api/printers/1/history"), 0).query).get("series")).toBe(
+      "fan:Part",
+    );
     expect(panel.queryByText("Target", { selector: "li" })).toBeNull();
     expect(panel.getByRole("table", { name: "Part fan history" })).toBeTruthy();
     expect(panel.getAllByRole("definition").map((value) => value.textContent)).toEqual(["80%", "40%", "0%", "80%"]);
@@ -166,9 +169,9 @@ describe("the range switch", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: /^Bed/ }));
     const panel = within(screen.getByRole("dialog", { name: "Bed" }));
     await userEvent.setup().click(panel.getByRole("button", { name: "24 h" }));
-    await waitFor(() => expect(panel.getAllByRole("definition")[0].textContent).toBe("30°"));
+    await waitFor(() => expect(nth(panel.getAllByRole("definition"), 0).textContent).toBe("30°"));
     await act(async () => answerPrint(history()));
-    expect(panel.getAllByRole("definition")[0].textContent).toBe("30°");
+    expect(nth(panel.getAllByRole("definition"), 0).textContent).toBe("30°");
   });
 
   test("a range that cannot be read keeps the graph that was shown", async () => {

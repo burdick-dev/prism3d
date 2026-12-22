@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, waitFor, within } from "../../../__tests__/as-admin";
 import { render as member } from "../../../__tests__/as-member";
+import { nth } from "../../../__tests__/items";
 import { AiProviders } from "../section";
 import { anthropic, key, ollama, path, providersApi, router } from "./fixtures";
 
@@ -65,8 +66,8 @@ test("Members can create and edit a keyless personal HTTPS service", async () =>
   await user.click(await screen.findByRole("button", { name: "Edit connection" }));
   await user.click(screen.getByRole("button", { name: "Check and save" }));
   await screen.findByText("Saved after a successful check");
-  expect(api.sent("POST", path)[0].body).toEqual({ kind: personal.kind, address });
-  expect(api.sent("PUT", `${path}/${personal.id}`)[0].body).toEqual({ revision: personal.updated_at, address });
+  expect(nth(api.sent("POST", path), 0).body).toEqual({ kind: personal.kind, address });
+  expect(nth(api.sent("PUT", `${path}/${personal.id}`), 0).body).toEqual({ revision: personal.updated_at, address });
 });
 
 test("the workshop's shared local service is marked, and removing it says everyone stops using it", async () => {

@@ -54,7 +54,7 @@ Two files predate this layout and stay where they are until the catalog build re
 
 ### Ratchet
 
-`python3 -m tools.ci.ratchet source`, `python3 -m tools.ci.ratchet clippy` and `python3 -m tools.ci.ratchet tsc` hold rules that existing code does not meet yet. [The budget](../../tools/ci/ratchet.txt) lists, per rule and file, how many are allowed. An entry may only go down.
+`python3 -m tools.ci.ratchet source` and `python3 -m tools.ci.ratchet clippy` hold rules that existing code does not meet yet. [The budget](../../tools/ci/ratchet.txt) lists, per rule and file, how many are allowed. An entry may only go down.
 
 | Rule | Counts | Limit |
 | --- | --- | --- |
@@ -62,11 +62,9 @@ Two files predate this layout and stay where they are until the catalog build re
 | `text-assert` | Assertions that search text ([values, not text](testing.md#assert-on-values-not-text)) | 0 |
 | `as-unknown-as` | `as unknown as` in production web code | 0 |
 | `clippy::…` | Clippy lints the [Rust guide](rust.md) names, on production code: `unwrap_used`, `panic`, `todo`, `unimplemented`, `dbg_macro`, `print_stdout`, `print_stderr`, the four lossy cast lints, `map_err_ignore`, `allow_attributes` and `allow_attributes_without_reason` | 0 |
-| `tsc::…` | Errors the compiler option `noUncheckedIndexedAccess` from the [TypeScript guide](typescript.md#what-is-enforced) would add, in `web/`, `shared/web/` and `e2e/` | 0 |
 
 - A file over a limit with no entry fails. Nothing adds an entry: fix the code.
 - A file above its entry fails. A file below its entry also fails until the entry is lowered, so the budget cannot hold slack. `--update` lowers and removes entries; it never raises one.
-- `tsc` needs the packages of `web/`, `e2e/` and the root installed. When an option's last entry is gone, turn the option on in the `tsconfig.json` files and remove it from the ratchet in the same pull request.
 - `text-assert` matches by pattern. A line that is one of the two cases the testing guide allows carries a comment with `allow-text-assert:` and the reason.
 
 ## Writing workflows
@@ -103,7 +101,7 @@ The checks are:
 
 - `changes`: selects the suites and checks for duplicate migration numbers before Rust builds or E2E start
 - `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); and the [package checks](#package-checks) that only render configuration: `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. The recovery check runs in `e2e`. No job runs the telemetry check or the Helm sandbox
-- `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, `tsc` on the behavioral tests, and the compiler-option [ratchet](#ratchet)
+- `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), the Clippy [ratchet](#ratchet), and the tests under `cargo llvm-cov`
 - `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps); from the root, `bun run test:elements` with coverage, `bun run build:bare`, and `python3 -m tools.ci.lit_build`, which proves each Lit build gate rejects a broken copy of the sample
 - `e2e`: the Playwright scenarios against the Compose sandbox

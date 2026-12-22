@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems } from "../../__tests__/items";
 import { recoverGroup } from "../data/import-receipt";
 
 const path = "/api/projects/library/receipts/attempt";
@@ -22,7 +23,7 @@ const receipt = { project_id: "bracket", entries: [first, second] };
 test("group recovery reads the ordered receipt without resending files or Inbox details", async () => {
   const api = fakeApi({ [`GET ${path}`]: { body: receipt } });
   expect(await recoverGroup(plan, "writer")).toEqual(receipt);
-  const [request] = api.sent("GET", path);
+  const [request] = firstItems(api.sent("GET", path), 1);
   expect(request.headers.get(scope)).toBe("writer");
   expect(request.body).toBeUndefined();
   expect(request.query).toBe("");

@@ -2,6 +2,7 @@ import { expect, jest, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import { render as renderAdmin } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { FilamentApp } from "../app";
 import { FilamentHost, selfHosted, workshop } from "../host";
 import { DRYER, place, places, SHELF_A } from "./place-fixtures";
@@ -77,7 +78,7 @@ for (const host of [workshop, selfHosted]) {
     expect(list.getByText("Shelf monitor")).toBeTruthy();
     expect(list.queryByText("54 °C")).toBeNull();
     expect(list.queryByRole("button")).toBeNull();
-    expect(api.sent("POST", readingsPath)[0].body).toEqual({ entities: Object.keys(values) });
+    expect(nth(api.sent("POST", readingsPath), 0).body).toEqual({ entities: Object.keys(values) });
   });
 }
 

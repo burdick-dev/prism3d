@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SidebarAbout } from "../sidebar-about";
+import { nth } from "./items";
 
 async function openAbout() {
   await userEvent.setup().click(screen.getByRole("button", { name: "About Prism3D" }));
@@ -20,7 +21,9 @@ test("a build without metadata shows only the issue chooser and license", async 
     ["_blank", "noreferrer"],
     ["_blank", "noreferrer"],
   ]);
-  expect(about.getByRole("link", { name: "License, AGPL-3.0-or-later, opens GitHub in a new tab" })).toBe(links[1]);
+  expect(about.getByRole("link", { name: "License, AGPL-3.0-or-later, opens GitHub in a new tab" })).toBe(
+    nth(links, 1),
+  );
   expect(about.queryByText(/Version|Build/)).toBeNull();
 });
 

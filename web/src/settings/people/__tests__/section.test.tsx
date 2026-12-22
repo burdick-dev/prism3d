@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "../../../__tests__/as-admin";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { lastProfile, signInFirst, unconfirmed, unread, unreadCode } from "../people";
 import { People } from "../section";
 import { changes, type List, workshop as openWorkshop } from "./workshop";
@@ -82,7 +83,7 @@ describe("the people section", () => {
     changes(api, "DELETE /api/people/grace", { status: 204 }, { you: "ada", people: [ada], invites: [] });
     render(<People />);
     await screen.findByText("Grace");
-    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[1]);
+    fireEvent.click(nth(screen.getAllByRole("button", { name: "Remove" }), 1));
     const dialog = screen.getByRole("alertdialog", { name: "Remove Grace?" });
     expect(dialog.textContent).toContain("new invite code");
     expect(api.sent("DELETE", "/api/people/grace")).toHaveLength(0);

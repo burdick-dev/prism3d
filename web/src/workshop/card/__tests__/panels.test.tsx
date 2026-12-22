@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { history, printer } from "../../__tests__/fixtures";
 import { type NozzleInfo, noDetails } from "../../data/details";
 import type { Printer } from "../../data/printers";
@@ -85,7 +86,7 @@ describe("panels", () => {
     const { view, actions } = card(single({ slots: [] }));
     await user.click(screen.getByRole("button", { name: /^Nozzle/ }));
     const warmer = single({ slots: [] });
-    warmer.toolheads = [{ ...warmer.toolheads[0], target: 230 }];
+    warmer.toolheads = [{ ...nth(warmer.toolheads, 0), target: 230 }];
     view.rerender(<PrinterCard printer={warmer} actions={actions} />);
     const shown = within(panel("Nozzle") as HTMLElement);
     const fold = shown.getByText("Details and Set temperature");
@@ -97,7 +98,7 @@ describe("panels", () => {
     expect(field()).toBe("260");
     await user.click(fold);
     const off = single({ slots: [] });
-    off.toolheads = [{ ...off.toolheads[0], target: 0 }];
+    off.toolheads = [{ ...nth(off.toolheads, 0), target: 0 }];
     view.rerender(<PrinterCard printer={off} actions={actions} />);
     await user.click(fold);
     expect(field()).toBe("0");

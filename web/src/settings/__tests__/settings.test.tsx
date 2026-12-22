@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { startAppearance } from "../../appearance";
 import { Appearance } from "../appearance";
 import { Settings } from "../settings";
@@ -138,7 +139,7 @@ describe("the sign-in settings", () => {
     await user.click(screen.getByRole("switch", { name: "Require sign-in" }));
     expect(await screen.findByRole("switch", { name: "Require sign-in", checked: true })).toBeTruthy();
     expect(screen.getByText(isOn)).toBeTruthy();
-    expect(api.sent("POST", "/api/sign-in-policy")[0].body).toEqual({ required: true });
+    expect(nth(api.sent("POST", "/api/sign-in-policy"), 0).body).toEqual({ required: true });
   });
 
   test("explain a refusal because the address has no passkeys", async () => {

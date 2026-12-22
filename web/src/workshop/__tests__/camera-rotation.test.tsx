@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { screen } from "../../__tests__/as-admin";
+import { nth } from "../../__tests__/items";
 import { add, button, edit } from "./camera-form";
 import { coreOneModel, u1Model, x1cModel } from "./fixtures";
 
@@ -11,7 +12,7 @@ test("an added printer can use a quarter turn before discovery", async () => {
   await user.selectOptions(rotation(), "270");
   await user.click(button("Connect"));
   await screen.findByRole("heading", { name: "Printers" });
-  expect(api.sent("POST", "/api/printers")[0].body).toMatchObject({ camera_rotation: 270 });
+  expect(nth(api.sent("POST", "/api/printers"), 0).body).toMatchObject({ camera_rotation: 270 });
 });
 
 test("an explicit zero replaces Moonraker rotation, without changing the source", async () => {

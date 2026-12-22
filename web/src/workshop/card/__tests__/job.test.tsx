@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { nth } from "../../../__tests__/items";
 import { printer } from "../../__tests__/fixtures";
 import { clockAt } from "../../data/card-text";
 import { noDetails } from "../../data/details";
@@ -76,7 +77,7 @@ describe("a job a person paused", () => {
       job_state: "paused",
       job_progress: 0.42,
       paused_at: paused,
-      toolheads: [{ ...held[0], target: 0 }],
+      toolheads: [{ ...nth(held, 0), target: 0 }],
       details: { ...noDetails, plate: 2 },
     });
     expect(job.getByText(`Paused at ${clockAt(paused)}`)).toBeTruthy();

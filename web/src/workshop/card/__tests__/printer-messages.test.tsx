@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { history, printer } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
 import type { PrinterError } from "../../data/errors";
@@ -11,7 +12,7 @@ import { PrinterCard } from "../printer-card";
 
 /** One of Prism3D's messages, as the service sends it. */
 const message = (fields: Partial<PrinterError> & Pick<PrinterError, "message" | "place" | "title">): PrinterError => ({
-  category: fields.message.split(".")[0],
+  category: nth(fields.message.split("."), 0),
   level: "check",
   detail: "What to do.",
   ...fields,

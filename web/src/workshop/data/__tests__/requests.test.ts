@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import {
   airDuctOutcome,
   controlOutcome,
@@ -65,7 +66,7 @@ describe("sending a write", () => {
     const api = fakeApi({ "POST /api/printers": { status: 422, body: { error: "token" } } });
     const result = await send("/api/printers", { method: "POST", body: { name: "U1" } });
     expect(result).toEqual({ status: 422, error: "token" });
-    expect(api.sent("POST", "/api/printers")[0].body).toEqual({ name: "U1" });
+    expect(nth(api.sent("POST", "/api/printers"), 0).body).toEqual({ name: "U1" });
   });
 
   test("sends a signed-out caller to sign in and returns to this page", async () => {

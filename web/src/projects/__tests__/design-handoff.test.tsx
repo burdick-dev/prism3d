@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import { detail, history, mesh, project } from "./directory-fixtures";
 
@@ -98,7 +99,7 @@ test("Library opens a private experiment for an exact older revision without cop
   api.route(read, page([saved], "v2"));
   await click("Add to My Designs");
   await screen.findByRole("heading", { name: "Linked to My Designs" });
-  const [created] = api.sent("POST", path);
+  const [created] = firstItems(api.sent("POST", path), 1);
   expect(created.body).toEqual({ request_id: expect.any(String), details: saved.details, target: revision });
   expect(created.headers.get("X-Prism3D-Design-Scope")).toBe("ada");
   expect(window.location.search).toBe("");
@@ -224,7 +225,7 @@ test("the Workspace picker allows separate experiments on one project and safely
   api.route(read, page([saved, other], "v2"));
   await click("Retry save");
   expect(await screen.findByRole("heading", { name: "Linked to My Designs" })).toBeTruthy();
-  const [first, retry] = api.sent("POST", path);
+  const [first, retry] = firstItems(api.sent("POST", path), 2);
   expect(first.body).toEqual(retry.body);
   expect(first.body).toMatchObject({ target, details: { title: "Shorter jaws" } });
   await click("My Designs");

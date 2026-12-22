@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { screen, waitFor, within } from "@testing-library/react";
+import { nth } from "../../__tests__/items";
 import { detail, directory, endpoint, openProject, pending, project, ready, scan } from "./directory-fixtures";
 import { archive, storagePath, workshop } from "./fixtures";
 
@@ -40,7 +41,7 @@ test("a writer can retry an unpublished directory without sending a storage path
   await user.click(view.getByRole("button", prepare));
   expect((await view.findByRole<HTMLButtonElement>("button", prepare)).disabled).toBe(true);
   expect(view.getByRole("status").textContent).toMatch(/publishing/i);
-  const request = api.sent("POST", endpoint)[0];
+  const request = nth(api.sent("POST", endpoint), 0);
   expect(request.headers.get("Content-Type")).toBe("application/json");
   expect(request.body).toEqual({});
   publish.resolve({ body: ready });

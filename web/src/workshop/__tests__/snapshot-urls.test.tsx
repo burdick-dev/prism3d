@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { fireEvent, screen } from "../../__tests__/as-admin";
+import { nth } from "../../__tests__/items";
 import { add, button, edit, editPath, source, still } from "./camera-form";
 import { coreOneModel, u1Model, x1cModel } from "./fixtures";
 
@@ -19,7 +20,7 @@ test("a custom Moonraker HTTP address can be a JPEG feed without an obvious file
   expect(screen.getByText(/Anyone in this workshop/).textContent).toContain("finish photos");
   await user.click(button("Connect"));
   await screen.findByRole("heading", { name: "Printers" });
-  const body = api.sent("POST", "/api/printers")[0].body;
+  const body = nth(api.sent("POST", "/api/printers"), 0).body;
   expect(body).toMatchObject({ camera_source: "custom", camera: url, camera_kind: "snapshot" });
   expect(body).not.toHaveProperty("snapshot_url");
 });
@@ -30,7 +31,7 @@ test("adding a shared PrusaLink printer can provide just a snapshot URL", async 
   await user.type(still(), `${snapshot}/photo.jpg`);
   await user.click(button("Connect"));
   await screen.findByRole("heading", { name: "Printers" });
-  const body = api.sent("POST", "/api/printers")[0].body;
+  const body = nth(api.sent("POST", "/api/printers"), 0).body;
   expect(body).toMatchObject({ snapshot_url: `${snapshot}/photo.jpg` });
   expect(body).not.toHaveProperty("camera_source");
   expect(body).not.toHaveProperty("camera_kind");
@@ -48,11 +49,11 @@ test("Bambu checks only the printer before saving a separate snapshot and custom
   await user.type(still(), `${snapshot}/photo.jpg`);
   await user.click(button("Check connection"));
   await screen.findByRole("heading", { name: "Developer Mode is on" });
-  const checked = api.sent("POST", path)[0].body;
+  const checked = nth(api.sent("POST", path), 0).body;
   for (const field of ["camera", "camera_kind", "snapshot_url"]) expect(checked).not.toHaveProperty(field);
   await user.click(button("Save printer"));
   await screen.findByRole("heading", { name: "Printers" });
-  expect(api.sent("POST", "/api/printers")[0].body).toMatchObject({
+  expect(nth(api.sent("POST", "/api/printers"), 0).body).toMatchObject({
     camera: url,
     camera_kind: "mjpeg",
     snapshot_url: `${snapshot}/photo.jpg`,
@@ -161,7 +162,7 @@ test("a rejected snapshot never echoes secrets or previews a draft; the correcte
   api.route(`POST ${editPath}`, { status: 204 });
   await user.click(button("Save changes"));
   await screen.findByRole("heading", { name: "Printers" });
-  const body = api.sent("POST", editPath)[1].body;
+  const body = nth(api.sent("POST", editPath), 1).body;
   expect(body).toMatchObject({ snapshot_url: `${snapshot}/new` });
   expect(JSON.stringify(body).includes(secret)).toBe(false);
 });

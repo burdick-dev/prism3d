@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import { FileDialogs } from "../library/file-dialogs";
 import { RecordInputs } from "../library/record-inputs";
@@ -112,7 +113,7 @@ test("same-name profiles with identical originals remain separate choices, never
   await user.type(url, alternate);
   const matches = within(await dialog.findByRole("group", { name: "Matching saves" }));
   await waitFor(() => expect(matches.getAllByText(/same bytes/i)).toHaveLength(2));
-  const [pla, petg] = matches.getAllByRole("listitem");
+  const [pla, petg] = firstItems(matches.getAllByRole("listitem"), 2);
   expect(pla.textContent).toContain("Fast PLA");
   expect(pla.textContent).toContain("revision 1 · import");
   expect(pla.textContent).not.toMatch(/same listing/i);
@@ -121,7 +122,7 @@ test("same-name profiles with identical originals remain separate choices, never
   expect(matches.getByText(/separate file/i)).toBeTruthy();
   expect(api.sent("POST", files)).toHaveLength(0);
   await user.click(submit);
-  const body = api.sent("POST", files)[0].body as FormData;
+  const body = nth(api.sent("POST", files), 0).body as FormData;
   expect(body.get("source_url")).toBe(alternate);
   expect(body.has("parent_revision_id")).toBe(false);
   expect(body.has("derivation")).toBe(false);
@@ -195,7 +196,7 @@ test("a renamed download keeps the chosen older parent and its new listing acros
   for (const body of attempts) {
     expect(body.get("parent_revision_id")).toBe(profile.id);
     expect(body.get("source_url")).toBe(alternate);
-    expect(body.get("save_id")).toBe(attempts[0].get("save_id"));
+    expect(body.get("save_id")).toBe(nth(attempts, 0).get("save_id"));
   }
 });
 
@@ -236,7 +237,7 @@ test("an invalid or oversized listing blocks transfer and can be removed for a l
   expect(api.sent("POST", files)).toHaveLength(0);
   await user.clear(url);
   await user.click(submit);
-  expect((api.sent("POST", files)[0].body as FormData).has("source_url")).toBe(false);
+  expect((nth(api.sent("POST", files), 0).body as FormData).has("source_url")).toBe(false);
 });
 
 test("a derived save keeps its selected input despite a legacy restriction on its ancestor", async () => {
@@ -247,7 +248,7 @@ test("a derived save keeps its selected input despite a legacy restriction on it
   await user.click(input);
   expect(dialog.queryAllByText(/permission/i).length).toBe(0);
   await user.click(submit);
-  const body = api.sent("POST", files)[0].body as FormData;
+  const body = nth(api.sent("POST", files), 0).body as FormData;
   expect(JSON.parse(String(body.get("derivation"))).revision_ids).toEqual([second.id]);
 });
 
@@ -263,7 +264,7 @@ test("a save from a parent with old scope metadata sends the exact parent", asyn
   await user.upload(dialog.getByLabelText("Project file"), new File(["edit"], "clip.step"));
   expect(dialog.queryAllByRole("alert").length).toBe(0);
   await user.click(dialog.getByRole("button", { name: "Save revision" }));
-  expect((api.sent("POST", files)[0].body as FormData).get("parent_revision_id")).toBe(first.id);
+  expect((nth(api.sent("POST", files), 0).body as FormData).get("parent_revision_id")).toBe(first.id);
 });
 
 test("incomplete input history asks for a reload without sending the file", async () => {
@@ -288,7 +289,7 @@ test("adding a file records the chosen model and exact input revisions, even acr
   await user.type(dialog.getByRole("textbox", { name: "Settings" }), "Fine{Enter}15% infill");
   await user.click(submit);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  const body = api.sent("POST", files)[0].body as FormData;
+  const body = nth(api.sent("POST", files), 0).body as FormData;
   expect(body.has("parent_revision_id")).toBe(false);
   expect(body.get("model_id")).toBe("lid");
   expect(JSON.parse(String(body.get("derivation")))).toEqual({
@@ -309,7 +310,7 @@ test("a revision inherits the model and excludes its whole file, not other files
   await user.upload(dialog.getByLabelText("Project file"), new File(["edit"], "clip.step"));
   await user.click(dialog.getByRole("button", { name: "Save revision" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  const body = api.sent("POST", files)[0].body as FormData;
+  const body = nth(api.sent("POST", files), 0).body as FormData;
   expect(body.get("parent_revision_id")).toBe("base-1");
   expect(body.has("model_id")).toBe(false);
   expect(JSON.parse(String(body.get("derivation")))).toEqual({
@@ -327,7 +328,7 @@ test("clearing all inputs omits derivation and leaves the new file at project le
   await user.click(input);
   await user.click(submit);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  const body = api.sent("POST", files)[0].body as FormData;
+  const body = nth(api.sent("POST", files), 0).body as FormData;
   expect(body.has("model_id")).toBe(false);
   expect(body.has("derivation")).toBe(false);
 });
@@ -338,7 +339,7 @@ test("two histories with the same name in one model can be picked separately by 
   await user.click(await dialog.findByRole("checkbox", { name: `${label} · lid-1` }));
   expect(dialog.getByRole<HTMLInputElement>("checkbox", { name: `${label} · base-1` }).checked).toBe(false);
   await user.click(submit);
-  const body = api.sent("POST", files)[0].body as FormData;
+  const body = nth(api.sent("POST", files), 0).body as FormData;
   expect(JSON.parse(String(body.get("derivation"))).revision_ids).toEqual(["lid-1"]);
 });
 
@@ -353,7 +354,10 @@ test.each([413, 422])("a definite %i rejection allows input corrections under a 
   await user.click(input);
   api.route(`POST ${files}`, saved);
   await user.click(submit);
-  const [attempt, edited] = api.sent("POST", files).map(({ body }) => body as FormData);
+  const [attempt, edited] = firstItems(
+    api.sent("POST", files).map(({ body }) => body as FormData),
+    2,
+  );
   expect(edited.get("save_id")).not.toBe(attempt.get("save_id"));
   expect(edited.has("derivation")).toBe(false);
 });
@@ -380,7 +384,10 @@ test.each([
   api.route(`POST ${files}`, saved);
   await user.click(dialog.getByRole("button", { name: "Retry save" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  const [attempt, retry] = api.sent("POST", files).map(({ body }) => body as FormData);
+  const [attempt, retry] = firstItems(
+    api.sent("POST", files).map(({ body }) => body as FormData),
+    2,
+  );
   expect(retry.get("save_id")).toBe(attempt.get("save_id"));
   expect(await (retry.get("file") as File).text()).toBe("slice");
   expect(retry.get("model_id")).toBe("base");
@@ -408,9 +415,9 @@ test("32 selected revisions block only further selections until one is cleared",
   const { user, dialog } = await addFile({ models: [], files: [{ ...base, model_id: null, revisions }] });
   const inputs = await dialog.findAllByRole<HTMLInputElement>("checkbox");
   for (const input of inputs.slice(0, 32)) await user.click(input);
-  expect(inputs[32].disabled).toBe(true);
-  await user.click(inputs[0]);
-  expect(inputs[32].disabled).toBe(false);
+  expect(nth(inputs, 32).disabled).toBe(true);
+  await user.click(nth(inputs, 0));
+  expect(nth(inputs, 32).disabled).toBe(false);
 });
 
 const inputs = "/api/projects/library/clip/revisions/base-2/inputs";
@@ -452,7 +459,10 @@ test("regrouping during an upload preserves the retry and its original revision 
   api.route(`POST ${files}`, saved);
   await user.click(screen.getByRole("button", { name: "Retry save" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  const [attempt, retry] = api.sent("POST", files).map(({ body }) => body as FormData);
+  const [attempt, retry] = firstItems(
+    api.sent("POST", files).map(({ body }) => body as FormData),
+    2,
+  );
   expect(retry.get("save_id")).toBe(attempt.get("save_id"));
   expect(retry.get("parent_revision_id")).toBe("base-2");
   expect(JSON.parse(String(retry.get("derivation"))).revision_ids).toEqual(["lid-1"]);
@@ -547,7 +557,7 @@ test("recording once confirms the target and sends other files' exact revisions 
   expect(await dialog.findByRole("status")).toBeTruthy();
   expect(confirm.disabled).toBe(true);
   expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
-  const request = api.sent("PUT", inputs)[0];
+  const request = nth(api.sent("PUT", inputs), 0);
   expect(request.headers.get("Content-Type")).toBe("application/json");
   const derivation = { revision_ids: ["import", "lid-1"], tool: null, settings: "Hole Ø 6 mm" };
   expect(request.body).toEqual(derivation);

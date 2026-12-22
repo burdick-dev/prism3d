@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { crc32, deflateRawSync } from "node:zlib";
+import { nth } from "../../__tests__/items";
 import { inspectSelection } from "../data/import-selection";
 
 type Entry = {
@@ -145,7 +146,7 @@ test("inspects large stored designs with bounded reads even with a maximum-lengt
     read += chunk.size;
     return chunk;
   };
-  expect((await inspectSelection([archive]))[0].size).toBe(1024 * 1024);
+  expect(nth(await inspectSelection([archive]), 0).size).toBe(1024 * 1024);
   expect(read).toBeLessThan(70_000);
 });
 
@@ -226,7 +227,7 @@ test("rejects duplicate paths, normalized aliases and file vs. directory conflic
     ["Models/a.stl", "models/b.stl"],
     ["model.stl", "model.stl/"],
     ["part.stl", "PART.stl/other.obj"],
-  ]) {
+  ] as const) {
     await expect(inspectSelection([paths("ok.stp", left, right)])).rejects.toThrow(/unsafe/i);
     await expect(inspectSelection([paths("ok.stp", right, left)])).rejects.toThrow(/unsafe/i);
   }
@@ -302,7 +303,7 @@ test("a streaming ZIP64 descriptor uses both full-width sizes", async () => {
   sizes.writeBigUInt64LE(BigInt(bytes.readUInt32LE(at + 4)), 8);
   const expanded = Buffer.concat([bytes.subarray(0, at), sizes, bytes.subarray(at + 8)]);
   expanded.writeUInt32LE(at + 16, expanded.length - 6);
-  expect((await inspectSelection([bundle(expanded)]))[0].member).toBe("clip.stl");
+  expect(nth(await inspectSelection([bundle(expanded)]), 0).member).toBe("clip.stl");
   expanded[at + 12] = 1;
   await expect(inspectSelection([bundle(expanded)])).rejects.toThrow(/invalid/i);
 });

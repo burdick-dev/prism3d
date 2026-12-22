@@ -1,5 +1,6 @@
 import userEvent from "@testing-library/user-event";
 import { render, screen } from "../../__tests__/as-admin";
+import { nth } from "../../__tests__/items";
 import type { Printer, PrinterModel } from "../data/printers";
 import { WorkshopScreen } from "../screen";
 import { printer } from "./fixtures";
@@ -22,7 +23,7 @@ export async function edit(overrides: Partial<Printer>, devices?: { id: string; 
   async function save() {
     await user.click(button("Save changes"));
     await screen.findByRole("heading", { name: "Printers" });
-    return api.sent("POST", editPath)[0].body;
+    return nth(api.sent("POST", editPath), 0).body;
   }
   return { api, user, save };
 }

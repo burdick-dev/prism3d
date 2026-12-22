@@ -1,6 +1,7 @@
 import { expect, jest, test } from "bun:test";
 import { act, render, screen } from "@testing-library/react";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { playOverlay } from "../media";
 import { OverlaySource, readShared } from "../source";
 
@@ -29,8 +30,8 @@ test("a link uses only its fragment, recovers after discovery loss, and clears o
     expect(reads()).toHaveLength(0);
     await act(async () => hash("first"));
     expect(screen.getByText("Atlas")).toBeTruthy();
-    expect(reads()[0].headers.get("Authorization")).toBe("Bearer first");
-    expect(reads()[0].query).toBe("");
+    expect(nth(reads(), 0).headers.get("Authorization")).toBe("Bearer first");
+    expect(nth(reads(), 0).query).toBe("");
     api.route("GET /api/overlay", { status: 503 });
     await poll();
     expect(screen.queryByText("Atlas")).toBeNull();
@@ -91,7 +92,7 @@ test("overlay playback sends the token after upgrade and releases each failed so
         return socket as unknown as WebSocket;
       },
     );
-    const first = sockets[0];
+    const first = nth(sockets, 0);
     expect(first.url).toEndWith("/api/overlay/stream?fps=2");
     expect(first.sent).toEqual([]);
     first.onopen?.();
@@ -99,9 +100,9 @@ test("overlay playback sends the token after upgrade and releases each failed so
     first.onclose?.();
     jest.advanceTimersByTime(6000);
     expect(first.closed).toBe(true);
-    expect(sockets[2].url).toBe(first.url);
+    expect(nth(sockets, 2).url).toBe(first.url);
     stop();
-    expect(sockets[2].closed).toBe(true);
+    expect(nth(sockets, 2).closed).toBe(true);
   } finally {
     jest.useRealTimers();
   }

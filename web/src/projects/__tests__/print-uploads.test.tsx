@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { fireEvent, render, screen, waitFor } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import { workshop } from "./fixtures";
 
@@ -199,8 +200,8 @@ test("a lost upload is sent again as the same upload", async () => {
   expect(sent).toHaveLength(3);
   const ids = sent.map(({ body }) => (body as FormData).get("upload_id"));
   expect(new Set(ids).size).toBe(1);
-  expect((sent[0].body as FormData).get("location_id")).toBe(workshop.id);
-  expect(sent[0].headers.get("X-Prism3D-Import-Scope")).toBe("ada");
+  expect((nth(sent, 0).body as FormData).get("location_id")).toBe(workshop.id);
+  expect(nth(sent, 0).headers.get("X-Prism3D-Import-Scope")).toBe("ada");
 });
 
 test("a lost connection keeps the file, but never shows it to someone else", async () => {

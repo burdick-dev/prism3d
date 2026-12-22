@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { nth } from "../../../__tests__/items";
 import { authorize, garage, home, open, path, read, saved, target } from "./fixtures";
 
 test("a guest can sign in to Prism3D first without any automatic navigation", async () => {
@@ -31,7 +32,7 @@ test("a missing settings key prevents sign-in but not confirmed removal", async 
   await user.click(screen.getByRole("button", { name: "Remove" }));
   expect(await screen.findByText(/connection removed/i)).toBeTruthy();
   expect(screen.queryByText(garage.name)).toBeNull();
-  expect(api.sent("POST", `${path}/disconnect`)[0].body).toEqual(target);
+  expect(nth(api.sent("POST", `${path}/disconnect`), 0).body).toEqual(target);
 });
 
 test("connect another account using a distinct private name, never a credential", async () => {
@@ -51,7 +52,7 @@ test("connect another account using a distinct private name, never a credential"
   api.route(`POST ${path}/connect`, { body: { authorization_url: authorize } });
   await user.click(start);
   await waitFor(() => expect(api.navigations()).toEqual([authorize]));
-  const request = api.sent("POST", `${path}/connect`)[0];
+  const request = nth(api.sent("POST", `${path}/connect`), 0);
   expect(request.body).toEqual({ name: "Studio", return_to: "general" });
   expect(request.headers.get("content-type")).toBe("application/json");
 });
@@ -68,7 +69,11 @@ test.each(["connected", "expired"])("%s: keeps the grant until the replacement i
   api.route(`POST ${path}/connect`, { body: { authorization_url: authorize } });
   await user.click(screen.getByRole("button", { name: "Connect on Prusa’s site" }));
   await waitFor(() => expect(api.navigations()).toEqual([authorize]));
-  expect(api.sent("POST", `${path}/connect`)[0].body).toEqual({ ...target, name: garage.name, return_to: "general" });
+  expect(nth(api.sent("POST", `${path}/connect`), 0).body).toEqual({
+    ...target,
+    name: garage.name,
+    return_to: "general",
+  });
 });
 
 test.each([
@@ -99,7 +104,7 @@ test("a test verifies only this revision and never certifies a replacement", asy
   const check = panel.getByRole("button", { name: "Test connection" });
   await user.click(check);
   expect(await panel.findByText("Connection test passed.")).toBeTruthy();
-  expect(api.sent("POST", `${path}/test`)[0].body).toEqual(target);
+  expect(nth(api.sent("POST", `${path}/test`), 0).body).toEqual(target);
   api.route(read, { body: { ...saved, connections: [{ ...garage, revision: home.revision, name: "New" }] } });
   await user.click(check);
   expect(await screen.findByText("New")).toBeTruthy();

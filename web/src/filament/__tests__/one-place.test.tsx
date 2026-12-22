@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { FilamentApp } from "../app";
 import type { OnePlace } from "../data/places";
 import type { Group, SpoolPlace } from "../data/spools";
@@ -23,13 +24,13 @@ const inRack = (column: number | null, row: number | null): SpoolPlace => ({
 /** The three spools of the fixtures, two at column 1, row 1 and one with no spot. */
 const racked: Group[] = [
   {
-    ...groups[0],
+    ...nth(groups, 0),
     spools: [
-      { ...groups[0].spools[0], place: inRack(1, 1) },
-      { ...groups[0].spools[1], place: inRack(null, null) },
+      { ...nth(nth(groups, 0).spools, 0), place: inRack(1, 1) },
+      { ...nth(nth(groups, 0).spools, 1), place: inRack(null, null) },
     ],
   },
-  { ...groups[1], spools: [{ ...groups[1].spools[0], place: inRack(1, 1) }] },
+  { ...nth(groups, 1), spools: [{ ...nth(nth(groups, 1).spools, 0), place: inRack(1, 1) }] },
 ];
 
 const rack: OnePlace = {
@@ -163,7 +164,7 @@ describe("One place by filament", () => {
       "Prusament PETGPETG · 1 spool · 1.0 kg›",
     ]);
 
-    await user.click(rows[1]);
+    await user.click(nth(rows, 1));
 
     expect(window.location.search).toBe("?view=every&filament=prusa-petg");
     expect(screen.getByRole("link", { name: "Prusa Orange" })).toBeTruthy();

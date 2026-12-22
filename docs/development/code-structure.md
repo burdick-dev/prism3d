@@ -9,12 +9,12 @@ CI fails when a limit is passed. Do not raise a limit to fit a change. Split the
 | What | Limit | Enforced by |
 | --- | --- | --- |
 | Rust function | 80 lines, cognitive complexity 20, nesting depth 4, 6 arguments | Clippy, through `clippy.toml` and `[workspace.lints]` |
-| Rust source file | 400 lines | `scripts/size-budget.sh` |
+| Rust source file | 400 lines | The [ratchet](ci.md#ratchet) |
 | Web function or component | 80 lines, cognitive complexity 15 | Biome, through `biome.json` |
-| Web TypeScript file | 250 lines | `scripts/size-budget.sh` |
-| Web CSS file | 300 lines | `scripts/size-budget.sh` |
+| Web TypeScript file | 250 lines | The [ratchet](ci.md#ratchet) |
+| Web CSS file | 300 lines | The [ratchet](ci.md#ratchet) |
 
-Files already over a limit are listed in `scripts/size-budget.txt` and may only shrink. Tests are exempt from the file limit, but not from the function limit.
+Files already over a limit are listed in `tools/ci/ratchet.txt` and may only shrink. Tests are exempt from the file limit, but not from the function limit.
 
 An exemption is written where it applies, with its reason and the change that removes it. Examples are a `biome-ignore` with a reason, or an `overrides` entry in `biome.json`. An exemption with no reason is rejected in review.
 
@@ -42,7 +42,7 @@ shared/                              code more than one app uses
 - `storage/service/` owns [managed storage](../adr/0029-managed-storage.md). Extract the reusable adapters and registry, not Projects' revision, membership or retention rules.
 - `shared/` holds what more than one app uses: the web runtime, design tokens, contract definitions and their stand-ins, the filament rules library, and test helpers.
 - Nothing under one app's folder is imported by another app. Code two apps need moves to `shared/`, or is reached through a contract.
-- `e2e/`, `scripts/`, `docker/` and `docs/` stay at the root. `e2e/` covers what crosses apps.
+- `e2e/`, `tools/`, `deploy/` and `docs/` stay at the root. `e2e/` covers what crosses apps. [Tooling languages](ci.md#tooling-languages) says what `tools/` and `deploy/` hold.
 
 The code is not in this layout yet. Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/issues/564) moves the code it touches, and updates the size budget, coverage paths and CI job selection that name the old paths. There is no separate move of everything at once.
 

@@ -1,0 +1,82 @@
+import os
+import unittest
+from contextlib import chdir, redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from tools.ci.coverage.web_lcov import Record, code_lines, complete, is_source, main, parse_lcov
+
+MEASURED = "SF:src/card.tsx\nDA:1,4\nDA:2,0\nLF:2\nLH:1\nend_of_record\n"
+SCREEN = "import { x } from './x';\n\n// a comment\nexport function Screen() {\n  return x;\n}\n"
+
+
+class WebLcov(unittest.TestCase):
+    def test_measured_paths_are_rooted_at_the_repository(self) -> None:
+        completed = complete(MEASURED, {})
+        self.assertEqual(parse_lcov(completed.text), [Record("web/src/card.tsx", ((1, 4), (2, 0)))])
+        self.assertEqual(completed.missing, ())
+
+    def test_a_path_already_under_web_is_left_alone(self) -> None:
+        completed = complete("SF:web/src/card.tsx\nDA:1,1\nend_of_record\n", {"web/src/card.tsx": SCREEN})
+        self.assertEqual(parse_lcov(completed.text), [Record("web/src/card.tsx", ((1, 1),))])
+        self.assertEqual(completed.missing, ())
+
+    def test_a_source_file_no_test_imports_counts_every_code_line_at_zero(self) -> None:
+        completed = complete(MEASURED, {"web/src/card.tsx": SCREEN, "web/src/screen.tsx": SCREEN})
+        self.assertEqual(completed.missing, ("web/src/screen.tsx",))
+        self.assertEqual(
+            parse_lcov(completed.text),
+            [
+                Record("web/src/card.tsx", ((1, 4), (2, 0))),
+                Record("web/src/screen.tsx", ((1, 0), (4, 0), (5, 0))),
+            ],
+        )
+
+    def test_blank_lines_comments_and_a_lone_closing_bracket_are_not_code(self) -> None:
+        source = "\n".join(
+            ["const a = [", "  1,", "];", "", "  // note", "/* block", " * middle", " */", "})", "});", "},", "f();"]
+        )
+        self.assertEqual(code_lines(source), [1, 2, 9, 10, 12])
+
+    def test_tests_test_helpers_entry_points_and_other_files_are_not_sources(self) -> None:
+        self.assertTrue(is_source("web/src/workshop/card.tsx"))
+        self.assertTrue(is_source("web/src/api.ts"))
+        for path in [
+            "web/src/card.test.tsx",
+            "web/src/api.test.ts",
+            "web/src/__tests__/fake-api.ts",
+            "web/src/filament/main.tsx",
+            "web/src/styles.css",
+        ]:
+            with self.subTest(path=path):
+                self.assertFalse(is_source(path))
+
+    def test_the_report_is_completed_in_place_from_the_web_sources_on_disk(self) -> None:
+        with TemporaryDirectory() as directory, chdir(directory):
+            for path, text in {
+                "web/src/card.tsx": SCREEN,
+                "web/src/deep/screen.tsx": SCREEN,
+                "web/src/deep/screen.test.tsx": SCREEN,
+                "web/src/__tests__/helper.ts": SCREEN,
+                "web/src/main.tsx": SCREEN,
+                "web/src/tokens.css": "a {}",
+            }.items():
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+                Path(path).write_text(text, encoding="utf-8")
+            report = Path("web/coverage/lcov.info")
+            report.parent.mkdir()
+            report.write_text(MEASURED, encoding="utf-8")
+            with Path(os.devnull).open("w", encoding="utf-8") as quiet, redirect_stdout(quiet):
+                status = main([str(report)])
+            self.assertEqual(status, 0)
+            self.assertEqual(
+                parse_lcov(report.read_text(encoding="utf-8")),
+                [
+                    Record("web/src/card.tsx", ((1, 4), (2, 0))),
+                    Record("web/src/deep/screen.tsx", ((1, 0), (4, 0), (5, 0))),
+                ],
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

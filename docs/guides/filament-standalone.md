@@ -242,6 +242,6 @@ address allowlist. Neither receives browser cookies. Trust only outer proxies
 that set `X-Forwarded-For` from the real connection. Never allowlist a shared
 proxy or NAT address as a client.
 
-Run `sh scripts/check-filament-deployment.sh` with Docker Compose, Helm,
+Run `python3 -m tools.packaging.filament` with Docker Compose, Helm,
 OpenSSL, jq and Mike Farah's yq v4 to check both configurations and exercise
 the shared Caddy policy without starting Filament or contacting a cluster.

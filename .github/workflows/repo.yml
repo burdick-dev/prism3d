@@ -28,24 +28,26 @@ jobs:
       - name: Lint shell scripts
         run: |
           command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
-          shellcheck .agents/prepare .agents/setup deploy/container/entrypoint.sh docker/fetch-catalog.sh deploy/container/provision-project-storage.sh e2e/run.sh e2e/run-standalone.sh e2e/run-ingress.sh scripts/check-filament-deployment.sh scripts/size-budget.sh scripts/check-catalog-override.sh scripts/check-project-storage.sh scripts/check-project-search.sh
-          shellcheck scripts/check-workshop-deployment.sh scripts/check-health-telemetry.sh scripts/check-package-recovery.sh scripts/check-helm-sandbox.sh
+          shellcheck .agents/prepare .agents/setup deploy/container/entrypoint.sh deploy/container/provision-project-storage.sh docker/fetch-catalog.sh e2e/run.sh e2e/run-standalone.sh e2e/run-ingress.sh
+      - name: Lint and type-check the tooling
+        run: |
+          pipx run ruff==0.17.4 check tools
+          pipx run ruff==0.17.4 format --check tools
+          pipx run mypy==2.5.0
+      - name: Test the tooling
+        run: python3 -B -m unittest discover -s tools -t . -p '*_test.py'
+      - name: Keep file sizes and ratcheted rules within their budget
+        run: python3 -m tools.ci.ratchet source
       - name: Check Compose and render the workshop and standalone Helm charts
         run: |
-          sh scripts/check-workshop-deployment.sh
-          sh scripts/check-filament-deployment.sh
-      - name: Keep source files within their size budget
-        run: scripts/size-budget.sh
-      - name: Check public alpha packaging without publishing
-        run: |
-          shellcheck scripts/package-alpha.sh scripts/__tests__/package-alpha.sh
-          bash scripts/__tests__/package-alpha.sh
+          python3 -m tools.packaging.workshop
+          python3 -m tools.packaging.filament
       - name: Build the catalog stage with FILAMENT_CATALOG_REFERENCE naming another catalog
-        run: scripts/check-catalog-override.sh
+        run: python3 -m tools.packaging.catalog_override
       - name: Check bundled Projects storage provisioning
-        run: sh scripts/check-project-storage.sh
+        run: python3 -m tools.packaging.project_storage
       - name: Check private SearXNG transport
-        run: sh scripts/check-project-search.sh
+        run: python3 -m tools.packaging.project_search
 
   lint:
     runs-on: ubuntu-latest
@@ -66,10 +68,8 @@ jobs:
         run: bun run api:lint
       - name: Test the API documents' lint rules, and the Spoolman document against Spoolman and its clients
         run: bun test crates/filament-service/api
-      - name: Test the build scripts
-        run: |
-          bun test scripts
-          python3 -B -m unittest discover -s scripts/__tests__ -p '*_test.py'
+      - name: Test the catalog build script and the benchmark summary
+        run: bun test scripts e2e/benchmarks
       - name: Type-check the behavioral tests
         working-directory: e2e
         run: |
@@ -90,43 +90,9 @@ jobs:
       - id: filter
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -eu
-          if [ -z "$BASE" ]; then
-            echo "rust=true" >> "$GITHUB_OUTPUT"
-            echo "web=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git diff --no-renames --name-only "$BASE" HEAD > "${RUNNER_TEMP}/changed"
-          rust=false
-          web=false
-          while IFS= read -r file; do
-            [ -n "$file" ] || continue
-            case "$file" in
-              README.md|LICENSE|AGENTS.md|CONTRIBUTING.md|SECURITY.md|docs/*|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md|.github/CODEOWNERS|*.md)
-                ;;
-              web/*)
-                web=true
-                ;;
-              .github/workflows/*|.github/actions/publish-coverage/*|codecov.yml)
-                rust=true
-                web=true
-                ;;
-              *)
-                rust=true
-                ;;
-            esac
-          done < "${RUNNER_TEMP}/changed"
-          if [ ! -s "${RUNNER_TEMP}/changed" ]; then
-            rust=true
-            web=true
-          fi
-          echo "rust=$rust" >> "$GITHUB_OUTPUT"
-          echo "web=$web" >> "$GITHUB_OUTPUT"
-          echo "Rust build required: $rust"
-          echo "Web tests required: $web"
+        run: python3 -m tools.ci.changes
       - name: Check migration numbers across the PR checkout
-        run: python3 scripts/check_migration_numbers.py
+        run: python3 -m tools.ci.migration_numbers
       # A failed-jobs rerun keeps this successful job's outputs and the successful
       # shards' profiles, even if stable has moved to a different LLVM version.
       - name: Resolve stable once for Rust coverage
@@ -159,6 +125,8 @@ jobs:
           cache-bin: false
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
+      - name: Keep lints the build does not yet deny within their budget
+        run: python3 -m tools.ci.ratchet clippy
 
   rust-shard:
     needs: changes
@@ -187,7 +155,7 @@ jobs:
           # Do not race to save four different subsets under the same key.
           save-if: false
       - name: Test with coverage
-        run: python3 scripts/rust_shards.py "${{ matrix.shard }}" "$RUNNER_TEMP/rust-inputs"
+        run: python3 -m tools.ci.rust_shards "${{ matrix.shard }}" "$RUNNER_TEMP/rust-inputs"
       - name: Keep LLVM profiles and coverage maps
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -213,7 +181,7 @@ jobs:
           path: ${{ runner.temp }}/rust-inputs
           merge-multiple: true
       - name: Combine Rust coverage
-        run: python3 scripts/rust_shards.py report "$RUNNER_TEMP/rust-inputs"
+        run: python3 -m tools.ci.rust_shards report "$RUNNER_TEMP/rust-inputs"
       - name: Keep Rust coverage for the coverage job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -262,7 +230,7 @@ jobs:
           bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage
           bun run build
       - name: Count untested screens at zero
-        run: bun scripts/web-coverage.ts web/coverage/lcov.info
+        run: python3 -m tools.ci.coverage.web_lcov web/coverage/lcov.info
       - name: Keep web coverage for the coverage job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -292,9 +260,6 @@ jobs:
           # Compare the tested merge tree to its base parent, including renames.
           fetch-depth: 2
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
       # Each report is fetched by name into its own folder. Fetched by a pattern, a single
       # artifact lands in the folder itself rather than one named after it.
       - name: Fetch the Rust coverage report
@@ -366,7 +331,7 @@ jobs:
           FILAMENT_E2E_IMAGE: prism3d-e2e-filament
         run: sh e2e/run-ingress.sh
       - name: Exercise both packages with fresh, upgraded and restored databases
-        run: sh scripts/check-package-recovery.sh --images prism3d-e2e-prism3d prism3d-e2e-filament
+        run: python3 -m tools.packaging.recovery --images prism3d-e2e-prism3d prism3d-e2e-filament
       - name: Remove the sandbox
         if: always()
         run: docker compose -f compose.yaml -f e2e/compose.yaml down -v --timeout 2
@@ -400,30 +365,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Verify all applicable jobs completed successfully
-        shell: python
         env:
           JOBS: ${{ toJSON(needs) }}
-        run: |
-          import json, os, sys
-
-          jobs = json.loads(os.environ["JOBS"])
-          flags = jobs["changes"]["outputs"]
-          if any(flags.get(key) not in ("true", "false") for key in ("rust", "web")):
-              sys.exit("Missing or invalid changes result")
-
-          skipped = set()
-          if flags["rust"] == "false":
-              skipped.update(["rust-lint", "rust-shard", "rust-build"])
-          if flags["web"] == "false":
-              skipped.add("web-build")
-          if flags["rust"] == flags["web"] == "false":
-              skipped.update(["e2e", "coverage"])
-
-          errors = []
-          for name, job in jobs.items():
-              expected = "skipped" if name in skipped else "success"
-              if job["result"] != expected:
-                  errors.append(f"{name}: {job['result']} (expected {expected})")
-          if errors:
-              sys.exit("\n".join(errors))
+        run: python3 -m tools.ci.gate

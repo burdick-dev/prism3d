@@ -88,10 +88,10 @@ docker buildx imagetools inspect "$image@$digest" --format '{{json .Provenance}}
 
 [Publish public packages](../../.github/workflows/publish.yml) is off by
 default. Merging this workflow is **not** approval to publish. For a local
-dry run, run `bash scripts/__tests__/package-alpha.sh` at the repository root with
-Helm, Compose, `jq`, mikefarah `yq` v4 and GNU coreutils installed. It never
-publishes. `python3 -B -m unittest discover -s scripts/__tests__ -p '*_test.py'`
-exercises the publishing safeguards without registry credentials.
+dry run, run `python3 -B -m unittest discover -s tools/release -t . -p '*_test.py'`
+at the repository root with Helm, Compose and mikefarah `yq` v4 installed. It stages
+the downloads from this checkout and exercises the publishing safeguards without
+registry credentials. It never publishes.
 
 1. Protect `v*` tags with a ruleset limiting creation to release managers
    and prohibiting updates and deletion. Allow the repository's Actions

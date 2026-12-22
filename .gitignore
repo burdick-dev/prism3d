@@ -14,3 +14,7 @@ e2e/playwright-report/
 node_modules/
 coverage/
 lcov.info
+!/tools/ci/coverage/
+__pycache__/
+.mypy_cache/
+.ruff_cache/

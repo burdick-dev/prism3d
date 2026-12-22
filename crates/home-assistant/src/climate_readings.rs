@@ -9,7 +9,7 @@ use axum::routing::post;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::devices::{Kind, Reading};
+use super::devices::{DeviceReadings, Kind, Reading};
 use super::{client, store};
 use crate::Sensors;
 use crate::error::{ApiError, ApiResult, internal};
@@ -60,12 +60,36 @@ async fn bindings(app: &Sensors, saved: &store::SavedConnection) -> sqlx::Result
     .await
 }
 
+fn bound_readings<'a>(
+    bindings: impl Iterator<Item = &'a Binding>,
+    states: &DeviceReadings,
+    requested: &HashSet<String>,
+) -> BTreeMap<String, ClimateReading> {
+    let mut readings = BTreeMap::new();
+    for binding in bindings {
+        for (kind, id) in binding.sensors() {
+            if requested.contains(id)
+                && let Some((value, unit)) = states.measurement(&binding.device_id, id, kind)
+            {
+                readings.insert(
+                    id.to_owned(),
+                    ClimateReading {
+                        kind,
+                        reading: Reading::measured(value, unit),
+                    },
+                );
+            }
+        }
+    }
+    readings
+}
+
 async fn readings(
     State(app): State<Sensors>,
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
     Json(request): Json<Request>,
 ) -> ApiResult<Json<Snapshot>> {
-    if request.entities.is_empty() || request.entities.len() > MAX_ENTITIES {
+    if !(1..=MAX_ENTITIES).contains(&request.entities.len()) {
         return Err(ApiError::Refused(
             "Request between 1 and 200 climate entities.",
         ));
@@ -99,32 +123,20 @@ async fn readings(
     {
         return Err(ApiError::Conflict("The Home Assistant connection changed."));
     }
-    let mut readings = BTreeMap::new();
-    for binding in bound.iter().filter(|b| current.contains(*b)) {
-        for (kind, id) in binding.sensors() {
-            if requested.contains(id)
-                && let Some((value, unit)) = states.measurement(&binding.device_id, id, kind)
-            {
-                readings.insert(
-                    id.to_owned(),
-                    ClimateReading {
-                        kind,
-                        reading: Reading::measured(value, unit),
-                    },
-                );
-            }
-        }
-    }
+    let unchanged = bound.iter().filter(|binding| current.contains(*binding));
+    let mut readings = bound_readings(unchanged, &states, &requested);
     // Keep the existing Admin climate preview. A stale binding never
     // falls through to the unbound preview, even after removal during I/O.
     if admin {
-        for id in requested {
-            if !linked.contains(id.as_str())
-                && let Some((kind, reading)) = states.climate_preview(&id)
-            {
-                readings.insert(id, ClimateReading { kind, reading });
-            }
-        }
+        readings.extend(
+            requested
+                .into_iter()
+                .filter(|id| !linked.contains(id.as_str()))
+                .filter_map(|id| {
+                    let (kind, reading) = states.climate_preview(&id)?;
+                    Some((id, ClimateReading { kind, reading }))
+                }),
+        );
     }
     Ok(Json(Snapshot {
         source: if admin {

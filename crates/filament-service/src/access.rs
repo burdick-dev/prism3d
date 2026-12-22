@@ -30,7 +30,8 @@ pub struct Inventory {
 fn monitoring(path: &str) -> bool {
     matches!(
         path,
-        "/api/filament/catalog"
+        "/api/filament/automatic-drying/{place}"
+            | "/api/filament/catalog"
             | "/api/filament/catalog/filaments"
             | "/api/filament/catalog/filaments/{id}"
             | "/api/filament/catalog/colors/{id}"

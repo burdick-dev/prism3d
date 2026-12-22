@@ -1,6 +1,6 @@
 //! Drying runs through the public API (ADR 0021): a page of them, filtered, one by its id,
-//! recording one and correcting one by JSON Merge Patch. A person's runs and an AMS's are listed
-//! alike; only a person's can be corrected. Each calls the same change the app's routes do.
+//! recording one and correcting one by JSON Merge Patch. Only a person's runs can be corrected
+//! here. Each calls the same change the app's routes do.
 
 use std::collections::HashMap;
 
@@ -40,7 +40,7 @@ const WRITE: &str = "condition:write";
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct Row {
     pub(super) id: Uuid,
-    pub(super) from_ams: bool,
+    pub(super) source: String,
     pub(super) started_at: DateTime<Utc>,
     pub(super) duration_seconds: Option<i64>,
     pub(super) temperature_celsius: Option<i32>,
@@ -69,7 +69,9 @@ async fn rows(
     (offset, limit): (i64, i64),
 ) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as(
-        "select e.id, e.ams_spot_id is not null as from_ams, e.started_at, \
+        "select e.id, case when e.ams_spot_id is not null then 'ams' \
+             when e.automatic_session_id is not null then 'automatic' else 'person' end as source, \
+         e.started_at, \
          e.duration_seconds::int8 as duration_seconds, e.temperature_celsius, \
          p.code as place_code, p.name as place_name, e.notes, \
          e.updated_at, array(select s.code from drying_entry_spools des \
@@ -105,7 +107,7 @@ fn answer(row: &Row, units: Units) -> Value {
     };
     json!({
         "id": row.id,
-        "source": if row.from_ams { "ams" } else { "person" },
+        "source": row.source,
         "started_at": row.started_at,
         "duration": row.duration_seconds.map(|seconds| units.duration(seconds as f64 / 60.0)),
         "temperature": row.temperature_celsius.map(|celsius| units.temperature(f64::from(celsius))),
@@ -238,7 +240,10 @@ pub async fn correct(
     if !matches(&headers, &super::etag(&answer(&row, Units::default()))) {
         return Err(Problem::changed());
     }
-    if row.from_ams {
+    if row.source == "automatic" {
+        return Err(Problem::conflict(drying::AUTOMATIC_CONFLICT));
+    }
+    if row.source == "ams" {
         return Err(Problem::conflict(
             "The AMS recorded this run, so it can't be corrected.",
         ));

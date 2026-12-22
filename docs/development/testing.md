@@ -69,6 +69,8 @@ Run `sh e2e/run-ingress.sh` for the [Home Assistant App boundary](workshop-permi
 
 The bundled, standalone and ingress suites exercise place sensors against a private WebSocket fixture, not a live Home Assistant. For the host protocol and authorization checks, run `cargo test --locked -p prism3d --test home_assistant`, `cargo test --locked -p prism3d-home-assistant --lib` and `cargo test --locked -p filament-service --test application --test locations`. The latter also checks that bound dryer observations update without browser polling.
 
+Run `cargo test --locked -p filament-service --lib --test locations --test application --test public_api automatic` for dryer detection. The tests replay measured power and energy, move spools, resume from Postgres, check concurrent workers and exercise outage review, correction, discard and history. The App fixture sends real WebSocket changes; no test needs a controllable outlet.
+
 Run `sh scripts/check-filament-deployment.sh` to check [Compose, Helm and the shared Caddy policy](../guides/filament-standalone.md).
 
 A test must not talk to a live workshop.

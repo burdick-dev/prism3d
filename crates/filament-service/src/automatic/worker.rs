@@ -1,0 +1,148 @@
+//! Consume the durable inbox under the dryer's row lock. Restarting either
+//! host, or running two consumers, cannot project the same observation twice.
+
+use std::time::Duration;
+
+use sqlx::{PgConnection, PgPool, types::Json};
+use uuid::Uuid;
+
+use super::detector::{Detector, Finished, Sample};
+use super::{Config, Span, Time, Visit, history, store};
+
+pub async fn watch(pool: PgPool) {
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            () = pool.close_event() => return,
+            _ = tick.tick() => {}
+        }
+        if let Err(error) = scan(&pool).await {
+            tracing::warn!(%error, "could not check automatic dryers");
+        }
+    }
+}
+
+async fn scan(pool: &PgPool) -> sqlx::Result<()> {
+    let places: Vec<Uuid> = sqlx::query_scalar(
+        "select place_id from dryer_settings d where tracking
+         or exists (select from dryer_samples s where s.place_id = d.place_id)
+         or exists (select from dryer_visits v where v.place_id = d.place_id and left_at is not null)",
+    )
+    .fetch_all(pool)
+    .await?;
+    for place in places {
+        let mut tx = pool.begin().await?;
+        match advance(&mut tx, place).await {
+            Ok(_) => tx.commit().await?,
+            Err(error) => tracing::warn!(%error, "could not advance automatic dryer"),
+        }
+    }
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct Settings {
+    #[sqlx(flatten)]
+    pub config: Config,
+    pub detector: Json<Detector>,
+}
+
+pub(super) async fn advance(db: &mut PgConnection, place: Uuid) -> sqlx::Result<Detector> {
+    let settings: Option<Settings> =
+        sqlx::query_as("select * from dryer_settings where place_id = $1 for update")
+            .bind(place)
+            .fetch_optional(&mut *db)
+            .await?;
+    let Some(settings) = settings else {
+        return Ok(Detector::default());
+    };
+    let mut detector = settings.detector.0;
+    let samples: Vec<Sample> = sqlx::query_as(
+        "with pending as (delete from dryer_samples where place_id = $1 returning *)
+         select * from pending order by at, seq",
+    )
+    .bind(place)
+    .fetch_all(&mut *db)
+    .await?;
+    for sample in &samples {
+        if let Some(run) = detector.observe(&settings.config, sample) {
+            record(db, place, run).await?;
+        }
+    }
+    let (now, meter) = store::clock_and_meter(db, place).await?;
+    if let Some(run) = detector.expire(now, meter) {
+        record(db, place, run).await?;
+    }
+    sqlx::query(
+        "update dryer_settings set detector = $2, tracking = $3
+         where place_id = $1 and detector is distinct from $2",
+    )
+    .bind(place)
+    .bind(Json(&detector))
+    .bind(detector.retain_visits_since().is_some())
+    .execute(&mut *db)
+    .await?;
+    sqlx::query("delete from dryer_visits where place_id = $1 and left_at <= $2")
+        .bind(place)
+        .bind(detector.retain_visits_since().unwrap_or(now))
+        .execute(db)
+        .await?;
+    Ok(detector)
+}
+
+pub(super) async fn visits(
+    db: &mut PgConnection,
+    place: Uuid,
+    start: Time,
+) -> sqlx::Result<Vec<Visit>> {
+    sqlx::query_as(
+        "select s.code, greatest(v.arrived_at, $2) as started_at, v.left_at as ended_at
+         from dryer_visits v join spools s on s.id = v.spool_id
+         where v.place_id = $1 and (v.left_at is null or v.left_at > $2)
+         order by started_at, s.code",
+    )
+    .bind(place)
+    .bind(start)
+    .fetch_all(db)
+    .await
+}
+
+async fn record(db: &mut PgConnection, place: Uuid, finished: Finished) -> sqlx::Result<()> {
+    let start = finished.run.started();
+    let mut suggestions = Vec::new();
+    let mut spans: Vec<Span> = Vec::new();
+    let reason = if let Some(end) = finished.ended_at {
+        spans = sqlx::query_as(
+            "select spool_id, greatest(arrived_at, $2) as started_at, least(left_at, $3) as ended_at
+             from dryer_visits where place_id = $1 and arrived_at < $3
+             and (left_at is null or left_at > $2) and (left_at is null or left_at > arrived_at)",
+        )
+        .bind(place)
+        .bind(start)
+        .bind(end)
+        .fetch_all(&mut *db)
+        .await?;
+        spans.is_empty().then_some("unassigned")
+    } else {
+        suggestions = visits(db, place, start).await?;
+        Some("interrupted")
+    };
+    sqlx::query(
+        "insert into dryer_sessions (id, place_id, detected_start, detected_end, started_at,
+            ended_at, peak_watts, energy_kwh, reason, suggestions, last_reading)
+         values ($1, $2, $3, $4, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(finished.run.id)
+    .bind(place)
+    .bind(start)
+    .bind(finished.ended_at)
+    .bind(finished.run.peak_watts)
+    .bind(finished.energy_kwh)
+    .bind(reason)
+    .bind(Json(suggestions))
+    .bind(finished.run.last_reading())
+    .execute(&mut *db)
+    .await?;
+    history::replace(db, finished.run.id, place, &spans).await
+}

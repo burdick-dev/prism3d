@@ -248,6 +248,49 @@ async fn a_run_is_refused_for_a_used_up_spool_a_shelf_or_a_wrong_value() {
 }
 
 #[tokio::test]
+async fn an_automatic_stay_keeps_its_source_and_cannot_be_patched_as_a_manual_run() {
+    let service = service().await;
+    let code = spool(&service).await;
+    let place = dryer(&service).await;
+    let client = public::client(&service, &["condition:read", "condition:write"]).await;
+    let id: Uuid = sqlx::query_scalar(
+        "with session as (
+            insert into dryer_sessions (id, place_id, detected_start, detected_end,
+                last_reading, started_at, ended_at, peak_watts)
+            select gen_random_uuid(), id, now() - interval '1 hour', now(), now(),
+                now() - interval '1 hour', now(), 45 from places where code = $1
+            returning id, place_id, ended_at
+         ), stay as (
+            insert into drying_entries (id, automatic_session_id, place_id, started_at,
+                duration_seconds, automatic_end)
+            select gen_random_uuid(), id, place_id, ended_at - interval '10 minutes',
+                600, ended_at from session returning id
+         )
+         insert into drying_entry_spools (drying_entry_id, spool_id)
+         select stay.id, s.id from stay cross join spools s where s.code = $2
+         returning drying_entry_id",
+    )
+    .bind(place)
+    .bind(&code)
+    .fetch_one(&service.pool)
+    .await
+    .unwrap();
+    let page = list(&service, &client.token, &format!("?spool={code}")).await;
+    let run = &page.body["items"][0];
+    assert_eq!(run["source"], "automatic");
+    assert_eq!(run["duration"], json!({"value":10.0,"unit":"min"}));
+    assert_eq!(run["temperature"], Value::Null);
+    let path = RUN.replace("{run_id}", &id.to_string());
+    let refused = public::call(
+        &service,
+        &client.token,
+        Call::new(Method::PATCH, RUN, &path).body(json!({"notes":"x"})),
+    )
+    .await;
+    assert_eq!(refused.status, 409, "{}", refused.body);
+}
+
+#[tokio::test]
 async fn a_persons_run_is_corrected_unless_it_changed_and_an_ams_run_is_not() {
     let service = service().await;
     let code = spool(&service).await;

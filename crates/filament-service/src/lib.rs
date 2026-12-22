@@ -10,6 +10,7 @@ mod access;
 mod ams_drying;
 mod api_clients;
 mod api_token;
+mod automatic;
 mod caller_address;
 mod catalog;
 mod changes;
@@ -248,6 +249,7 @@ async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), String>
     if settings.mode.has_printers() {
         tokio::spawn(printer_moves::watch(pool.clone()));
     }
+    tokio::spawn(automatic::watch(pool.clone()));
     let tailscale = tailscale::api::Api::new(&settings.tailscale_api);
     if settings.mode != Mode::HomeAssistant {
         tokio::spawn(tailscale::watch(pool.clone(), tailscale.clone()));
@@ -330,6 +332,7 @@ pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str)
 
 fn private_routes(state: &AppState) -> Router<AppState> {
     let inventory = Router::new()
+        .merge(automatic::routes())
         .merge(catalog::routes())
         .merge(changes::routes())
         .merge(import_commit::routes())

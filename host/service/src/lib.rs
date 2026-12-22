@@ -16,7 +16,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 mod config;
 mod pages;
 
-pub use config::{BundleConfig, web_root};
+pub use config::{BundleConfig, StartupError, web_root};
 
 /// Mount the bundle's shared AI and Home Assistant settings routes.
 pub fn settings_routes(

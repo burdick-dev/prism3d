@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use prism3d::{AppState, HomeAssistantMonitor};
-use prism3d_host::BundleConfig;
+use prism3d_host::{BundleConfig, StartupError};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
@@ -42,7 +42,7 @@ const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 
 /// Migrates, resumes printer sessions, then serves.
 async fn run() -> Result<(), String> {
-    let config = BundleConfig::from_env()?;
+    let config = BundleConfig::from_env().map_err(host_diagnostic)?;
     let pool = sqlx::PgPool::connect(&config.database_url)
         .await
         .map_err(|error| format!("database connection failed: {error}"))?;
@@ -60,7 +60,7 @@ async fn run() -> Result<(), String> {
         .identity
         .prepare(&pool)
         .await
-        .map_err(|error| format!("sign-in startup failed: {error}"))?
+        .map_err(host_diagnostic)?
     {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
@@ -82,7 +82,10 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|_| "Home Assistant settings could not be loaded")?;
     let state = AppState {
-        host: config.identity.into_host(pool, &web_root)?,
+        host: config
+            .identity
+            .into_host(pool, &web_root)
+            .map_err(host_diagnostic)?,
         sessions,
         cameras,
         web_root,
@@ -104,6 +107,10 @@ async fn run() -> Result<(), String> {
         state.sessions.clone(),
     ));
     serve(listener, prism3d::router(state)).await
+}
+
+fn host_diagnostic(error: StartupError) -> String {
+    error.to_string()
 }
 
 /// Deployment-only operations use the migrated workshop database, not the

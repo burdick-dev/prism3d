@@ -2,7 +2,7 @@
 //! the configuration interface between apps.
 
 use std::env;
-use std::net::SocketAddr;
+use std::net::{AddrParseError, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +13,28 @@ use prism3d_identity::{
     Host, Product, Provider, Secrets, public_origin, read_providers_file, sign_in,
 };
 use sqlx::PgPool;
+
+/// Why the bundle could not configure or prepare its sign-in Host.
+#[derive(Debug, thiserror::Error)]
+pub enum StartupError {
+    #[error("DATABASE_URL is required")]
+    DatabaseUrl,
+    #[error("PRISM3D_SESSION_KEY must be base64 for at least 32 bytes")]
+    SessionKey,
+    #[error("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")]
+    PublicUrl,
+    #[error("PRISM3D_BIND must be an ip:port address")]
+    Bind(#[from] AddrParseError),
+    // These existing readers supply a deployment diagnostic rather than a typed cause.
+    #[error("{0}")]
+    ProvidersFile(String),
+    #[error("{0}")]
+    SettingsKeyFile(String),
+    #[error("sign-in startup failed: {0}")]
+    PrepareIdentity(#[from] sqlx::Error),
+    #[error("http client failed: {0}")]
+    HttpClient(#[from] reqwest::Error),
+}
 
 /// Deployment inputs for the existing bundle listener and shared database.
 pub struct BundleConfig {
@@ -27,29 +49,33 @@ impl BundleConfig {
     ///
     /// # Errors
     /// Returns a startup diagnostic if a required setting is absent or invalid.
-    pub fn from_env() -> Result<Self, String> {
-        let database_url = env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
-        let session_key = env::var("PRISM3D_SESSION_KEY")
+    pub fn from_env() -> Result<Self, StartupError> {
+        Self::read(|name| env::var(name))
+    }
+
+    fn read(lookup: impl Fn(&str) -> Result<String, env::VarError>) -> Result<Self, StartupError> {
+        let database_url = lookup("DATABASE_URL").map_err(|_| StartupError::DatabaseUrl)?;
+        let session_key = lookup("PRISM3D_SESSION_KEY")
             .ok()
             .as_deref()
             .and_then(decode_key)
-            .ok_or("PRISM3D_SESSION_KEY must be base64 for at least 32 bytes")?;
-        let public_url = env::var("PRISM3D_PUBLIC_URL")
+            .ok_or(StartupError::SessionKey)?;
+        let public_url = lookup("PRISM3D_PUBLIC_URL")
             .ok()
             .and_then(|url| public_origin(&url))
-            .ok_or("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")?;
-        let bind = match env::var("PRISM3D_BIND") {
-            Ok(value) => value
-                .parse::<SocketAddr>()
-                .map_err(|_| "PRISM3D_BIND must be an ip:port address")?,
+            .ok_or(StartupError::PublicUrl)?;
+        let bind = match lookup("PRISM3D_BIND") {
+            Ok(value) => value.parse()?,
             Err(_) => SocketAddr::from(([0, 0, 0, 0], 8080)),
         };
         // The identity providers the deployment lists, or none without a file (ADR 0004).
         let providers = read_providers_file(
-            env::var("PRISM3D_PROVIDERS_FILE").ok().as_deref(),
+            lookup("PRISM3D_PROVIDERS_FILE").ok().as_deref(),
             &Secrets::deployment(),
-        )?;
-        let settings_key = SettingsKey::configured(env::var("PRISM3D_SETTINGS_KEY_FILE"))?;
+        )
+        .map_err(StartupError::ProvidersFile)?;
+        let settings_key = SettingsKey::configured(lookup("PRISM3D_SETTINGS_KEY_FILE"))
+            .map_err(StartupError::SettingsKeyFile)?;
         Ok(Self {
             database_url,
             bind,
@@ -75,15 +101,15 @@ impl BundleIdentity {
     ///
     /// # Errors
     /// Returns the database error if sign-in cannot be prepared.
-    pub async fn prepare(&self, pool: &PgPool) -> Result<Option<String>, sqlx::Error> {
-        sign_in::prepare(pool, &self.providers).await
+    pub async fn prepare(&self, pool: &PgPool) -> Result<Option<String>, StartupError> {
+        Ok(sign_in::prepare(pool, &self.providers).await?)
     }
 
     /// Build the shared sign-in Host on the pool the release already migrated.
     ///
     /// # Errors
     /// Returns a startup diagnostic if the HTTP client cannot be built.
-    pub fn into_host(self, pool: PgPool, web_root: &Path) -> Result<Host, String> {
+    pub fn into_host(self, pool: PgPool, web_root: &Path) -> Result<Host, StartupError> {
         Ok(Host {
             product: Product::Prism3D,
             pool,
@@ -92,8 +118,7 @@ impl BundleIdentity {
             providers: Arc::new(self.providers),
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(10))
-                .build()
-                .map_err(|error| format!("http client failed: {error}"))?,
+                .build()?,
             web_index: std::fs::read_to_string(web_root.join("index.html"))
                 .ok()
                 .map(Into::into),
@@ -121,6 +146,79 @@ fn resolve_web_root(configured: Option<&str>, compiled: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use std::env::VarError;
+    use std::error::Error;
+    use std::net::SocketAddr;
+
+    use super::{BundleConfig, StartupError};
+
+    fn deployment(name: &str) -> Result<String, VarError> {
+        match name {
+            "DATABASE_URL" => Ok("postgres://localhost/workshop".into()),
+            "PRISM3D_SESSION_KEY" => Ok("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into()),
+            "PRISM3D_PUBLIC_URL" => Ok("http://localhost".into()),
+            _ => Err(VarError::NotPresent),
+        }
+    }
+
+    #[test]
+    fn the_deployment_defaults_to_port_8080_but_refuses_an_invalid_bind_address() {
+        let config = BundleConfig::read(deployment).expect("only required values are set");
+        assert_eq!(config.bind, SocketAddr::from(([0, 0, 0, 0], 8080)));
+        let invalid_bind = |name: &str| match name {
+            "PRISM3D_BIND" => Ok("invalid".into()),
+            _ => deployment(name),
+        };
+        let Some(error @ StartupError::Bind(_)) = BundleConfig::read(invalid_bind).err() else {
+            panic!("an invalid address must be a bind error");
+        };
+        assert!(
+            error
+                .source()
+                .is_some_and(|cause| cause.is::<std::net::AddrParseError>())
+        );
+    }
+
+    #[test]
+    fn missing_required_values_are_reported_before_connecting() {
+        let without = |missing| {
+            BundleConfig::read(|name| match name == missing {
+                true => Err(VarError::NotPresent),
+                false => deployment(name),
+            })
+        };
+        assert!(matches!(
+            without("DATABASE_URL"),
+            Err(StartupError::DatabaseUrl)
+        ));
+        assert!(matches!(
+            without("PRISM3D_SESSION_KEY"),
+            Err(StartupError::SessionKey)
+        ));
+        assert!(matches!(
+            without("PRISM3D_PUBLIC_URL"),
+            Err(StartupError::PublicUrl)
+        ));
+    }
+
+    #[test]
+    fn an_unreadable_named_file_identifies_the_setting_it_configures() {
+        let using_directory = |specified| {
+            BundleConfig::read(|name| match name == specified {
+                true => Ok(".".into()),
+                false => deployment(name),
+            })
+        };
+        assert!(matches!(
+            using_directory("PRISM3D_PROVIDERS_FILE"),
+            Err(StartupError::ProvidersFile(_))
+        ));
+        assert!(matches!(
+            using_directory("PRISM3D_SETTINGS_KEY_FILE"),
+            Err(StartupError::SettingsKeyFile(_))
+        ));
+    }
+
     #[test]
     fn web_root_uses_the_configured_directory_before_the_compiled_one() {
         let compiled = std::env::temp_dir().join("prism3d-web-root-test");

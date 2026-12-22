@@ -58,7 +58,7 @@ Secret with `DATABASE_URL` for a private standalone Postgres database and
 arguments. To render locally without installing anything:
 
 ```sh
-helm template sandbox docker/filament \
+helm template sandbox deploy/charts/filament \
   --set image=prism3d-filament:local,publicUrl=https://filament.example.org,existingSecret=filament-auth
 ```
 

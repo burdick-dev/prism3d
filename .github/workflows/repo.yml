@@ -28,7 +28,7 @@ jobs:
       - name: Lint shell scripts
         run: |
           command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
-          shellcheck .agents/prepare .agents/setup docker/entrypoint.sh docker/fetch-catalog.sh docker/provision-project-storage.sh e2e/run.sh e2e/run-standalone.sh e2e/run-ingress.sh scripts/check-filament-deployment.sh scripts/size-budget.sh scripts/check-catalog-override.sh scripts/check-project-storage.sh scripts/check-project-search.sh
+          shellcheck .agents/prepare .agents/setup deploy/container/entrypoint.sh docker/fetch-catalog.sh deploy/container/provision-project-storage.sh e2e/run.sh e2e/run-standalone.sh e2e/run-ingress.sh scripts/check-filament-deployment.sh scripts/size-budget.sh scripts/check-catalog-override.sh scripts/check-project-storage.sh scripts/check-project-search.sh
           shellcheck scripts/check-workshop-deployment.sh scripts/check-health-telemetry.sh scripts/check-package-recovery.sh scripts/check-helm-sandbox.sh
       - name: Check Compose and render the workshop and standalone Helm charts
         run: |

@@ -29,7 +29,7 @@ mv "$out/.hidden" "$tmp/"
 # Check for edits to inputs and compare YAML before interpolation, including
 # aliases, named volumes, escaped dollars and required operator placeholders.
 inputs() {
-  (cd "$root" && sha256sum compose*.yaml docker/*/{Chart,values}.yaml)
+  (cd "$root" && sha256sum compose*.yaml deploy/charts/*/{Chart,values}.yaml)
 }
 inputs >"$tmp/before"
 PRISM3D_PUBLIC_URL=https://ambient.invalid "${package[@]}" "$version" "$out" "$root"
@@ -66,11 +66,11 @@ done
 
 unpack "$out/prism3d-compose-$version.tar.gz" compose.yaml \
   compose.{external-db,no-projects,no-searxng,no-workflow,tailscale,telemetry,usb-camera}.yaml \
-  docker/prism3d/{Caddyfile,health.yaml} docker/provision-project-storage.sh docker/searxng.template.yml
-unpack "$out/filament-compose-$version.tar.gz" compose.filament{,.external-db}.yaml docker/filament/Caddyfile
+  deploy/charts/prism3d/{Caddyfile,health.yaml} deploy/container/provision-project-storage.sh deploy/container/searxng.template.yml
+unpack "$out/filament-compose-$version.tar.gz" compose.filament{,.external-db}.yaml deploy/charts/filament/Caddyfile
 for product in prism3d filament; do
-  cmp "$tmp/$product/Caddyfile" "$root/docker/$product/Caddyfile"
-  cmp "$tmp/docker/$product/Caddyfile" "$root/docker/$product/Caddyfile"
+  cmp "$tmp/$product/Caddyfile" "$root/deploy/charts/$product/Caddyfile"
+  cmp "$tmp/deploy/charts/$product/Caddyfile" "$root/deploy/charts/$product/Caddyfile"
 done
 
 for file in "$tmp"/compose*.yaml; do

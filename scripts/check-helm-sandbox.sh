@@ -47,7 +47,7 @@ docker save --platform "$platform" "$@" caddy:2-alpine postgres:17-alpine |
   docker exec -i "$name-control-plane" ctr --namespace=k8s.io images import --platform "$platform" - >/dev/null
 
 database() {
-  helm install "$1" docker/postgres -n "$product" --wait --timeout 2m \
+  helm install "$1" deploy/charts/postgres -n "$product" --wait --timeout 2m \
     --set "database=$product,existingSecret=db,size=1Gi"
 }
 
@@ -144,14 +144,14 @@ check() (
     workload=deployment/filament-test
     expected='f|f'
   fi
-  helm install test "docker/$product" -n "$product" --set "$values" --wait --timeout 3m
+  helm install test "deploy/charts/$product" -n "$product" --set "$values" --wait --timeout 3m
   schema=$(kubectl -n "$product" exec db-original-0 -- psql -X -U "$product" -d "$product" -Atc \
     "select to_regclass('printers') is not null, to_regclass('_project_migrations') is not null")
   test "$schema" = "$expected"
   kubectl -n "$product" exec db-original-0 -- psql -X -U "$product" -d "$product" -v ON_ERROR_STOP=1 -c \
     "insert into places(id,kind,name) values(gen_random_uuid(),'dryer','Recovery dryer')"
   probe original
-  helm upgrade test "docker/$product" -n "$product" --reuse-values \
+  helm upgrade test "deploy/charts/$product" -n "$product" --reuse-values \
     --set "publicUrl=https://new-$product.example.org" --wait --timeout 3m
   probe original
   database restored
@@ -159,7 +159,7 @@ check() (
   kubectl -n "$product" exec db-original-0 -- pg_dump -U "$product" -d "$product" -Fc >"$tmp/stock"
   kubectl -n "$product" exec -i db-restored-0 -- pg_restore -U "$product" -d "$product" \
     --no-owner --no-acl --exit-on-error <"$tmp/stock"
-  helm upgrade test "docker/$product" -n "$product" --reuse-values \
+  helm upgrade test "deploy/charts/$product" -n "$product" --reuse-values \
     --set existingSecret=restored --wait --timeout 3m
   probe restored
   if [ "$product" = prism3d ]; then check_ingress; fi

@@ -44,12 +44,12 @@ compose -f compose.external-db.yaml -f compose.no-projects.yaml | jq -e '
 
 values="image=printer:alpha,filamentImage=filament:alpha,publicUrl=$PRISM3D_PUBLIC_URL,existingSecret=auth,settingsKeySecret=settings"
 full="$values,projects.image=projects:alpha,projects.settingsKeySecret=project-settings"
-helm lint --strict docker/prism3d --kube-version 1.33.0 --set "$full"
+helm lint --strict deploy/charts/prism3d --kube-version 1.33.0 --set "$full"
 render() {
-  helm template workshop docker/prism3d --kube-version 1.33.0 --set "$1" | yq -o=json '.' -
+  helm template workshop deploy/charts/prism3d --kube-version 1.33.0 --set "$1" | yq -o=json '.' -
 }
 render "$full,providersSecret=identity,projects.storageSecret=s3,projects.connectorsSecret=connectors,otlpHost=$PRISM3D_OTLP_HOST" |
-  jq -se --rawfile policy docker/prism3d/Caddyfile --rawfile health docker/prism3d/health.yaml --arg image "$telemetry" '
+  jq -se --rawfile policy deploy/charts/prism3d/Caddyfile --rawfile health deploy/charts/prism3d/health.yaml --arg image "$telemetry" '
     INDEX(.kind) |
     .StatefulSet.spec.template.spec as $pod |
     ($pod.initContainers + $pod.containers | INDEX(.name)) as $c |
@@ -88,21 +88,21 @@ render "$full,workflow=false" |
     (.containers | INDEX(.name) | .projects.env | INDEX(.name) | .PROJECT_STAGING_DIR == null)' >/dev/null
 
 for invalid in replicas=2 projects.enabled=false publicUrl=http://insecure.test otlpHost=https://user@host mode=standalone; do
-  if helm template workshop docker/prism3d --kube-version 1.33.0 --set "$full,$invalid" >/dev/null 2>&1; then
+  if helm template workshop deploy/charts/prism3d --kube-version 1.33.0 --set "$full,$invalid" >/dev/null 2>&1; then
     echo "Workshop accepted $invalid" >&2
     exit 1
   fi
 done
 for product in prism3d filament; do
-  helm lint --strict docker/postgres --set "database=$product,existingSecret=db"
-  helm template local docker/postgres --set "database=$product,existingSecret=db" |
+  helm lint --strict deploy/charts/postgres --set "database=$product,existingSecret=db"
+  helm template local deploy/charts/postgres --set "database=$product,existingSecret=db" |
     yq -o=json '.' - | jq -se 'INDEX(.kind) |
       .Service.spec.clusterIP == "None" and .StatefulSet.spec.replicas == 1 and
       .StatefulSet.spec.volumeClaimTemplates[0].metadata.name == "data" and
       .Secret == null' >/dev/null
 done
 for profile in with without; do
-  docker run --rm --network none --mount "type=bind,src=$PWD/docker/prism3d/Caddyfile,dst=/etc/caddy/Caddyfile,readonly" \
+  docker run --rm --network none --mount "type=bind,src=$PWD/deploy/charts/prism3d/Caddyfile,dst=/etc/caddy/Caddyfile,readonly" \
     -e "PROJECTS_PROFILE=${profile}_projects" -e "WORKFLOW_PROFILE=${profile}_workflow" \
     caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
 done

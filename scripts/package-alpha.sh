@@ -16,7 +16,7 @@ number='(0|[1-9][0-9]*)'
 [[ $version =~ ^$number\.$number\.$number-alpha\.[1-9][0-9]*$ && ${#version} -le 128 ]] ||
   fail "expected an alpha version such as 0.1.0-alpha.1"
 root=$(realpath -- "${3-.}")
-[[ -f $root/docker/prism3d/Chart.yaml ]] || fail "missing workshop chart under $root/docker"
+[[ -f $root/deploy/charts/prism3d/Chart.yaml ]] || fail "missing workshop chart under $root/deploy/charts"
 [[ $(yq --version) == *mikefarah*yq*'version v4.'* ]] || fail "requires mikefarah/yq v4"
 
 [[ -n $2 && ! -L $(realpath -ms -- "$2") ]] || fail "expected a private output directory"
@@ -49,7 +49,7 @@ stage_files() {
 package_chart() {
   local name=$1 source=$2 values=$3 chart="$work/$1" archive="$dist/$1-$version.tgz"
   shift 3
-  stage_files "$root/docker/$source" "$chart" Chart.yaml values.yaml "$@"
+  stage_files "$root/deploy/charts/$source" "$chart" Chart.yaml values.yaml "$@"
   yq -i '.annotations."org.opencontainers.image.source" = "https://github.com/burdick-dev/prism3d"' "$chart/Chart.yaml"
   case $name in
     prism3d)
@@ -124,8 +124,8 @@ package_compose() {
 
 package_compose prism3d compose.yaml \
   compose.{external-db,no-projects,no-searxng,no-workflow,tailscale,telemetry,usb-camera}.yaml \
-  docker/prism3d/{Caddyfile,health.yaml} docker/provision-project-storage.sh docker/searxng.template.yml
-package_compose filament compose.filament.yaml compose.filament.external-db.yaml docker/filament/Caddyfile
+  deploy/charts/prism3d/{Caddyfile,health.yaml} deploy/container/provision-project-storage.sh deploy/container/searxng.template.yml
+package_compose filament compose.filament.yaml compose.filament.external-db.yaml deploy/charts/filament/Caddyfile
 
 (cd "$dist" && sha256sum -- *.tgz *.tar.gz >SHA256SUMS)
 mv "$dist"/* "$out/"

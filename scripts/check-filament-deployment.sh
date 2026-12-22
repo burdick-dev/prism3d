@@ -69,21 +69,21 @@ for replace in false true; do
 done
 
 values=image=prism3d-filament:local,publicUrl=https://filament.example.org,existingSecret=filament-auth
-helm lint docker/filament --set "$values"
+helm lint deploy/charts/filament --set "$values"
 for invalid in mode=bundled publicUrl=http://insecure.test replicas=2; do
-  if helm template sandbox docker/filament --set "$values,$invalid" >/dev/null 2>&1; then
+  if helm template sandbox deploy/charts/filament --set "$values,$invalid" >/dev/null 2>&1; then
     echo "Standalone Filament accepted $invalid" >&2
     exit 1
   fi
 done
-if helm template sandbox docker/filament --set "$values,settingsKeyReplace=true" >/dev/null 2>&1; then
+if helm template sandbox deploy/charts/filament --set "$values,settingsKeyReplace=true" >/dev/null 2>&1; then
   echo "Helm accepted replacement without a settings key Secret" >&2
   exit 1
 fi
 check_chart() {
-  printf '%s\n' "$1" | helm template sandbox docker/filament --set "$values" -f - |
+  printf '%s\n' "$1" | helm template sandbox deploy/charts/filament --set "$values" -f - |
     yq -o=json '.' - |
-    jq -se --rawfile policy docker/filament/Caddyfile --arg image "$proxy_image" --argjson options "$1" '
+    jq -se --rawfile policy deploy/charts/filament/Caddyfile --arg image "$proxy_image" --argjson options "$1" '
     INDEX(.kind) |
     .Deployment.spec.template.spec as $pod |
     ($pod.containers | INDEX(.name)) as $containers |
@@ -120,7 +120,7 @@ check_chart '{"providersSecret":"providers","settingsKeySecret":"filament-settin
 
 # Echo what Filament would see, inside a single network-isolated Caddy container.
 docker run --rm -i --network none -e FILAMENT_UPSTREAM=127.0.0.1:8080 \
-  -v "$PWD/docker/filament/Caddyfile:/tmp/policy:ro" "$proxy_image" sh -seu <<'SH'
+  -v "$PWD/deploy/charts/filament/Caddyfile:/tmp/policy:ro" "$proxy_image" sh -seu <<'SH'
 cp /tmp/policy /tmp/Caddyfile
 cat >>/tmp/Caddyfile <<'EOF'
 

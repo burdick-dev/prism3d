@@ -21,7 +21,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - ./docker/prism3d/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/charts/prism3d/Caddyfile:/etc/caddy/Caddyfile:ro
     # Only prism3d gates the proxy, so the workshop and sign-in open even if filament
     # or projects are unavailable.
     depends_on:
@@ -134,7 +134,7 @@ services:
       driver: none
     volumes:
       - type: bind
-        source: ${SEARXNG_SETTINGS_TEMPLATE:-./docker/searxng.template.yml}
+        source: ${SEARXNG_SETTINGS_TEMPLATE:-./deploy/container/searxng.template.yml}
         target: /usr/local/searxng/settings.template.yml
         read_only: true
         bind:
@@ -170,7 +170,7 @@ services:
     volumes:
       - project_storage_keys:/run/project-storage
       - project_storage_settings_keys:/run/project-settings
-      - ./docker/provision-project-storage.sh:/provision-project-storage.sh:ro
+      - ./deploy/container/provision-project-storage.sh:/provision-project-storage.sh:ro
     tmpfs:
       - /data
 

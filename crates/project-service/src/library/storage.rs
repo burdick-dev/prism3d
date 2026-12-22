@@ -172,6 +172,16 @@ impl Backend {
         }
     }
 
+    /// The caller must have established that nothing uses these blobs and that
+    /// no writer is active. A blob that is already gone is not an error.
+    pub(in crate::library) async fn delete(&self, keys: BTreeSet<BlobKey>) -> Result<(), ApiError> {
+        match self {
+            Self::S3(bucket) => bucket.delete(keys).await,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Filesystem(fs) => fs.delete(keys).await,
+        }
+    }
+
     pub(in crate::library) async fn read_small_part(
         &self,
         key: BlobKey,

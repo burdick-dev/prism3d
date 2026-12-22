@@ -54,12 +54,14 @@ impl Receipt {
         original: &Original,
     ) -> Result<Option<Artifact>, ApiError> {
         let saved: Option<Saved> = sqlx::query_as(
-            "select id, profile_id, location_id, origin, scope, kind, original, plates, state
+            "select id, profile_id, coalesce(location_id,$3) as location_id, origin, scope,
+                    kind, original, plates, state
              from project_artifacts join project_artifact_retention on artifact_id=id
              where profile_id=$1 and upload_id=$2",
         )
         .bind(self.profile_id)
         .bind(self.upload_id)
+        .bind(self.location_id)
         .fetch_optional(db)
         .await?;
         let Some(Saved { artifact, state }) = saved else {

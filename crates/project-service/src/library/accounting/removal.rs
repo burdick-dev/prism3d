@@ -53,7 +53,8 @@ impl Removal {
         match self {
             Self::Artifact(id) => {
                 let location = sqlx::query_scalar(
-                    "select location_id from project_artifacts where id=$1 and profile_id=$2",
+                    "select location_id from project_artifacts where id=$1 and profile_id=$2
+                       and location_id is not null",
                 )
                 .bind(id)
                 .bind(profile)
@@ -128,7 +129,7 @@ pub async fn preview(pool: &PgPool, profile: Uuid, target: Removal) -> Result<Pr
     }
     let inventory = inventory_at(
         &mut tx,
-        selection.location,
+        &[selection.location],
         &selection.revisions,
         selection.artifact,
     )

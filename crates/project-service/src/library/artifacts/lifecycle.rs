@@ -1,4 +1,4 @@
-//! When a private upload stops being usable. Ends access, never stored bytes.
+//! When a private upload stops being usable. Its bytes go later, in `cleanup`.
 //! The fixed periods and every protection live in `project_artifact_retention`.
 use axum::Json;
 use axum::extract::Path;
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgTransaction;
 use uuid::Uuid;
 
-use super::{ApiError, ArtifactPath, Library, Profile, records, records::Artifact};
+use super::{ApiError, ArtifactPath, Library, Profile, intake, records, records::Artifact};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
@@ -30,6 +30,7 @@ pub(in crate::library) struct Retention {
 
 #[derive(Serialize, sqlx::FromRow)]
 struct Entry {
+    uploaded_at: String,
     #[serde(flatten)]
     #[sqlx(flatten)]
     artifact: Artifact,
@@ -114,10 +115,11 @@ pub(in crate::library) async fn pin(
 pub(in crate::library) async fn list(
     Shared(state): Shared<Library>,
     profile: Profile,
-) -> Result<Json<Listing>, ApiError> {
+) -> Result<([(&'static str, String); 1], Json<Listing>), ApiError> {
     let artifacts = sqlx::query_as(
         "select a.id, a.profile_id, a.location_id, a.origin, a.scope, a.kind, a.original,
             a.plates, r.state, r.reasons,
+            to_char(a.created_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') as uploaded_at,
             to_char(r.removes_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') as removes_at
          from project_artifacts a join project_artifact_retention r on r.artifact_id=a.id
          where a.profile_id=$1 and r.state<>'removed' order by a.created_at desc, a.id",
@@ -125,7 +127,9 @@ pub(in crate::library) async fn list(
     .bind(profile.0)
     .fetch_all(&state.pool)
     .await?;
-    Ok(Json(Listing { artifacts }))
+    // An upload from this page must still belong to the profile it was read for.
+    let scope = [(intake::SCOPE, profile.0.to_string())];
+    Ok((scope, Json(Listing { artifacts })))
 }
 
 pub(in crate::library) async fn show(

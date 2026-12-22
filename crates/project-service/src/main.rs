@@ -33,6 +33,7 @@ async fn run() -> Result<(), String> {
     let config = project_service::Config::from_lookup(|name| std::env::var(name).ok())?;
     let (listener, router, staging) =
         project_service::start_with_staging(&database_url, bind, config).await?;
+    tokio::spawn(staging.cleanup.clone().run());
     #[cfg(unix)]
     if let Some(directory) = std::env::var_os("PROJECT_STAGING_DIR") {
         let (socket, routes) = staging

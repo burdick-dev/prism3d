@@ -317,6 +317,8 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
         "/library/d4464fe5-f670-41c5-a3a0-becd71e938ff",
         "/workspace",
         "/workspace/",
+        "/workspace/uploads",
+        "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
         "/workspace?from=bookmark",
     ] {
         let response = get(path).await.unwrap();
@@ -334,6 +336,7 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
         "/library/does-not-exist",
         "/library/import/extra",
         "/workspace/does-not-exist",
+        "/workspace/uploads/does-not-exist",
     ] {
         assert_eq!(get(path).await.unwrap().status(), 404, "{path}");
     }

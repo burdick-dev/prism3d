@@ -19,8 +19,8 @@ use uuid::Uuid;
 use super::original::StagedFile;
 use super::presentation::Embedded;
 use super::{
-    ApiError, Lease, Library, Limits, Profile, STORAGE_TIMEOUT, intake, settings, store, upload,
-    with_codec, working,
+    ApiError, Lease, Library, Limits, Profile, STORAGE_TIMEOUT, cleanup, intake, settings, store,
+    upload, with_codec, working,
 };
 use plan::{Destination, Plan};
 
@@ -130,7 +130,9 @@ pub(super) async fn import(
     })
     .await?;
     request.check_targets(&mut tx, &staged.files).await?;
+    let leftovers = cleanup::expect(&state.pool, request.plan.location_id, &staged.files).await?;
     store_group(&staged.files, |file| file.store(&backend, &lease)).await?;
+    cleanup::stored(&mut tx, leftovers).await?;
     request.commit(&state, tx, lease, staged).await
 }
 

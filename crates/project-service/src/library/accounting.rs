@@ -2,7 +2,7 @@
 //! originals and decoded package parts in the same per-location namespace.
 mod removal;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Json;
 use axum::extract::{Path, State, rejection::PathRejection};
@@ -149,14 +149,14 @@ pub async fn location(pool: &PgPool, id: Uuid) -> Result<Totals, Error> {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(Error::NotFound)?;
-    let inventory = inventory_at(&mut tx, id, &[], None).await?;
+    let inventory = inventory_at(&mut tx, &[id], &[], None).await?;
     tx.commit().await?;
     inventory.totals(|_| true)
 }
 
 async fn inventory_at(
     tx: &mut PgTransaction<'_>,
-    location: Uuid,
+    locations: &[Uuid],
     revisions: &[Uuid],
     artifact: Option<Uuid>,
 ) -> Result<Inventory, Error> {
@@ -164,16 +164,28 @@ async fn inventory_at(
         "select r.original, r.manifest, r.manifest_sha256, false as in_branch,
                 r.id in (select unnest($2::uuid[])) as selected
          from projects p join project_files f on f.project_id=p.id
-         join project_file_revisions r on r.file_id=f.id where p.location_id=$1
+         join project_file_revisions r on r.file_id=f.id where p.location_id=any($1)
          union all
          select original, manifest, manifest_sha256, false, id is not distinct from $3
-         from project_artifacts where location_id=$1",
+         from project_artifacts where location_id=any($1)",
     )
-    .bind(location)
+    .bind(locations)
     .bind(revisions)
     .bind(artifact)
     .fetch(&mut **tx);
     Inventory::read(rows).await
+}
+
+/// The blobs that no revision or upload at these locations uses. The caller must
+/// have shut out writers there. One unreadable record keeps everything.
+pub(super) async fn unreferenced(
+    tx: &mut PgTransaction<'_>,
+    locations: &[Uuid],
+    mut blobs: BTreeSet<BlobKey>,
+) -> Result<BTreeSet<BlobKey>, ApiError> {
+    let used = inventory_at(tx, locations, &[], None).await?;
+    blobs.retain(|key| !used.0.contains_key(key));
+    Ok(blobs)
 }
 
 impl From<Error> for ApiError {

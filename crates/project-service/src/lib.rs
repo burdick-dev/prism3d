@@ -28,7 +28,7 @@ use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 pub use config::Config;
-pub use library::accounting;
+pub use library::{Cleanup, accounting};
 
 const MAX_IMPORT_TEXT_BYTES: usize = 4096;
 
@@ -48,7 +48,11 @@ pub async fn start_configured(
 }
 
 /// Keep production operations off the HTTP listener, even behind the proxy.
-pub struct Staging(Router);
+pub struct Staging {
+    router: Router,
+    /// Run once in the background for as long as the service is up.
+    pub cleanup: Cleanup,
+}
 
 #[cfg(unix)]
 impl Staging {
@@ -85,7 +89,7 @@ impl Staging {
         {
             fs::remove_file(&path).await?;
         }
-        Ok((UnixListener::bind(path)?, self.0))
+        Ok((UnixListener::bind(path)?, self.router))
     }
 }
 
@@ -114,6 +118,11 @@ pub async fn start_with_staging(
         let pages = Router::new()
             .route_service("/workspace", index.clone())
             .route_service("/workspace/", index.clone())
+            .route_service("/workspace/uploads", index.clone())
+            .route(
+                "/workspace/uploads/{id}",
+                get(project_page).with_state(index.clone()),
+            )
             .route_service("/library", index.clone())
             .route_service("/library/", index.clone())
             .route_service("/library/discover", index.clone())
@@ -128,7 +137,11 @@ pub async fn start_with_staging(
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
     let mut config = config;
-    let (library, staging) = library::routes(pool.clone(), &config);
+    let (library, private, cleanup) = library::routes(pool.clone(), &config);
+    let staging = Staging {
+        router: private,
+        cleanup,
+    };
     let router = router
         .merge(designs::routes(pool.clone()))
         .merge(library)
@@ -137,7 +150,7 @@ pub async fn start_with_staging(
     let listener = TcpListener::bind(bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
-    Ok((listener, router, Staging(staging)))
+    Ok((listener, router, staging))
 }
 
 async fn project_page(

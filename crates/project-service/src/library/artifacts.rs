@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use super::original::StagedOriginal;
 use super::{
-    ApiError, Library, Profile, STORAGE_TIMEOUT, download, files, intake, settings, upload,
-    with_codec,
+    ApiError, Library, Profile, STORAGE_TIMEOUT, cleanup, download, files, intake, settings,
+    upload, with_codec,
 };
 use records::Artifact;
 
@@ -92,6 +92,7 @@ pub(super) async fn upload(
     })
     .await?;
 
+    let leftovers = cleanup::expect(&state.pool, receipt.location_id, [&file]).await?;
     let mut tx = state.pool.begin().await?;
     settings::reserve(&mut tx, receipt.location_id).await?;
     // Claim the receipt before writing any objects. A racing retry waits for
@@ -107,6 +108,7 @@ pub(super) async fn upload(
     timeout(STORAGE_TIMEOUT, file.store(&backend, &lease))
         .await
         .map_err(|_| ApiError::storage("time out storing artifact"))??;
+    cleanup::stored(&mut tx, leftovers).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }

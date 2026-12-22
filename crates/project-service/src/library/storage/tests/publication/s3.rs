@@ -217,3 +217,20 @@ async fn object_reads_require_the_listed_version_and_hash_the_body() {
     assert_eq!(copy().await.unwrap_err().0, StatusCode::CONFLICT);
     assert!(backend.scan_working(super::DIR, &receipt).await.is_err());
 }
+
+#[tokio::test]
+async fn a_refused_deletion_is_not_retried_and_stops_the_rest() {
+    use std::sync::atomic::AtomicUsize;
+    let requests = Arc::new(AtomicUsize::new(0));
+    let seen = requests.clone();
+    let route = axum::routing::delete(move || {
+        seen.fetch_add(1, Ordering::SeqCst);
+        async { StatusCode::SERVICE_UNAVAILABLE }
+    });
+    let backend = bucket(Router::new().route("/projects/parts/sha256/{key}", route)).await;
+    let keys = (0..20)
+        .map(|n| serde_json::from_value(format!("{n:064x}").into()).unwrap())
+        .collect();
+    assert!(backend.delete(keys).await.is_err());
+    assert_eq!(requests.load(Ordering::SeqCst), 8);
+}

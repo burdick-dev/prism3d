@@ -15,7 +15,7 @@ import {
 
 type Snapshot = { view: RecoveryView; checking?: boolean; unread?: boolean };
 type RecoveryKey = readonly ["recovery", string, number | string | null];
-type Operation = { type: "send"; attempt: RecoveryAttempt } | { type: "check"; code?: string };
+type Operation = { type: "send"; attempt: RecoveryAttempt } | { type: "check"; code?: string | undefined };
 
 /** A tab remembers the submission even if an uncertain POST is interrupted by a reload. */
 function rememberedAttempt(id: string, offer: string, attempt?: RecoveryAttempt): RecoveryAttempt | undefined {
@@ -31,6 +31,7 @@ function rememberedAttempt(id: string, offer: string, attempt?: RecoveryAttempt)
   } catch {
     // If storage is blocked, the query cache still guards the current visit.
   }
+  return undefined;
 }
 
 function mergeRead(

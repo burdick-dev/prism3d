@@ -202,7 +202,7 @@ function DefaultAction({
 }: {
   location: StorageLocation;
   submit: (update: StorageUpdate) => void;
-  testConnection?: () => void;
+  testConnection?: (() => void) | undefined;
 }) {
   if (location.is_default) return <span className="quiet">Default</span>;
   if (location.available) {

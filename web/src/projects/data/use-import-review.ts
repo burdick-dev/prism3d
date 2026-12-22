@@ -8,7 +8,7 @@ import { useDestination } from "./use-destination";
 
 export type ReviewProps = {
   library: Library;
-  scope?: string;
+  scope?: string | undefined;
   review: Review;
   update: (next?: Review) => void;
   reading: boolean;

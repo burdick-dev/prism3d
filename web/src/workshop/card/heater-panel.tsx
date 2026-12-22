@@ -15,9 +15,9 @@ import { PlaceMessage } from "./place-message";
 import { SetTarget } from "./set-target";
 
 export type HeaterActions = {
-  onSetTemperature?: (heater: string, target: number) => Promise<Outcome>;
-  onSetAirDuct?: (mode: number) => Promise<Outcome>;
-  onEdit?: () => void;
+  onSetTemperature?: ((heater: string, target: number) => Promise<Outcome>) | undefined;
+  onSetAirDuct?: ((mode: number) => Promise<Outcome>) | undefined;
+  onEdit?: (() => void) | undefined;
 };
 
 /**
@@ -38,7 +38,7 @@ export function HeaterPanel({
 }: {
   printer: Printer;
   reading: Reading;
-  savedTarget?: number;
+  savedTarget?: number | undefined;
   message?: PrinterError | null;
   idle: boolean;
   actions: HeaterActions;
@@ -99,6 +99,7 @@ function activeBadge({ several, active, activeKnown }: Reading) {
 /** Hardware support, independent of whether the person can send a command. */
 function settableHeater(printer: Printer, heater: Reading["heater"]) {
   if (heater && printer.settable?.includes(heater)) return heater;
+  return undefined;
 }
 
 /** Keep the existing disclosure only when it has details or a temperature setter. */
@@ -140,6 +141,7 @@ function chamberDuct(
   onSet: HeaterActions["onSetAirDuct"],
 ) {
   if (series === "Chamber" && (monitoring || onSet)) return printer.details?.air_duct;
+  return undefined;
 }
 
 function temperatureSetter({

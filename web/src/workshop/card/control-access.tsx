@@ -2,7 +2,7 @@ import "./control-access.css";
 import { bambuControlCopy } from "../data/bambu-control-copy";
 import { bambuControls, type Printer } from "../data/printers";
 
-export function ControlAccess({ printer, onEdit }: { printer: Printer; onEdit?: () => void }) {
+export function ControlAccess({ printer, onEdit }: { printer: Printer; onEdit?: (() => void) | undefined }) {
   const message = accessMessage(printer);
   if (!message) return null;
   const text = (
@@ -28,9 +28,10 @@ function accessMessage(printer: Printer) {
     case "monitoring_only":
       return printer.developer_mode === "off" ? bambuControlCopy.off : bambuControlCopy.unverified;
   }
+  return undefined;
 }
 
-export function MonitoringDetail({ detail, onEdit }: { detail: string; onEdit?: () => void }) {
+export function MonitoringDetail({ detail, onEdit }: { detail: string; onEdit?: (() => void) | undefined }) {
   return (
     <div className="monitoring-detail">
       <strong>{bambuControlCopy.monitoringOnly}</strong>

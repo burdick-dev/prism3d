@@ -14,10 +14,10 @@ export function FleetFloatingViewer({
   actionsFor,
   camerasButton,
 }: {
-  printer?: FleetPrinter;
-  dock?: () => void;
+  printer?: FleetPrinter | undefined;
+  dock?: (() => void) | undefined;
   actionsFor: (printer: Printer) => CardActions;
-  camerasButton?: RefObject<HTMLButtonElement | null>;
+  camerasButton?: RefObject<HTMLButtonElement | null> | undefined;
 }) {
   const closed = useRef<string | null>(null);
   const access = useAccess();

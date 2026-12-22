@@ -4,7 +4,7 @@ import { type defaultProviderOptions, providerRowId } from "./default-provider-o
 import type { useEditor } from "./use-editor";
 
 type Mode = "list" | "entry" | "linked" | "summary" | "picker";
-type FocusRequest = { provider?: string } | null;
+type FocusRequest = { provider?: string | undefined } | null;
 const linked = () => window.location.hash === "#discover-default-provider";
 
 export function useDefaultProvider(

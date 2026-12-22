@@ -9,7 +9,7 @@ import { UploadDetail } from "./detail";
 import { UploadPage } from "./frame";
 import { UploadList } from "./list";
 
-type Props = { path: string; focus: boolean; point?: ReturnPoint; onScope: (scope: string) => void };
+type Props = { path: string; focus: boolean; point?: ReturnPoint | undefined; onScope: (scope: string) => void };
 
 export function PrintUploads({ path, focus, point, onScope }: Props) {
   const { query, concealed } = usePrintUploads();

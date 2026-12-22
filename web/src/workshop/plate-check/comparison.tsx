@@ -17,7 +17,7 @@ function comparable({ verdict }: Result) {
   return verdict === "match" || verdict === "change";
 }
 
-function Outcome({ result, closest }: { result: Result; closest?: Reference }) {
+function Outcome({ result, closest }: { result: Result; closest?: Reference | undefined }) {
   const { verdict, ratio } = result;
   const compared = comparable(result);
   const title = verdict === "match" ? "No obvious change" : "Possible obstruction";
@@ -82,7 +82,15 @@ export function Comparison({ data, action, children }: Props) {
 
 const views = ["Current", "Reference", "Changes"] as const;
 
-function Views({ result, closest, area }: { result: Result; closest?: Reference; area: Calibration["area"] }) {
+function Views({
+  result,
+  closest,
+  area,
+}: {
+  result: Result;
+  closest?: Reference | undefined;
+  area: Calibration["area"];
+}) {
   const [view, setView] = useState<(typeof views)[number]>(result.verdict === "change" ? "Changes" : "Current");
   const reference = view === "Reference" ? closest : undefined;
   const available = { Current: true, Reference: !!closest, Changes: comparable(result) };

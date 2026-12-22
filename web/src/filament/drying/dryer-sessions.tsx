@@ -52,7 +52,7 @@ export function DryerSessions(place: Place) {
 function Current({ sessions, failed, choose, place }: Rows & { place: Place }) {
   const guest = useAccess().role === "guest";
   const active = sessions.find((session) => session.status === "active");
-  const [plan, setPlan] = useState<{ detected?: Session } | null>(null);
+  const [plan, setPlan] = useState<{ detected?: Session | undefined } | null>(null);
   const open = () => setPlan({ detected: active });
   return (
     <>
@@ -165,7 +165,7 @@ function Pending({ name, sessions, choose, close }: PendingProps) {
   );
 }
 
-type DetailsProps = Place & { session?: Session; close: () => void };
+type DetailsProps = Place & { session?: Session | undefined; close: () => void };
 
 function SessionDetails({ code, name, session, close }: DetailsProps) {
   const { value } = usePlaces();

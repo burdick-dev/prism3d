@@ -113,7 +113,7 @@ function TraceContent({ trace, loaded, id, follow, openHistory }: ContentProps) 
   );
 }
 
-function Selection({ step, parent }: { step: Step; parent?: string | null }) {
+function Selection({ step, parent }: { step: Step; parent?: string | null | undefined }) {
   const ref = useRef<HTMLHeadingElement>(null);
   const settings = step.derivation?.settings;
   useEffect(() => {

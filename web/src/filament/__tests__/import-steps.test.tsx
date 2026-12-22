@@ -390,7 +390,7 @@ describe("importing spools: a new place", () => {
     await user.click(button(/^Import \d+ spools$/));
 
     await screen.findByRole("heading", { level: 1, name: "Filament" });
-    expect((sentImport(api) as { places: Record<string, unknown> }).places.Garage).toEqual({ create: true });
+    expect((sentImport(api) as { places: Record<string, unknown> }).places["Garage"]).toEqual({ create: true });
   });
 
   test("places that cannot be read say so, as Places does", async () => {

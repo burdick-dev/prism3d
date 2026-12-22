@@ -55,7 +55,7 @@ function Slider({ label, value, max, change }: SliderProps) {
   );
 }
 
-function Music({ file, change }: { file?: File; change: (file?: File) => void }) {
+function Music({ file, change }: { file?: File | undefined; change: (file?: File) => void }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="tl-music">
@@ -132,7 +132,7 @@ function RenderAction({
   );
 }
 
-function Output({ clip, trim, submitted, onConflict }: Props & { trim?: Trim }) {
+function Output({ clip, trim, submitted, onConflict }: Props & { trim?: Trim | undefined }) {
   const [speed, setSpeed] = useState(1);
   const [volume, setVolume] = useState(100);
   const [music, setMusic] = useState<File>();

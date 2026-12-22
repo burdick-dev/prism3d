@@ -11,7 +11,7 @@ export function StateLine({
   printer: Printer;
   state: Reach;
   progress: number | null;
-  preparing?: string | null;
+  preparing?: string | null | undefined;
 }) {
   const step = printer.details?.preparing_step;
   return (

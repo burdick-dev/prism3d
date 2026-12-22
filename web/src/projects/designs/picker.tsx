@@ -9,7 +9,13 @@ import type { Show } from "./navigation";
 import { Preview } from "./preview";
 import { ReadFailure } from "./selection";
 
-export type PickProps = { queue: DesignQueue; item?: Design; projectId?: string; write: DesignWrite; show: Show };
+export type PickProps = {
+  queue: DesignQueue;
+  item?: Design;
+  projectId?: string | undefined;
+  write: DesignWrite;
+  show: Show;
+};
 
 function linkedProject(item?: Design) {
   const target = item?.target;
@@ -119,8 +125,8 @@ function Experiments({ items, projectId }: { items: Design[]; projectId: string 
 
 type ChoiceQuery = ReturnType<typeof useReferenceChoices>;
 type ProjectProps = Pick<ProjectsProps, "items" | "onPick"> & {
-  project?: Project;
-  kind?: Kind;
+  project?: Project | undefined;
+  kind?: Kind | undefined;
   choose: (kind: Kind) => void;
   choices: ChoiceQuery;
 };
@@ -145,7 +151,7 @@ function ProjectPicker({ project, items, onPick, kind, choose, choices }: Projec
   );
 }
 
-function Options({ kind, select }: { kind?: Kind; select: (kind: Kind) => void }) {
+function Options({ kind, select }: { kind?: Kind | undefined; select: (kind: Kind) => void }) {
   return (
     <>
       <p>Choose how specifically to link this work.</p>

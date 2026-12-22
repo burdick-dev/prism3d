@@ -90,7 +90,7 @@ export function ReviewSession(props: Props) {
 type ActionProps = {
   editing: boolean;
   interrupted: boolean;
-  blocked?: boolean;
+  blocked?: boolean | undefined;
   save: () => void;
   edit: () => void;
 };

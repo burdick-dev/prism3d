@@ -29,7 +29,7 @@ export async function submit(method: string, path: string, body?: unknown, signa
       credentials: "same-origin",
       headers: { Accept: "application/json", "Content-Type": file ? "application/octet-stream" : "application/json" },
       body: file ? body : JSON.stringify(body),
-      signal,
+      ...(signal === undefined ? {} : { signal }),
     });
   } catch (error) {
     // Ingress replaces the editor in place. Let Save finish cleanup (including any open label tab).

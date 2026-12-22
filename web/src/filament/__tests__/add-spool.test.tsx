@@ -118,10 +118,10 @@ describe("adding a spool", () => {
     expect(await screen.findByText("You have no spools yet.")).toBeTruthy();
     expect(window.location.pathname).toBe("/filament/spools");
     const sent = api.sent("POST", "/api/filament/spools")[0]?.body as Record<string, unknown>;
-    expect(sent.count).toBe(3);
-    expect(sent.bought_as).toBe("refill");
+    expect(sent["count"]).toBe(3);
+    expect(sent["bought_as"]).toBe("refill");
     expect("empty_spool_weight_grams" in sent).toBe(false);
-    expect(sent.size).toEqual({ weight: 1000, diameter: 1.75, refill: true });
+    expect(sent["size"]).toEqual({ weight: 1000, diameter: 1.75, refill: true });
   });
 
   test("a refusal is shown in the service's words, and a bad count is caught first", async () => {

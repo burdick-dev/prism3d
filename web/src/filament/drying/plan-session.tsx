@@ -9,7 +9,7 @@ import { usePlaces } from "../data/use-places";
 import { SpoolSearch } from "../places/assign-spool";
 import { SpoolDialog } from "../spool-page/dialog";
 
-type Props = { code: string; name: string; detected?: Session; failed: boolean; close: () => void };
+type Props = { code: string; name: string; detected?: Session | undefined; failed: boolean; close: () => void };
 const label = ({ chip }: Choice) => listedText(chip.color?.name, chip.code);
 
 /** Figma 1122:45784 / 1122:49192. This picker never writes a placement. */
@@ -99,7 +99,7 @@ function ChooseSpools({ picked, selected, setSelected, disabled, next, close }: 
 
 type TargetsProps = {
   picked: Choice[];
-  detected?: Session;
+  detected?: Session | undefined;
   change: ReturnType<typeof useDryerChange>;
   unavailable: boolean;
   back: () => void;

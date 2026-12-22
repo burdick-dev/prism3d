@@ -18,7 +18,7 @@ type Props = {
   position: number | null;
   name: string;
   spools: Chip[];
-  choose?: () => void;
+  choose?: (() => void) | undefined;
 };
 
 /** Keep the printer's exact swatch and percentage distinct from the recorded spool and grams. */
@@ -87,7 +87,7 @@ export function SlotContents(props: Props) {
   );
 }
 
-function UnassignedLoad({ reading, choose }: { reading: PrinterReading; choose?: () => void }) {
+function UnassignedLoad({ reading, choose }: { reading: PrinterReading; choose?: (() => void) | undefined }) {
   if (!choose) {
     return (
       <div className="slot-loaded">

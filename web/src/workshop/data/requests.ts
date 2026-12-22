@@ -64,32 +64,32 @@ export function formJson(form: HTMLFormElement, booleans: string[] = []) {
 }
 
 function cameraSelection(draft: Record<string, string | boolean>) {
-  if (draft.camera_source === "specific") draft.camera_source = `uid:${draft.camera_uid}`;
-  if (draft.camera_source === "usb") {
-    if (draft.usb_id) draft.camera_source = `usb:${draft.usb_id}`;
-    else delete draft.camera_source;
+  if (draft["camera_source"] === "specific") draft["camera_source"] = `uid:${draft["camera_uid"]}`;
+  if (draft["camera_source"] === "usb") {
+    if (draft["usb_id"]) draft["camera_source"] = `usb:${draft["usb_id"]}`;
+    else delete draft["camera_source"];
   }
   // PrusaLink and Bambu use a URL or their default, not a Moonraker source.
-  if (draft.camera_source === "local") {
-    if (String(draft.initial_camera_source).startsWith("usb:") && !String(draft.camera ?? "").trim())
-      draft.forget_camera = true;
-    delete draft.camera_source;
+  if (draft["camera_source"] === "local") {
+    if (String(draft["initial_camera_source"]).startsWith("usb:") && !String(draft["camera"] ?? "").trim())
+      draft["forget_camera"] = true;
+    delete draft["camera_source"];
   }
   // An unrelated edit from a stale tab must not turn a disabled feed back on.
-  if (draft.camera_source === draft.initial_camera_source) delete draft.camera_source;
-  delete draft.initial_camera_source;
-  delete draft.camera_uid;
-  delete draft.usb_id;
+  if (draft["camera_source"] === draft["initial_camera_source"]) delete draft["camera_source"];
+  delete draft["initial_camera_source"];
+  delete draft["camera_uid"];
+  delete draft["usb_id"];
 }
 
 /** Send only explicit changes to the printer's saved camera settings. */
 export function printerDraft(form: HTMLFormElement): PrinterDraft {
   const draft = formJson(form, ["forget_token", "forget_camera", "forget_snapshot_url"]);
-  if (!draft.camera && !draft.forget_camera) delete draft.camera;
-  if (!draft.snapshot_url) delete draft.snapshot_url;
+  if (!draft["camera"] && !draft["forget_camera"]) delete draft["camera"];
+  if (!draft["snapshot_url"]) delete draft["snapshot_url"];
   cameraSelection(draft);
-  if (draft.camera_rotation !== undefined) {
-    return { ...draft, camera_rotation: draft.camera_rotation === "" ? null : Number(draft.camera_rotation) };
+  if (draft["camera_rotation"] !== undefined) {
+    return { ...draft, camera_rotation: draft["camera_rotation"] === "" ? null : Number(draft["camera_rotation"]) };
   }
   return draft;
 }
@@ -190,7 +190,7 @@ export function jogOutcome(status: number, error: string | undefined, name: stri
 export async function send(
   url: string,
   init: { method: string; body?: unknown; keepalive?: boolean },
-): Promise<{ status: number; error?: string } | null> {
+): Promise<{ status: number; error?: string | undefined } | null> {
   try {
     const response = await fetch(url, {
       method: init.method,
@@ -199,8 +199,8 @@ export async function send(
         init.body === undefined
           ? { Accept: "application/json" }
           : { Accept: "application/json", "Content-Type": "application/json" },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      keepalive: init.keepalive,
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      ...(init.keepalive === undefined ? {} : { keepalive: init.keepalive }),
     });
     if (response.status === 401) window.location.assign(loginPath(window.location.pathname));
     const body = response.ok ? null : ((await response.json().catch(() => null)) as { error?: string } | null);

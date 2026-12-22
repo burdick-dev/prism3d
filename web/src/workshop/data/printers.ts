@@ -31,18 +31,18 @@ export type Slot = {
   material: string | null;
   color: string | null;
   /** The slot's unit, by its place in `details.units`. */
-  unit?: number;
+  unit?: number | undefined;
   /** A spool fed from outside any unit. */
   external?: boolean;
   /** The printer cannot say whether it holds filament (a Prusa printer): empty until a spool is assigned. */
   unreported?: boolean;
   /** How much filament is left, in percent, when the printer knows. */
   remaining?: number;
-  filament?: Filament;
+  filament?: Filament | undefined;
   /** The spool's RFID tag, when the printer read one, as the filament service stores it. */
-  tag?: { kind: string; value: string };
+  tag?: { kind: string; value: string } | undefined;
   /** For an external spool, its holder as the printer service keys it: "external:255". */
-  holder?: string;
+  holder?: string | undefined;
 };
 
 /** What the printer says about the filament in a slot. */
@@ -88,7 +88,7 @@ export type Printer = {
   light_on: boolean | null;
   has_token: boolean;
   /** A Bambu printer's serial number. */
-  serial?: string | null;
+  serial?: string | null | undefined;
   /** The last mode reported by the Bambu connection, independent of a person's confirmation. */
   developer_mode?: DeveloperMode;
   bambu_controls?: BambuControls;
@@ -98,14 +98,14 @@ export type Printer = {
   overlay_revision?: string[];
   /** Advisory plate comparison during preparation, only sent to Admins. */
   preparation_result?: "checking" | "change" | "match" | "lighting" | "proportions" | "alignment" | "unavailable";
-  details?: Details;
+  details?: Details | undefined;
   /** The errors the printer reports, in Prism3D's words, most serious first. */
   errors?: PrinterError[];
   /** The heaters a person can set: toolhead labels, `bed`, and `chamber`. */
   settable?: string[];
-  camera?: Camera | null;
+  camera?: Camera | null | undefined;
   camera_rotation?: Rotation;
-  camera_choices?: CameraChoices;
+  camera_choices?: CameraChoices | undefined;
   camera_config?: CameraConfig;
   /** When Prism3D saw the last job end, in Unix seconds; null when it did not see it end. */
   job_ended_at?: number | null;

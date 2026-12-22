@@ -5,9 +5,9 @@ type EntityReading = { state: string; unit: string | null };
 export type PrinterPowerReading = {
   printer_id: string;
   revision?: string;
-  plug_state?: EntityReading | null;
-  power?: EntityReading | null;
-  energy?: EntityReading | null;
+  plug_state?: EntityReading | null | undefined;
+  power?: EntityReading | null | undefined;
+  energy?: EntityReading | null | undefined;
 };
 
 type ReadingsByPrinter = Map<string, PrinterPowerReading>;

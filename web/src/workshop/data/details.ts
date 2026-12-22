@@ -15,7 +15,7 @@ export type Details = {
   door_open: boolean | null;
   wifi_dbm: number | null;
   /** A Bambu H2 or H3 printer's air duct; absent on printers without one. */
-  air_duct?: AirDuct | null;
+  air_duct?: AirDuct | null | undefined;
   /** What the jog controls need, on a printer Prism3D can jog and home. */
   motion?: Motion | null;
   /** The step the printer is on before its first layer, such as "Auto bed levelling". */
@@ -65,7 +65,7 @@ export type NozzleInfo = {
   filament_color: string | null;
 };
 /** A filament unit; `id` is the printer's own number for it, when it reports one. */
-export type Unit = { name: string; humidity: number | null; temperature: number | null; id?: number };
+export type Unit = { name: string; humidity: number | null; temperature: number | null; id?: number | undefined };
 
 export const noDetails: Details = {
   layer: null,

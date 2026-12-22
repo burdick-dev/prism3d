@@ -29,7 +29,7 @@ import { U1Connection, U1Nozzles } from "./snapmaker-u1";
 import { LastTemperatures, Temperatures } from "./temperatures";
 
 export type CardActions = CardControlActions & {
-  onEdit?: () => void;
+  onEdit?: (() => void) | undefined;
   onRemove: () => void;
   /** Sets a heater's target; the setter shows a refusal. */
   onSetTemperature?: (heater: string, target: number) => Promise<Outcome>;
@@ -66,13 +66,13 @@ export function PrinterCard({
   refreshPower,
 }: {
   printer: Printer;
-  printTotal?: string;
-  actions?: CardActions;
-  disclosure?: PrinterDisclosure;
+  printTotal?: string | undefined;
+  actions?: CardActions | undefined;
+  disclosure?: PrinterDisclosure | undefined;
   /** Cameras view manages playback separately from the ordinary card's camera button. */
   cameraSlot?: CameraSlot;
   headerAction?: ReactNode;
-  powerReading?: PrinterPowerReading;
+  powerReading?: PrinterPowerReading | undefined;
   refreshPower?: () => void;
 }) {
   const link = useLocalMatch(source.id);
@@ -124,7 +124,7 @@ export function PrinterCard({
   );
 }
 
-type Part = { printer: Printer; state: Reach; actions?: CardActions };
+type Part = { printer: Printer; state: Reach; actions?: CardActions | undefined };
 
 /** All fleet entries use the same layout and disclosure, without sharing command handlers. */
 export function PrinterCardFrame({
@@ -140,8 +140,8 @@ export function PrinterCardFrame({
 }: {
   printer: FleetPrinter;
   state: Reach | "unknown";
-  actions?: Pick<CardActions, "onEdit" | "onRemove">;
-  disclosure?: PrinterDisclosure;
+  actions?: Pick<CardActions, "onEdit" | "onRemove"> | undefined;
+  disclosure?: PrinterDisclosure | undefined;
   cameraButton?: ReactNode;
   headerAction?: ReactNode;
   children: ReactNode;
@@ -190,14 +190,20 @@ export function PrinterCardFrame({
   );
 }
 
-export function CameraHeaderButton({ printer, cameraSlot }: { printer: FleetPrinter; cameraSlot?: CameraSlot }) {
+export function CameraHeaderButton({
+  printer,
+  cameraSlot,
+}: {
+  printer: FleetPrinter;
+  cameraSlot?: CameraSlot | undefined;
+}) {
   if (!printer.camera) return null;
   if (!cameraSlot) return <CardCameraButton printer={printer} />;
   return <CameraButton name={printer.name} pressed={cameraSlot.open} onToggle={cameraSlot.onToggle} />;
 }
 
 /** The temperatures, toolheads, fans and filament, one under another. */
-function CardReadings({ printer, state, actions, link }: Part & { link?: PrusaLink }) {
+function CardReadings({ printer, state, actions, link }: Part & { link?: PrusaLink | undefined }) {
   if (state === "offline") return <LastTemperatures printer={printer} />;
   const details = printer.details ?? noDetails;
   const monitoring = availableControls(printer).monitoring;

@@ -8,10 +8,10 @@ export type Reading = {
   /** The heater's name to the service: a toolhead's own label, `bed`, or `chamber`. */
   heater?: string;
   /** The heater's target, when the printer reports one; 0 is off. */
-  target?: number | null;
+  target?: number | null | undefined;
   active?: boolean;
   /** The nozzle, for a toolhead's tile; its details open from the tile. */
-  nozzle?: NozzleInfo;
+  nozzle?: NozzleInfo | undefined;
   /** Whether the printer has more than one toolhead, so this one is In use or Idle. */
   several?: boolean;
   /** Whether the printer says which of several toolheads is active. */

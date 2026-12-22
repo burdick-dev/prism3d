@@ -82,13 +82,13 @@ function validDetails(value: unknown): value is DesignDetails {
   return (
     record(value) &&
     validTextFields(value) &&
-    knownOption(stages, value.stage) &&
-    knownOption(priorities, value.priority)
+    knownOption(stages, value["stage"]) &&
+    knownOption(priorities, value["priority"])
   );
 }
 
 function validLibraryTarget(value: Record<string, unknown>) {
-  if (!nonempty(value.project_id)) return false;
+  if (!nonempty(value["project_id"])) return false;
   const keys = Object.keys(value).filter((key) => key !== "project_id");
   return (
     keys.length <= 1 &&
@@ -99,7 +99,7 @@ function validLibraryTarget(value: Record<string, unknown>) {
 function validTarget(value: unknown): value is Design["target"] {
   if (value === null) return true;
   if (!record(value)) return false;
-  if (value.unavailable === true) return Object.keys(value).length === 1;
+  if (value["unavailable"] === true) return Object.keys(value).length === 1;
   return validLibraryTarget(value);
 }
 
@@ -108,7 +108,7 @@ function validIdentity({ id, status }: Record<string, unknown>) {
 }
 
 function validDesign(value: unknown): value is Design {
-  return record(value) && validIdentity(value) && validDetails(value.details) && validTarget(value.target);
+  return record(value) && validIdentity(value) && validDetails(value["details"]) && validTarget(value["target"]);
 }
 
 function expectedSuccess(status: number, method?: string) {
@@ -147,8 +147,8 @@ function confirmedString(value: unknown) {
 type Cursor = { after: string; revision: string; scope: string };
 
 function pageVersion(body: Record<string, unknown>, cursor?: Cursor) {
-  const scope = confirmedString(body.scope);
-  const revision = confirmedString(body.revision);
+  const scope = confirmedString(body["scope"]);
+  const revision = confirmedString(body["revision"]);
   if (cursor) {
     if (scope !== cursor.scope) throw new DesignError(412);
     if (revision !== cursor.revision) throw new DesignError(409);
@@ -163,11 +163,10 @@ function pageItems(items: unknown) {
 
 async function page(signal: AbortSignal, cursor?: Cursor) {
   const query = cursor ? `?${new URLSearchParams({ after: cursor.after, revision: cursor.revision })}` : "";
-  const headers = cursor ? { [scopeHeader]: cursor.scope } : undefined;
-  const body = await request(query, { signal, headers });
+  const body = await request(query, cursor ? { signal, headers: { [scopeHeader]: cursor.scope } } : { signal });
   const version = pageVersion(body, cursor);
-  const next = body.next === undefined ? undefined : confirmedString(body.next);
-  return { ...version, items: pageItems(body.items), next };
+  const next = body["next"] === undefined ? undefined : confirmedString(body["next"]);
+  return { ...version, items: pageItems(body["items"]), next };
 }
 
 export async function getDesigns(signal: AbortSignal): Promise<DesignQueue> {

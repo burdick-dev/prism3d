@@ -52,7 +52,7 @@ function useAttempt<T extends object, Result>(
     if (stale) return;
     const body = pinned ?? { ...draft, request_id: newSaveId() };
     client.setQueryData(queryKey, { body });
-    save.mutate(body, { onSuccess });
+    save.mutate(body, onSuccess ? { onSuccess } : {});
   }
 
   return { submit, error, pending, pinned, stale, reload, previous: attempt.data?.body };

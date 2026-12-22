@@ -13,7 +13,7 @@ export function SpoolChip({ chip, detail }: { chip: Chip; detail?: string }) {
   );
 }
 
-export function ChipLabel({ chip, detail }: { chip: Chip; detail?: string }) {
+export function ChipLabel({ chip, detail }: { chip: Chip; detail?: string | undefined }) {
   const text = chipText(chip);
   return (
     <>

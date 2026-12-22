@@ -86,7 +86,7 @@ export function productNote(color: Color): string {
   const sized = color.sizes.find((size) => size.spool !== null);
   if (sized?.spool) {
     const { outer_diameter, width, hole_diameter } = sized.spool;
-    const source = sized.sources.spool;
+    const source = sized.sources["spool"];
     const spool = `Spool ${outer_diameter} × ${width} mm with a ${hole_diameter} mm hole`;
     sentences.push(source ? `${spool}, from ${sourceName(source)}.` : `${spool}.`);
   }

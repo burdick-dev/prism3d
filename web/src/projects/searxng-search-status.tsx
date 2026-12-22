@@ -3,7 +3,7 @@ import { Button } from "../ui";
 import type { SearxngSetupIssue } from "./data/searxng";
 import type { DiscoverMatches } from "./data/use-discover";
 
-type Switch = { switchProvider?: () => void };
+type Switch = { switchProvider?: (() => void) | undefined };
 
 export function SearxngSetup({ issue, switchProvider }: Switch & { issue: SearxngSetupIssue }) {
   const missing = issue === "searxng_engines_missing";
@@ -32,7 +32,7 @@ export function SearxngChanged({
   matches,
   restart,
   switchProvider,
-}: Switch & { matches?: DiscoverMatches; restart: () => void }) {
+}: Switch & { matches?: DiscoverMatches | undefined; restart: () => void }) {
   const engines = matches?.searxng_engines;
   const earlier = engines?.length
     ? ` These results are from a search using ${engines.join(", ")}, so no more are added to them.`

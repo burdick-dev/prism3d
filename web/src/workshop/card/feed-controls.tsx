@@ -44,7 +44,7 @@ export function FeedControls({
 }: {
   zoom: { scale: number; zoomIn: () => void; zoomOut: () => void; canZoomIn: boolean; canZoomOut: boolean };
   light: FeedLight;
-  onFloat?: () => void;
+  onFloat?: (() => void) | undefined;
   feed: RefObject<HTMLElement | null>;
 }) {
   const canFloat = useCanFloatCamera();

@@ -43,10 +43,16 @@ export type Choice = { chip: Chip; from: string; fromPlace?: string };
 export async function assignSpool(target: Target, { chip: { code }, fromPlace }: Choice, link: boolean) {
   const { report, occupants, reading } = destination(target);
   const { place, position } = target;
+  const seen = reading?.seen_at;
   const expected =
     place.kind === "dryer"
       ? undefined
-      : { place: place.code, occupants, seen_at: reading?.seen_at, from_place: fromPlace };
+      : {
+          place: place.code,
+          occupants,
+          ...(seen === undefined ? {} : { seen_at: seen }),
+          ...(fromPlace === undefined ? {} : { from_place: fromPlace }),
+        };
   const spot = position === null ? null : { position };
   const result =
     link && report?.rfid_tag

@@ -30,6 +30,7 @@ export function callbackNotice(values: string[]): Feedback | undefined {
   // Even a `connected` return is not evidence of a grant. Only show the status read from Settings.
   const message = Object.hasOwn(returns, value) ? returns[value] : undefined;
   if (message !== undefined) return { kind: "error", message };
+  return undefined;
 }
 
 function failure(error: unknown) {
@@ -53,7 +54,7 @@ function result({ action, revision }: Change, account: CommunityAccount): Feedba
 
 function testResult(account: CommunityAccount, revision: string): Feedback | undefined {
   if (account.revision !== revision) return { kind: "error", message: stale };
-  if (account.status === "connected") return { kind: "success", message: "Connection test passed." };
+  return account.status === "connected" ? { kind: "success", message: "Connection test passed." } : undefined;
 }
 
 function useAccountStatus(client: QueryClient) {
@@ -83,6 +84,7 @@ export function useCommunityAccount(initialNotice?: Feedback) {
         if (url) return url;
         const latest = await query.refetch();
         if (latest.isSuccess && latest.data) setNotice(result(change, latest.data));
+        return undefined;
       },
       onError: async (error) => {
         if (!(error instanceof AccountError)) return;

@@ -16,7 +16,7 @@ type Asked = {
   tag: RfidTag;
   /** "h3c A · Position 3". */
   where: string;
-  placed?: string;
+  placed?: string | undefined;
 };
 
 /**

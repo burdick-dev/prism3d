@@ -14,7 +14,7 @@ export default async function globalSetup(config: FullConfig) {
   const code = setupCode();
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ baseURL });
+    const page = await browser.newPage({ ...(baseURL === undefined ? {} : { baseURL }) });
     // The first person sets up while the workshop is still open, then requires sign-in: only
     // someone signed in can close it. Only the sandbox offers the Sandbox provider, so nothing is
     // switched on anywhere else.
@@ -36,7 +36,7 @@ export default async function globalSetup(config: FullConfig) {
     await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
 
     // Open means read-only monitoring, not authorization by a browser header.
-    const guest = await browser.newPage({ baseURL });
+    const guest = await browser.newPage({ ...(baseURL === undefined ? {} : { baseURL }) });
     await guest.goto("/projects/library");
     await expect(guest.getByText(/Library requires sign-in/)).toBeVisible();
     await expect(guest.getByRole("link", { name: "Continue with Sandbox" })).toBeVisible();

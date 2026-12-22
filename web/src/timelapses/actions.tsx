@@ -96,7 +96,9 @@ export function Progress({ clip, render, close }: { clip: Clip; render: Render; 
         <Button
           variant="secondary"
           disabled={cancel.isPending}
-          onClick={() => cancel.mutate({ type: "cancel", clip, render_id: render.id }, { onSuccess: close })}
+          onClick={() =>
+            cancel.mutate({ type: "cancel", clip, render_id: render.id }, close ? { onSuccess: close } : {})
+          }
         >
           Cancel render
         </Button>

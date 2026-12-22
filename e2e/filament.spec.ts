@@ -27,7 +27,7 @@ test("the filament service answers a signed-in person and refuses anyone else", 
   expect(signedIn.status()).toBe(200);
   expect(await signedIn.text()).toBe("ok");
 
-  const stranger = await playwright.request.newContext({ baseURL });
+  const stranger = await playwright.request.newContext({ ...(baseURL === undefined ? {} : { baseURL }) });
   const refused = await stranger.get("/api/filament/health");
   expect(refused.status()).toBe(401);
   const catalog = await stranger.get("/api/filament/catalog");
@@ -100,7 +100,7 @@ test("opening the filament app signed out goes through sign-in and back", async 
   const search = "/filament/catalog?q=bambu+basic&material=PLA";
   const answer = await visit.request.get(search, { maxRedirects: 0 });
   expect(answer.status()).toBe(302);
-  expect(answer.headers().location).toBe(`/login/return${search}`);
+  expect(answer.headers()["location"]).toBe(`/login/return${search}`);
   await visit.goto(search);
   await visit.getByRole("link", { name: "Continue with Sandbox" }).click();
   await expect(visit).toHaveURL(/\/filament\/catalog\?q=bambu\+basic&material=PLA$/);

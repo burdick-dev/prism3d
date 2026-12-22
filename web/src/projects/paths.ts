@@ -17,4 +17,5 @@ export function projectDestination(next: string) {
   const path = projectPath(next.split(/[?#]/, 1)[0] ?? "");
   if (inWorkspace(path)) return "Workspace";
   if (path === LIBRARY || path.startsWith(`${LIBRARY}/`)) return "Library";
+  return undefined;
 }

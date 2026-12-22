@@ -11,7 +11,7 @@ import { type SignInPolicy, useSignInSettings } from "./state";
  * edited here (ADR 0004). Where browsers offer no passkeys, sign-in cannot be turned on, and the
  * section says why.
  */
-export function SignInSettings({ onPolicy }: { onPolicy?: (policy: SignInPolicy) => void }) {
+export function SignInSettings({ onPolicy }: { onPolicy?: ((policy: SignInPolicy) => void) | undefined }) {
   const standalone = useStandaloneFilament();
   const { read, notice, busy, toggle } = useSignInSettings(onPolicy);
   return (

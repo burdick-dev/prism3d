@@ -11,7 +11,7 @@ type PickerProps = {
   disabled?: boolean;
 };
 
-type InboxPickerProps = PickerProps & { initialInbox?: string; children?: ReactNode };
+type InboxPickerProps = PickerProps & { initialInbox?: string | undefined; children?: ReactNode };
 
 /** The Library's Inboxes, when it has one. */
 type Names = [string, ...string[]];
@@ -69,7 +69,7 @@ function InboxBrowser({
   name,
   setName,
   ...props
-}: PickerProps & { names: Names; name?: string; setName: (name: string) => void }) {
+}: PickerProps & { names: Names; name?: string | undefined; setName: (name: string) => void }) {
   const inbox = name && names.includes(name) ? name : names[0];
   const query = useInbox(inbox);
   return (

@@ -11,16 +11,16 @@ export type SavedConnectionStatus = {
 
 type SummaryProps = {
   status: SavedConnectionStatus;
-  statusId?: string;
+  statusId?: string | undefined;
   testing?: boolean;
   busy?: boolean;
-  showBolt?: boolean;
+  showBolt?: boolean | undefined;
   identity?: ReactNode;
   details?: ReactNode;
   notice?: ReactNode;
   onTest: () => void;
   onEdit: () => void;
-  onRemove?: () => void;
+  onRemove?: (() => void) | undefined;
   removeLabel?: string;
 };
 
@@ -137,7 +137,15 @@ function ConnectionProblem({ status, retrying }: { status: SavedConnectionStatus
   );
 }
 
-function StatusTime({ at, checked, separator }: { at?: string | null; checked?: boolean; separator?: string }) {
+function StatusTime({
+  at,
+  checked,
+  separator,
+}: {
+  at?: string | null | undefined;
+  checked?: boolean;
+  separator?: string;
+}) {
   const timestamp = at ? Date.parse(at) : NaN;
   const [, refresh] = useReducer((tick: number) => tick + 1, 0);
   useEffect(() => {
@@ -180,7 +188,7 @@ function relativeTime(timestamp: number) {
   return relative.format(-Math.floor(hours / 24), "day");
 }
 
-function ConnectionIndicator({ bolt, cut }: { bolt?: boolean; cut: boolean }) {
+function ConnectionIndicator({ bolt, cut }: { bolt?: boolean | undefined; cut: boolean }) {
   if (!bolt) return <span className="saved-connection-dot" aria-hidden="true" />;
   return (
     <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">

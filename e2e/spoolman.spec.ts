@@ -12,7 +12,7 @@ test("the proxy reports the caller's own address, not one the caller claims", as
   expect(added.status()).toBe(201);
   const entry = await added.json();
 
-  const printer = await playwright.request.newContext({ baseURL });
+  const printer = await playwright.request.newContext({ ...(baseURL === undefined ? {} : { baseURL }) });
   const claimed = await printer.get("/spoolman/api/v1/spool", {
     headers: { "X-Prism3D-Client-Address": "198.51.100.42", "X-Forwarded-For": "198.51.100.42" },
   });

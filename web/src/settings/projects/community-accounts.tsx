@@ -18,6 +18,7 @@ function useConsentReturnFocus(ready: boolean) {
   const title = useRef<HTMLElement>(null);
   useEffect(() => {
     if (ready && title.current) return focusSettingsTarget(title.current, "center");
+    return undefined;
   }, [ready]);
   return title;
 }

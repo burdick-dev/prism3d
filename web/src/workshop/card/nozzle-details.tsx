@@ -21,8 +21,8 @@ export function NozzleWithDetails({
   /** A line under the details, such as why the temperature cannot be set now. */
   hint?: string;
   onPress?: () => void;
-  status?: string;
-  nozzle?: NozzleInfo;
+  status?: string | undefined;
+  nozzle?: NozzleInfo | undefined;
   className: string;
   children: ReactNode;
 }) {
@@ -47,9 +47,9 @@ function NozzleDetails({
 }: {
   id: string;
   title: string;
-  status?: string;
-  nozzle?: NozzleInfo;
-  hint?: string;
+  status?: string | undefined;
+  nozzle?: NozzleInfo | undefined;
+  hint?: string | undefined;
 }) {
   const shown = nozzleStatus(status);
   const empty = nozzleRows(nozzle).length === 0 && !filamentText(nozzle);
@@ -71,7 +71,7 @@ function NozzleDetails({
 }
 
 /** A nozzle's rows, each left out when not reported. */
-function NozzleFacts({ nozzle }: { nozzle?: NozzleInfo }) {
+function NozzleFacts({ nozzle }: { nozzle?: NozzleInfo | undefined }) {
   const rows = nozzleRows(nozzle);
   const filament = filamentText(nozzle);
   return (

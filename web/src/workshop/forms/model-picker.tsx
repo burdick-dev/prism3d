@@ -10,7 +10,7 @@ export function ModelPicker({
   defaultOpen = false,
 }: {
   models: PrinterModel[];
-  initial?: string;
+  initial?: string | undefined;
   defaultOpen?: boolean;
 }) {
   const [chosen, setChosen] = useState(initial ?? models[0]?.id ?? "");

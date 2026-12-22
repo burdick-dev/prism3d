@@ -204,7 +204,10 @@ async function assignRun(page: Page, member: Session, place: string) {
 const dryerTest = test.extend<{ dryer: { phone: Page; member: Session; place: string } }>({
   dryer: async ({ page, browser, baseURL }, use) => {
     const admin = await session(page.request, "admin");
-    const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
+    const phone = await browser.newPage({
+      ...(baseURL === undefined ? {} : { baseURL }),
+      viewport: { width: 390, height: 844 },
+    });
     const member = await session(phone.request, "member");
     const checkAdmin = await guardIngress(page, admin);
     const checkMember = await guardIngress(phone, member);
@@ -299,7 +302,10 @@ test("App sensor loss and recovery never interrupt ingress identity or stock", a
   // A transient outage spans the host's scheduled heartbeat and retry.
   test.setTimeout(90_000);
   const admin = await session(page.request, "admin");
-  const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
+  const phone = await browser.newPage({
+    ...(baseURL === undefined ? {} : { baseURL }),
+    viewport: { width: 390, height: 844 },
+  });
   const member = await session(phone.request, "member");
   const checkAdmin = await guardIngress(page, admin);
   const checkMember = await guardIngress(phone, member);
@@ -534,7 +540,7 @@ test("only Admins manage the local reader; same-name users have separate invoice
   browser,
   baseURL,
 }) => {
-  const desktop = await browser.newPage({ baseURL });
+  const desktop = await browser.newPage({ ...(baseURL === undefined ? {} : { baseURL }) });
   const admin = await session(desktop.request, "admin");
   const member = await session(page.request, "member");
   await page.setViewportSize({ width: 390, height: 844 });

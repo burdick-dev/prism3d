@@ -12,7 +12,7 @@ type Props = {
   fleet: PrusaFleet;
   models: PrinterModel[] | null;
   onLinkCloud: (id: string) => void;
-  actionsFor: (printer: Printer) => { onEdit?: () => void; onRemove: () => void };
+  actionsFor: (printer: Printer) => { onEdit?: (() => void) | undefined; onRemove: () => void };
   children: ReactNode;
 };
 
@@ -91,6 +91,7 @@ export function useSnapshotSource(printer: FleetPrinter) {
   if (!context?.fleet.signedIn) return;
   const source = snapshotSource(printer, context.links);
   if (source) return { source, fleet: context.fleet };
+  return undefined;
 }
 
 export function useWorkshopId() {

@@ -38,7 +38,7 @@ export function EditPrinter({
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const draft = isBambu ? bambu.saveDraft(event.currentTarget) : printerDraft(event.currentTarget);
-    onSubmit(draft, draft.bambu_controls ? bambu.refused : undefined);
+    onSubmit(draft, draft["bambu_controls"] ? bambu.refused : undefined);
   }
 
   function recheck() {

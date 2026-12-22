@@ -7,7 +7,7 @@ type PhotoProps = {
   image: string;
   alt: string;
   area: Area | null;
-  marks?: number[];
+  marks?: number[] | undefined;
   children?: ReactNode;
 };
 

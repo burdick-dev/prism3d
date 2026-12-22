@@ -2,7 +2,7 @@ import { type Destination, PrusaError } from "./api";
 
 export const stale = "The saved Prusa connection changed. Review your accounts and try again.";
 const limited = "Prusa reached its request limit. Try again later.";
-const messages: Record<string, string> = {
+const messages = {
   cancelled: "Prusa sign-in was cancelled.",
   duplicate: "That Prusa account or connection name is already in use on your profile.",
   failed: "Could not finish Prusa sign-in. Try again.",
@@ -10,6 +10,8 @@ const messages: Record<string, string> = {
   rejected: "Prusa rejected access. Check your account permissions and try again.",
   stale,
 };
+// The outcome in a return address is any text, so it is looked up as a plain record.
+const byOutcome: Readonly<Record<string, string>> = messages;
 
 function isReturnPage(destination: Destination, params: URLSearchParams) {
   const categories = params.getAll("category");
@@ -27,7 +29,7 @@ export function signInReturn(destination: Destination) {
   const ids = params.getAll("prusa_id");
   if (outcome === undefined || others.length || params.has("community")) return {};
   if (outcome === "connected" && ids.length === 1 && isReturnPage(destination, params)) return { id: ids[0] };
-  const error = Object.hasOwn(messages, outcome) ? messages[outcome] : undefined;
+  const error = Object.hasOwn(byOutcome, outcome) ? byOutcome[outcome] : undefined;
   if (error !== undefined) return { error };
   return {};
 }

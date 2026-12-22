@@ -13,7 +13,7 @@ const modes: Partial<Record<number, Mode>> = {
 };
 
 /** Keep both mode labels visible and explain the print lock before interaction. */
-export function AirDuctSwitch({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; onSet?: SetAirDuct }) {
+export function AirDuctSwitch({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; onSet?: SetAirDuct | undefined }) {
   const reasonId = useId();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -72,9 +72,9 @@ function DuctOption({
 }: {
   mode: number;
   selected: boolean;
-  lockDescription?: string;
+  lockDescription?: string | undefined;
   disabled: boolean;
-  onSelect?: () => void;
+  onSelect?: (() => void) | undefined;
 }) {
   const option = modes[mode] ?? { label: `Mode ${mode}`, accessible: `Air duct: mode ${mode}` };
   return (
@@ -105,7 +105,7 @@ function DuctNotice({
   notice,
 }: {
   reasonId: string;
-  lockReason?: string;
+  lockReason?: string | undefined;
   notice: string | null;
 }) {
   if (lockReason) return <p id={reasonId}>{lockReason}</p>;

@@ -7,12 +7,12 @@ import { CameraTest } from "./camera-test";
 import { type CameraProps, useCameraAddress, useCameraFormat } from "./use-camera-format";
 
 /** These are shared printer settings, never a personal Prusa Connect camera. */
-export function LocalCamera({ protocol, printer }: { protocol?: string; printer?: Printer }) {
+export function LocalCamera({ protocol, printer }: { protocol?: string | undefined; printer?: Printer }) {
   if (protocol !== "prusalink" && protocol !== "bambu") return null;
   return <LocalSources key={protocol} printer={printer} builtIn={protocol === "bambu"} />;
 }
 
-function LocalSources({ printer, builtIn }: { printer?: Printer; builtIn: boolean }) {
+function LocalSources({ printer, builtIn }: { printer?: Printer | undefined; builtIn: boolean }) {
   const config = printer?.camera_config;
   const rotation = useCameraRotation(printer?.camera_rotation);
   const [initial] = useState(config?.usb_id ? `usb:${config.usb_id}` : "local");
@@ -38,7 +38,15 @@ function LocalSources({ printer, builtIn }: { printer?: Printer; builtIn: boolea
   );
 }
 
-function LocalAddress({ printer, builtIn, changed }: { printer?: Printer; builtIn: boolean; changed: boolean }) {
+function LocalAddress({
+  printer,
+  builtIn,
+  changed,
+}: {
+  printer?: Printer | undefined;
+  builtIn: boolean;
+  changed: boolean;
+}) {
   const config = printer?.camera_config;
   const custom = config?.custom ?? !builtIn;
   return (
@@ -64,7 +72,7 @@ export function CameraSharing() {
   );
 }
 
-function ForgetCamera({ printer, keep }: { printer?: Printer; keep: () => void }) {
+function ForgetCamera({ printer, keep }: { printer?: Printer | undefined; keep: () => void }) {
   return (
     <>
       <p className="forget">
@@ -130,7 +138,12 @@ function cameraHint(saved?: Camera | null, builtIn?: boolean) {
   return builtIn ? `${formats} Leave empty to use the built-in camera.` : formats;
 }
 
-type SnapshotProps = { printer?: Printer; changed?: boolean; jpeg?: boolean; onEdit?: () => void };
+type SnapshotProps = {
+  printer?: Printer | undefined;
+  changed?: boolean;
+  jpeg?: boolean;
+  onEdit?: (() => void) | undefined;
+};
 
 export function SnapshotWarning() {
   return <p className="hint">Changing the camera clears the saved snapshot URL.</p>;
@@ -187,14 +200,14 @@ function SnapshotAddress({ printer, onEdit }: Pick<SnapshotProps, "printer" | "o
   );
 }
 
-function SavedSnapshotTest({ printer }: { printer?: Printer }) {
+function SavedSnapshotTest({ printer }: { printer?: Printer | undefined }) {
   if (!printer?.camera_config?.snapshot) return null;
   return (
     <CameraTest key={printer.camera?.still_revision} snapshot target={{ source: "snapshot", printer_id: printer.id }} />
   );
 }
 
-function Forget({ label, forget, onEdit }: { label: string; forget: () => void; onEdit?: () => void }) {
+function Forget({ label, forget, onEdit }: { label: string; forget: () => void; onEdit?: (() => void) | undefined }) {
   return (
     <button
       type="button"

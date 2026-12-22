@@ -96,7 +96,7 @@ export type Preview = {
 };
 
 /** A location's choice, as the import takes it. */
-export type PlaceChoice = { place: string } | { create: true; name?: string } | { not_placed: true };
+export type PlaceChoice = { place: string } | { create: true; name?: string | undefined } | { not_placed: true };
 
 /** The person's choices, kept while they move between the steps. */
 export type Draft = {

@@ -27,9 +27,9 @@ export function Workspace({
   onScope,
   bookmark,
 }: {
-  point?: ReturnPoint;
+  point?: ReturnPoint | undefined;
   onScope: (scope: string) => void;
-  bookmark?: Bookmark;
+  bookmark?: Bookmark | undefined;
 }) {
   const { query, check, concealed, refresh } = useDesigns();
   const scope = query.data?.scope;
@@ -68,10 +68,10 @@ export function Workspace({
 }
 
 type WorkProps = {
-  bookmark?: Bookmark;
+  bookmark?: Bookmark | undefined;
   queue: DesignQueue;
   refresh: Refresh;
-  point?: ReturnPoint;
+  point?: ReturnPoint | undefined;
   check: number;
 };
 
@@ -130,7 +130,7 @@ function WorkspaceHeader() {
   );
 }
 
-function LibrarySummary({ point }: { point?: ReturnPoint }) {
+function LibrarySummary({ point }: { point?: ReturnPoint | undefined }) {
   const library = useLibrary();
   useReturnFocus(point, point?.trigger === LIBRARY || library.isFetchedAfterMount);
   return (

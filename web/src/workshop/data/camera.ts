@@ -18,7 +18,7 @@ export type Camera = {
   /** Opaque source identities; a new separate still need not interrupt video. */
   revision?: string;
   still_revision?: string;
-  mjpeg_fallback?: boolean;
+  mjpeg_fallback?: boolean | undefined;
   /** A discovered name or the saved address without credentials and query. */
   shown: string;
   buddy?: { printerId: string; cameraId: string };

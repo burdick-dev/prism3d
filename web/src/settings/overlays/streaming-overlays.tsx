@@ -69,7 +69,7 @@ function Tabs({ id, tokens, change, reset }: TabsProps) {
   function move(key: string) {
     if (key === "ArrowLeft" || key === "ArrowRight") return !tokens;
     if (key === "Home") return false;
-    if (key === "End") return true;
+    return key === "End" ? true : undefined;
   }
   return (
     <div className="overlay-tabs">

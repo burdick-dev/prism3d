@@ -13,7 +13,7 @@ import { SlotSpoolBox } from "./slot-spool";
 import { useAssigning } from "./use-assigning";
 
 /** Only the filament details need to know whether the enclosing card is monitoring-only. */
-export const FilamentMonitoring = createContext<{ onEdit?: () => void } | null>(null);
+export const FilamentMonitoring = createContext<{ onEdit?: (() => void) | undefined } | null>(null);
 
 /**
  * A loaded slot that shows its filament's details when hovered over, focused, or pressed
@@ -29,7 +29,7 @@ export function SlotWithDetails({
 }: {
   slot: Slot;
   printerId: string;
-  unit?: SlotUnit;
+  unit?: SlotUnit | undefined;
   message?: PrinterError | null;
   /** Told each time a spool is assigned, for a slot the card shows from its spool. */
   onAssigned?: () => void;
@@ -101,7 +101,7 @@ function FilamentDetails({
   printerId: string;
   unit: SlotUnit;
   message: PrinterError | null;
-  onAssign?: (place: SlotPlace) => void;
+  onAssign?: ((place: SlotPlace) => void) | undefined;
 }) {
   const answer = slotAnswer(useSlotSpool(slot, printerId, unit));
   const monitoring = useContext(FilamentMonitoring);

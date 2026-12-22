@@ -14,7 +14,7 @@ function nameTaken(state: Prusa, name: string, account?: Connection) {
   );
 }
 
-type ConnectProps = { state: Prusa; account?: Connection };
+type ConnectProps = { state: Prusa; account?: Connection | undefined };
 
 export function Connect({ state, account }: ConnectProps) {
   return (
@@ -81,7 +81,7 @@ export function ConnectForm({ state, account, onCancel }: ConnectProps & { onCan
   );
 }
 
-function Status({ account }: { account?: Connection }) {
+function Status({ account }: { account?: Connection | undefined }) {
   if (!account) return <span className="check-pending">Not connected</span>;
   return (
     <>

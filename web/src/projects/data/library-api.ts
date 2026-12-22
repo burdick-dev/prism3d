@@ -8,13 +8,13 @@ export type Project = {
   id: string;
   title: string;
   source_url: string | null;
-  kind?: "source" | "mesh" | "exchange" | "print";
+  kind?: "source" | "mesh" | "exchange" | "print" | undefined;
   creator: string | null;
   license: string | null;
   file_name: string;
   file_count?: number;
   revision_id: string;
-  original?: { file_name: string; size: number; sha256: string };
+  original?: { file_name: string; size: number; sha256: string } | undefined;
   location_id: string;
   location_revision: string;
   location_name: string;
@@ -35,11 +35,11 @@ type ProjectDetails = {
 type ProjectDiscovery = {
   title?: string | null;
   snippet?: string | null;
-  thumbnail_url?: string | null;
+  thumbnail_url?: string | null | undefined;
 };
 
 export type Library = {
-  importScope?: string;
+  importScope?: string | undefined;
   storage_configured: boolean;
   projects: Project[];
   inboxes?: string[];
@@ -65,7 +65,7 @@ export type ProjectImport = {
   creator: string;
   license: string;
   source: ImportSource;
-  discovery?: ProjectDiscovery;
+  discovery?: ProjectDiscovery | undefined;
 };
 
 export function discoveryDetails(result: SearchResult): ProjectDiscovery {

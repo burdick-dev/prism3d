@@ -7,7 +7,11 @@ export function ProjectLink({
   importContext,
   returnKey = href,
   ...props
-}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; importContext?: ImportContext; returnKey?: string }) {
+}: AnchorHTMLAttributes<HTMLAnchorElement> & {
+  href: string;
+  importContext?: ImportContext | undefined;
+  returnKey?: string;
+}) {
   function follow(event: MouseEvent<HTMLAnchorElement>) {
     const modified = [event.metaKey, event.ctrlKey, event.shiftKey, event.altKey].some(Boolean);
     if (event.defaultPrevented || event.button !== 0 || modified) return;

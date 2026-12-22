@@ -14,7 +14,7 @@ type Source = { source: string; source_id: string };
 type Binding = Source & { place: string; device_name?: string; entities: Partial<Record<Role, string | null>> };
 type Reading = { kind: Role; state: string; unit: string | null };
 type Snapshot = Source & { readings: Record<string, Reading> };
-export type Climate = { role: Role; value: string; device?: string }[];
+export type Climate = { role: Role; value: string; device?: string | undefined }[];
 const READ_INTERVAL = 30_000;
 const BATCH_SIZE = 200;
 

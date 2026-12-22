@@ -4,8 +4,8 @@ import type { Camera, Printer } from "../data/printers";
 import type { CameraTarget } from "./camera-test";
 
 export type CameraProps = {
-  saved?: Camera | null;
-  printer?: Printer;
+  saved?: Camera | null | undefined;
+  printer?: Printer | undefined;
   builtIn?: boolean;
   required?: boolean;
   changed?: boolean;
@@ -56,6 +56,7 @@ export function useCameraFormat({ saved, printer, builtIn, onEdit }: CameraProps
     const printer_id = printer.id;
     if (saved) return { source: "saved", printer_id, camera_kind: kind !== initial ? kind : undefined };
     if (builtIn) return { source: "builtin", printer_id };
+    return undefined;
   }
 
   // The saved URL's path and query can be secret. Use the server's inference.

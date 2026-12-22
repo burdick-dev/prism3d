@@ -19,7 +19,7 @@ export function Field({
   label,
   hint,
   ...props
-}: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
+}: { label: string; hint?: string | undefined } & InputHTMLAttributes<HTMLInputElement>) {
   const hintId = useId();
   // The hint stays outside the label, so it describes the field instead of joining its name.
   return (
@@ -55,7 +55,15 @@ export function Banner({ children }: { children: ReactNode }) {
   );
 }
 
-export function PageHeader({ title, detail, action }: { title: string; detail?: string; action?: ReactNode }) {
+export function PageHeader({
+  title,
+  detail,
+  action,
+}: {
+  title: string;
+  detail?: string | undefined;
+  action?: ReactNode;
+}) {
   return (
     <header className="heading">
       <div>

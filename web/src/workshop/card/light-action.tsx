@@ -12,7 +12,7 @@ export function LightAction({
   on: boolean;
   name: string;
   onToggle: () => void;
-  disabled?: boolean;
+  disabled?: boolean | undefined;
   camera?: boolean;
 }) {
   const button = camera

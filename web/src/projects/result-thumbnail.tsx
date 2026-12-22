@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-export function ResultThumbnail({ src }: { src?: string }) {
+export function ResultThumbnail({ src }: { src?: string | undefined }) {
   const [failed, setFailed] = useState(false);
   if (!src || failed) return null;
   return (

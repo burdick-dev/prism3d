@@ -22,7 +22,7 @@ import "./prusa-card.css";
 type Props = {
   printer: PersonalPrinter;
   fleet: PrusaFleet;
-  disclosure?: PrinterDisclosure;
+  disclosure?: PrinterDisclosure | undefined;
   headerAction?: ReactNode;
   cameraSlot?: CameraSlot;
 };
@@ -101,7 +101,7 @@ function OfflineJob({ link, printer }: { link: PrusaLink; printer: PersonalPrint
   );
 }
 
-function ConnectionDetails({ printer, offline }: { printer: PersonalPrinter; offline?: PrusaLink }) {
+function ConnectionDetails({ printer, offline }: { printer: PersonalPrinter; offline?: PrusaLink | undefined }) {
   if (offline) {
     return offline.lastCloud != null ? (
       <LastReadings readings={offline.cloud.temperatures} at={offline.lastCloud} />

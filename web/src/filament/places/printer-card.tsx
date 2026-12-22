@@ -43,7 +43,7 @@ function Cell({
   label: string;
   name: string;
   href?: string;
-  climate?: Climate;
+  climate?: Climate | undefined;
   spools: PlaceCard["spools"];
   place?: PlaceCard;
   position?: number | null;
@@ -90,7 +90,7 @@ function Positions({ place, cells }: { place: PlaceCard; cells: Position[] }) {
 }
 
 /** An AMS attached to its printer, drawn in a box with its positions (Figma 230:2576). */
-function AmsBox({ place, climate }: { place: PlaceCard; climate?: Climate }) {
+function AmsBox({ place, climate }: { place: PlaceCard; climate?: Climate | undefined }) {
   return (
     <section className="printer-box" aria-label={place.name}>
       <header className="printer-box-head">
@@ -148,7 +148,7 @@ export function DetachedCard({
   holders,
 }: {
   place: PlaceCard;
-  climate?: Climate;
+  climate?: Climate | undefined;
   onRename: (place: PlaceCard) => void;
   holders: PlaceCard[];
 }) {

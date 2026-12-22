@@ -41,15 +41,15 @@ const places = [
 const prefix = "/api/hassio_ingress/opaque";
 
 afterEach(() => {
-  delete document.documentElement.dataset.filamentHost;
-  delete document.documentElement.dataset.ingressPath;
+  delete document.documentElement.dataset["filamentHost"];
+  delete document.documentElement.dataset["ingressPath"];
 });
 
 function open(app: boolean, placesStatus = 200) {
   const mount = app ? prefix : "";
   if (app) {
-    document.documentElement.dataset.filamentHost = "home-assistant";
-    document.documentElement.dataset.ingressPath = prefix;
+    document.documentElement.dataset["filamentHost"] = "home-assistant";
+    document.documentElement.dataset["ingressPath"] = prefix;
   }
   window.history.replaceState(null, "", `${mount}/settings`);
   const source = { source: app ? "supervisor" : url, source_id: sourceId };

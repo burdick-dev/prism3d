@@ -140,7 +140,7 @@ describe("the range switch", () => {
       ["24 h", "24h"],
       ["48 h", "48h"],
       ["7 d", "7d"],
-    ]) {
+    ] as const) {
       await userEvent.setup().click(panel.getByRole("button", { name: label }));
       await waitFor(() =>
         expect(

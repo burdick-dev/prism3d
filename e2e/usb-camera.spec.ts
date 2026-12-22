@@ -133,7 +133,7 @@ async function broadcast(page: Page, id: string) {
 
 // Run against the isolated E2E workshop with compose.camera-test.yaml.
 // No route mocks: exercise inventory, saving, FFmpeg and the JPEG relay.
-if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
+if (process.env["PRISM3D_E2E_USB_PATTERN"] === "true") {
   test("the host test pattern plays through the actual USB relay", async ({ page }) => {
     await signIn(page);
     await setFrameRate(page, 2);

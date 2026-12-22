@@ -71,6 +71,8 @@ The bundled, standalone and ingress suites exercise place sensors against a priv
 
 Run `cargo test --locked -p filament-service --lib --test locations --test application --test public_api automatic` for dryer detection. The tests replay measured power and energy, move spools, resume from Postgres, check concurrent workers and exercise outage review, correction, discard and history. The App fixture sends real WebSocket changes; no test needs a controllable outlet.
 
+Use the same command with `assisted` instead of `automatic` for manual timing, targets, measured temperature, duplicate prevention and reconciliation with detection. The standalone browser scenario checks a timer without Home Assistant; the App scenario attaches power readings to an existing plan and a plan to a detected run. Neither uses live equipment.
+
 Run `sh scripts/check-filament-deployment.sh` to check [Compose, Helm and the shared Caddy policy](../guides/filament-standalone.md).
 
 A test must not talk to a live workshop.

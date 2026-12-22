@@ -1,5 +1,5 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
-import { finishSession, guestDrying, planSession, viewSession } from "./assisted-drying";
+import { guestDrying, manualDrying } from "./assisted-drying";
 import { monitorDryer, replaceSource, withDryer } from "./place-sensors";
 import { deniedAi, emptyAi, invoiceFlow } from "./standalone-ai";
 import { adminSettings, guestNavigation, memberSettings, watchAbsentServices } from "./standalone-shell";
@@ -214,19 +214,8 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
       await test.step("a replacement source cannot inherit the dryer link", () => replaceSource(page, binding));
       return access;
     });
-    await test.step("finish an overrun and record an early finish without Home Assistant", async () => {
-      await other.goto(`/filament/places/${basic.place}`);
-      const current = await viewSession(other);
-      await expect(current).toContainText("Target duration reached", { timeout: 12000 });
-      await finishSession(other, basic.place, basic.id);
-      const id = await planSession(other, basic.place, code);
-      await viewSession(other);
-      await finishSession(other, basic.place, id);
-      const history = (await (await other.request.get(`${spools}/${code}`)).json()).drying;
-      expect(history).toHaveLength(2);
-      expect(history[0].hours * 3600).toBeLessThan(history[0].target_seconds);
-      expect(history[1].hours * 3600).toBeGreaterThanOrEqual(history[1].target_seconds);
-    });
+    await test.step("finish an overrun and record an early finish without Home Assistant", () =>
+      manualDrying(other, basic, code));
     await invoiceFlow(page, other);
     checkAdmin();
     checkMember();

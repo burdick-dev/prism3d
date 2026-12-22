@@ -85,6 +85,33 @@ Unlink sensors before removing the connection. In the Home Assistant App
 the connection is automatic: check the App configuration in Home Assistant
 instead of entering a URL or token in Filament.
 
+### Assisted drying
+
+In **Places**, open a dryer and choose **Plan a session**. Members and
+Admins can choose spools without changing their inventory locations.
+Filament suggests a temperature and duration only if every chosen spool
+has complete, matching guidance. If it is missing or differs, check the
+manufacturer's instructions and consider drying the spools separately.
+Confirm the temperature in °C and the duration in hours (for example,
+`4.5` for four hours and thirty minutes).
+
+Set and start the physical dryer yourself, then choose **Start session**.
+If Filament already detected the run, choose **Add a plan** instead. It
+keeps the original start time. Guests can monitor but cannot start or
+finish sessions.
+
+**View session** shows elapsed and remaining time. Reaching the target
+is only a reminder: the timer continues, and Filament never switches the
+dryer. Without a meter, choose **Finish session** and confirm when you
+stopped the dryer. If automatic detection is enabled, sustained standby
+can finish the same session. If readings stop during detected activity,
+the assisted timer stays open until you confirm the finish yourself.
+
+Spool history shows actual time separately from the target and any
+measured peak temperature. Leaving the dryer and returning counts as
+separate visits. **Correct session** changes times or participation, not
+the original plan. Use **Record drying** for a run already in the past.
+
 ### Automatic drying
 
 In **Places**, open a dryer and choose **Manage → Automatic detection**.

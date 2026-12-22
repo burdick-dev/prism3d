@@ -95,9 +95,12 @@ export async function planSession(page: Page, place: string, code: string, detec
   await start.press("Enter");
   const started = await response;
   expect(started.status()).toBe(201);
-  const { id } = await started.json();
-  expect(id).toEqual(detectedId ?? expect.any(String));
   await expect(dialog).toBeHidden();
+  const url = started.url().replace(assisted, automatic);
+  const { sessions } = await (await page.request.get(url)).json();
+  const [active] = sessions;
+  expect(active).toMatchObject({ ...targets, status: "active", id: detectedId ?? expect.any(String) });
+  const { id } = active;
   return id;
 }
 
@@ -112,4 +115,18 @@ export async function finishSession(page: Page, place: string, id: string) {
   await button(dialog, "Finish session").press("Enter");
   expect((await response).status()).toBe(204);
   await expect(dialog).toBeHidden();
+}
+
+export async function manualDrying(page: Page, basic: { place: string; id: string }, code: string) {
+  await page.goto(`/filament/places/${basic.place}`);
+  const current = await viewSession(page);
+  await expect(current).toContainText("Target duration reached", { timeout: 12000 });
+  await finishSession(page, basic.place, basic.id);
+  const id = await planSession(page, basic.place, code);
+  await viewSession(page);
+  await finishSession(page, basic.place, id);
+  const history = (await (await page.request.get(`/api/filament/spools/${code}`)).json()).drying;
+  expect(history).toHaveLength(2);
+  expect(history[0].hours * 3600).toBeLessThan(history[0].target_seconds);
+  expect(history[1].hours * 3600).toBeGreaterThanOrEqual(history[1].target_seconds);
 }

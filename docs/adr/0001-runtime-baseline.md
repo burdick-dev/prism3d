@@ -27,7 +27,7 @@ How should Prism3D run, store the workshop, and learn that a print has started?
 
 Chosen option: "One Rust service, Postgres for records, and object storage for files", because it keeps a single session owner.
 
-The printer service is the only owner of printer connections, and printers are all it owns. Sign-in, configuration and the shell belong to the host, a separate piece that every release includes. The printer service is a peer of the filament and project services, not the program the others hang from. [ADR 0010](0010-running-services.md) records the rule for a service, an app and a release, and names each of them. The UI is web frontends, and WebAssembly is reserved for compute. [ADR 0008](0008-frontend-composition.md) records that composition.
+The printer service is the only owner of printer connections, and printers are all it owns. Sign-in and the shell belong to the host, a separate piece that every release includes. The host also owns shared configuration, while each service, the printer service included, keeps the configuration it acts on ([ADR 0011](0011-settings.md)). The printer service is a peer of the filament and project services, not the program the others hang from. [ADR 0010](0010-running-services.md) records the rule for a service, an app and a release, and names each of them. The UI is web frontends, and WebAssembly is reserved for compute. [ADR 0008](0008-frontend-composition.md) records that composition.
 
 Helm and Docker Compose are both ways to run the service, and [ADR 0006](0006-helm-and-compose.md) records that packaging.
 

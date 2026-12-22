@@ -51,7 +51,7 @@ Observing an external job does not authorize file retrieval. See [#31](https://g
 
 ### Consequences
 
-- Good, because a crash after the confirmation has committed still leaves the instruction to act on.
+- Good, because a crash after the confirmation has committed still leaves a record to recover from. The record is a recovery journal. It cannot recreate a start authorization and it does not authorise an automatic dispatch: an unused or expired authorization needs a fresh bed review and confirmation, and an uncertain start is reconciled, never retried ([single-use start authorization](../development/README.md#single-use-u1-start-authorization)).
 - Good, because the slicer integrates by a stored file and an instruction instead of by shared page state.
 - Good, because a slice, an upload or a submission cannot start a machine.
 - Bad, because a print can start from two places: the desktop slicer, or a confirmed request.
@@ -96,6 +96,6 @@ This record first chose an event committed with the upload and consumed by a pri
 
 ## Amendments
 
-Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
+While this record is proposed, edit the sections above in place ([Proposed until Milestone 1](README.md#proposed-until-milestone-1)). Once it is accepted, this section is append only and the sections above are not edited. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
 None.

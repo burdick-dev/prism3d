@@ -29,7 +29,7 @@ A spool library is useful without printers connected to Prism3D, for instance as
 
 Chosen option: **one Filament implementation, bundled with Prism3D or hosted independently**. A person who only wants inventory can install **Filament by Prism3D**. In **Prism3D**, Filament remains part of the workshop. These are two ways to use Filament, not two inventories to synchronize. See [all four releases and their distributions](0006-helm-and-compose.md#product-and-distribution-are-separate-choices).
 
-Filament by Prism3D is the host, the Filament app and the Settings app ([ADR 0010](0010-running-services.md)). The host is the same piece in every release. It supplies sign-in, configuration and the shell, so Filament does not carry a host of its own.
+Filament by Prism3D is the host, the Filament app and the Settings app ([ADR 0010](0010-running-services.md)). The host is the same piece in every release. It supplies sign-in, shared configuration and the shell, so Filament does not carry a host of its own. Filament's own settings stay with the filament service ([ADR 0011](0011-settings.md)).
 
 **In both products:**
 - The same service is the only writer of inventory. The same web build serves catalog, stock, places, purchases, imports, labels, tags and drying. Select the host explicitly in deployment configuration. A missing table, failed request or disconnected service never changes product or grants access.

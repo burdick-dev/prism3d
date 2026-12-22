@@ -16,7 +16,7 @@ The lines were first drawn as three services and three web apps, and they did no
 - The spool has one writer, and the phone and the AMS both change it.
 - A person may want only printers, only filament or only projects. Each must be useful without the others.
 - The slicer, CAD and the print queue need files and printers, and are not useful without both.
-- Sign-in, configuration and the shell are needed by every release, so they cannot belong to one app.
+- Sign-in, shared configuration and the shell are needed by every release, so they cannot belong to one app.
 - Notifications and power settings are configuration, not programs.
 - Helm and Compose must describe the same set.
 
@@ -50,7 +50,7 @@ Settings is an app with screens only, and every release includes it. Each instal
 
 ### The host
 
-The host supplies sign-in, configuration and the shell. It is part of every release, and it is not an app. It holds no printer state.
+The host supplies sign-in, shared configuration and the shell. It owns the configuration and connections that more than one app uses. Each service still stores the configuration it acts on ([ADR 0011](0011-settings.md)). The host is part of every release, and it is not an app. It holds no printer state.
 
 The host is split out of the `prism3d` server ([#566](https://github.com/burdick-dev/prism3d/issues/566)). After the split the printer service is a peer of the other services: it checks a caller the way they do, and it does not own sign-in, Settings or the pages.
 
@@ -127,6 +127,6 @@ Some issue text is ahead of this record and needs reconciling with it. #564, [#5
 
 ## Amendments
 
-Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
+While this record is proposed, edit the sections above in place ([Proposed until Milestone 1](README.md#proposed-until-milestone-1)). Once it is accepted, this section is append only and the sections above are not edited. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
 None.

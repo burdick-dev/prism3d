@@ -57,7 +57,7 @@ These rules describe today's shared database, where `prism3d` is the program tha
 - ~~`prism3d` answers one session check: `GET /api/session/check` returns 204 when the caller is let in, the same rule as its own API, and 401 when not.~~
 - ~~For every request to `/filament`, `/api/filament/`, `/projects` and `/api/projects/`, the proxy asks that check first, passing the caller's cookies. It forwards the request only on 204.~~
 - The check's 204 carries the signed-in profile's id in `X-Prism3D-Profile` ([ADR 0004](0004-oidc-sign-in.md)). The proxy removes any `X-Prism3D-Profile` the caller sent and forwards the check's, so the service knows whose settings to use, such as "Show developer tools". Each service trusts that header only because it is reachable only through the proxy.
-- In every release the filament service has no sign-in, identity provider or session key of its own: the host has them. On Compose and Helm the host runs the shared sign-in implementation. A Home Assistant App accepts [verified ingress identity only](0004-oidc-sign-in.md#home-assistant-apps). Filament by Prism3D has the host and no printer service, so the routes above never make Filament depend on Printers.
+- The target is that in every release the filament service has no sign-in, identity provider or session key of its own: the host has them, and on Compose and Helm the host runs the shared sign-in implementation. One interim exception stands until [#566](https://github.com/burdick-dev/prism3d/issues/566) splits the host out: standalone Filament on Compose and Helm runs that shared implementation inside the filament service ([ADR 0022](0022-filament-product.md)). Bundled Filament never does. A Home Assistant App accepts [verified ingress identity only](0004-oidc-sign-in.md#home-assistant-apps). Filament by Prism3D has the host and no printer service, so the routes above never make Filament depend on Printers.
 - `/spoolman/` skips the session check. The filament service checks its client-IP allowlist there, using the client address the proxy reports (ADR 0014).
 - `/api/filament/v1/` skips the session check too. Its clients are integrations, not people: the filament service checks the client-credentials tokens it issued itself ([ADR 0021](0021-public-filament-api.md)).
 
@@ -74,7 +74,7 @@ These rules describe today's shared database, where `prism3d` is the program tha
 
 - Compose publishes only the proxy's port.
 - An end-to-end test signs in through the proxy, reaches the filament API, and is refused without a session. A test shows `/spoolman/` refusing an address that is not on the allowlist, and one shows an `X-Prism3D-Profile` sent by the caller never reaching the filament service.
-- Review rejects a sign-in, session key or identity table read in the filament service or the printer service, a `prism3d` migration that changes a filament table, a filament migration recorded in `_sqlx_migrations`, and a new foreign key between the two programs' tables.
+- Review rejects a sign-in, session key or identity table read in the printer service, in the bundled filament service, and, once [#566](https://github.com/burdick-dev/prism3d/issues/566) has split the host out, in the standalone filament service too. Until then standalone Filament may run the shared sign-in implementation, and nothing else of its own. Review also rejects a `prism3d` migration that changes a filament table, a filament migration recorded in `_sqlx_migrations`, and a new foreign key between the two programs' tables.
 
 ## Pros and Cons of the Options
 

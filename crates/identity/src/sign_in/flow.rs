@@ -131,17 +131,17 @@ async fn exchange_oidc(
     )
     .await?;
     let id_token = token.id_token.ok_or(SignInError::Token)?;
-    let header = decode_header(&id_token).map_err(|_| SignInError::Rejected)?;
+    let header = decode_header(&id_token).map_err(unverified)?;
     let jwks: Jwks = http
         .get(&discovery.jwks_uri)
         .send()
         .await
-        .map_err(|_| SignInError::Keys)?
+        .map_err(unanswered(SignInError::Keys))?
         .error_for_status()
-        .map_err(|_| SignInError::Keys)?
+        .map_err(unanswered(SignInError::Keys))?
         .json()
         .await
-        .map_err(|_| SignInError::Keys)?;
+        .map_err(unanswered(SignInError::Keys))?;
     let jwk = select_key(&jwks, header.kid.as_deref()).ok_or(SignInError::Keys)?;
     let key = decoding_key(&header.alg, jwk).ok_or(SignInError::Keys)?;
     let mut validation = Validation::new(header.alg);
@@ -152,8 +152,7 @@ async fn exchange_oidc(
         "iss".to_string(),
         "aud".to_string(),
     ]);
-    let data =
-        decode::<IdClaims>(&id_token, &key, &validation).map_err(|_| SignInError::Rejected)?;
+    let data = decode::<IdClaims>(&id_token, &key, &validation).map_err(unverified)?;
     if data.claims.nonce.as_deref() != Some(nonce) {
         return Err(SignInError::Rejected);
     }
@@ -184,12 +183,12 @@ async fn exchange_oauth(
         .header("user-agent", "prism3d")
         .send()
         .await
-        .map_err(|_| SignInError::Token)?
+        .map_err(unanswered(SignInError::Token))?
         .error_for_status()
-        .map_err(|_| SignInError::Token)?
+        .map_err(unanswered(SignInError::Token))?
         .json()
         .await
-        .map_err(|_| SignInError::Rejected)?;
+        .map_err(unanswered(SignInError::Rejected))?;
     let subject = user
         .sub
         .or_else(|| match user.id {
@@ -235,12 +234,27 @@ async fn token_response(
     request
         .send()
         .await
-        .map_err(|_| SignInError::Token)?
+        .map_err(unanswered(SignInError::Token))?
         .error_for_status()
-        .map_err(|_| SignInError::Token)?
+        .map_err(unanswered(SignInError::Token))?
         .json()
         .await
-        .map_err(|_| SignInError::Token)
+        .map_err(unanswered(SignInError::Token))
+}
+
+/// For `map_err`: the provider did not answer a request, or not with what was asked for. Why goes
+/// to the log without the address; the sign-in fails as `failure`.
+fn unanswered(failure: SignInError) -> impl FnOnce(reqwest::Error) -> SignInError {
+    move |error| {
+        tracing::debug!(error = %error.without_url(), "a sign-in provider request failed");
+        failure
+    }
+}
+
+/// The ID token did not pass its checks. The kind says which check, and holds none of the token.
+fn unverified(error: jsonwebtoken::errors::Error) -> SignInError {
+    tracing::debug!(kind = ?error.kind(), "an ID token was refused");
+    SignInError::Rejected
 }
 
 fn use_basic(methods: &Option<Vec<String>>) -> bool {
@@ -260,12 +274,12 @@ async fn discovery(http: &reqwest::Client, issuer: &str) -> Result<Discovery, Si
     http.get(url)
         .send()
         .await
-        .map_err(|_| SignInError::Discovery)?
+        .map_err(unanswered(SignInError::Discovery))?
         .error_for_status()
-        .map_err(|_| SignInError::Discovery)?
+        .map_err(unanswered(SignInError::Discovery))?
         .json()
         .await
-        .map_err(|_| SignInError::Discovery)
+        .map_err(unanswered(SignInError::Discovery))
 }
 
 fn with_query(base: &str, pairs: &[(&str, String)]) -> String {

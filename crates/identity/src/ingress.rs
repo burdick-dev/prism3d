@@ -101,7 +101,7 @@ impl Ingress {
     ) -> Result<VerifiedUser, StatusCode> {
         prefix(peer, headers)?;
         let id = one(headers, ID).ok_or(MISSING)?;
-        let profile = Uuid::parse_str(id).map_err(|_| DENIED)?;
+        let profile = Uuid::parse_str(id).map_err(|_not_an_id| DENIED)?;
         if profile.is_nil() || profile.simple().to_string() != id {
             return Err(DENIED);
         }

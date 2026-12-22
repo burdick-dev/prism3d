@@ -93,7 +93,7 @@ pub async fn refresh(reach: &Reach, client_id: &str, refresh: &str) -> Result<To
     ];
     let answer = post(reach, &form).await?;
     match error_code(&answer) {
-        None => serde_json::from_value(answer.body).map_err(|_| Failure::Answer),
+        None => serde_json::from_value(answer.body).map_err(unreadable),
         Some(code) if SIGN_IN_AGAIN.contains(&code.as_str()) => Err(Failure::SignInAgain),
         Some(_) => Err(Failure::Status),
     }
@@ -128,7 +128,7 @@ async fn revocation_endpoint(reach: &Reach) -> Result<String, Failure> {
     let discovery = reach.get_json(&to, HeaderMap::new()).await?;
     let endpoint = discovery.get("revocation_endpoint").and_then(Value::as_str);
     let endpoint = endpoint.and_then(|endpoint| Url::parse(endpoint).ok());
-    let home = Url::parse(auth).map_err(|_| Failure::Answer)?;
+    let home = Url::parse(auth).map_err(|_not_an_address| Failure::Answer)?;
     endpoint
         .filter(|endpoint| same_origin(&home, endpoint))
         .map(String::from)
@@ -169,7 +169,10 @@ fn error_code(answer: &Answer) -> Option<String> {
 /// The tokens a code redeems; a code that expired or was used already is refused as such.
 fn issued(answer: &Answer) -> Result<Tokens, Refusal> {
     match error_code(answer).as_deref() {
-        None => serde_json::from_value(answer.body.clone()).map_err(|_| Refusal::Refused),
+        None => serde_json::from_value(answer.body.clone()).map_err(|error| {
+            unreadable(error);
+            Refusal::Refused
+        }),
         Some("invalid_grant") => Err(Refusal::Expired),
         Some(_) => Err(Refusal::Refused),
     }
@@ -192,7 +195,7 @@ struct Claims {
 /// The ID token is signed by OpenAI, for this server's client id, and for this sign-in.
 async fn checked(reach: &Reach, id_token: &str, grant: &Grant<'_>) -> Result<(), SignInFailure> {
     let issuer = reach.endpoints.chatgpt_auth.as_str();
-    let header = decode_header(id_token).map_err(|_| Refusal::Refused)?;
+    let header = decode_header(id_token).map_err(unverified)?;
     let jwks = keys(reach, issuer).await.map_err(SignInFailure::Reach)?;
     let key =
         select_key(&jwks, header.kid.as_deref()).and_then(|jwk| decoding_key(&header.alg, jwk));
@@ -201,9 +204,22 @@ async fn checked(reach: &Reach, id_token: &str, grant: &Grant<'_>) -> Result<(),
     validation.set_issuer(&[issuer]);
     validation.set_audience(&[grant.client_id]);
     validation.set_required_spec_claims(&["exp", "iss", "aud"]);
-    let claims = decode::<Claims>(id_token, &key, &validation).map_err(|_| Refusal::Refused)?;
+    let claims = decode::<Claims>(id_token, &key, &validation).map_err(unverified)?;
     let same = claims.claims.nonce.as_deref() == Some(grant.nonce);
     Ok(same.then_some(()).ok_or(Refusal::Refused)?)
+}
+
+/// OpenAI's answer did not have the expected shape. Only the kind of fault is logged: the answer
+/// holds tokens, and the fault's own text can quote them.
+fn unreadable(error: serde_json::Error) -> Failure {
+    tracing::debug!(fault = ?error.classify(), "OpenAI's sign-in answer could not be read");
+    Failure::Answer
+}
+
+/// The ID token did not pass its checks. The kind says which check, and holds none of the token.
+fn unverified(error: jsonwebtoken::errors::Error) -> Refusal {
+    tracing::debug!(kind = ?error.kind(), "a ChatGPT ID token was refused");
+    Refusal::Refused
 }
 
 async fn keys(reach: &Reach, issuer: &str) -> Result<Jwks, Failure> {
@@ -213,5 +229,5 @@ async fn keys(reach: &Reach, issuer: &str) -> Result<Jwks, Failure> {
         network: Network::Trusted,
     };
     let answer = reach.get_json(&to, HeaderMap::new()).await?;
-    serde_json::from_value(answer).map_err(|_| Failure::Answer)
+    serde_json::from_value(answer).map_err(unreadable)
 }

@@ -84,6 +84,12 @@ fn bound_readings<'a>(
     readings
 }
 
+/// Home Assistant did not give its readings. Which failure it was goes to the log.
+fn unavailable(error: client::Error) -> ApiError {
+    tracing::warn!(reason = error.reason(), "climate readings were not read");
+    ApiError::Unavailable("Home Assistant climate readings are unavailable.")
+}
+
 async fn readings(
     State(app): State<Sensors>,
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
@@ -110,7 +116,7 @@ async fn readings(
     }
     let states = client::device_readings(&saved.credentials)
         .await
-        .map_err(|_| ApiError::Unavailable("Home Assistant climate readings are unavailable."))?;
+        .map_err(unavailable)?;
     let current: HashSet<_> = bindings(&app, &saved)
         .await
         .map_err(internal("verify place sensors"))?

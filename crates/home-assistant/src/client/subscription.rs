@@ -30,7 +30,7 @@ impl Subscription {
             Ok(Self(socket))
         })
         .await
-        .map_err(|_| Error::Unreachable)?
+        .map_err(|_elapsed| Error::Unreachable)?
     }
 
     pub(crate) async fn listen(mut self, mut changed: impl FnMut(&str)) -> Result<(), Error> {
@@ -47,7 +47,7 @@ impl Subscription {
                 self.read(Some(id), &mut changed).await
             })
             .await
-            .map_err(|_| Error::HeartbeatTimedOut)??;
+            .map_err(|_elapsed| Error::HeartbeatTimedOut)??;
         }
     }
 

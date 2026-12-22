@@ -25,7 +25,7 @@ const NAME_LIMIT: usize = 80;
 
 /// An entry and its name, trimmed, as a settings list takes them, or what is wrong with them.
 pub fn checked(network: &str, name: &str) -> Result<(String, String), Failure> {
-    let network = entry(network).map_err(Failure::Refused)?;
+    let network = entry(network).map_err(|wrong| Failure::Refused(wrong.message()))?;
     let name = name.trim();
     if name.is_empty() {
         return Err(Failure::Refused("Say what is at this address.".into()));
@@ -40,12 +40,33 @@ pub fn checked(network: &str, name: &str) -> Result<(String, String), Failure> {
 
 /// An entry of a settings list that overlaps another one, and whether it holds all of it, named
 /// for a refusal.
-#[derive(sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Overlap {
     pub name: String,
     pub shown: String,
     pub covers: bool,
     pub ours: String,
+}
+
+/// What kept an entry out, as the list is when the refusal is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InTheWay {
+    /// The entry in the way was removed since.
+    Gone,
+    /// The entry in the way holds all of ours.
+    Covers(Overlap),
+    /// Ours would hold the entry in the way, or part of it.
+    Inside(Overlap),
+}
+
+impl From<Option<Overlap>> for InTheWay {
+    fn from(found: Option<Overlap>) -> Self {
+        match found {
+            None => Self::Gone,
+            Some(overlap) if overlap.covers => Self::Covers(overlap),
+            Some(overlap) => Self::Inside(overlap),
+        }
+    }
 }
 
 /// The oldest entry of `table`, a list with `name` and `network` columns, that overlaps any of
@@ -77,7 +98,7 @@ pub fn refused_by(error: &sqlx::Error) -> Option<&str> {
 pub struct Refusal {
     pub constraint: &'static str,
     pub table: &'static str,
-    pub says: fn(Option<Overlap>) -> Failure,
+    pub says: fn(InTheWay) -> Failure,
 }
 
 /// Adds an entry to `table` (a settings list with `id`, `network`, `name`, `created_at` and the
@@ -131,7 +152,7 @@ pub async fn refused(
         return error.into();
     };
     match overlap(pool, refusal.table, networks).await {
-        Ok(found) => (refusal.says)(found),
+        Ok(found) => (refusal.says)(found.into()),
         Err(error) => error.into(),
     }
 }
@@ -176,24 +197,44 @@ impl Network {
     }
 }
 
+/// Why what was typed is not an entry.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotAnEntry {
+    /// Nothing was typed.
+    Missing,
+    /// What was typed, which is neither an address nor a range.
+    Wrong(String),
+}
+
+impl NotAnEntry {
+    /// What to tell the person who typed it.
+    pub fn message(&self) -> String {
+        match self {
+            Self::Missing => "Give the address.".into(),
+            Self::Wrong(text) => format!(
+                "{text} is not an address. Write one such as 192.168.1.42, or a range such as \
+                 192.168.1.40/29."
+            ),
+        }
+    }
+}
+
 /// An entry as Postgres reads it into a `cidr`, once `network()` clears its host bits: one address
 /// is a range of one. An IPv4 address written as IPv6 is read as IPv4.
-pub fn entry(text: &str) -> Result<String, String> {
+pub fn entry(text: &str) -> Result<String, NotAnEntry> {
     let text = text.trim();
     if text.is_empty() {
-        return Err("Give the address.".into());
+        return Err(NotAnEntry::Missing);
     }
-    let wrong = || {
-        format!(
-            "{text} is not an address. Write one such as 192.168.1.42, or a range such as \
-             192.168.1.40/29."
-        )
-    };
+    let wrong = || NotAnEntry::Wrong(text.to_string());
     let (address, prefix) = match text.split_once('/') {
         Some((address, prefix)) => (address, Some(prefix)),
         None => (text, None),
     };
-    let written = address.trim().parse::<IpAddr>().map_err(|_| wrong())?;
+    let written = address
+        .trim()
+        .parse::<IpAddr>()
+        .map_err(|_not_an_address| wrong())?;
     let most = if written.is_ipv4() { 32 } else { 128 };
     let prefix = match prefix {
         None => most,
@@ -246,8 +287,9 @@ mod tests {
         assert_eq!(entry("::ffff:192.168.1.42").unwrap(), "192.168.1.42/32");
         assert_eq!(entry("::ffff:192.168.1.42/128").unwrap(), "192.168.1.42/32");
         assert_eq!(entry("::ffff:192.168.1.0/120").unwrap(), "192.168.1.0/24");
-        assert!(
-            entry("::ffff:192.168.1.0/64").is_err(),
+        assert_eq!(
+            entry("::ffff:192.168.1.0/64"),
+            Err(NotAnEntry::Wrong("::ffff:192.168.1.0/64".to_string())),
             "wider than IPv4 itself"
         );
         assert_eq!(
@@ -257,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn what_is_not_an_address_is_refused_with_an_example() {
+    fn what_is_not_an_address_is_refused_naming_what_was_typed() {
         for text in [
             "printer.local",
             "192.168.1",
@@ -266,10 +308,28 @@ mod tests {
             "192.168.1.0/x",
             "192.168.1.0/-1",
         ] {
-            let refused = entry(text).unwrap_err();
-            assert!(refused.contains("192.168.1.40/29"), "{text}: {refused}");
+            assert_eq!(entry(text), Err(NotAnEntry::Wrong(text.to_string())));
         }
-        assert_eq!(entry("  ").unwrap_err(), "Give the address.");
+        assert_eq!(entry("  "), Err(NotAnEntry::Missing));
+    }
+
+    #[test]
+    fn what_is_in_the_way_is_told_apart_by_whether_it_is_there_and_which_holds_the_other() {
+        let found = |covers| Overlap {
+            name: "Lab".into(),
+            shown: "10.0.0.0/8".into(),
+            covers,
+            ours: "10.1.2.3".into(),
+        };
+        assert_eq!(InTheWay::from(None), InTheWay::Gone);
+        assert_eq!(
+            InTheWay::from(Some(found(true))),
+            InTheWay::Covers(found(true))
+        );
+        assert_eq!(
+            InTheWay::from(Some(found(false))),
+            InTheWay::Inside(found(false))
+        );
     }
 
     #[test]

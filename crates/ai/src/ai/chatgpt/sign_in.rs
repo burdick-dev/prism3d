@@ -145,7 +145,7 @@ impl Refusal {
 
 /// The code and state in the address the person pasted. A sign-in the person declined is refused.
 pub fn callback(pasted: &str) -> Result<Callback, Refusal> {
-    let url = Url::parse(pasted.trim()).map_err(|_| Refusal::WrongAddress)?;
+    let url = Url::parse(pasted.trim()).map_err(|_not_an_address| Refusal::WrongAddress)?;
     let found = |name: &str| {
         url.query_pairs()
             .find(|(key, _)| key == name)

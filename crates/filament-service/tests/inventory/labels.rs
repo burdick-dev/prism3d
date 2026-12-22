@@ -40,7 +40,13 @@ async fn a_spools_label_opens_the_spool_by_its_short_link_and_saves_under_its_co
         .await;
     assert_eq!(view.status(), 200);
     assert_eq!(header(&view, "content-type"), "image/png");
-    assert!(header(&view, "content-disposition").starts_with("inline"));
+    assert_eq!(
+        header(&view, "content-disposition"),
+        format!(
+            "inline; filename=\"spool-{}-label.png\"",
+            code.to_lowercase()
+        )
+    );
     let png = view.bytes().await.expect("bytes");
     assert_eq!(
         scan(&png),

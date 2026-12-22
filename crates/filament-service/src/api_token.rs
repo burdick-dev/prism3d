@@ -50,7 +50,28 @@ enum Refusal {
     InvalidRequest(&'static str),
     UnsupportedGrantType,
     InvalidClient,
-    InvalidScope(String),
+    InvalidScope(WrongScope),
+}
+
+/// What is wrong with the scopes a grant asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum WrongScope {
+    /// It names something that is not a scope.
+    Unknown(String),
+    /// It asks for none.
+    Empty,
+    /// It names a scope the client does not have.
+    NotAllowed(String),
+}
+
+impl WrongScope {
+    fn description(&self) -> String {
+        match self {
+            Self::Unknown(unknown) => format!("{unknown} is not a scope."),
+            Self::Empty => "Ask for at least one scope, or leave scope out.".into(),
+            Self::NotAllowed(scope) => format!("This client may not ask for {scope}."),
+        }
+    }
 }
 
 impl IntoResponse for Refusal {
@@ -67,9 +88,11 @@ impl IntoResponse for Refusal {
                 Some("Only the client_credentials grant is offered.".to_string()),
             ),
             Self::InvalidClient => (StatusCode::UNAUTHORIZED, "invalid_client", None),
-            Self::InvalidScope(description) => {
-                (StatusCode::BAD_REQUEST, "invalid_scope", Some(description))
-            }
+            Self::InvalidScope(wrong) => (
+                StatusCode::BAD_REQUEST,
+                "invalid_scope",
+                Some(wrong.description()),
+            ),
         };
         let body = json!({ "error": error, "error_description": description });
         unstored((status, Json(body)).into_response())
@@ -134,16 +157,12 @@ fn granted(asked: Option<&str>, allowed: Vec<String>) -> Result<Vec<String>, Ref
         return Ok(allowed);
     };
     let scopes = parse_scopes(asked.split(' ').filter(|scope| !scope.is_empty()))
-        .map_err(|unknown| Refusal::InvalidScope(format!("{unknown} is not a scope.")))?;
+        .map_err(|unknown| Refusal::InvalidScope(WrongScope::Unknown(unknown)))?;
     if scopes.is_empty() {
-        return Err(Refusal::InvalidScope(
-            "Ask for at least one scope, or leave scope out.".into(),
-        ));
+        return Err(Refusal::InvalidScope(WrongScope::Empty));
     }
     match scopes.iter().find(|scope| !allowed.contains(scope)) {
-        Some(scope) => Err(Refusal::InvalidScope(format!(
-            "This client may not ask for {scope}."
-        ))),
+        Some(scope) => Err(Refusal::InvalidScope(WrongScope::NotAllowed(scope.clone()))),
         None => Ok(scopes),
     }
 }
@@ -181,7 +200,15 @@ async fn issue(state: &AppState, grant: Grant) -> Result<Result<Response, Refusa
 #[cfg(test)]
 mod tests {
     use super::Refusal;
+    use super::WrongScope;
     use super::granted;
+
+    fn refused(asked: &str, allowed: &[String]) -> WrongScope {
+        match granted(Some(asked), allowed.to_vec()) {
+            Err(Refusal::InvalidScope(wrong)) => wrong,
+            other => panic!("not an invalid scope: {other:?}"),
+        }
+    }
 
     fn owned(scopes: &[&str]) -> Vec<String> {
         scopes.iter().map(|scope| (*scope).to_string()).collect()
@@ -195,17 +222,14 @@ mod tests {
             granted(Some("condition:write"), allowed.clone()).unwrap(),
             owned(&["condition:write"])
         );
-        assert!(matches!(
-            granted(Some("places:write"), allowed.clone()),
-            Err(Refusal::InvalidScope(description)) if description.contains("places:write")
-        ));
-        assert!(matches!(
-            granted(Some("spools:admin"), allowed.clone()),
-            Err(Refusal::InvalidScope(_))
-        ));
-        assert!(matches!(
-            granted(Some(" "), allowed),
-            Err(Refusal::InvalidScope(_))
-        ));
+        assert_eq!(
+            refused("places:write", &allowed),
+            WrongScope::NotAllowed("places:write".to_string())
+        );
+        assert_eq!(
+            refused("spools:admin", &allowed),
+            WrongScope::Unknown("spools:admin".to_string())
+        );
+        assert_eq!(refused(" ", &allowed), WrongScope::Empty);
     }
 }

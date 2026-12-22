@@ -9,14 +9,19 @@ use qrcode::QrCode;
 use ttf_parser::Face;
 
 use super::Label;
+use super::Undrawn;
 use super::render::FONTS;
 
 pub(super) const WIDTH: u32 = 320;
 pub(super) const HEIGHT: u32 = 240;
-const SIDE: f64 = 12.0;
+/// The side margin as a whole number of dots, for the QR code's corner.
+const SIDE_DOTS: u32 = 12;
+// A u32 always fits an f64; `From` cannot be called in a constant.
+const SIDE: f64 = SIDE_DOTS as f64;
 const TOP: f64 = 10.0;
 /// The bottom of the slots and the QR code.
-const BOTTOM: f64 = 230.0;
+const BOTTOM_DOTS: u32 = 230;
+const BOTTOM: f64 = BOTTOM_DOTS as f64;
 const GAP: f64 = 4.0;
 /// The largest square the QR code may fill.
 const QR_BOX: u32 = 92;
@@ -87,7 +92,7 @@ pub(super) fn page() -> String {
 
 /// The label as an SVG 40 mm wide and 30 mm high, its text still text. A link too long for a QR
 /// code the printer can draw sharply is an error: a label must never print without its code.
-pub fn svg(label: &Label) -> Result<String, String> {
+pub fn svg(label: &Label) -> Result<String, Undrawn> {
     let mut out = page();
     let inner = f64::from(WIDTH) - 2.0 * SIDE;
     top(&mut out, label, inner);
@@ -102,7 +107,7 @@ pub fn svg(label: &Label) -> Result<String, String> {
     let at = (SIDE + 6.0, bar + 3.0 + BAR.ascent());
     text(&mut out, at, BAR, &material, Ink::OnBar);
     color(&mut out, label, bar + bar_height + GAP, inner);
-    let corner = (WIDTH - SIDE as u32, BOTTOM as u32);
+    let corner = (WIDTH - SIDE_DOTS, BOTTOM_DOTS);
     let qr_left = qr(&mut out, &label.link, QR_BOX, corner)?;
     slots(&mut out, label, qr_left - 8.0 - SIDE);
     out.push_str("</svg>");
@@ -157,8 +162,8 @@ fn slots(out: &mut String, label: &Label, room: f64) {
         .fold(0.0, f64::max);
     let column = widest.min(room / 2.0);
     let value_x = SIDE + column + SLOT_GAP;
-    for (row, (name, value)) in label.slots.iter().enumerate() {
-        let baseline = first + row as f64 * (SLOT.line() + 2.0) + SLOT.ascent();
+    for (row, (name, value)) in (0_u32..).zip(&label.slots) {
+        let baseline = first + f64::from(row) * (SLOT.line() + 2.0) + SLOT.ascent();
         let name = fit(name, SLOT, column);
         text(out, (SIDE, baseline), SLOT, &name, Ink::Start);
         let value = fit(value, VALUE, room - column - SLOT_GAP);
@@ -175,9 +180,10 @@ pub(super) fn qr(
     link: &str,
     room: u32,
     corner: (u32, u32),
-) -> Result<f64, String> {
-    let too_long = || format!("the label's link is too long for its QR code: {link}");
-    let code = QrCode::with_error_correction_level(link, EcLevel::M).map_err(|_| too_long())?;
+) -> Result<f64, Undrawn> {
+    let too_long = || Undrawn::LinkTooLong(link.to_owned());
+    let code = QrCode::with_error_correction_level(link, EcLevel::M)
+        .map_err(|_too_much_data| too_long())?;
     let modules = u32::try_from(code.width()).unwrap_or(u32::MAX).max(1);
     let dot = room / modules;
     if dot < 2 {
@@ -188,25 +194,30 @@ pub(super) fn qr(
     let top = corner.1 - size;
     let colors = code.to_colors();
     let mut path = String::new();
-    for (row, line) in colors.chunks(modules as usize).enumerate() {
-        let y = top + row as u32 * dot;
-        let mut column = 0;
-        while column < line.len() {
-            if line[column] != Module::Dark {
-                column += 1;
-                continue;
-            }
-            let start = column;
-            while column < line.len() && line[column] == Module::Dark {
-                column += 1;
-            }
-            let x = left + start as u32 * dot;
-            let run = (column - start) as u32 * dot;
+    for (row, line) in (0_u32..).zip(colors.chunks(modules as usize)) {
+        let y = top + row * dot;
+        for (start, squares) in dark_runs(line) {
+            let x = left + start * dot;
+            let run = squares * dot;
             let _ = write!(path, "M{x} {y}h{run}v{dot}h-{run}z");
         }
     }
     let _ = write!(out, "<path d=\"{path}\" shape-rendering=\"crispEdges\"/>");
     Ok(f64::from(left))
+}
+
+/// Each unbroken run of dark squares in one row of a QR code: where it starts, and how many
+/// squares long it is.
+fn dark_runs(line: &[Module]) -> impl Iterator<Item = (u32, u32)> {
+    let mut next = 0_u32;
+    line.chunk_by(|left, right| left == right)
+        .filter_map(move |run| {
+            // A QR code is at most 177 squares across.
+            let squares = u32::try_from(run.len()).unwrap_or(u32::MAX);
+            let start = next;
+            next = next.saturating_add(squares);
+            (run.first() == Some(&Module::Dark)).then_some((start, squares))
+        })
 }
 
 pub(super) fn text(out: &mut String, at: (f64, f64), font: Font, content: &str, ink: Ink) {

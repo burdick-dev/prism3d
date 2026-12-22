@@ -36,7 +36,10 @@ impl Core {
             .redirect(reqwest::redirect::Policy::none())
             .timeout(TIMEOUT)
             .build()
-            .map_err(|_| "Could not initialize the Supervisor client")?;
+            .map_err(|error| {
+                tracing::error!(%error, "the Supervisor client could not be built");
+                "Could not initialize the Supervisor client"
+            })?;
         Ok(Self {
             http,
             token: token.into(),
@@ -70,7 +73,7 @@ impl Core {
             Ok(())
         })
         .await
-        .map_err(|_| UNAVAILABLE)?
+        .map_err(|_elapsed| UNAVAILABLE)?
     }
 
     async fn check_version(&self) -> Result<(), StatusCode> {
@@ -80,18 +83,18 @@ impl Core {
             .bearer_auth(self.token.as_ref())
             .send()
             .await
-            .map_err(|_| UNAVAILABLE)?;
+            .map_err(unanswered)?;
         if response.status() != StatusCode::OK {
             return Err(UNAVAILABLE);
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| UNAVAILABLE)? {
+        while let Some(chunk) = response.chunk().await.map_err(unanswered)? {
             if bytes.len() + chunk.len() > LIMIT {
                 return Err(UNAVAILABLE);
             }
             bytes.extend_from_slice(&chunk);
         }
-        let info: Info = serde_json::from_slice(&bytes).map_err(|_| UNAVAILABLE)?;
+        let info: Info = serde_json::from_slice(&bytes).map_err(unread)?;
         if info.result != "ok" || !supported(&info.data.supervisor) {
             return Err(UNAVAILABLE);
         }
@@ -105,7 +108,7 @@ impl Core {
             .max_frame_size(Some(LIMIT));
         let (mut socket, _) = connect_async_with_config(url, Some(config), false)
             .await
-            .map_err(|_| UNAVAILABLE)?;
+            .map_err(unanswered)?;
         expect(&mut socket, "auth_required").await?;
         let auth = json!({"type":"auth","access_token":self.token.as_ref()});
         send(&mut socket, auth).await?;
@@ -124,18 +127,30 @@ impl Core {
     }
 }
 
+/// The Supervisor or Core did not answer. Why goes to the log; neither error holds the token.
+fn unanswered(error: impl std::fmt::Display) -> StatusCode {
+    tracing::debug!(%error, "the Supervisor did not answer");
+    UNAVAILABLE
+}
+
+/// An answer of the wrong shape. Only the kind of fault is logged, not the answer.
+fn unread(error: serde_json::Error) -> StatusCode {
+    tracing::debug!(fault = ?error.classify(), "the Supervisor's answer could not be read");
+    UNAVAILABLE
+}
+
 async fn send(socket: &mut Socket, value: serde_json::Value) -> Result<(), StatusCode> {
     socket
         .send(Message::text(value.to_string()))
         .await
-        .map_err(|_| UNAVAILABLE)
+        .map_err(unanswered)
 }
 
 async fn receive<T: serde::de::DeserializeOwned>(socket: &mut Socket) -> Result<T, StatusCode> {
     let Some(Ok(Message::Text(text))) = socket.next().await else {
         return Err(UNAVAILABLE);
     };
-    serde_json::from_str(&text).map_err(|_| UNAVAILABLE)
+    serde_json::from_str(&text).map_err(unread)
 }
 
 async fn expect(socket: &mut Socket, expected: &str) -> Result<(), StatusCode> {

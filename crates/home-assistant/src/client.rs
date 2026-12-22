@@ -65,10 +65,10 @@ pub(super) fn workshop_url(input: &str) -> Option<String> {
 pub(super) async fn check(connection: &Connection) -> Result<(), Error> {
     let mut socket = timeout(DEADLINE, authenticate(connection))
         .await
-        .map_err(|_| Error::Unreachable)??;
+        .map_err(|_elapsed| Error::Unreachable)??;
     let result = timeout(PONG_DEADLINE, exchange_ping(&mut socket, 1))
         .await
-        .map_err(|_| Error::HeartbeatTimedOut)?;
+        .map_err(|_elapsed| Error::HeartbeatTimedOut)?;
     // Send a close frame if ready, but do not wait for the peer after the check.
     let _ = socket.close(None).now_or_never();
     result
@@ -116,7 +116,7 @@ pub async fn discover(connection: &Connection) -> Result<Vec<Device>, Error> {
         Ok(registry.into_devices())
     })
     .await
-    .map_err(|_| Error::Unreachable)?
+    .map_err(|_elapsed| Error::Unreachable)?
 }
 
 pub async fn device_readings(connection: &Connection) -> Result<DeviceReadings, Error> {
@@ -127,7 +127,7 @@ pub async fn device_readings(connection: &Connection) -> Result<DeviceReadings, 
         Ok(entities.into_device_readings(states))
     })
     .await
-    .map_err(|_| Error::Unreachable)?
+    .map_err(|_elapsed| Error::Unreachable)?
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -176,7 +176,7 @@ impl VerifiedSwitch {
                 }))
         })
         .await
-        .map_err(|_| Error::Unreachable)?
+        .map_err(|_elapsed| Error::Unreachable)?
     }
 
     pub fn entity_id(&self) -> &str {
@@ -211,7 +211,7 @@ impl SwitchCommand {
             successful_reply::<Value>(&mut self.0, SWITCH_COMMAND_ID),
         )
         .await
-        .map_err(|_| Error::Unreachable)?
+        .map_err(|_elapsed| Error::Unreachable)?
         .map(drop)
     }
 }
@@ -228,13 +228,16 @@ async fn authenticate(connection: &Connection) -> Result<Socket, Error> {
     let token = match &connection.auth {
         super::store::Auth::Manual(token) => token,
         super::store::Auth::Supervisor(ingress) => {
-            return ingress.core_socket().await.map_err(|_| Error::Unreachable);
+            return ingress
+                .core_socket()
+                .await
+                .map_err(|_status| Error::Unreachable);
         }
     };
-    let mut url =
-        Url::parse(&format!("{}/api/websocket", connection.url)).map_err(|_| Error::Unreachable)?;
+    let mut url = Url::parse(&format!("{}/api/websocket", connection.url))
+        .map_err(|_not_an_address| Error::Unreachable)?;
     let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
-    url.set_scheme(scheme).map_err(|_| Error::Unreachable)?;
+    url.set_scheme(scheme).map_err(|()| Error::Unreachable)?;
     let (mut socket, _) = connect_async(url.as_str()).await.map_err(upgrade_error)?;
     let ready: Auth = receive(&mut socket).await?;
     if ready.kind != "auth_required" {
@@ -307,17 +310,29 @@ async fn send(socket: &mut Socket, value: Value) -> Result<(), Error> {
     socket
         .send(Message::Text(value.to_string().into()))
         .await
-        .map_err(|_| Error::Unreachable)
+        .map_err(dropped)
+}
+
+/// The socket failed after it was open. Why goes to the log; the caller retries either way.
+fn dropped(error: WebSocketError) -> Error {
+    tracing::debug!(%error, "the Home Assistant socket failed");
+    Error::Unreachable
+}
+
+/// A message that is not the reply asked for. Only the kind of fault is logged, not the message.
+fn unread(error: serde_json::Error) -> Error {
+    tracing::debug!(fault = ?error.classify(), "a Home Assistant reply could not be read");
+    Error::UnexpectedReply
 }
 
 async fn receive<T: for<'de> Deserialize<'de>>(socket: &mut Socket) -> Result<T, Error> {
     while let Some(message) = socket.next().await {
-        match message.map_err(|_| Error::Unreachable)? {
+        match message.map_err(dropped)? {
             Message::Text(text) => {
-                return serde_json::from_str(&text).map_err(|_| Error::UnexpectedReply);
+                return serde_json::from_str(&text).map_err(unread);
             }
             // Reading queues the protocol-level pong; flush it even if no JSON command is pending.
-            Message::Ping(_) => socket.flush().await.map_err(|_| Error::Unreachable)?,
+            Message::Ping(_) => socket.flush().await.map_err(dropped)?,
             Message::Pong(_) => continue,
             Message::Close(_) => {
                 // Try to flush the queued close acknowledgment without delaying disconnect.

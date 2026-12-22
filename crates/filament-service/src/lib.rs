@@ -41,6 +41,7 @@ mod mode;
 mod moving;
 pub mod my_spools;
 mod network;
+mod number;
 mod one_spool;
 mod place_climate;
 mod place_edit;
@@ -60,6 +61,7 @@ mod spool_name;
 mod spoolman;
 mod spools;
 mod standalone;
+mod start_error;
 mod tag_links;
 mod tags;
 mod tailscale;
@@ -82,11 +84,13 @@ use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+pub use catalog::{CatalogRefused, check as check_catalog};
 pub use failure::Failure;
 pub use ingress::{HomeAssistant, start_home_assistant};
 pub use migrations::{MIGRATION_HISTORY, migrate, migrate_home_assistant, migrate_standalone};
 pub use mode::Mode;
 pub use standalone::{LocalConfig, permissions_command};
+pub use start_error::StartError;
 
 /// What every request handler shares.
 #[derive(Clone)]
@@ -143,7 +147,7 @@ impl Settings {
         let bind = match lookup("FILAMENT_BIND") {
             Some(value) => value
                 .parse()
-                .map_err(|_| "FILAMENT_BIND must be an ip:port address")?,
+                .map_err(|_not_an_address| "FILAMENT_BIND must be an ip:port address")?,
             None if mode == Mode::Standalone => SocketAddr::from(([127, 0, 0, 1], 8080)),
             None if mode == Mode::HomeAssistant => SocketAddr::from(([0, 0, 0, 0], 8099)),
             None => DEFAULT_BIND,
@@ -180,7 +184,7 @@ async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
 }
 
 /// Only the bundle may start without a local deployment key.
-pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String> {
+pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), StartError> {
     match settings.mode {
         Mode::Standalone => {
             return Err("standalone Filament requires local sign-in configuration".into());
@@ -200,7 +204,7 @@ pub async fn start_with_identity(
     settings: &Settings,
     key: SessionKey,
     providers: Vec<Provider>,
-) -> Result<(TcpListener, Router), String> {
+) -> Result<(TcpListener, Router), StartError> {
     start_standalone(
         settings,
         LocalConfig {
@@ -217,7 +221,7 @@ pub async fn start_with_identity(
 pub async fn start_standalone(
     settings: &Settings,
     config: LocalConfig,
-) -> Result<(TcpListener, Router), String> {
+) -> Result<(TcpListener, Router), StartError> {
     if settings.mode != Mode::Standalone {
         return Err("bundled Filament uses Prism3D sign-in".into());
     }
@@ -227,11 +231,11 @@ pub async fn start_standalone(
 }
 
 /// Finish migrations and load the catalog before accepting any requests.
-async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), String> {
+async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), StartError> {
     let catalog = catalog::load(&settings.catalog)?;
     let pool = PgPool::connect(&settings.database_url)
         .await
-        .map_err(|error| format!("database connection failed: {error}"))?;
+        .map_err(StartError::Database)?;
     match settings.mode {
         Mode::Bundled => {
             workshop_tables_exist(&pool).await?;
@@ -240,12 +244,12 @@ async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), String>
         Mode::Standalone => migrate_standalone(&pool).await,
         Mode::HomeAssistant => migrate_home_assistant(&pool).await,
     }
-    .map_err(|error| format!("database migration failed: {error}"))?;
+    .map_err(StartError::Migration)?;
     let refreshed = details::refresh(&pool, &catalog).await?;
     tracing::info!(refreshed, "spool details refreshed from the catalog");
     let listener = TcpListener::bind(settings.bind)
         .await
-        .map_err(|error| format!("bind failed: {error}"))?;
+        .map_err(StartError::Bind)?;
     if settings.mode.has_printers() {
         tokio::spawn(printer_moves::watch(pool.clone()));
     }
@@ -261,7 +265,7 @@ async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), String>
         .connect_lazy_with((*pool.connect_options()).clone());
     let listening = changes::listen(&listener_pool)
         .await
-        .map_err(|error| format!("listening for changes failed: {error}"))?;
+        .map_err(StartError::Listening)?;
     tokio::spawn(changes::watch(listener_pool, changes.clone(), listening));
     let state = AppState {
         mode: settings.mode,
@@ -274,37 +278,15 @@ async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), String>
     Ok((listener, state))
 }
 
-/// Opens the catalog in `folder` as startup does, and refuses a missing one, or one with an
-/// erratum the filament page could not read, which startup would skip. The image build runs
-/// it, so an image never carries a catalog the service would refuse. Answers what it holds.
-pub fn check_catalog(folder: &Path) -> Result<String, String> {
-    let catalog = Catalog::open(folder)
-        .map_err(|error| format!("filament catalog unreadable: {error}"))?
-        .ok_or_else(|| format!("no filament catalog in {}", folder.display()))?;
-    // A running service skips an erratum it could not read; an image never carries one.
-    catalog
-        .check_errata()
-        .map_err(|error| format!("filament catalog unreadable: {error}"))?;
-    let overview = catalog
-        .overview()
-        .map_err(|error| format!("filament catalog unreadable: {error}"))?;
-    Ok(format!(
-        "filament catalog {}: {} filaments from {} brands",
-        overview.version.unwrap_or("without a version"),
-        overview.filament_count,
-        overview.brand_count
-    ))
-}
-
 /// Reads the settings, starts, and serves until the server stops.
-pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), String> {
+pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartError> {
     let settings = Settings::from_lookup(&lookup)?;
     let (listener, router) = match settings.mode {
         Mode::Bundled => start(&settings).await?,
         Mode::Standalone => start_standalone(&settings, standalone::configuration(lookup)?).await?,
         Mode::HomeAssistant => return ingress::run(&settings, lookup).await,
     };
-    serve(listener, router).await
+    Ok(serve(listener, router).await?)
 }
 
 /// Answers requests until the server stops.

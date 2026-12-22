@@ -43,22 +43,55 @@ impl Source {
 /// Why a file was not read, in words a person can act on, naming the row when one row is at
 /// fault.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Refused(String);
+pub struct Refused {
+    fault: Fault,
+    words: String,
+}
+
+/// What is wrong with a refused file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// The file is larger than an export can be.
+    TooLarge,
+    /// The file holds nothing.
+    Empty,
+    /// The JSON is not a list of spools.
+    NotAList,
+    /// The file lacks the columns the source's export has.
+    NotThisExport,
+    /// The file lists more spools than one import takes.
+    TooManySpools,
+    /// A row or one of its values does not read.
+    Row,
+}
 
 impl Refused {
+    /// A refusal of one row or value.
     pub(crate) fn new(words: impl Into<String>) -> Self {
-        Self(words.into())
+        Self::of(Fault::Row, words)
+    }
+
+    pub(crate) fn of(fault: Fault, words: impl Into<String>) -> Self {
+        Self {
+            fault,
+            words: words.into(),
+        }
+    }
+
+    /// What is wrong with the file.
+    pub fn fault(&self) -> Fault {
+        self.fault
     }
 
     /// The words.
     pub fn message(&self) -> &str {
-        &self.0
+        &self.words
     }
 }
 
 impl fmt::Display for Refused {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.words)
     }
 }
 

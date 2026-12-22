@@ -6,15 +6,14 @@ use std::path::PathBuf;
 use filament::catalog::Catalog;
 use sqlx::PgPool;
 
+/// The page of the build, marked for the bundled host as Vite writes it.
+pub(super) const INDEX: &str = r#"<!doctype html><html data-filament-host="bundled"><title>Filament · Prism3D</title><div id="root"></div></html>"#;
+
 /// A build as Vite writes it: the page, and its hashed assets.
 pub(super) fn build() -> PathBuf {
     let root = std::env::temp_dir().join(format!("filament-web-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(root.join("assets")).expect("assets");
-    std::fs::write(
-        root.join("index.html"),
-        r#"<!doctype html><html data-filament-host="bundled"><title>Filament · Prism3D</title><div id="root"></div></html>"#,
-    )
-    .expect("page");
+    std::fs::write(root.join("index.html"), INDEX).expect("page");
     std::fs::write(root.join("assets/app-1a2b.js"), "console.log('filament')").expect("script");
     root
 }
@@ -46,6 +45,13 @@ async fn get(address: &str, path: &str) -> (u16, String, String) {
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
         .to_string();
+    // The media type alone, without its parameters such as the character set.
+    let kind = kind
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
     (status, kind, response.text().await.expect("body"))
 }
 
@@ -61,13 +67,12 @@ async fn every_page_of_the_app_is_its_index_and_assets_are_files() {
     ] {
         let (status, kind, body) = get(&address, page).await;
         assert_eq!(status, 200, "{page}");
-        assert!(kind.starts_with("text/html"), "{page}: {kind}");
-        assert!(body.contains(r#"data-filament-host="bundled""#), "{page}");
-        assert!(body.contains("<title>Filament · Prism3D</title>"), "{page}");
+        assert_eq!(kind, "text/html", "{page}");
+        assert_eq!(body, INDEX, "{page}");
     }
     let (status, kind, body) = get(&address, "/filament/assets/app-1a2b.js").await;
     assert_eq!((status, body.as_str()), (200, "console.log('filament')"));
-    assert!(kind.contains("javascript"), "{kind}");
+    assert_eq!(kind, "text/javascript");
 
     // A missing asset is not the page, so a stale tab fails loudly instead of running HTML.
     assert_eq!(get(&address, "/filament/assets/gone.js").await.0, 404);

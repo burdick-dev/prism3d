@@ -116,11 +116,10 @@ fn the_native_providers_are_reached_over_https_within_limits() {
         reach.endpoints.xai,
         reach.endpoints.chatgpt_auth,
     ];
-    assert!(
-        endpoints
-            .iter()
-            .all(|endpoint| endpoint.starts_with("https://"))
-    );
+    for endpoint in endpoints {
+        let url = reqwest::Url::parse(&endpoint).expect("an address");
+        assert_eq!(url.scheme(), "https", "{endpoint}");
+    }
     assert_eq!(reach.timeout.as_secs(), 30);
     assert_eq!(reach.most_bytes, 8 * 1024 * 1024);
 }

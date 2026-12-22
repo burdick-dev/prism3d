@@ -127,7 +127,7 @@ pub async fn authorize(
     }
     let access = permissions::current(state, headers)
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(unread("reading the caller's permissions"))?
         .ok_or(StatusCode::UNAUTHORIZED)?;
     if matches!(target, Target::Clients) && !access.allows(permissions::Action::Administer) {
         return Err(StatusCode::FORBIDDEN);
@@ -152,7 +152,15 @@ pub async fn admitted(state: &AppState, headers: &HeaderMap) -> Result<bool, Sta
 async fn sign_in_required(state: &AppState) -> Result<bool, StatusCode> {
     super::policy::required(&state.pool)
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(unread("reading the sign-in policy"))
+}
+
+/// For `map_err`: logs that `what` failed and answers 500.
+fn unread<E: std::fmt::Display>(what: &'static str) -> impl FnOnce(E) -> StatusCode {
+    move |error| {
+        tracing::error!(%error, "{what} failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    }
 }
 
 /// The caller's profile: its session's, while that profile exists and keeps the way in the session

@@ -4,6 +4,8 @@
 
 use crate::support;
 
+use filament::import::Source;
+use filament::import::read;
 use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
@@ -185,11 +187,8 @@ async fn a_file_the_reader_cannot_read_is_refused_in_its_words() {
         .post(PREVIEW, json!({ "source": "spoolman", "file": FILE }))
         .await;
     assert_eq!(status, 422, "{body}");
-    let error = body["error"].as_str().expect("error");
-    assert!(
-        error.contains("not a spool export from Spoolman"),
-        "{error}"
-    );
+    let refusal = read(Source::Spoolman, FILE.as_bytes()).expect_err("the reader refuses the file");
+    assert_eq!(body["error"], refusal.message());
 }
 
 #[tokio::test]

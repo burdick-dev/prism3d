@@ -3,6 +3,7 @@
 //! catalog's credit.
 
 use std::path::Path;
+use std::path::PathBuf;
 
 use axum::Json;
 use axum::Router;
@@ -16,6 +17,7 @@ use axum::routing::get;
 use filament::catalog::Catalog;
 use filament::catalog::Owned;
 use filament::catalog::Query;
+use filament::catalog::Unreadable;
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -37,6 +39,36 @@ pub fn load(folder: &Path) -> Result<Catalog, String> {
         }
         Err(error) => Err(format!("filament catalog unreadable: {error}")),
     }
+}
+
+/// Why the image build refuses a catalog.
+#[derive(Debug, thiserror::Error)]
+pub enum CatalogRefused {
+    #[error("no filament catalog in {}", .0.display())]
+    Missing(PathBuf),
+    #[error("filament catalog unreadable: {0}")]
+    Unreadable(#[source] Unreadable),
+    /// It opens, but a page of it could not be answered.
+    #[error("filament catalog unreadable: {0}")]
+    Unanswered(#[source] filament::catalog::Error),
+}
+
+/// Opens the catalog in `folder` as startup does, and refuses a missing one, or one with an
+/// erratum the filament page could not read, which startup would skip. The image build runs
+/// it, so an image never carries a catalog the service would refuse. Answers what it holds.
+pub fn check(folder: &Path) -> Result<String, CatalogRefused> {
+    let catalog = Catalog::open(folder)
+        .map_err(CatalogRefused::Unreadable)?
+        .ok_or_else(|| CatalogRefused::Missing(folder.to_path_buf()))?;
+    // A running service skips an erratum it could not read; an image never carries one.
+    catalog.check_errata().map_err(CatalogRefused::Unreadable)?;
+    let overview = catalog.overview().map_err(CatalogRefused::Unanswered)?;
+    Ok(format!(
+        "filament catalog {}: {} filaments from {} brands",
+        overview.version.unwrap_or("without a version"),
+        overview.filament_count,
+        overview.brand_count
+    ))
 }
 
 pub fn routes() -> Router<AppState> {

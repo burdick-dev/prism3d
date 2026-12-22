@@ -11,6 +11,7 @@ use thiserror::Error;
 
 use crate::graph::ms;
 use crate::layout::{Layout, Window};
+use crate::report;
 use crate::sqlite;
 use crate::workload::{HOUR, OUTAGE, RECONNECT, Sample, Workload};
 
@@ -26,6 +27,8 @@ pub(crate) enum Error {
     Sql(#[from] rusqlite::Error),
     #[error("recovery process or files")]
     Io(#[from] io::Error),
+    #[error(transparent)]
+    Report(#[from] report::Error),
     #[error("crash child did not exit at the interruption point")]
     ChildExit,
     #[error("wrong committed graph or input rows after reopen")]
@@ -61,7 +64,7 @@ pub(crate) fn run(layout: Layout) -> Result<(), Error> {
     let recovered = read_committed(&db, layout)?;
     let recover = start.elapsed();
     let expired = replay_then_expire(&db, recovered.outage)?;
-    println!(
+    report::line(format_args!(
         "sqlite_recovery,{},{:.3},{},{},{},{}",
         layout.name(),
         ms(recover),
@@ -69,7 +72,7 @@ pub(crate) fn run(layout: Layout) -> Result<(), Error> {
         recovered.valid,
         recovered.missing,
         expired,
-    );
+    ))?;
     Ok(())
 }
 

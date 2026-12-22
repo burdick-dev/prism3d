@@ -8,7 +8,6 @@ use axum::Json;
 use axum::Router;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use serde::Deserialize;
@@ -100,7 +99,7 @@ async fn choose(
     picks: Result<Json<Picks>, JsonRejection>,
 ) -> ApiResult {
     let profile = caller.profile();
-    let Json(picks) = picks.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let Json(picks) = picks.map_err(error::unread_body)?;
     let mut change = store::begin(&state.pool, profile, Feature::Invoice)
         .await
         .map_err(error::internal("start changing model choices"))?;

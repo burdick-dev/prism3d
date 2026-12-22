@@ -70,7 +70,7 @@ async fn start(
     caller: SignedIn,
     form: Result<Json<Start>, JsonRejection>,
 ) -> ApiResult {
-    let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let Json(form) = form.map_err(error::unread_body)?;
     state
         .settings_key
         .as_ref()
@@ -103,7 +103,7 @@ async fn finish(
     caller: SignedIn,
     form: Result<Json<Finish>, JsonRejection>,
 ) -> ApiResult {
-    let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let Json(form) = form.map_err(error::unread_body)?;
     let profile = caller.profile();
     let action = Action::Personal(profile);
     caller.recheck_ingress(action).await?;

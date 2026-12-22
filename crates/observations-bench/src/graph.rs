@@ -12,6 +12,7 @@ use rusqlite::OpenFlags;
 use thiserror::Error;
 
 use crate::layout::{Layout, Point, Window};
+use crate::report;
 use crate::sqlite;
 use crate::workload::{DAY, END, HOUR, Workload};
 
@@ -21,6 +22,8 @@ pub(crate) enum Error {
     Sql(#[from] rusqlite::Error),
     #[error("SQLite graph files")]
     Io(#[from] io::Error),
+    #[error(transparent)]
+    Report(#[from] report::Error),
     #[error("range reader panicked")]
     ReaderPanic,
     #[error("range reader closed early")]
@@ -77,7 +80,7 @@ pub(crate) fn run(workload: Workload) -> Result<(), Error> {
     if samples != buckets {
         return Err(Error::DifferentResults(workload.name()));
     }
-    println!("graph_check,{},equal", workload.name());
+    report::line(format_args!("graph_check,{},equal", workload.name()))?;
     Ok(())
 }
 
@@ -89,7 +92,7 @@ fn variant(workload: Workload, layout: Layout) -> Result<Vec<Vec<Point>>, Error>
         let (send, receive) = sync_channel(0);
         let reader = scope.spawn(|| range_reader(&path, layout, workload, receive));
         let ingest = ingest(&mut db, dir.path(), workload, layout, send);
-        let charts = reader.join().map_err(|_| Error::ReaderPanic)??;
+        let charts = reader.join().map_err(|_panic| Error::ReaderPanic)??;
         Ok::<_, Error>((ingest?, charts))
     })?;
     checkpoint(&db)?;
@@ -102,10 +105,10 @@ fn variant(workload: Workload, layout: Layout) -> Result<Vec<Vec<Point>>, Error>
     let after = Disk::measure(dir.path())?;
     let free: i64 = db.pragma_query_value(None, "freelist_count", |row| row.get(0))?;
     for probe in &probes {
-        probe.print(workload, layout, &ingest.batches);
+        probe.print(workload, layout, &ingest.batches)?;
     }
     let peak = ingest.peak_disk;
-    println!(
+    report::line(format_args!(
         "sqlite_write,{},{},{},{},{:.3},{},{},{},{},{},{:.3},{},{},{}",
         workload.name(),
         layout.name(),
@@ -121,7 +124,7 @@ fn variant(workload: Workload, layout: Layout) -> Result<Vec<Vec<Point>>, Error>
         after.db,
         free,
         probes.len() / 2
-    );
+    ))?;
     Ok(probes.into_iter().map(|probe| probe.points).collect())
 }
 
@@ -137,7 +140,7 @@ fn ingest(
         let start = hour * HOUR;
         let rows = workload.samples(start..start + HOUR);
         if start >= Window::Days7.seconds() {
-            reader.send(start).map_err(|_| Error::ReaderClosed)?;
+            reader.send(start).map_err(|_unsent| Error::ReaderClosed)?;
         }
         let timer = Instant::now();
         let tx = db.transaction()?;
@@ -184,11 +187,16 @@ fn range_reader(
 }
 
 impl Probe {
-    fn print(&self, workload: Workload, layout: Layout, writes: &[Range<Instant>]) {
+    fn print(
+        &self,
+        workload: Workload,
+        layout: Layout,
+        writes: &[Range<Instant>],
+    ) -> Result<(), report::Error> {
         let overlap = writes
             .iter()
             .any(|write| write.start < self.elapsed.end && self.elapsed.start < write.end);
-        println!(
+        report::line(format_args!(
             "sqlite_read,{},{},{},{},{},{:.3},{}",
             workload.name(),
             layout.name(),
@@ -197,7 +205,7 @@ impl Probe {
             self.points.len(),
             ms(self.elapsed.end - self.elapsed.start),
             u8::from(overlap)
-        );
+        ))
     }
 }
 

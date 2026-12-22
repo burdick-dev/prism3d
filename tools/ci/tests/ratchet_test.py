@@ -1,11 +1,11 @@
 import json
-import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from tools.ci.ratchet import limit, measure_clippy, measure_source, tracked_sources
+from tools.process import run
 
 
 def diagnostic(rule: str, path: str, line: int, column: int = 5, primary: bool = True) -> str:
@@ -45,8 +45,8 @@ class Lines(unittest.TestCase):
             source = Path("host/service/src/lib.rs")
             (root / source).parent.mkdir(parents=True)
             (root / source).write_text("// line\n" * 401)
-            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-            subprocess.run(["git", "add", source], cwd=root, check=True)
+            run(["git", "init", "-q"], cwd=root)
+            run(["git", "add", source], cwd=root)
             with patch("tools.ci.ratchet.ROOT", root):
                 self.assertEqual(measure_source(tracked_sources()), {("lines", source.as_posix()): 401})
             self.assertEqual(limit("lines", source.as_posix()), 400)

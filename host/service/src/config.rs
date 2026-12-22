@@ -239,7 +239,8 @@ mod tests {
 
     #[test]
     fn web_root_uses_the_configured_directory_before_the_compiled_one() {
-        let compiled = std::env::temp_dir().join("prism3d-web-root-test");
+        let compiled =
+            std::env::temp_dir().join(format!("prism3d-web-root-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&compiled);
         std::fs::create_dir_all(&compiled).expect("temp web root");
         std::fs::write(compiled.join("index.html"), "<div id=\"root\"></div>").expect("index");

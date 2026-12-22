@@ -8,10 +8,12 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use super::status::Filament;
-use super::status::NozzleInfo;
-use super::status::Slot;
+use super::material_readings::{Filament, NozzleInfo, Slot};
 
+// Keep the bundle's existing RUST_LOG filters for catalog startup diagnostics.
+const LOG_TARGET: &str = "prism3d::printers::filaments";
+
+/// Read-only catalog used to describe the materials a printer reports.
 #[derive(Debug, Default)]
 pub struct Catalog {
     by_bambu_id: HashMap<String, Entry>,
@@ -43,19 +45,24 @@ impl Catalog {
     pub fn load(path: &Path) -> Self {
         match std::fs::read_to_string(path) {
             Ok(text) => Self::parse(&text).unwrap_or_else(|error| {
-                tracing::warn!(path = %path.display(), %error, "filament catalog unreadable");
+                tracing::warn!(target: LOG_TARGET, path = %path.display(), %error, "filament catalog unreadable");
                 Self::default()
             }),
             Err(_) => {
-                tracing::info!(path = %path.display(), "no filament catalog; details show what printers report");
+                tracing::info!(target: LOG_TARGET, path = %path.display(), "no filament catalog; details show what printers report");
                 Self::default()
             }
         }
     }
 
-    pub fn parse(text: &str) -> Result<Self, serde_json::Error> {
+    /// Indexes a catalog by the printer maker's filament ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns a JSON error if the catalog is not in the expected format.
+    fn parse(text: &str) -> Result<Self, serde_json::Error> {
         let file: File = serde_json::from_str(text)?;
-        tracing::info!(version = %file.version, filaments = file.filaments.len(), "filament catalog loaded");
+        tracing::info!(target: LOG_TARGET, version = %file.version, filaments = file.filaments.len(), "filament catalog loaded");
         let by_bambu_id = file
             .filaments
             .into_iter()
@@ -219,7 +226,22 @@ mod tests {
                 ..Filament::default()
             }
         );
-        assert!(Catalog::parse("{").is_err());
+    }
+
+    #[test]
+    fn an_unreadable_catalog_can_be_replaced_with_a_valid_one() {
+        use std::io::Write;
+
+        let mut bad = tempfile::NamedTempFile::new().unwrap();
+        bad.write_all(b"{").unwrap();
+        let mut valid = tempfile::NamedTempFile::new().unwrap();
+        valid.write_all(CATALOG.as_bytes()).unwrap();
+
+        let mut spool = slot("GFA00", "#0056B8", Filament::default());
+        Catalog::load(bad.path()).describe(&mut spool);
+        assert!(!spool.filament.as_ref().unwrap().cataloged);
+        Catalog::load(valid.path()).describe(&mut spool);
+        assert_eq!(spool.filament.unwrap().name.as_deref(), Some("PLA Basic"));
     }
 
     #[test]

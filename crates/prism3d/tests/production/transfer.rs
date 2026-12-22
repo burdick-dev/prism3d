@@ -105,9 +105,36 @@ impl Device {
     }
 }
 
+/// What the live check asks a U1 for before staging: each object with the fields it wants.
+const U1_CHECK: [(&str, &str); 10] = [
+    ("webhooks", ""),
+    ("print_stats", ""),
+    ("virtual_sdcard", ""),
+    (
+        "print_task_config",
+        "extruder_map_table,filament_type,filament_exist",
+    ),
+    ("extruder", "nozzle_diameter"),
+    ("extruder1", "nozzle_diameter"),
+    ("extruder2", "nozzle_diameter"),
+    ("extruder3", "nozzle_diameter"),
+    ("toolhead", "axis_minimum,axis_maximum"),
+    ("configfile", "settings"),
+];
+
+/// The objects a status query names, each with the fields it asks for, in the order asked.
+fn asked(uri: &Uri) -> Vec<(String, String)> {
+    url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+        .into_owned()
+        .collect()
+}
+
 async fn query(State(device): State<Arc<Device>>, uri: Uri) -> Json<Value> {
     // Keep the ordinary poll idle to exercise the separate live check.
-    let probe = uri.query().unwrap_or_default().contains("webhooks");
+    let asked = asked(&uri);
+    let probe = asked
+        .first()
+        .is_some_and(|(object, _)| object == "webhooks");
     if probe && matches!(device.mode(), Reply::PauseProbe) {
         device.probing.notify_one();
         device.resume.notified().await;
@@ -119,14 +146,11 @@ async fn query(State(device): State<Arc<Device>>, uri: Uri) -> Json<Value> {
         "print_stats":{"state":if busy {"printing"} else {"standby"}}
     });
     if probe && let Some(report) = device.u1.lock().unwrap().as_ref() {
-        assert!(uri.query().unwrap().contains("print_task_config"));
-        assert!(uri.query().unwrap().contains("extruder2=nozzle_diameter"));
-        assert!(
-            uri.query()
-                .unwrap()
-                .contains("toolhead=axis_minimum,axis_maximum")
-        );
-        assert!(uri.query().unwrap().contains("configfile=settings"));
+        let asked: Vec<_> = asked
+            .iter()
+            .map(|(object, fields)| (object.as_str(), fields.as_str()))
+            .collect();
+        assert_eq!(asked, U1_CHECK);
         status
             .as_object_mut()
             .unwrap()

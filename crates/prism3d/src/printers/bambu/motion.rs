@@ -158,11 +158,9 @@ mod tests {
             jog(&json!({}), Axis::X, -10.0).unwrap()["print"]["param"],
             "M211 S \nM211 X1 Y1 Z1\nM1002 push_ref_mode\nG91 \nG1 X-10.0 F3000\nM1002 pop_ref_mode\nM211 R\n"
         );
-        assert!(
-            jog(&json!({}), Axis::Z, 1.0).unwrap()["print"]["param"]
-                .as_str()
-                .unwrap()
-                .contains("G1 Z1.0 F900")
+        assert_eq!(
+            jog(&json!({}), Axis::Z, 1.0).unwrap()["print"]["param"],
+            "M211 S \nM211 X1 Y1 Z1\nM1002 push_ref_mode\nG91 \nG1 Z1.0 F900\nM1002 pop_ref_mode\nM211 R\n"
         );
     }
 

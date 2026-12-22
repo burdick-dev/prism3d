@@ -128,6 +128,9 @@ async fn query(State(printer): State<Printer>, uri: axum::http::Uri) -> axum::Js
     axum::Json(json!({"result": {"status": status}}))
 }
 
+/// What Klipper is sent to turn every channel of the chamber light on.
+const LIGHT_ON: &str = "SET_LED LED=cavity_led RED=1 GREEN=1 BLUE=1 WHITE=1";
+
 async fn script(
     State(printer): State<Printer>,
     Query(params): Query<std::collections::HashMap<String, String>>,
@@ -135,7 +138,7 @@ async fn script(
     let script = params.get("script").cloned().unwrap_or_default();
     printer
         .light_on
-        .store(script.contains("WHITE=1"), Ordering::Relaxed);
+        .store(script == LIGHT_ON, Ordering::Relaxed);
     if script == "G28" {
         printer.homed.store(true, Ordering::Relaxed);
     }
@@ -610,7 +613,15 @@ async fn a_move_past_the_build_volume_an_odd_step_or_a_cold_extrude_is_refused()
     })
     .await;
     assert_eq!(jog(&app, id, "e", -10.0).await.status(), 204);
-    assert!(printer.sent()[0].contains("G1 E-10 F300"));
+    assert_eq!(
+        printer.sent()[0].lines().collect::<Vec<_>>(),
+        [
+            "SAVE_GCODE_STATE NAME=prism3d_jog",
+            "G91",
+            "G1 E-10 F300",
+            "RESTORE_GCODE_STATE NAME=prism3d_jog"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -649,6 +660,14 @@ async fn a_move_klipper_refuses_still_restores_the_printers_gcode_state() {
     );
     let sent = printer.sent();
     assert_eq!(sent.len(), 2);
-    assert!(sent[0].contains("G1 X10 F6000"));
+    assert_eq!(
+        sent[0].lines().collect::<Vec<_>>(),
+        [
+            "SAVE_GCODE_STATE NAME=prism3d_jog",
+            "G91",
+            "G1 X10 F6000",
+            "RESTORE_GCODE_STATE NAME=prism3d_jog"
+        ]
+    );
     assert_eq!(sent[1], "RESTORE_GCODE_STATE NAME=prism3d_jog");
 }

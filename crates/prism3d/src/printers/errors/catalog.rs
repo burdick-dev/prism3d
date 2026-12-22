@@ -348,11 +348,9 @@ mod tests {
     #[test]
     fn every_message_has_a_unique_id_in_its_own_category() {
         for (index, message) in MESSAGES.iter().enumerate() {
-            assert!(
-                message.id.starts_with(&format!("{}.", message.category)),
-                "{}",
-                message.id
-            );
+            let (category, name) = message.id.split_once('.').expect(message.id);
+            assert_eq!(category, message.category, "{}", message.id);
+            assert!(!name.is_empty(), "{}", message.id);
             assert!(
                 MESSAGES[..index].iter().all(|other| other.id != message.id),
                 "{} is listed twice",

@@ -68,12 +68,19 @@ fn private_headers(reply: &Response, status: StatusCode) {
     assert_eq!(reply.status(), status);
     let headers = reply.headers();
     assert_eq!(headers[header::CACHE_CONTROL], "no-store");
-    for (name, value) in headers {
+    for value in headers.values() {
         assert!(!String::from_utf8_lossy(value.as_bytes()).contains(fake::PRIVATE));
-        if name.as_str().starts_with("x-prusa-") {
-            assert_eq!(status, StatusCode::OK);
-            assert!(matches!(name.as_str(), CAPTURE_HEADER | AGE_HEADER));
-        }
+    }
+    // Only an image says when it was taken, and nothing else of Prusa's is passed on.
+    let mut prusa: Vec<_> = headers
+        .keys()
+        .filter_map(|name| name.as_str().strip_prefix("x-prusa-"))
+        .collect();
+    prusa.sort_unstable();
+    if status == StatusCode::OK {
+        assert_eq!(prusa, ["age-seconds", "captured-at"]);
+    } else {
+        assert_eq!(prusa, [""; 0]);
     }
 }
 

@@ -15,12 +15,7 @@ async fn a_u1_shows_current_guidance_for_paused_and_failed_jobs() {
     let paused = wait_for_status(&app, "snapmaker-u1", "paused").await;
     let error = &paused["errors"][0];
     assert_eq!(error["title"], "Toolhead couldn’t attach");
-    assert!(
-        error["detail"]
-            .as_str()
-            .unwrap()
-            .contains("seated squarely")
-    );
+    assert_eq!(error["message"], "hardware.toolhead_pickup_failed");
     assert_eq!(error["level"], "act");
     assert_eq!(error["code"], "0002-0523-0001-0021");
     assert_eq!(

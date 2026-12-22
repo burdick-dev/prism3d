@@ -223,6 +223,15 @@ fn broken_chains_and_missing_markers_never_publish_the_remaining_slices() {
     assert!(video.push(&feed, 11, 8, true, nals[4]).unwrap());
 }
 
+/// The codec a viewer is told to decode with.
+fn codec(piece: &Piece) -> String {
+    let Piece::Codec(json) = piece else {
+        panic!("expected the codec");
+    };
+    let told: serde_json::Value = serde_json::from_str(json).unwrap();
+    told["codec"].as_str().unwrap().to_owned()
+}
+
 #[test]
 fn parameter_changes_wait_for_an_idr_and_replace_the_prelude_and_snapshot_together() {
     let nals = clip();
@@ -243,10 +252,11 @@ fn parameter_changes_wait_for_an_idr_and_replace_the_prelude_and_snapshot_togeth
     pps[0] = 0x48; // a different reference priority
     assert!(!send(6, &aggregate(&[&sps, &pps, nals[5]])));
     let (before, _) = feed.subscribe();
-    assert!(matches!(&before[0], Piece::Codec(json) if json.contains("42C00A")));
+    assert_eq!(codec(&before[0]), "avc1.42C00A");
     assert!(send(7, nals[10]));
     let (after, _) = feed.subscribe();
-    assert!(matches!(&after[..], [Piece::Codec(json), Piece::Init(_)] if json.contains("42C00B")));
+    assert!(matches!(&after[..], [Piece::Codec(_), Piece::Init(_)]));
+    assert_eq!(codec(&after[0]), "avc1.42C00B");
     let Still::H264 { parameters, .. } = feed.still().unwrap() else {
         panic!("expected an H.264 snapshot");
     };

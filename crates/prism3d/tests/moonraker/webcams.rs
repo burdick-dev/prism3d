@@ -43,12 +43,41 @@ async fn serve(report: Value, opens: Arc<AtomicUsize>) -> String {
 
 async fn printer(app: &App) -> Value {
     let data = list_printers(app, "").await;
-    assert!(
-        !data.contains("private")
-            && !data.contains("printer-secret")
-            && !data.contains("stream_url")
-    );
     serde_json::from_str::<Value>(&data).unwrap()[0].take()
+}
+
+/// The printer list must hold no webcam address, no printer key and no camera secret.
+async fn listed_without_secrets(app: &App) {
+    let data = list_printers(app, "").await;
+    for secret in ["private", "printer-secret", "stream_url"] {
+        assert!(!data.contains(secret), "{secret}"); // allow-text-assert: proves the secret is absent from the listing
+    }
+}
+
+#[tokio::test]
+async fn the_printer_list_never_shows_a_webcams_address_the_printers_key_or_a_cameras_secrets() {
+    let (db, app) = common::serve_with_database().await;
+    let guest = anonymous::serve(&db.pool).await;
+    let address = serve(json!([front(), top()]), Arc::default()).await;
+    let mut body = snapmaker(&address);
+    body["camera_source"] = json!("custom");
+    body["camera"] = json!("rtsp://example:private@camera.local/live?key=private");
+    assert_eq!(add_printer(&app, "", &body).await.status(), 201);
+    wait_for_job(&app, "").await;
+    let saved = printer(&app).await;
+    assert_eq!(saved["camera"]["shown"], "rtsp://camera.local/live");
+    let id = saved["id"].as_str().unwrap().parse().unwrap();
+    for (source, shown) in [
+        ("custom", json!("rtsp://camera.local/live")),
+        ("uid:top", json!("Overhead")),
+        ("automatic", json!("Chamber")),
+        ("disabled", Value::Null),
+    ] {
+        assert_eq!(choose(&app, id, &address, source).await, 204, "{source}");
+        assert_eq!(printer(&app).await["camera"]["shown"], shown, "{source}");
+        listed_without_secrets(&app).await;
+        listed_without_secrets(&guest).await;
+    }
 }
 
 async fn snapshot(app: &App, id: Uuid) -> reqwest::Response {

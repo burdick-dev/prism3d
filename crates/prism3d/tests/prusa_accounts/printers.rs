@@ -28,7 +28,7 @@ async fn disconnect_while_prusa_is_replying_discards_the_printer_list() {
     };
     let (reply, ()) = tokio::join!(listing, disconnect);
     assert_eq!(reply.status(), StatusCode::CONFLICT);
-    assert!(!reply.text().await.unwrap().contains("Private printer"));
+    assert!(!reply.text().await.unwrap().contains("Private printer")); // allow-text-assert: the list is absent
     assert!(workshop.status(ada).await.connections.is_empty());
 }
 

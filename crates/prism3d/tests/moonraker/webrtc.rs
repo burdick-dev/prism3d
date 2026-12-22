@@ -10,6 +10,9 @@ mod peer;
 
 type Post = (String, oneshot::Sender<Response>);
 type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+/// What a browser's MediaSource is told the clip is: `avc1.` and then the profile, constraint
+/// and level bytes of the SPS in `fixtures/camera.h264`, which are `42 c0 0a`.
+const CODEC: &str = "avc1.42C00A";
 const SESSION: &str = "/cam/whep/33517dd8-338a-43ca-9d88-48c65b875c85";
 
 #[tokio::test]
@@ -230,14 +233,7 @@ async fn watch(url: &str) -> Socket {
     let (mut socket, _) = connect_async(url).await.unwrap();
     let header = socket.next().await.unwrap().unwrap().into_text().unwrap();
     let codec: Value = serde_json::from_str(&header).unwrap();
-    assert!(
-        codec["codec"]
-            .as_str()
-            .is_some_and(|c| c.starts_with("avc1.42")),
-        "expected AVC, got {codec}"
-    );
-    assert_eq!(codec["width"], 64);
-    assert_eq!(codec["height"], 48);
+    assert_eq!(codec, json!({"codec": CODEC, "width": 64, "height": 48}));
     for kind in [b"ftyp", b"moof", b"moof"] {
         let message = socket.next().await.unwrap().unwrap();
         let Message::Binary(data) = message else {

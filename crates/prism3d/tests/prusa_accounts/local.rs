@@ -187,7 +187,7 @@ async fn assert_code(response: reqwest::Response, status: StatusCode, code: &str
     assert_eq!(body["code"], code);
     assert!(!body["error"].as_str().unwrap().is_empty());
     for secret in [KEY, SERIAL, "127.0.0.1", "CZPX"] {
-        assert!(!body.to_string().contains(secret));
+        assert!(!body.to_string().contains(secret)); // allow-text-assert: no secret is told
     }
 }
 
@@ -298,7 +298,7 @@ async fn only_the_confirmed_labels_and_local_connection_are_shared() {
         private["id"].as_str().unwrap(),
         private["account_id"].as_str().unwrap(),
     ] {
-        assert!(!printer.to_string().contains(private_field));
+        assert!(!printer.to_string().contains(private_field)); // allow-text-assert: it is not shared
     }
     let history = common::client()
         .get(format!(

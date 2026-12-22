@@ -288,19 +288,19 @@ mod tests {
             }),
             "SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 X-10 F6000\nRESTORE_GCODE_STATE NAME=prism3d_jog"
         );
-        assert!(
+        assert_eq!(
             motion(&Control::Jog {
                 axis: Axis::Z,
                 distance: 1.0
-            })
-            .contains("G1 Z1 F600")
+            }),
+            "SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 Z1 F600\nRESTORE_GCODE_STATE NAME=prism3d_jog"
         );
-        assert!(
+        assert_eq!(
             motion(&Control::Jog {
                 axis: Axis::E,
                 distance: 50.0
-            })
-            .contains("G1 E50 F300")
+            }),
+            "SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 E50 F300\nRESTORE_GCODE_STATE NAME=prism3d_jog"
         );
         assert_eq!(motion(&Control::Home), "G28");
     }

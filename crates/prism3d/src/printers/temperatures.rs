@@ -220,7 +220,7 @@ mod tests {
             Err(Refusal::OutOfRange)
         );
         let x1c = models::find("bambu-x1c").unwrap();
-        assert!(!settable(x1c, &[toolhead("T1", None)], true).contains(&"chamber".to_string()));
+        assert_eq!(settable(x1c, &[toolhead("T1", None)], true), ["T1", "bed"]);
         let core = models::find("prusa-core-one").unwrap();
         assert!(settable(core, &[toolhead("T1", None)], true).is_empty());
     }

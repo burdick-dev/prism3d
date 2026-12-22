@@ -72,6 +72,14 @@ fn args(command: &Command) -> Vec<&str> {
         .collect()
 }
 
+/// The audio stream an edit maps and the filter on it, as each flag with its value.
+fn audio<'a>(args: &[&'a str]) -> Vec<[&'a str; 2]> {
+    args.windows(2)
+        .filter(|pair| pair[0] == "-af" || (pair[0] == "-map" && pair[1] != "0:V:0"))
+        .map(|pair| [pair[0], pair[1]])
+        .collect()
+}
+
 #[tokio::test]
 async fn layer_order_is_preserved_and_the_workspace_is_private_to_the_job() {
     let first = b"\xff\xd8first\xff\xd9".to_vec();
@@ -226,10 +234,9 @@ async fn an_edit_selects_only_the_uploaded_track_or_retimes_the_existing_track()
         assert!(args.windows(2).any(|pair| pair == ["-t", "1.250000"]));
         if let Some(music) = music {
             assert_eq!(fs::read(job.dir.path().join("music")).await.unwrap(), music);
-            assert!(args.contains(&"volume=0.35"));
-            assert!(args.contains(&"1:a:0") && !args.contains(&"0:a:0?"));
+            assert_eq!(audio(&args), [["-map", "1:a:0"], ["-af", "volume=0.35"]]);
         } else {
-            assert!(args.contains(&"atempo=1.5") && args.contains(&"0:a:0?"));
+            assert_eq!(audio(&args), [["-map", "0:a:0?"], ["-af", "atempo=1.5"]]);
         }
     }
     let edit = Edit {

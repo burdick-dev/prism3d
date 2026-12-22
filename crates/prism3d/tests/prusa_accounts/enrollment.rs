@@ -56,7 +56,7 @@ impl Workshop {
             "hardware",
             "organization_id",
         ] {
-            assert!(!json.to_string().contains(secret));
+            assert!(!json.to_string().contains(secret)); // allow-text-assert: no secret is listed
         }
         assert_eq!(self.prusa.calls(), before);
         json["printers"].as_array().unwrap().clone()
@@ -583,9 +583,24 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
         .unwrap()
         .unwrap();
     let event = std::str::from_utf8(&next).unwrap();
-    assert!(event.contains("Public"), "{event}");
-    assert!(!event.contains("Studio private") && !event.contains(id));
-    assert!(!event.contains("fixture-build"));
+    let told = event_payloads(event);
+    let [printer] = &told[..] else {
+        panic!("expected one event, found {event}");
+    };
+    assert_eq!(
+        (&printer["id"], &printer["name"]),
+        (&json!(shared), &json!("Public"))
+    );
+    assert!(!event.contains("Studio private") && !event.contains(id)); // allow-text-assert: the name is absent
+    assert!(!event.contains("fixture-build")); // allow-text-assert: its firmware is absent
+}
+
+/// The JSON payload of every event in what a stream sent.
+fn event_payloads(sent: &str) -> Vec<Value> {
+    sent.lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .map(|data| serde_json::from_str(data).expect("event payload JSON"))
+        .collect()
 }
 
 async fn assert_no_accounting(pool: &sqlx::PgPool) {

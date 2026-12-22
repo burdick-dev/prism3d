@@ -24,6 +24,19 @@ async fn fixture() -> (SocketAddr, UdpSocket, mpsc::Receiver<Post>) {
     (addr, socket, rx)
 }
 
+/// The port of the first ICE candidate an answer offers.
+fn candidate_port(sdp: &str) -> u16 {
+    let session = sdp_types::Session::parse(sdp.as_bytes()).unwrap();
+    let candidate = session
+        .attributes
+        .iter()
+        .chain(session.medias.iter().flat_map(|media| &media.attributes))
+        .find(|attribute| attribute.attribute == "candidate")
+        .unwrap();
+    let fields: Vec<_> = candidate.value.as_deref().unwrap().split(' ').collect();
+    fields[5].parse().unwrap()
+}
+
 #[tokio::test]
 async fn an_early_offer_waits_for_authenticated_ice_before_playing_and_stops_on_close() {
     let (addr, socket, mut posts) = fixture().await;
@@ -39,15 +52,7 @@ async fn an_early_offer_waits_for_authenticated_ice_before_playing_and_stops_on_
         let answer: Value = serde_json::from_str(&body).unwrap();
         let sdp = answer["sdp"].as_str().unwrap();
         camera.accept(sdp.to_owned());
-        let port = sdp
-            .lines()
-            .find(|line| line.starts_with("a=candidate:"))
-            .unwrap()
-            .split_whitespace()
-            .nth(5)
-            .unwrap()
-            .parse::<u16>()
-            .unwrap();
+        let port = candidate_port(sdp);
         let destination = (addr.ip(), port);
         // Queue noise and a STUN binding request with no credentials before
         // the real peer starts ICE. Neither may select a remote or get a reply.

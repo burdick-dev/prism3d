@@ -99,8 +99,7 @@ async fn refused(app: &App, id: Uuid, mut change: Value) {
     let response = edit(app, id, change.clone()).await;
     assert_eq!(response.status(), 422, "{change}");
     let body: Value = response.json().await.unwrap();
-    assert_eq!(body["error"], "camera");
-    assert!(!body.to_string().contains("hidden-"));
+    assert_eq!(body, json!({"error": "camera"}));
     let after = listed(app).await;
     for field in ["name", "camera", "camera_config", "camera_choices"] {
         assert_eq!(after[field], before[field], "{field} after {change}");
@@ -108,7 +107,8 @@ async fn refused(app: &App, id: Uuid, mut change: Value) {
 }
 
 #[tokio::test]
-async fn a_recognized_still_address_shows_only_its_origin_and_keeps_auto_detection() {
+async fn a_recognized_still_address_shows_its_origin_without_its_secrets_and_keeps_auto_detection()
+{
     let db = common::database().await;
     let (app, id) = workshop(&db, "").await;
     let guest = anonymous::serve(&db.pool).await;
@@ -140,12 +140,12 @@ async fn a_recognized_still_address_shows_only_its_origin_and_keeps_auto_detecti
             printer["camera_config"],
             json!({"custom":true,"kind":"auto"})
         );
-        assert!(!printer.to_string().contains("hidden-"));
+        assert!(!printer.to_string().contains("hidden-")); // allow-text-assert: proves the camera's secrets are absent from the listing
     }
 }
 
 #[tokio::test]
-async fn an_http_camera_can_change_kind_without_reentering_its_address() {
+async fn an_http_camera_can_change_kind_without_reentering_its_address_or_showing_its_secrets() {
     let db = common::database().await;
     let (app, id) = workshop(&db, "https://camera.test/feed.jpg").await;
     let stream = saved(
@@ -170,14 +170,15 @@ async fn an_http_camera_can_change_kind_without_reentering_its_address() {
         still["camera_config"],
         json!({"custom":true,"kind":"snapshot"})
     );
-    assert!(!still.to_string().contains("hidden-"));
+    assert!(!still.to_string().contains("hidden-")); // allow-text-assert: proves the camera's secrets are absent from the listing
     let kept = saved(&app, id, json!({"camera":""})).await;
     assert_eq!(kept["camera"], still["camera"]);
     assert_eq!(kept["camera_config"], still["camera_config"]);
 }
 
 #[tokio::test]
-async fn a_separate_still_can_be_kept_replaced_and_removed_without_changing_the_stream() {
+async fn a_separate_still_can_be_kept_replaced_and_removed_without_changing_the_stream_or_showing_its_secrets()
+ {
     let db = common::database().await;
     let (app, id) = workshop(
         &db,
@@ -197,12 +198,12 @@ async fn a_separate_still_can_be_kept_replaced_and_removed_without_changing_the_
         printer["camera_config"],
         json!({"custom":true,"kind":"auto","snapshot":ORIGIN})
     );
-    assert!(!printer.to_string().contains("hidden-"));
+    assert!(!printer.to_string().contains("hidden-")); // allow-text-assert: proves the camera's secrets are absent from the listing
     let guest = listed(&anonymous::serve(&db.pool).await).await;
     assert!(guest.get("camera_config").is_none());
     assert_eq!(guest["camera"]["kind"], "rtsp");
     assert_eq!(guest["camera"]["shown"], "");
-    assert!(!guest.to_string().contains("still.test"));
+    assert!(!guest.to_string().contains("still.test")); // allow-text-assert: proves the still's address is absent from a guest's listing
 
     let kept = saved(&app, id, json!({"camera":"","snapshot_url":"  "})).await;
     assert_eq!(kept["camera_config"], printer["camera_config"]);
@@ -219,7 +220,8 @@ async fn a_separate_still_can_be_kept_replaced_and_removed_without_changing_the_
 }
 
 #[tokio::test]
-async fn changing_the_live_source_drops_the_old_still_unless_a_replacement_is_supplied() {
+async fn changing_the_live_source_drops_the_old_still_unless_a_replacement_is_supplied_and_never_shows_its_secrets()
+ {
     let db = common::database().await;
     let (app, id) = workshop(&db, "http://first.test/stream").await;
     let first = saved(
@@ -252,7 +254,7 @@ async fn changing_the_live_source_drops_the_old_still_unless_a_replacement_is_su
     assert!(automatic["camera"].is_null());
     let still = saved(&app, id, json!({"snapshot_url":STILL})).await;
     assert_eq!(still["camera_choices"]["source"], "automatic");
-    assert_still_only(&still);
+    assert_still_only_without_secrets(&still);
 
     let replacement = saved(
         &app,
@@ -264,7 +266,7 @@ async fn changing_the_live_source_drops_the_old_still_unless_a_replacement_is_su
     assert_eq!(replacement["camera_config"]["snapshot"], "http://next.test");
 }
 
-fn assert_still_only(printer: &Value) {
+fn assert_still_only_without_secrets(printer: &Value) {
     let camera = &printer["camera"];
     assert_eq!(camera["kind"], "snapshot");
     assert_eq!(camera["shown"], ORIGIN);
@@ -274,11 +276,11 @@ fn assert_still_only(printer: &Value) {
         printer["camera_config"],
         json!({"custom":false,"kind":"auto","snapshot":ORIGIN})
     );
-    assert!(!printer.to_string().contains("hidden-"));
+    assert!(!printer.to_string().contains("hidden-")); // allow-text-assert: proves the camera's secrets are absent from the listing
 }
 
 #[tokio::test]
-async fn a_prusalink_printer_can_have_just_a_still() {
+async fn a_prusalink_printer_can_have_just_a_still_that_hides_its_secrets() {
     let (db, app) = common::serve_with_database().await;
     let id = Uuid::new_v4();
     sqlx::query(
@@ -295,7 +297,7 @@ async fn a_prusalink_printer_can_have_just_a_still() {
         json!({"name":"Core","model":"prusa-core-one","snapshot_url":STILL}),
     )
     .await;
-    assert_still_only(&still);
+    assert_still_only_without_secrets(&still);
     let removed = saved(
         &app,
         id,

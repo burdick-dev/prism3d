@@ -3,6 +3,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::time::{advance, pause, resume, sleep, timeout};
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 
 #[tokio::test]
 async fn stale_removal_cannot_delete_a_connection_rotated_while_waiting_for_the_row() {
@@ -112,7 +113,13 @@ async fn failed_drafts_leave_the_saved_status_but_failed_saved_tests_replace_it(
         failed["status"]["reason"],
         "Home Assistant rejected the access token."
     );
-    assert!(!failed.to_string().contains(TOKEN));
+    // Every field is accounted for above, so the settings have nowhere to carry the token.
+    assert_eq!(
+        fields(&failed),
+        ["revision", "status", "token_saved", "url"]
+    );
+    Uuid::parse_str(failed["revision"].as_str().unwrap()).expect("the revision is an id");
+    assert_only_status_fields(&failed["status"]);
 
     assert_eq!(
         http.post(test).json(&saved).send().await.unwrap().status(),
@@ -211,13 +218,8 @@ async fn a_failed_connection_write_preserves_the_saved_connection_and_redacts_th
     .await
     .expect("install the fixture constraint that rejects the longer replacement token");
 
-    let log = DatabaseErrorLog::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_max_level(tracing::Level::ERROR)
-        .with_writer(move || writer.clone())
-        .finish();
+    let log = ErrorLog::default();
+    let subscriber = tracing_subscriber::registry().with(log.clone());
     // The test and the app's spawned save run on this current-thread runtime.
     let response = {
         let _subscriber = tracing::subscriber::set_default(subscriber);
@@ -228,25 +230,42 @@ async fn a_failed_connection_write_preserves_the_saved_connection_and_redacts_th
             .expect("submit the replacement connection")
     };
     assert_empty_internal_error(response).await;
-    let logged = String::from_utf8_lossy(&log.0.lock().unwrap()).into_owned();
-    assert!(logged.contains("save Home Assistant settings failed"));
-    assert!(logged.contains("error=23514"), "{logged}");
-    assert!(!logged.contains("test_token_length_limit"));
-    assert!(!logged.contains(ROTATED_TOKEN));
+    let logged = log.0.lock().unwrap().clone();
+    // One error is logged, and all it tells of the database's answer is the check-violation code.
+    let [event] = &logged[..] else {
+        panic!("expected one logged error, found {logged:?}");
+    };
+    assert_eq!(fields_of(event), ["error", "message"]);
+    assert_eq!(event["error"], "23514");
+    for told in event.values() {
+        assert!(!told.contains("test_token_length_limit")); // allow-text-assert: the constraint is absent
+        assert!(!told.contains(ROTATED_TOKEN));
+    }
     assert_eq!(read_json(&http, &settings).await, before);
 }
 
+type LoggedFields = std::collections::BTreeMap<&'static str, String>;
+
+fn fields_of(event: &LoggedFields) -> Vec<&'static str> {
+    event.keys().copied().collect()
+}
+
+/// Keeps the fields of every error logged, each as the text the log would show.
 #[derive(Clone, Default)]
-struct DatabaseErrorLog(Arc<Mutex<Vec<u8>>>);
+struct ErrorLog(Arc<Mutex<Vec<LoggedFields>>>);
 
-impl std::io::Write for DatabaseErrorLog {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
+impl<S: tracing::Subscriber> Layer<S> for ErrorLog {
+    fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+        if *event.metadata().level() != tracing::Level::ERROR {
+            return;
+        }
+        let mut fields = LoggedFields::new();
+        event.record(
+            &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                fields.insert(field.name(), format!("{value:?}"));
+            },
+        );
+        self.0.lock().unwrap().push(fields);
     }
 }
 
@@ -277,6 +296,21 @@ async fn connection_save_returns_an_internal_error_if_the_pool_closes_during_val
 async fn assert_empty_internal_error(response: Response) {
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert!(response.bytes().await.unwrap().is_empty());
+}
+
+/// The names of an object's fields, in order of name.
+fn fields(object: &Value) -> Vec<&str> {
+    let object = object.as_object().expect("a JSON object");
+    let mut names: Vec<_> = object.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    names
+}
+
+/// A status tells its state, its reason and when it was checked. Tests compare the state and the
+/// reason, so a status with only these fields has nowhere to carry a token or a provider's text.
+fn assert_only_status_fields(status: &Value) {
+    assert_eq!(fields(status), ["checked_at", "reason", "state"]);
+    timestamp(&status["checked_at"]);
 }
 
 fn timestamp(value: &Value) -> sqlx::types::chrono::DateTime<sqlx::types::chrono::FixedOffset> {
@@ -730,8 +764,7 @@ async fn a_rejected_startup_monitor_waits_for_an_explicit_saved_test() {
         failed["reason"],
         "Home Assistant rejected the access token."
     );
-    timestamp(&failed["checked_at"]);
-    assert!(!failed.to_string().contains(TOKEN));
+    assert_only_status_fields(&failed);
     advance_clock(Duration::from_secs(120)).await;
     assert_eq!(read_json(&http, &settings).await["status"], failed);
     assert!(
@@ -760,7 +793,7 @@ async fn a_refused_upgrade_is_terminal_and_provider_text_does_not_escape() {
         failed["reason"],
         "Home Assistant refused the WebSocket connection."
     );
-    assert!(!failed.to_string().contains(TOKEN));
+    assert_only_status_fields(&failed);
 
     advance_clock(Duration::from_secs(120)).await;
     assert_eq!(read_json(&http, &settings).await["status"], failed);

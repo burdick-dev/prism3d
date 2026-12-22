@@ -21,6 +21,7 @@ use super::bambu;
 use super::credentials;
 use super::failure::Failure;
 use super::failure::Problem;
+use super::failure::Step;
 use super::h264::Output;
 use super::pieces::Feed;
 use super::relay;
@@ -47,21 +48,15 @@ pub(super) async fn private(url: &Url, feed: &Feed) -> Failure {
     }
 }
 
-/// `step`, named `what` for the log, which must answer within `WAIT`.
+/// The request `step`, which must answer within `WAIT`.
 async fn waited<T, E: std::fmt::Display>(
-    what: &str,
-    step: impl Future<Output = Result<T, E>>,
+    step: Step,
+    request: impl Future<Output = Result<T, E>>,
 ) -> Result<T, Problem> {
-    match tokio::time::timeout(WAIT, step).await {
+    match tokio::time::timeout(WAIT, request).await {
         Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(Problem::new(
-            Failure::Unreachable,
-            format!("{what}: {error}"),
-        )),
-        Err(_) => Err(Problem::new(
-            Failure::Unreachable,
-            format!("{what}: no answer in {WAIT:?}"),
-        )),
+        Ok(Err(error)) => Err(Problem::at(Failure::Unreachable, step, error)),
+        Err(_) => Err(Problem::unanswered(Failure::Unreachable, step)),
     }
 }
 
@@ -106,7 +101,7 @@ async fn play(url: &Url, bambu: Option<BambuLogin<'_>>, feed: &Feed) -> Result<P
     let options = SessionOptions::default()
         .creds(creds)
         .user_agent("Prism3D".to_string());
-    let mut session = waited("DESCRIBE", Session::describe(bare, options)).await?;
+    let mut session = waited(Step::Describe, Session::describe(bare, options)).await?;
     let index = session
         .streams()
         .iter()
@@ -124,8 +119,8 @@ async fn play(url: &Url, bambu: Option<BambuLogin<'_>>, feed: &Feed) -> Result<P
         })?;
     let timescale = session.streams()[index].clock_rate_hz();
     let setup = SetupOptions::default().frame_format(FrameFormat::MP4);
-    waited("SETUP", session.setup(index, setup)).await?;
-    let playing = waited("PLAY", session.play(PlayOptions::default())).await?;
+    waited(Step::Setup, session.setup(index, setup)).await?;
+    let playing = waited(Step::Play, session.play(PlayOptions::default())).await?;
     let frames = playing
         .demuxed()
         .map_err(|error| Problem::new(Failure::Unsupported, error))?;
@@ -148,7 +143,7 @@ async fn stream(url: &Url, feed: &Feed, bambu: Option<BambuLogin<'_>>) -> Result
     let mut announced = false;
     let mut output = Output::default();
     loop {
-        let item = waited("the next frame", async {
+        let item = waited(Step::Frame, async {
             frames.next().await.ok_or("the stream ended")
         })
         .await?;

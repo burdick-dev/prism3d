@@ -123,13 +123,25 @@ async fn an_open_stream_does_not_send_a_new_verdict_after_admin_access_is_lost()
         .await
         .unwrap();
     camera.release.notify_one();
+    let mut sent = Vec::new();
     tokio::time::timeout(Duration::from_secs(5), async {
         while let Some(chunk) = stream.chunk().await.unwrap() {
-            assert!(!String::from_utf8_lossy(&chunk).contains("\"preparation_result\":\"match\""));
+            sent.extend_from_slice(&chunk);
         }
     })
     .await
     .unwrap();
+    for printer in event_payloads(std::str::from_utf8(&sent).unwrap()) {
+        assert_eq!(printer.get("preparation_result"), None, "{printer}");
+    }
+}
+
+/// The JSON payload of every event in what a stream sent.
+fn event_payloads(sent: &str) -> Vec<Value> {
+    sent.lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .map(|data| serde_json::from_str(data).expect("event payload JSON"))
+        .collect()
 }
 
 #[tokio::test]

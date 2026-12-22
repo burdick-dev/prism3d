@@ -1,7 +1,11 @@
 import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from tools.ci.ratchet import limit, measure_clippy, measure_source
+from tools.ci.ratchet import limit, measure_clippy, measure_source, tracked_sources
+from tools.process import run
 
 
 def diagnostic(rule: str, path: str, line: int, column: int = 5, primary: bool = True) -> str:
@@ -34,6 +38,18 @@ class Lines(unittest.TestCase):
             measure_source([("crates/prism3d/src/app.rs", "line\n" * 401)]),
             {("lines", "crates/prism3d/src/app.rs"): 401},
         )
+
+    def test_the_tracked_host_service_source_is_measured_with_the_rust_limit(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = Path("host/service/src/lib.rs")
+            (root / source).parent.mkdir(parents=True)
+            (root / source).write_text("// line\n" * 401)
+            run(["git", "init", "-q"], cwd=root)
+            run(["git", "add", source], cwd=root)
+            with patch("tools.ci.ratchet.ROOT", root):
+                self.assertEqual(measure_source(tracked_sources()), {("lines", source.as_posix()): 401})
+            self.assertEqual(limit("lines", source.as_posix()), 400)
 
     def test_an_element_source_in_an_app_the_host_or_the_shared_library_is_limited_like_the_web_app(self) -> None:
         for path in ("apps/sample/web/src/probe.ts", "host/web/src/session.ts", "shared/web/src/config.ts"):

@@ -1,6 +1,6 @@
 # Rust
 
-Rust is the language of the services and libraries under `crates/`, and of their tests.
+Rust is the language of the services and libraries under `crates/` and `host/service/`, and of their tests.
 
 These rules start from the [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html) and Microsoft's [Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/), which both build on the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/). Where a rule here links to one of them, the reasoning there applies. Where they differ from this guide, this guide wins and says so. `rustfmt` owns formatting. Layout, module ownership and size limits are in [code structure](code-structure.md), and tests are in [testing](testing.md).
 

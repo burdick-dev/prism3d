@@ -24,7 +24,8 @@ async function sensorStatus(page: Page, user: Session, expected: "connected" | "
     .toBe(expected);
   await page.goto(`${user.prefix}/settings`);
   const card = assistant(page);
-  await expect(card).toContainText(expected === "connected" ? /\bConnected\b/ : /Disconnected.*retrying/is);
+  const label = expected === "connected" ? "Connected" : "Disconnected · retrying";
+  await expect(card.getByText(label, { exact: true })).toBeVisible();
   await expect(card.getByRole("textbox")).toHaveCount(0);
   await expect(card.getByLabel(/token/i)).toHaveCount(0);
   await expect(card.getByRole("button", { name: /connection|try now|test and save/i })).toHaveCount(0);

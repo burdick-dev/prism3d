@@ -132,7 +132,7 @@ For example, Filament publishes its spool element in its manifest. A printer car
 
 The host sets `record-id="demo"` for the simple identifier and assigns an `api` object as a property, not a serialized attribute. The element owns loading, empty, failed and signed-out states, and ignores stale reads when the ID changes or the element is removed. It emits `sample-record-selected` with `{ recordId }` on selection. A caller uses that event and the public inputs rather than reaching into the element's DOM or importing its files. The sample API is a fixture, not a runtime or a workshop API.
 
-From the repository root, run `bun install --frozen-lockfile`, `bun run build:bare`, then `bun run --filter @prism3d/host preview --host 127.0.0.1`. Open the local URL printed by Vite. Run `bun run test:elements` for role/label tests. The build runs TypeScript, Lit template analysis, and dependency checks; none of these steps replaces or serves the existing builds under `web/`.
+From the repository root, run `bun install --frozen-lockfile`, `bun run build:bare`, then `bun run --filter @prism3d/host preview --host 127.0.0.1`. Open the local URL printed by Vite. Run `bun run test:elements` for role/label tests. The build runs TypeScript, Lit template analysis, and dependency checks. `sh scripts/__tests__/lit-build.sh` proves the build and lint gates reject broken examples in a disposable copy (requires `jq`). None of these steps replaces or serves the existing builds under `web/`.
 
 ## What review rejects
 

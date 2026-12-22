@@ -105,7 +105,7 @@ jobs:
             case "$file" in
               README.md|LICENSE|AGENTS.md|CONTRIBUTING.md|SECURITY.md|docs/*|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md|.github/CODEOWNERS|*.md)
                 ;;
-              web/*|apps/*/web/*|host/web/*|shared/web/*|package.json|bun.lock|biome.json)
+              web/*|apps/*/web/*|host/web/*|shared/web/*|package.json|bun.lock|biome.json|e2e/bare-host.*.ts|scripts/web-coverage.ts|scripts/__tests__/lit-build.sh)
                 web=true
                 ;;
               .github/workflows/*|.github/actions/publish-coverage/*|codecov.yml)
@@ -266,6 +266,10 @@ jobs:
           bun install --frozen-lockfile
           bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage
           bun run build:bare
+      - name: Verify the Lit build rejects contract violations
+        run: |
+          shellcheck scripts/__tests__/lit-build.sh
+          sh scripts/__tests__/lit-build.sh
       - name: Count untested screens at zero
         run: bun scripts/web-coverage.ts web/coverage/lcov.info coverage/lcov.info
       - name: Keep web coverage for the coverage job

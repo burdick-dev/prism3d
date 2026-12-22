@@ -12,7 +12,7 @@ class SampleRecord extends LitElement {
     view: { state: true },
   };
 
-  declare recordId: SampleRecordId | undefined;
+  declare recordId: SampleRecordId | null | undefined;
   declare api: SampleApi | undefined;
   declare private view: View;
   private read: AbortController | undefined;

@@ -9,6 +9,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use uuid::Uuid;
 
 use super::original::{Original, StagedFile};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::storage::Backend;
 use super::{ApiError, Library, accounting, settings, store};
 use crate::three_mf::{BlobKey, Manifest};
@@ -119,11 +120,14 @@ impl Cleanup {
     }
 
     async fn sweep(&self, location: Uuid) -> Result<(), ApiError> {
-        match settings::reader(&self.0, location).await? {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Backend::Filesystem(folder) => folder.sweep().await,
-            Backend::S3(_) => Ok(()),
+        let backend = settings::reader(&self.0, location).await?;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Backend::Filesystem(folder) = backend {
+            folder.sweep().await?;
         }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        drop(backend);
+        Ok(())
     }
 }
 

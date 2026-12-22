@@ -154,6 +154,35 @@ async fn cleanup_waits_for_a_writer_anywhere_the_bucket_might_be_shared() {
 }
 
 #[tokio::test]
+async fn a_busy_upload_or_a_database_failure_only_delays_cleanup() {
+    let case = Case::start().await;
+    let (api, pool) = (&case.api, case.api.pool());
+    age(api, case.id, 720).await;
+    let mut busy = pool.begin().await.unwrap();
+    sqlx::query("select id from project_artifacts where id=$1 for update")
+        .bind(case.id)
+        .execute(&mut *busy)
+        .await
+        .unwrap();
+    api.cleanup.pass().await;
+    busy.rollback().await.unwrap();
+    assert_eq!(object_keys(&case.storage).await, [blob_key(TOOLPATH)]);
+    assert_eq!(waiting(api).await, 0);
+
+    for (from, to) in [("cleanup", "away"), ("away", "cleanup")] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "alter table project_storage_{from} rename to project_storage_{to}"
+        )))
+        .execute(pool)
+        .await
+        .unwrap();
+        api.cleanup.pass().await;
+        assert_eq!(object_keys(&case.storage).await.is_empty(), to == "cleanup");
+    }
+    case.assert_removed().await;
+}
+
+#[tokio::test]
 async fn an_unreadable_record_keeps_everything_at_its_location() {
     let case = Case::start().await;
     let api = &case.api;

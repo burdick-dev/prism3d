@@ -147,6 +147,15 @@ test("someone else's upload and a removed one look the same", async () => {
   expect(screen.getByRole("link", { name: "Back to Workspace" }).getAttribute("href")).toBe("/workspace");
 });
 
+test("standalone Projects shows the same uploads without the workshop's screens", async () => {
+  fakeApi({ [read]: list(bracket) });
+  window.history.replaceState(null, "", "/workspace/uploads");
+  render(<ProjectsApp standalone />);
+  expect(await screen.findByRole("link", { name: "bracket.gcode" })).toBeTruthy();
+  expect(document.title).toBe("Workspace · Projects");
+  expect(screen.queryByRole("link", { name: "Printers" })).toBeNull();
+});
+
 test("a list that can't be read can be tried again", async () => {
   const { api, click } = open({ status: 503 });
   expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load your print uploads.");

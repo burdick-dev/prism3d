@@ -99,7 +99,7 @@ async fn revoked(
 
 /// A browser sends cookies with a WebSocket from any page, so only this site's own pages may open
 /// one. A caller that is not a browser sends no `Origin`.
-fn same_origin(headers: &HeaderMap) -> Result<(), ApiError> {
+pub(super) fn same_origin(headers: &HeaderMap) -> Result<(), ApiError> {
     let Some(origin) = headers.get(header::ORIGIN) else {
         return Ok(());
     };

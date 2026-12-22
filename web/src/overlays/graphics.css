@@ -1,0 +1,216 @@
+.overlay-graphics {
+  position: relative;
+  container-type: inline-size;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  --overlay-unit: 2.35cqw;
+}
+
+.overlay-graphics[data-layout="portrait"] {
+  aspect-ratio: 9 / 16;
+  --overlay-unit: 3.4cqw;
+}
+
+/* Scale the same artwork from a builder preview to a full-size browser source. */
+.overlay-art {
+  --overlay-scale: 1;
+  --overlay-backdrop: color-mix(in srgb, var(--scrim) var(--overlay-opacity), transparent);
+  --overlay-accent: linear-gradient(to right, var(--overlay-from), var(--overlay-to));
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font: 600 calc(var(--overlay-unit) * var(--overlay-scale)) / 1.2 var(--font);
+  font-variant-numeric: tabular-nums;
+  color: var(--on-scrim);
+  text-shadow: 0 0.04em 0.15em var(--scrim);
+}
+
+.overlay-art[data-size="small"] {
+  --overlay-scale: 0.8;
+}
+
+.overlay-art[data-size="large"] {
+  --overlay-scale: 1.2;
+}
+
+.overlay-art .overlay-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.8em;
+  padding: 1.1em 1em 0 1.25em;
+}
+
+.overlay-art .overlay-identity {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  min-width: 0;
+  margin-top: 0.16em;
+  padding: 0.53em 1.25em 0.53em 1em;
+  border-radius: 2em;
+  background: var(--overlay-backdrop);
+}
+
+.overlay-art .overlay-printer {
+  min-width: 0;
+  font-size: 1.06em;
+  font-weight: 700;
+}
+
+.overlay-art .overlay-printer span,
+.overlay-art .overlay-status,
+.overlay-art .overlay-file {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.overlay-art .overlay-printer span + span {
+  font-size: 0.82em;
+  font-weight: 500;
+}
+
+.overlay-art .overlay-status {
+  font-size: 0.95em;
+}
+
+.overlay-art .overlay-printer + .overlay-status {
+  flex: none;
+  max-width: 60%;
+}
+
+.overlay-art .overlay-status::before {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  aspect-ratio: 1;
+  margin-right: 0.55em;
+  border-radius: 50%;
+  background: var(--overlay-from);
+  vertical-align: 0.06em;
+}
+
+.overlay-art .overlay-logo {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.45em 0.65em 0.45em 0.55em;
+  border-radius: 0.55em;
+  color: var(--scrim);
+  background: var(--on-scrim);
+  text-shadow: none;
+  font-size: 0.96em;
+}
+
+.overlay-art .overlay-logo svg {
+  width: 1.5em;
+}
+
+.overlay-art .overlay-strip {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 1em;
+  padding: 0.9em 1.45em 1em;
+}
+
+.overlay-art[data-style="classic"] .overlay-strip {
+  padding-top: 2.5em;
+  background: linear-gradient(transparent, var(--overlay-backdrop));
+}
+
+.overlay-art .overlay-job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25em;
+  min-width: 0;
+  font-size: 0.95em;
+  font-weight: 400;
+}
+
+.overlay-art .overlay-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1em 1em;
+  font-size: 1.26em;
+  font-weight: 600;
+}
+
+.overlay-art .overlay-percent {
+  font-size: 1.82em;
+  line-height: 1.07;
+  font-weight: 700;
+}
+
+.overlay-art .overlay-temperatures {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.45em 1.75em;
+  max-width: 53%;
+  margin: 0 2.25em 0.35em auto;
+}
+
+.overlay-art .overlay-temperatures span {
+  word-spacing: 0.45em;
+}
+
+.overlay-art .overlay-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 0.38em;
+  background: var(--overlay-backdrop);
+}
+
+.overlay-art .overlay-progress span {
+  display: block;
+  height: 100%;
+  background: var(--overlay-accent);
+}
+
+.overlay-graphics[data-layout="portrait"] .overlay-art .overlay-strip {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1.25em;
+}
+
+.overlay-graphics[data-layout="portrait"] .overlay-art .overlay-temperatures {
+  max-width: none;
+  justify-content: flex-start;
+  margin: 0;
+}
+
+.overlay-art[data-style="ribbon"] .overlay-strip {
+  border-top: 0.2em solid;
+  border-image: var(--overlay-accent) 1;
+  background: var(--overlay-backdrop);
+}
+
+.overlay-art[data-style="minimal"] .overlay-percent {
+  font-size: 1.15em;
+}
+
+.overlay-art[data-style="minimal"] .overlay-job {
+  justify-items: start;
+  gap: 0.4em;
+}
+
+.overlay-art[data-style="minimal"] .overlay-temperatures {
+  gap: 0.4em;
+  margin: 0 0 0 auto;
+}
+
+.overlay-art[data-style="minimal"] .overlay-job > *,
+.overlay-art[data-style="minimal"] .overlay-temperatures span {
+  max-width: 100%;
+  padding: 0.3em 0.7em;
+  border-radius: 1.5em;
+  background: var(--overlay-backdrop);
+}

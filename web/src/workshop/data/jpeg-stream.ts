@@ -19,17 +19,25 @@ export function playJpeg(
   onState: (state: FeedState) => void,
   { fps, buddy, usb }: { fps: number; buddy?: Camera["buddy"]; usb: boolean },
 ) {
-  const socket = openSocket(printerId, buddy, fps);
+  return playPictures(openSocket(printerId, buddy, fps), image, onState, usb);
+}
+
+export function playPictures(
+  socket: WebSocket | null,
+  image: HTMLImageElement,
+  onState: (state: FeedState) => void,
+  continuous: boolean,
+) {
   if (!socket) {
     onState("unreachable");
     return () => {};
   }
   let url: string | undefined;
-  let deadline = usb ? setTimeout(fail, FRAME_SILENCE_MS) : undefined;
+  let deadline = continuous ? setTimeout(fail, FRAME_SILENCE_MS) : undefined;
 
   function loaded() {
     // H.264 delta frames can keep the relay healthy without updating the picture.
-    if (!usb) {
+    if (!continuous) {
       clearTimeout(deadline);
       deadline = setTimeout(() => onState("waiting"), FRAME_SILENCE_MS);
     }
@@ -54,7 +62,7 @@ export function playJpeg(
   socket.onclose = () => fail();
   socket.onmessage = ({ data }) => {
     if (!(data instanceof ArrayBuffer)) return fail(failure(data));
-    if (usb) {
+    if (continuous) {
       clearTimeout(deadline);
       deadline = setTimeout(fail, FRAME_SILENCE_MS);
     }

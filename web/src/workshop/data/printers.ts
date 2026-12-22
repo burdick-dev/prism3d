@@ -94,6 +94,8 @@ export type Printer = {
   bambu_controls?: BambuControls;
   /** Local connection version for Bambu consent and verified PrusaLink matches. */
   connection_revision?: string;
+  /** Admin precondition for sharing the printer and camera shown in the builder. */
+  overlay_revision?: string[];
   details?: Details;
   /** The errors the printer reports, in Prism3D's words, most serious first. */
   errors?: PrinterError[];

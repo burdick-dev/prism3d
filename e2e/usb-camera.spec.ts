@@ -92,6 +92,43 @@ async function setFrameRate(page: Page, fps: number) {
   await page.goto("/");
 }
 
+async function broadcast(page: Page, id: string) {
+  await page.goto("/settings?category=printers&view=overlays");
+  await page.getByRole("combobox", { name: "Printer", exact: true }).selectOption(id);
+  await page.getByRole("button", { name: "Show preview" }).click();
+  await expect
+    .poll(() => page.locator(".overlay-media img").evaluate((el: HTMLImageElement) => el.naturalWidth))
+    .toBe(640);
+  await page.getByRole("button", { name: "Create OBS link" }).click();
+  await page.getByRole("textbox", { name: "Label" }).fill("Studio broadcast");
+  await page.getByRole("button", { name: "Create link", exact: true }).click();
+  const url = await page.getByRole("textbox", { name: "OBS URL" }).inputValue();
+  const obs = await page
+    .context()
+    .browser()
+    ?.newPage({ viewport: { width: 1920, height: 1080 } });
+  if (!obs) throw new Error("Expected a fresh browser context");
+  try {
+    const streams: string[] = [];
+    obs.on("websocket", (socket) => streams.push(new URL(socket.url()).pathname));
+    await obs.goto(url);
+    const image = obs.locator(".overlay-media img");
+    await expect(obs.getByText("USB fixture")).toBeVisible();
+    await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(640);
+    await expect(image).toHaveCSS("transform", "matrix(0, 1, -1, 0, 0, 0)");
+    expect(streams).toEqual(["/api/overlay/stream"]);
+    await page.getByRole("tab", { name: "Overlay tokens" }).click();
+    await page.getByRole("button", { name: "Revoke Studio broadcast" }).click();
+    await page.getByRole("button", { name: "Revoke link" }).click();
+    await expect(page.getByText("USB fixture · Revoked")).toBeVisible();
+    await expect(obs.locator(".overlay-graphics")).toHaveCount(0);
+    await expect(obs.getByText("USB fixture")).toHaveCount(0);
+  } finally {
+    await obs.close();
+  }
+  await page.goto("/");
+}
+
 // Run against the isolated E2E workshop with compose.camera-test.yaml.
 // No route mocks: exercise inventory, saving, FFmpeg and the JPEG relay.
 if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
@@ -143,6 +180,7 @@ if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
     const first = await frame();
     await expect.poll(async () => (await frame()).equals(first)).toBe(false);
     await camera.click();
+    await broadcast(page, printer.id);
     await edit(page);
     await expect(rotation).toHaveValue("90");
     await expect(page.getByRole("combobox", { name: "USB device" })).toHaveValue(devices[0].id);

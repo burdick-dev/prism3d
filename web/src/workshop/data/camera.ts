@@ -56,7 +56,7 @@ export function rotated(camera: Camera, rotation?: Rotation): Camera {
 }
 
 /** Transform only the media, never overlays, pan coordinates or controls. */
-export function cameraLayout(camera: Camera): CSSProperties | undefined {
+export function cameraLayout(camera: Pick<Camera, "orientation">): CSSProperties | undefined {
   const orientation = camera.orientation;
   if (!orientation) return;
   const { rotation, flip_horizontal, flip_vertical, aspect_ratio } = orientation;

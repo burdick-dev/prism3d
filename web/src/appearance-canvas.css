@@ -9,3 +9,7 @@
   color-scheme: dark;
   --bg: #1f242c;
 }
+
+:root[data-overlay] {
+  background: transparent;
+}

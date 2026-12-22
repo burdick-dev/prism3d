@@ -48,6 +48,8 @@ pub struct Printer {
     pub has_token: bool,
     pub serial: Option<String>,
     pub(super) connection_revision: Option<Uuid>,
+    /// Admin preview precondition, including the discovery report it displayed.
+    pub(super) overlay_revision: Vec<Uuid>,
     pub(super) developer_mode: Option<String>,
     pub(super) bambu_manual: bool,
     pub details: Option<Json<Details>>,
@@ -86,6 +88,7 @@ macro_rules! printer_columns {
                 print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token,
                 serial, CASE WHEN protocol = 'bambu' OR (protocol = 'prusalink' AND prusa_hardware IS NOT NULL)
                     THEN connection_revision END AS connection_revision,
+                array[connection_revision, camera_revision, still_revision, webcam_revision] as overlay_revision,
                 CASE WHEN protocol = 'bambu' THEN developer_mode END as developer_mode,
                 bambu_manual, details, errors, camera_url, camera_kind, snapshot_url, camera_revision, still_revision,
                 camera_source, automatic_camera, webcams, webcam_revision, camera_rotation,

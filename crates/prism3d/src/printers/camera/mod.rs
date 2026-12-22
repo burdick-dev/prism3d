@@ -15,6 +15,7 @@ mod fmp4;
 mod h264;
 mod http;
 mod mjpeg;
+pub(super) mod overlay;
 mod pieces;
 mod queue;
 mod relay;

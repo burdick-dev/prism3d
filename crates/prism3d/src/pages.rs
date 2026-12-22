@@ -18,6 +18,23 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(home))
         .route("/settings", get(settings))
+        .route("/overlay", get(overlay))
+}
+
+/// The document is public, but contains no data. The fragment credential
+/// never participates in a login redirect or a page request.
+async fn overlay(State(state): State<AppState>) -> Response {
+    let Some(index) = &state.web_index else {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    };
+    (
+        [
+            ("referrer-policy", "no-referrer"),
+            ("x-robots-tag", "noindex, nofollow"),
+            ("content-security-policy", "connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
+        ],
+        Html(index.to_string()),
+    ).into_response()
 }
 
 async fn home(State(state): State<AppState>, headers: HeaderMap) -> Response {

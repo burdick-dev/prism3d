@@ -45,3 +45,9 @@
 .printer-settings-help {
   margin-block-start: 0.75rem;
 }
+
+.streaming-settings-link {
+  color: var(--ink);
+  font: var(--type-body);
+  text-underline-offset: 0.2em;
+}

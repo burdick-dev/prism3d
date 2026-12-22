@@ -46,6 +46,8 @@ pub(super) struct PrinterView {
     /// Identifies the current local connection, never a cloud binding or credential.
     #[serde(skip_serializing_if = "Option::is_none")]
     connection_revision: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    overlay_revision: Option<Vec<Uuid>>,
     details: Details,
     /// The errors the printer reports, in Prism3D's words with their levels, most serious first.
     errors: Vec<errors::Shown>,
@@ -101,6 +103,7 @@ impl PrinterView {
         self.has_token = false;
         self.camera_choices = None;
         self.camera_config = None;
+        self.overlay_revision = None;
         if !member || !self.has_link_revision() {
             self.connection_revision = None;
         }
@@ -185,6 +188,7 @@ impl PrinterView {
             bambu_controls: developer_mode
                 .map(|mode| BambuControls::effective(mode, printer.bambu_manual)),
             connection_revision: printer.connection_revision,
+            overlay_revision: Some(printer.overlay_revision),
             details,
             errors,
             settable,

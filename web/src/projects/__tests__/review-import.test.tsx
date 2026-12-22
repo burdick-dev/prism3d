@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import { importScopeHeader } from "../data/upload";
 import { archive, storagePath, workshop } from "./fixtures";
@@ -74,7 +75,7 @@ test("a device file needs no listing, declaration or transfer before the explici
   expect(api.sent("POST", grouped)).toHaveLength(0);
   await user.click(save());
   await screen.findByText("Check the selected files.");
-  const [request] = api.sent("POST", grouped);
+  const [request] = firstItems(api.sent("POST", grouped), 1);
   const body = request.body as FormData;
   const plan = JSON.parse(String(body.get("plan")));
   expect(plan.location_id).toBe(archive.id);
@@ -107,7 +108,7 @@ test("drop, correct the grouping and retain different credit on each file", asyn
   expect(api.sent("POST", grouped)).toHaveLength(0);
   await user.click(save());
   await screen.findByText("Check the selected files.");
-  const body = api.sent("POST", grouped)[0].body as FormData;
+  const body = nth(api.sent("POST", grouped), 0).body as FormData;
   const { destination, entries } = JSON.parse(String(body.get("plan")));
   expect(destination).toEqual({ type: "new", title: "Wall mount", initial_entry_id: entries[0].id });
   expect(entries[1].target).toEqual({ type: "project" });
@@ -136,7 +137,7 @@ test("an existing project uses its own location and an explicit compatible paren
   await user.selectOptions(row("Other.step").getByLabelText("Placement"), "Model · Bracket");
   await user.click(save());
   await screen.findByText("Check the selected files.");
-  const body = api.sent("POST", grouped)[0].body as FormData;
+  const body = nth(api.sent("POST", grouped), 0).body as FormData;
   const plan = JSON.parse(String(body.get("plan")));
   expect(plan.location_id).toBe(archive.id);
   expect(plan.destination).toEqual({
@@ -180,7 +181,7 @@ test("refreshing after a move reviews the new storage binding before a second sa
   expect(api.sent("POST", grouped)).toHaveLength(1);
   await user.click(save());
   await waitFor(() => expect(api.sent("POST", grouped)).toHaveLength(2));
-  const body = api.sent("POST", grouped)[1].body as FormData;
+  const body = nth(api.sent("POST", grouped), 1).body as FormData;
   expect(JSON.parse(String(body.get("plan")))).toMatchObject({
     location_id: workshop.id,
     destination: { generation: 5, location_revision: "moved" },
@@ -216,7 +217,7 @@ test("a new initial file, duplicate names and removals keep edits attached to th
   expect(row("Clip.step").getByDisplayValue("Second")).toBeTruthy();
   await user.click(save());
   await screen.findByText("Check the selected files.");
-  const body = api.sent("POST", grouped)[0].body as FormData;
+  const body = nth(api.sent("POST", grouped), 0).body as FormData;
   const { entries, destination } = JSON.parse(String(body.get("plan")));
   expect(entries).toHaveLength(2);
   expect(destination.initial_entry_id).toBe(entries[0].id);
@@ -236,7 +237,7 @@ test("an Inbox selection is reviewed as a server copy and sends no local file", 
   expect(api.sent("POST", grouped)).toHaveLength(0);
   await user.click(save());
   await screen.findByText("Check the selected files.");
-  const body = api.sent("POST", grouped)[0].body as FormData;
+  const body = nth(api.sent("POST", grouped), 0).body as FormData;
   expect([...body.keys()]).toEqual(["plan"]);
   const plan = JSON.parse(String(body.get("plan")));
   expect(plan.entries[0].inbox).toEqual({ name: "Downloads", file_name: "hook.3mf", version: "v2" });
@@ -294,7 +295,7 @@ test("a lost reply checks the receipt and only a confirmed miss enables explicit
   api.route(`POST ${grouped}`, { status: 409, body: { error: "Project changed." } });
   await user.click(retry);
   await screen.findByText(/Project changed/);
-  const [original, replay] = api.sent("POST", grouped);
+  const [original, replay] = firstItems(api.sent("POST", grouped), 2);
   expect((original.body as FormData).get("plan")).toBe((replay.body as FormData).get("plan"));
   expect(screen.queryByRole("button", { name: "Save to Library" })).toBeNull();
 });
@@ -385,7 +386,7 @@ test("reviewing a ZIP preserves paths, sends the original once and rejects a sec
   await screen.findByText(/Save one ZIP at a time/);
   await user.click(save());
   await screen.findByText("Check the selected files.");
-  const body = api.sent("POST", grouped)[0].body as FormData;
+  const body = nth(api.sent("POST", grouped), 0).body as FormData;
   expect([...body.keys()]).toEqual(["plan", "bundle"]);
   expect((body.get("bundle") as File).name).toBe("parts.zip");
   const { entries } = JSON.parse(String(body.get("plan")));

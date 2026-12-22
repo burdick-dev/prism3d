@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { nth } from "../../__tests__/items";
 import { type IntakeTarget, previewIntake, suggestGroups } from "../data/intake";
 import { creditPlan } from "../data/intake-credit";
 
@@ -79,7 +80,7 @@ test("one update per logical file even across branches, not one per filename or 
     );
   for (const parent of ["older", "later", "missing"]) expect(review(parent).plan).toBeNull();
   expect(review("other").plan?.entries.map((e) => e.id)).toEqual(["a", "b"]);
-  expect(review("other").groups[0].modelIds).toEqual(["top"]);
+  expect(nth(review("other").groups, 0).modelIds).toEqual(["top"]);
 });
 
 test("existing actions require the reviewed project, binding, generation, model and compatible source", () => {
@@ -121,7 +122,7 @@ test("a reviewed Inbox selection binds the listed name and version without sendi
   const initial = { type: "new" as const, initial_entry_id: "a" };
   const targets = new Map<string, IntakeTarget>([["a", { type: "initial_model" }]]);
   const { groups, plan } = previewIntake([source], initial, targets);
-  expect(groups[0].stem).toBe("clip");
+  expect(nth(groups, 0).stem).toBe("clip");
   const review = creditPlan(plan && { ...plan, location_id: "vault" }, new Map());
   expect(review.plan?.entries[0]).toStrictEqual({
     id: "a",

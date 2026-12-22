@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { FilamentApp } from "../app";
 import { FilamentHost, selfHosted } from "../host";
 import { charcoalPage, polyterra } from "./fixtures";
@@ -105,7 +106,7 @@ test("a catalog link carrying a slot still adds a normal spool with an NFC tag",
   expect(await screen.findByRole("region", { name: "Library label" })).toBeTruthy();
   expect(screen.getByText("NFC tag")).toBeTruthy();
   expect(screen.queryByText("RFID tag")).toBeNull();
-  const body = api.sent("POST", "/api/filament/spools")[0].body;
+  const body = nth(api.sent("POST", "/api/filament/spools"), 0).body;
   expect(body).toMatchObject({ color_id: "polyterra-black", nfc_tag: "04:A2:5B" });
   expect(body).not.toHaveProperty("rfid_tag");
   expect(api.sent("GET", "/api/filament/printer-slot")).toEqual([]);
@@ -180,7 +181,7 @@ test("standalone shows why the backup read a photo and imports only the reviewed
   await user.click(screen.getByRole("button", { name: /^On order/ }));
   await user.click(screen.getByRole("button", { name: "Import on order" }));
   await screen.findByRole("heading", { name: "Waiting for delivery" });
-  expect(api.sent("POST", "/api/filament/invoices/import")[0].body).toMatchObject({ on_order: true });
+  expect(nth(api.sent("POST", "/api/filament/invoices/import"), 0).body).toMatchObject({ on_order: true });
 });
 
 test("a host without AI never sends it a document; a parser can still import another file", async () => {
@@ -204,7 +205,7 @@ test("a host without AI never sends it a document; a parser can still import ano
   await user.click(screen.getByRole("button", { name: "Import on order" }));
   expect(await screen.findByRole("heading", { name: "Waiting for delivery" })).toBeTruthy();
   expect(screen.queryByText(/AMS/)).toBeNull();
-  expect(api.sent("POST", "/api/filament/invoices/import")[0].body).toMatchObject({ on_order: true });
+  expect(nth(api.sent("POST", "/api/filament/invoices/import"), 0).body).toMatchObject({ on_order: true });
   expect(api.sent("GET", "/api/ai/models/invoice")).toEqual([]);
   expect(api.sent("POST", "/api/ai/invoices/read")).toEqual([]);
   expect(api.sent("GET", "/api/ai/providers")).toEqual([]);
@@ -244,5 +245,5 @@ test("standalone can map a printer location from an import file to local storage
   await user.selectOptions(destination, "Shelf A");
   await user.click(screen.getByRole("button", { name: "Next: check" }));
   await user.click(screen.getByRole("button", { name: /^Import \d+ spools/ }));
-  expect(api.sent("POST", "/api/filament/import")[0].body).toMatchObject({ on_printer: { place: SHELF_A } });
+  expect(nth(api.sent("POST", "/api/filament/import"), 0).body).toMatchObject({ on_printer: { place: SHELF_A } });
 });

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { getSnapshotChoices, resolveReference } from "../data/design-references";
 import { LibraryReadError } from "../data/library-api";
 import { detail, history, mesh, project } from "./directory-fixtures";
@@ -63,7 +64,7 @@ test("the model link follows its ID, not the first group or a stale name", async
 test("the linked save keeps its own name, number and size after a newer revision", async () => {
   const second = { ...mesh, id: "save/2", file_name: "wide.obj", size: 3500 };
   const latest = { ...mesh, id: "latest", file_name: "narrow.obj" };
-  const part = { ...history.files[1], file_name: latest.file_name, revisions: [mesh, second, latest] };
+  const part = { ...nth(history.files, 1), file_name: latest.file_name, revisions: [mesh, second, latest] };
   fakeApi({ ...routes, [files]: { body: { ...history, files: [part] } } });
   expect(await resolveReference({ ...target, revision_id: second.id }, signal)).toEqual({
     project,
@@ -85,7 +86,7 @@ test("legacy saves without sizes keep the disambiguated revision choice", async 
 test("malformed model and revision records cannot become selection text", async () => {
   const api = fakeApi({ ...routes, [files]: { body: { ...history, models: [{ id: "clamp", name: " " }] } } });
   await failed(resolveReference({ ...target, model_id: "clamp" }, signal));
-  const broken = { ...history.files[1], revisions: [{ ...mesh, file_name: null }] };
+  const broken = { ...nth(history.files, 1), revisions: [{ ...mesh, file_name: null }] };
   api.route(files, { body: { ...history, files: [broken] } });
   await failed(resolveReference({ ...target, revision_id: mesh.id }, signal));
 });

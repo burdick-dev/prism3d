@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { resolveObjectURL } from "node:buffer";
 import { act, fireEvent, render as guest, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { nth } from "../../__tests__/items";
 import type { PrinterModel } from "../data/printers";
 import { WorkshopScreen } from "../screen";
 import { add, button, devicesPath, edit as editPrinter, source, still } from "./camera-form";
@@ -72,7 +73,7 @@ test("only USB requests host devices; a refresh after an empty list still needs 
   expect(screen.queryByText("Show preview")).toBeNull();
   await user.click(button("Connect"));
   await screen.findByRole("heading", { name: "Printers" });
-  expect(api.sent("POST", "/api/printers")[0].body).toEqual({
+  expect(nth(api.sent("POST", "/api/printers"), 0).body).toEqual({
     model: u1Model.id,
     name: "Bench",
     location: "",
@@ -105,7 +106,7 @@ test("a failed lookup can recover, and a disconnected draft can be replaced afte
   api.route("POST /api/printers", { status: 201, body: { id: "9" } });
   await user.click(button("Connect"));
   await screen.findByRole("heading", { name: "Printers" });
-  expect(api.sent("POST", "/api/printers")[1].body).toMatchObject({ camera_source: `usb:${side.id}` });
+  expect(nth(api.sent("POST", "/api/printers"), 1).body).toMatchObject({ camera_source: `usb:${side.id}` });
 });
 
 test("a Bambu connection check omits USB details; only saving selects the device", async () => {
@@ -119,10 +120,10 @@ test("a Bambu connection check omits USB details; only saving selects the device
   await user.selectOptions(device(), await screen.findByRole("option", { name: front.name }));
   await user.click(button("Check connection"));
   await screen.findByRole("heading", { name: "Developer Mode is on" });
-  expect(api.sent("POST", check)[0].body).not.toHaveProperty("camera_source");
+  expect(nth(api.sent("POST", check), 0).body).not.toHaveProperty("camera_source");
   await user.click(button("Save printer"));
   await screen.findByRole("heading", { name: "Printers" });
-  const body = api.sent("POST", "/api/printers")[0].body;
+  const body = nth(api.sent("POST", "/api/printers"), 0).body;
   expect(body).toMatchObject({ camera_source: `usb:${front.id}`, bambu_controls: "verified" });
   expect(body).not.toHaveProperty("camera");
 });

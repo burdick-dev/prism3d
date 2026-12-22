@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 
 const path = "/api/projects/designs";
@@ -70,7 +71,7 @@ test("Remove confirms that only personal work is affected and refreshes the empt
   api.route(read, list([], "r2"));
   await click("Remove");
   await screen.findByRole("heading", { name: "What would you like to make?" });
-  expect(api.sent("PUT", path)[0].body).toEqual({ revision: "r1", change: { action: "remove", id: "one" } });
+  expect(nth(api.sent("PUT", path), 0).body).toEqual({ revision: "r1", change: { action: "remove", id: "one" } });
 });
 
 test("unavailable links never offer stale Library actions and can be detached", async () => {
@@ -81,7 +82,7 @@ test("unavailable links never offer stale Library actions and can be detached", 
   api.route(read, list([{ ...item, status: "set_aside" }], "r2"));
   await click("Detach reference");
   await screen.findByRole("button", { name: "Resume" });
-  expect(api.sent("PUT", path)[0].body).toMatchObject({ change: { action: "link", id: "one", target: null } });
+  expect(nth(api.sent("PUT", path), 0).body).toMatchObject({ change: { action: "link", id: "one", target: null } });
 });
 
 test("a stale write reloads the queue rather than replaying against a new revision", async () => {
@@ -118,7 +119,7 @@ test("a profile change during a write clears the previous person's work before r
   pending.resolve({ body: { scope: "grace", revision: "other", items: [] } });
   await screen.findByRole("heading", { name: "What would you like to make?" });
   expect(screen.queryByText("Adapter")).toBeNull();
-  expect(api.sent("PUT", path)[0].headers.get("X-Prism3D-Design-Scope")).toBe("ada");
+  expect(nth(api.sent("PUT", path), 0).headers.get("X-Prism3D-Design-Scope")).toBe("ada");
 });
 
 test("Forward after completing a design opens its details, not a stale confirmation", async () => {
@@ -154,7 +155,7 @@ test("changing another design in a second tab does not lose an unsaved note", as
   api.route(read, list([{ ...item, details: { ...item.details, notes: draft.value } }], "r3"));
   await click("Save changes");
   await screen.findByRole("button", { name: "Edit details" });
-  expect(api.sent("PUT", path)[0].body).toEqual({
+  expect(nth(api.sent("PUT", path), 0).body).toEqual({
     revision: "r2",
     change: { action: "edit", id: "one", details: { notes: "My note in progress" } },
   });

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems } from "../../__tests__/items";
 import { changeDesign, createDesign, type Design, type DesignChange, DesignError, getDesigns } from "../data/designs";
 
 const path = "/api/projects/designs";
@@ -146,7 +147,7 @@ test("cancels an in-flight continuation with the caller's signal", async () => {
 test.each([200, 201])("returns the confirmed design ID on %i and keeps the profile out of the body", async (status) => {
   const api = fakeApi({ [`POST ${path}`]: { status, body: { id: "saved" } } });
   expect(await createDesign("owner", "experiment", details)).toBe("saved");
-  const [sent] = api.sent("POST", path);
+  const [sent] = firstItems(api.sent("POST", path), 1);
   expect(sent.body).toEqual({ request_id: "experiment", details });
   expect(sent.headers.get(scopeHeader)).toBe("owner");
   expect(sent.headers.get("Content-Type")).toBe("application/json");
@@ -163,7 +164,7 @@ test("changes only the selected fields and binds each operation to the displayed
   for (const change of changes) {
     const api = fakeApi({ [`PUT ${path}`]: { body: { revision: "next" } } });
     await changeDesign(queue, change);
-    const [sent] = api.sent("PUT", path);
+    const [sent] = firstItems(api.sent("PUT", path), 1);
     expect(sent.body).toEqual({ revision: "v+1", change });
     expect(sent.headers.get(scopeHeader)).toBe("owner");
     expect(sent.headers.get("Content-Type")).toBe("application/json");

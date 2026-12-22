@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen } from "../../__tests__/as-admin";
+import { nth } from "../../__tests__/items";
 import { WorkshopScreen } from "../screen";
 import { add, button, devicesPath, edit, editPath, source, still } from "./camera-form";
 import { coreOneModel, printer, u1Model, x1cModel } from "./fixtures";
@@ -33,11 +34,11 @@ test("Add tests only the chosen URL and format, never the printer or the other a
   expect(status.textContent).toMatch(/MJPEG.*20 KiB.*42 ms/);
   expect(status.textContent).not.toContain(url);
   expect(api.sent("POST", path)[0]).toMatchObject({ query: "" });
-  expect(api.sent("POST", path)[0].body).toEqual({ source: "url", camera: url, camera_kind: "mjpeg" });
+  expect(nth(api.sent("POST", path), 0).body).toEqual({ source: "url", camera: url, camera_kind: "mjpeg" });
   await user.type(primary(), "2");
   expect(screen.queryByText(/640 × 360/)).toBeNull();
   await user.click(button("Test snapshot"));
-  expect(api.sent("POST", path)[1].body).toEqual({
+  expect(nth(api.sent("POST", path), 1).body).toEqual({
     source: "url",
     camera: `${snapshot}/image`,
     camera_kind: "snapshot",
@@ -52,16 +53,16 @@ test("saved URLs stay private even when testing a changed format or replacing ju
   api.route(route, { body: frame });
   await user.click(button("Test camera"));
   await screen.findByText(/640 × 360/);
-  expect(api.sent("POST", path)[0].body).toEqual({ source: "saved", printer_id: "1" });
+  expect(nth(api.sent("POST", path), 0).body).toEqual({ source: "saved", printer_id: "1" });
   await user.selectOptions(format(), "auto");
   expect(screen.queryByText(/640 × 360/)).toBeNull();
   await user.click(button("Test camera"));
-  expect(api.sent("POST", path)[1].body).toEqual({ source: "saved", printer_id: "1", camera_kind: "auto" });
+  expect(nth(api.sent("POST", path), 1).body).toEqual({ source: "saved", printer_id: "1", camera_kind: "auto" });
   await user.click(button("Test snapshot"));
-  expect(api.sent("POST", path)[2].body).toEqual({ source: "snapshot", printer_id: "1" });
+  expect(nth(api.sent("POST", path), 2).body).toEqual({ source: "snapshot", printer_id: "1" });
   await user.type(still(), "https://other.example/still");
   await user.click(button("Test snapshot"));
-  expect(api.sent("POST", path)[3].body).toEqual({
+  expect(nth(api.sent("POST", path), 3).body).toEqual({
     source: "url",
     camera: "https://other.example/still",
     camera_kind: "snapshot",
@@ -80,7 +81,7 @@ test("removing a custom Bambu feed offers its built-in camera until Keep it", as
   noTest("Test snapshot");
   await user.click(button("Test camera"));
   await screen.findByText(/Printer or camera not found/);
-  expect(api.sent("POST", path)[0].body).toEqual({ source: "builtin", printer_id: "1" });
+  expect(nth(api.sent("POST", path), 0).body).toEqual({ source: "builtin", printer_id: "1" });
   await user.click(button("Keep it"));
   expect(screen.queryByText(/Printer or camera not found/)).toBeNull();
   expect(screen.queryByText(/saved printer connection/)).toBeNull();
@@ -119,11 +120,11 @@ test("editing or leaving cancels the pending check, even for the same URL scheme
   await user.click(button("Test camera"));
   expect(button("Test camera")).toHaveProperty("disabled", true);
   await user.type(primary(), "2");
-  expect(requests[0].aborted).toBe(true);
+  expect(nth(requests, 0).aborted).toBe(true);
   expect(button("Test camera")).toHaveProperty("disabled", false);
   await user.click(button("Test camera"));
   await user.click(button("Cancel"));
-  expect(requests[1].aborted).toBe(true);
+  expect(nth(requests, 1).aborted).toBe(true);
   expect(api.sent("POST", "/api/printers")).toEqual([]);
 });
 
@@ -143,7 +144,7 @@ test("only a picked USB device can be tested; changing the device clears its res
   await user.selectOptions(picker, "b");
   await user.click(button("Test camera"));
   await screen.findByText(/USB.*640 × 360/);
-  expect(api.sent("POST", path)[0].body).toEqual({ source: "usb", usb_id: "b" });
+  expect(nth(api.sent("POST", path), 0).body).toEqual({ source: "usb", usb_id: "b" });
   await user.selectOptions(picker, "a");
   expect(screen.queryByText(/640 × 360/)).toBeNull();
   api.route(route, { status: 502, body: { error: "unreachable" } });
@@ -169,12 +170,12 @@ test("Moonraker checks the selected camera, omitting the UID for Automatic", asy
   noTest("Test snapshot");
   await user.click(button("Test camera"));
   await screen.findByText(/WebRTC.*640 × 360/);
-  expect(api.sent("POST", path)[0].body).toEqual({ source: "discovered", printer_id: "1" });
+  expect(nth(api.sent("POST", path), 0).body).toEqual({ source: "discovered", printer_id: "1" });
   await user.click(source("A specific camera"));
   expect(screen.queryByText(/640 × 360/)).toBeNull();
   await user.click(source("Rear"));
   await user.click(button("Test camera"));
-  expect(api.sent("POST", path)[1].body).toEqual({ source: "discovered", printer_id: "1", uid: "rear" });
+  expect(nth(api.sent("POST", path), 1).body).toEqual({ source: "discovered", printer_id: "1", uid: "rear" });
   await user.click(source("Disabled"));
   noTest();
 });
@@ -210,7 +211,7 @@ test("Bambu tests the saved printer connection, not draft settings, and distingu
   api.route(route, { status: 502, body: { error: "liveview", port: 322 } });
   await user.click(button("Test camera"));
   expect((await screen.findByText(/LAN Mode Liveview/)).textContent).toMatch(/322.*closed/);
-  expect(api.sent("POST", path)[0].body).toEqual({ source: "builtin", printer_id: "1" });
+  expect(nth(api.sent("POST", path), 0).body).toEqual({ source: "builtin", printer_id: "1" });
   api.route(route, { status: 502, body: { error: "no_frame", port: 322 } });
   await user.click(button("Test camera"));
   await screen.findByText(/322.*open.*no usable frame/i);
@@ -221,7 +222,7 @@ test("Bambu tests the saved printer connection, not draft settings, and distingu
   expect(screen.queryByText(/saved printer connection/)).toBeNull();
   expect(screen.queryByText(/640 × 360/)).toBeNull();
   await user.click(button("Test camera"));
-  expect(api.sent("POST", path)[3].body).toEqual({
+  expect(nth(api.sent("POST", path), 3).body).toEqual({
     source: "url",
     camera: "rtsp://other.example/live",
     camera_kind: "auto",

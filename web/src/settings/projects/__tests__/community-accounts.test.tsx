@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { nth } from "../../../__tests__/items";
 import { settings, settingsPath } from "../../../projects/__tests__/fixtures";
 import { homeAssistantApi } from "../../__tests__/home-assistant-fixtures";
 import { Settings } from "../../settings";
@@ -119,7 +120,7 @@ test("an expired connection waits for sign-in to start and hands off in the same
     pending.resolve({ body: { authorization_url: authorize } });
   }
   await waitFor(() => expect(api.navigations()).toEqual([authorize]));
-  const request = api.sent("POST", `${path}/connect`)[0];
+  const request = nth(api.sent("POST", `${path}/connect`), 0);
   expect(request.body).toEqual({ revision: "third" });
   expect(request.headers.get("Content-Type")).toBe("application/json");
 });
@@ -170,7 +171,7 @@ test.each([
     await user.click(check);
     await waitFor(() => expect(account.getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:01:00.000Z"));
     expect(account.queryByRole("alert")).toBeNull();
-    expect(api.sent("POST", `${path}/test`)[0].body).toEqual({ revision: "second" });
+    expect(nth(api.sent("POST", `${path}/test`), 0).body).toEqual({ revision: "second" });
   },
 );
 
@@ -213,7 +214,7 @@ test.each([connected, expired])("a disabled integration allows only confirmed lo
   expect(await account.findByText(/Setup required on the workshop server/)).toBeTruthy();
   expect(account.getByText(/Disconnected in Prism3D/)).toBeTruthy();
   expect(account.queryByRole("button")).toBeNull();
-  expect(api.sent("POST", `${path}/disconnect`)[0].body).toEqual({ revision: saved.revision });
+  expect(nth(api.sent("POST", `${path}/disconnect`), 0).body).toEqual({ revision: saved.revision });
 });
 
 test("a stale disconnect refreshes and requires confirmation for the new revision", async () => {

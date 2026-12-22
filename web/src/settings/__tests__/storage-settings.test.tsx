@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, within } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { settings as discover, settingsPath } from "../../projects/__tests__/fixtures";
 import { Settings } from "../settings";
 
@@ -79,7 +80,7 @@ test("only connected alternatives can become the workshop default, even after im
   await user.click(row(folder.name).getByRole("button", { name: "Make default" }));
   expect(await row(folder.name).findByText("Default")).toBeTruthy();
   expect(row(bundled.name).getByRole("button", { name: "Make default" })).toBeTruthy();
-  expect(api.sent("PUT", path)[0].body).toEqual({ action: "make_default", id: "files", revision: "initial" });
+  expect(nth(api.sent("PUT", path), 0).body).toEqual({ action: "make_default", id: "files", revision: "initial" });
 });
 
 test("a malformed save or unavailable destination never changes the displayed default", async () => {
@@ -168,7 +169,7 @@ test("adds only a named server folder without S3 permission, then uses the new r
   await user.type(dialog.getByLabelText("Name"), " Design Archive ");
   await user.click(dialog.getByRole("button", { name: "Test and save" }));
   expect(await storage.findByText("Design Archive")).toBeTruthy();
-  expect(api.sent("PUT", path)[0].body).toEqual({
+  expect(nth(api.sent("PUT", path), 0).body).toEqual({
     action: "add_filesystem",
     revision: "initial",
     name: "Design Archive",
@@ -188,7 +189,7 @@ test("adds only a named server folder without S3 permission, then uses the new r
   });
   await user.click(row(folder.name).getByRole("button", { name: "Make default" }));
   expect(await row(folder.name).findByText("Default")).toBeTruthy();
-  expect(api.sent("PUT", path)[1].body).toEqual({ action: "make_default", revision: "added", id: "files" });
+  expect(nth(api.sent("PUT", path), 1).body).toEqual({ action: "make_default", revision: "added", id: "files" });
 });
 
 test("an inaccessible server folder keeps its draft and shows no private path", async () => {
@@ -239,7 +240,7 @@ test("adds an S3 bucket after imports without keeping credentials in Settings or
   await user.click(dialog.getByRole("button", { name: "Test and save" }));
   expect(await storage.findByText(external.name)).toBeTruthy();
   expect(storage.queryByRole("dialog")).toBeNull();
-  expect(api.sent("PUT", path)[0].body).toEqual({
+  expect(nth(api.sent("PUT", path), 0).body).toEqual({
     action: "add_s3",
     name: "Offsite Storage",
     revision: "initial",
@@ -278,7 +279,10 @@ test("a failed access test keeps the draft for correction without echoing secret
   expect(dialog.getByLabelText("Bucket")).toHaveProperty("value", "workshop-files");
   expect(dialog.getByLabelText("Access key ID")).toHaveProperty("value", credentials.access_key_id);
   expect(dialog.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
-  expect(api.sent("PUT", path)[0].body).toMatchObject({ endpoint: "https://s3.example.invalid", region: "eu-west-1" });
+  expect(nth(api.sent("PUT", path), 0).body).toMatchObject({
+    endpoint: "https://s3.example.invalid",
+    region: "eu-west-1",
+  });
   await user.click(dialog.getByRole("button", { name: "S3-compatible" }));
   expect(dialog.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
   await user.click(dialog.getByRole("button", { name: "Filesystem" }));
@@ -348,7 +352,12 @@ test.each(["bundled", "managed"])("%s locations allow rename but not removal or 
   await page.user.type(field, " Studio ");
   await page.user.click(rename);
   expect(await page.storage.findByText("Studio")).toBeTruthy();
-  expect(api.sent("PUT", path)[0].body).toEqual({ action: "rename", id: "local", name: "Studio", revision: "initial" });
+  expect(nth(api.sent("PUT", path), 0).body).toEqual({
+    action: "rename",
+    id: "local",
+    name: "Studio",
+    revision: "initial",
+  });
 });
 
 test("replace both keys on an unavailable, in-use S3 location without changing its destination", async () => {
@@ -373,7 +382,12 @@ test("replace both keys on an unavailable, in-use S3 location without changing i
   await enterCredentials(page);
   await user.click(dialog.getByRole("button", { name: "Test and save" }));
   expect(await row(external.name).findByText("Connected")).toBeTruthy();
-  expect(api.sent("PUT", path)[0].body).toEqual({ action: "rotate", id: "cloud", revision: "initial", ...credentials });
+  expect(nth(api.sent("PUT", path), 0).body).toEqual({
+    action: "rotate",
+    id: "cloud",
+    revision: "initial",
+    ...credentials,
+  });
   const reopened = await manage(page, external.name);
   expect(reopened.getByLabelText("Access key ID")).toHaveProperty("value", "");
   expect(reopened.getByLabelText("Secret access key")).toHaveProperty("value", "");
@@ -439,7 +453,7 @@ test.each([folder, { ...external, in_use: false }])(
     expect(await storage.findByText("Storage settings saved.")).toBeTruthy();
     expect(storage.queryByText(target.name)).toBeNull();
     expect(document.activeElement === storage.getByRole("heading", { name: "Storage locations" })).toBe(true);
-    expect(api.sent("PUT", path)[0].body).toEqual({ action: "remove", id: target.id, revision: "initial" });
+    expect(nth(api.sent("PUT", path), 0).body).toEqual({ action: "remove", id: target.id, revision: "initial" });
   },
 );
 

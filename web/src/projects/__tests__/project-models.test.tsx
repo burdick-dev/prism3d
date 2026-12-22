@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import { workshop } from "./fixtures";
 
@@ -99,7 +100,7 @@ test("a writer creates a trimmed model, then renames that empty model without ch
   api.route(`GET ${historyPath}`, { body: { files, models: [...models, added] } });
   await user.click(create);
   expect(await screen.findByRole("heading", { name: "Stop" })).toBeTruthy();
-  expect(api.sent("POST", modelsPath)[0].body).toEqual({ name: "Stop" });
+  expect(nth(api.sent("POST", modelsPath), 0).body).toEqual({ name: "Stop" });
   await user.click(screen.getByRole("button", { name: "Rename Stop" }));
   const rename = screen.getByRole<HTMLInputElement>("textbox", { name: "Model name" });
   expect(rename.value).toBe("Stop");
@@ -109,7 +110,7 @@ test("a writer creates a trimmed model, then renames that empty model without ch
   api.route(`GET ${historyPath}`, { body: { files, models: [...models, renamed] } });
   await user.click(screen.getByRole("button", { name: "Save name" }));
   expect(await screen.findByRole("heading", { name: "Stop block" })).toBeTruthy();
-  expect(api.sent("PUT", `${modelsPath}/new`)[0].body).toEqual({ name: "Stop block" });
+  expect(nth(api.sent("PUT", `${modelsPath}/new`), 0).body).toEqual({ name: "Stop block" });
   expect(screen.queryByRole("heading", { name: "Stop" })).toBeNull();
   expect(screen.getByText("4 files")).toBeTruthy();
 });
@@ -168,14 +169,14 @@ test("reassigning a file moves its whole history; the original can also be unass
   await user.selectOptions(screen.getByRole("combobox", { name: "Model for pin.step" }), "Model 1");
   expect(await within(destination).findByRole("link", { name: "Download pin.step, revision 2" })).toBeTruthy();
   expect(within(destination).getByRole("link", { name: "Download pin.step, revision 1" })).toBeTruthy();
-  expect(api.sent("PUT", path)[0].body).toEqual({ model_id: "left" });
+  expect(nth(api.sent("PUT", path), 0).body).toEqual({ model_id: "left" });
   const importPath = `${historyPath}/body/model`;
   api.route(`PUT ${importPath}`, { body: { file_id: print.id, model_id: null } });
   api.route(`GET ${historyPath}`, { body: { models, files: [{ ...print, model_id: null }, moved, layout, output] } });
   await user.selectOptions(screen.getByRole("combobox", { name: "Model for body.3mf" }), "Project files");
   const projectFiles = within(screen.getByRole("region", { name: "Project files" }));
   expect(await projectFiles.findByRole("link", { name: "Download original" })).toBeTruthy();
-  expect(api.sent("PUT", importPath)[0].body).toEqual({ model_id: null });
+  expect(nth(api.sent("PUT", importPath), 0).body).toEqual({ model_id: null });
   expect(screen.getAllByRole("link", { name: "Download original" })).toHaveLength(1);
 });
 
@@ -241,9 +242,9 @@ test("two inputs saved under the same name in one model have distinguishable rev
   openProject(false, { models, files: [print, part, other, revised] });
   const revision = within(await screen.findByRole("group", { name: "plate.3mf, revision 2" }));
   const links = within(revision.getByRole("group", { name: "Made from" })).getAllByRole("link");
-  expect(links[0].textContent).toMatch(/pin.step, revision 1.*second-pin/);
-  expect(links[1].textContent).toMatch(/pin.step, revision 1.*pin1/);
-  expect(links[0].getAttribute("href")).not.toBe(links[1].getAttribute("href"));
+  expect(nth(links, 0).textContent).toMatch(/pin.step, revision 1.*second-pin/);
+  expect(nth(links, 1).textContent).toMatch(/pin.step, revision 1.*pin1/);
+  expect(nth(links, 0).getAttribute("href")).not.toBe(nth(links, 1).getAttribute("href"));
   expect(revision.queryByText("Tool")).toBeNull();
   expect(revision.queryByText("Settings")).toBeNull();
 });
@@ -269,8 +270,8 @@ test("readers trace the slice to the exact plate and its ordered inputs, not par
   ]);
   const pinOne = screen.getByRole("group", { name: "pin.step, revision 1" });
   const imported = screen.getByRole("group", { name: "body.3mf, revision 1" });
-  expect(sources[0].getAttribute("href")).toBe(`#${pinOne.id}`);
-  expect(sources[1].getAttribute("href")).toBe(`#${imported.id}`);
+  expect(nth(sources, 0).getAttribute("href")).toBe(`#${pinOne.id}`);
+  expect(nth(sources, 1).getAttribute("href")).toBe(`#${imported.id}`);
   for (const input of [pinOne, imported]) {
     const uses = within(within(input).getByRole("group", { name: "Used in" }));
     expect(uses.getByRole("link", { name: /plate.3mf, revision 2/ }).getAttribute("href")).toBe(`#${target.id}`);

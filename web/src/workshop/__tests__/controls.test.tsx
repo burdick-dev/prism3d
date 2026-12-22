@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { notices } from "../data/requests";
 import { WorkshopScreen } from "../screen";
 import { printer, u1Model } from "./fixtures";
@@ -120,7 +121,7 @@ describe("setting a temperature from the screen", () => {
       "GET /api/printer-models": { body: [u1Model] },
       "POST /api/printers/1/controls": (sent) => {
         const { target } = sent.body as { target: number };
-        current = { ...current, toolheads: [{ ...current.toolheads[0], target }] };
+        current = { ...current, toolheads: [{ ...nth(current.toolheads, 0), target }] };
         return { status: 204 };
       },
     });
@@ -131,7 +132,7 @@ describe("setting a temperature from the screen", () => {
     await user.click(panel.getByText("Details and Set temperature"));
     await user.click(panel.getByRole("button", { name: "PLA 220°" }));
     await user.click(panel.getByRole("button", { name: "Heat to 220°" }));
-    expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({
+    expect(nth(api.sent("POST", "/api/printers/1/controls"), 0).body).toEqual({
       control: "set_temperature",
       heater: "T1",
       target: 220,

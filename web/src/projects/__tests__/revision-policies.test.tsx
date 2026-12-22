@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, within } from "../../__tests__/as-admin";
 import { render as member } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import { ProjectsSettings } from "../../settings/projects/section";
 import { ProjectsApp } from "../app";
 import { detail, openProject, project, ready, scan } from "./directory-fixtures";
@@ -77,7 +78,7 @@ test("Settings lets a writer choose a project and identifies its inherited sourc
   await choose("Capture", "every");
   await user.click(await form.findByRole("button", save));
   expect(await form.findByText(/policy saved/i)).toBeTruthy();
-  expect(api.sent("PUT", projectPath)[0].body).toEqual({
+  expect(nth(api.sent("PUT", projectPath), 0).body).toEqual({
     revision: "base",
     kind: "source",
     policy: { ...manual, capture: "every" },
@@ -144,7 +145,7 @@ test("Settings loads on demand and saves and resets just the selected kind at wo
   api.route(`PUT ${workshopPath}`, { body: policies("updated", "workshop", scheduled, "mesh") });
   await user.click(submit);
   expect(await form.findByText(/policy saved/i)).toBeTruthy();
-  const [request] = api.sent("PUT", workshopPath);
+  const [request] = firstItems(api.sent("PUT", workshopPath), 1);
   expect(request.headers.get("Content-Type")).toBe("application/json");
   expect(request.body).toEqual({ revision: "initial", kind: "mesh", policy: scheduled });
   expect(select("File kind").value).toBe("mesh");
@@ -152,7 +153,7 @@ test("Settings loads on demand and saves and resets just the selected kind at wo
   await user.click(form.getByRole("button", reset));
   expect(await form.findByText(/inherited from.*default/i)).toBeTruthy();
   expect(select("Capture").value).toBe("manual");
-  expect(api.sent("PUT", workshopPath)[1].body).toEqual({ revision: "updated", kind: "mesh", policy: null });
+  expect(nth(api.sent("PUT", workshopPath), 1).body).toEqual({ revision: "updated", kind: "mesh", policy: null });
   await user.click(screen.getByRole("button", button));
   expect(screen.queryByRole("form", button)).toBeNull();
 });
@@ -192,7 +193,7 @@ test("Settings can override an inherited workshop policy for a named location", 
   api.route(`PUT ${locationPath}`, { body: policies("changed", "location", policy) });
   await user.click(form.getByRole("button", save));
   expect(await form.findByText(/policy saved/i)).toBeTruthy();
-  expect(api.sent("PUT", locationPath)[0].body).toEqual({ revision: "nas", kind: "source", policy });
+  expect(nth(api.sent("PUT", locationPath), 0).body).toEqual({ revision: "nas", kind: "source", policy });
   await choose("Policy scope", "Workshop");
   expect(await form.findByText(/inherited from.*default/i)).toBeTruthy();
 });
@@ -252,7 +253,7 @@ test("hiding invalid values restores valid defaults without blocking a manual po
   api.route(`PUT ${projectPath}`, { body: policies("saved", "project") });
   await user.click(submit);
   expect(await form.findByText(/policy saved/i)).toBeTruthy();
-  expect(api.sent("PUT", projectPath)[0].body).toEqual({ revision: "base", kind: "source", policy: manual });
+  expect(nth(api.sent("PUT", projectPath), 0).body).toEqual({ revision: "base", kind: "source", policy: manual });
 });
 
 test("a stale save cannot overwrite another writer's edits; reload obtains the new revision before reset", async () => {
@@ -272,7 +273,7 @@ test("a stale save cannot overwrite another writer's edits; reload obtains the n
   api.route(`PUT ${projectPath}`, { body: policies("new", "workshop") });
   await user.click(form.getByRole("button", reset));
   expect(await form.findByText(/inherited from.*workshop/i)).toBeTruthy();
-  expect(api.sent("PUT", projectPath)[1].body).toEqual({ revision: "current", kind: "source", policy: null });
+  expect(nth(api.sent("PUT", projectPath), 1).body).toEqual({ revision: "current", kind: "source", policy: null });
 });
 
 test("an incomplete read can be retried and a malformed write reply never reports success", async () => {
@@ -330,5 +331,5 @@ test("reopening during a save keeps the new draft bound to the version it actual
   api.route(`PUT ${projectPath}`, { status: 409 });
   await user.click(next.submit);
   await next.form.findByRole("alert");
-  expect(api.sent("PUT", projectPath)[1].body).toMatchObject({ revision: "base" });
+  expect(nth(api.sent("PUT", projectPath), 1).body).toMatchObject({ revision: "base" });
 });

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { act, fireEvent, screen, within } from "@testing-library/react";
+import { firstItems, nth } from "../../__tests__/items";
 import { detail, history, mesh, openProject, project, scan } from "./directory-fixtures";
 
 const path = `${detail}/snapshots`;
@@ -60,7 +61,7 @@ test("creates a release from the displayed generation, opens it and refreshes re
   expect(section.getByText("Release")).toBeTruthy();
   expect(section.getByText("Narrow desk")).toBeTruthy();
   expect(section.queryByRole("button", { name: "Mark as release" })).toBeNull();
-  expect(api.sent("POST", path)[0].body).toEqual({
+  expect(nth(api.sent("POST", path), 0).body).toEqual({
     generation: 5,
     request_id: uuid,
     name: "Baseline",
@@ -99,7 +100,7 @@ test("a stale generation blocks capture through a failed reload until files are 
   await user.click(button("Reload files"));
   await user.click(button("Create snapshot"));
   await section.findByRole("heading", { name: "Baseline" });
-  expect(api.sent("POST", path)[1].body).toEqual({
+  expect(nth(api.sent("POST", path), 1).body).toEqual({
     generation: 8,
     request_id: uuid,
     name: "Baseline",
@@ -125,7 +126,7 @@ test("validation permits corrections but an uncertain save replays its request u
   api.route(`POST ${path}`, { body: summary });
   await user.click(button("Retry snapshot"));
   await section.findByRole("heading", { name: "Baseline" });
-  const [, failed, retry] = api.sent("POST", path);
+  const [, failed, retry] = firstItems(api.sent("POST", path), 3);
   expect(retry.body).toEqual(failed.body);
   expect(retry.body).toMatchObject({ request_id: uuid, name: "Baseline" });
 });
@@ -160,7 +161,7 @@ test("only a matching release receipt replaces the one-way action with a release
   await user.click(button("Mark as release"));
   await section.findByText("Release");
   expect(section.queryByRole("button", { name: "Mark as release" })).toBeNull();
-  expect(api.sent("PUT", release)[0].body).toEqual({});
+  expect(nth(api.sent("PUT", release), 0).body).toEqual({});
 });
 
 test("restore requires a title and confirmation, replays a lost result and opens only the new project", async () => {
@@ -182,7 +183,7 @@ test("restore requires a title and confirmation, replays a lost result and opens
   api.route(`POST ${restore}`, { body: { project_id: "copy" } });
   await user.click(await section.findByRole("button", { name: "Retry restore" }));
   const link = await section.findByRole("link", { name: "Open restored project" });
-  const [attempt, retry] = api.sent("POST", restore);
+  const [attempt, retry] = firstItems(api.sent("POST", restore), 2);
   expect(attempt.body).toEqual({ request_id: uuid, title: "Desk copy", location_revision: "1" });
   expect(retry.body).toEqual(attempt.body);
   expect(link.getAttribute("href")).toBe("/library/copy");

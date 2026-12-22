@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { nth } from "../../../__tests__/items";
 import { printer } from "../../__tests__/fixtures";
 import { fleetResults, initialFleetView, type PrintOrder } from "../fleet";
 import { personalPrinter } from "../fleet-printer";
@@ -32,7 +33,7 @@ test("a Connect model code shares catalog art and grouping but never acquires a 
   expect(cloud.model).toEqual({ ...model, protocol: "prusa-connect" });
   const results = fleetResults([local, cloud], { ...initialFleetView, groupBy: "model" });
   expect(results.groups.map((group) => group.label)).toEqual([model.name]);
-  expect(results.groups[0].printers).toEqual([cloud, local]);
+  expect(nth(results.groups, 0).printers).toEqual([cloud, local]);
   for (const query of ["COREONEL", "core one L"]) {
     expect(fleetResults([cloud], { ...initialFleetView, query }).shown).toEqual([cloud]);
   }

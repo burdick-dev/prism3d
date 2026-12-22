@@ -1,6 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
+import { nth } from "../../__tests__/items";
 import { CameraSnapshot } from "../cameras/camera-snapshot";
 import { successfulPrinterList } from "../data/query";
 import { WorkshopScreen } from "../screen";
@@ -64,7 +65,7 @@ test("a private Buddy3D IP can be added without changing the printer labels", as
   api.route(`GET ${path}`, { body: { printers: [core] } });
   await user.click(save);
   expect(await screen.findByRole("button", { name: cameraButton })).toBeTruthy();
-  expect(api.sent("POST", `${path}/edit`)[0].body).toEqual({ ...target, ...labels, buddy_camera: ip });
+  expect(nth(api.sent("POST", `${path}/edit`), 0).body).toEqual({ ...target, ...labels, buddy_camera: ip });
 });
 
 test("pasting a standard Buddy3D URL saves only the camera IP", async () => {
@@ -75,7 +76,7 @@ test("pasting a standard Buddy3D URL saves only the camera IP", async () => {
   expect(input.placeholder).toBe(ip);
   await user.type(input, "rtsp://172.16.0.8:554/live");
   await user.click(save);
-  expect(api.sent("POST", `${path}/edit`)[0].body).toEqual({ ...target, ...labels, buddy_camera: "172.16.0.8" });
+  expect(nth(api.sent("POST", `${path}/edit`), 0).body).toEqual({ ...target, ...labels, buddy_camera: "172.16.0.8" });
 });
 
 test("editing labels leaves the saved Buddy3D alone", async () => {
@@ -85,7 +86,7 @@ test("editing labels leaves the saved Buddy3D alone", async () => {
   await user.clear(location);
   await user.type(location, "Loft B");
   await user.click(save);
-  expect(api.sent("POST", `${path}/edit`)[0].body).toEqual({ ...target, ...labels, location: "Loft B" });
+  expect(nth(api.sent("POST", `${path}/edit`), 0).body).toEqual({ ...target, ...labels, location: "Loft B" });
 });
 
 test("Forget camera removes the private camera only when the edit is saved", async () => {
@@ -95,7 +96,7 @@ test("Forget camera removes the private camera only when the edit is saved", asy
   api.route(`GET ${path}`, { body: { printers: [{ ...core, camera: null }] } });
   await user.click(save);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(api.sent("POST", `${path}/edit`)[0].body).toEqual({ ...target, ...labels, buddy_camera: null });
+  expect(nth(api.sent("POST", `${path}/edit`), 0).body).toEqual({ ...target, ...labels, buddy_camera: null });
   expect(screen.getByRole("article", { name: core.name })).toBeTruthy();
   expect(screen.queryByRole("button", { name: cameraButton })).toBeNull();
 });
@@ -140,14 +141,14 @@ test("an offline Prusa check does not block Buddy3D; hiding the feed or page clo
   expect(sockets).toEqual([]);
   await user.click(button);
   expect(sockets.map((socket) => socket.url)).toEqual([`ws://localhost${media}/stream`]);
-  expect(sockets[0].closed).toBe(false);
+  expect(nth(sockets, 0).closed).toBe(false);
   expect(screen.queryByRole("button", { name: /light|pause|resume|stop/i })).toBeNull();
   await user.click(button);
-  expect(sockets[0].closed).toBe(true);
+  expect(nth(sockets, 0).closed).toBe(true);
   await user.click(button);
-  expect(sockets[1].closed).toBe(false);
+  expect(nth(sockets, 1).closed).toBe(false);
   await act(async () => window.dispatchEvent(new Event("pagehide")));
-  expect(sockets[1].closed).toBe(true);
+  expect(nth(sockets, 1).closed).toBe(true);
   expect(screen.queryByRole("article", { name: core.name })).toBeNull();
   expect(api.sent("POST", `/api/printers/${target.id}/controls`)).toEqual([]);
   expect(api.sent("POST", `${path}/refresh`)).toEqual([]);
@@ -199,10 +200,10 @@ test("Cameras keeps Buddy3D when hiding empty rows, shares the live limit and st
   await user.click(screen.getByRole("button", { name: "Collapse camera, Atlas" }));
   expect(still.isConnected).toBe(false);
   expect(sockets.map((socket) => socket.url)).toEqual([`ws://localhost${media}/stream`]);
-  expect(sockets[0].closed).toBe(false);
+  expect(nth(sockets, 0).closed).toBe(false);
   api.route(`GET ${path}`, { status: 401 });
   await act(async () => window.dispatchEvent(new Event("focus")));
-  expect(sockets[0].closed).toBe(true);
+  expect(nth(sockets, 0).closed).toBe(true);
   expect(screen.queryByText(core.name)).toBeNull();
   expect(screen.getByRole("heading", { name: "Atlas" })).toBeTruthy();
   expect(api.sent("POST", `/api/printers/${atlas.id}/controls`)).toEqual([]);

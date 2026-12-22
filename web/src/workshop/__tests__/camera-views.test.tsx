@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems } from "../../__tests__/items";
 import type { PrinterError } from "../data/errors";
 import type { Camera, Printer } from "../data/printers";
 import { WorkshopScreen } from "../screen";
@@ -153,7 +154,7 @@ describe("the floating viewer", () => {
     const { user } = workshop({}, {});
     await watch(user, "U1");
     await watch(user, "U2");
-    const [first, second] = screen.getAllByRole("button", { name: "Float the camera" });
+    const [first, second] = firstItems(screen.getAllByRole("button", { name: "Float the camera" }), 2);
     await user.click(first);
     await user.click(second);
     expect(

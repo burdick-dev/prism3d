@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { screen } from "@testing-library/react";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { notices } from "../data/requests";
 import { coreOneModel, genericModel as generic, u1Model } from "./fixtures";
 import { openAdd, workshop } from "./workshop-api";
@@ -17,7 +18,7 @@ describe("adding a printer", () => {
     await user.type(screen.getByLabelText("Address"), "bench.local");
     await user.click(screen.getByRole("button", { name: "Connect" }));
     expect(await screen.findByRole("heading", { name: "Printers" })).toBeTruthy();
-    expect(api.sent("POST", "/api/printers")[0].body).toEqual({
+    expect(nth(api.sent("POST", "/api/printers"), 0).body).toEqual({
       model: "other-moonraker",
       name: "Bench",
       location: "Workshop",
@@ -85,7 +86,7 @@ describe("adding a Prusa", () => {
     await user.type(screen.getByLabelText("API key"), "prusa-key");
     await user.click(screen.getByRole("button", { name: "Connect" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(api.sent("POST", "/api/printers")[0].body).toEqual({
+    expect(nth(api.sent("POST", "/api/printers"), 0).body).toEqual({
       model: "prusa-core-one",
       name: "Core",
       location: "",

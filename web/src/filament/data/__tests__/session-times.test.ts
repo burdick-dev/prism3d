@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { nth } from "../../../__tests__/items";
 import { changeBoundary, correction, whole } from "../session-times";
 
 const started_at = "2026-01-01T00:00:00.123456-05:00";
@@ -16,7 +17,7 @@ test("disjoint visits retain the same offset and their separate microsecond boun
     ],
   };
   expect(correction(split)).toEqual(split);
-  expect(correction({ ...split, spools: [visit, split.spools[1]] })).toMatch(/overlap/);
+  expect(correction({ ...split, spools: [visit, nth(split.spools, 1)] })).toMatch(/overlap/);
   expect(correction({ ...session, spools: [{ ...visit, ended_at: null }] })).toMatch(/within/);
 });
 

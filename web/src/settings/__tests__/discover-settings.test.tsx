@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import {
   brave,
   enginesPath,
@@ -73,7 +74,7 @@ test("adding Tavily tests and saves once without changing Brave or retaining a d
   expect(row("Brave Search").getByRole("button", { name: "Manage" })).toBeTruthy();
   expect(projects.queryByLabelText("API key")).toBeNull();
   expect(api.sent("POST", testPath)).toEqual([]);
-  expect(api.sent("PUT", settingsPath)[0].body).toEqual({
+  expect(nth(api.sent("PUT", settingsPath), 0).body).toEqual({
     action: "save_provider",
     provider: "tavily",
     api_key: "example",
@@ -205,7 +206,7 @@ test("testing a saved key never asks for it; only the tested connection changes 
   expect(dialog.getByRole("alert").textContent).toContain("Tavily refused the saved key.");
   expect(dialog.getByRole("alert").textContent).not.toContain("private message");
   expect(dialog.getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:01:00.000Z");
-  expect(api.sent("POST", testPath)[0].body).toEqual({ provider: "tavily" });
+  expect(nth(api.sent("POST", testPath), 0).body).toEqual({ provider: "tavily" });
   await user.click(dialog.getByRole("button", { name: "Close" }));
   expect(row("Tavily").getByText("Not connected")).toBeTruthy();
   expect(row("Brave Search").getByText("Connected")).toBeTruthy();
@@ -275,7 +276,7 @@ test("an unreadable key can be replaced but not reused", async () => {
   await user.type(dialog.getByLabelText("API key"), "new-example");
   await user.click(dialog.getByRole("button", { name: "Test and save" }));
   expect(await row("Brave Search").findByText("Connected")).toBeTruthy();
-  expect(api.sent("PUT", settingsPath)[0].body).toEqual({
+  expect(nth(api.sent("PUT", settingsPath), 0).body).toEqual({
     action: "save_provider",
     provider: "brave",
     api_key: "new-example",
@@ -305,7 +306,7 @@ test("personal community changes leave the saved provider and key alone", async 
   await user.click(projects.getByRole("button", { name: "Add community" }));
   expect(await projects.findByRole("button", { name: "Remove Bench Models" })).toBeTruthy();
   expect(projects.queryByRole("button", { name: "Remove Printables" })).toBeNull();
-  expect(api.sent("PUT", settingsPath)[0].body).toEqual({
+  expect(nth(api.sent("PUT", settingsPath), 0).body).toEqual({
     action: "add_community",
     community: { domain: "bench.example", name: "Bench Models" },
   });
@@ -315,7 +316,7 @@ test("personal community changes leave the saved provider and key alone", async 
   });
   await user.click(projects.getByRole("button", { name: "Remove Model Club" }));
   await waitFor(() => expect(projects.queryByRole("button", { name: "Remove Model Club" })).toBeNull());
-  expect(api.sent("PUT", settingsPath)[1].body).toEqual({
+  expect(nth(api.sent("PUT", settingsPath), 1).body).toEqual({
     action: "remove_community",
     domain: "models.example",
   });
@@ -442,7 +443,7 @@ test("missing vault disables hosted credentials, not built-in search or communit
   const overview = within(projects.getByRole("region", { name: "Built-in search (SearXNG)" }));
   await user.click(overview.getByRole("button", { name: "Test connection" }));
   expect(await overview.findByText("Ready")).toBeTruthy();
-  expect(api.sent("POST", testPath)[0].body).toEqual({ provider: "searxng" });
+  expect(nth(api.sent("POST", testPath), 0).body).toEqual({ provider: "searxng" });
   await user.click(overview.getByRole("button", { name: "Back to search providers" }));
   const dialog = await open("Brave Search");
   expect(dialog.getByRole("button", { name: "Test connection" })).toHaveProperty("disabled", true);
@@ -553,7 +554,7 @@ test("only a confirmed removal disconnects Tavily and leaves other providers and
     finish();
   }
   expect(await row("Tavily").findByRole("button", { name: "Add" })).toBeTruthy();
-  expect(api.sent("PUT", settingsPath)[0].body).toEqual({
+  expect(nth(api.sent("PUT", settingsPath), 0).body).toEqual({
     action: "remove_provider",
     provider: "tavily",
     connection_revision: "second",
@@ -590,7 +591,7 @@ test("removing a replaced key requires fresh confirmation of the new revision", 
   api.route(`PUT ${settingsPath}`, { status: 204 });
   await confirmRemoval(view);
   expect(await row("Tavily").findByText("Not added")).toBeTruthy();
-  expect(api.sent("PUT", settingsPath)[1].body).toEqual({
+  expect(nth(api.sent("PUT", settingsPath), 1).body).toEqual({
     action: "remove_provider",
     provider: "tavily",
     connection_revision: "third",

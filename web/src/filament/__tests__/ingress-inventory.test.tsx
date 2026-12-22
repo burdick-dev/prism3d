@@ -3,6 +3,7 @@ import { cleanup, render as guest } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import { appHref, appPath, isIngress } from "../../app-path";
 import { FilamentApp, FilamentRoot } from "../app";
 import { getOverview } from "../data/catalog";
@@ -115,7 +116,7 @@ test("deep links, catalog filters and browser history stay under ingress; source
   expect(link("Catalog")).toBe(`${catalog}?material=PLA`);
   expect(link("Filament")).toBe(`${prefix}/filament`);
   expect(link("Settings")).toBe(`${prefix}/settings`);
-  expect(api.sent("GET", `${apiRoot}/catalog/filaments`)[0].query).toBe("?material=PLA");
+  expect(nth(api.sent("GET", `${apiRoot}/catalog/filaments`), 0).query).toBe("?material=PLA");
 
   await user.click(item);
   await screen.findByRole("heading", { level: 1, name: "PolyTerra PLA" });
@@ -189,8 +190,8 @@ test("invoice uploads, AI fallback and review all go through the same ingress", 
   render(inventory);
   await choose(userEvent.setup(), file);
   await screen.findByRole("heading", { name: "Read with AI · invoice.pdf" });
-  expect(api.sent("POST", `${apiRoot}/invoices/review`)[0].body).toBe(file);
-  const [upload] = api.sent("POST", `${prefix}/api/ai/invoices/read`);
+  expect(nth(api.sent("POST", `${apiRoot}/invoices/review`), 0).body).toBe(file);
+  const [upload] = firstItems(api.sent("POST", `${prefix}/api/ai/invoices/read`), 1);
   expect(upload.body).toBe(file);
   expect(upload.query).toBe("?model=preferred");
 });

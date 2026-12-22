@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi, type Sent } from "../../__tests__/fake-api";
+import { firstItems, nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import type { SearchResult } from "../data/api";
 import { fileProblem } from "../data/import-file";
@@ -61,7 +62,7 @@ async function begin(results: SearchResult[] = [listing], locations = [workshop]
   render(<ProjectsApp />);
   await user.type(await screen.findByRole("searchbox"), "clip{Enter}");
   const triggers = await screen.findAllByRole("button", { name: "Import this model" });
-  const trigger = triggers[triggers.length - 1];
+  const trigger = nth(triggers, triggers.length - 1);
   await user.click(trigger);
   const dialog = screen.getByRole<HTMLDialogElement>("dialog");
   const zone = within(dialog).getByRole("group", { name: "Design files" });
@@ -136,11 +137,11 @@ test("same-title profiles stay distinguishable and review keeps the exact link u
   expectNoUpload(api);
   await user.click(await save());
   await waitFor(() => expect(window.location.pathname).toBe("/library/saved"));
-  const [request] = api.sent("POST", grouped);
+  const [request] = firstItems(api.sent("POST", grouped), 1);
   expect(request.headers.get(importScopeHeader)).toBe("writer");
   const group = plan(request);
   expect(group.entries).toHaveLength(2);
-  for (const item of group.entries) expect(item.attribution).toEqual({ source_url: results[1].url });
+  for (const item of group.entries) expect(item.attribution).toEqual({ source_url: nth(results, 1).url });
   expect(group.discovery).toEqual({
     title: listing.title,
     snippet: listing.snippet,
@@ -164,7 +165,7 @@ test("changing the initial listing drops its search presentation and never forwa
   await user.type(input, "https://example.org/new");
   await user.click(await save());
   await waitFor(() => expect(api.sent("POST", grouped)).toHaveLength(1));
-  const group = plan(api.sent("POST", grouped)[0]);
+  const group = plan(nth(api.sent("POST", grouped), 0));
   expect(group.discovery).toBeUndefined();
   expect(group.entries[0].attribution).toEqual({ source_url: "https://example.org/new" });
 });
@@ -182,7 +183,7 @@ test("a pending upload stays modal, prevents navigation and accepts only a verif
   expect(drop(document.body, [file()])).toBe(false);
   expect(window.location.pathname).toBe("/projects/");
   expect(api.sent("POST", grouped)).toHaveLength(1);
-  pending.resolve(saved(api.sent("POST", grouped)[0]));
+  pending.resolve(saved(nth(api.sent("POST", grouped), 0)));
   await waitFor(() => expect(window.location.pathname).toBe("/library/saved"));
 });
 
@@ -198,7 +199,7 @@ test("only the selected result resumes a lost response and no file is resent on 
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   const selected = within(screen.getByRole("article", { name: other.title }));
   await user.click(selected.getByRole("button", { name: "Resume import" }));
-  const original = api.sent("POST", grouped)[0];
+  const original = nth(api.sent("POST", grouped), 0);
   const group = plan(original);
   expect(group.location_id).toBe(archive.id);
   expect(group.entries[0].attribution.source_url).toBe(other.url);
@@ -262,7 +263,7 @@ test("a rejected destination can be refreshed and explicitly chosen without losi
   api.route(`POST ${grouped}`, saved);
   await user.click(await save());
   await waitFor(() => expect(window.location.pathname).toBe("/library/saved"));
-  const second = plan(api.sent("POST", grouped)[1]);
+  const second = plan(nth(api.sent("POST", grouped), 1));
   expect(second.location_id).toBe(archive.id);
   expect(second.discovery.title).toBe(listing.title);
 });

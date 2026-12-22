@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { getSearxngEngines, putSearxngEngines, searchDiscover } from "../api";
 import { availableProviders } from "../provider";
 
@@ -69,10 +70,10 @@ const page = { results: [], partial: false, next_page: null };
 test("a SearXNG search forwards its first page revision; hosted search never sends or adopts it", async () => {
   const api = fakeApi({ [`POST ${searchPath}`]: { body: { ...page, searxng_revision: "opaque" } } });
   expect(await searchDiscover(scope, "opaque")).toEqual({ kind: "results", ...page, searxng_revision: "opaque" });
-  expect(api.sent("POST", searchPath)[0].body).toEqual({ ...scope, searxng_revision: "opaque" });
+  expect(nth(api.sent("POST", searchPath), 0).body).toEqual({ ...scope, searxng_revision: "opaque" });
   const hosted = { ...scope, provider: "brave" };
   expect(await searchDiscover(hosted, "opaque")).toEqual({ kind: "results", ...page });
-  expect(api.sent("POST", searchPath)[1].body).toEqual(hosted);
+  expect(nth(api.sent("POST", searchPath), 1).body).toEqual(hosted);
 });
 
 test.each(["searxng_engines_required", "searxng_engines_changed"])(
@@ -101,7 +102,7 @@ test("SearXNG settings distinguish an absent installation from an unsafe catalog
 test("SearXNG can clear the profile with an empty list and rejects a failed write", async () => {
   const api = fakeApi({ [`PUT ${enginesPath}`]: { status: 204 } });
   await putSearxngEngines([]);
-  expect(api.sent("PUT", enginesPath)[0].body).toEqual({ engines: [] });
+  expect(nth(api.sent("PUT", enginesPath), 0).body).toEqual({ engines: [] });
   api.route(`PUT ${enginesPath}`, { status: 422 });
   await expect(putSearxngEngines(["example"])).rejects.toThrow(/422/);
 });

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { nth } from "../../__tests__/items";
 import {
   active,
   base,
@@ -129,7 +130,7 @@ test("a corrected session allows repeated disjoint visits, not overlaps or out-o
       },
     ],
   });
-  await user.click(screen.getAllByRole("button", { name: /Part of the session/ })[0]);
+  await user.click(nth(screen.getAllByRole("button", { name: /Part of the session/ }), 0));
   await user.click(button("Remove from session"));
   expect(screen.getAllByRole("button", { name: /Part of the session/ })).toHaveLength(1);
   await user.click(button("Cancel"));

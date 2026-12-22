@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { WorkshopAccess } from "../../access";
 import { FilamentHost, selfHosted } from "../../filament/host";
 import {
@@ -145,7 +146,11 @@ test("standalone Admin can change a role without loading printers or granting ac
   api.route("PUT /api/people/grace/access", { status: 204 });
   await user.click(screen.getByRole("button", { name: "Save access" }));
   await screen.findByRole("button", { name: "Change access for Grace" });
-  expect(api.sent("PUT", "/api/people/grace/access")[0].body).toEqual({ role: "member", version: 3, printer_ids: [] });
+  expect(nth(api.sent("PUT", "/api/people/grace/access"), 0).body).toEqual({
+    role: "member",
+    version: 3,
+    printer_ids: [],
+  });
   expectNoWorkshopServices(api);
 });
 
@@ -227,7 +232,7 @@ test("a Member can choose a shared service without a settings key, but cannot ed
   await user.click(await screen.findByRole("button", { name: "Choose a model" }));
   await user.click(await screen.findByRole("button", { name: /^qwen3-vl/ }));
   await screen.findByRole("button", { name: /^Preferred model.*qwen3-vl/ });
-  expect(api.sent("PUT", choicesPath)[0].body).toEqual({ preferred: { provider: ollama.id, model: "qwen3-vl" } });
+  expect(nth(api.sent("PUT", choicesPath), 0).body).toEqual({ preferred: { provider: ollama.id, model: "qwen3-vl" } });
 });
 
 test("a provider draft survives navigation, and the invoice picker sees a connection added or removed here", async () => {

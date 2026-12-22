@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import { copySourceStatus } from "../result-card";
 import { brave, configuredEngines, emptyPage, searchPath, settings, settingsPath, tavily } from "./fixtures";
@@ -155,7 +156,7 @@ test("an HTTP search error can retry the same submitted search without losing th
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("heading", { name: "No results found" })).toBeTruthy();
   expect(api.sent("POST", searchPath)).toHaveLength(2);
-  expect(api.sent("POST", searchPath)[1].body).toEqual({
+  expect(nth(api.sent("POST", searchPath), 1).body).toEqual({
     provider: "searxng",
     query: "bracket",
     domains: ["printables.com", "models.example"],
@@ -263,7 +264,7 @@ test("Discover opens without example searches and results cannot open non-web UR
   expect(screen.queryByRole("heading", { name: "Invalid model" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Credentialed URL" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Malformed URL" })).toBeNull();
-  expect(api.sent("POST", searchPath)[0].body).toEqual({
+  expect(nth(api.sent("POST", searchPath), 0).body).toEqual({
     provider: "searxng",
     query: "globe",
     domains: ["printables.com", "models.example"],

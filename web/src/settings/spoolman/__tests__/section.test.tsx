@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import { fakeApi } from "../../../__tests__/fake-api";
+import { nth } from "../../../__tests__/items";
 import { empty, noAddress, noName, unchanged, unconfirmed, unread } from "../addresses";
 import { SpoolmanAccess } from "../section";
 import { noDevices } from "../tailnet";
@@ -115,7 +116,7 @@ describe("the Spoolman-compatible API section, adding", () => {
     render(<SpoolmanAccess />);
     await fill(" 192.168.1.42 ", " Voron 2.4 · Moonraker ");
     expect(await screen.findByRole("button", { name: "Remove Voron 2.4 · Moonraker" })).toBeTruthy();
-    expect(api.sent("POST", path)[0].body).toEqual({ network: "192.168.1.42", name: "Voron 2.4 · Moonraker" });
+    expect(nth(api.sent("POST", path), 0).body).toEqual({ network: "192.168.1.42", name: "Voron 2.4 · Moonraker" });
     expect(screen.queryByRole("textbox", { name: "Address" })).toBeNull();
   });
 
@@ -303,7 +304,7 @@ describe("the Spoolman-compatible API section, tailnet devices", () => {
     expect((screen.getByRole("button", { name: "voron is listed" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Add octopi" }));
     expect(await screen.findByRole("button", { name: "octopi is listed" })).toBeTruthy();
-    expect(api.sent("POST", `${path}/tailnet`)[0].body).toEqual({ device: "n3" });
+    expect(nth(api.sent("POST", `${path}/tailnet`), 0).body).toEqual({ device: "n3" });
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("button", { name: "Add from tailnet" })).toBeTruthy();
   });

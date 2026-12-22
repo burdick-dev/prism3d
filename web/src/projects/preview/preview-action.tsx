@@ -11,7 +11,9 @@ import "./preview.css";
 type Target = { project: Project; revision: FileRevision; number: number };
 
 const Preview = lazy(() =>
-  import("./preview").catch(() => ({ default: () => <Banner>Could not load the preview. Reload the page.</Banner> })),
+  import("./preview")
+    .then(({ Preview }) => ({ default: Preview }))
+    .catch(() => ({ default: () => <Banner>Could not load the preview. Reload the page.</Banner> })),
 );
 
 function legacyPackage(project: Project, revision: FileRevision) {

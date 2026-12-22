@@ -38,7 +38,7 @@ export function Panel({
 }: {
   title: string;
   /** "Active", for the toolhead in use when there are several. */
-  badge?: string;
+  badge?: string | undefined;
   onClose: () => void;
   /** The panel's content, given what closes the panel and gives focus back to its tile. */
   children: (close: () => void) => ReactNode;

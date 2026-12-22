@@ -8,7 +8,7 @@ import { type Prusa, usePrusa } from "../../settings/connected-accounts/use-prus
 import { loginPath } from "../../sign-in/flow";
 import { Button, PageHeader } from "../../ui";
 
-type Props = { onCancel: () => void; localTarget?: LocalTarget };
+type Props = { onCancel: () => void; localTarget?: LocalTarget | undefined };
 type Flow = Props & { state: Prusa };
 
 export function AddPrusa({ onCancel, localTarget }: Props) {
@@ -84,7 +84,7 @@ function AccountStep({ state, onCancel, localTarget }: Flow) {
   );
 }
 
-function SignIn({ state, account, onCancel }: Flow & { account?: Connection }) {
+function SignIn({ state, account, onCancel }: Flow & { account?: Connection | undefined }) {
   return (
     <>
       <p>Sign in on Prusa’s site. Prism3D then finds the printers on your account for you to review.</p>

@@ -7,7 +7,7 @@ import { ProjectLink } from "../project-link";
 import { Aside, UploadPage } from "./frame";
 import { status } from "./status";
 
-type Props = PrintUploads & { send: SendUpload; point?: ReturnPoint; focus: boolean };
+type Props = PrintUploads & { send: SendUpload; point?: ReturnPoint | undefined; focus: boolean };
 
 export function UploadList({ uploads, scope, send, point, focus }: Props) {
   useReturnFocus(point, true);

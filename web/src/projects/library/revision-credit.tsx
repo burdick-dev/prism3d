@@ -26,7 +26,7 @@ const fields = [
   ["source_url", "Source"],
 ] as const;
 
-function Claim({ value }: { value?: string | null }) {
+function Claim({ value }: { value?: string | null | undefined }) {
   return (
     <td>
       <bdi>{value?.trim() || "Unknown"}</bdi>
@@ -90,7 +90,7 @@ function CreditRecord({ attribution }: { attribution: Attribution }) {
   );
 }
 
-export function RevisionCredit({ attribution, label }: { attribution?: Attribution; label: string }) {
+export function RevisionCredit({ attribution, label }: { attribution?: Attribution | undefined; label: string }) {
   if (!attribution) return <p className="library-file-meta">Attribution unknown</p>;
   const sources = attribution.source_credits;
   return (

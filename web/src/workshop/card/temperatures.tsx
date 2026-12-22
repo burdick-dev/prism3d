@@ -22,7 +22,7 @@ export function Temperatures({
 }: {
   printer: Printer;
   actions?: HeaterActions;
-  link?: PrusaLink;
+  link?: PrusaLink | undefined;
 }) {
   const extra = link?.extra;
   /** The tile whose panel is open, by label; its reading is looked up afresh on each poll. */
@@ -81,7 +81,7 @@ function Tile({
 }: {
   reading: Reading;
   linked: boolean;
-  savedTarget?: number;
+  savedTarget?: number | undefined;
   /** Whether Prism3D can set this heater, so a missing target is unknown rather than absent. */
   heated: boolean;
   message: PrinterError | null;
@@ -160,7 +160,7 @@ export function LastTemperatures({ printer }: { printer: Printer }) {
   return <LastReadings readings={readings} at={printer.offline_since} />;
 }
 
-export function LastReadings({ readings, at }: { readings: Reading[]; at?: number | null }) {
+export function LastReadings({ readings, at }: { readings: Reading[]; at?: number | null | undefined }) {
   if (readings.length === 0) return null;
   return (
     <CardSection title="Temperatures">

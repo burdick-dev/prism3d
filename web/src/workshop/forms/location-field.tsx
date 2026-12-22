@@ -1,7 +1,7 @@
 import { Field } from "../../ui";
 import { locationMaxLength } from "../data/requests";
 
-export function LocationField({ saved }: { saved?: string | null }) {
+export function LocationField({ saved }: { saved?: string | null | undefined }) {
   return (
     <Field
       label="Location (optional)"

@@ -6,7 +6,7 @@ import "./camera-source.css";
 type OptionProps = {
   value: string;
   label: string;
-  hint?: string;
+  hint?: string | undefined;
   checked: boolean;
   disabled?: boolean;
   onChange: () => void;

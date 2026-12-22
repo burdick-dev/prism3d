@@ -3,14 +3,14 @@ import { useDownloadMatches } from "../data/download-matches";
 import type { FileRevision, ProjectHistory } from "../data/file-api";
 
 type Props = {
-  file?: File;
+  file?: File | undefined;
   setFile: (file?: File) => void;
-  fileError?: string;
+  fileError?: string | undefined;
   listing: string;
   setListing: (value: string) => void;
-  urlError?: string;
-  history?: ProjectHistory;
-  parent?: FileRevision;
+  urlError?: string | undefined;
+  history?: ProjectHistory | undefined;
+  parent?: FileRevision | undefined;
   disabled: boolean;
   hint: string;
 };
@@ -49,7 +49,7 @@ export function DownloadFields(props: Props) {
   );
 }
 
-type ComparisonProps = ReturnType<typeof useDownloadMatches> & { parentId?: string };
+type ComparisonProps = ReturnType<typeof useDownloadMatches> & { parentId?: string | undefined };
 
 function Comparison({ matches, unavailable, parentId }: ComparisonProps) {
   return (

@@ -163,7 +163,7 @@ export function useRecordInputs() {
 
 export function useSaveProject() {
   const client = useQueryClient();
-  const attempt = useRef<{ id: string; scope?: string } | null>(null);
+  const attempt = useRef<{ id: string; scope?: string | undefined } | null>(null);
   return useMutation({
     mutationFn: (project: ProjectImport) => {
       if (attempt.current?.id === project.import_id) return recoverImport(project, attempt.current.scope);

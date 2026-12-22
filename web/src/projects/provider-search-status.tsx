@@ -10,7 +10,7 @@ export function ProviderSetup({
 }: {
   name: string;
   isDefault: boolean;
-  switchProvider?: () => void;
+  switchProvider?: (() => void) | undefined;
 }) {
   return (
     <section className="project-panel">

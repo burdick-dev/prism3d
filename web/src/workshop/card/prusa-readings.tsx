@@ -34,8 +34,8 @@ export function PrusaEstimate({
   remaining,
   estimatedEnd,
 }: {
-  remaining?: number | null;
-  estimatedEnd?: string | null;
+  remaining?: number | null | undefined;
+  estimatedEnd?: string | null | undefined;
 }) {
   if (remaining == null && !estimatedEnd) return null;
   return (

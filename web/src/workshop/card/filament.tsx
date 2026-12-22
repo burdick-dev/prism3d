@@ -14,7 +14,7 @@ type FilamentProps = {
   slots: Slot[];
   units: Unit[];
   ranOut?: Slot | null;
-  messages?: PrinterError[];
+  messages?: PrinterError[] | undefined;
 };
 
 /** A linked cloud view can show inventory but not stale local sensor readings. */
@@ -76,7 +76,7 @@ function FilamentUnit({
   name: string;
   unit: Unit;
   slots: Slot[];
-  ranOut?: Slot | null;
+  ranOut?: Slot | null | undefined;
   messages: PrinterError[];
   message: PrinterError | null;
 }) {
@@ -121,7 +121,7 @@ function Slots({
   printerId: string;
   slots: Slot[];
   unit?: SlotUnit;
-  ranOut?: Slot | null;
+  ranOut?: Slot | null | undefined;
   messages?: PrinterError[];
 }) {
   return (
@@ -163,7 +163,7 @@ function OneSlot({
 }: {
   slot: Slot;
   printerId: string;
-  unit?: SlotUnit;
+  unit?: SlotUnit | undefined;
   ranOut: boolean;
   message: PrinterError | null;
 }) {

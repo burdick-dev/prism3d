@@ -10,7 +10,7 @@ import { signInReturn } from "./notices";
 import { PrusaAccounts } from "./prusa";
 import "./accounts.css";
 
-type Shortcut = { onOpen?: MouseEventHandler<HTMLAnchorElement> };
+type Shortcut = { onOpen?: MouseEventHandler<HTMLAnchorElement> | undefined };
 
 export function AccountsShortcut({ onOpen }: Shortcut) {
   const heading = useId();
@@ -61,7 +61,7 @@ export function ConnectedAccounts({ visit, targeted = false }: { visit: number |
   );
 }
 
-function PersonalAccounts({ hints }: { hints?: Hints }) {
+function PersonalAccounts({ hints }: { hints?: Hints | undefined }) {
   const active = useContext(DialogVisibility);
   const [opened, setOpened] = useState(active);
   const community = useCommunityAccount(hints?.notice);

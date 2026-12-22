@@ -2,7 +2,7 @@ import { useAccess } from "../../access";
 import { type Climate, placeRoleLabels } from "../data/place-climate";
 import "./climate.css";
 
-export function PlaceClimate({ climate }: { climate?: Climate }) {
+export function PlaceClimate({ climate }: { climate?: Climate | undefined }) {
   const admin = useAccess().role === "admin";
   if (!climate?.length) return null;
   return (

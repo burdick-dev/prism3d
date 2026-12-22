@@ -19,12 +19,12 @@ import { failure, signInReturn, stale } from "./notices";
 
 type Panel = { mode: "manage" | "remove"; account: Connection } | { mode: "connect"; account?: Connection };
 type View = {
-  accounts?: Accounts;
+  accounts?: Accounts | undefined;
   guest?: boolean;
-  panel?: Panel;
-  error?: string;
-  notice?: string;
-  discovery?: Discovery;
+  panel?: Panel | undefined;
+  error?: string | undefined;
+  notice?: string | undefined;
+  discovery?: Discovery | undefined;
   retryDiscovery?: boolean;
   reviewing?: boolean;
   checks?: Checks;
@@ -35,8 +35,8 @@ type PrinterJob =
   | { action: "enroll"; account: Connection; printers: Enrollment[] };
 export type PrusaReturn = ReturnType<typeof signInReturn>;
 type Load = { action: "load"; callback?: PrusaReturn };
-type Job = Load | { action: "connect"; name: string; account?: Connection } | PrinterJob | Change;
-type State = { view: View; job?: Job; retry?: Load };
+type Job = Load | { action: "connect"; name: string; account?: Connection | undefined } | PrinterJob | Change;
+type State = { view: View; job?: Job | undefined; retry?: Load | undefined };
 
 function loadFailure(error: unknown): View {
   if (error instanceof PrusaError && error.status === 401) return { guest: true };

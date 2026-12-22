@@ -120,7 +120,7 @@ function SlotForm({
 
 const UNREAD_UNTAGGED = "Your spools without an RFID tag could not be read. Reload the page to try again.";
 
-function SlotNotice({ unread, placed }: { unread: boolean; placed?: string }) {
+function SlotNotice({ unread, placed }: { unread: boolean; placed?: string | undefined }) {
   return (
     <>
       {unread ? <Banner>{UNREAD_UNTAGGED}</Banner> : null}

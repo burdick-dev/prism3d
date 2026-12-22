@@ -5,7 +5,7 @@ import type { Project } from "../data/library-api";
 
 const Snapshots = lazy(() => import("./panel").then(({ Snapshots }) => ({ default: Snapshots })));
 
-type Props = { project: Project; history?: ProjectHistory; requested?: string };
+type Props = { project: Project; history?: ProjectHistory | undefined; requested?: string | undefined };
 
 export function SnapshotSection({ project, history, requested }: Props) {
   if (!history || !Number.isSafeInteger(history.generation)) return null;

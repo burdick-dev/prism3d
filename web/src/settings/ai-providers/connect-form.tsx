@@ -14,8 +14,8 @@ const examples = [
 
 type Props = {
   kind: Kind;
-  editing?: Provider;
-  initial?: Draft;
+  editing?: Provider | undefined;
+  initial?: Draft | undefined;
   pending: boolean;
   error: string | null;
   onConnect: (draft: Draft) => void;
@@ -79,7 +79,7 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
   );
 }
 
-type Fields = { kind: Kind; editing?: Provider; draft: Draft; change: (next: Partial<Draft>) => void };
+type Fields = { kind: Kind; editing?: Provider | undefined; draft: Draft; change: (next: Partial<Draft>) => void };
 
 /** The address, for an OpenAI-compatible server, and the key. */
 function ConnectionFields({ kind, editing, draft, change }: Fields) {

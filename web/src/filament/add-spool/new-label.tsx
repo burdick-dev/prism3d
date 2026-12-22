@@ -5,7 +5,7 @@ import { labelHref, SPOOL_SLOTS } from "../label-card";
 import "../label-card.css";
 
 /** What the new spool's label is of: a catalog color, kept like a spool's, or a custom spool. */
-export type NewLabelOf = { color: string; like?: string } | { custom: NewCustom };
+export type NewLabelOf = { color: string; like?: string | undefined } | { custom: NewCustom };
 
 /**
  * The address of the label a spool will get, before it is added, starting with `grams`, in the

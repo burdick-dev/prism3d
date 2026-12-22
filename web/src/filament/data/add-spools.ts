@@ -27,11 +27,11 @@ export type NewSpools = {
   empty_spool_weight_grams?: number;
   price?: number;
   currency?: string;
-  seller?: string;
-  order_number?: string;
-  bought_on?: string;
-  lot?: string;
-  nfc_tag?: string;
+  seller?: string | undefined;
+  order_number?: string | undefined;
+  bought_on?: string | undefined;
+  lot?: string | undefined;
+  nfc_tag?: string | undefined;
   /** Grams left now, when the spool is not new. */
   remaining_weight_grams?: number;
   rfid_tag?: RfidTag;

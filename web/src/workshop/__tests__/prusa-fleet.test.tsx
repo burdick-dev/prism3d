@@ -168,7 +168,7 @@ test("the model, brand and location groups include private printers", async () =
     ["Printer model", core.model],
     ["Brand", "Prusa"],
     ["Location", core.location],
-  ]) {
+  ] as const) {
     await user.selectOptions(by, group);
     const region = within(screen.getByRole("region", { name: label }));
     expect(region.getByRole("article", { name: core.name })).toBeTruthy();

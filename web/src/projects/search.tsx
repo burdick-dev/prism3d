@@ -97,7 +97,7 @@ function SetupNotice({
 }: {
   status: ProviderStatus;
   engineIssue: SearchProps["search"]["engineIssue"];
-  switchProvider?: () => void;
+  switchProvider?: (() => void) | undefined;
 }) {
   if (status.needsSetup) {
     return <ProviderSetup name={status.name} isDefault={status.isDefault} switchProvider={switchProvider} />;
@@ -116,7 +116,7 @@ function SubmittedResults({
 }: Pick<SearchProps, "search" | "settings" | "canImport"> & {
   status: ProviderStatus;
   selected: string;
-  switchProvider?: () => void;
+  switchProvider?: (() => void) | undefined;
   edit: () => void;
   searchAll: (scope: SearchScope) => void;
 }) {

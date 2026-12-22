@@ -82,8 +82,8 @@ type LinkProps = {
   item: Destination;
   active: boolean;
   collapsed: boolean;
-  onClick?: () => void;
-  ref?: Ref<HTMLAnchorElement>;
+  onClick?: (() => void) | undefined;
+  ref?: Ref<HTMLAnchorElement> | undefined;
 };
 
 function useSidebarTooltip(enabled = true) {

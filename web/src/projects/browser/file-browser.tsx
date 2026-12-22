@@ -138,7 +138,7 @@ function FileButton({
   browser: Browser;
   entry: Entry;
   name: string;
-  detail?: string;
+  detail?: string | undefined;
 }) {
   const { file } = entry;
   const facts = [file.kind, `r${file.revisions.length}`, entry.pinned && "pinned", entry.branched && "branched"];

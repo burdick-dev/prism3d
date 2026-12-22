@@ -24,7 +24,7 @@ export function HoverDetails({
   /** The details, given the id the button points to. */
   details: (id: string) => ReactNode;
   /** What pressing does instead of opening the details, such as opening a setter. */
-  onPress?: () => void;
+  onPress?: (() => void) | undefined;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);

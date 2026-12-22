@@ -11,13 +11,13 @@ type SearchViewProps = {
   search: ReturnType<typeof useDiscoverSearch>;
   submitted: SearchScope;
   provider: string;
-  staged?: string;
+  staged?: string | undefined;
   setupBlocked: boolean;
   isDefault: boolean;
   communities: Community[];
   canImport: boolean;
   edit: () => void;
-  switchProvider?: () => void;
+  switchProvider?: (() => void) | undefined;
   searchAll: (submitted: SearchScope) => void;
 };
 
@@ -165,7 +165,7 @@ function SearchUnavailable({ submitted, provider, search, switchProvider }: Sear
   );
 }
 
-function Recovery({ retry, switchProvider }: { retry: () => void; switchProvider?: () => void }) {
+function Recovery({ retry, switchProvider }: { retry: () => void; switchProvider?: (() => void) | undefined }) {
   return (
     <div className="project-chips">
       <Button className="project-chip" type="button" onClick={retry}>
@@ -207,7 +207,7 @@ function NoResults({
 }: {
   query: string;
   provider: string;
-  partial?: string;
+  partial?: string | undefined;
   empty: ReturnType<typeof emptySearch>;
   edit: () => void;
   searchAll: () => void;

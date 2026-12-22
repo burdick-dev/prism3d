@@ -11,7 +11,12 @@ export type Targets = {
   target_seconds: number | null;
   peak_temperature_celsius: number | null;
 };
-export type Plan = { spools: string[]; target_temperature_celsius: number; target_hours: number; detected_id?: string };
+export type Plan = {
+  spools: string[];
+  target_temperature_celsius: number;
+  target_hours: number;
+  detected_id?: string | undefined;
+};
 export type Session = Targets & {
   id: string;
   revision: string;

@@ -16,7 +16,7 @@ export function DefaultProviderPicker({
   draft: string | null;
   choose: (id: string | null) => void;
   options: ProviderOption[];
-  current?: ProviderOption;
+  current?: ProviderOption | undefined;
   busy: boolean;
   saving: boolean;
   title: string;
@@ -117,14 +117,14 @@ function ProviderRadio({
 }
 
 type SummaryProps = {
-  current?: ProviderOption;
-  first?: ProviderOption;
+  current?: ProviderOption | undefined;
+  first?: ProviderOption | undefined;
   saved: boolean;
   busy: boolean;
   saving: boolean;
   change: () => void;
   clear: () => void;
-  manage?: { label: string; open: () => void };
+  manage?: { label: string; open: () => void } | undefined;
   back: () => void;
 };
 
@@ -156,7 +156,7 @@ function SummaryFeedback({
   saved,
   detail,
   tone,
-}: Pick<SummaryProps, "current" | "saved"> & { detail: string; tone?: string }) {
+}: Pick<SummaryProps, "current" | "saved"> & { detail: string; tone?: string | undefined }) {
   if (saved && current?.usable) {
     return (
       <p className="quiet" role="status">

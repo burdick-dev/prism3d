@@ -9,7 +9,7 @@ test("a client registered by a signed-in person gets a token without a session",
   playwright,
   baseURL,
 }) => {
-  const stranger = await playwright.request.newContext({ baseURL });
+  const stranger = await playwright.request.newContext({ ...(baseURL === undefined ? {} : { baseURL }) });
   expect((await stranger.get("/api/filament/clients")).status()).toBe(401);
   const forged = await stranger.get("/api/filament/clients", {
     headers: { "X-Prism3D-Profile": "d4464fe5-f670-41c5-a3a0-becd71e938ff" },

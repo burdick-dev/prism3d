@@ -248,7 +248,7 @@ test("cards pack into the columns the window allows, and follow it when it narro
     ["Pack B", "idle-token"],
     ["Pack C", "idle-token"],
     ["Pack D", "long-job-token"],
-  ]) {
+  ] as const) {
     await page.getByRole("button", { name: "Add printer" }).first().click();
     await page.getByLabel("Printer name").fill(name);
     await page.getByLabel("Address").fill("127.0.0.1:9090");

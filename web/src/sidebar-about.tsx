@@ -4,7 +4,12 @@ import "./sidebar-about.css";
 export const prism3dRepository = "https://github.com/burdick-dev/prism3d";
 export const filamentBrand = "Filament by Prism3D";
 
-type Build = { version?: string; revision?: string; published?: boolean; releaseTag?: string };
+type Build = {
+  version?: string | undefined;
+  revision?: string | undefined;
+  published?: boolean;
+  releaseTag?: string | undefined;
+};
 
 const installedBuild: Build = {
   version: import.meta.env.VITE_PRISM3D_VERSION,

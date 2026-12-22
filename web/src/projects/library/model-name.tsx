@@ -4,7 +4,7 @@ import type { ProjectModel } from "../data/file-api";
 import { useNameModel } from "../data/models";
 import { FileForm } from "./save-file";
 
-type Props = { projectId: string; model?: ProjectModel };
+type Props = { projectId: string; model?: ProjectModel | undefined };
 
 function operation(model?: ProjectModel) {
   if (model) return { title: "Rename model", action: "Save name", initial: model.name };

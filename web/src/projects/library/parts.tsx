@@ -15,7 +15,7 @@ export function LibraryHeading({
   title: string;
   focus: boolean;
   action?: ReactNode;
-  detail?: string;
+  detail?: string | undefined;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {

@@ -4,8 +4,8 @@ import type { Camera, Printer } from "../data/printers";
 import type { CameraTarget } from "./camera-test";
 
 export type CameraProps = {
-  saved?: Camera | null;
-  printer?: Printer;
+  saved?: Camera | null | undefined;
+  printer?: Printer | undefined;
   builtIn?: boolean;
   required?: boolean;
   changed?: boolean;

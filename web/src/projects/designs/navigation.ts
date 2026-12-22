@@ -9,13 +9,13 @@ export type ItemScreen = {
   id: string;
 };
 export type WorkScreen =
-  | { kind: "choose" | "idea"; bookmark?: never }
-  | { kind: "link"; bookmark?: Bookmark }
+  | { kind: "choose" | "idea"; bookmark?: undefined }
+  | { kind: "link"; bookmark?: Bookmark | undefined }
   | { kind: "pick"; projectId?: string }
   | ItemScreen;
 type Screen = { kind: "list" } | WorkScreen;
 
-type Visit = { screen: Screen; focus?: string; top?: number; handoff?: "detail" | "linked" };
+type Visit = { screen: Screen; focus?: string | undefined; top?: number | undefined; handoff?: "detail" | "linked" };
 const list: Visit = { screen: { kind: "list" } };
 
 function arrival(items: Design[], point?: ReturnPoint, bookmark?: Bookmark): Visit {

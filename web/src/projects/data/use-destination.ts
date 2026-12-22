@@ -26,7 +26,7 @@ export function useDestination({
 }: {
   sourceId?: string;
   locked?: boolean;
-  initialId?: string;
+  initialId?: string | undefined;
 }) {
   const { query, locations } = useLocationSnapshot(locked, sourceId);
   // Only a fresh import can suggest the default. An empty choice waits for consent.

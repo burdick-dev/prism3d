@@ -22,7 +22,7 @@ export function holderText(spool: Spool): string {
 export const emptyKnown = (spool: Spool) => spool.holder !== null || spool.bought_as === "refill";
 
 /** What the filament sits on, with Move to another spool (Figma 146:2243). Not on a phone. */
-export function HolderRow({ spool, onMove }: { spool: Spool; onMove?: () => void }) {
+export function HolderRow({ spool, onMove }: { spool: Spool; onMove?: (() => void) | undefined }) {
   return (
     <div className="spool-holder">
       <div>

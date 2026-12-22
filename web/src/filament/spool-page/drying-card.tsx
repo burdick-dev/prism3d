@@ -9,7 +9,7 @@ import "../drying/drying.css";
 
 const UNREAD = "The drying was saved, but this spool could not be read again. Reload the page to see it.";
 
-function AutomaticDetails({ run, correct }: { run: DryingRun; correct?: (entry: HistoryEntry) => void }) {
+function AutomaticDetails({ run, correct }: { run: DryingRun; correct?: ((entry: HistoryEntry) => void) | undefined }) {
   const readings = measured(run.session_peak_watts, run.session_energy_kwh);
   const end = run.hours === null ? null : new Date(Date.parse(run.started_at) + run.hours * 3_600_000);
   const { place, automatic_session_id: id } = run;
@@ -107,7 +107,7 @@ export function DryingCard({
 type RowProps = {
   run: DryingRun;
   narrow: boolean;
-  correct?: (entry: HistoryEntry) => void;
+  correct?: ((entry: HistoryEntry) => void) | undefined;
   onEdit: (run: DryingRun) => void;
 };
 

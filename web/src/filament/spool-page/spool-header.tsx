@@ -28,7 +28,7 @@ export function HeaderAction({
   onMove: () => void;
   onOpen: (open: Open) => void;
   /** Opens Link to the catalog, for a custom spool the catalog now has. */
-  onLink?: () => void;
+  onLink?: (() => void) | undefined;
 }) {
   // A spool whose filament is to be chosen has no values to edit or copy until it is.
   const chosen = !spool.to_choose;

@@ -10,7 +10,7 @@ type RowProps = {
   label: string;
   target: IntakeTarget;
   initial: boolean;
-  history?: ProjectHistory;
+  history?: ProjectHistory | undefined;
   invalid: boolean;
   change: (item: Entry) => void;
   remove: () => void;

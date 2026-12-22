@@ -14,7 +14,7 @@ export function SettingsHeading({
 }: {
   title: string;
   /** Left out where the card has no settings to scope yet, as before sign-in. */
-  scope?: Scope;
+  scope?: Scope | undefined;
   id?: string;
   children?: ReactNode;
 }) {

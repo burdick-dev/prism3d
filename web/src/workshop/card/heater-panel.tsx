@@ -15,9 +15,9 @@ import { PlaceMessage } from "./place-message";
 import { SetTarget } from "./set-target";
 
 export type HeaterActions = {
-  onSetTemperature?: (heater: string, target: number) => Promise<Outcome>;
-  onSetAirDuct?: (mode: number) => Promise<Outcome>;
-  onEdit?: () => void;
+  onSetTemperature?: ((heater: string, target: number) => Promise<Outcome>) | undefined;
+  onSetAirDuct?: ((mode: number) => Promise<Outcome>) | undefined;
+  onEdit?: (() => void) | undefined;
 };
 
 /**
@@ -38,7 +38,7 @@ export function HeaterPanel({
 }: {
   printer: Printer;
   reading: Reading;
-  savedTarget?: number;
+  savedTarget?: number | undefined;
   message?: PrinterError | null;
   idle: boolean;
   actions: HeaterActions;

@@ -10,7 +10,7 @@ export type PersonalPrinter = {
   name: string;
   location: string | null;
   model: PrinterModel;
-  camera?: Camera;
+  camera?: Camera | undefined;
   snapshot: PrusaPrinter;
   reading: { filter: FleetStatus | null; tone: Reach | "unknown"; label: string };
   progress: number | null;

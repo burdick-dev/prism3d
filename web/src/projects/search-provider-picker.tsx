@@ -7,7 +7,7 @@ type PickerProps = {
   available: ReadonlySet<string>;
   loadingEngines: boolean;
   selected: string;
-  saved?: string | null;
+  saved?: string | null | undefined;
   onSelect: (id: string) => void;
   ref: Ref<HTMLSelectElement>;
 };

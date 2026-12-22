@@ -11,7 +11,7 @@ type Props = {
   state: Reach;
   error: PrinterError | null;
   announcement: string | null;
-  offerRecovery?: boolean;
+  offerRecovery?: boolean | undefined;
 };
 
 export function JobFault(props: Props) {
@@ -50,7 +50,7 @@ function RecoveryPlacement({
   children: status,
 }: {
   error: PrinterError | null;
-  code?: string;
+  code?: string | undefined;
   recovery: ReturnType<typeof useRecovery>;
   children: ReactNode;
 }) {

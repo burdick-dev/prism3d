@@ -17,8 +17,8 @@ import {
 export type View =
   | { at: "list" }
   | { at: "choose" }
-  | { at: "form"; kind: Kind; editing?: Provider; draft?: Draft }
-  | { at: "confirm"; kind: Kind; editing?: Provider; draft: Draft }
+  | { at: "form"; kind: Kind; editing?: Provider | undefined; draft?: Draft }
+  | { at: "confirm"; kind: Kind; editing?: Provider | undefined; draft: Draft }
   | { at: "chatgpt"; replacing?: Provider }
   | { at: "provider"; provider: Provider; checked: boolean; notice?: boolean };
 

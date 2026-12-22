@@ -97,11 +97,11 @@ export type OnePlace = {
  */
 export type PlaceForm = {
   name: string;
-  kind?: StoredKind;
+  kind?: StoredKind | undefined;
   columns?: number;
   rows?: number;
   /** Only a cabinet has one. */
-  dehumidifier?: boolean;
+  dehumidifier?: boolean | undefined;
 };
 
 export const getPlaces = () => read<Places>("/api/filament/places");
@@ -118,7 +118,7 @@ export const deletePlace = (code: string) => send<null>("DELETE", `/api/filament
 export const orderPlaces = (codes: string[]) => send<null>("PUT", "/api/filament/places/order", { codes });
 
 /** A spot a move asks for; `column` is left out in a place with one column. An AMS has positions instead. */
-export type SpotChoice = { column?: number; row?: number; position?: number };
+export type SpotChoice = { column?: number | undefined; row?: number | undefined; position?: number };
 export type Expected = { place: string; occupants: string[]; seen_at?: string; from_place?: string };
 
 /** Moves the spool to the place with code `place`; null takes it out of every place, and no spot leaves it at none. */

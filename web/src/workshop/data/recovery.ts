@@ -67,7 +67,7 @@ export async function readRecovery(id: string, signal?: AbortSignal, refresh = f
     headers,
     credentials: "same-origin",
     cache: "no-store",
-    signal,
+    ...(signal === undefined ? {} : { signal }),
   });
   if (forbidden(response.status)) return ineligible;
   if (!response.ok) throw new Error("Could not read recovery status");

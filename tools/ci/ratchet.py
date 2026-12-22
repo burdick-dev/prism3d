@@ -29,7 +29,6 @@ SOURCE_RULES = frozenset({LINES, TEXT_ASSERT, DOUBLE_ASSERTION})
 # Compiler options from docs/development/typescript.md that existing code does not pass yet.
 TSC_FLAGS = (
     "noUncheckedIndexedAccess",
-    "exactOptionalPropertyTypes",
     "noPropertyAccessFromIndexSignature",
     "noImplicitReturns",
 )

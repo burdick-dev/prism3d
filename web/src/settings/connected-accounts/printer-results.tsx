@@ -31,7 +31,13 @@ export function DiscoverySummary({ result, dismiss, review }: Summary) {
   );
 }
 
-type Review = { account: Connection; state: Prusa; result: Discovery; onCancel: () => void; localTarget?: LocalTarget };
+type Review = {
+  account: Connection;
+  state: Prusa;
+  result: Discovery;
+  onCancel: () => void;
+  localTarget?: LocalTarget | undefined;
+};
 
 export function PrinterReview(props: Review) {
   const { state, account, result, onCancel, localTarget } = props;
@@ -179,7 +185,7 @@ function TestedPrinters(props: Tested) {
   return <TestResults {...props} next={canContinue ? () => setEditing(true) : undefined} />;
 }
 
-function TestResults(props: Tested & { next?: () => void }) {
+function TestResults(props: Tested & { next?: (() => void) | undefined }) {
   const { account, state, reviewed, passed, next } = props;
   const failed = Array.from(reviewed).filter(([, { status }]) => status === "offline" || status === "unavailable");
   const retry = () => state.start({ action: "test-printers", account, printers: failed.map(([printer]) => printer) });

@@ -47,8 +47,8 @@ export function BambuEditControls({
   onManual,
   onMonitor,
 }: {
-  mode?: DeveloperMode;
-  controls?: BambuControls;
+  mode?: DeveloperMode | undefined;
+  controls?: BambuControls | undefined;
   staged: boolean;
   busy: boolean;
   onCheck: () => void;

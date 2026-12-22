@@ -2,7 +2,7 @@ import { errorMessage, isNonEmptyString, projectApi, read } from "./library-api"
 import { saveTimeoutMs, upload } from "./upload";
 
 export type ProjectModel = { id: string; name: string };
-export type ProjectHistory = { generation?: number; models?: ProjectModel[]; files: ProjectFile[] };
+export type ProjectHistory = { generation?: number | undefined; models?: ProjectModel[]; files: ProjectFile[] };
 export type Derivation = { revision_ids: string[]; tool: string | null; settings: string | null };
 
 export type Claims = {
@@ -33,7 +33,7 @@ export type FileRevision = {
   sha256: string | null;
   saved_at: string;
   session?: number | null;
-  retention?: "kept" | "protected" | "outside";
+  retention?: "kept" | "protected" | "outside" | undefined;
   pinned?: boolean;
   automatic?: boolean;
 } & (
@@ -86,9 +86,9 @@ export type FileSave = {
   save_id: string;
   file: File;
   source_url?: string;
-  parent_revision_id?: string;
+  parent_revision_id?: string | undefined;
   model_id?: string;
-  derivation?: Derivation;
+  derivation?: Derivation | undefined;
 };
 
 export class FileRejected extends Error {}

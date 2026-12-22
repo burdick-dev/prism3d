@@ -24,7 +24,7 @@ function handoffPoint(point?: ReturnPoint) {
   return point?.trigger === ADD_DESIGN ? point : undefined;
 }
 
-export function ProjectDetail({ id, focus, point }: { id: string; focus: boolean; point?: ReturnPoint }) {
+export function ProjectDetail({ id, focus, point }: { id: string; focus: boolean; point?: ReturnPoint | undefined }) {
   const project = useProject(id);
   useReturnFocus(handoffPoint(point), project.isSuccess);
   if (needsSignIn(project.error)) return <LibrarySignIn />;
@@ -48,7 +48,7 @@ export function ProjectDetail({ id, focus, point }: { id: string; focus: boolean
   );
 }
 
-function ProjectJumps({ project }: { project?: Project }) {
+function ProjectJumps({ project }: { project?: Project | undefined }) {
   return (
     <nav className="project-jumps" aria-label="Project sections">
       <BackToLibrary />
@@ -150,7 +150,9 @@ function ProjectStorage({ project }: { project: Project }) {
 
 type Workspace = { project: Project; directory: Directory | null };
 
-function FilesHeading({ project, history, id }: { project: Project; history?: ProjectHistory; id: string }) {
+type HeadingProps = { project: Project; history?: ProjectHistory | undefined; id: string };
+
+function FilesHeading({ project, history, id }: HeadingProps) {
   return (
     <header className="project-result-heading">
       <h3 id={id} className="library-section-title">
@@ -170,7 +172,7 @@ function FileTarget({
   fragment,
 }: {
   project: Project;
-  history?: ProjectHistory;
+  history?: ProjectHistory | undefined;
   fragment: Fragment;
 }) {
   if (!history && project.file_count !== undefined) return null;
@@ -221,7 +223,7 @@ function matchingDirectory(history: ProjectHistory, directory: Directory | null)
   return history.generation === directory?.generation ? directory : null;
 }
 
-type ListProps = Workspace & { history?: ProjectHistory; fragment: Fragment };
+type ListProps = Workspace & { history?: ProjectHistory | undefined; fragment: Fragment };
 
 function FileList({ project, history, directory, fragment }: ListProps) {
   const files = history?.files ?? [];

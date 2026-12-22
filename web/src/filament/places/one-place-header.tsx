@@ -25,7 +25,7 @@ export function OnePlaceHeader({
 }: {
   place: OnePlace["place"];
   spools: number;
-  climate?: Climate;
+  climate?: Climate | undefined;
   heading: Ref<HTMLHeadingElement>;
   onEdit: () => void;
   onDry: () => void;

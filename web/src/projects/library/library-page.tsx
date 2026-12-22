@@ -10,7 +10,7 @@ import { ProjectCover } from "./project-cover";
 
 type Filter = { query: string; setQuery: (query: string) => void };
 
-export function LibraryPage({ focus, point, ...filter }: Filter & { focus: boolean; point?: ReturnPoint }) {
+export function LibraryPage({ focus, point, ...filter }: Filter & { focus: boolean; point?: ReturnPoint | undefined }) {
   const library = useLibrary();
   const data = library.data;
   useReturnFocus(point, library.isSuccess);

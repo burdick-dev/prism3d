@@ -16,7 +16,7 @@ const modes = [
  * flips it while the printer is idle; while the printer confirms, the knob shows a spinner ring.
  * While it prints, a tap says why it cannot. A refusal shows under it.
  */
-export function AirDuctToggle({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; onSet?: SetAirDuct }) {
+export function AirDuctToggle({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; onSet?: SetAirDuct | undefined }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const mounted = useRef(true);

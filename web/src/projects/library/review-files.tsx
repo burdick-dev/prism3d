@@ -97,7 +97,7 @@ export function ReviewActions({
   ready,
   submit,
   cancel,
-}: Pick<State, "save" | "ready" | "submit"> & { cancel?: () => void }) {
+}: Pick<State, "save" | "ready" | "submit"> & { cancel?: (() => void) | undefined }) {
   return (
     <div className="project-chips">
       {save.canRetry ? (

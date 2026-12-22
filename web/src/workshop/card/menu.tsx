@@ -14,11 +14,11 @@ export function CardMenu({
   shared,
 }: {
   name: string;
-  platePrinter?: string;
+  platePrinter?: string | undefined;
   defaultOpen?: boolean;
-  onEdit?: () => void;
-  onRemove?: () => void;
-  connection?: { label: string; open: () => void };
+  onEdit?: (() => void) | undefined;
+  onRemove?: (() => void) | undefined;
+  connection?: { label: string; open: () => void } | undefined;
   shared?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);

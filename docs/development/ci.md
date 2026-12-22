@@ -62,7 +62,7 @@ Two files predate this layout and stay where they are until the catalog build re
 | `text-assert` | Assertions that search text ([values, not text](testing.md#assert-on-values-not-text)) | 0 |
 | `as-unknown-as` | `as unknown as` in production web code | 0 |
 | `clippy::…` | Clippy lints the [Rust guide](rust.md) names, on production code: `unwrap_used`, `panic`, `todo`, `unimplemented`, `dbg_macro`, `print_stdout`, `print_stderr`, the four lossy cast lints, `map_err_ignore`, `allow_attributes` and `allow_attributes_without_reason` | 0 |
-| `tsc::…` | Errors each of four compiler options from the [TypeScript guide](typescript.md#what-is-enforced) would add, in `web/`, `shared/web/` and `e2e/`: `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature` and `noImplicitReturns` | 0 |
+| `tsc::…` | Errors each of three compiler options from the [TypeScript guide](typescript.md#what-is-enforced) would add, in `web/`, `shared/web/` and `e2e/`: `noUncheckedIndexedAccess`, `noPropertyAccessFromIndexSignature` and `noImplicitReturns` | 0 |
 
 - A file over a limit with no entry fails. Nothing adds an entry: fix the code.
 - A file above its entry fails. A file below its entry also fails until the entry is lowered, so the budget cannot hold slack. `--update` lowers and removes entries; it never raises one.

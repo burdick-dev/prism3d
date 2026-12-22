@@ -1,7 +1,7 @@
 import type { FileRevision, ProjectFile } from "../data/file-api";
 import { tips } from "./catalog";
 
-type Group = { session?: number | null; start: number; revisions: FileRevision[] };
+type Group = { session?: number | null | undefined; start: number; revisions: FileRevision[] };
 
 export function revisionGroups(file: ProjectFile, latest = false): Group[] {
   if (latest) return [{ start: file.revisions.length, revisions: file.revisions.slice(-1) }];
@@ -41,7 +41,7 @@ export function RevisionMap({ file, numbers }: { file: ProjectFile; numbers: Map
   );
 }
 
-type LinkProps = { id: string; number: number; parent?: number; tip: boolean; pinned: boolean };
+type LinkProps = { id: string; number: number; parent?: number | undefined; tip: boolean; pinned: boolean };
 
 function RevisionLink({ id, number, parent, tip, pinned }: LinkProps) {
   const label = revisionLabel(number, parent, tip, pinned);

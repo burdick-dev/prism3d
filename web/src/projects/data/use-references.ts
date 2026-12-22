@@ -6,7 +6,7 @@ import type { Design, LibraryTarget } from "./designs";
 import { getProjectFiles, revisionChoices } from "./file-api";
 import { getLibrary, LibraryReadError } from "./library-api";
 
-export const ReferenceVisit = createContext<{ check: number; point?: ReturnPoint }>({ check: 0 });
+export const ReferenceVisit = createContext<{ check: number; point?: ReturnPoint | undefined }>({ check: 0 });
 
 // A bookmark carries IDs, not permission. Never seed this visit from a previous
 // Library read. A profile recheck also invalidates the current reference.
@@ -17,7 +17,7 @@ function useFresh<T>(key: unknown[], load: ((signal: AbortSignal) => Promise<T>)
     queryKey: ["design-reference", visit, check, ...key],
     queryFn: load ? ({ signal }) => load(signal) : skipToken,
     gcTime: 0,
-    placeholderData: preserveForm ? keepPreviousData : undefined,
+    ...(preserveForm ? { placeholderData: keepPreviousData } : {}),
     networkMode: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

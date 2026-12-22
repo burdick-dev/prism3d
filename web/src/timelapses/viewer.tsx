@@ -23,7 +23,7 @@ export type Trim = { start: number; end: number };
 
 type PlayerProps = {
   clip: Clip;
-  trim?: Trim;
+  trim?: Trim | undefined;
   onDuration?: (seconds: number) => void;
   children?: ReactNode;
 };

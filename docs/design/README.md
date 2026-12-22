@@ -66,6 +66,8 @@ Follow the [desktop and phone plate checks](https://www.figma.com/design/E9YEKj0
 
 Distinguish **Possible obstruction**, **No obvious change** and **Unable to compare** in words, not just color. Show changed areas over the current image, with the original and closest reference available for inspection. No result certifies an empty bed. Never couple this view to **Plate cleared**, queue release, start or pause.
 
+Keep automatic checking off by default. In **Calibration**, put the per-printer choice after the empty references and tell the Admin when it can actually run. A staged Production review precedes confirmation; a Bambu preparation report comes **after** the printer accepts a job. Show that preparation advisory beside the job, not as a printer fault. Do not invite anyone to reach into a running machine.
+
 ## Timelapses
 
 Follow the [desktop and phone timelapse workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1127-52655) for the printer gallery, viewer, editor, capture settings, file review and background rendering. Recording is a workshop Admin decision, off on each printer until enabled. Show which source produced each recording. Never imply that importing a Bambu recording turns on the printer's timelapse feature. Keep unconfirmed matches separate from playable clips.

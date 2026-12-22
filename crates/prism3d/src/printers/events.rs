@@ -32,12 +32,34 @@ pub(super) async fn stream(
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let receiver = state.changes.sender.subscribe();
+    let revoked = super::access::revoked(state.clone(), headers.clone(), access.clone());
+    let actor = access.clone();
     let events = messages(receiver, Instant::now() + LIFETIME)
-        .take_until(super::access::revoked(state, headers, access.clone()))
+        .take_until(revoked)
+        .take_while(move |message| {
+            // A new advisory must not reach a former Admin between periodic
+            // grant checks. Ordinary fleet updates still share one database read.
+            if !matches!(actor, crate::permissions::Access::Admin { .. }) || !has_advisory(message)
+            {
+                return futures::future::Either::Left(futures::future::ready(true));
+            }
+            let (state, headers, actor) = (state.clone(), headers.clone(), actor.clone());
+            futures::future::Either::Right(async move {
+                crate::permissions::current(&state, &headers)
+                    .await
+                    .ok()
+                    .flatten()
+                    == Some(actor)
+            })
+        })
         .flat_map(move |message| stream::iter(events(message, &access).into_iter().map(Ok)));
     // A comment first, so the browser and the proxy see the stream open at once.
     let opened = stream::once(async { Ok(Event::default().comment("open")) });
     Sse::new(opened.chain(events)).keep_alive(KeepAlive::new().interval(HEARTBEAT))
+}
+
+fn has_advisory(message: &Message) -> bool {
+    matches!(message,Message::Changed {printers,..} if printers.iter().any(|(_,view)| view.as_ref().is_some_and(|v|v.has_advisory)))
 }
 
 /// The messages for one stream until `end`. Nothing more is sent once `end` has passed, even

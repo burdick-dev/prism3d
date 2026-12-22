@@ -23,9 +23,45 @@ fn open(name: &str, id: Option<&str>, paused: bool) -> Open {
         printer_job_id: id.map(str::to_string),
         awaiting_flow: false,
         capture_layers: false,
+        preparation: None,
         name: Some(name.to_string()),
         paused,
     }
+}
+
+#[tokio::test]
+async fn a_late_preparation_step_can_trigger_once_but_never_after_a_layer_or_restart() {
+    let db = test_support::postgres().await;
+    crate::migrate(&db.pool).await.unwrap();
+    let printer: Uuid = sqlx::query_scalar(
+        "insert into printers(id,name,protocol,plate_check_area,pre_print_enabled)
+         values(gen_random_uuid(),'Atlas','bambu','[[0,0],[1,0],[1,1],[0,1]]',true) returning id",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let mut jobs = Jobs::new(printer);
+    let report = |id, layer, step| {
+        crate::printers::bambu::parse_report(&serde_json::json!({
+            "print":{"gcode_state":"RUNNING","subtask_name":"same","subtask_id":id,"layer_num":layer,"stg_cur":step}
+        }))
+    };
+    for (id, layer, step, trigger) in [
+        (1, 0, 0, false),
+        (1, 0, 2, true),
+        (1, 0, 3, false),
+        (2, 1, 2, false),
+        (2, 0, 2, false),
+        (3, 0, 0, false),
+    ] {
+        jobs.observe(&db.pool, &report(id, layer, step))
+            .await
+            .unwrap();
+        assert_eq!(jobs.take_preparation().is_some(), trigger);
+    }
+    let mut resumed = Jobs::new(printer);
+    resumed.observe(&db.pool, &report(3, 0, 2)).await.unwrap();
+    assert!(resumed.take_preparation().is_none());
 }
 
 #[tokio::test]

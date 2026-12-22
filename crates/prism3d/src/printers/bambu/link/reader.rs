@@ -83,8 +83,36 @@ impl Reports {
             self.observation.mode == DeveloperMode::On,
             received,
         );
+        if let (Some(old), Some(next)) = (self.data.get_mut("print"), update.get("print"))
+            && changed_job(old, next)
+            && let Some(fields) = old.as_object_mut()
+        {
+            // Even pushall replies can omit fields. Never carry preparation
+            // evidence from a cancelled print into the next one.
+            for key in ["layer_num", "stg_cur", "stg"] {
+                fields.remove(key);
+            }
+        }
         report::merge(&mut self.data, update);
     }
+}
+
+fn changed_job(old: &Value, next: &Value) -> bool {
+    let running = |print: &Value| {
+        matches!(
+            print["gcode_state"].as_str(),
+            Some("PREPARE" | "SLICING" | "RUNNING" | "PAUSE")
+        )
+    };
+    if running(next) && !running(old) {
+        return true;
+    }
+    ["subtask_id", "task_id", "subtask_name", "gcode_file"]
+        .iter()
+        .any(|key| {
+            next.get(key)
+                .is_some_and(|new| old.get(key).is_some_and(|prior| new != prior))
+        })
 }
 
 pub(super) async fn read(
@@ -136,6 +164,30 @@ pub(super) async fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_job_needs_its_own_layer_and_stage_even_if_the_previous_job_never_printed() {
+        let mut reports = Reports::default();
+        let mut send = |print| {
+            reports.keep(
+                serde_json::json!({"print":print}),
+                true,
+                None,
+                Instant::now(),
+            );
+            report::parse(&reports.data).readings.unwrap().details
+        };
+        send(
+            serde_json::json!({"gcode_state":"FAILED","layer_num":0,"stg_cur":2,"subtask_id":"1"}),
+        );
+        let next = send(serde_json::json!({"gcode_state":"PREPARE","subtask_id":"2"}));
+        assert!(next.preparing.is_none() && next.layer.is_none());
+        send(serde_json::json!({"layer_num":0}));
+        let ready = send(serde_json::json!({"stg_cur":1}));
+        assert!(ready.preparing.is_some() && ready.layer == Some(0));
+        let other = send(serde_json::json!({"subtask_id":"3"}));
+        assert!(other.preparing.is_none() && other.layer.is_none());
+    }
 
     #[test]
     fn updates_before_the_full_report_are_dropped_and_later_ones_merged() {

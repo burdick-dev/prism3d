@@ -23,6 +23,17 @@ impl Session {
             jobs.recorder
                 .observe(&self.pool, cameras, &self.printer, job, layer);
         }
+        if let Some((job, calibration)) = jobs.take_preparation()
+            && let Some(cameras) = &self.cameras
+        {
+            crate::printers::plate_check::observe(
+                &self.pool,
+                cameras,
+                &self.printer,
+                job,
+                calibration,
+            );
+        }
         self.correlate().await;
     }
 

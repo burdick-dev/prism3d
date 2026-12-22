@@ -228,8 +228,16 @@ async fn automatic_still(
     pool: &sqlx::PgPool,
     cameras: &Cameras,
     printer: Uuid,
+    plate: Option<(Uuid, Uuid)>,
 ) -> Option<(Uuid, Source)> {
     let saved = store::camera(pool, printer).await.ok()??;
+    // Recheck consent and the exact preparation job or reviewed bed in
+    // the same read that selects the target, just before opening the relay.
+    if let Some((calibration, context)) = plate
+        && (saved.automatic_revision != Some(calibration) || saved.automatic_context != context)
+    {
+        return None;
+    }
     let revision = saved.external.still_revision;
     let source = select(saved, cameras, Purpose::Still)?;
     (!source.discovered()).then_some((revision, source))
@@ -241,7 +249,7 @@ pub(in crate::printers) async fn finish_frame(
     cameras: &Cameras,
     printer: Uuid,
 ) -> Option<(Uuid, bytes::Bytes)> {
-    let (revision, source) = automatic_still(pool, cameras, printer).await?;
+    let (revision, source) = automatic_still(pool, cameras, printer, None).await?;
     Some((revision, cameras.snapshot(&source).await.ok()?))
 }
 
@@ -251,9 +259,10 @@ pub(in crate::printers) async fn fresh_frame(
     cameras: &Cameras,
     printer: Uuid,
     revision: Uuid,
+    plate: Option<(Uuid, Uuid)>,
 ) -> Option<bytes::Bytes> {
     let triggered = Instant::now();
-    let lookup = automatic_still(pool, cameras, printer);
+    let lookup = automatic_still(pool, cameras, printer, plate);
     let (current, source) = timeout_at(triggered + super::WAIT, lookup).await.ok()??;
     if current != revision {
         return None;

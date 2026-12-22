@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::{
     AppState, AuthenticatedSession, Error, Input, Receipt, Reservation, Selection, Staged, Transfer,
 };
+use crate::printers::{PlateAdvisory, PlateProbe};
 use crate::production::ArtifactStaging;
 use crate::production::u1::{Blocker, Surface};
 
@@ -25,6 +26,7 @@ pub struct BedReview {
     input: Input,
     surface: Surface,
     tool: usize,
+    advisory: Option<PlateAdvisory>,
 }
 
 /// What the submitter actually saw. Never default this from the slice.
@@ -56,6 +58,12 @@ impl BedReview {
 
     pub fn surface(&self) -> Surface {
         self.surface
+    }
+
+    /// A point-in-time hint for this review, not an answer to the bed check.
+    /// None means the workshop did not enable automatic checks.
+    pub fn plate_advisory(&self) -> Option<PlateAdvisory> {
+        self.advisory
     }
 
     /// Zero-based logical tool, verified to map directly to the physical head.
@@ -94,7 +102,7 @@ impl ArtifactStaging {
         let transfer = self.original(selection).await?;
         let slice = transfer.inspect_u1().await?;
         let (mut tx, row) = transfer.lock(&state.pool).await?;
-        let review = BedReview {
+        let mut review = BedReview {
             id: Uuid::new_v4(),
             job,
             transfer: destination,
@@ -104,10 +112,15 @@ impl ArtifactStaging {
             caller: transfer.selection.caller,
             surface: slice.surface,
             tool: slice.tool,
+            advisory: None,
         };
         review.check(&row)?;
+        let probe = PlateProbe::configured(&mut tx, review.printer()).await?;
         review.save(&mut tx, binding.artifact).await?;
         tx.commit().await?;
+        if let Some(probe) = probe {
+            review.advisory = Some(review.compare_plate(state, probe).await?);
+        }
         Ok(review)
     }
 
@@ -153,6 +166,37 @@ impl ArtifactStaging {
 }
 
 impl BedReview {
+    async fn compare_plate(
+        &self,
+        state: &AppState,
+        probe: PlateProbe,
+    ) -> Result<PlateAdvisory, Error> {
+        let revision = probe.revision();
+        let advisory = probe
+            .run(&state.pool, &state.cameras, self.bed_revision)
+            .await;
+        // A newer review wins even if this camera was the last to respond.
+        // Never refresh the review's lifetime, spend its answer or hold locks over I/O.
+        let mut tx = state.pool.begin().await?;
+        let row = Reservation::lock(&mut tx, self.job, &self.caller).await?;
+        self.check(&row)?;
+        let current: bool = sqlx::query_scalar(
+            "select exists(select from production_bed_reviews where id=$1
+             and superseded_at is null and answered_at is null
+             and reviewed_at > clock_timestamp() - interval '2 minutes')",
+        )
+        .bind(self.id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !current {
+            return Err(Error::ReviewRequired);
+        }
+        if !PlateProbe::current(&mut tx, self.printer(), revision).await? {
+            return Ok(PlateAdvisory::Unavailable);
+        }
+        Ok(advisory)
+    }
+
     /// Spend each step before network I/O. A delayed duplicate must never
     /// become a positive answer after an outage or failed live probe.
     async fn answer(

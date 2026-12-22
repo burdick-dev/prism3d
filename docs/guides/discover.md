@@ -156,7 +156,14 @@ As a workshop Admin, choose **Printers → … → Plate check** on a shared pri
 
 **Always inspect the bed in person.** Small, transparent or low-contrast objects can be missed. A frozen camera can repeat an old picture. If the view is dark, shifted or unavailable, restore the lighting and camera position and try again. Recalibrate after moving the camera or changing the plate. Changing the saved printer connection, camera, snapshot source or rotation can remove the calibration and its photos.
 
-The check runs only when requested. It never clears a plate, authorizes a start, releases a queue or pauses a job.
+#### Automatic checks
+
+Automatic checks are off by default. On a supported printer, save an empty reference and outline, then select **Check plate automatically before printing** under **Calibration**. Save or discard pending edits first. The choice applies to that printer, not just your profile. Removing its last reference or resetting calibration turns it off again.
+
+- **Bambu:** When Prism3D sees a new print preparing at layer zero, it checks once. The printer has **already accepted the job**. Look for the advisory on the printer card during preparation. If the printer skips the preparation report or is already laying down filament, there may be no check. No warning is not proof of a clear bed. Stay clear of moving parts.
+- **Snapmaker U1:** A fresh check accompanies the internal Production bed review of a verified transfer, before human confirmation. It does not intercept a print sent directly from a desktop slicer. There is no Production start screen yet.
+
+Manual comparisons remain available. Neither kind of check clears a plate, authorizes a start, releases a queue, pauses a job or sends notifications.
 
 ### Record and edit timelapses
 

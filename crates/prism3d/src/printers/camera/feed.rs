@@ -71,6 +71,7 @@ pub struct Cameras(Arc<Inner>);
 
 struct Inner {
     open: Mutex<HashMap<Key, Open>>,
+    plate_checks: crate::printers::plate_check::Previews,
     linger: Duration,
     fixture: Option<std::net::SocketAddr>,
     usb: Mode,
@@ -162,6 +163,7 @@ impl Cameras {
     ) -> Self {
         Self(Arc::new(Inner {
             open: Mutex::new(HashMap::new()),
+            plate_checks: Default::default(),
             linger,
             bambu_port,
             bambu_trust,
@@ -170,6 +172,10 @@ impl Cameras {
             salt: Uuid::new_v4(),
             failures: Mutex::new(HashMap::new()),
         }))
+    }
+
+    pub(in crate::printers) fn plate_checks(&self) -> &crate::printers::plate_check::Previews {
+        &self.0.plate_checks
     }
 
     /// The port every Bambu printer's camera is reached on, in place of its model's own.

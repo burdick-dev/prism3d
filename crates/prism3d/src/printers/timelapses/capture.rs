@@ -80,7 +80,7 @@ async fn capture(
     if !allowed {
         return incomplete(pool, job).await;
     }
-    let Some(jpeg) = camera::fresh_frame(pool, cameras, printer, revision).await else {
+    let Some(jpeg) = camera::fresh_frame(pool, cameras, printer, revision, None).await else {
         return incomplete(pool, job).await;
     };
     if jpeg.len() > 8 * 1024 * 1024 {

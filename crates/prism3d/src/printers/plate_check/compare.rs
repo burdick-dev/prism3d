@@ -43,16 +43,29 @@ impl Area {
     }
 }
 
+/// Evidence about a single image, never authority to clear or start a job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum PlateAdvisory {
+    Match,
+    Change,
+    Lighting,
+    Proportions,
+    Alignment,
+    Unavailable,
+}
+
 #[derive(Serialize)]
 pub(super) struct ResultView {
-    verdict: &'static str,
+    pub(super) verdict: PlateAdvisory,
     reference_id: Option<Uuid>,
     ratio: Option<f64>,
     marks: Vec<usize>,
 }
 
 impl ResultView {
-    fn unable(verdict: &'static str) -> Self {
+    fn unable(verdict: PlateAdvisory) -> Self {
         Self {
             verdict,
             reference_id: None,
@@ -142,9 +155,9 @@ impl Difference {
 pub(super) fn assess(bytes: &[u8], references: &[Reference], area: Area) -> ResultView {
     let cells = area.cells();
     let Some(frame) = Grid::read(bytes).filter(|g| g.usable(&cells)) else {
-        return ResultView::unable("lighting");
+        return ResultView::unable(PlateAdvisory::Lighting);
     };
-    let mut reason = "proportions";
+    let mut reason = PlateAdvisory::Proportions;
     let mut best: Option<(Uuid, Difference)> = None;
     for reference in references {
         let Some(empty) = Grid::read(&reference.image) else {
@@ -153,7 +166,7 @@ pub(super) fn assess(bytes: &[u8], references: &[Reference], area: Area) -> Resu
         if (frame.aspect / empty.aspect - 1.).abs() >= 0.025 {
             continue;
         }
-        reason = "lighting";
+        reason = PlateAdvisory::Lighting;
         if let Some(diff) = compare(&frame, &empty, &cells)
             && best
                 .as_ref()
@@ -167,11 +180,11 @@ pub(super) fn assess(bytes: &[u8], references: &[Reference], area: Area) -> Resu
     };
     let ratio = marks.len() as f64 / cells.len() as f64;
     let verdict = if ratio > 0.24 {
-        "alignment"
+        PlateAdvisory::Alignment
     } else if !marks.is_empty() {
-        "change"
+        PlateAdvisory::Change
     } else {
-        "match"
+        PlateAdvisory::Match
     };
     ResultView {
         verdict,

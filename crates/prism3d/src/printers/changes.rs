@@ -44,6 +44,7 @@ pub(super) enum Message {
 #[derive(Debug)]
 pub(super) struct Views {
     pub admin: String,
+    pub has_advisory: bool,
     pub linked: Option<String>,
     pub monitoring: String,
 }
@@ -258,6 +259,7 @@ impl Source {
         let Some(printer) = store::printer(&self.pool, id).await? else {
             return Ok(None);
         };
+        let has_advisory = printer.preparation_result.is_some();
         let view = PrinterView::shown(printer, &self.filaments, &self.sessions);
         let admin = serde_json::to_string(&view).expect("a printer view serializes");
         let view = view.monitoring(true);
@@ -268,6 +270,7 @@ impl Source {
             serde_json::to_string(&view.monitoring(false)).expect("a printer view serializes");
         Ok(Some(Arc::new(Views {
             admin,
+            has_advisory,
             linked,
             monitoring,
         })))

@@ -1,0 +1,28 @@
+# Workshop only: docker compose -f compose.yaml -f compose.telemetry.yaml up -d
+# Set PRISM3D_OTLP_HOST to the receiving collector's host[:port], e.g. otel.example.org:4318.
+services:
+  telemetry:
+    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
+    command: ["--config=/etc/otelcol-contrib/health.yaml"]
+    environment:
+      PRISM3D_OTLP_HOST: ${PRISM3D_OTLP_HOST:?Set the OTLP HTTPS host[:port] without credentials, scheme or path}
+      PRISM3D_HEALTH_URL: http://prism3d:8080/health
+      FILAMENT_HEALTH_URL: http://filament:8080/api/filament/health
+      CADDY_HEALTH_URL: http://proxy:8080/health
+    volumes:
+      - ./docker/prism3d/health.yaml:/etc/otelcol-contrib/health.yaml:ro
+    read_only: true
+    cap_drop: [ALL]
+    networks: [health]
+    restart: on-failure
+
+  # The collector needs neither the database nor access to optional services.
+  prism3d:
+    networks: [default, health]
+  filament:
+    networks: [default, health]
+  proxy:
+    networks: [default, health]
+
+networks:
+  health:

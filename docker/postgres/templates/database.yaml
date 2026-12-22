@@ -1,0 +1,105 @@
+{{- $name := printf "db-%s" .Release.Name -}}
+{{- if not (has .Values.database (list "prism3d" "filament")) }}
+{{- fail "Choose the dedicated database: prism3d or filament" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+data:
+  # The application migrates its own database, never as the cluster superuser.
+  10-owner.sh: |
+    APP_PASSWORD=$(cat /run/postgres/app-password)
+    export APP_PASSWORD
+    test -n "$APP_PASSWORD"
+    psql -X -v ON_ERROR_STOP=1 --username postgres --dbname "$POSTGRES_DB" <<'SQL'
+    \getenv owner POSTGRES_DB
+    \getenv password APP_PASSWORD
+    create role :"owner" login password :'password';
+    alter database :"owner" owner to :"owner";
+    SQL
+    unset APP_PASSWORD
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: prism3d-postgres
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels: &labels
+      app.kubernetes.io/name: prism3d-postgres
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.database | quote }}
+            - name: POSTGRES_PASSWORD_FILE
+              value: /run/postgres/password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            periodSeconds: 5
+            timeoutSeconds: 4
+            exec:
+              # A retained claim may have skipped an interrupted 10-owner.sh.
+              command:
+                - sh
+                - -ec
+                - |
+                  owner=$(PGPASSWORD="$(cat /run/postgres/app-password)" \
+                    psql -XwAt -h 127.0.0.1 -U "$POSTGRES_DB" -d "$POSTGRES_DB" -c "
+                      SELECT datdba = current_user::regrole AND has_schema_privilege('public', 'CREATE')
+                      FROM pg_database WHERE datname = current_database()")
+                  test "$owner" = t
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: password
+              mountPath: /run/postgres
+              readOnly: true
+            - name: bootstrap
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: bootstrap
+          configMap:
+            name: {{ $name }}
+        - name: password
+          secret:
+            secretName: {{ required "Set existingSecret to a database Secret" .Values.existingSecret | quote }}
+            items:
+              - {key: POSTGRES_PASSWORD, path: password}
+              - {key: APP_PASSWORD, path: app-password}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ .Values.size | quote }}

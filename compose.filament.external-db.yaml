@@ -1,0 +1,10 @@
+# Standalone only. This must not inherit the workshop's URL.
+services:
+  postgres: !reset null
+  filament:
+    environment:
+      DATABASE_URL: ${FILAMENT_STANDALONE_DATABASE_URL:?Set a dedicated Filament Postgres URL}
+    depends_on: !reset {}
+
+volumes:
+  postgres_data: !reset null

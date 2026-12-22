@@ -21,6 +21,7 @@ proxy_image=$(compose | jq -er '
   select(.name == "prism3d-filament" and .networks.database.internal) |
   .services |
   select(keys == ["filament", "postgres", "proxy"] and
+    .postgres.volumes[0].source == "postgres_data" and
     (.postgres.ports == null and .filament.ports == null) and
     (.postgres.networks | keys == ["database"]) and (.proxy.networks | keys == ["default"]) and
     (.proxy.ports | length == 1 and .[0].host_ip == "127.0.0.1" and .[0].published == "18080") and
@@ -31,6 +32,16 @@ proxy_image=$(compose | jq -er '
       (has("PRISM3D_SETTINGS_KEY_FILE") | not) and .PRISM3D_SETTINGS_KEY_REPLACE == "false" and
       .PRISM3D_SESSION_KEY == env.FILAMENT_STANDALONE_SESSION_KEY)) |
   .proxy.image')
+
+export PRISM3D_DATABASE_URL=postgres://workshop.example.org/prism3d
+if FILAMENT_STANDALONE_DATABASE_URL='' compose -f compose.filament.external-db.yaml >/dev/null 2>&1; then
+  echo "Standalone Filament accepted a missing dedicated database URL" >&2
+  exit 1
+fi
+export FILAMENT_STANDALONE_DATABASE_URL=postgres://db.example.org/filament
+compose -f compose.filament.external-db.yaml | jq -e '
+  (.services | keys == ["filament","proxy"]) and .volumes.postgres_data == null and
+  .services.filament.environment.DATABASE_URL == env.FILAMENT_STANDALONE_DATABASE_URL' >/dev/null
 
 # Check the actual opt-in override from the guide, not a second example.
 fixture=$(mktemp -d)
@@ -59,6 +70,12 @@ done
 
 values=image=prism3d-filament:local,publicUrl=https://filament.example.org,existingSecret=filament-auth
 helm lint docker/filament --set "$values"
+for invalid in mode=bundled publicUrl=http://insecure.test replicas=2; do
+  if helm template sandbox docker/filament --set "$values,$invalid" >/dev/null 2>&1; then
+    echo "Standalone Filament accepted $invalid" >&2
+    exit 1
+  fi
+done
 if helm template sandbox docker/filament --set "$values,settingsKeyReplace=true" >/dev/null 2>&1; then
   echo "Helm accepted replacement without a settings key Secret" >&2
   exit 1

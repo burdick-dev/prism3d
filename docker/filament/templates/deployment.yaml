@@ -22,6 +22,10 @@ spec:
       containers:
         - name: filament
           image: {{ required "Set image to the standalone Filament image" .Values.image | quote }}
+          readinessProbe:
+            exec:
+              command: ["curl", "-fsS", "--max-time", "3", "http://127.0.0.1:8080/api/filament/health"]
+            timeoutSeconds: 4
           env:
             - name: FILAMENT_MODE
               value: standalone

@@ -4,6 +4,10 @@ Standalone Filament keeps its own profiles, grants and inventory. Use an empty
 Postgres database, a separate session key and a dedicated hostname. Never point
 it at a workshop database or copy anyone's credentials.
 
+See [alpha deployment](deployment.md) for external Postgres, Helm installation,
+backups and recovery. Before upgrading from an anonymous Compose database
+volume, follow the [volume migration instructions](deployment.md#upgrade-and-restore).
+
 ## Disposable Compose sandbox
 
 From the repository root, in a private shell:

@@ -29,6 +29,11 @@ jobs:
         run: |
           command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
           shellcheck .agents/prepare .agents/setup docker/entrypoint.sh docker/fetch-catalog.sh docker/provision-project-storage.sh e2e/run.sh e2e/run-standalone.sh e2e/run-ingress.sh scripts/check-filament-deployment.sh scripts/size-budget.sh scripts/check-catalog-override.sh scripts/check-project-storage.sh scripts/check-project-search.sh
+          shellcheck scripts/check-workshop-deployment.sh scripts/check-health-telemetry.sh scripts/check-package-recovery.sh scripts/check-helm-sandbox.sh
+      - name: Check Compose and render the workshop and standalone Helm charts
+        run: |
+          sh scripts/check-workshop-deployment.sh
+          sh scripts/check-filament-deployment.sh
       - name: Keep source files within their size budget
         run: scripts/size-budget.sh
       - name: Check public alpha packaging without publishing
@@ -363,6 +368,8 @@ jobs:
         env:
           FILAMENT_E2E_IMAGE: prism3d-e2e-filament
         run: sh e2e/run-ingress.sh
+      - name: Exercise both packages with fresh, upgraded and restored databases
+        run: sh scripts/check-package-recovery.sh --images prism3d-e2e-prism3d prism3d-e2e-filament
       - name: Remove the sandbox
         if: always()
         run: docker compose -f compose.yaml -f e2e/compose.yaml down -v --timeout 2

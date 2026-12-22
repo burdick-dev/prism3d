@@ -1,0 +1,4 @@
+database: ""
+# Existing Secret with POSTGRES_PASSWORD and APP_PASSWORD. Never put passwords in values.
+existingSecret: ""
+size: 8Gi

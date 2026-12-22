@@ -1,0 +1,25 @@
+# Images from the prism3d, filament and projects targets of the same Dockerfile.
+image: ""
+filamentImage: ""
+publicUrl: ""
+# Dedicated Secret with DATABASE_URL and PRISM3D_SESSION_KEY.
+existingSecret: ""
+# Separate Secret with a 64-hex-digit "key". Never generate a replacement on upgrade.
+settingsKeySecret: ""
+settingsKeyReplace: false
+providersSecret: ""
+
+projects:
+  enabled: true
+  image: ""
+  # Storage encryption key ("key") and optional deployment S3 credentials.
+  settingsKeySecret: ""
+  storageSecret: ""
+  # Optional Secret with PROJECT_DISCOVER_KEY and/or PROJECT_COMMUNITY_KEY.
+  connectorsSecret: ""
+
+# Requires Projects. No separate slicer or CAD server is shipped in this alpha.
+workflow: true
+
+# Empty disables telemetry. Otherwise a host[:port] accepting OTLP/HTTP over TLS.
+otlpHost: ""

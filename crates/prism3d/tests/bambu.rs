@@ -719,7 +719,10 @@ async fn events_until(db: &common::Database, printer: &str, last: &str) -> Vec<S
 }
 
 #[tokio::test]
-async fn a_saved_x1cs_spool_is_described_from_the_filament_catalog() -> TestResult {
+async fn the_fleet_list_and_live_updates_describe_an_x1cs_filament_from_the_same_catalog()
+-> TestResult {
+    use std::io::Write;
+
     let catalog = r##"{"version": "test", "attribution": "", "filaments": [{"brand": "Bambu Lab",
         "name": "PLA Basic", "material": "PLA", "bambu": "GFA00", "density": 1.24, "nozzle": [190, 230],
         "bed": [35, 45], "colors": [["Orange", "#FF8A00"], ["Bambu Green", "#00AE42"]]}]}"##;
@@ -733,13 +736,29 @@ async fn a_saved_x1cs_spool_is_described_from_the_filament_catalog() -> TestResu
     }))]).await;
     let address = broker(&printer);
     let db = database().await;
+    let mut file = tempfile::NamedTempFile::new()?;
+    file.write_all(catalog.as_bytes())?;
     let options = common::Options {
-        filaments: std::sync::Arc::new(prism3d::Catalog::parse(catalog).unwrap()),
+        filaments: Arc::new(printer_service::Catalog::load(file.path())),
         ..common::Options::default()
     };
     let app = common::serve_with(&db.pool, options).await;
+    let mut events = common::sse::Stream::open(&app).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
-    let listed = listed_when(&app, |printer| printer["slots"].is_array()).await;
+    let update = events
+        .next_where("printer", |printer| printer["slots"].is_array())
+        .await;
+    let fleet: Vec<Value> = reqwest::get(format!("{}/api/printers", app.url))
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let [listed] = fleet.as_slice() else {
+        panic!("expected a single printer, got {}", fleet.len());
+    };
+    for field in ["slots", "toolheads", "details"] {
+        assert_eq!(listed[field], update[field], "{field}");
+    }
     let filament = &listed["slots"][0]["filament"];
     assert_eq!(filament["cataloged"], true);
     assert_eq!(filament["brand"], "Bambu Lab");

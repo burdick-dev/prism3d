@@ -22,8 +22,53 @@ fn open(name: &str, id: Option<&str>, paused: bool) -> Open {
         id: Uuid::nil(),
         printer_job_id: id.map(str::to_string),
         awaiting_flow: false,
+        capture_layers: false,
         name: Some(name.to_string()),
         paused,
+    }
+}
+
+#[tokio::test]
+async fn late_reports_cannot_contribute_layers_to_a_reprint_without_an_id() {
+    let db = test_support::postgres().await;
+    crate::migrate(&db.pool).await.unwrap();
+    let printer:Uuid=sqlx::query_scalar(
+        "insert into printers(id,name,timelapse_mode) values(gen_random_uuid(),'Atlas','layers') returning id"
+    ).fetch_one(&db.pool).await.unwrap();
+    let mut jobs = Jobs::new(printer);
+    let old = poll(Some("printing"), "same.3mf", Some("old"));
+    let ended = poll(Some("complete"), "same.3mf", Some("old"));
+    let new = poll(Some("printing"), "same.3mf", None);
+    let first = jobs.observe(&db.pool, &old).await.unwrap().unwrap();
+    jobs.observe(&db.pool, &ended).await.unwrap();
+    let second = jobs.observe(&db.pool, &new).await.unwrap().unwrap();
+    assert_ne!(first, second);
+    assert_eq!(jobs.observe(&db.pool, &old).await.unwrap(), None);
+    assert_eq!(jobs.observe(&db.pool, &new).await.unwrap(), Some(second));
+}
+
+#[tokio::test]
+async fn only_an_uninterrupted_matching_native_end_can_confirm_a_bambu_import() {
+    let db = test_support::postgres().await;
+    crate::migrate(&db.pool).await.unwrap();
+    let printer:Uuid=sqlx::query_scalar(
+        "insert into printers(id,name,protocol,timelapse_mode) values(gen_random_uuid(),'Atlas','bambu','bambu') returning id"
+    ).fetch_one(&db.pool).await.unwrap();
+    let mut jobs = Jobs::new(printer);
+    for (id, gap) in [("first", true), ("second", false)] {
+        let start = poll(Some("printing"), "same.3mf", Some(id));
+        jobs.observe(&db.pool, &start).await.unwrap();
+        if gap {
+            jobs.observe(&db.pool, &PrinterStatus::unavailable())
+                .await
+                .unwrap();
+        }
+        jobs.observe(&db.pool, &poll(Some("complete"), "same.3mf", Some(id)))
+            .await
+            .unwrap();
+        let confirmed:bool=sqlx::query_scalar("select confirmed_end from timelapses t join jobs j on j.id=t.job_id where j.printer_job_id=$1")
+            .bind(id).fetch_one(&db.pool).await.unwrap();
+        assert_eq!(confirmed, !gap);
     }
 }
 

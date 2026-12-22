@@ -20,6 +20,7 @@ mod report;
 mod requests;
 mod slicer;
 mod stage;
+pub(in crate::printers) mod timelapse;
 
 #[cfg(test)]
 mod transport_tests;

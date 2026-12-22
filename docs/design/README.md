@@ -58,6 +58,12 @@ Home Assistant shows Connected, Disconnected, or Not connected in words beside t
 
 A finished job keeps the events worth remembering, such as started, paused, failed, finished, and filament used. It does not keep a temperature sample for every second. For the history graphs, the printer service keeps sampled readings for a limited time ([ADR 0013](../adr/0013-sampled-readings.md)).
 
+## Timelapses
+
+Follow the [desktop and phone timelapse workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1127-52655) for the printer gallery, viewer, editor, capture settings, file review and background rendering. Recording is a workshop Admin decision, off on each printer until enabled. Show which source produced each recording. Never imply that importing a Bambu recording turns on the printer's timelapse feature. Keep unconfirmed matches separate from playable clips.
+
+Keep playback speed independent of output speed. Save a copy by default. Replacing a recording or deleting it requires confirmation. While rendering, show progress and cancellation both in the render view and in the gallery.
+
 ## Starting a print
 
 A person starts a print from a desktop slicer, which sends the job to the printer. Prism3D shows that print and offers the simple controls, such as lights. The screen is not the thing that has to originate the job.

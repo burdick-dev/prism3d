@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { App } from "../App";
+import { AccessContext } from "../access";
 import { render, screen } from "./as-admin";
 import { fakeApi } from "./fake-api";
 
@@ -10,6 +11,30 @@ describe("the app", () => {
     expect(await screen.findByRole("heading", { name: "No printers yet" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Printers" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("link", { name: "Timelapses" }).getAttribute("href")).toBe("/timelapses");
+  });
+
+  test("admins can open the timelapse gallery without reading the fleet", async () => {
+    window.history.replaceState(null, "", "/timelapses");
+    fakeApi({ "GET /api/printers/timelapses": { body: { printers: [], clips: [] } } });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "No timelapses yet" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Capture settings" }).getAttribute("href")).toBe(
+      "/timelapses?view=settings",
+    );
+  });
+
+  test("a member cannot open recordings or capture settings via a direct link", async () => {
+    window.history.replaceState(null, "", "/timelapses?view=settings");
+    fakeApi({ "GET /api/printers": { body: [] }, "GET /api/printer-models": { body: [] } });
+    render(
+      <AccessContext value={{ role: "member", profile: "Member", version: 1, printer_ids: null }}>
+        <App />
+      </AccessContext>,
+    );
+    expect(await screen.findByRole("heading", { name: "Printers" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Timelapses" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Capture settings" })).toBeNull();
   });
 
   test("shows settings at /settings", async () => {

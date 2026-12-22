@@ -27,6 +27,10 @@ use super::usage::Usage;
 /// One printer's open job, kept by its session.
 pub(super) struct Jobs {
     printer: Uuid,
+    pub(super) recorder: super::timelapses::Recorder,
+    /// Native video matching requires uninterrupted observation, not
+    /// just a plausible filename or a job reloaded after restart.
+    continuous: bool,
     open: Option<Open>,
     /// The errors the open job has recorded.
     noted: Vec<Noted>,
@@ -75,6 +79,8 @@ impl Jobs {
     pub(super) fn new(printer: Uuid) -> Self {
         Self {
             printer,
+            recorder: Default::default(),
+            continuous: false,
             open: None,
             noted: Vec::new(),
             loaded: false,
@@ -83,18 +89,23 @@ impl Jobs {
         }
     }
 
-    /// Records what `update` says about the printer's job.
+    /// Return the active job only for accepted printing reports. Replays
+    /// must not contribute a layer to a newer print of the same filename.
     pub(super) async fn observe(
         &mut self,
         pool: &PgPool,
         update: &PrinterStatus,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<Option<Uuid>, sqlx::Error> {
         if !self.loaded {
             self.load(pool).await?;
         }
+        if update.state == "unavailable" {
+            self.continuous = false;
+        }
         let step = step(self.open.as_ref(), update);
         if self.replayed(pool, update, step).await? {
-            return Ok(());
+            self.continuous = false;
+            return Ok(None);
         }
         if !matches!(step, Step::Start | Step::Replace | Step::Close) {
             self.note_flow(pool, update).await?;
@@ -113,7 +124,18 @@ impl Jobs {
             self.try_note_errors(pool, update).await;
             let _ = self.note_usage(pool, update, step).await;
         }
-        Ok(())
+        Ok(self.layer_job(update))
+    }
+
+    fn layer_job(&self, update: &PrinterStatus) -> Option<Uuid> {
+        self.open
+            .as_ref()
+            .filter(|job| {
+                job.capture_layers
+                    && update.state != "unavailable"
+                    && update.job_state.as_deref() == Some("printing")
+            })
+            .map(|job| job.id)
     }
 
     /// Check a newly encountered native ID before opening, replacing or
@@ -238,13 +260,17 @@ impl Jobs {
                 self.identify(pool, update).await?;
                 self.pause(pool, false).await
             }
-            Step::End(end) => self.end(pool, Some(end)).await,
+            Step::End(end) => {
+                self.continuous &= update.job_id.as_deref().is_some_and(|id| !id.is_empty());
+                self.end(pool, Some(end)).await
+            }
             Step::Close => self.end(pool, None).await,
         }
     }
 
     async fn start(&mut self, pool: &PgPool, update: &PrinterStatus) -> Result<(), sqlx::Error> {
         self.open = Some(insert_job(pool, self.printer, update).await?);
+        self.continuous = update.job_id.as_deref().is_some_and(|id| !id.is_empty());
         self.noted.clear();
         self.ended = None;
         Ok(())
@@ -290,7 +316,7 @@ impl Jobs {
         let Some(open) = self.open.as_ref() else {
             return Ok(());
         };
-        close(pool, open.id, end.map(End::kind)).await?;
+        close(pool, open.id, end.map(End::kind), self.continuous).await?;
         // A job closed without the printer saying how is not the one it reports now.
         self.ended = end.map(|_| open.clone());
         self.open = None;

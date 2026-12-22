@@ -1,8 +1,6 @@
-//! Just enough FTPS to read part of a file from a Bambu printer: implicit TLS on port 990, the user
+//! Read-only FTPS for a Bambu printer: implicit TLS on port 990, the user
 //! `bblp` with the LAN access code, and passive transfers over a private data connection that
 //! resumes the control connection's TLS session, which the printer insists on.
-
-use std::sync::Arc;
 
 use rustls::pki_types::ServerName;
 use tokio::io::AsyncBufReadExt;
@@ -13,7 +11,10 @@ use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
+use super::link::split_port;
 use super::tls;
+use crate::BambuTrust;
+use crate::printers::protocol::Target;
 
 /// The printer's FTPS port.
 pub const PORT: u16 = 990;
@@ -22,6 +23,11 @@ pub const PORT: u16 = 990;
 const LINE: u64 = 1024;
 /// The most lines one reply may have.
 const LINES: usize = 64;
+
+pub enum Listing {
+    Mlsd,
+    List,
+}
 
 /// A signed-in FTPS connection to one printer.
 pub struct Files {
@@ -32,14 +38,11 @@ pub struct Files {
 }
 
 impl Files {
-    /// Connects to `host` on `port` and signs in as `bblp`, ready for private binary transfers.
-    pub async fn open(
-        host: &str,
-        port: u16,
-        access_code: &str,
-        config: Arc<rustls::ClientConfig>,
-    ) -> Option<Self> {
-        let connector = TlsConnector::from(config);
+    /// Verify the configured serial before sending any credentials. The saved port is for MQTT.
+    pub async fn open(target: Target<'_>, trust: &BambuTrust, port: u16) -> Option<Self> {
+        let (host, _) = split_port(target.address);
+        let access_code = target.secret?;
+        let connector = TlsConnector::from(trust.files_config(target.serial?));
         let name = ServerName::try_from(host.to_string()).ok()?;
         let tcp = TcpStream::connect((host, port)).await.ok()?;
         let control = secure(&connector, &name, tcp, "control").await?;
@@ -66,29 +69,63 @@ impl Files {
 
     /// Up to `len` bytes of the file from `offset`. A transfer is ended as soon as they are read.
     pub async fn read(&mut self, path: &str, offset: u64, len: usize) -> Option<Vec<u8>> {
-        let port = self.passive().await?;
-        // The printer's own address, not the one the reply names, so a transfer goes nowhere else.
-        let data = TcpStream::connect((self.host.as_str(), port)).await.ok()?;
+        let data = self.passive().await?;
         self.ask(&format!("REST {offset}"), 350).await?;
         let (code, _) = self.command(&format!("RETR {path}")).await?;
+        // The plate reader deliberately stops early, so the closing reply can be 426 or 451.
+        let (bytes, _) = self.receive(data, code, len as u64).await?;
+        Some(bytes)
+    }
+
+    /// Only fall back for a rejected command, never for an interrupted or oversized transfer.
+    pub async fn listing(&mut self, path: &str, limit: u64) -> Option<(Listing, String)> {
+        let data = self.passive().await?;
+        let (code, _) = self.command(&format!("MLSD {path}")).await?;
+        let (format, bytes) = if matches!(code, 500 | 501 | 502 | 504) {
+            drop(data);
+            let data = self.passive().await?;
+            let (code, _) = self.command(&format!("LIST {path}")).await?;
+            (Listing::List, self.complete(data, code, limit).await?)
+        } else {
+            (Listing::Mlsd, self.complete(data, code, limit).await?)
+        };
+        Some((format, String::from_utf8(bytes).ok()?))
+    }
+
+    /// A whole file, not a range: reject both a short read and a file that grew after listing.
+    pub async fn download(&mut self, path: &str, size: u64) -> Option<Vec<u8>> {
+        let data = self.passive().await?;
+        let (code, _) = self.command(&format!("RETR {path}")).await?;
+        let bytes = self.complete(data, code, size).await?;
+        (bytes.len() as u64 == size).then_some(bytes)
+    }
+
+    async fn complete(&mut self, data: TcpStream, code: u16, limit: u64) -> Option<Vec<u8>> {
+        // Read one byte past the limit so a cut-off prefix can never pass for the whole transfer.
+        let (bytes, end) = self.receive(data, code, limit.checked_add(1)?).await?;
+        (matches!(end, 226 | 250) && bytes.len() as u64 <= limit).then_some(bytes)
+    }
+
+    async fn receive(&mut self, data: TcpStream, code: u16, len: u64) -> Option<(Vec<u8>, u16)> {
         if !matches!(code, 125 | 150) {
             return None;
         }
         // The printer starts TLS on the data connection only once it has accepted the transfer.
         let data = secure(&self.connector, &self.name, data, "data").await?;
-        let mut bytes = Vec::with_capacity(len.min(1024 * 1024));
-        data.take(len as u64).read_to_end(&mut bytes).await.ok()?;
-        // 226 when the whole rest of the file was read, 426 or 451 when the transfer was cut short.
-        self.reply().await?;
-        Some(bytes)
+        let mut bytes = Vec::with_capacity(len.min(1024 * 1024) as usize);
+        data.take(len).read_to_end(&mut bytes).await.ok()?;
+        let (end, _) = self.reply().await?;
+        Some((bytes, end))
     }
 
-    async fn passive(&mut self) -> Option<u16> {
+    async fn passive(&mut self) -> Option<TcpStream> {
         let (code, text) = self.command("PASV").await?;
         if code != 227 {
             return None;
         }
-        passive_port(&text)
+        // The printer's own address, not the one the reply names, so a transfer goes nowhere else.
+        let port = passive_port(&text)?;
+        TcpStream::connect((self.host.as_str(), port)).await.ok()
     }
 
     async fn ask(&mut self, line: &str, want: u16) -> Option<()> {

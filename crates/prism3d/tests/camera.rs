@@ -21,6 +21,12 @@ mod overlay_access;
 mod overlay_tokens;
 #[path = "camera/rotation.rs"]
 mod rotation;
+#[path = "camera/timelapse_edits.rs"]
+mod timelapse_edits;
+#[path = "camera/timelapse_library.rs"]
+mod timelapse_library;
+#[path = "camera/timelapses.rs"]
+mod timelapses;
 #[path = "camera/usb.rs"]
 mod usb;
 

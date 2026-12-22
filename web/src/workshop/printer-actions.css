@@ -1,0 +1,13 @@
+.printer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 0.5rem 0.875rem;
+}
+
+.printer-actions a {
+  font: var(--type-body);
+  color: var(--ink);
+  text-underline-offset: 0.2em;
+}

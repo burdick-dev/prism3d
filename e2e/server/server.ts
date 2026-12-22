@@ -22,6 +22,7 @@ const nonces = new Map<string, string>();
 const printers: Record<string, { job: string; light: boolean; file?: string; fans?: Record<string, number> }> = {
   [printerToken]: { job: "printing", light: false },
   "idle-token": { job: "standby", light: false },
+  "layer-fixture": { job: "standby", light: false, file: "Vase.gcode" },
   "long-job-token": {
     job: "printing",
     light: false,
@@ -34,12 +35,19 @@ const printers: Record<string, { job: string; light: boolean; file?: string; fan
   },
 };
 
+let layer = 0;
+
 function printerFor(request: Request) {
   return printers[request.headers.get("x-api-key") ?? ""];
 }
 
 const server = createServer(
   http.get("/health", () => HttpResponse.text("ok")),
+  http.post("/fixtures/layer/:number", ({ params }) => {
+    layer = Number(params.number);
+    printers["layer-fixture"].job = layer === 0 ? "standby" : layer > 4 ? "complete" : "printing";
+    return HttpResponse.json({ layer });
+  }),
   http.get("/.well-known/openid-configuration", () =>
     HttpResponse.json({
       issuer,
@@ -129,6 +137,7 @@ const server = createServer(
       return HttpResponse.json({
         result: {
           status: {
+            print_stats: { info: { current_layer: printer === printers["layer-fixture"] ? layer : null } },
             extruder: { temperature: 25, target: 0 },
             extruder1: { temperature: 26, target: 0 },
             extruder2: { temperature: 27, target: 0 },

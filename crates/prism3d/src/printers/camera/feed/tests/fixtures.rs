@@ -130,6 +130,51 @@ async fn a_snapshot_waits_for_a_decodable_frame_or_a_failure() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_layer_waits_for_a_new_jpeg_while_a_snapshot_can_use_the_held_one() {
+    let source = entered("http://camera/video");
+    let (cameras, feed) = open_camera(Duration::ZERO, &source);
+    feed.keep_still(Still::Jpeg(Bytes::from_static(b"held")));
+    let mut layer = Box::pin(cameras.fresh_snapshot(&source, tokio::time::Instant::now()));
+    assert!(futures::poll!(&mut layer).is_pending());
+    assert_eq!(cameras.snapshot(&source).await.unwrap(), "held");
+
+    tokio::time::advance(Duration::from_millis(1)).await;
+    assert!(is_open(&cameras, &source));
+    feed.keep_still(Still::Jpeg(Bytes::from_static(b"new")));
+    assert_eq!(layer.await.unwrap(), "new");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_layer_accepts_the_first_picture_even_if_it_arrives_before_subscription() {
+    let source = entered("http://camera/video");
+    let triggered = tokio::time::Instant::now();
+    let (cameras, feed) = open_camera(Duration::ZERO, &source);
+    tokio::time::advance(Duration::from_millis(1)).await;
+    feed.keep_still(Still::Jpeg(Bytes::from_static(b"first")));
+    let jpeg = cameras.fresh_snapshot(&source, triggered).await.unwrap();
+    assert_eq!(jpeg, "first");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stalled_or_failed_camera_cannot_supply_a_layer_from_its_last_picture() {
+    let source = entered("http://camera/video");
+    let (cameras, feed) = open_camera(Duration::ZERO, &source);
+    let _viewer = cameras.watch(&source);
+    feed.keep_still(Still::Jpeg(Bytes::from_static(b"held")));
+    tokio::time::advance(Duration::from_secs(30)).await;
+    let triggered = tokio::time::Instant::now();
+    assert!(cameras.fresh_snapshot(&source, triggered).await.is_none());
+    assert!(triggered.elapsed() >= WAIT);
+
+    let next = tokio::time::Instant::now();
+    let mut layer = Box::pin(cameras.fresh_snapshot(&source, next));
+    assert!(futures::poll!(&mut layer).is_pending());
+    feed.send(Piece::Failed(Failure::Unreachable), Keep::After(0));
+    assert!(layer.await.is_none());
+    assert_eq!(next.elapsed(), Duration::ZERO);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_new_limited_viewer_waits_past_a_stale_picture_kept_for_snapshots() {
     let source = entered("http://camera/video");
     let (cameras, feed) = open_camera(Duration::from_secs(60), &source);

@@ -9,10 +9,24 @@ use crate::printers::store::{self, Connection};
 
 impl Session {
     pub(super) async fn track(&self, jobs: &mut Jobs, update: &PrinterStatus) {
-        if let Err(error) = jobs.observe(&self.pool, update).await {
-            tracing::warn!(printer = %self.id, %error, "printer job was not recorded");
-            return;
+        let accepted = match jobs.observe(&self.pool, update).await {
+            Ok(active) => active,
+            Err(error) => {
+                tracing::warn!(printer = %self.id, %error, "printer job was not recorded");
+                return;
+            }
+        };
+        if let Some(job) = accepted
+            && let Some(cameras) = &self.cameras
+        {
+            let layer = update.readings.as_ref().and_then(|r| r.details.layer);
+            jobs.recorder
+                .observe(&self.pool, cameras, &self.printer, job, layer);
         }
+        self.correlate().await;
+    }
+
+    async fn correlate(&self) {
         if self.printer.model.is_snapmaker_u1()
             && let Live::Moonraker(live) = &self.live
             && let Some(evidence) = live.dispatch_evidence()
@@ -24,6 +38,10 @@ impl Session {
 }
 
 impl Sessions {
+    pub(in crate::printers) fn files_port(&self) -> Option<u16> {
+        self.bambu_files
+    }
+
     pub(super) fn mode_recorder(&self, pool: &PgPool, printer: &Connection) -> RecordBambuMode {
         let (pool, printer, configuration) = (
             pool.clone(),

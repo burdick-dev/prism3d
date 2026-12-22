@@ -145,6 +145,17 @@ For MJPEG and USB cameras, Prism3D sends the latest available picture. For RTSP 
 
 If a limited video feed goes 12 seconds without displaying a new picture, **Waiting for a new frame…** identifies the last picture. The next picture restores live status automatically. If Prism3D can't load your camera settings, you can still open a feed in Cards or Compact at the last known rate, or Original if no rate is available. Choose **Try again** to reload your settings.
 
+### Record and edit timelapses
+
+As a workshop Admin, open **Printers → Timelapses → Capture settings** or **Settings → Printers → Print history → Timelapse capture settings**. Recording is **Off** by default. Choose how to record each printer, then **Apply to new prints**. The change does not start a print or affect one already in progress.
+
+- **Import Bambu video** copies a recording from a Bambu printer. Enable timelapse in your slicer before sending the print. The printer must have working local storage and allow FTPS with its LAN access code. Prism3D never deletes the original on the printer. If a recording can't be linked confidently, use **Review files** and choose the matching file, or leave it unlinked.
+- **Layer capture** takes a fresh picture for each new layer Prism3D observes. It uses the separate snapshot URL first, then a configured shared camera or supported built-in camera. For a discovered Moonraker camera, configure a manual URL or a separate snapshot URL. Private Prusa Connect and Buddy3D feeds aren't used. Printers must report layer numbers; elapsed time, height and percentage aren't substitutes. Standard PrusaLink status does not supply them. Fast layers or an unavailable camera can leave gaps. Nothing moves the print head or bed for a photo.
+
+Filter the gallery by printer, then choose **View print** to play a recording or **Download MP4**. Playback speed changes only your view. In **Edit timelapse**, choose a start and end, set the output speed and optionally add an MP3 or WAV up to 16 MiB. The music repeats to fit the video and has its own volume. Unmute the player to hear audio. **Render copy** keeps the original. **Replace original** asks for confirmation and only replaces the video after a successful render. You can leave the page or cancel a pending render in the gallery.
+
+Recordings are private to workshop Admins, not published to OBS. They persist in the workshop database until deleted. Budget disk space for recordings and backups: the limit is 128 MiB per video, with up to 512 MiB or 10,000 intermediate pictures per print. Delete unwanted recordings in the gallery to reclaim storage. A failed encode may retain frames for retry. Non-Docker installations need `ffmpeg` (with `libx264` and AAC) and `ffprobe` on the printer service's `PATH`.
+
 ### Share a printer with OBS
 
 As a workshop Admin, open **Settings → Printers → Streaming overlays**. Choose a shared printer, then select the details to show. **File name** is off by default. Enabling it shares the file name, not its folder. Personal Prusa Connect and Buddy3D cameras aren't available here.

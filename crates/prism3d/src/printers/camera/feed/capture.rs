@@ -1,4 +1,6 @@
-//! A snapshot may use a held picture. A diagnostic must see a frame arrive.
+//! A snapshot may use a held picture. Layer captures and diagnostics need a new one.
+
+use tokio::time::{Instant, timeout_at};
 
 use super::{Bytes, Cameras, Failure, Piece, Source, Still, Viewer, WAIT};
 
@@ -29,6 +31,20 @@ impl Cameras {
                 .map_err(|_| Failure::Unreachable)??,
         };
         still.picture().await.ok_or(Failure::Unsupported)
+    }
+
+    pub(in crate::printers::camera) async fn fresh_snapshot(
+        &self,
+        source: &Source,
+        triggered: Instant,
+    ) -> Option<Bytes> {
+        timeout_at(triggered + WAIT, async {
+            // Keep the camera open without retaining the full-rate viewer's head or queue.
+            let watch = self.watch(source).watch;
+            watch.feed.picture_after(triggered).await?.picture().await
+        })
+        .await
+        .ok()?
     }
 
     /// Join the relay so testing an in-use device never competes for its socket or USB handle.

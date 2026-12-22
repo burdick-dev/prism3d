@@ -130,6 +130,10 @@ ENTRYPOINT ["project-service"]
 
 # Both printer images run the same service as an unprivileged user.
 FROM runtime AS printer-service
+# Timelapse encoding and playback metadata. Device access is still opt-in.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 COPY docker/entrypoint.sh /entrypoint.sh
 COPY --link --from=printer-rust /src/target/release/prism3d /usr/local/bin/
 COPY --from=web /src/web/dist /app/web/dist
@@ -144,13 +148,7 @@ ENV PRISM3D_FILAMENTS=/usr/share/prism3d/filaments.json
 EXPOSE 8080
 ENTRYPOINT ["/entrypoint.sh"]
 
-# Only the opt-in USB and test-pattern overlays need a video capture tool.
+# Keep the existing Compose target for USB and test-pattern deployments.
 FROM printer-service AS prism3d-usb
-USER root
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
-USER prism3d
 
-# Keep the default image small and free of device dependencies.
 FROM printer-service AS prism3d

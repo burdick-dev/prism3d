@@ -18,7 +18,22 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(home))
         .route("/settings", get(settings))
+        .route("/timelapses", get(timelapses))
         .route("/overlay", get(overlay))
+}
+
+async fn timelapses(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    use crate::permissions::{Access, current};
+    use axum::http::StatusCode;
+    match current(&state, &headers).await {
+        Ok(Some(Access::Admin { .. })) => match &state.web_index {
+            Some(index) => Html(index.to_string()).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        },
+        Ok(Some(Access::Member { .. })) => StatusCode::FORBIDDEN.into_response(),
+        Ok(_) => see_other("/login?next=/timelapses", None),
+        Err(error) => ApiError::internal("timelapse access", error).into_response(),
+    }
 }
 
 /// The document is public, but contains no data. The fragment credential

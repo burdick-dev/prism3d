@@ -1,6 +1,30 @@
 use super::*;
 
 #[tokio::test]
+async fn a_timelapse_page_needs_an_admin_even_in_an_open_workshop() {
+    let db = common::database().await;
+    let provider = common::test_provider();
+    let member = common::session_cookie(&db.pool, provider.id).await;
+    let admin = common::admin_cookie(&db.pool, provider.id).await;
+    let options = Options {
+        providers: vec![provider],
+        workshop_index: Some("Timelapse shell".into()),
+        ..Options::default()
+    };
+    let app = common::serve_with(&db.pool, options).await;
+    let path = format!("{}/timelapses", app.url);
+    let guest = fetch(path.clone(), None).await;
+    assert_eq!(guest.status(), 303);
+    assert_eq!(location(&guest), "/login?next=/timelapses");
+    assert_eq!(fetch(path.clone(), Some(&member)).await.status(), 403);
+    let allowed = fetch(path.clone(), Some(&admin)).await;
+    assert_eq!(allowed.status(), 200);
+    assert_eq!(allowed.text().await.unwrap(), "Timelapse shell");
+    db.pool.close().await;
+    assert_eq!(fetch(path, Some(&admin)).await.status(), 500);
+}
+
+#[tokio::test]
 async fn the_fallback_workshop_escapes_printer_and_job_text_and_hides_it_after_locking() {
     let (db, app) = common::serve_with_database().await;
     let empty = fetch(app.url.clone(), None).await;

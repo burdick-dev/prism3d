@@ -112,6 +112,29 @@ fn padding_consumes_sequence_numbers_but_cannot_end_a_picture_or_hide_a_gap() {
     assert_eq!(feed.subscribe().0.len(), 3);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_layer_waits_past_delta_frames_for_a_new_key_frame() {
+    let nals = clip();
+    let feed = Feed::new();
+    let mut video = Video::default();
+    let mut send =
+        |seq: u16, bytes: &[u8]| video.push(&feed, seq, seq.into(), true, bytes).unwrap();
+    assert!(!send(0, &aggregate(&nals[..4])));
+    assert!(send(1, nals[4]));
+    let mut layer = Box::pin(feed.picture_after(tokio::time::Instant::now()));
+    assert!(futures::poll!(&mut layer).is_pending());
+    tokio::time::advance(std::time::Duration::from_millis(1)).await;
+    assert!(send(2, nals[5]));
+    assert!(futures::poll!(&mut layer).is_pending());
+
+    assert!(send(3, nals[10]));
+    let std::task::Poll::Ready(Some(picture)) = futures::poll!(&mut layer) else {
+        panic!("the new key frame must supply a still before its MP4 fragment is sent");
+    };
+    assert!(picture.jpeg().unwrap().starts_with(b"\xff\xd8\xff"));
+    assert!(matches!(picture, Still::H264 { frame, .. } if frame == sample(&nals[10..11])));
+}
+
 #[test]
 fn a_gap_discards_the_whole_picture_and_dependents_until_the_next_intact_idr() {
     let nals = clip();

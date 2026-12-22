@@ -1,41 +1,48 @@
 import "@fontsource-variable/figtree";
 import "@prism3d/shared/tokens.css";
-import type { SampleInput } from "@prism3d/shared/sample-api";
-import { fakeSampleApi } from "../../../shared/web/__tests__/sample-api";
-import type { PublishedElement } from "../../../shared/web/manifest";
+import type { PublishedApp, PublishedElement } from "../../../shared/web/src/manifest";
+import { elementLoader } from "./element-loader";
 import "./bare.css";
 
-declare const __PUBLICATION__: PublishedElement;
+declare const __BARE_APP__: PublishedApp;
+declare const __BARE_SAMPLE__: boolean;
 
-const show = document.getElementById("show-sample");
-const slot = document.getElementById("sample");
-if (!(show instanceof HTMLButtonElement) || !slot) throw new Error("The bare host mount is missing");
+const app = __BARE_APP__;
+const place = elementLoader();
+const title = document.getElementById("app-title");
+const placements = document.getElementById("placements");
+if (!title || !placements) throw new Error("The bare host mount is missing");
 
-show.addEventListener("click", () => {
-  show.disabled = true;
-  void placeSample(slot);
-});
+title.textContent = `Prism3D ${app.id}`;
+for (const publication of app.elements) {
+  placements.append(placement(publication));
+}
 
-async function placeSample(slot: HTMLElement) {
-  const publication = __PUBLICATION__;
-  const style = document.createElement("link");
-  style.rel = "stylesheet";
-  style.href = `./${publication.stylesheet}`;
+function placement(publication: PublishedElement) {
+  const section = document.createElement("div");
+  const show = document.createElement("button");
+  const outlet = document.createElement("div");
+  show.type = "button";
+  show.textContent = `Show ${publication.tag}`;
+  show.addEventListener("click", () => {
+    show.disabled = true;
+    void mount(publication, show, outlet);
+  });
+  section.append(show, outlet);
+  return section;
+}
+
+async function mount(publication: PublishedElement, show: HTMLButtonElement, outlet: HTMLElement) {
   try {
-    await new Promise<void>((resolve, reject) => {
-      style.addEventListener("load", () => resolve(), { once: true });
-      style.addEventListener("error", () => reject(new Error("Sample stylesheet unavailable")), { once: true });
-      document.head.append(style);
-    });
-    await import(/* @vite-ignore */ publication.module);
-    if (!customElements.get(publication.tag)) throw new Error(`Missing registration: ${publication.tag}`);
-    const input: SampleInput = { api: fakeSampleApi(new Map([["demo", { status: "ready", name: "Demo record" }]])) };
-    const sample = Object.assign(document.createElement(publication.tag), input);
-    sample.setAttribute("record-id", "demo");
-    slot.replaceChildren(sample);
+    const element = await place(publication);
+    if (__BARE_SAMPLE__ && publication.tag === "sample-record") {
+      const { configureSample } = await import("../fixtures/sample");
+      configureSample(element);
+    }
+    outlet.append(element);
+    show.disabled = false;
   } catch {
-    style.remove();
-    slot.setAttribute("role", "alert");
-    slot.textContent = "The sample could not load. Reload the page to try again.";
+    outlet.setAttribute("role", "alert");
+    outlet.textContent = "The element could not load. Reload the page to try again.";
   }
 }

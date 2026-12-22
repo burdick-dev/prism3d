@@ -1,6 +1,5 @@
 import type { SampleApi, SampleRecordId, SampleResult } from "@prism3d/shared/sample-api";
 import { html, LitElement } from "lit";
-import manifest from "../../../manifest.json";
 import "./record.css";
 
 type View = SampleResult | { readonly status: "loading" };
@@ -80,4 +79,4 @@ class SampleRecord extends LitElement {
   }
 }
 
-customElements.define(manifest.elements[0].tag, SampleRecord);
+export { SampleRecord as element };

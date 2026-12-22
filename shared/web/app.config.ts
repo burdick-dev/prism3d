@@ -1,0 +1,108 @@
+import { basename, dirname, resolve } from "node:path";
+import type { Plugin, UserConfig } from "vite";
+import {
+  type AppManifest,
+  elementJob,
+  moduleName,
+  type PublishedElement,
+  readAppManifest,
+  readPublishedApp,
+} from "./src/manifest.ts";
+
+function elementEntries(manifest: AppManifest, root: string) {
+  return Object.fromEntries(
+    manifest.elements.map(({ tag }) => {
+      const job = elementJob(manifest.id, tag);
+      return [tag, resolve(root, "src/elements", job, `${job}.ts`)];
+    }),
+  );
+}
+
+type ElementEntries = Readonly<Record<string, string>>;
+type BundleGraph = Readonly<Record<string, BundleNode | undefined>>;
+type BundleNode =
+  | { readonly type: "asset" }
+  | {
+      readonly type: "chunk";
+      readonly isEntry: boolean;
+      readonly exports: readonly string[];
+      readonly moduleIds: readonly string[];
+      readonly imports: readonly string[];
+      readonly viteMetadata?: { readonly importedCss: ReadonlySet<string> };
+    };
+
+function reachesOtherElement(bundle: BundleGraph, entry: string, otherFolders: readonly string[]) {
+  const pending = [entry];
+  const seen = new Set<string>();
+  for (const name of pending) {
+    const chunk = bundle[name];
+    if (seen.has(name) || chunk?.type !== "chunk") continue;
+    seen.add(name);
+    if (chunk.moduleIds.some((module) => otherFolders.some((folder) => module.startsWith(`${folder}/`)))) return true;
+    pending.push(...chunk.imports);
+  }
+  return false;
+}
+
+function requireExternalLit(bundle: BundleGraph) {
+  for (const output of Object.values(bundle)) {
+    if (output?.type !== "chunk") continue;
+    if (output.moduleIds.some((id) => /\/node_modules\/(?:lit|lit-html|lit-element|@lit|@lit-labs)\//.test(id))) {
+      throw new Error("App bundles must use the host's Lit via the 'lit' import");
+    }
+  }
+}
+
+function emittedElement(bundle: BundleGraph, tag: string, id: string, entries: ElementEntries): PublishedElement {
+  const script = `elements/${tag}.js`;
+  const chunk = bundle[script];
+  if (chunk?.type !== "chunk" || !chunk.isEntry || !chunk.exports.includes("element")) {
+    throw new Error(`Published element ${tag} needs its own chunk exporting 'element'`);
+  }
+  const otherFolders = Object.entries(entries)
+    .filter(([other]) => other !== tag)
+    .map(([, entry]) => dirname(entry));
+  if (reachesOtherElement(bundle, script, otherFolders)) {
+    throw new Error(`Published element ${tag} eagerly loads another element`);
+  }
+  const css = [...(chunk.viteMetadata?.importedCss ?? [])];
+  const [stylesheet] = css;
+  if (css.length !== 1 || !stylesheet || bundle[stylesheet]?.type !== "asset") {
+    throw new Error(`Published element ${tag} needs one emitted stylesheet`);
+  }
+  return { tag, module: moduleName(id, tag), script, stylesheet };
+}
+
+function publishApp(manifest: AppManifest, entries: ElementEntries): Plugin {
+  return {
+    name: "prism3d-publish-app",
+    generateBundle(_options, bundle) {
+      requireExternalLit(bundle);
+      const elements = manifest.elements.map(({ tag }) => emittedElement(bundle, tag, manifest.id, entries));
+      const published = readPublishedApp({ ...manifest, elements });
+      this.emitFile({ type: "asset", fileName: "manifest.json", source: JSON.stringify(published) });
+    },
+  };
+}
+
+export function elementApp(root: string, source: unknown): UserConfig {
+  const manifest = readAppManifest(source);
+  if (basename(dirname(root)) !== manifest.id) throw new Error(`App ID ${manifest.id} must match its folder name`);
+  const entries = elementEntries(manifest, root);
+  return {
+    root,
+    plugins: [publishApp(manifest, entries)],
+    build: {
+      cssCodeSplit: true,
+      lib: {
+        entry: entries,
+        formats: ["es"],
+        fileName: (_format, tag) => `elements/${tag}.js`,
+      },
+      rolldownOptions: {
+        external: ["lit"],
+        output: { assetFileNames: "elements/[name][extname]" },
+      },
+    },
+  };
+}

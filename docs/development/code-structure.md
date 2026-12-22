@@ -126,9 +126,17 @@ Give each Lit element a folder named for its job. Keep together:
 
 For example, Filament publishes its spool element in its manifest. A printer card asks the runtime to load that tag and passes a spool code. The card neither reads the spool nor imports Filament. The element and its CSS, data access and tests stay in Filament, not `shared/`.
 
+### Publishing elements
+
+An app declares its folder ID, routes, sidebar entries, Settings section IDs, published tags and optional app dependencies in `manifest.json`. A route names a tag published by that app. A sidebar entry uses one of its routes. Dependencies name apps, not modules; they need not be installed in the bare host.
+
+Use the [shared app Vite configuration](../../shared/web/app.config.ts). For each `<app>-<job>` tag, it builds `src/elements/<job>/<job>.ts`, whose named `element` export is the custom element class. The class renders in light DOM and imports its companion stylesheet. Do not call `customElements.define` from the entry: the host registers the published tag. The build derives the module name `@prism3d/<app>/<job>` and writes the actual JS and CSS paths into `dist/manifest.json`. It rejects a missing entry or stylesheet, a tag or route conflict, or bundled Lit. The build and the host both reject invalid declarations.
+
+The bare host reads the chosen app's **built** manifest. It uses an import map, waits for the stylesheet before importing the module, registers the tag and reuses the same load for subsequent placements. To try a different app, build it, then run `PRISM3D_BARE_APP=<app> bun run --filter @prism3d/host build`. The default is the sample. Run the preview with the same app selection; it never installs that app's dependencies or draws release navigation or Settings.
+
 ### Worked example: the bare-host sample
 
-[`apps/sample/web/manifest.json`](../../apps/sample/web/manifest.json) declares the demo route, sidebar entry and the published `sample-record` tag; settings sections and app dependencies are empty. Tags start with the app ID and use a kebab-case job name. The build publishes the manifest, a module that registers the tag, and its companion stylesheet. The bare host reads the **built** manifest, maps the module name and Lit before any module script, and loads the stylesheet before importing the element when someone chooses **Show sample**.
+[`apps/sample/web/manifest.json`](../../apps/sample/web/manifest.json) declares the demo route, sidebar entry and the published `sample-record` tag; Settings sections and app dependencies are empty. **Show sample-record** places an instance. Choosing it again places another instance without loading the module and stylesheet again.
 
 The host sets `record-id="demo"` for the simple identifier and assigns an `api` object as a property, not a serialized attribute. The element owns loading, empty, failed and signed-out states, and ignores stale reads when the ID changes or the element is removed. It emits `sample-record-selected` with `{ recordId }` on selection. A caller uses that event and the public inputs rather than reaching into the element's DOM or importing its files. The sample API is a fixture, not a runtime or a workshop API.
 

@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tools.ci.lit_publications import check_publications
 from tools.process import ROOT, ToolError, exit_status, run
 
 WORKSPACE = (".gitignore", "package.json", "bun.lock", "biome.json", "apps/sample/web", "host/web", "shared/web")
@@ -22,9 +23,10 @@ STYLES = ("web/src/appearance-canvas.css", "web/src/tokens.css")
 SOURCE = "apps/sample/web/src"
 RECORD = f"{SOURCE}/elements/record/record.ts"
 MANIFEST = "apps/sample/web/manifest.json"
-CONFIG = "apps/sample/web/vite.config.ts"
+CONFIG = "shared/web/app.config.ts"
 PROBE = f"{SOURCE}/probe.ts"
 BUILD = ("bun", "run", "build:bare")
+APP_BUILD = ("bun", "run", "--cwd", "apps/sample/web", "vite", "build")
 
 
 class StaleGateError(ToolError):
@@ -57,6 +59,12 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
     sibling = f"{SOURCE}/elements/sibling/probe.ts"
     twice = json.loads(manifest)
     twice["elements"] += twice["elements"]
+    bad_route = json.loads(manifest)
+    bad_route["routes"][0]["element"] = "sample-unpublished"
+    bad_sidebar = json.loads(manifest)
+    bad_sidebar["sidebar"][0]["path"] = "/unpublished"
+    bad_dependency = json.loads(manifest)
+    bad_dependency["uses"] = ["sample"]
     # Type-only re-exports would disappear from Vite's output and must still be rejected.
     private_field = {sibling: "export type PrivateField = string;\n"}
     return [
@@ -89,6 +97,15 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
             {MANIFEST: edited(MANIFEST, manifest, '"tag": "sample-record"', '"tag": "wrong-record"')},
         ),
         Gate("duplicate published tag", {MANIFEST: json.dumps(twice)}),
+        Gate("unpublished route element", {MANIFEST: json.dumps(bad_route)}),
+        Gate("undeclared sidebar route", {MANIFEST: json.dumps(bad_sidebar)}),
+        Gate("self dependency", {MANIFEST: json.dumps(bad_dependency)}),
+        Gate("missing published stylesheet", {RECORD: edited(RECORD, record, 'import "./record.css";', "")}),
+        Gate(
+            "missing published constructor export",
+            {RECORD: edited(RECORD, record, "export { SampleRecord as element };", "export { SampleRecord };")},
+            command=APP_BUILD,
+        ),
         Gate("bundled copy of Lit", {CONFIG: edited(CONFIG, config, 'external: ["lit"]', "external: []")}),
         Gate("TypeScript type mismatch", {PROBE: "export const wrongType: string = 42;\n"}),
         Gate(
@@ -146,6 +163,7 @@ def check(source: Path = ROOT) -> None:
         for gate in broken:
             check_gate(gate, fixture, env)
         run(BUILD, cwd=fixture, env=env)
+        check_publications(fixture, env)
 
 
 def main(argv: Sequence[str]) -> int:

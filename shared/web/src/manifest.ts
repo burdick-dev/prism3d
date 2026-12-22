@@ -1,0 +1,204 @@
+interface Route {
+  readonly path: string;
+  readonly element: string;
+}
+
+interface Destination {
+  readonly path: string;
+  readonly label: string;
+}
+
+export interface PublishedElement {
+  readonly tag: string;
+  readonly module: string;
+  readonly script: string;
+  readonly stylesheet: string;
+}
+
+export interface AppManifest {
+  readonly id: string;
+  readonly routes: readonly Route[];
+  readonly sidebar: readonly Destination[];
+  readonly settingsSections: readonly string[];
+  readonly elements: readonly { readonly tag: string }[];
+  readonly uses: readonly string[];
+}
+
+export interface PublishedApp extends AppManifest {
+  readonly elements: readonly PublishedElement[];
+}
+
+type ManifestProblem =
+  | { readonly code: "duplicate"; readonly field: string; readonly value: string }
+  | { readonly code: "unpublished-route-tag"; readonly path: string; readonly tag: string }
+  | { readonly code: "bad-assets"; readonly id: string };
+
+export class ManifestError extends Error {
+  constructor(readonly problem: ManifestProblem) {
+    super(`Invalid app manifest: ${JSON.stringify(problem)}`);
+  }
+}
+
+const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+export function isAppId(value: string) {
+  return slug.test(value);
+}
+
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function path(value: unknown): value is string {
+  return typeof value === "string" && /^\/(?:[a-z0-9_{}-]+(?:\/[a-z0-9_{}-]+)*)?$/.test(value);
+}
+
+function route(value: unknown): value is Route {
+  return object(value) && path(value.path) && text(value.element);
+}
+
+function destination(value: unknown): value is Destination {
+  return object(value) && path(value.path) && text(value.label);
+}
+
+function element(value: unknown): value is { readonly tag: string } {
+  return object(value) && text(value.tag);
+}
+
+function list<T>(value: unknown, item: (value: unknown) => value is T): value is T[] {
+  return Array.isArray(value) && value.every(item);
+}
+
+function manifestShape(value: unknown): value is AppManifest {
+  return (
+    object(value) &&
+    text(value.id) &&
+    list(value.routes, route) &&
+    list(value.sidebar, destination) &&
+    list(value.settingsSections, text) &&
+    list(value.elements, element) &&
+    list(value.uses, text)
+  );
+}
+
+export function elementJob(id: string, tag: string) {
+  const job = tag.slice(id.length + 1);
+  if (!tag.startsWith(`${id}-`) || !slug.test(job)) {
+    throw new Error(`Element ${tag} must use the ${id}- prefix and a kebab-case job name`);
+  }
+  return job;
+}
+
+export function moduleName(id: string, tag: string) {
+  return `@prism3d/${id}/${elementJob(id, tag)}`;
+}
+
+function unique(values: readonly string[], name: string) {
+  const seen = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) throw new ManifestError({ code: "duplicate", field: name, value });
+    seen.add(value);
+  }
+  return seen;
+}
+
+function validateNavigation(routes: readonly Route[], sidebar: readonly Destination[], tags: ReadonlySet<string>) {
+  const paths = unique(
+    routes.map(({ path }) => path),
+    "route",
+  );
+  unique(
+    sidebar.map(({ path }) => path),
+    "sidebar route",
+  );
+  for (const route of routes) {
+    if (!tags.has(route.element)) {
+      throw new ManifestError({ code: "unpublished-route-tag", path: route.path, tag: route.element });
+    }
+  }
+  for (const entry of sidebar) {
+    if (!paths.has(entry.path)) throw new Error(`Sidebar refers to undeclared route ${entry.path}`);
+  }
+}
+
+export function readAppManifest(value: unknown): AppManifest {
+  if (!manifestShape(value)) throw new Error("Invalid app manifest shape");
+  const { id, routes, sidebar, settingsSections, elements, uses } = value;
+  if (!isAppId(id)) throw new Error(`Invalid app ID: ${id}`);
+  if (elements.length === 0) throw new Error(`App ${id} publishes no elements`);
+  const tags = unique(
+    elements.map(({ tag }) => tag),
+    "element tag",
+  );
+  unique(settingsSections, "Settings section");
+  unique(uses, "app dependency");
+  for (const tag of tags) elementJob(id, tag);
+  validateNavigation(routes, sidebar, tags);
+  for (const use of uses) {
+    if (use === id || !isAppId(use)) throw new Error(`Invalid app dependency of ${id}: ${use}`);
+  }
+  return value;
+}
+
+function publishedElement(value: unknown): value is PublishedElement {
+  return (
+    object(value) &&
+    text(value.tag) &&
+    text(value.module) &&
+    typeof value.script === "string" &&
+    /^elements\/[a-zA-Z0-9_-]+\.js$/.test(value.script) &&
+    typeof value.stylesheet === "string" &&
+    /^elements\/[a-zA-Z0-9_-]+\.css$/.test(value.stylesheet)
+  );
+}
+
+export function readPublishedApp(value: unknown): PublishedApp {
+  const manifest = readAppManifest(value);
+  const { elements } = manifest;
+  if (!elements.every(publishedElement)) throw new ManifestError({ code: "bad-assets", id: manifest.id });
+  unique(
+    elements.map(({ script }) => script),
+    "element script",
+  );
+  unique(
+    elements.map(({ stylesheet }) => stylesheet),
+    "element stylesheet",
+  );
+  for (const element of elements) {
+    if (element.module !== moduleName(manifest.id, element.tag)) {
+      throw new Error(`Invalid published module name for ${element.tag}: ${element.module}`);
+    }
+  }
+  return { ...manifest, elements };
+}
+
+interface InstalledApp {
+  readonly manifest: PublishedApp;
+  /** Directory URL, including the ingress prefix when applicable. */
+  readonly base: string;
+}
+
+export function importsFor(apps: readonly InstalledApp[], litUrl: string) {
+  const manifests = apps.map(({ manifest }) => manifest);
+  const publications = manifests.flatMap(({ elements }) => elements);
+  unique(
+    manifests.map(({ id }) => id),
+    "app ID",
+  );
+  unique(
+    manifests.flatMap(({ routes }) => routes.map(({ path }) => path)),
+    "route",
+  );
+  unique(
+    publications.map(({ tag }) => tag),
+    "element tag",
+  );
+  const entries = apps.flatMap(({ manifest, base }) =>
+    manifest.elements.map(({ module, script }) => [module, `${base}${script}`]),
+  );
+  return Object.fromEntries([["lit", litUrl], ...entries]);
+}

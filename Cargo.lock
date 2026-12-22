@@ -4856,7 +4856,10 @@ dependencies = [
  "axum 0.8.9",
  "prism3d-identity",
  "serde",
+ "serde_json",
  "sqlx",
+ "tempfile",
+ "tracing",
  "uuid",
 ]
 

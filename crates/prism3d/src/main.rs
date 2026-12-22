@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use printer_service::Catalog;
 use prism3d::{AppState, HomeAssistantMonitor};
 use prism3d_host::{BundleConfig, StartupError};
 use tracing_subscriber::layer::SubscriberExt;
@@ -72,7 +73,7 @@ async fn run() -> Result<(), String> {
     let sessions = prism3d::Sessions::default()
         .trusting_bambu(bambu)
         .seeing(cameras.clone());
-    let filaments = Arc::new(prism3d::Catalog::load(std::path::Path::new(
+    let filaments = Arc::new(Catalog::load(std::path::Path::new(
         &env::var("PRISM3D_FILAMENTS").unwrap_or_else(|_| DEFAULT_FILAMENTS.to_string()),
     )));
     let changes = prism3d::Changes::start(pool.clone(), filaments.clone(), sessions.clone())

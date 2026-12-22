@@ -38,7 +38,7 @@ function usePlace(which: string) {
 export function OnePlace({ which, search }: { which: string; search: string }) {
   const { answer, error, reload } = usePlace(which);
   const id = answer?.place.code;
-  const climate = usePlaceClimate(id).get(id ?? "");
+  const climate = usePlaceClimate(id ?? null).get(id ?? "");
   const [drying, setDrying] = useState(false);
   const [editing, setEditing] = useState(false);
   const heading = useArrivalFocus<HTMLHeadingElement>(answer !== null);

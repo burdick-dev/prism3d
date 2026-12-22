@@ -67,6 +67,8 @@ After installing the Playwright dependencies and Chromium in `e2e/`, run `sh e2e
 
 Run `sh e2e/run-ingress.sh` for the [Home Assistant App boundary](workshop-permissions.md#home-assistant-app). This starts disposable Postgres, the invoice reader and a [Supervisor fixture](../../e2e/supervisor.mjs) on a private Docker network with the documented ingress peer. Keep `172.30.32.0/28` and `localhost:18081` free. Never run this on a Home Assistant host. The fixture supplies a session cookie, replaces identity headers, serves `/info` and answers Core WebSocket commands. It can expire a session or change the Core user without refreshing the forwarded group. The browser exercises the actual Filament service, not an intercepted permissions API. This does not install or publish an App. `cargo test --locked -p filament-service --test application ingress::` also checks direct access, private AI and machine routes.
 
+The bundled, standalone and ingress suites exercise place sensors against a private WebSocket fixture, not a live Home Assistant. For the host protocol and authorization checks, run `cargo test --locked -p prism3d --test home_assistant`, `cargo test --locked -p prism3d-home-assistant --lib` and `cargo test --locked -p filament-service --test application --test locations`. The latter also checks that bound dryer observations update without browser polling.
+
 Run `sh scripts/check-filament-deployment.sh` to check [Compose, Helm and the shared Caddy policy](../guides/filament-standalone.md).
 
 A test must not talk to a live workshop.
@@ -99,7 +101,7 @@ The `e2e` job gets the image names and targets from `docker compose ... build --
 | `project-service` source, build script or migrations | Projects only |
 | `prism3d` source, build script or migrations | Printer only |
 | `filament-service` source, build script or migrations | Filament service only |
-| Shared `prism3d-identity`, `prism3d-ai` or `filament` library source or fonts | Printer and filament services only |
+| Shared `prism3d-identity`, `prism3d-ai`, `prism3d-home-assistant` or `filament` library source or fonts | Printer and filament services only |
 | Web assets, `crates/*/tests/`, filament API documents or test-support source | None |
 | Workspace or crate manifests, `Cargo.lock` or `rust-toolchain.toml` | All three, including the shared dependency layer |
 
@@ -157,7 +159,7 @@ Web coverage counts every source file under `web/src`. `bun test --coverage` rep
 
 For local patch coverage, use the flags and exclusions in [`codecov.yml`](../../codecov.yml) to identify eligible lines added or changed by the PR. Run the relevant tests with LCOV and compare the changed lines against the reports. At least 95% must be covered. If the selection misses changed code, expand it; a missing report or untested file is not an exemption. A passing test count or Playwright run is not coverage evidence.
 
-If there are no eligible changes, record **patch coverage: not applicable** with the reason. Do not generate application coverage solely for that determination. This does not change either hosted 95% threshold.
+If there are no eligible changed lines, record **patch coverage: not applicable** with the reason. A rename can still require [whole-file coverage](#whole-file-coverage). If neither check applies, do not generate application coverage solely for that determination.
 
 To collect full local reports when needed:
 
@@ -168,6 +170,23 @@ cd web && bun test src --coverage --coverage-reporter=lcov --coverage-dir=covera
 ```
 
 Do not lower the thresholds in `codecov.yml` to land a change. Add the test.
+
+### Whole-file coverage
+
+The required `Repository` check also evaluates each changed production file separately. A well-tested file cannot compensate for a poorly tested one. The 95% project and patch checks still apply.
+
+| File on the PR base | Minimum on the PR head |
+| --- | --- |
+| New file or no previous measurement | 95% |
+| Below 90% | 90% |
+| From 90% to below 95% | Keep at least its previous coverage |
+| At least 95% | 95% |
+
+[The file check](../../scripts/file-coverage.ts) compares the tested merge tree with the PR base. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/burdick-dev/prism3d/issues/574) tracks existing files below 90%.
+
+The check covers Rust sources under `crates/*/src` and TypeScript and TSX under `web/src`. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web `main.tsx` entry points. Missing head coverage for an eligible file fails the check. The Actions summary lists failing files, actual coverage and the required minimum.
+
+For local preflight, compare the whole file's covered and executable lines in LCOV, not just the edited lines. At 95% or higher no baseline is needed. Otherwise, for a modified file, look up its `hits` and `lines` in `report.files` at `https://api.codecov.io/api/v2/github/burdick-dev/repos/prism3d/commits/<base-sha>/` using the PR base commit. Compare exact ratios, not rounded percentages. CI waits for the matching completed report when needed; a timeout is not a pass.
 
 ## Runtime evidence
 

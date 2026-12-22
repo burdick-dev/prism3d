@@ -337,13 +337,12 @@ fn private_routes(state: &AppState) -> Router<AppState> {
         .merge(invoice_review::routes())
         .merge(purchases::routes())
         .merge(labels::routes())
+        .merge(place_climate::routes())
         .merge(spools::routes());
     let inventory = if state.mode.has_printers() {
         inventory
             .merge(printer_slot::routes())
             .merge(rfid_tags::routes())
-            // These bindings currently require the workshop's Home Assistant source (#492).
-            .merge(place_climate::routes())
     } else {
         inventory
     };

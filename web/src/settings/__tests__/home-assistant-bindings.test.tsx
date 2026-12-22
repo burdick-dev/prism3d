@@ -79,7 +79,7 @@ async function begin(type: "power" | "climate") {
   render(<Settings />);
   await user.click(await screen.findByRole("button", { name: "Add sensor" }));
   const dialog = within(await screen.findByRole("dialog"));
-  if (type === "climate") await user.click(dialog.getByRole("button", { name: "Climate sensor" }));
+  if (type === "climate") await user.click(dialog.getByRole("button", { name: "Place sensor" }));
   await user.click(await dialog.findByRole("button", { name: type === "climate" ? /Climate monitor/ : /Smart plug/ }));
   return { user, dialog };
 }
@@ -113,7 +113,7 @@ test("a climate sensor can link to physical storage and holders, not unsupported
     within(destination)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Choose a place", "Cube shelf", "Dry cabinet", "Workshop AMS A", "External left"]);
+  ).toEqual(["Choose a place", "Cube shelf", "Dry cabinet", "Workshop AMS A", "External left", "Spool dryer"]);
   await user.selectOptions(dialog.getByRole("combobox", { name: /Humidity/ }), "sensor.humidity");
   await user.selectOptions(destination, place.id);
   await user.click(dialog.getByRole("button", { name: "Add sensor" }));

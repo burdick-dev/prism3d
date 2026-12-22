@@ -1,4 +1,5 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { assistant, connection } from "./place-sensors";
 import { signIn } from "./sign-in";
 
 /** Gives the browser a place to keep passkeys, as a phone or password manager would, that says yes at once. */
@@ -41,6 +42,8 @@ test("someone invited joins with a passkey, then signs in with it again", async 
   await grace.goto("/login?next=/settings");
   await grace.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(grace).toHaveURL("/settings");
+  await expect(grace.getByRole("heading", { name: "Appearance" })).toBeVisible();
+  await expect(assistant(grace)).toHaveCount(0);
 
   // The bundled Projects service accepts the same Prism3D passkey session, without a second login.
   const projects = await grace.request.get("/api/projects/health", {
@@ -90,9 +93,16 @@ test("suspension cuts off the same Member session across all three services", as
     expect(response.status()).toBe(200);
     expect(response.headers()["cache-control"]).toBe("private, no-store");
   }
-  for (const path of ["/api/sign-in-policy", "/api/filament/clients", "/api/projects/storage/settings"]) {
+  for (const path of [
+    "/api/sign-in-policy",
+    "/api/filament/clients",
+    "/api/projects/storage/settings",
+    connection,
+    `${connection}/devices`,
+  ]) {
     expect((await member.get(path, { headers })).status()).toBe(403);
   }
+  expect((await member.put("/api/filament/place-climate/ABC", { headers, data: {} })).status()).toBe(403);
   const suspend = await page.request.put(`/api/people/${profile}/access`, { data: { role: "suspended", version } });
   expect(suspend.status()).toBe(204);
   for (const path of reads) {

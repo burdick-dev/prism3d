@@ -14,6 +14,7 @@ import {
   on,
 } from "../invoice-models/__tests__/fixtures";
 import { Settings } from "../settings";
+import { climatePath, connectionPath, devicesPath, powerPath, revision, token, url } from "./home-assistant-fixtures";
 
 const filament = "/settings?category=filament";
 const clients = "/api/filament/clients";
@@ -43,6 +44,9 @@ function open({ path = "/settings", required = true, person = admin, host = self
     "GET /api/filament/tailscale": { body: { connection: null } },
     "GET /api/filament/tailscale/devices": { body: { devices: null } },
     "GET /api/ai/providers": { body: { providers: [], keeps_keys: true } },
+    [`GET ${connectionPath}`]: { body: { url: null, token_saved: false } },
+    [`GET ${climatePath}`]: { body: { bindings: [] } },
+    "GET /api/filament/places": { body: { places: [] } },
     [`GET ${choicesPath}`]: { body: none },
     [`GET ${clients}`]: { body: { clients: [] } },
     [`GET ${addresses}`]: { body: { addresses: [] } },
@@ -65,7 +69,8 @@ function expectNoWorkshopServices(api: ReturnType<typeof fakeApi>) {
     "/api/printers/camera-preferences",
     "/api/printers/recording-policy",
     "/api/connected-accounts/prusa",
-    "/api/settings/home-assistant",
+    powerPath,
+    `${connectionPath}/status`,
     "/api/projects/discover/settings",
     "/api/projects/storage/settings",
     "/api/projects/community-accounts/myminifactory",
@@ -73,7 +78,7 @@ function expectNoWorkshopServices(api: ReturnType<typeof fakeApi>) {
   ]) {
     expect(api.sent("GET", path)).toEqual([]);
   }
-  const unavailable = /printer|camera|fleet|library|connected accounts|home assistant/i;
+  const unavailable = /printer|camera|fleet|library|connected accounts/i;
   expect(screen.queryAllByText(unavailable).map((item) => item.textContent)).toEqual([]);
 }
 
@@ -86,6 +91,40 @@ function categoryNames() {
     .getAllByRole("link")
     .map((link) => link.textContent);
 }
+
+test("a self-hosted Admin keeps an optional connection draft and can connect and remove it", async () => {
+  const { api, user } = open();
+  const field = await screen.findByLabelText<HTMLInputElement>("Home Assistant URL");
+  await user.type(field, url);
+  await user.click(categories().getByRole("link", { name: "Filament" }));
+  await user.click(categories().getByRole("link", { name: "General" }));
+  expect(field.value).toBe(url);
+  await user.type(screen.getByLabelText("Access token"), token);
+  api.route(`PUT ${connectionPath}`, {
+    body: { url, token_saved: true, revision, status: { state: "connected" } },
+  });
+  await user.click(screen.getByRole("button", { name: "Test and save" }));
+  expect(await screen.findByText("Connected")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add sensor" })).toBeTruthy();
+  expect(screen.queryByText(token)).toBeNull();
+  expectNoWorkshopServices(api);
+  api.route(`DELETE ${connectionPath}`, { status: 204 });
+  await user.click(screen.getByRole("button", { name: "Remove connection" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  await user.click(dialog.getByRole("button", { name: "Remove connection" }));
+  expect((await screen.findByLabelText<HTMLInputElement>("Home Assistant URL")).value).toBe("");
+});
+
+test("self-hosted disconnection keeps settings usable without mentioning plug controls", async () => {
+  const { api } = open();
+  api.route(`GET ${connectionPath}`, {
+    body: { url, token_saved: true, revision, status: { state: "disconnected" } },
+  });
+  await screen.findByText("Disconnected");
+  expect(screen.getByRole("button", { name: "Try now" })).toBeTruthy();
+  expect(screen.queryByText(/plug controls/i)).toBeNull();
+  expectNoWorkshopServices(api);
+});
 
 test("standalone Admin can change a role without loading printers or granting access to any", async () => {
   const { api, user } = open({ path: "/settings?category=printers" });
@@ -127,9 +166,13 @@ test("standalone Member's Filament bookmark opens personal settings without Admi
   expect(screen.getByRole("heading", { name: "My devices" })).toBeTruthy();
   expect(screen.getByText(/Passkeys and recovery codes for your own profile/)).toBeTruthy();
   expect(screen.getByText(/set up by a Filament Admin/)).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Home Assistant" })).toBeNull();
   expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
   expect(screen.queryAllByText(/Ada|Change access|Create invite code|^Member$/)).toHaveLength(0);
   for (const path of [
+    connectionPath,
+    climatePath,
+    devicesPath,
     "/api/sign-in-policy",
     "/api/sign-in",
     "/api/identity-providers",

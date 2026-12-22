@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { render as guest } from "@testing-library/react";
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { cleanup, render as guest } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { appHref, appPath, isIngress } from "../../app-path";
-import { FilamentApp } from "../app";
+import { FilamentApp, FilamentRoot } from "../app";
 import { getOverview } from "../data/catalog";
 import { readInvoice } from "../data/invoice";
 import { SignedOut } from "../data/request";
@@ -12,7 +12,7 @@ import { send } from "../data/spool-changes";
 import { FilamentHost, homeAssistantApp } from "../host";
 import { card, overview, page, polyterra } from "./fixtures";
 import { choose, pdf, review } from "./invoice-fixtures";
-import { places, SHELF_A } from "./place-fixtures";
+import { DRYER, places, SHELF_A } from "./place-fixtures";
 import { shelf, spool12 } from "./spool-fixtures";
 
 const prefix = "/api/hassio_ingress/opaque";
@@ -34,6 +34,50 @@ afterEach(() => {
 });
 
 const link = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
+
+test("an App Member keeps inventory and identity during an outage and sees the dryer recover", async () => {
+  jest.useFakeTimers();
+  try {
+    window.history.replaceState(null, "", `${prefix}/filament/places`);
+    const source = { source: "", source_id: "installation" };
+    const entities = { power: "sensor.load", energy: "sensor.total" };
+    const route = `POST ${prefix}/api/home-assistant/climate/readings`;
+    const api = fakeApi({
+      [`GET ${prefix}/api/session/permissions`]: {
+        body: { profile: "ada", role: "member", version: 0, printer_ids: [] },
+      },
+      [`GET ${apiRoot}/places`]: { body: places },
+      [`GET ${apiRoot}/place-climate`]: { body: { bindings: [{ place: DRYER, ...source, entities }] } },
+      [route]: { status: 503 },
+    });
+    guest(
+      <FilamentHost value={homeAssistantApp}>
+        <FilamentRoot />
+      </FilamentHost>,
+    );
+    await act(async () => {});
+    const card = within(screen.getByRole("region", { name: "Sunlu dryer" }));
+    expect(card.getAllByText("Unavailable")).toHaveLength(2);
+    expect(card.queryByText("Temperature")).toBeNull();
+    expect(card.getByRole("button", { name: /Record drying/ })).toBeTruthy();
+    const readings = {
+      "sensor.load": { kind: "power", state: "unavailable", unit: "W" },
+      "sensor.total": { kind: "energy", state: "13.4", unit: "kWh" },
+    };
+    api.route(route, { body: { ...source, readings } });
+    await act(async () => jest.advanceTimersByTime(30_000));
+    expect(card.getByText("13.4 kWh")).toBeTruthy();
+    expect(card.getByText("Unavailable")).toBeTruthy();
+    readings["sensor.load"].state = "32";
+    await act(async () => jest.advanceTimersByTime(30_000));
+    expect(card.getByText("32 W")).toBeTruthy();
+    expect(card.queryByText("Unavailable")).toBeNull();
+    expect(api.navigations()).toEqual([]);
+  } finally {
+    cleanup();
+    jest.useRealTimers();
+  }
+});
 
 test("only the declared host and exact path segments select the ingress mount", () => {
   window.history.replaceState(null, "", `${prefix}?q=red`);

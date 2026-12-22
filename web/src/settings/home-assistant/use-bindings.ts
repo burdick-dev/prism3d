@@ -1,3 +1,5 @@
+import { useCallback } from "react";
+import { useFilamentCapabilities } from "../../filament/host";
 import {
   type Binding,
   type Link,
@@ -14,10 +16,13 @@ import { useResource } from "./use-resource";
 export type BindingStore = ReturnType<typeof useBindings>;
 
 export function useBindings(type: SensorType, configured: boolean) {
+  const { printers } = useFilamentCapabilities();
   const power = type === "power";
-  const bindings = useResource(power ? readPowerBindings : readClimateBindings, configured || !power);
+  const available = !power || (configured && printers);
+  const bindings = useResource(power ? readPowerBindings : readClimateBindings, available);
   const hasBindings = bindings.result?.ok === true && bindings.result.data.length > 0;
-  const destinations = useResource(power ? readPrinters : readPlaces, configured || hasBindings);
+  const places = useCallback((signal: AbortSignal) => readPlaces(signal, printers), [printers]);
+  const destinations = useResource(power ? readPrinters : places, available && (configured || hasBindings));
 
   return {
     bindings,
@@ -27,7 +32,11 @@ export function useBindings(type: SensorType, configured: boolean) {
       const result = await saveBinding(type, link);
       if (result.ok) {
         const binding = result.data;
-        bindings.update((current) => [...current.filter((item) => item.target !== binding.target), binding]);
+        bindings.update((current) =>
+          link.revision === undefined
+            ? [...current, binding]
+            : current.map((item) => (item.target === link.target && item.revision === link.revision ? binding : item)),
+        );
       } else if (result.status === 409) {
         bindings.retry();
       }

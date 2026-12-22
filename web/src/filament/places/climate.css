@@ -1,25 +1,29 @@
 .place-climate {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 0.25rem;
   margin: 8px 0;
   padding: 0;
 }
 
 .place-climate li {
-  display: grid;
-  gap: 3px;
+  max-width: 100%;
   list-style: none;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--sunken);
+  font: var(--type-body-strong);
+  overflow-wrap: anywhere;
 }
 
-.place-climate span {
+.place-climate li + li::before {
+  content: "· ";
+}
+
+.place-climate small {
+  margin-inline-start: 0.5rem;
   color: var(--muted);
-  font-size: 12px;
+  font: var(--type-secondary);
 }
 
 .place-climate strong {
+  font-weight: inherit;
   font-variant-numeric: tabular-nums;
 }

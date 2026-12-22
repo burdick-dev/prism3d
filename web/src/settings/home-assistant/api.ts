@@ -28,6 +28,10 @@ export function readConnection(signal?: AbortSignal) {
   return requestJson<Connection>(path, "Could not read the Home Assistant settings.", { signal });
 }
 
+export function readStatus(signal: AbortSignal) {
+  return requestJson<MonitorStatus>(`${path}/status`, "Could not read Home Assistant status.", { signal });
+}
+
 export function testConnection(body: ConnectionInput) {
   return requestEmpty(`${path}/test`, "Could not test the Home Assistant connection.", {
     method: "POST",

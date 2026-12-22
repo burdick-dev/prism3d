@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { useFilamentCapabilities, useHomeAssistantApp } from "../../filament/host";
 import { Banner, Button } from "../../ui";
 import { readDevices } from "./api";
 import { DeviceSearch } from "./device-search";
 import { LinkSensor } from "./link-sensor";
 import { SensorDialog } from "./sensor-dialog";
-import { type Device, type DiscoverySource, type SensorType, sensorTypes } from "./sensors";
+import { type Device, type DiscoverySource, type SensorType, sensorOptions, sensorTypes } from "./sensors";
 import type { BindingStore } from "./use-bindings";
 import { useResource } from "./use-resource";
 
@@ -17,7 +18,10 @@ export function AddSensor({
   onCancel: () => void;
   onSaved: () => void;
 }) {
-  const [type, setType] = useState<SensorType>("power");
+  const { printers } = useFilamentCapabilities();
+  const app = useHomeAssistantApp();
+  const types = sensorOptions(printers);
+  const [type, setType] = useState<SensorType>(types[0]);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<{ device: Device; source: DiscoverySource } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -46,34 +50,33 @@ export function AddSensor({
       busy={saving}
       onCancel={onCancel}
     >
-      <p>
-        {picked
-          ? "Choose the readings to use and where they belong."
-          : "Choose a sensor type, then search compatible devices by name or area."}
-      </p>
+      <p>{instructions(!!picked, printers)}</p>
       <div className="ha-panel">
         <h3>Add sensor</h3>
         {sourceNotice ? <Banner>{sourceNotice}</Banner> : null}
-        {discovery?.source ? (
+        {!app && discovery?.source ? (
           <p className="hint">
             Home Assistant: <span>{discovery.source}</span>
           </p>
         ) : null}
-        <SensorTypes
-          type={type}
-          busy={saving}
-          onChoose={(id) => {
-            if (type === id) return;
-            setType(id);
-            setPicked(null);
-          }}
-        />
+        {types.length > 1 && (
+          <SensorTypes
+            types={types}
+            type={type}
+            busy={saving}
+            onChoose={(id) => {
+              if (type === id) return;
+              setType(id);
+              setPicked(null);
+            }}
+          />
+        )}
         {picked ? (
           <LinkSensor
             device={picked.device}
             type={type}
             source={picked.source}
-            destination={{ store: stores[type] }}
+            store={stores[type]}
             busy={saving}
             onBack={() => setPicked(null)}
             onCancel={onCancel}
@@ -109,18 +112,27 @@ export function AddSensor({
   );
 }
 
+function instructions(picked: boolean, printers: boolean) {
+  if (picked) return "Choose the readings to use and where they belong.";
+  return printers
+    ? "Choose a sensor type, then search compatible devices by name or area."
+    : "Select a Home Assistant device to see its measurements. Climate and dryer meter readings can come from different devices.";
+}
+
 function SensorTypes({
+  types,
   type,
   busy,
   onChoose,
 }: {
+  types: readonly SensorType[];
   type: SensorType;
   busy: boolean;
   onChoose: (type: SensorType) => void;
 }) {
   return (
     <fieldset className="chips" aria-label="Sensor type" disabled={busy}>
-      {(["power", "climate"] as const).map((id) => (
+      {types.map((id) => (
         <Button
           key={id}
           type="button"

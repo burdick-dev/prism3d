@@ -2,6 +2,10 @@
 services:
   proxy: !reset null
 
+  # The App uses only the Supervisor Core proxy, never the manual fixture.
+  invoice-reader:
+    command: ["bun", "/fixtures/invoice-reader.ts"]
+
   filament:
     image: ${FILAMENT_E2E_IMAGE:-${COMPOSE_PROJECT_NAME}-filament}
     pull_policy: never
@@ -26,6 +30,7 @@ services:
     command: ["bun", "/fixtures/supervisor.mjs"]
     volumes:
       - ./e2e/supervisor.mjs:/fixtures/supervisor.mjs:ro
+      - ./e2e/home-assistant:/fixtures/home-assistant:ro
     environment:
       SUPERVISOR_TOKEN: ${SUPERVISOR_TOKEN:?Use run-ingress.sh}
     networks:

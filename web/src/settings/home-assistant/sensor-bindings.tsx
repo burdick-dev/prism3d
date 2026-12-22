@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
+import { useFilamentCapabilities } from "../../filament/host";
 import { Banner } from "../../ui";
 import { AddSensor } from "./add-sensor";
 import { EditSensor } from "./edit-sensor";
 import { type SavedSensor, SavedSensors, type SensorAction } from "./saved-sensors";
+import { sensorOptions } from "./sensors";
 import { type BindingStore, useBindings } from "./use-bindings";
 
 type Action = { kind: "add" } | { kind: SensorAction; sensor: SavedSensor };
@@ -58,7 +60,7 @@ export function SensorBindings({ connection }: { connection: ConnectionControls 
       </div>
       {feedback}
       <SensorRows connection={connection} stores={stores} onAction={(kind, sensor) => open({ kind, sensor })} />
-      {action?.kind === "add" && connection?.canAdd ? (
+      {action?.kind === "add" ? (
         <AddSensor stores={stores} onCancel={() => setAction(null)} onSaved={() => saved("Sensor added.")} />
       ) : null}
       {action?.kind === "edit" ? (
@@ -96,7 +98,7 @@ function SensorRows({
   stores: BindingStores;
   onAction: (kind: SensorAction, sensor: SavedSensor) => void;
 }) {
-  const types = connection ? (["power", "climate"] as const) : (["climate"] as const);
+  const types = sensorOptions(useFilamentCapabilities().printers && !!connection);
   const edit = connection && (connection.testing ? "disabled" : "enabled");
   return types.map((type) => (
     <SavedSensors key={type} type={type} store={stores[type]} edit={edit} onAction={onAction} />

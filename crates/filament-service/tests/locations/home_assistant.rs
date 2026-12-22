@@ -1,0 +1,228 @@
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use axum::{Router, extract::ws::WebSocketUpgrade, routing::get};
+use reqwest::{Client, Method};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+
+use crate::sensors::{self, Sensors};
+use crate::support::{Service, local};
+
+const SETTINGS: &str = "/api/settings/home-assistant";
+const DEVICES: &str = "/api/settings/home-assistant/devices";
+const READINGS: &str = "/api/home-assistant/climate/readings";
+
+async fn remote(sensors: Sensors) -> String {
+    let app = Router::new().route(
+        "/api/websocket",
+        get(move |ws: WebSocketUpgrade| async move {
+            ws.on_upgrade(move |socket| async move {
+                sensors
+                    .serve(socket, "local-fixture", || {
+                        panic!("manual host must not list users")
+                    })
+                    .await;
+            })
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(filament_service::serve(listener, app));
+    format!("http://{address}")
+}
+
+async fn connect(service: &Service, sensors: Sensors) -> Value {
+    let url = remote(sensors).await;
+    let (status, saved) = service
+        .send(
+            Method::PUT,
+            SETTINGS,
+            Some(json!({"url":url,"token":"local-fixture"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(saved["status"]["state"], "connected");
+    assert!(!saved.to_string().contains("local-fixture"));
+    let discovery = service.get(DEVICES).await;
+    assert_eq!(discovery["source"], url);
+    assert!(!discovery.to_string().contains("local-fixture"));
+    discovery
+}
+
+async fn link(service: &Service, discovery: &Value) -> (String, Value) {
+    let (status, place) = service
+        .post(
+            "/api/filament/places",
+            json!({"name":"Dry box","kind":"dryer"}),
+        )
+        .await;
+    assert_eq!(status, 201);
+    let path = format!(
+        "/api/filament/place-climate/{}",
+        place["code"].as_str().unwrap()
+    );
+    let (status, link) = service
+        .send(Method::PUT, &path, Some(sensors::binding(discovery)))
+        .await;
+    assert_eq!(status, 200, "{link}");
+    (path, link)
+}
+
+#[tokio::test]
+async fn optional_manual_connection_protects_secrets_and_only_returns_current_bound_readings() {
+    let (service, person) = local::with_member().await;
+    let guest = Client::new();
+    let member = person.client(0);
+    assert_eq!(
+        service.get(SETTINGS).await,
+        json!({"url":null,"token_saved":false})
+    );
+    let sensors = Sensors::default();
+    let discovery = connect(&service, sensors.clone()).await;
+    let (path, _) = link(&service, &discovery).await;
+    for (client, status) in [(&guest, 401), (&member, 403)] {
+        for endpoint in [SETTINGS, DEVICES] {
+            assert_eq!(
+                client
+                    .get(service.url(endpoint))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                status
+            );
+        }
+        let request = client
+            .put(service.url(&path))
+            .json(&sensors::binding(&discovery));
+        assert_eq!(request.send().await.unwrap().status(), 403);
+        let readings = client
+            .post(service.url(READINGS))
+            .json(&sensors::request())
+            .send()
+            .await
+            .unwrap();
+        sensors::check(&readings.json().await.unwrap());
+        let denied = client
+            .post(service.url(READINGS))
+            .json(&json!({"entities":["sensor.hidden"]}));
+        assert_eq!(denied.send().await.unwrap().status(), 403);
+    }
+    sensors.online.store(false, Ordering::SeqCst);
+    assert_eq!(service.post(READINGS, sensors::request()).await.0, 503);
+    assert_eq!(service.fetch("/api/filament/places").await.status(), 200);
+    local::set_required(&service, true).await;
+    assert_eq!(
+        guest
+            .post(service.url(READINGS))
+            .json(&sensors::request())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+}
+
+#[tokio::test]
+async fn switching_sources_discards_a_pending_discovery_and_all_prior_samples() {
+    let (service, person) = local::with_member().await;
+    let member = person.client(0);
+    let sensors = Sensors::default();
+    let discovery = connect(&service, sensors.clone()).await;
+    let (path, link) = link(&service, &discovery).await;
+    let place: uuid::Uuid = sqlx::query_scalar("select id from places where code=$1")
+        .bind(link["place"].as_str().unwrap())
+        .fetch_one(&service.pool)
+        .await
+        .unwrap();
+    wait_for(&service, place, Some(0.0), Some(1.2)).await;
+    sensors.paused.store(true, Ordering::SeqCst);
+    let looking = service.fetch(DEVICES);
+    tokio::pin!(looking);
+    tokio::select! {
+        _ = sensors.waiting.notified() => (),
+        _ = &mut looking => panic!("discovery did not reach the provider"),
+    }
+    let replacement = connect(&service, Sensors::default()).await;
+    sensors.resume.notify_one();
+    assert_eq!(looking.await.status(), 409);
+    assert_ne!(replacement["source_id"], link["source_id"]);
+    let count: i64 = sqlx::query_scalar("select count(*) from place_sensor_observations")
+        .fetch_one(&service.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    assert_eq!(
+        service
+            .send(Method::PUT, &path, Some(sensors::binding(&discovery)))
+            .await
+            .0,
+        409
+    );
+    assert_eq!(
+        member
+            .post(service.url(READINGS))
+            .json(&sensors::request())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+}
+
+#[tokio::test]
+async fn a_dryer_gets_updates_without_an_open_browser_and_forgets_removed_bindings() {
+    let (service, _) = local::with_member().await;
+    let sensors = Sensors::default();
+    let discovery = connect(&service, sensors.clone()).await;
+    let (path, link) = link(&service, &discovery).await;
+    let place: uuid::Uuid = sqlx::query_scalar("select id from places where code=$1")
+        .bind(link["place"].as_str().unwrap())
+        .fetch_one(&service.pool)
+        .await
+        .unwrap();
+    for (state, expected) in [("0", Some(0.0)), ("42", Some(42.0)), ("unavailable", None)] {
+        sensors.watts.send_replace(state);
+        wait_for(&service, place, expected, Some(1.2)).await;
+    }
+    sensors.online.store(false, Ordering::SeqCst);
+    sensors.watts.send_replace("59");
+    wait_for(&service, place, None, None).await;
+    sensors.online.store(true, Ordering::SeqCst);
+    wait_for(&service, place, Some(59.0), Some(1.2)).await;
+    sqlx::query("update place_sensor_observations set observed_at = now() - interval '91 seconds'")
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    wait_for(&service, place, None, None).await;
+    sensors.watts.send_replace("85");
+    wait_for(&service, place, Some(85.0), Some(1.2)).await;
+    let remove = format!("{path}?revision={}", link["revision"].as_str().unwrap());
+    assert_eq!(service.send(Method::DELETE, &remove, None).await.0, 204);
+    assert!(
+        prism3d_home_assistant::current_readings(&service.pool, place)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+async fn wait_for(service: &Service, place: uuid::Uuid, power: Option<f64>, energy: Option<f64>) {
+    tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            let readings = prism3d_home_assistant::current_readings(&service.pool, place)
+                .await
+                .unwrap();
+            let value = |role| readings.iter().find(|r| r.role == role).map(|r| r.value);
+            if value("power") == power && value("energy") == energy {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the monitor publishes each bound change without browser polling");
+}

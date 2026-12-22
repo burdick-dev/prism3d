@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::{client, store};
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(30);
+const APP_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 const FIRST_RETRY: Duration = Duration::from_secs(5);
 const MAX_RETRY: Duration = Duration::from_secs(60);
 
@@ -55,11 +56,17 @@ pub struct HomeAssistantMonitor(Arc<Mutex<Current>>);
 impl HomeAssistantMonitor {
     /// Load saved settings at startup; the provider handshake runs in the background.
     pub async fn start(pool: &PgPool) -> sqlx::Result<Self> {
-        let mut current = Current::default();
+        let mut current = Current::new(pool);
         if let Some(saved) = store::load(pool).await? {
             current.replace(saved.revision, saved.credentials, false);
         }
         Ok(Self(Arc::new(Mutex::new(current))))
+    }
+
+    pub(crate) fn managed(pool: &PgPool, saved: store::SavedConnection) -> Self {
+        let mut current = Current::new(pool);
+        current.replace(saved.revision, saved.credentials, false);
+        Self(Arc::new(Mutex::new(current)))
     }
 
     /// Serialize updates to the stored revision and the in-memory task, never provider I/O.
@@ -68,8 +75,8 @@ impl HomeAssistantMonitor {
     }
 }
 
-#[derive(Default)]
 pub(super) struct Current {
+    pool: PgPool,
     active: Option<Active>,
     configuration: u64,
     latest_recheck: u64,
@@ -80,18 +87,25 @@ pub(super) struct Recheck(u64);
 struct Active {
     revision: Uuid,
     status: watch::Receiver<Status>,
-    task: Option<JoinHandle<()>>,
+    task: JoinHandle<()>,
 }
 
 impl Drop for Active {
     fn drop(&mut self) {
-        if let Some(task) = &self.task {
-            task.abort();
-        }
+        self.task.abort();
     }
 }
 
 impl Current {
+    fn new(pool: &PgPool) -> Self {
+        Self {
+            pool: pool.clone(),
+            active: None,
+            configuration: 0,
+            latest_recheck: 0,
+        }
+    }
+
     pub(super) fn status(&self, revision: Uuid) -> Option<Status> {
         let active = self.active.as_ref()?;
         (active.revision == revision).then(|| active.status.borrow().clone())
@@ -146,19 +160,30 @@ impl Current {
         // cancelled task can never write the current run's status.
         let (updates, receiver) = watch::channel(status.clone());
         self.active = None;
+        let pool = self.pool.clone();
         self.active = Some(Active {
             revision,
             status: receiver,
-            task: Some(tokio::spawn(run(credential, checked, updates))),
+            task: tokio::spawn(async move {
+                // Dropping the monitor cancels both loops together. A rejected
+                // manual credential stops observation until the next test/save.
+                tokio::select! {
+                    () = run(credential.clone(), checked, updates) => crate::observations::invalidate(&pool, revision).await,
+                    () = crate::observations::run(pool.clone(), credential, revision) => (),
+                }
+            }),
         });
         status
     }
 
     fn fail(&mut self, revision: Uuid, error: client::Error) {
+        let pool = self.pool.clone();
         self.active = Some(Active {
             revision,
             status: watch::channel(Status::not_connected(error)).1,
-            task: None,
+            task: tokio::spawn(async move {
+                crate::observations::invalidate(&pool, revision).await;
+            }),
         });
     }
 
@@ -169,19 +194,21 @@ impl Current {
 }
 
 async fn run(credentials: store::Connection, checked: bool, updates: watch::Sender<Status>) {
-    let mut first_failure = None;
-    let mut delay = if checked {
-        CHECK_INTERVAL
+    let managed = matches!(credentials.auth, store::Auth::Supervisor(_));
+    let interval = if managed {
+        APP_CHECK_INTERVAL
     } else {
-        Duration::ZERO
+        CHECK_INTERVAL
     };
+    let mut first_failure = None;
+    let mut delay = if checked { interval } else { Duration::ZERO };
     loop {
         sleep(delay).await;
         delay = match client::check(&credentials).await {
             Ok(()) => {
                 updates.send_replace(Status::connected());
                 first_failure = None;
-                CHECK_INTERVAL
+                interval
             }
             Err(error) if error.can_retry() => {
                 let now = Utc::now();
@@ -200,7 +227,11 @@ async fn run(credentials: store::Connection, checked: bool, updates: watch::Send
             }
             Err(error) => {
                 updates.send_replace(Status::not_connected(error));
-                return;
+                if !managed {
+                    return;
+                }
+                // The App cannot ask someone to edit the Supervisor credential.
+                interval
             }
         };
     }

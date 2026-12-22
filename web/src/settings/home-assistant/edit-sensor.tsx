@@ -33,7 +33,14 @@ export function EditSensor({ sensor, store, onCancel, onSaved, onConflict, fallb
     <SensorDialog heading="Edit sensor" busy={saving} onCancel={onCancel} fallbackFocus={fallbackFocus}>
       <p>Change the readings assigned to this device and destination.</p>
       <div className="ha-panel">
-        <EditAssignment sensor={sensor} resource={resource} busy={saving} onSave={save} onCancel={onCancel} />
+        <EditAssignment
+          sensor={sensor}
+          store={store}
+          resource={resource}
+          busy={saving}
+          onSave={save}
+          onCancel={onCancel}
+        />
       </div>
     </SensorDialog>
   );
@@ -41,12 +48,14 @@ export function EditSensor({ sensor, store, onCancel, onSaved, onConflict, fallb
 
 function EditAssignment({
   sensor,
+  store,
   resource,
   busy,
   onSave,
   onCancel,
 }: {
   sensor: SavedSensor;
+  store: BindingStore;
   resource: Resource<Discovery>;
   busy: boolean;
   onSave: BindingStore["save"];
@@ -65,7 +74,8 @@ function EditAssignment({
         device={device}
         type={type}
         source={{ source: discovery.source, source_id: discovery.source_id }}
-        destination={{ binding, name: destination }}
+        store={store}
+        edit={sensor}
         busy={busy}
         onSave={onSave}
         onCancel={onCancel}

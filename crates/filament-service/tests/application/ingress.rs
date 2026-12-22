@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::extract::ConnectInfo;
-use axum::extract::ws::{Message, WebSocketUpgrade};
+use axum::extract::ws::WebSocketUpgrade;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
@@ -16,7 +16,10 @@ use reqwest::{Client, RequestBuilder};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+mod climate;
 mod revocation;
+
+use crate::sensors::Sensors;
 
 const MEMBER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const ADMIN: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -35,35 +38,31 @@ async fn listen(router: Router) -> String {
     format!("http://{addr}")
 }
 
-async fn supervisor(active: Arc<AtomicBool>) -> Ingress {
+async fn supervisor(active: Arc<AtomicBool>, sensors: Sensors) -> Ingress {
+    let websocket = get(move |ws: WebSocketUpgrade| async move {
+        ws.on_upgrade(move |socket| async move {
+            let account = |id, group| {
+                json!({
+                    "id":id,"name":"Same name","is_active":active.load(Ordering::SeqCst),
+                    "is_owner":false,"system_generated":false,"group_ids":[group]
+                })
+            };
+            sensors
+                .serve(socket, "fixture", || {
+                    json!([
+                        account(ADMIN, "system-admin"),
+                        account(MEMBER, "system-users")
+                    ])
+                })
+                .await;
+        })
+    });
     let app = Router::new()
         .route(
             "/info",
             get(|| async { Json(json!({"result":"ok","data":{"supervisor":"2026.12.4"}})) }),
         )
-        .route(
-            "/core/websocket",
-            get(move |ws: WebSocketUpgrade| async move {
-                ws.on_upgrade(move |mut socket| async move {
-                    let send = |value: Value| Message::Text(value.to_string().into());
-                    socket
-                        .send(send(json!({"type":"auth_required"})))
-                        .await
-                        .unwrap();
-                    socket.recv().await.unwrap().unwrap();
-                    socket.send(send(json!({"type":"auth_ok"}))).await.unwrap();
-                    socket.recv().await.unwrap().unwrap();
-                    let account = |id, group| {
-                        json!({"id":id,"name":"Same name","is_active":active.load(Ordering::SeqCst),
-                    "is_owner":false,"system_generated":false,"group_ids":[group]})
-                    };
-                    let reply = json!({"type":"result","id":1,"success":true,"result":[
-                        account(ADMIN,"system-admin"),account(MEMBER,"system-users")
-                    ]});
-                    socket.send(send(reply)).await.unwrap();
-                })
-            }),
-        );
+        .route("/core/websocket", websocket);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let verifier = Ingress::fixture(listener.local_addr().unwrap().port());
     tokio::spawn(serve(listener, app));
@@ -110,6 +109,7 @@ async fn body(request: RequestBuilder, status: u16) -> Value {
 
 struct App {
     db: test_support::Postgres,
+    sensors: Sensors,
     active: Arc<AtomicBool>,
     machines: Router,
     router: Router,
@@ -132,7 +132,8 @@ async fn app() -> App {
     })
     .unwrap();
     let active = Arc::new(AtomicBool::new(true));
-    let verifier = supervisor(active.clone()).await;
+    let sensors = Sensors::default();
+    let verifier = supervisor(active.clone(), sensors.clone()).await;
     let app = start_home_assistant(&settings, verifier, |name| match name {
         "PRISM3D_SETTINGS_KEY_FILE" => Some(root.join("key").display().to_string()),
         "FILAMENT_INTEGRATION_BIND" => Some("127.0.0.1:0".into()),
@@ -146,6 +147,7 @@ async fn app() -> App {
     tokio::spawn(serve(listener, from_supervisor(router.clone())));
     App {
         db,
+        sensors,
         active,
         machines: app.integrations.unwrap().1,
         router,

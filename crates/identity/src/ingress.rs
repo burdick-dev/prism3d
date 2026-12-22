@@ -65,6 +65,19 @@ impl Role {
 pub struct Ingress(Core);
 
 impl Ingress {
+    /// Open a separate connection to the fixed Supervisor Core proxy.
+    /// The sensor host uses the App credential, never a human session.
+    pub async fn core_socket(
+        &self,
+    ) -> Result<
+        tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        StatusCode,
+    > {
+        self.0.socket().await
+    }
+
     /// For consumer tests only. Keep both real protocol checks and the
     /// production peer policy; never send the App credential to a fixture.
     #[cfg(feature = "ingress-fixture")]

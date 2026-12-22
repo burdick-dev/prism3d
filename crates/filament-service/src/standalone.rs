@@ -66,6 +66,7 @@ pub fn settings_key(
 pub struct LocalHost {
     identity: Host,
     settings_key: Option<Arc<SettingsKey>>,
+    home_assistant: prism3d_home_assistant::HomeAssistantMonitor,
 }
 
 pub async fn host(
@@ -88,6 +89,9 @@ pub async fn host(
     {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
+    let home_assistant = prism3d_home_assistant::HomeAssistantMonitor::start(&pool)
+        .await
+        .map_err(|_| "Cannot load Home Assistant settings")?;
     let identity = Host {
         product: prism3d_identity::Product::Filament,
         pool,
@@ -100,6 +104,7 @@ pub async fn host(
     Ok(LocalHost {
         identity,
         settings_key: settings_key.map(Arc::new),
+        home_assistant,
     })
 }
 
@@ -111,6 +116,7 @@ pub fn routes(
     state: AppState,
 ) -> Router<AppState> {
     let host = local.identity;
+    let sensors = prism3d_home_assistant::manual_routes(host.clone(), local.home_assistant);
     // AI authenticates a profile itself, even in open mode. Mount outside the
     // inventory gate, which removes cookies and may admit a read-only Guest.
     let ai = prism3d_ai::routes(
@@ -127,6 +133,7 @@ pub fn routes(
         .merge(pages.route_layer(middleware::from_fn_with_state(host.clone(), page)))
         .route("/", get(|| async { Redirect::to("/filament") }))
         .merge(ai.with_state(()))
+        .merge(sensors.with_state(()))
         .merge(sign_in::routes(host).with_state(()))
 }
 

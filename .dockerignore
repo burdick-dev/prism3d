@@ -1,6 +1,9 @@
 target
-web/node_modules
+**/node_modules
+apps/*/web/dist
+host/web/dist
 web/dist
+web/dist-filament
 web/dist-projects
 web/dist-projects-standalone
 .git

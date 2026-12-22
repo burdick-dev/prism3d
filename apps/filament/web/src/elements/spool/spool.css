@@ -1,0 +1,45 @@
+filament-spool {
+  display: block;
+}
+
+filament-spool > p {
+  margin: 0;
+}
+
+filament-spool .filament-spool-color {
+  color: var(--ink);
+}
+
+filament-spool .filament-spool-code {
+  white-space: nowrap;
+}
+
+filament-spool > .filament-spool-action {
+  display: inline-block;
+  margin-top: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+filament-spool > .filament-spool-action:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
+filament-spool > .filament-spool-reading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+filament-spool .filament-spool-weight {
+  color: var(--ink);
+  font: var(--type-page-title);
+}

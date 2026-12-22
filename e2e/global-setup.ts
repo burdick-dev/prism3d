@@ -1,7 +1,7 @@
 import { chromium, expect, type FullConfig } from "@playwright/test";
 import { connection } from "./place-sensors";
 import { required } from "./required";
-import { setupCode } from "./sign-in";
+import { setUpWorkshop, setupCode } from "./sign-in";
 
 /**
  * Sets the sandbox workshop up once, before any test signs in: the first person enters the setup
@@ -18,12 +18,7 @@ export default async function globalSetup(config: FullConfig) {
     // The first person sets up while the workshop is still open, then requires sign-in: only
     // someone signed in can close it. Only the sandbox offers the Sandbox provider, so nothing is
     // switched on anywhere else.
-    await page.goto("/login");
-    await expect(page.getByRole("heading", { name: "Set up this workshop" })).toBeVisible();
-    await page.getByRole("textbox", { name: "Setup code" }).fill(code);
-    await page.getByRole("textbox", { name: "Your name" }).fill("Ada");
-    await page.getByRole("button", { name: "Set up with Sandbox" }).click();
-    await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+    await setUpWorkshop(page, code);
     // This is the only point before parallel tests where sign-in is optional
     // and we have a signed-in profile. Both Projects gates must accept it.
     await page.getByRole("link", { name: "Workspace", exact: true }).click();

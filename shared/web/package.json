@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./elements": "./src/element-loader.ts",
     "./runtime": "./src/runtime/index.ts",
     "./tokens.css": "./tokens.css"
   },

@@ -1,0 +1,8 @@
+{
+  "id": "printers",
+  "routes": [],
+  "sidebar": [],
+  "settingsSections": [],
+  "elements": [{ "tag": "printers-card" }],
+  "uses": ["filament"]
+}

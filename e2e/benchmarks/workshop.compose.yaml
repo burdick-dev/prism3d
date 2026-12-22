@@ -1,0 +1,17 @@
+# Use only with a new project, after compose.yaml and e2e/compose.yaml.
+services:
+  proxy:
+    ports: !override
+      - "127.0.0.1:${WORKSHOP_BENCH_PORT:-18652}:8080"
+  prism3d:
+    # The browser enrolls a virtual passkey. Only the server needs the printer fixture.
+    ports: !reset []
+    environment:
+      PRISM3D_PUBLIC_URL: http://localhost:${WORKSHOP_BENCH_PORT:-18652}
+      PRISM3D_PROVIDERS_FILE: ""
+  filament:
+    environment:
+      PRISM3D_PUBLIC_URL: http://localhost:${WORKSHOP_BENCH_PORT:-18652}
+  projects:
+    environment:
+      PRISM3D_PUBLIC_URL: http://localhost:${WORKSHOP_BENCH_PORT:-18652}

@@ -96,19 +96,6 @@
   font: var(--type-secondary);
 }
 
-.spool-reading {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--muted);
-  font: var(--type-body);
-}
-
-.spool-reading strong {
-  color: var(--ink);
-  font: var(--type-page-title);
-}
-
 .spool-tiles {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);

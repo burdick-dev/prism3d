@@ -72,7 +72,9 @@ export async function planSession(page: Page, place: string, code: string, detec
   await page.keyboard.press("Escape");
   await expect(opener).toBeFocused();
   await page.keyboard.press("Enter");
-  await button(dialog, "Add a spool").press("Enter");
+  const add = button(dialog, "Add a spool");
+  await expect(add).toBeEnabled();
+  await add.press("Enter");
   await pickSpool(page, code);
   await expect(dialog).toContainText(code);
   await noOverflow(page, dialog);

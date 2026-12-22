@@ -37,9 +37,9 @@ pub(in crate::printers) async fn record_mode(
 /// consent stays revoked.
 pub(in crate::printers) async fn reset_modes(pool: &PgPool) -> sqlx::Result<()> {
     sqlx::query(
-        "update printers set developer_mode = 'unverified',
+        "update printers set developer_mode = 'unverified', preparation_job = null, preparation_result = null,
              bambu_observation_version = bambu_observation_version + 1
-         where developer_mode <> 'unverified'",
+         where developer_mode <> 'unverified' or preparation_job is not null",
     )
     .execute(pool)
     .await?;

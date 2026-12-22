@@ -1,4 +1,5 @@
-//! Admin-requested photos and advisory comparisons. No machine commands or clearance writes.
+//! Admin-configured photos and advisory comparisons. No machine commands or clearance writes.
+mod automatic;
 mod compare;
 mod preview;
 mod store;
@@ -7,7 +8,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize, Serializer};
 use uuid::Uuid;
@@ -16,19 +17,23 @@ use super::camera;
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
 use crate::permissions::admin_write;
+#[cfg(unix)]
+pub(crate) use automatic::Probe;
+pub(super) use automatic::observe;
 use compare::Area;
-use preview::Previews;
+pub use compare::PlateAdvisory;
+pub(super) use preview::Previews;
 
 pub(super) fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/api/printers/{id}/plate-check", get(read).post(request))
-        .layer(Extension(Previews::default()))
+    Router::new().route("/api/printers/{id}/plate-check", get(read).post(request))
 }
 
 #[derive(Serialize, sqlx::FromRow)]
 struct Calibration {
     name: String,
     revision: Uuid,
+    trigger: Option<String>,
+    pre_print_enabled: bool,
     #[sqlx(json(nullable))]
     area: Option<Area>,
     #[serde(skip)]
@@ -65,6 +70,9 @@ struct Request {
 enum Action {
     Preview,
     Check,
+    Automatic {
+        enabled: bool,
+    },
     Area {
         area: Area,
     },
@@ -92,9 +100,9 @@ async fn request(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     headers: HeaderMap,
-    Extension(previews): Extension<Previews>,
     Json(Request { revision, action }): Json<Request>,
 ) -> ApiResult {
+    let previews = state.cameras.plate_checks();
     let update = match action {
         Action::Preview | Action::Check => {
             let tx = admin_write(&state, &headers).await?;
@@ -107,11 +115,11 @@ async fn request(
                 &headers,
                 id,
                 settings,
-                previews,
                 matches!(action, Action::Check),
             )
             .await;
         }
+        Action::Automatic { enabled } => store::Update::Automatic(enabled),
         Action::Area { area } => store::Update::Area(area.validate()?),
         Action::Remove { id } => store::Update::Remove(id),
         Action::Add {
@@ -156,19 +164,52 @@ async fn capture(
     headers: &HeaderMap,
     id: Uuid,
     settings: Calibration,
-    previews: Previews,
     check: bool,
 ) -> ApiResult<Response> {
     let revision = settings.revision;
+    let started = tokio::time::Instant::now();
+    let (image, result) =
+        photograph(&state.pool, &state.cameras, id, settings, check, None).await?;
+
+    // Neither a revoked grant nor a changed camera may publish late pixels.
+    let mut tx = admin_write(state, headers).await?;
+    store::verify(&mut tx, id, revision).await?;
+    tx.commit().await.map_err(internal("verify plate check"))?;
+    Ok(match result {
+        Some(result) => Json(Check { image, result }).into_response(),
+        None => Json(
+            state
+                .cameras
+                .plate_checks()
+                .hold(id, revision, started, image)
+                .await?,
+        )
+        .into_response(),
+    })
+}
+
+async fn photograph(
+    pool: &sqlx::PgPool,
+    cameras: &super::Cameras,
+    id: Uuid,
+    settings: Calibration,
+    check: bool,
+    context: Option<Uuid>,
+) -> ApiResult<(Vec<u8>, Option<compare::ResultView>)> {
     if check && (settings.area.is_none() || settings.references.is_empty()) {
         return Err(ApiError::Refused("calibration_required"));
     }
-    let permit = previews.permit()?;
-    let started = tokio::time::Instant::now();
-    let frame = camera::fresh_frame(&state.pool, &state.cameras, id, settings.still_revision)
-        .await
-        .ok_or(ApiError::Status(StatusCode::BAD_GATEWAY))?;
-    let (image, result) = tokio::task::spawn_blocking(move || {
+    let permit = cameras.plate_checks().permit()?;
+    let frame = camera::fresh_frame(
+        pool,
+        cameras,
+        id,
+        settings.still_revision,
+        context.map(|id| (settings.revision, id)),
+    )
+    .await
+    .ok_or(ApiError::Status(StatusCode::BAD_GATEWAY))?;
+    tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let image = preview::prepare(&frame, settings.rotation)
             .ok_or(ApiError::Status(StatusCode::BAD_GATEWAY))?;
@@ -179,14 +220,5 @@ async fn capture(
         Ok::<_, ApiError>((image, result))
     })
     .await
-    .map_err(internal("prepare plate image"))??;
-
-    // Neither a revoked grant nor a changed camera may publish late pixels.
-    let mut tx = admin_write(state, headers).await?;
-    store::verify(&mut tx, id, revision).await?;
-    tx.commit().await.map_err(internal("verify plate check"))?;
-    Ok(match result {
-        Some(result) => Json(Check { image, result }).into_response(),
-        None => Json(previews.hold(id, revision, started, image).await?).into_response(),
-    })
+    .map_err(internal("prepare plate image"))?
 }

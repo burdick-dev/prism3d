@@ -6,7 +6,14 @@ import { notices } from "../data/requests";
 export type Point = [number, number];
 export type Area = Point[];
 export type Reference = { id: string; name: string; image: string };
-export type Calibration = { name: string; revision: string; area: Area | null; references: Reference[] };
+export type Calibration = {
+  name: string;
+  revision: string;
+  area: Area | null;
+  references: Reference[];
+  trigger: "review" | "preparation" | null;
+  pre_print_enabled: boolean;
+};
 export type Preview = { image: string; token: string };
 export type Result = {
   image: string;
@@ -18,16 +25,22 @@ export type Result = {
 
 export const maxReferences = 5;
 
+export function hasCalibration(data: Calibration) {
+  return data.area !== null && data.references.length > 0;
+}
+
 type Action =
   | { action: "preview" | "check" }
   | { action: "area"; area: Area }
   | { action: "add"; token: string; name: string; confirmed: true; area: Area }
-  | { action: "remove"; id: string };
+  | { action: "remove"; id: string }
+  | { action: "automatic"; enabled: boolean };
 
 const saved: Partial<Record<Action["action"], string>> = {
   add: "Empty reference and detection area saved.",
   area: "Detection area saved. Take a new photo to add a reference.",
   remove: "Empty reference removed.",
+  automatic: "Automatic plate check setting saved.",
 };
 
 const messages: Record<number, string> = {
@@ -39,9 +52,17 @@ const messages: Record<number, string> = {
   502: "No fresh image. Check the shared camera or snapshot connection and try again. Discovery-only and personal cameras cannot be used.",
 };
 
+const automaticErrors: Record<number, string> = {
+  409: "Calibration changed. Reload before changing automatic plate checks.",
+  422: "Could not save automatic plate checks. Make sure this printer supports them and has a saved area and reference.",
+};
+
 class PlateError extends Error {
-  constructor(readonly status: number) {
-    super(messages[status] ?? "Plate check is unavailable. Try again.");
+  constructor(
+    readonly status: number,
+    message?: string,
+  ) {
+    super(message ?? messages[status] ?? "Plate check is unavailable. Try again.");
   }
 }
 
@@ -53,14 +74,26 @@ export function failure(error: Error) {
 
 const key = (printerId: string) => ["plate-check", printerId] as const;
 
-async function request<T>(printerId: string, init: RequestInit): Promise<T> {
+async function request<T>(printerId: string, init: RequestInit, errors?: Record<number, string>): Promise<T> {
   const response = await fetch(`/api/printers/${encodeURIComponent(printerId)}/plate-check`, {
     ...init,
     cache: "no-store",
   });
   if (response.status === 401) window.location.assign(loginPath(window.location.pathname + window.location.search));
-  if (!response.ok) throw new PlateError(response.status);
+  if (!response.ok) throw new PlateError(response.status, errors?.[response.status]);
   return response.json();
+}
+
+function submitAction(printerId: string, revision: string, action: Action) {
+  return request<Calibration | Preview | Result>(
+    printerId,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...action, revision }),
+    },
+    action.action === "automatic" ? automaticErrors : undefined,
+  );
 }
 
 export function useCalibration(printerId: string) {
@@ -84,12 +117,7 @@ export function usePlateAction(printerId: string, revision: string) {
       gcTime: 0,
       networkMode: "always",
       retry: false,
-      mutationFn: (action: Action) =>
-        request<Calibration | Preview | Result>(printerId, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...action, revision }),
-        }),
+      mutationFn: (action: Action) => submitAction(printerId, revision, action),
       onSuccess: (data) => {
         if ("revision" in data) workshopClient.setQueryData(key(printerId), data);
       },

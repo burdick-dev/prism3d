@@ -21,6 +21,8 @@ mod overlay_access;
 mod overlay_tokens;
 #[path = "camera/plate_check.rs"]
 mod plate_check;
+#[path = "common/plate_scene.rs"]
+mod plate_scene;
 #[path = "camera/rotation.rs"]
 mod rotation;
 #[path = "camera/timelapse_edits.rs"]

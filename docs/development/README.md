@@ -40,6 +40,8 @@ The operator has two minutes from review to complete the check. The original sub
 
 This records a human observation, **not** sensor verification or permission to print. It does not set the printer card's `plate_cleared` flag. A camera image, an idle poll, a previous answer or acknowledging a finished job cannot clear the next bed. A start still needs [separate confirmation and fresh checks](#single-use-u1-start-authorization). Run `cargo test -p prism3d --test production transfer::artifacts::bed` on Linux or macOS with Docker.
 
+When enabled, present `BedReview::plate_advisory()` alongside the required surface. `None` means disabled. `Match` means no obvious change, `Change` a possible obstruction. Treat `Alignment`, `Lighting`, `Proportions` and `Unavailable` as inconclusive. The check runs once per review, without keeping database locks over camera I/O. The workflow rechecks the reservation, grant, bed and review after capture. A changed calibration invalidates the result. Camera failure does not spend the answer or extend the review.
+
 ### Single-use U1 start authorization
 
 These are internal Rust operations, not browser endpoints. **`start_print` can start a physical machine.** Use only disposable loopback fixtures for development. No live equipment is authorized by these instructions.
@@ -563,9 +565,15 @@ Send JSON with `revision` and `action`:
 
 - `preview` waits for a newly published frame from the configured still source. Its `token` identifies that exact photo for `add`. Only the latest preview per printer is available, in memory for five minutes at most (16 previews across the workshop). Another preview, a calibration edit or a restart can invalidate it sooner.
 - `add` needs `token`, `confirmed: true`, `name` (1–40 characters) and `area` (four `[x,y]` pairs). `area` alone updates the outline; `remove` needs the reference `id`. Writes serialize on the printer row. Migration `0066` stores the calibration. The API accepts up to five references per printer, each re-encoded at up to 960 pixels on its longest side and limited to 1 MiB. Changing the address, serial, model, still revision or effective rotation resets calibration. Deleting the printer cascades to the photos.
-- `check` compares a new image against compatible references. Inside the selected region on a 160 × 100 grid, the comparison compensates for a median brightness shift, counts clustered differences and uses the smallest changed fraction, breaking ties by total color distance. Eight clustered cells or more than 0.2% flags a possible obstruction; above 24% it reports an unreliable view. Lighting, contrast and aspect ratio can also prevent a comparison. These are heuristic thresholds, not a safety rating. No check image or verdict is persisted.
+- `check` compares a new image against compatible references. Inside the selected region on a 160 × 100 grid, the comparison compensates for a median brightness shift, counts clustered differences and uses the smallest changed fraction, breaking ties by total color distance. Eight clustered cells or more than 0.2% flags a possible obstruction; above 24% it reports an unreliable view. Lighting, contrast and aspect ratio can also prevent a comparison. These are heuristic thresholds, not a safety rating. No manual check image or verdict is persisted.
 
 Camera work runs outside the database transaction. For JPEGs the relay waits for a poll or frame read begun after the request; for H.264 it waits for a newly published key frame. Neither can detect a camera repeating a frozen image. Access and calibration are rechecked before returning pixels. A missing frame returns 502, concurrent edits or expired previews return 409, and an unusable reference or missing calibration for a check returns 422. No comparison writes `plate_cleared` or a Production bed review.
+
+### Automatic plate advisories
+
+Migration `0067` adds the per-printer opt-in, off even for existing calibrations. The Admin plate-check response includes `trigger` (`review` for Snapmaker U1, `preparation` for Bambu, otherwise `null`) and `pre_print_enabled`. POST `{"action":"automatic","enabled":true,"revision":"<current revision>"}` to the same endpoint after saving an area and reference. The last reference removal or a reset of the camera calibration also disables automation.
+
+The [U1 review](#u1-bed-clearance-after-transfer) receives only the outcome. For Bambu, the printer session snapshots consent at job opening. The first accepted preparation step at layer zero consumes that opportunity. A later layer, a pause, an outage or a restored job cannot trigger a catch-up check. A worker uses the same bounded capture and comparison as a manual check without holding up the control inbox. Only the transient `preparation_result` appears on the Admin printer list and event stream: `checking`, `match`, `change`, `lighting`, `proportions`, `alignment` or `unavailable`. It is discarded when preparation ends, the calibration or binding changes, or the session registry restarts. Neither path stores a check image, creates a history entry for the comparison or sends a machine command.
 
 ## Timelapses
 

@@ -1,25 +1,6 @@
 //! Real JPEG captures, calibration storage and comparison through the workshop API.
+use super::plate_scene::{area, picture};
 use super::*;
-
-fn area() -> Value {
-    json!([[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]])
-}
-
-fn picture(scene: usize) -> Vec<u8> {
-    let image = image::RgbImage::from_fn(320, 200, |x, y| {
-        let level = (70 + x / 4) as u8;
-        match scene {
-            1 if (140..180).contains(&x) && (80..120).contains(&y) => image::Rgb([255, 12, 30]),
-            2 => image::Rgb([4; 3]),
-            _ => image::Rgb([level; 3]),
-        }
-    });
-    let mut bytes = vec![];
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 92)
-        .encode_image(&image)
-        .unwrap();
-    bytes
-}
 
 async fn fixture(db: &common::Database) -> (App, Uuid, Arc<AtomicUsize>) {
     let scene = Arc::new(AtomicUsize::new(0));
@@ -70,6 +51,45 @@ async fn post(endpoint: &str, settings: &Value, mut action: Value, expected: u16
 
 fn add(photo: &Value) -> Value {
     json!({"action":"add","token":photo["token"],"name":"Daylight","confirmed":true,"area":area()})
+}
+
+#[tokio::test]
+async fn automatic_checks_require_an_admin_and_saved_calibration_and_reset_on_removal() {
+    let db = common::database().await;
+    let (app, id, _) = fixture(&db).await;
+    let endpoint = url(&app, id);
+    let initial = get(&endpoint).await;
+    assert_eq!(initial["trigger"], "review");
+    assert_eq!(initial["pre_print_enabled"], false);
+    let enable = json!({"action":"automatic","enabled":true});
+    post(&endpoint, &initial, enable.clone(), 422).await;
+    let photo = post(&endpoint, &initial, json!({"action":"preview"}), 200).await;
+    let calibrated = post(&endpoint, &initial, add(&photo), 200).await;
+    let enabled = post(&endpoint, &calibrated, enable.clone(), 200).await;
+    assert_eq!(enabled["pre_print_enabled"], true);
+    assert_eq!(get(&endpoint).await, enabled);
+    let off = json!({"action":"automatic","enabled":false});
+    post(&endpoint, &calibrated, off.clone(), 409).await;
+    let disabled = post(&endpoint, &enabled, off, 200).await;
+    assert_eq!(disabled["pre_print_enabled"], false);
+    let enabled = post(&endpoint, &disabled, enable.clone(), 200).await;
+    let removed = post(
+        &endpoint,
+        &enabled,
+        json!({"action":"remove","id":enabled["references"][0]["id"]}),
+        200,
+    )
+    .await;
+    assert_eq!(removed["pre_print_enabled"], false);
+    post(&endpoint, &removed, enable.clone(), 422).await;
+    let photo = post(&endpoint, &removed, json!({"action":"preview"}), 200).await;
+    let calibrated = post(&endpoint, &removed, add(&photo), 200).await;
+    post(&endpoint, &calibrated, enable, 200).await;
+    assert_eq!(
+        edit(&app, id, json!({"camera_rotation":90})).await.status(),
+        204
+    );
+    assert_eq!(get(&endpoint).await["pre_print_enabled"], false);
 }
 
 #[tokio::test]
@@ -150,6 +170,9 @@ async fn only_admins_can_see_or_change_calibration_or_request_photos() {
         let client = common::client();
         for request in [
             client.get(&endpoint),
+            client
+                .post(&endpoint)
+                .json(&json!({"action":"automatic","enabled":true,"revision":initial["revision"]})),
             client
                 .post(&endpoint)
                 .json(&json!({"action":"preview","revision":initial["revision"]})),

@@ -1,6 +1,36 @@
 import { expect, type Page, test } from "@playwright/test";
 import { signIn } from "./sign-in";
 
+for (const width of [390, 1356]) {
+  test(`a preparation warning is advisory and only shown before layer one at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const printer = {
+      id: "atlas",
+      name: "Atlas",
+      model: { id: "bambu-x1c", name: "Bambu Lab X1 Carbon", protocol: "bambu", drawing: "enclosed" },
+      status: "connected",
+      job_state: "printing",
+      job_name: "Bracket.3mf",
+      toolheads: [],
+      details: { preparing: "Heating the bed", layer: 0, total_layers: 26, fans: [], units: [], nozzles: [] },
+      preparation_result: "change",
+    };
+    await page.route("**/api/printers/events", (route) => route.abort());
+    await page.route("**/api/printers", (route) => route.fulfill({ json: [printer] }));
+    await signIn(page);
+    const warning = page.getByRole("status", { name: "Automatic plate check" });
+    await expect(warning).toContainText("Possible obstruction");
+    await expect(warning).toContainText("Inspect in person when safe");
+    await expect(warning.getByRole("button")).toHaveCount(0);
+    await expect(page.getByText("Heating the bed")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    printer.details.layer = 1;
+    await page.reload();
+    await expect(page.getByRole("article", { name: "Atlas" })).toBeVisible();
+    await expect(warning).toHaveCount(0);
+  });
+}
+
 async function calibrate(page: Page) {
   await page.getByRole("button", { name: "Take new photo" }).click();
   const corner = page.getByRole("button", { name: "Corner 1", exact: true });
@@ -43,7 +73,13 @@ if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
     await page.reload();
     await page.getByRole("button", { name: "Actions for Plate fixture" }).click();
     await page.getByRole("link", { name: "Plate check" }).click();
+    const automatic = page.getByRole("checkbox", { name: "Check plate automatically before printing" });
+    await expect(automatic).toBeDisabled();
     await calibrate(page);
+    await expect(automatic).not.toBeChecked();
+    await automatic.click();
+    await expect(page.getByText("Automatic plate check setting saved.")).toBeVisible();
+    await expect(automatic).toBeChecked();
     await page.reload();
     await page.getByRole("button", { name: "Check now" }).click();
     // The generated pattern moves; the precise changed fraction depends on timing.
@@ -53,6 +89,7 @@ if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
     await page.getByRole("button", { name: "Changes", exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("button", { name: "Calibration", exact: true }).click();
+    await expect(automatic).toBeChecked();
     const remove = page.getByRole("button", { name: "Remove Daylight" });
     await remove.click();
     await page.getByRole("button", { name: "Confirm removal" }).click();
@@ -60,6 +97,8 @@ if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
     await expect(remove).toHaveCount(0);
     await page.reload();
     await expect(page.getByText("No empty references yet.")).toBeVisible();
+    await expect(automatic).not.toBeChecked();
+    await expect(automatic).toBeDisabled();
     await expect(remove).toHaveCount(0);
   });
 }

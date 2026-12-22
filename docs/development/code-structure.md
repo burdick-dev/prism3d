@@ -96,7 +96,9 @@ The server is grouped by domain, and each module has one job.
 
 `host/service` reads the bundle's existing deployment configuration and mounts the shell, shared Settings routes and proxy session checks using `prism3d-identity`. It has no dependency on printers: the bundle contributes app routes and the no-build workshop fallback, which reads printer records only after the Host admits the request. The `prism3d` binary still runs the shared migrations and starts the same workers in the same order. Printer handlers still use the existing session/grant checks, and standalone Filament still mounts identity directly. This is the bundle's internal wiring seam, not the caller or configuration contract from [#535](https://github.com/burdick-dev/prism3d/issues/535).
 
-`apps/printers/service` (`printer-service`) owns the fleet display and camera preference routes. The bundle registers their router with the existing `prism3d-identity` state; it doesn't pass the bundle's equipment state or put those routes behind the equipment guard. They still require a current signed-in profile and store the same fields in the bundle's `profiles` table. The live printer runtime stays in `prism3d` for now: its per-printer sessions still exchange staging and transfer results with the Production queue. No dispatch interface is introduced here.
+`apps/printers/service` (`printer-service`) loads the printer filament catalog and owns the reported slot and nozzle types it enriches. The bundle still selects the catalog path at startup and shares the loaded catalog between the fleet list and its change feed. The library does not select a database or admit those requests. It also owns the fleet display and camera preference routes, which use the existing `prism3d-identity` state and require a current profile independently of the equipment guard.
+
+The live printer runtime stays in `prism3d` for now. Its per-printer sessions still exchange staging and transfer results with the Production queue, and the bundle still owns the existing grant checks for equipment requests and long-lived streams.
 
 | Module | Owns |
 | --- | --- |
@@ -104,7 +106,7 @@ The server is grouped by domain, and each module has one job.
 | `error` | `ApiError`. A handler returns it instead of building a status, and every 500 is logged where it is created. |
 | `prism3d_host::pages` | The built shell, page admission and the Settings fallback. |
 | `prism3d_identity::sign_in` | The local host's passkeys, providers, login, profile grants and sign-in policy. Handlers use `prism3d_identity::Host`, never printer state. |
-| `printer_service` | Printers' profile-scoped fleet display and camera preferences. |
+| `printer_service` | The printer filament catalog and material readings; profile-scoped fleet display and camera preferences. |
 | `prism3d::printers` | The printer runtime: protocols, sessions, readings, and the equipment API. |
 | `production` | Grouped plate requests, queue progress and job reservations. No printer connections, machine history writes or direct access to Projects storage. |
 

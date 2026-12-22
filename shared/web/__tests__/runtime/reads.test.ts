@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { BrowserRuntime, installRuntime, runtimeFor } from "../../src/runtime";
+import { BrowserRuntime, installRuntime, RuntimeError, runtimeFor } from "../../src/runtime";
 import { alice, bob, fixture, machines, ReadFailure, reader, record, settle } from "./fixture";
 
 test("the host installs one runtime per document", () => {
@@ -10,6 +10,24 @@ test("the host installs one runtime per document", () => {
   expect(runtimeFor(first)).toBe(runtime);
   expect(() => installRuntime(first, { installed: [] })).toThrow(TypeError);
   expect(installRuntime(second, { installed: [] })).not.toBe(runtime);
+});
+
+test("places only installed publications and distinguishes missing assembly from an uninstalled app", async () => {
+  const item = document.createElement("div");
+  const installed = [{ id: "inventory", apiBase: "/api/inventory/" }];
+  const runtime = new BrowserRuntime({
+    installed,
+    placeElement: async (owner, tag) => {
+      if (owner !== "inventory" || tag !== "inventory-record") throw new Error("There is no publication");
+      return item;
+    },
+  });
+  expect(await runtime.place("inventory", "inventory-record")).toBe(item);
+  await expect(runtime.place("inventory", "inventory-missing")).rejects.toBeInstanceOf(Error);
+  await expect(runtime.place("printers", "printers-card")).rejects.toBeInstanceOf(RuntimeError);
+  await expect(new BrowserRuntime({ installed }).place("inventory", "inventory-record")).rejects.toBeInstanceOf(
+    TypeError,
+  );
 });
 
 test("a missing app starts neither a request nor a stream; an installed outage can retry", async () => {

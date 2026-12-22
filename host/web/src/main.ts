@@ -1,8 +1,8 @@
 import "@fontsource-variable/figtree";
+import { elementLoader } from "@prism3d/shared/elements";
 import { installRuntime } from "@prism3d/shared/runtime";
 import "@prism3d/shared/tokens.css";
 import type { PublishedApp, PublishedElement } from "../../../shared/web/src/manifest";
-import { elementLoader } from "./element-loader";
 import "./bare.css";
 
 declare const __BARE_APP__: PublishedApp;
@@ -41,7 +41,7 @@ function placement(publication: PublishedElement) {
 
 async function mount(publication: PublishedElement, show: HTMLButtonElement, outlet: HTMLElement) {
   try {
-    const element = await place(publication);
+    const element = await place({ ...publication, stylesheet: `./${publication.stylesheet}` });
     if (publication.tag === "sample-record") sample?.configureSample(element);
     outlet.append(element);
     show.disabled = false;

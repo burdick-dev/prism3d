@@ -225,7 +225,7 @@ text-assert crates/project-service/tests/three_mf.rs 1
 text-assert crates/project-service/tests/three_mf_metadata.rs 1
 text-assert e2e/discover-masonry.spec.ts 3
 text-assert e2e/filament-api.spec.ts 2
-text-assert e2e/filament.spec.ts 5
+text-assert e2e/filament.spec.ts 3
 text-assert e2e/my-designs.spec.ts 9
 text-assert e2e/navigation.spec.ts 3
 text-assert e2e/people.spec.ts 3
@@ -334,7 +334,7 @@ text-assert web/src/workshop/__tests__/prusa-links.test.tsx 1
 text-assert web/src/workshop/__tests__/prusa-snapshot.test.tsx 4
 text-assert web/src/workshop/__tests__/snapshot-urls.test.tsx 4
 text-assert web/src/workshop/__tests__/usb-camera.test.tsx 6
-text-assert web/src/workshop/card/__tests__/assign-dialog.test.tsx 3
+text-assert web/src/workshop/card/__tests__/assign-dialog.test.tsx 2
 text-assert web/src/workshop/card/__tests__/camera.test.tsx 7
 text-assert web/src/workshop/card/__tests__/fans.test.tsx 1
 text-assert web/src/workshop/card/__tests__/floating-camera.test.tsx 1

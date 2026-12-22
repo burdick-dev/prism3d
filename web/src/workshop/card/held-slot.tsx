@@ -69,6 +69,13 @@ function HeldTile({
     reload,
   } = lookup;
   const spool = answer.spool.state === "found" ? answer.spool.spool : null;
+  if (answer.spool.state === "not-installed") {
+    return (
+      <p className="holder-status" role="status" aria-label="Filament not installed">
+        Filament is not installed.
+      </p>
+    );
+  }
   if (!answer.place || (failed && !spool)) {
     return <UnreadHolder index={holder.index} checking={answer.spool.state === "reading"} reload={reload} />;
   }

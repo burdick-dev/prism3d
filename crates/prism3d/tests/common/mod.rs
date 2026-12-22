@@ -48,7 +48,7 @@ pub struct Options {
     pub sessions: Sessions,
     pub workshop_index: Option<String>,
     pub web_root: std::path::PathBuf,
-    pub filaments: Arc<prism3d::Catalog>,
+    pub filaments: Arc<printer_service::Catalog>,
     pub cameras: prism3d::Cameras,
     /// Serves the workshop at its bare IP address, where browsers offer no passkeys.
     pub bare_address: bool,

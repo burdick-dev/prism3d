@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use printer_service::Catalog;
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 use sqlx::postgres::PgPoolOptions;
@@ -17,7 +18,6 @@ use tokio::sync::broadcast;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::Catalog;
 use super::Sessions;
 use super::store;
 use super::view::PrinterView;

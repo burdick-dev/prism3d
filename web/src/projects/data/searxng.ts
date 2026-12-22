@@ -10,4 +10,5 @@ export function engineSetupIssue(catalog: SearxngEngines | null | undefined): Se
   if (!catalog) return;
   if (!catalog.selected.length) return "searxng_engines_required";
   if (missingEngines(catalog).length) return "searxng_engines_missing";
+  return undefined;
 }

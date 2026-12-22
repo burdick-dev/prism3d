@@ -84,7 +84,7 @@ export function useBambuEdit(printer: Printer) {
     const draft = scoped(printerDraft(form));
     // Do not submit the saved controls as a choice; a new connection without a choice starts in monitoring.
     const selected = choice ?? (connectionChanged(draft, binding) ? "monitoring_only" : undefined);
-    if (selected) draft.bambu_controls = selected;
+    if (selected) draft["bambu_controls"] = selected;
     return draft;
   }
 
@@ -170,9 +170,9 @@ const connectionFields = ["address", "serial", "token"];
 
 function connectionChanged(draft: PrinterDraft, saved: Pick<Printer, "address" | "serial">) {
   return (
-    String(draft.address).trim() !== saved.address ||
-    String(draft.serial ?? "").trim() !== (saved.serial ?? "") ||
-    String(draft.token ?? "").trim() !== ""
+    String(draft["address"]).trim() !== saved.address ||
+    String(draft["serial"] ?? "").trim() !== (saved.serial ?? "") ||
+    String(draft["token"] ?? "").trim() !== ""
   );
 }
 

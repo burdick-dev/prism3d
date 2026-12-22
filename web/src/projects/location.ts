@@ -87,7 +87,7 @@ export function useReturnFocus(point: ReturnPoint | undefined, ready: boolean) {
   useEffect(() => {
     if (!point || !ready) return;
     const links = document.querySelectorAll<HTMLAnchorElement>("main a[data-project-link]");
-    const link = Array.from(links).find((anchor) => anchor.dataset.projectLink === point.trigger);
+    const link = Array.from(links).find((anchor) => anchor.dataset["projectLink"] === point.trigger);
     if (!link) {
       document.querySelector<HTMLElement>("main [aria-current='page']")?.focus();
       return;

@@ -28,6 +28,7 @@ function accessMessage(printer: Printer) {
     case "monitoring_only":
       return printer.developer_mode === "off" ? bambuControlCopy.off : bambuControlCopy.unverified;
   }
+  return undefined;
 }
 
 export function MonitoringDetail({ detail, onEdit }: { detail: string; onEdit?: (() => void) | undefined }) {

@@ -62,6 +62,7 @@ function reasons(saved: Candidate, name: string, listing: string, hash?: string 
 function comparableFile(saved: Candidate[], file?: File) {
   if (!file) return;
   if (saved.some(({ size, sha256 }) => size === file.size && sha256)) return file;
+  return undefined;
 }
 
 /** Hints only: compare the original bytes and each save's own listing, including profile fragments. */

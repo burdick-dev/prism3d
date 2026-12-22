@@ -31,6 +31,7 @@ function rememberedAttempt(id: string, offer: string, attempt?: RecoveryAttempt)
   } catch {
     // If storage is blocked, the query cache still guards the current visit.
   }
+  return undefined;
 }
 
 function mergeRead(

@@ -11,6 +11,7 @@ function blockedReason(data: Calibration, hasDraft: boolean) {
   if (hasDraft) {
     return "Save or discard the calibration draft before changing this setting. Switch to Check plate and back to discard it.";
   }
+  return undefined;
 }
 
 export function AutomaticCheck({

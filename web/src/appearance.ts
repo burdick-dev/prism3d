@@ -15,7 +15,7 @@ export function readAppearance(): Appearance {
 }
 
 function applyAppearance() {
-  document.documentElement.dataset.colorScheme = colorScheme(appearance, systemDark.matches);
+  document.documentElement.dataset["colorScheme"] = colorScheme(appearance, systemDark.matches);
 }
 
 export function startAppearance() {

@@ -99,7 +99,7 @@ test("opening the filament app signed out goes through sign-in and back", async 
   const search = "/filament/catalog?q=bambu+basic&material=PLA";
   const answer = await visit.request.get(search, { maxRedirects: 0 });
   expect(answer.status()).toBe(302);
-  expect(answer.headers().location).toBe(`/login/return${search}`);
+  expect(answer.headers()["location"]).toBe(`/login/return${search}`);
   await visit.goto(search);
   await visit.getByRole("link", { name: "Continue with Sandbox" }).click();
   await expect(visit).toHaveURL(/\/filament\/catalog\?q=bambu\+basic&material=PLA$/);

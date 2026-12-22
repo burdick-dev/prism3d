@@ -142,6 +142,7 @@ export function useChange() {
       },
       onError: (error) => {
         if (error instanceof Conflict) return refreshLibrary();
+        return undefined;
       },
       onSuccess: refreshLibrary,
     },

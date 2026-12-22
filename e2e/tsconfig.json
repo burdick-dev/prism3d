@@ -6,6 +6,8 @@
     "strict": true,
     "noImplicitOverride": true,
     "exactOptionalPropertyTypes": true,
+    "noImplicitReturns": true,
+    "noPropertyAccessFromIndexSignature": true,
     "noEmit": true,
     "skipLibCheck": true,
     "types": ["node"]

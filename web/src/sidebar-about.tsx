@@ -12,10 +12,10 @@ type Build = {
 };
 
 const installedBuild: Build = {
-  version: import.meta.env.VITE_PRISM3D_VERSION,
-  revision: import.meta.env.VITE_PRISM3D_BUILD,
-  published: import.meta.env.VITE_PRISM3D_PUBLISHED === "true",
-  releaseTag: import.meta.env.VITE_PRISM3D_RELEASE_TAG,
+  version: import.meta.env["VITE_PRISM3D_VERSION"],
+  revision: import.meta.env["VITE_PRISM3D_BUILD"],
+  published: import.meta.env["VITE_PRISM3D_PUBLISHED"] === "true",
+  releaseTag: import.meta.env["VITE_PRISM3D_RELEASE_TAG"],
 };
 
 export function SidebarAbout({ build = installedBuild, filament = false }: { build?: Build; filament?: boolean }) {

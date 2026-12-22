@@ -24,13 +24,13 @@ const inventory = (
 );
 
 beforeEach(() => {
-  document.documentElement.dataset.filamentHost = "home-assistant";
-  document.documentElement.dataset.ingressPath = prefix;
+  document.documentElement.dataset["filamentHost"] = "home-assistant";
+  document.documentElement.dataset["ingressPath"] = prefix;
 });
 
 afterEach(() => {
-  delete document.documentElement.dataset.filamentHost;
-  delete document.documentElement.dataset.ingressPath;
+  delete document.documentElement.dataset["filamentHost"];
+  delete document.documentElement.dataset["ingressPath"];
 });
 
 const link = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
@@ -92,7 +92,7 @@ test("only the declared host and exact path segments select the ingress mount", 
   window.history.replaceState(null, "", `${prefix}2${path}`);
   expect(appPath()).toBe(`${prefix}2${path}`);
   expect(appHref(`${prefix}2${path}`)).toBe(`${prefix}${prefix}2${path}`);
-  document.documentElement.dataset.filamentHost = "standalone";
+  document.documentElement.dataset["filamentHost"] = "standalone";
   window.history.replaceState(null, "", prefix + href);
   expect(isIngress()).toBe(false);
   expect(appPath()).toBe(prefix + path);

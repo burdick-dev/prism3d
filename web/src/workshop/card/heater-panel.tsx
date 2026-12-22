@@ -99,6 +99,7 @@ function activeBadge({ several, active, activeKnown }: Reading) {
 /** Hardware support, independent of whether the person can send a command. */
 function settableHeater(printer: Printer, heater: Reading["heater"]) {
   if (heater && printer.settable?.includes(heater)) return heater;
+  return undefined;
 }
 
 /** Keep the existing disclosure only when it has details or a temperature setter. */
@@ -140,6 +141,7 @@ function chamberDuct(
   onSet: HeaterActions["onSetAirDuct"],
 ) {
   if (series === "Chamber" && (monitoring || onSet)) return printer.details?.air_duct;
+  return undefined;
 }
 
 function temperatureSetter({

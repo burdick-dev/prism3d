@@ -19,7 +19,7 @@ export async function signInWithPasskey(credentials: Prompt = navigator.credenti
     credentials.get({
       publicKey: {
         ...(publicKey as unknown as PublicKeyCredentialRequestOptions),
-        challenge: bytes(publicKey.challenge),
+        challenge: bytes(publicKey["challenge"]),
         allowCredentials: [],
       },
     }),
@@ -45,15 +45,15 @@ export function addPasskey(code: string, credentials: Prompt = navigator.credent
 async function register(path: string, body: Json, credentials: Prompt): Promise<PasskeyResult> {
   const options = await postJson(`${path}/options`, body);
   const publicKey = optionsOf(options);
-  const user = publicKey?.user;
+  const user = publicKey?.["user"];
   if (!publicKey || !isJson(user)) return refused(options.body);
   const credential = await ask(() =>
     credentials.create({
       publicKey: {
         ...(publicKey as unknown as PublicKeyCredentialCreationOptions),
-        challenge: bytes(publicKey.challenge),
-        user: { ...(user as unknown as PublicKeyCredentialUserEntity), id: bytes(user.id) },
-        excludeCredentials: descriptors(publicKey.excludeCredentials),
+        challenge: bytes(publicKey["challenge"]),
+        user: { ...(user as unknown as PublicKeyCredentialUserEntity), id: bytes(user["id"]) },
+        excludeCredentials: descriptors(publicKey["excludeCredentials"]),
       },
     }),
   );
@@ -63,7 +63,7 @@ async function register(path: string, body: Json, credentials: Prompt): Promise<
 
 /** The options a successful answer carries, or null when it carries none, as from a proxy's page. */
 function optionsOf(answer: { ok: boolean; body: Json }): Json | null {
-  const publicKey = answer.body.publicKey;
+  const publicKey = answer.body["publicKey"];
   return answer.ok && isJson(publicKey) ? publicKey : null;
 }
 
@@ -72,7 +72,7 @@ function descriptors(value: unknown): PublicKeyCredentialDescriptor[] {
   if (!Array.isArray(value)) return [];
   return value
     .filter(isJson)
-    .map((held) => ({ ...(held as unknown as PublicKeyCredentialDescriptor), id: bytes(held.id) }));
+    .map((held) => ({ ...(held as unknown as PublicKeyCredentialDescriptor), id: bytes(held["id"]) }));
 }
 
 function isJson(value: unknown): value is Json {
@@ -154,7 +154,7 @@ function finish(result: { ok: boolean; body: Json }): PasskeyResult {
 }
 
 function refused(body: Json): PasskeyResult {
-  return { kind: "refused", error: typeof body.error === "string" ? body.error : "unavailable" };
+  return { kind: "refused", error: typeof body["error"] === "string" ? body["error"] : "unavailable" };
 }
 
 export function bytes(value: unknown): Uint8Array<ArrayBuffer> {

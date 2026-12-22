@@ -9,6 +9,7 @@ const maxInputs = 32;
 function inputProblem(tool: string, settings: string) {
   if ([...tool].length > 120) return "Use up to 120 characters for the tool.";
   if ([...settings].length > 1024) return "Use up to 1024 characters for settings.";
+  return undefined;
 }
 
 function selectedInputs(revision_ids: string[], tool: string, settings: string) {

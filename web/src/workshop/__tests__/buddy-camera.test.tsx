@@ -110,15 +110,15 @@ test("a non-admin can edit the printer labels but cannot configure or forget its
 
 // Like camera.test.tsx, stop at the socket handshake: no codec, video or camera connection.
 const scope = globalThis as unknown as Record<string, unknown>;
-const browser = { WebSocket: scope.WebSocket, MediaSource: scope.MediaSource };
+const browser = { WebSocket: scope["WebSocket"], MediaSource: scope["MediaSource"] };
 afterEach(() => {
   Object.assign(scope, browser);
 });
 
 function watch(shared: ReturnType<typeof printer>[]) {
   const sockets: { url: string; closed: boolean }[] = [];
-  scope.MediaSource = class {};
-  scope.WebSocket = class {
+  scope["MediaSource"] = class {};
+  scope["WebSocket"] = class {
     closed = false;
     constructor(readonly url: string) {
       sockets.push(this);

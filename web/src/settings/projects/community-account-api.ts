@@ -62,4 +62,5 @@ export async function updateCommunityAccount({ action, revision }: Change) {
   });
   if (action === "connect") return readAuthorization(response);
   if (response.status !== 204) throw new AccountError(response.status);
+  return undefined;
 }

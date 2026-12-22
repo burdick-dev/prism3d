@@ -43,6 +43,7 @@ async function complete(request: IncomingMessage, response: ServerResponse) {
   if (model === "first") return response.writeHead(503).end("{}");
   if (model !== "second") return response.writeHead(404).end("{}");
   response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(found) } }] }));
+  return undefined;
 }
 
 createServer((request, response) => {
@@ -53,4 +54,5 @@ createServer((request, response) => {
     return complete(request, response).catch(() => response.writeHead(400).end("{}"));
   }
   response.writeHead(404).end();
+  return undefined;
 }).listen(11434, "0.0.0.0");

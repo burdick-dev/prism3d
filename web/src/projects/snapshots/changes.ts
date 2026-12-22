@@ -34,6 +34,7 @@ function process(input: Derivation | null) {
 function groupChange(before: File, after: File) {
   if (before.model_id !== after.model_id) return "model assignment";
   if (before.group !== after.group) return "model renamed";
+  return undefined;
 }
 
 function reasons(before: File, after: File) {
@@ -52,6 +53,7 @@ function describe(file: File) {
 function changedFile(before: File, after: File) {
   const changes = reasons(before, after);
   if (changes.length) return `Changed: ${describe(before)} → ${describe(after)} (${changes.join(", ")})`;
+  return undefined;
 }
 
 function fileChange(before?: File, after?: File) {
@@ -64,6 +66,7 @@ function modelChange(before?: string, after?: string) {
   if (!after) return `Removed model: ${before}`;
   if (!before) return `Added model: ${after}`;
   if (before !== after) return `Changed model: ${before} → ${after}`;
+  return undefined;
 }
 
 function compare<T>(before: Map<string, T>, after: Map<string, T>, change: (a?: T, b?: T) => string | undefined) {

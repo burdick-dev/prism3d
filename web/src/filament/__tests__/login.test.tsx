@@ -8,8 +8,8 @@ import { shelf, spool12 } from "./spool-fixtures";
 const spool = "/filament/spools/K7Q2M?from=label";
 
 afterEach(() => {
-  delete document.documentElement.dataset.filamentHost;
-  delete document.documentElement.dataset.ingressPath;
+  delete document.documentElement.dataset["filamentHost"];
+  delete document.documentElement.dataset["ingressPath"];
 });
 
 function openHost() {
@@ -21,14 +21,14 @@ function openHost() {
 }
 
 function standalone() {
-  document.documentElement.dataset.filamentHost = "standalone";
+  document.documentElement.dataset["filamentHost"] = "standalone";
   return openHost();
 }
 
 test("retrying the ingress root opens inventory, but expiry clears it even from the next loading state", async () => {
   const prefix = "/api/hassio_ingress/opaque";
-  document.documentElement.dataset.filamentHost = "home-assistant";
-  document.documentElement.dataset.ingressPath = prefix;
+  document.documentElement.dataset["filamentHost"] = "home-assistant";
+  document.documentElement.dataset["ingressPath"] = prefix;
   window.history.replaceState(null, "", `${prefix}/`);
   const permissions = `GET ${prefix}/api/session/permissions`;
   const member = { role: "member", profile: "ada", version: 0, printer_ids: [] };

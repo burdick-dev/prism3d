@@ -20,13 +20,13 @@ const denied = "You don't have access to Filament";
 const unavailable = "Filament can't check your access right now";
 
 afterEach(() => {
-  delete document.documentElement.dataset.filamentHost;
-  delete document.documentElement.dataset.ingressPath;
+  delete document.documentElement.dataset["filamentHost"];
+  delete document.documentElement.dataset["ingressPath"];
 });
 
 function open(path = "/settings", person: unknown = member) {
-  document.documentElement.dataset.filamentHost = "home-assistant";
-  document.documentElement.dataset.ingressPath = prefix;
+  document.documentElement.dataset["filamentHost"] = "home-assistant";
+  document.documentElement.dataset["ingressPath"] = prefix;
   window.history.replaceState(null, "", prefix + path);
   const api = fakeApi({
     [permissions]: { body: person },

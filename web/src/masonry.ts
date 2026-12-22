@@ -44,7 +44,7 @@ export function useMasonry(grid: RefObject<HTMLElement | null>, key: string) {
         card.style.gridColumn = String(slot.column + 1);
         card.style.gridRow = `${Math.round(slot.top) + 1} / span ${Math.max(1, Math.ceil(card.offsetHeight))}`;
       });
-      element.dataset.packed = "";
+      element.dataset["packed"] = "";
     };
     arrange();
     const observer = new ResizeObserver(arrange);
@@ -58,7 +58,7 @@ export function useMasonry(grid: RefObject<HTMLElement | null>, key: string) {
 }
 
 function unpack(element: HTMLElement, cards: HTMLElement[]) {
-  delete element.dataset.packed;
+  delete element.dataset["packed"];
   for (const card of cards) {
     card.style.gridColumn = "";
     card.style.gridRow = "";

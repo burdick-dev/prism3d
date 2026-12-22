@@ -21,6 +21,7 @@ function linkedFile({ kind, id }: NonNullable<Fragment>, files: ProjectFile[]) {
   // A model needs its whole group, and a missing save must not leave
   // another file selected as if it were the requested revision.
   if (kind === "revision") return revisionFile(files, id)?.id;
+  return undefined;
 }
 
 // A model or revision may be hidden by the current selection or filters.

@@ -32,14 +32,14 @@ describe("the add printer form", () => {
   test("Moonraker defaults to Automatic and only asks for a URL in Custom", async () => {
     const user = userEvent.setup();
     render(<AddPrinter models={[u1Model]} notice={null} onCancel={noop} onSubmit={noop} />);
-    expect(posted().camera_source).toBe("automatic");
+    expect(posted()["camera_source"]).toBe("automatic");
     expect(screen.queryByRole("radio", { name: "A specific camera" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Show preview" })).toBeNull();
     await user.click(screen.getByRole("radio", { name: "Custom URL" }));
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: /Camera URL/ }).required).toBe(true);
     await user.click(screen.getByRole("radio", { name: "Disabled" }));
-    expect(posted().camera_source).toBe("disabled");
-    expect(posted().camera).toBeUndefined();
+    expect(posted()["camera_source"]).toBe("disabled");
+    expect(posted()["camera"]).toBeUndefined();
   });
 
   test("accepts at most 80 characters in Location", async () => {
@@ -134,12 +134,12 @@ describe("the printer type decides the fields and the models", () => {
     expect(description(key)).toContain(
       "If the address changes, enter the PrusaLink API key again or forget the saved key.",
     );
-    expect(posted().forget_token).toBeUndefined();
+    expect(posted()["forget_token"]).toBeUndefined();
     await user.click(screen.getByRole("button", { name: "Forget the saved key" }));
-    expect(posted().forget_token).toBe("1");
+    expect(posted()["forget_token"]).toBe("1");
     expect(key.getAttribute("placeholder")).toBe("");
     await user.click(screen.getByRole("button", { name: "Keep it" }));
-    expect(posted().forget_token).toBeUndefined();
+    expect(posted()["forget_token"]).toBeUndefined();
   });
 });
 
@@ -160,11 +160,11 @@ describe("the edit printer form", () => {
     const key = screen.getByLabelText("API key (optional)");
     expect(key.getAttribute("placeholder")).toBe("A key is saved");
     expect(description(key)).toBe("Leave empty to keep the saved key, or enter a new one.");
-    expect(posted().forget_token).toBeUndefined();
+    expect(posted()["forget_token"]).toBeUndefined();
     await user.click(screen.getByRole("button", { name: "Forget the saved key" }));
-    expect(posted().forget_token).toBe("1");
+    expect(posted()["forget_token"]).toBe("1");
     await user.click(screen.getByRole("button", { name: "Keep it" }));
-    expect(posted().forget_token).toBeUndefined();
+    expect(posted()["forget_token"]).toBeUndefined();
   });
 
   test("offers no forget link when no key is saved", () => {
@@ -176,6 +176,6 @@ describe("the edit printer form", () => {
   test("still posts the printer's model when the model list could not be loaded", () => {
     edit({}, []);
     expect(screen.queryByRole("combobox", { name: "Model" })).toBeNull();
-    expect(posted().model).toBe("snapmaker-u1");
+    expect(posted()["model"]).toBe("snapmaker-u1");
   });
 });

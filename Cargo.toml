@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/prism3d", "crates/identity", "crates/ai", "crates/home-assistant", "crates/filament", "crates/filament-service", "crates/project-service", "crates/contracts", "crates/test-support"]
+members = ["crates/prism3d", "crates/identity", "crates/ai", "crates/home-assistant", "crates/filament", "crates/filament-service", "crates/project-service", "crates/contracts", "crates/test-support", "crates/observations-bench"]
 
 [workspace.package]
 edition = "2024"

@@ -7,6 +7,8 @@ web/dist/
 web/dist-filament/
 web/dist-projects/
 web/dist-projects-standalone/
+apps/*/web/dist/
+host/web/dist/
 e2e/node_modules/
 e2e/server/node_modules/
 e2e/test-results/

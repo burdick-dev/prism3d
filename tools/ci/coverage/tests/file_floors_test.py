@@ -18,13 +18,15 @@ from tools.ci.coverage.file_floors import (
     Totals,
     changed_sources,
     file_coverage,
+    glob_pattern,
     needs_baseline,
     pr_sources,
     report_file_coverage,
 )
 from tools.process import ROOT, output
 
-IGNORE = parse_settings(json.loads(output(["yq", "-o=json", ".", ROOT / "codecov.yml"]))).ignore
+CODECOV = json.loads(output(["yq", "-o=json", ".", ROOT / "codecov.yml"]))
+IGNORE = parse_settings(CODECOV).ignore
 PATH = "crates/prism3d/src/pages.rs"
 WEB = "web/src/new screen.tsx"
 ADDED = Change(PATH)
@@ -125,6 +127,27 @@ class FileFloors(unittest.TestCase):
     def test_an_added_file_has_no_previous_path(self) -> None:
         self.assertEqual(changed_sources(f"A\0{PATH}\0M\0{WEB}\0", IGNORE), [ADDED, Change(WEB, WEB)])
 
+    def test_app_host_and_shared_sources_are_production(self) -> None:
+        paths = [
+            "apps/sample/web/src/elements/record/record.ts",
+            "host/web/src/session.ts",
+            "shared/web/src/config.ts",
+        ]
+        diff = "".join(f"A\0{name}\0" for name in paths)
+        self.assertEqual(changed_sources(diff, IGNORE), [Change(name) for name in paths])
+
+    def test_the_codecov_web_flag_keeps_nested_app_sources_and_not_an_app_service(self) -> None:
+        # Codecov reads a path without a wildcard as a prefix, and one with a wildcard against the whole path.
+        paths = [path if "*" in path else f"{path}**" for path in CODECOV["flags"]["web"]["paths"]]
+        flagged = [glob_pattern(path) for path in paths]
+
+        def kept(path: str) -> bool:
+            return any(pattern.fullmatch(path) for pattern in flagged)
+
+        self.assertTrue(kept("apps/sample/web/src/elements/record/record.ts"))
+        self.assertTrue(kept("web/src/workshop/card.tsx"))
+        self.assertFalse(kept("apps/filament/service/src/lib.rs"))
+
     def test_tests_declarations_entry_points_other_files_and_codecov_ignores_are_not_production(self) -> None:
         skipped = [
             "crates/filament/tests/inventory.rs",
@@ -138,6 +161,10 @@ class FileFloors(unittest.TestCase):
             "web/src/filament/main.tsx",
             "web/src/vite-env.d.ts",
             "web/src/layout.css",
+            "apps/sample/web/src/elements/record/__tests__/record.test.ts",
+            "apps/sample/web/vite.config.ts",
+            "host/web/src/main.ts",
+            "shared/web/src/sample-api.d.ts",
             "e2e/workshop.spec.ts",
             "scripts/codecov.ts",
         ]

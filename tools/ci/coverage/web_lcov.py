@@ -1,28 +1,25 @@
 """Complete the web app's LCOV report.
 
 `bun test --coverage` reports only the files a test imports, so a screen with no test would not
-count against coverage at all. This rewrites the report's paths from the web directory to the
-repository root, and adds every untested source file with each code line at zero hits.
+count against coverage at all. This rewrites the first report's paths from the web directory to the
+repository root, appends the Lit elements' report when one is named, and adds every untested source
+file with each code line at zero hits.
 
-    python3 -m tools.ci.coverage.web_lcov web/coverage/lcov.info
+    python3 -m tools.ci.coverage.web_lcov web/coverage/lcov.info [coverage/lcov.info]
 """
 
-import posixpath
 import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.process import exit_status
+from tools.ci.coverage.file_floors import WEB_SOURCE_ROOTS, web_source
+from tools.process import ToolError, exit_status
 
-WEB_ROOT = "web"
-SOURCE_ROOT = "web/src"
-
-_SOURCE = re.compile(r"\.(ts|tsx)$")
-_TEST = re.compile(r"\.(test|d)\.(ts|tsx)$")
 _CLOSING = re.compile(r"[}\])];?,?")
-_OUTSIDE_WEB = re.compile(r"^SF:(?!web/)(.*)$", re.MULTILINE)
+# `bun test` in `web/` names its files from there. The elements' report is already rooted at the repository.
+_FROM_WEB = re.compile(r"^SF:(src/.*)$", re.MULTILINE)
 _SOURCE_FILE = re.compile(r"^SF:(.*)$", re.MULTILINE)
 
 
@@ -59,13 +56,6 @@ def parse_lcov(text: str) -> list[Record]:
     return records
 
 
-def is_source(path: str) -> bool:
-    """A production source file. Not a test, test helper, type declaration or `main.tsx`, which only mounts the app."""
-    name = posixpath.basename(path)
-    test_support = _TEST.search(name) is not None or name == "main.tsx" or "/__tests__/" in path
-    return _SOURCE.search(name) is not None and not test_support
-
-
 def code_lines(source: str) -> list[int]:
     """Lines that hold code: not blank, not only a comment, not only a closing brace."""
     lines: list[int] = []
@@ -86,24 +76,34 @@ def untested(path: str, source: str) -> str:
     return "\n".join([f"SF:{path}", *(f"DA:{line},0" for line in lines), f"LF:{len(lines)}", "LH:0", "end_of_record"])
 
 
-def complete(report: str, sources: Mapping[str, str]) -> Completed:
-    """Root the measured paths at the repository and add each unmeasured source file at zero."""
-    measured = _OUTSIDE_WEB.sub(lambda match: "SF:" + posixpath.normpath(f"{WEB_ROOT}/{match.group(1)}"), report)
+def complete(report: str, sources: Mapping[str, str], elements: str | None = None) -> Completed:
+    """Root the measured paths at the repository, append the elements' report, and add each unmeasured file at zero."""
+    measured = _FROM_WEB.sub(lambda match: f"SF:web/{match.group(1)}", report)
+    if elements is not None:
+        measured = f"{measured.rstrip()}\n{elements}"
     covered = set(_SOURCE_FILE.findall(measured))
     missing = tuple(path for path in sources if path not in covered)
     text = "\n".join([measured.rstrip(), *(untested(path, sources[path]) for path in missing)]) + "\n"
     return Completed(text, missing)
 
 
-def source_files(root: Path = Path(SOURCE_ROOT)) -> dict[str, str]:
-    """Read every production source file under the web app, keyed by its path from the repository root."""
-    paths = sorted(path.as_posix() for path in root.rglob("*") if path.is_file())
-    return {path: Path(path).read_text(encoding="utf-8") for path in paths if is_source(path)}
+def source_files(root: Path = Path()) -> dict[str, str]:
+    """Read every production web source file, keyed by its path from the repository root."""
+    files = (
+        path for pattern in WEB_SOURCE_ROOTS for source in sorted(root.glob(pattern)) for path in source.rglob("*")
+    )
+    paths = sorted(path.relative_to(root).as_posix() for path in files if path.is_file())
+    return {path: (root / path).read_text(encoding="utf-8") for path in paths if web_source(path)}
 
 
-def rewrite(report: Path) -> None:
-    """Complete the report in place and name each file counted at zero."""
-    completed = complete(report.read_text(encoding="utf-8"), source_files())
+def rewrite(report: Path, elements: Path | None = None) -> None:
+    """Complete the report in place and name each file counted at zero. A named report that is absent is refused."""
+    try:
+        extra = None if elements is None else elements.read_text(encoding="utf-8")
+        measured = report.read_text(encoding="utf-8")
+    except OSError as error:
+        raise ToolError(f"cannot read {error.filename}") from error
+    completed = complete(measured, source_files(), extra)
     report.write_text(completed.text, encoding="utf-8")
     for path in completed.missing:
         print(f"no test imports {path}; counted at 0%")
@@ -112,7 +112,8 @@ def rewrite(report: Path) -> None:
 def main(argv: Sequence[str]) -> int:
     """Return the exit status for the command line."""
     report = Path(argv[0]) if argv else Path("web/coverage/lcov.info")
-    return exit_status(lambda: rewrite(report))
+    elements = Path(argv[1]) if len(argv) > 1 else None
+    return exit_status(lambda: rewrite(report, elements))
 
 
 if __name__ == "__main__":

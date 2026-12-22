@@ -65,7 +65,12 @@ TARGET = Totals(hits=95, lines=100)
 
 _RUST_SOURCE = re.compile(r"crates/[^/]+/src/.*\.rs", re.DOTALL)
 _RUST_TEST = re.compile(r"[/_]tests(?:\.rs$|/)")
-_WEB_SOURCE = re.compile(r"web/src/.*\.tsx?", re.DOTALL)
+# The web source roots: the first apps, then each app's own, the host's and the shared library's.
+WEB_SOURCE_ROOTS = ("web/src", "apps/*/web/src", "host/web/src", "shared/web/src")
+_WEB_SOURCE = re.compile(r"(?:web|apps/[^/]+/web|host/web|shared/web)/src/.*\.tsx?", re.DOTALL)
+_WEB_TEST = re.compile(r"\.(?:test|d)\.tsx?$")
+# Entry points only mount an app; the Playwright scenarios run them.
+_WEB_ENTRY = re.compile(r"/main\.tsx$|^host/web/src/main\.ts$")
 
 
 def glob_pattern(glob: str) -> re.Pattern[str]:
@@ -91,18 +96,19 @@ def glob_pattern(glob: str) -> re.Pattern[str]:
     return re.compile("".join(parts), re.DOTALL)
 
 
+def web_source(path: str) -> bool:
+    """A production web source file: not a test, test helper, type declaration or entry point."""
+    support = "/__tests__/" in path or _WEB_TEST.search(path) is not None or _WEB_ENTRY.search(path) is not None
+    return _WEB_SOURCE.fullmatch(path) is not None and not support
+
+
 def _production(path: str, ignored: Sequence[re.Pattern[str]]) -> bool:
     """Match the production sources instrumented by cargo-llvm-cov and the web LCOV completion."""
     if any(pattern.fullmatch(path) for pattern in ignored):
         return False
     if _RUST_SOURCE.fullmatch(path):
         return _RUST_TEST.search(path) is None
-    return (
-        _WEB_SOURCE.fullmatch(path) is not None
-        and "/__tests__/" not in path
-        and not path.endswith(".d.ts")
-        and not path.endswith("/main.tsx")
-    )
+    return web_source(path)
 
 
 def changed_sources(diff: str, ignore: Sequence[str]) -> list[Change]:

@@ -21,6 +21,18 @@ DOCUMENTATION = (
     ".github/CODEOWNERS",
     "*.md",
 )
+WEB = (
+    "web/*",
+    "apps/*/web/*",
+    "host/web/*",
+    "shared/web/*",
+    "package.json",
+    "bun.lock",
+    "biome.json",
+    "e2e/bare-host.*.ts",
+    "tools/ci/coverage/web_lcov.py",
+    "tools/ci/lit_build.py",
+)
 BOTH = (".github/workflows/*", ".github/actions/publish-coverage/*", "codecov.yml")
 EVERYTHING = None
 
@@ -42,7 +54,7 @@ def suites(path: str) -> Selection:
     """The suites one changed path selects."""
     if matches(path, DOCUMENTATION):
         return Selection(rust=False, web=False)
-    if path.startswith("web/"):
+    if matches(path, WEB):
         return Selection(rust=False, web=True)
     return Selection(rust=True, web=matches(path, BOTH))
 
@@ -50,8 +62,8 @@ def suites(path: str) -> Selection:
 def select(changed: Sequence[str] | None) -> Selection:
     """Select suites for the changed paths. No base, or an empty diff, selects both.
 
-    Documentation selects nothing. `web/` selects web. Workflows, the coverage action and
-    codecov.yml select both. Any other file selects Rust.
+    Documentation selects nothing. The web sources, their build settings and their tooling select
+    web. Workflows, the coverage action and codecov.yml select both. Any other file selects Rust.
     """
     paths = [path for path in changed or () if path]
     if changed is EVERYTHING or not paths:

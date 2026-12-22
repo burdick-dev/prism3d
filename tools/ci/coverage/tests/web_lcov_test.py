@@ -1,10 +1,11 @@
 import os
 import unittest
-from contextlib import chdir, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.ci.coverage.web_lcov import Record, code_lines, complete, is_source, main, parse_lcov
+from tools.ci.coverage.file_floors import web_source
+from tools.ci.coverage.web_lcov import Record, code_lines, complete, main, parse_lcov
 
 MEASURED = "SF:src/card.tsx\nDA:1,4\nDA:2,0\nLF:2\nLH:1\nend_of_record\n"
 SCREEN = "import { x } from './x';\n\n// a comment\nexport function Screen() {\n  return x;\n}\n"
@@ -45,8 +46,8 @@ class WebLcov(unittest.TestCase):
         self.assertEqual(code_lines('const all = "src/**/*.ts";\nrun();'), [1, 2])
 
     def test_tests_test_helpers_entry_points_and_other_files_are_not_sources(self) -> None:
-        self.assertTrue(is_source("web/src/workshop/card.tsx"))
-        self.assertTrue(is_source("web/src/api.ts"))
+        self.assertTrue(web_source("web/src/workshop/card.tsx"))
+        self.assertTrue(web_source("web/src/api.ts"))
         for path in [
             "web/src/card.test.tsx",
             "web/src/api.test.ts",
@@ -56,7 +57,39 @@ class WebLcov(unittest.TestCase):
             "web/src/styles.css",
         ]:
             with self.subTest(path=path):
-                self.assertFalse(is_source(path))
+                self.assertFalse(web_source(path))
+
+    def test_both_layouts_are_assembled_and_an_unmeasured_element_is_counted_at_zero(self) -> None:
+        app = "apps/sample/web/src/elements"
+        with TemporaryDirectory() as directory, chdir(directory):
+            for path, text in {
+                "web/src/old.ts": "export const ready = 1;\n",
+                f"{app}/measured.ts": "export const ready = 2;\n",
+                f"{app}/unmeasured.ts": "// No test imports this file.\nexport const ready = 3;\n",
+                "host/web/src/main.ts": "mount();\n",
+                "legacy.info": "SF:src/old.ts\nDA:1,2\nLF:1\nLH:1\nend_of_record\n",
+                "elements.info": f"SF:{app}/measured.ts\nDA:1,3\nLF:1\nLH:1\nend_of_record\n",
+            }.items():
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+                Path(path).write_text(text, encoding="utf-8")
+            with Path(os.devnull).open("w", encoding="utf-8") as quiet, redirect_stdout(quiet):
+                self.assertEqual(main(["legacy.info", "elements.info"]), 0)
+            self.assertEqual(
+                parse_lcov(Path("legacy.info").read_text(encoding="utf-8")),
+                [
+                    Record("web/src/old.ts", ((1, 2),)),
+                    Record(f"{app}/measured.ts", ((1, 3),)),
+                    Record(f"{app}/unmeasured.ts", ((2, 0),)),
+                ],
+            )
+
+    def test_a_named_elements_report_that_is_absent_is_refused_and_the_report_is_left_alone(self) -> None:
+        original = "SF:src/old.ts\nDA:1,2\nLF:1\nLH:1\nend_of_record\n"
+        with TemporaryDirectory() as directory, chdir(directory):
+            Path("legacy.info").write_text(original, encoding="utf-8")
+            with Path(os.devnull).open("w", encoding="utf-8") as quiet, redirect_stderr(quiet):
+                self.assertEqual(main(["legacy.info", "missing.info"]), 1)
+            self.assertEqual(Path("legacy.info").read_text(encoding="utf-8"), original)
 
     def test_the_report_is_completed_in_place_from_the_web_sources_on_disk(self) -> None:
         with TemporaryDirectory() as directory, chdir(directory):

@@ -46,7 +46,12 @@ CLIPPY_RULES = frozenset(
 )
 
 # The longest a source file may be. Tests are exempt.
-LINE_LIMITS = (("crates/*/src/*.rs", 400), ("web/src/*.ts", 250), ("web/src/*.tsx", 250), ("web/src/*.css", 300))
+WEB_ROOTS = ("web/src", "apps/*/web", "host/web", "shared/web")
+WEB_LIMITS = ((".ts", 250), (".tsx", 250), (".css", 300))
+LINE_LIMITS = (
+    ("crates/*/src/*.rs", 400),
+    *((f"{root}/*{extension}", lines) for root in WEB_ROOTS for extension, lines in WEB_LIMITS),
+)
 TEST_PATHS = ("*/tests/*", "*/__tests__/*", "*.test.ts", "*.test.tsx", "*.spec.ts", "*tests.rs", "*_test.rs")
 
 # A comment with this marker and a reason exempts the line: the two cases testing.md allows.
@@ -149,7 +154,7 @@ def measure_clippy(messages: Iterable[str]) -> dict[Key, int]:
 
 def tracked_sources() -> Iterable[tuple[str, str]]:
     """Yield every tracked Rust, TypeScript and CSS source with its text."""
-    patterns = ["crates/*.rs", "web/src/*.ts", "web/src/*.tsx", "web/src/*.css", "e2e/*.ts"]
+    patterns = ["crates/*.rs", "e2e/*.ts", *(pattern for pattern, _ in LINE_LIMITS[1:])]
     listed = subprocess.run(["git", "ls-files", "-z", *patterns], cwd=ROOT, capture_output=True, text=True, check=True)
     for path in filter(None, listed.stdout.split("\0")):
         yield path, (ROOT / path).read_text()

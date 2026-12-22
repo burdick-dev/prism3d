@@ -26,6 +26,24 @@ class Changes(unittest.TestCase):
     def test_a_web_change_selects_web_and_not_rust(self) -> None:
         self.assertEqual(select(["web/src/workshop/card.tsx", "docs/README.md"]), Selection(rust=False, web=True))
 
+    def test_each_web_layout_its_build_settings_and_its_tooling_select_web_and_not_rust(self) -> None:
+        for path in (
+            "apps/sample/web/src/record.ts",
+            "host/web/src/main.ts",
+            "shared/web/src/config.ts",
+            "bun.lock",
+            "package.json",
+            "biome.json",
+            "e2e/bare-host.browser.ts",
+            "tools/ci/coverage/web_lcov.py",
+            "tools/ci/lit_build.py",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(select([path]), Selection(rust=False, web=True))
+
+    def test_a_shared_crate_beside_the_shared_web_sources_selects_rust(self) -> None:
+        self.assertEqual(select(["shared/contracts/src/lib.rs"]), Selection(rust=True, web=False))
+
     def test_a_workflow_the_coverage_action_or_codecov_settings_selects_both(self) -> None:
         for path in (".github/workflows/repo.yml", ".github/actions/publish-coverage/action.yml", "codecov.yml"):
             with self.subTest(path=path):

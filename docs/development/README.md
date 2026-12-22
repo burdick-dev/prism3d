@@ -173,7 +173,7 @@ Projects checks for files to remove five minutes after it starts and then every 
 
 Cleanup only considers hashes that Projects recorded. It never lists a bucket or folder to look for unknown content, so other objects in a bucket are left alone. For each location it:
 
-1. Skips the location if storage doesn't answer in time or a transfer is using it. The entry waits for the next pass.
+1. Skips the location if storage doesn't answer in time or a transfer is using it. A folder that stalls is left alone until the earlier attempt returns, so it never holds more than one worker. The entry waits for the next pass.
 2. Takes the location row exclusively. Every writer and every new reference holds that row until it commits, so nothing can start using a file halfway through. Two S3 addresses can name the same bucket, so all S3 locations are locked and checked together, and nobody can add a location until the deletion ends.
 3. Keeps every hash that a revision or upload there still uses. One unreadable manifest keeps everything. A hash that only another S3 location uses is kept too, and checked again a day later in case that is a different bucket.
 4. Deletes the rest, then clears the entries. Deleting a file that is already gone succeeds, so an interrupted pass can simply run again. On shutdown the service finishes the current pass first. A folder that stalls during a deletion can hold that up until the container runtime stops the process, which is safe.
@@ -417,7 +417,7 @@ For example, plates 2 and 7 share one original ZIP. Give each request and each e
 
 The Library preview follows holds, pins and recorded inputs through edit parents and input dependencies. Snapshots retain their frozen selections and dependencies independently. A move preserves revision IDs. These are logical references, not a count of reclaimable blobs. Identical bytes do not share permissions or pins.
 
-Incomplete uploads publish no artifact. Committed standalone uploads follow [upload retention](#upload-retention-and-recovery), which ends access without deleting anything. There is no physical cleanup operation yet. A released reference, a false `protected` value, a `removed` upload or an `outside` preview must never be treated as permission to delete bytes. See [ADR 0023](../adr/0023-project-app.md#standalone-artifacts-and-print-retention).
+Incomplete uploads publish no artifact. Committed standalone uploads follow [upload retention](#upload-retention-and-recovery), which ends access first. [Cleanup](#removing-unused-files) then deletes only bytes that no record at that location uses. A released reference, a false `protected` value, a `removed` upload or an `outside` preview is never permission to delete bytes by itself. See [ADR 0023](../adr/0023-project-app.md#standalone-artifacts-and-print-retention).
 
 ### Project snapshots
 

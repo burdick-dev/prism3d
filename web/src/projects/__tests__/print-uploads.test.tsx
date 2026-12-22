@@ -224,6 +224,10 @@ test("a lost connection keeps the file, but never shows it to someone else", asy
   fireEvent.focus(window);
   expect(await screen.findByRole("link", { name: "bracket.gcode" })).toBeTruthy();
   expect(screen.queryByText("clip.gcode", { exact: false })).toBeNull();
+  api.route(read, list());
+  fireEvent.focus(window);
+  expect(await screen.findByText("No print uploads yet.")).toBeTruthy();
+  expect(screen.queryByText("clip.gcode", { exact: false })).toBeNull();
 });
 
 test("a list read from before a change doesn't replace the result", async () => {

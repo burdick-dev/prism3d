@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::original::{Original, StagedFile};
 use super::storage::Backend;
+use super::worker::Watched;
 use super::{ApiError, Library, accounting, settings, store};
 use crate::three_mf::{BlobKey, Manifest};
 
@@ -73,10 +74,20 @@ pub(super) async fn stored(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), A
 
 /// Not reachable over HTTP. Several instances can run it at once.
 #[derive(Clone)]
-pub struct Cleanup(pub(super) Library);
+pub struct Cleanup {
+    library: Library,
+    locations: Watched,
+}
 
 impl Cleanup {
     pub const START_DELAY: Duration = Duration::from_secs(5 * 60);
+
+    pub(super) fn new(library: Library) -> Self {
+        Self {
+            library,
+            locations: Watched::default(),
+        }
+    }
 
     /// Runs until `stop` is dropped, then finishes the current pass. Ending it
     /// halfway would release the locks while storage may still be deleting.
@@ -93,7 +104,7 @@ impl Cleanup {
 
     /// One failure never stops the rest. Whatever is left waits for the next pass.
     pub async fn pass(&self) {
-        let pool = &self.0.pool;
+        let pool = &self.library.pool;
         for id in ids(pool, EXPIRED).await {
             report(id, "release expired upload", release(pool, id).await);
         }
@@ -101,27 +112,29 @@ impl Cleanup {
             tracing::warn!(%error, "Projects cleanup could not drop old entries");
         }
         for id in ids(pool, DUE).await {
-            report(id, "remove unused files", self.remove(id).await);
+            let result = self.locations.run(id, self.remove(id)).await;
+            report(id, "remove unused files", result);
         }
         for id in ids(pool, FOLDERS).await {
-            report(id, "remove partial files", self.sweep(id).await);
+            let result = self.locations.run(id, self.sweep(id)).await;
+            report(id, "remove partial files", result);
         }
     }
 
-    async fn online(&self, location: Uuid) -> Option<Backend> {
-        let backend = settings::reader(&self.0, location).await.ok()?;
-        let probe = timeout(settings::PROBE_TIMEOUT, backend.available());
-        probe.await.unwrap_or(false).then_some(backend)
+    async fn online(&self, location: Uuid) -> Result<Backend, ApiError> {
+        let backend = settings::reader(&self.library, location).await?;
+        match timeout(settings::PROBE_TIMEOUT, backend.available()).await {
+            Ok(true) => Ok(backend),
+            Ok(false) | Err(_) => Err(ApiError::storage("reach a location to clean up")),
+        }
     }
 
     /// Every writer holds its location row until its records commit. Taking
     /// that row exclusively means no write or new reference is in progress.
     async fn remove(&self, location: Uuid) -> Result<(), ApiError> {
         // Don't make uploads wait on the lock for a location that is offline.
-        let Some(backend) = self.online(location).await else {
-            return Ok(());
-        };
-        let mut tx = self.0.pool.begin().await?;
+        let backend = self.online(location).await?;
+        let mut tx = self.library.pool.begin().await?;
         let Some(locations) = settings::try_exclusive(&mut tx, location).await? else {
             return Ok(());
         };
@@ -146,9 +159,7 @@ impl Cleanup {
     }
 
     async fn sweep(&self, location: Uuid) -> Result<(), ApiError> {
-        let Some(backend) = self.online(location).await else {
-            return Ok(());
-        };
+        let backend = self.online(location).await?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Backend::Filesystem(folder) = backend {
             timeout(SWEEP_TIMEOUT, folder.sweep())

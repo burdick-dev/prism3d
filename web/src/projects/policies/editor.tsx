@@ -14,7 +14,7 @@ import { PolicyFields } from "./fields";
 import { PolicyScope, usePolicyScope } from "./scope";
 import "./editor.css";
 
-export default function Editor({ locations }: { locations: StorageLocation[] }) {
+export function Editor({ locations }: { locations: StorageLocation[] }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   return (
     <QueryClientProvider client={client}>

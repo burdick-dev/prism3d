@@ -16,7 +16,7 @@ function usePreview(project: string, revision: PreviewRevision) {
   });
 }
 
-export default function Preview({ project, revision }: { project: string; revision: PreviewRevision }) {
+export function Preview({ project, revision }: { project: string; revision: PreviewRevision }) {
   const result = usePreview(project, revision);
   if (result.isPending) return <p role="status">Loading preview…</p>;
   if (result.isError) return <Banner>{result.error.message}</Banner>;

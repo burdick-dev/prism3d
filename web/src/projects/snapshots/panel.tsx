@@ -14,7 +14,7 @@ type Props = { project: Project; history: ProjectHistory };
 type PanelProps = Props & { selected: string; select: (id: string) => void };
 const saved = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
-export default function Snapshots({ project, history, selected, select }: PanelProps) {
+export function Snapshots({ project, history, selected, select }: PanelProps) {
   const list = useSnapshots(project.id);
   if (!list.isSuccess) {
     return <LibraryReadFeedback query={list} loading="Loading snapshots…" failure="Snapshots are unavailable." />;

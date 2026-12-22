@@ -33,7 +33,6 @@ clippy::cast_possible_truncation crates/prism3d/src/printers/timelapses/encode.r
 clippy::cast_possible_truncation crates/prism3d/src/printers/timelapses/worker.rs 1
 clippy::cast_possible_truncation crates/prism3d/src/production/transfer/bed.rs 1
 clippy::cast_possible_truncation crates/prism3d/src/prusa/discovery/snapshot.rs 1
-clippy::cast_possible_truncation crates/project-service/src/library/mesh/geometry.rs 1
 clippy::cast_possible_wrap crates/prism3d/src/printers/bambu/bypass.rs 1
 clippy::cast_possible_wrap crates/prism3d/src/printers/camera/discovery.rs 1
 clippy::cast_possible_wrap crates/prism3d/src/printers/camera/h264.rs 1

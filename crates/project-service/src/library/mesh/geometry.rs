@@ -66,6 +66,10 @@ impl Transform {
 pub(super) fn pack(build: Vec<Triangle>, millimeters: f64) -> Parsed<Vec<u8>> {
     let mut bytes = Vec::with_capacity(build.len() * 36);
     for triangle in build {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "binary STL stores float32, and the lines below refuse a collapsed or oversized result"
+        )]
         let points = triangle.map(|point| point.map(|v| (v * millimeters) as f32));
         // Even a valid source triangle can collapse at float32 precision.
         checked(points.map(|point| point.map(f64::from)))?;

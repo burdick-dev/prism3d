@@ -86,12 +86,17 @@ function EditAssignment({
   const unavailable = differentSource
     ? "This sensor was linked to a different Home Assistant connection. Its saved binding is unchanged."
     : "The saved device is not available with compatible entities in Home Assistant. The sensor is still linked.";
+  const code = differentSource ? "different_source" : "device_unavailable";
   return (
     <>
       <p>
         {binding.deviceName} · {destination}
       </p>
-      {result ? <Banner>{result.ok ? unavailable : result.error}</Banner> : <p role="status">Loading devices…</p>}
+      {result ? (
+        <Banner code={result.ok ? code : "devices_unread"}>{result.ok ? unavailable : result.error}</Banner>
+      ) : (
+        <p role="status">Loading devices…</p>
+      )}
       <div className="actions">
         <Button type="button" variant="secondary" onClick={onCancel}>
           Cancel

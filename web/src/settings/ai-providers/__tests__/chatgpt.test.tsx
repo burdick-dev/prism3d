@@ -57,21 +57,21 @@ test("ChatGPT is offered as a subscription after xAI, and greyed out once connec
   const kinds = within(screen.getByRole("list", { name: "Provider kinds" }));
   const names = kinds.getAllByRole("button").map((row) => row.firstChild?.textContent);
   expect(names.indexOf("ChatGPT")).toBe(names.indexOf("xAI") + 1);
-  expect(kinds.getByRole("button", { name: /^ChatGPT/ }).textContent).toContain("Subscription · Sign in with ChatGPT");
+  expect(kinds.getByRole("button", { name: /^ChatGPT/ }).getAttribute("data-connects-by")).toBe("subscription");
   unmount();
 
   providersApi([chatgpt]);
   render(<AiProviders />);
-  expect((await screen.findByRole("button", { name: /^ChatGPT/ })).textContent).toContain("Signed in");
+  expect((await screen.findByRole("button", { name: /^ChatGPT/ })).getAttribute("data-saved")).toBe("sign_in");
   await user.click(screen.getByRole("button", { name: "Add a provider" }));
   const row = within(await screen.findByRole("list", { name: "Provider kinds" })).getByRole("button", {
     name: /^ChatGPT/,
   }) as HTMLButtonElement;
   expect(row.disabled).toBe(true);
-  expect(row.textContent).toContain("Already connected");
+  expect(row.getAttribute("data-taken")).toBe("connected");
 });
 
-test("signing in opens ChatGPT in a new tab and connects it from the pasted address, with the plan notice once", async () => {
+test("signing in opens ChatGPT in a new tab and connects it from the pasted address, with the plan notice once and the pasted code absent", async () => {
   const api = signInApi();
   api.route(`POST ${finish}`, { status: 201, body: chatgpt });
   const user = await openSignIn();
@@ -97,9 +97,9 @@ test("signing in opens ChatGPT in a new tab and connects it from the pasted addr
   expect(screen.getByText("Signed in · not shown again")).toBeTruthy();
   expect(screen.getByRole("status").textContent).toBe("Saved after a successful sign-in");
   expect(screen.getByRole("link", { name: "Learn more ↗" }).getAttribute("href")).toBe("https://help.openai.com");
-  expect(document.body.textContent).not.toContain("code=c1");
+  expect(document.body.textContent).not.toContain("code=c1"); // allow-text-assert: the sign-in code is absent
   await user.click(screen.getByRole("button", { name: "Done" }));
-  expect(screen.getByRole("button", { name: /^ChatGPT/ }).textContent).toContain("Signed in");
+  expect(screen.getByRole("button", { name: /^ChatGPT/ }).getAttribute("data-saved")).toBe("sign_in");
 });
 
 test("a sign-in that does not finish says why, saves nothing, and opens a fresh sign-in", async () => {

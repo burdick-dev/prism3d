@@ -185,5 +185,6 @@ export function usePrusaAction(printer: PrusaPrinter, fleet: PrusaFleet) {
   const failed = mutation.isError || (mutation.isSuccess && mutation.data !== 204);
   const verb = typeof mutation.variables === "string" ? mutation.variables : "edit";
   const notice = failed ? `Could not ${verb} this printer. Try again later.` : null;
-  return { busy: mutation.isPending, run: mutation.mutate, reset: mutation.reset, notice };
+  const code = failed ? `${verb}_failed` : undefined;
+  return { busy: mutation.isPending, run: mutation.mutate, reset: mutation.reset, notice, code };
 }

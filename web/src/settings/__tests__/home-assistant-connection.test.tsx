@@ -63,7 +63,7 @@ test("a saved HTTP address stays hidden while connected but warns in the editor"
   const field = await urlField();
   expect(field.value).toBe(httpUrl);
   expect(document.activeElement).toBe(field);
-  expect(screen.getByText(unencryptedToken).textContent).toMatch(/HTTPS.*untrusted networks/i);
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("unencrypted_http");
   await user.type(field, "?invalid");
   expect(screen.queryByText(unencryptedToken)).toBeNull();
 });
@@ -101,7 +101,7 @@ test("a changed URL requires a new token instead of reusing the saved one", asyn
   await user.clear(address);
   await user.type(address, replacementUrl);
   await user.click(saveButton());
-  expect((await screen.findByRole("alert")).textContent).toMatch(/enter.*access token/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("token_missing");
   expect(api.sent("PUT", connectionPath)).toEqual([]);
 
   await user.type(tokenField(), token);
@@ -120,7 +120,9 @@ test("a failed edit leaves the old connection and sensor setup usable without ec
   await user.type(address, replacementUrl);
   await user.type(tokenField(), token);
   await user.click(saveButton());
-  expect((await screen.findByRole("alert")).textContent).toMatch(/was refused/i);
+  const refusal = await screen.findByRole("alert");
+  expect(refusal.getAttribute("data-error")).toBe("save_failed");
+  expect(refusal.textContent).toBe("Token [redacted] was refused.");
   expect(screen.queryByText(new RegExp(token))).toBeNull();
   expect(address.value).toBe(replacementUrl);
 
@@ -169,7 +171,7 @@ test("a non-204 saved test result reports its failure even if settings can still
   api.route(`POST ${testPath}`, { status: 200, body: { unexpected: true } });
   const { user } = openSettings();
   await user.click(await screen.findByRole("button", { name: "Test connection" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/could not test/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("test_failed");
   expect(screen.queryByText("Connection test passed.")).toBeNull();
 });
 
@@ -235,7 +237,9 @@ test("Remove needs confirmation, reports a binding refusal, and returns to setup
   });
   await user.click(removeButton());
   await user.click(confirmation().getByRole("button", { name: "Remove connection" }));
-  expect((await confirmation().findByRole("alert")).textContent).toMatch(/unlink Home Assistant sensors/i);
+  expect((await confirmation().findByRole("alert")).textContent).toBe(
+    "Unlink Home Assistant sensors before removing the connection.",
+  );
   expect(screen.getByText("Connected")).toBeTruthy();
 
   api.route(`DELETE ${connectionPath}`, () => {
@@ -329,7 +333,7 @@ test("a failed settings read can be retried without assuming no connection exist
   const api = homeAssistantApi(url);
   api.route(`GET ${connectionPath}`, { status: 500 });
   const { user } = openSettings();
-  expect((await screen.findByRole("alert")).textContent).toMatch(/could not read/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
   expect(screen.queryByLabelText("Home Assistant URL")).toBeNull();
   api.route(`GET ${connectionPath}`, { body: { url, token_saved: true, revision } });
   await user.click(screen.getByRole("button", { name: "Retry" }));

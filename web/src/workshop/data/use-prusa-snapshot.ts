@@ -6,15 +6,24 @@ export type PrusaPhoto = { url: string; capturedAt: string; age: number; receive
 type View =
   | { state: "closed" | "loading" }
   | { state: "ready"; photo: PrusaPhoto }
-  | { state: "failed"; error: string };
+  | { state: "failed"; error: SnapshotRefusal };
 const closed = { state: "closed" } as const;
-const unavailable = { state: "failed", error: "Snapshot unavailable. Try again later." } as const;
+const unavailable = { state: "failed", error: "unavailable" } as const;
 
-function refusal(status: number) {
-  if (status === 401 || status === 403) return "You no longer have access to this snapshot.";
-  if (status === 409) return "The Prusa connection changed or is busy. Try again shortly.";
-  if (status === 429) return "Too many requests. Wait before trying again.";
-  return unavailable.error;
+/** What a refused snapshot says, by the reason it was refused. */
+export const snapshotRefusals = {
+  access: "You no longer have access to this snapshot.",
+  busy: "The Prusa connection changed or is busy. Try again shortly.",
+  throttled: "Too many requests. Wait before trying again.",
+  unavailable: "Snapshot unavailable. Try again later.",
+};
+type SnapshotRefusal = keyof typeof snapshotRefusals;
+
+function refusal(status: number): SnapshotRefusal {
+  if (status === 401 || status === 403) return "access";
+  if (status === 409) return "busy";
+  if (status === 429) return "throttled";
+  return "unavailable";
 }
 
 function captureDetails(headers: Headers) {

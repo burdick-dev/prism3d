@@ -91,7 +91,7 @@ test("engine edits can be cancelled or retried; only a successful save replaces 
   expect(picker.getByRole("checkbox", { name: example })).toHaveProperty("checked", false);
   await user.click(picker.getByRole("checkbox", { name: other }));
   await user.click(picker.getByRole("button", { name: "Save" }));
-  expect((await picker.findByRole("alert")).textContent).toMatch(/could not save SearXNG engines/i);
+  expect((await picker.findByRole("alert")).getAttribute("data-error")).toBe("save_failed");
   expect(picker.getByRole("checkbox", { name: other })).toHaveProperty("checked", true);
   api.route(put, { status: 204 });
   await user.click(picker.getByRole("button", { name: "Save" }));
@@ -115,7 +115,7 @@ test("an unsafe catalog retains saved engines and a recovered catalog marks miss
   const user = userEvent.setup();
   render(<Settings />);
   const overview = await manage(user);
-  expect((await overview.findByRole("alert")).textContent).toMatch(/hasn’t changed/);
+  expect((await overview.findByRole("alert")).getAttribute("data-error")).toBe("catalog_unavailable");
   expect(overview.getByText(`${example}, Retired engine`)).toBeTruthy();
   api.route(get, { body: { available, selected: [example, "Retired engine"] } });
   await user.click(overview.getByRole("button", { name: "Try again" }));

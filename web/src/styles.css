@@ -160,54 +160,6 @@ form label {
   font-size: 0.8rem;
 }
 
-.gate {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 1.5rem;
-}
-
-.gate-card {
-  width: min(27.5rem, 100%);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 1rem;
-  padding: 2rem;
-  display: grid;
-  gap: 0.9rem;
-}
-
-.gate-card h1 {
-  font-size: 2rem;
-}
-
-.brand-name {
-  color: var(--accent);
-  font-weight: 600;
-  font-size: 0.85rem;
-}
-
-.gate-card > p:not(.banner):not(.brand-name) {
-  color: var(--muted);
-}
-
-.continues {
-  display: grid;
-  gap: 0.6rem;
-}
-
-.continue {
-  display: block;
-  text-align: center;
-  text-decoration: none;
-  background: var(--sunken);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 0.7rem;
-  padding: 0.75rem 1rem;
-  font-weight: 600;
-}
-
 .section-head {
   margin: 1.2rem 0 0.8rem;
 }

@@ -96,7 +96,7 @@ test("keeps the draft across categories and a rejected save, and restores opener
   expect(picker().getByRole("radio", { name: "No default" })).toHaveProperty("checked", true);
 
   await user.click(picker().getByRole("button", { name: "Save" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/Could not save this default/);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("default_rejected");
   expect(picker().getByRole("radio", { name: "No default" })).toHaveProperty("checked", true);
   await user.click(picker().getByRole("button", { name: "Cancel" }));
   expect(row().getByText("Brave Search · Discover opens with it")).toBeTruthy();

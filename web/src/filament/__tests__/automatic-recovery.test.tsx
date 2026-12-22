@@ -76,13 +76,13 @@ test("the live dialog updates measurements and remains read-only through complet
   const { api, user, changed } = openDryer({ sessions: [{ ...active, energy_kwh: 0.00009999999999 }] });
   await user.click(await findButton("View session"));
   const dialog = screen.getByRole("dialog");
-  expect(dialog.textContent).toContain("Energy so far");
-  expect(dialog.textContent).toContain("0.0001 kWh");
+  expect(within(dialog).getByText("Energy so far")).toBeTruthy();
+  expect(within(dialog).getByText("0.0001 kWh")).toBeTruthy();
   expect(within(dialog).queryByRole("button", { name: /Correct|Discard/ })).toBeNull();
   api.route(`GET ${base}`, { body: { ...dryer, sessions: [session] } });
   await changed();
   await within(dialog).findByText("Finished");
-  expect(dialog.textContent).toContain("0.21 kWh");
+  expect(within(dialog).getByText("0.21 kWh")).toBeTruthy();
   api.route(`GET ${base}`, { body: dryer });
   await changed();
   await screen.findByText("This session is no longer available.");

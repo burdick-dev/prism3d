@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { nth } from "../../../__tests__/items";
@@ -67,7 +67,11 @@ test("only the Connect model prefills; preview shows shared labels and requires 
   expect(review.textContent).toMatch(/guests in open workshops/i);
   expect(review.textContent).toMatch(/Prusa Connect account.*Buddy3D.*private/);
   expect(review.textContent?.includes(key)).toBe(false);
-  expect(review.textContent).not.toMatch(/Private|Personal account|printer\.local/);
+  expect(
+    within(review)
+      .getAllByRole("definition")
+      .map((detail) => detail.textContent),
+  ).toEqual(["Workshop XL", xl.name, "Lab"]);
   expect(screen.queryByLabelText("PrusaLink API key")).toBeNull();
   expect(screen.getByText("Workshop XL")).toBeTruthy();
   expect(screen.getByText("Lab")).toBeTruthy();
@@ -120,9 +124,9 @@ test("an unknown model needs an explicit choice, even if the private name matche
 test("no catalog means no draft; changing the snapshot resets a pending confirmation", async () => {
   const { props, user, rerender } = open();
   rerender(<AddPrusaLink {...props} models={null} />);
-  expect(screen.getByRole("status").textContent).toMatch(/Loading/);
+  expect(screen.getByRole("status").getAttribute("data-state")).toBe("loading");
   rerender(<AddPrusaLink {...props} models={[u1Model]} />);
-  expect(screen.getByRole("alert").textContent).toMatch(/PrusaLink models/);
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("models_unavailable");
   expect(screen.queryByLabelText("PrusaLink API key")).toBeNull();
   rerender(<AddPrusaLink {...props} />);
   await fill(user);
@@ -169,33 +173,36 @@ test("a late success for another binding cannot close the current dialog", async
 });
 
 test.each([
-  [409, "prusa_cloud_identity_missing", /Prusa Connect.*identify/],
-  [409, "prusa_local_identity_missing", /PrusaLink.*identify/],
-  [409, "prusa_identity_mismatch", /different printers/],
-  [409, "prusalink_address_in_use", /address.*in use/],
-  [409, "prusalink_ambiguous", /Resolve the duplicate/],
-  [409, "no code", /refresh/i],
-  [502, "prusalink_auth", /API key/],
-  [502, "prusalink_unavailable", /reach/i],
-  [401, "no code", /sign in/i],
-  [403, "no code", /admin/i],
-  [422, "no code", /check/i],
-  [500, "no code", /try again/i],
-] as const)("a refusal (%i, %s) gives safe guidance and never links the printer", async (status, code, message) => {
-  const { api, user, linked } = open();
-  api.route(post, { status, body: { code: code === "no code" ? undefined : code, error: "untrusted detail" } });
-  await fill(user);
-  await user.click(button("Review sharing"));
-  await user.click(consent());
-  await user.click(connect());
-  const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toMatch(message);
-  expect(alert.textContent).not.toContain("untrusted detail");
-  expect(linked).toEqual([]);
-  expect(connect()).toHaveProperty("disabled", true);
-  await user.click(button("Back"));
-  expect(screen.queryByRole("alert")).toBeNull();
-});
+  [409, "prusa_cloud_identity_missing", "prusa_cloud_identity_missing"],
+  [409, "prusa_local_identity_missing", "prusa_local_identity_missing"],
+  [409, "prusa_identity_mismatch", "prusa_identity_mismatch"],
+  [409, "prusalink_address_in_use", "prusalink_address_in_use"],
+  [409, "prusalink_ambiguous", "prusalink_ambiguous"],
+  [409, "no code", "prusa_changed"],
+  [502, "prusalink_auth", "prusalink_auth"],
+  [502, "prusalink_unavailable", "prusalink_unreachable"],
+  [401, "no code", "signed_out"],
+  [403, "no code", "admin_required"],
+  [422, "no code", "invalid"],
+  [500, "no code", "failed"],
+] as const)(
+  "a refusal (%i, %s) names its guidance, never shows the server's detail and never links the printer",
+  async (status, code, shown) => {
+    const { api, user, linked } = open();
+    api.route(post, { status, body: { code: code === "no code" ? undefined : code, error: "untrusted detail" } });
+    await fill(user);
+    await user.click(button("Review sharing"));
+    await user.click(consent());
+    await user.click(connect());
+    const alert = await screen.findByRole("alert");
+    expect(alert.getAttribute("data-error")).toBe(shown);
+    expect(alert.textContent).not.toContain("untrusted detail"); // allow-text-assert: proves the server's untrusted detail is absent
+    expect(linked).toEqual([]);
+    expect(connect()).toHaveProperty("disabled", true);
+    await user.click(button("Back"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
 
 test("lost and malformed replies never signal success; a new confirmation can recover", async () => {
   const { api, user, linked } = open();
@@ -211,7 +218,7 @@ test("lost and malformed replies never signal success; a new confirmation can re
   for (const reply of [{ status: 204 }, { body: { id: " " } }, { ...saved, status: 202 }, saved]) {
     await user.click(consent());
     await user.click(connect());
-    expect((await screen.findByRole("alert")).textContent).toMatch(/printer list/);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("lost");
     expect(linked).toEqual([]);
     api.route(post, reply);
   }

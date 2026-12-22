@@ -18,9 +18,9 @@ export function ConfirmRemoval({ action, detail, change, cancel, confirm, childr
     <SpoolDialog title={`${action}?`} detail={detail} className="automatic" onClose={change.close}>
       <p>{children}</p>
       {failed ? (
-        <Banner>Session details may be out of date. Close and reopen to try again.</Banner>
+        <Banner code="out_of_date">Session details may be out of date. Close and reopen to try again.</Banner>
       ) : (
-        change.error && <Banner>{change.error}</Banner>
+        change.error && <Banner code={change.code}>{change.error}</Banner>
       )}
       <div className="spool-actions">
         <button type="button" className="pill secondary" disabled={change.busy} onClick={cancel}>

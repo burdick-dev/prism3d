@@ -45,6 +45,13 @@ function prompt(answer: "yes" | "closed") {
   return { asked, stand };
 }
 
+/** What the server asks a browser to make a passkey with, apart from the challenge. */
+const toMake = {
+  rp: { id: "localhost", name: "Prism3D" },
+  user: { id: "CQ", name: "Ada", displayName: "Ada" },
+  pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+};
+
 describe("passkey ceremonies", () => {
   test("signing in turns the challenge into bytes and sends the signed answer back", async () => {
     const api = fakeApi({
@@ -84,7 +91,7 @@ describe("passkey ceremonies", () => {
   test("joining makes a passkey for the user the server names and sends it with the code's ceremony", async () => {
     const api = fakeApi({
       "POST /login/passkey/join/options": {
-        body: { publicKey: { challenge: "AAEC", rp: { id: "localhost" }, user: { id: "CQ", name: "Ada" } } },
+        body: { publicKey: { challenge: "AAEC", ...toMake } },
       },
       "POST /login/passkey/join": { status: 204 },
     });
@@ -107,7 +114,7 @@ describe("passkey ceremonies", () => {
   test("a closed prompt while joining makes no profile", async () => {
     const api = fakeApi({
       "POST /login/passkey/join/options": {
-        body: { publicKey: { challenge: "AAEC", rp: { id: "localhost" }, user: { id: "CQ", name: "Ada" } } },
+        body: { publicKey: { challenge: "AAEC", ...toMake } },
       },
     });
     expect(await joinWithPasskey("7KQM-2RX9", "Ada", prompt("closed").stand)).toEqual({
@@ -124,8 +131,7 @@ describe("passkey ceremonies", () => {
         body: {
           publicKey: {
             challenge: "AAEC",
-            rp: { id: "localhost" },
-            user: { id: "CQ", name: "Ada" },
+            ...toMake,
             excludeCredentials: held,
           },
         },
@@ -147,7 +153,7 @@ describe("passkey ceremonies", () => {
   test("a device that already holds one of the profile's passkeys is told so, and nothing is sent", async () => {
     const api = fakeApi({
       "POST /login/passkey/add/options": {
-        body: { publicKey: { challenge: "AAEC", rp: { id: "localhost" }, user: { id: "CQ", name: "Ada" } } },
+        body: { publicKey: { challenge: "AAEC", ...toMake } },
       },
     });
     const held: Prompt = {
@@ -158,5 +164,42 @@ describe("passkey ceremonies", () => {
     };
     expect(await addPasskey("7KQM-2RX9", held)).toEqual({ kind: "refused", error: "held" });
     expect(api.sent("POST", "/login/passkey/add")).toHaveLength(0);
+  });
+});
+
+describe("passkey options the server sends", () => {
+  test.each([
+    ["a relying party without a name", { ...toMake, rp: { id: "localhost" } }],
+    ["a user without a display name", { ...toMake, user: { id: "CQ", name: "Ada" } }],
+    ["no user", { rp: toMake.rp, pubKeyCredParams: toMake.pubKeyCredParams }],
+    ["a key type that is not a public key", { ...toMake, pubKeyCredParams: [{ type: "password", alg: -7 }] }],
+    ["a timeout that is not a number", { ...toMake, timeout: "soon" }],
+  ])("creation options with %s are refused before the browser is asked", async (_, options) => {
+    const api = fakeApi({
+      "POST /login/passkey/join/options": { body: { publicKey: { challenge: "AAEC", ...options } } },
+    });
+    const { asked, stand } = prompt("yes");
+    expect(await joinWithPasskey("7KQM-2RX9", "Ada", stand)).toEqual({ kind: "refused", error: "unavailable" });
+    expect(asked.create).toEqual([]);
+    expect(api.sent("POST", "/login/passkey/join")).toEqual([]);
+  });
+
+  test("sign-in options whose relying party is not text are refused before the browser is asked", async () => {
+    fakeApi({ "POST /login/passkey/options": { body: { publicKey: { challenge: "AAEC", rpId: 7 } } } });
+    const { asked, stand } = prompt("yes");
+    expect(await signInWithPasskey(stand)).toEqual({ kind: "refused", error: "unavailable" });
+    expect(asked.get).toEqual([]);
+  });
+
+  test("a held passkey the server does not describe as a public key is left out of the exclusions", async () => {
+    fakeApi({
+      "POST /login/passkey/add/options": {
+        body: { publicKey: { challenge: "AAEC", ...toMake, excludeCredentials: [{ id: "AQI" }, "AQI"] } },
+      },
+      "POST /login/passkey/add": { status: 204 },
+    });
+    const { asked, stand } = prompt("yes");
+    expect(await addPasskey("7KQM-2RX9", stand)).toEqual({ kind: "signed-in" });
+    expect(nth(asked.create, 0).publicKey?.excludeCredentials).toEqual([]);
   });
 });

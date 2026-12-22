@@ -73,7 +73,7 @@ test("another check drops the old photo while waiting; a camera failure leaves o
   expect(screen.queryByAltText("Empty reference: Enclosure light")).toBeNull();
   expect(button("Calibration").disabled).toBe(true);
   pending.resolve({ status: 502 });
-  expect((await screen.findByRole("alert")).textContent).toContain("No fresh image");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("no_image");
   screen.getByText(/Discovery-only and personal cameras cannot be used/);
   screen.getByText("Unable to compare");
   api.route(post, { body: result });
@@ -105,7 +105,7 @@ test("a conflict blocks stale previews and edits until a successful load and a n
   await user.click(confirm());
   api.route(post, { status: 409 });
   await click("Add empty reference");
-  expect((await screen.findByRole("alert")).textContent).toContain("Reload and take a new photo");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("stale");
   expect(screen.queryByAltText("New plate photo")).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull();
   api.route(`GET ${path}`, { status: 500 });
@@ -130,7 +130,7 @@ test("a failed save clears the inspection and a printer switch cannot show anoth
   await user.click(confirm());
   api.route(post, { status: 422 });
   await click("Save area");
-  expect((await screen.findByRole("alert")).textContent).toContain("Check the detection area");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("invalid");
   expect(confirm().checked).toBe(false);
   expect(screen.queryByAltText("New plate photo")).toBeNull();
   await click("Check plate");
@@ -148,7 +148,7 @@ test("a failed save clears the inspection and a printer switch cannot show anoth
 test("missing printer and network failure keep the back link available; an expired session returns to login", async () => {
   const api = fakeApi();
   render(<PlateCheck printerId="atlas" />);
-  expect((await screen.findByRole("alert")).textContent).toContain("Printer not found");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("not_found");
   screen.getByRole("link", { name: "Back to Printers" });
   api.route(`GET ${path}`, () => {
     throw new Error("offline");
@@ -158,5 +158,5 @@ test("missing printer and network failure keep the back link available; an expir
   api.route(`GET ${path}`, { status: 401 });
   await userEvent.click(button("Reload"));
   await screen.findByText(/session ended/);
-  expect(api.navigations().at(-1)).toContain("/login");
+  expect(api.navigations().at(-1)).toBe("/login?next=%2F");
 });

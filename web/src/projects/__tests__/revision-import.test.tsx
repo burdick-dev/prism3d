@@ -133,7 +133,7 @@ test("a new model in the source project shares one generation and pins a lost co
   await user.selectOptions(screen.getByLabelText("Start as"), "New model");
   await user.selectOptions(screen.getByLabelText("Destination project"), project.id);
   expect(save().disabled).toBe(true);
-  expect(screen.getByRole("alert").textContent).toContain("80");
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("name_too_long");
   await user.clear(screen.getByLabelText("Model name"));
   await user.type(screen.getByLabelText("Model name"), "Copy");
   api.route(`POST ${start}`, ({ body }) => {

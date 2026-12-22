@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Banner } from "../../ui";
 import type { FleetPrinter } from "../data/fleet-printer";
 import type { PrusaFleet, PrusaPrinter } from "../data/use-prusa-fleet";
-import { captureAge, type PrusaPhoto, usePrusaSnapshot } from "../data/use-prusa-snapshot";
+import { captureAge, type PrusaPhoto, snapshotRefusals, usePrusaSnapshot } from "../data/use-prusa-snapshot";
 import { useSnapshotSource } from "./prusa-connections";
 import "./prusa-snapshot.css";
 
@@ -53,7 +53,7 @@ function Snapshot({ source, fleet }: { source: PrusaPrinter; fleet: PrusaFleet }
           <CaptureTime photo={view.photo} />
         </>
       )}
-      {view.state === "failed" && <Banner>{view.error}</Banner>}
+      {view.state === "failed" && <Banner code={view.error}>{snapshotRefusals[view.error]}</Banner>}
     </div>
   );
 }

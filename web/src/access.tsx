@@ -120,7 +120,12 @@ export function WorkshopAccess({
   ingressFailure?: ComponentType<AccessFailure>;
 }) {
   const { access, failure, ingress } = usePermissions(requireProfile);
-  if (!access && !failure) return <main role="status">Checking workshop access…</main>;
+  if (!access && !failure)
+    return (
+      <main role="status" data-state="checking">
+        Checking workshop access…
+      </main>
+    );
   if (failure && ingress && IngressFailure) return <IngressFailure {...failure} />;
   return (
     <AccessContent access={access} failure={failure}>

@@ -110,7 +110,7 @@ test("a refresh drops only the failure of a replaced key, even when both checks 
   for (const name of ["Brave Search", "Tavily"]) {
     const dialog = await open(name);
     expect(dialog.getByText("Not connected")).toBeTruthy();
-    expect(dialog.getByRole("alert").textContent).toMatch(/refused the saved key/);
+    expect(dialog.getByRole("alert").getAttribute("data-error")).toBe("connection_failed");
     await user.click(dialog.getByRole("button", { name: "Close" }));
   }
   const replacement = { ...savedTavily, connection_revision: "third" };
@@ -137,7 +137,7 @@ test("a key removed during a test closes the stale dialog and refreshes Settings
   expect(await row("Tavily").findByText("Not added")).toBeTruthy();
   expect(row("Tavily").queryByRole("time")).toBeNull();
   expect(projects.queryByRole("dialog")).toBeNull();
-  expect(projects.getByRole("alert").textContent).toMatch(/connection changed/i);
+  expect(projects.getByRole("alert").getAttribute("data-error")).toBe("connection_changed");
   expect(row("Brave Search").getByText("Connected")).toBeTruthy();
 });
 
@@ -203,8 +203,8 @@ test("testing a saved key never asks for it; only the tested connection changes 
     finish();
   }
   expect(await dialog.findByText("Not connected")).toBeTruthy();
-  expect(dialog.getByRole("alert").textContent).toContain("Tavily refused the saved key.");
-  expect(dialog.getByRole("alert").textContent).not.toContain("private message");
+  expect(dialog.getByRole("alert").getAttribute("data-error")).toBe("connection_failed");
+  expect(dialog.getByRole("alert").textContent).toBe("Tavily refused the saved key.");
   expect(dialog.getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:01:00.000Z");
   expect(nth(api.sent("POST", testPath), 0).body).toEqual({ provider: "tavily" });
   await user.click(dialog.getByRole("button", { name: "Close" }));
@@ -222,10 +222,10 @@ test("testing a saved key never asks for it; only the tested connection changes 
 });
 
 test.each([
-  [429, /request limit.*try again later/i],
-  [200, /could not test the connection/i],
-  [500, /could not test the connection/i],
-] as const)("an inconclusive test (%i) does not overwrite the saved health or timestamp", async (status, message) => {
+  [429, "rate_limited"],
+  [200, "test_failed"],
+  [500, "test_failed"],
+] as const)("an inconclusive test (%i) does not overwrite the saved health or timestamp", async (status, code) => {
   const api = fakeApi({
     [`GET ${settingsPath}`]: { body: both },
     [`POST ${testPath}`]: { status, body: { error: "private message" } },
@@ -234,7 +234,7 @@ test.each([
   const dialog = await open("Tavily");
   const button = dialog.getByRole("button", { name: "Test connection" });
   await user.click(button);
-  expect((await dialog.findByRole("alert")).textContent).toMatch(message);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe(code);
   expect(dialog.getByText("Connected")).toBeTruthy();
   expect(dialog.getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:00:00.000Z");
   expect(dialog.queryByLabelText("API key")).toBeNull();
@@ -255,7 +255,7 @@ test("a passed test cannot overwrite a more recent saved search failure", async 
   await user.click(dialog.getByRole("button", { name: "Test connection" }));
   expect(await dialog.findByText("Connection test passed.")).toBeTruthy();
   expect(dialog.getByText("Not connected")).toBeTruthy();
-  expect(dialog.getByRole("alert").textContent).toContain("Tavily refused the saved key.");
+  expect(dialog.getByRole("alert").textContent).toBe("Tavily refused the saved key.");
   expect(dialog.getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:01:00.000Z");
 });
 
@@ -269,7 +269,7 @@ test("an unreadable key can be replaced but not reused", async () => {
   });
   const { user, open, row } = await openSettings();
   const dialog = await open("Brave Search");
-  expect(dialog.getByRole("alert").textContent).toMatch(/replace/i);
+  expect(dialog.getByRole("alert").getAttribute("data-error")).toBe("key_needs_replacement");
   expect(dialog.getByRole("button", { name: "Test connection" })).toHaveProperty("disabled", true);
   await user.click(dialog.getByRole("button", { name: "Edit connection" }));
   await user.click(dialog.getByRole("button", { name: "Replace key" }));
@@ -326,9 +326,9 @@ test("personal community changes leave the saved provider and key alone", async 
 });
 
 test.each([
-  [409, /already a Discover community/i],
-  [422, /check the name and domain/i],
-] as const)("a rejected community add (%i) preserves the draft for correction", async (status, message) => {
+  [409, "community_conflict"],
+  [422, "community_invalid"],
+] as const)("a rejected community add (%i) preserves the draft for correction", async (status, code) => {
   fakeApi({
     [`GET ${settingsPath}`]: { body: settings },
     [`PUT ${settingsPath}`]: { status },
@@ -337,7 +337,7 @@ test.each([
   await user.type(await projects.findByLabelText("Name"), "Bench Models");
   await user.type(projects.getByLabelText("Domain"), "bench.example");
   await user.click(projects.getByRole("button", { name: "Add community" }));
-  expect((await projects.findByRole("alert")).textContent).toMatch(message);
+  expect((await projects.findByRole("alert")).getAttribute("data-error")).toBe(code);
   expect(projects.getByLabelText("Domain")).toHaveProperty("value", "bench.example");
   expect(projects.queryByRole("button", { name: "Remove Bench Models" })).toBeNull();
 });
@@ -352,7 +352,7 @@ test("retrying a failed reload replaces the stale post-save error with the saved
   });
   const { user, projects } = await openSettings();
   await user.click(await projects.findByRole("button", { name: "Remove Model Club" }));
-  expect((await projects.findByRole("alert")).textContent).toMatch(/saved, but could not be reloaded/i);
+  expect((await projects.findByRole("alert")).getAttribute("data-error")).toBe("reload_failed");
   api.route(`GET ${settingsPath}`, { body: { ...settings, communities: [] } });
   await user.click(projects.getByRole("button", { name: "Retry Discover settings" }));
   expect(await projects.findByRole("heading", { name: "Search providers" })).toBeTruthy();
@@ -360,9 +360,14 @@ test("retrying a failed reload replaces the stale post-save error with the saved
   expect(projects.queryByRole("button", { name: "Remove Model Club" })).toBeNull();
 });
 
-test.each([422, 200, 502, 429])(
-  "failed replacement (%i) keeps the saved connection and the private draft",
-  async (status) => {
+test.each([
+  [422, "key_unverified"],
+  [200, "save_failed"],
+  [502, "save_failed"],
+  [429, "rate_limited"],
+] as const)(
+  "failed replacement (%i) keeps the saved connection and the draft, and the key is absent from its alert",
+  async (status, code) => {
     fakeApi({
       [`GET ${settingsPath}`]: { body: both },
       [`PUT ${settingsPath}`]: { status, body: { error: "Provider refused example-key" } },
@@ -374,9 +379,9 @@ test.each([422, 200, 502, 429])(
     await user.click(dialog.getByRole("button", { name: "Replace key" }));
     await user.type(dialog.getByLabelText("API key"), "example-key");
     await user.click(dialog.getByRole("button", { name: "Test and save" }));
-    const message = (await dialog.findByRole("alert")).textContent;
-    expect(message).not.toContain("example-key");
-    if (status === 429) expect(message).toMatch(/request limit.*try again later/i);
+    const alert = await dialog.findByRole("alert");
+    expect(alert.textContent).not.toContain("example-key"); // allow-text-assert: proves the draft key is absent from the alert
+    expect(alert.getAttribute("data-error")).toBe(code);
     expect(dialog.getByLabelText("API key")).toHaveProperty("value", "example-key");
     await user.click(dialog.getByRole("button", { name: "Keep saved key" }));
     expect(dialog.queryByLabelText("API key")).toBeNull();
@@ -495,7 +500,7 @@ test("a SearXNG request limit does not imply the installation is down", async ()
   await user.click(row("SearXNG").getByRole("button", { name: "Manage" }));
   const builtIn = within(projects.getByRole("region", { name: "Built-in search (SearXNG)" }));
   await user.click(builtIn.getByRole("button", { name: "Test connection" }));
-  expect((await builtIn.findByRole("alert")).textContent).toMatch(/request limit/i);
+  expect((await builtIn.findByRole("alert")).getAttribute("data-error")).toBe("rate_limited");
   expect(builtIn.queryByText(/not responding/i)).toBeNull();
 });
 
@@ -517,10 +522,10 @@ test("an optional provider uses its own help, terms and empty draft", async () =
   const dialog = await open("Serper", "Add");
   expect(dialog.getByLabelText("API key")).toHaveProperty("value", "");
   expect(dialog.getByText(/queries.*Serper/)).toBeTruthy();
-  const key = dialog.getByRole("link", { name: "Get an API key" });
+  const key = dialog.getByRole<HTMLAnchorElement>("link", { name: "Get an API key" });
   expect(key.getAttribute("href")).toBe("https://search.example/key");
   expect(key.getAttribute("target")).toBe("_blank");
-  expect(key.getAttribute("rel")).toContain("noreferrer");
+  expect(key.relList.contains("noreferrer")).toBe(true);
   expect(dialog.getByRole("link", { name: "Terms" }).getAttribute("href")).toBe("https://search.example/terms");
 });
 
@@ -580,7 +585,7 @@ test("removing a replaced key requires fresh confirmation of the new revision", 
     body: { ...both, providers: [savedBrave, { ...failedTavily, connection_revision: "third" }] },
   });
   await confirmRemoval(view);
-  expect((await projects.findByRole("alert")).textContent).toMatch(/connection changed/i);
+  expect((await projects.findByRole("alert")).getAttribute("data-error")).toBe("connection_changed");
   expect(projects.queryByRole("dialog")).toBeNull();
   expect(row("Tavily").getByText("Not connected")).toBeTruthy();
   expect(api.sent("PUT", settingsPath).map(({ body }) => body)).toEqual([
@@ -607,7 +612,7 @@ test("a removal conflict with a failed refresh asks for a reload without claimin
   api.route(`GET ${settingsPath}`, { status: 500 });
   await confirmRemoval(view);
   const { projects } = view;
-  expect((await projects.findByRole("alert")).textContent).toMatch(/connection changed.*reload/i);
+  expect((await projects.findByRole("alert")).getAttribute("data-error")).toBe("connection_changed_unread");
   expect(projects.queryByText(/key removed/i)).toBeNull();
   expect(projects.getByRole("button", { name: "Retry Discover settings" })).toBeTruthy();
 });
@@ -622,7 +627,7 @@ test("a stale save warns and discards the draft before showing the current key",
   await user.type(dialog.getByLabelText("API key"), "stale-draft");
   api.route(`GET ${settingsPath}`, { body: both });
   await user.click(dialog.getByRole("button", { name: "Test and save" }));
-  expect((await projects.findByRole("alert")).textContent).toMatch(/connection changed/i);
+  expect((await projects.findByRole("alert")).getAttribute("data-error")).toBe("connection_changed");
   expect(projects.queryByRole("dialog")).toBeNull();
   expect(row("Tavily").getByText("Connected")).toBeTruthy();
   const current = await open("Tavily");

@@ -63,7 +63,7 @@ describe("the filament catalog", () => {
     expect(lastQuery(api)).toBe(expected);
 
     await user.click(within(material).getByRole("button", { name: "Any material" }));
-    expect(window.location.search).not.toContain("material=");
+    expect(new URLSearchParams(window.location.search).has("material")).toBe(false);
   });
 
   test("the six commonest materials are chips and the rest are in a list", async () => {
@@ -218,7 +218,7 @@ describe("when the catalog has nothing to show", () => {
     const api = fakeApi({ "GET /api/filament/catalog": { status: 401 }, [SEARCH]: { status: 401 } });
     render(<FilamentApp />);
 
-    await waitFor(() => expect(api.navigations()).toContain("/login?next=%2Ffilament%2Fcatalog%3Fq%3Dpla"));
+    await waitFor(() => expect(api.navigations().at(-1)).toBe("/login?next=%2Ffilament%2Fcatalog%3Fq%3Dpla"));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

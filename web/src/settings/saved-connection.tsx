@@ -86,7 +86,7 @@ function ConnectionReport({
   const diagnostics = needsAttention ? details : null;
   return (
     <div className="saved-connection-summary">
-      <div className="saved-connection-status" id={statusId} role="status">
+      <div className="saved-connection-status" id={statusId} role="status" data-state={state}>
         <span className="saved-connection-label">Status</span>
         <ConnectionState status={status} showBolt={showBolt} />
         {needsAttention ? <ConnectionProblem status={status} retrying={state === "disconnected"} /> : null}
@@ -124,7 +124,7 @@ function ConnectionProblem({ status, retrying }: { status: SavedConnectionStatus
   const reason = status.reason ?? (retrying ? "The connection stopped answering" : "Check the saved connection.");
   return (
     <p className="saved-connection-problem">
-      {reason}
+      <span>{reason}</span>
       {retrying ? (
         <>
           <StatusTime at={status.disconnected_at} separator=" " />

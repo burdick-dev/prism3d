@@ -88,7 +88,45 @@ test("a full buffer drops what was played and then takes the frame it refused", 
   const buffer = FakeMediaSource.buffer;
   expect(buffer.removed).toEqual([[0, 24]]);
   expect(buffer.appended).toEqual([frame]);
-  expect(states).not.toContain("unplayable");
+  expect(states).toEqual([]);
+});
+
+test("a browser with only a managed media source plays the feed through it", async () => {
+  class ManagedSource extends FakeMediaSource {
+    static made = 0;
+    constructor() {
+      super();
+      ManagedSource.made += 1;
+    }
+  }
+  scope["MediaSource"] = undefined;
+  scope["ManagedMediaSource"] = ManagedSource;
+  try {
+    const states: FeedState[] = [];
+    const stop = playStream("1", playedVideo(), (state) => states.push(state));
+    FakeSocket.last.say(JSON.stringify({ codec: "avc1.42C00A" }));
+    await Promise.resolve();
+    expect(ManagedSource.made).toBe(1);
+    expect(states).toEqual([]);
+    stop();
+  } finally {
+    delete scope["ManagedMediaSource"];
+  }
+});
+
+test("something that is not a media source under the managed name is passed over for the standard one", async () => {
+  scope["ManagedMediaSource"] = { isTypeSupported: () => true };
+  try {
+    const states: FeedState[] = [];
+    const stop = playStream("1", playedVideo(), (state) => states.push(state));
+    FakeSocket.last.say(JSON.stringify({ codec: "avc1.42C00A" }));
+    await Promise.resolve();
+    expect(FakeMediaSource.buffer).toBeInstanceOf(FakeBuffer);
+    expect(states).toEqual([]);
+    stop();
+  } finally {
+    delete scope["ManagedMediaSource"];
+  }
 });
 
 test("a browser that blocks the relay reports a playback failure", () => {

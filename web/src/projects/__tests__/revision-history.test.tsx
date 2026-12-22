@@ -107,7 +107,7 @@ test("a mismatched pin receipt leaves the writer an error and a usable retry", a
   api.route(`PUT ${detail}/revisions/import/pin`, { body: { pinned: false } });
   const pin = { name: "Pin assembly.3mf, revision 1" };
   await user.click(await screen.findByRole("button", pin));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/pin/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("pin_unconfirmed");
   expect(screen.getByRole<HTMLButtonElement>("button", pin).disabled).toBe(false);
 });
 
@@ -117,7 +117,7 @@ test("a confirmed pin survives a failed refresh without showing a contradictory 
   api.route(`PUT ${detail}/revisions/edit/pin`, { body: { pinned: true } });
   api.route(`GET ${detail}/files`, { status: 503 });
   await user.click(row.getByRole("button", { name: "Pin clip.obj, revision 2" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/refresh project files/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("refresh_failed");
   expect(row.getByText("Pinned")).toBeTruthy();
   expect(row.queryByText("Retention preview: Outside policy")).toBeNull();
   expect(row.getByRole("button", { name: "Unpin clip.obj, revision 2" })).toBeTruthy();
@@ -133,7 +133,7 @@ test("recording an input clears its stale retention preview when the history ref
   const input = { name: "Clamp · clip.obj, revision 2" };
   await user.click(dialog.getByRole("checkbox", input));
   await user.click(dialog.getByRole("button", { name: "Record inputs" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/refresh project files/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("refresh_failed");
   expect(screen.getByRole("link", input)).toBeTruthy();
   expect(screen.queryAllByText("Retention preview: Outside policy")).toHaveLength(0);
   expect(screen.getByText("Retention preview: Kept")).toBeTruthy();

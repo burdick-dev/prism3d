@@ -31,20 +31,23 @@ export function DropZone({
   release: [string, string];
   art?: ReactNode;
   disabled?: boolean;
-  check: (files: ArrayLike<File>, hasFolder: boolean) => string | null;
+  /** Why the files are refused: the words to show, or the words with a code naming the problem. */
+  check: (files: ArrayLike<File>, hasFolder: boolean) => string | { code: string; message: string } | null;
   buttonLabel?: string;
   rejection?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const hint = useId();
   const [over, setOver] = useState(false);
-  const [error, setError] = useState(rejection ?? null);
+  const [error, setError] = useState<{ code?: string; message: string } | null>(
+    rejection ? { message: rejection } : null,
+  );
   const [instruction, shown] = over ? release : [prompt, detail];
 
   function select(files: FileList, hasFolder = false) {
     if (disabled) return;
     const problem = check(files, hasFolder);
-    setError(problem);
+    setError(typeof problem === "string" ? { message: problem } : problem);
     if (problem) return;
     if (multiple) onSelect(Array.from(files));
     else if (files[0]) onSelect(files[0]);
@@ -103,7 +106,7 @@ export function DropZone({
           {buttonLabel}
         </Button>
       </fieldset>
-      {error ? <Banner>{error}</Banner> : null}
+      {error ? <Banner code={error.code}>{error.message}</Banner> : null}
     </>
   );
 }

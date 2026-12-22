@@ -90,7 +90,7 @@ test.each(["cancelled", "failed", "rejected", "limited", "stale", "duplicate"])(
   async (outcome) => {
     const { api, show } = open({ body: saved }, `?category=general&prusa=${outcome}#connected-accounts`);
     show();
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Prusa/i);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe(outcome);
     expect(api.sent("POST", printers)).toEqual([]);
   },
 );
@@ -102,7 +102,7 @@ test("manual discovery handles a throttle, an empty response, and a retry withou
   expect(api.sent("POST", printers)).toEqual([]);
   api.route(check, { status: 429, body: { error: "private detail" } });
   await user.click(panel.getByRole("button", { name: "Check for new printers" }));
-  expect((await panel.findByRole("alert")).textContent).toMatch(/limit.*later/i);
+  expect((await panel.findByRole("alert")).getAttribute("data-error")).toBe("limited");
   expect(screen.queryByText(/private detail/)).toBeNull();
   api.route(check, { body: { printers: [], truncated: false } });
   await user.click(panel.getByRole("button", { name: /retry/i }));
@@ -142,7 +142,7 @@ test("a changed revision during discovery discards the returned printers", async
   api.route(check, { body: result });
   api.route(read, { body: { ...saved, connections: [home] } });
   await user.click(panel.getByRole("button", { name: "Check for new printers" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/changed/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("stale");
   expect(screen.queryByText(garage.name)).toBeNull();
   expect(screen.queryByText(/printers found/i)).toBeNull();
 });

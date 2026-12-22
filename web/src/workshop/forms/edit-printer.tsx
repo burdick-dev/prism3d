@@ -3,7 +3,7 @@ import "./forms.css";
 import { Banner, Button, Field, PageHeader } from "../../ui";
 import type { PrinterDraft } from "../data/bambu-setup";
 import type { Printer, PrinterModel } from "../data/printers";
-import { printerDraft } from "../data/requests";
+import { noticeName, printerDraft } from "../data/requests";
 import { BambuEditControls } from "./bambu-edit-controls";
 import { AllowBambuControls, BambuResult, CheckingBambu } from "./bambu-panels";
 import { LocalCamera } from "./camera-field";
@@ -65,7 +65,9 @@ export function EditPrinter({
               onMonitor={() => bambu.choose("monitoring_only")}
             />
           )}
-          {bambu.notice || notice ? <Banner>{bambu.notice ?? notice}</Banner> : null}
+          {bambu.notice || notice ? (
+            <Banner code={noticeName(bambu.notice ?? notice)}>{bambu.notice ?? notice}</Banner>
+          ) : null}
           <div className="actions">
             <Button type="button" variant="secondary" onClick={onCancel}>
               Cancel

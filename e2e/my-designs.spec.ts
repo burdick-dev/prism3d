@@ -20,6 +20,12 @@ async function importHook(page: Page) {
   return original;
 }
 
+/** What a design points at in Library, as the facts its Selection lists: a name, a file and revision, a size. */
+function selection(page: Page) {
+  const listed = page.getByRole("region", { name: "Selection" }).getByRole("paragraph");
+  return async () => ((await listed.textContent()) ?? "").split(" · ");
+}
+
 async function add(page: Page, title: string) {
   await page.getByRole("button", { name: "Add a design" }).click();
   await page.getByRole("button", { name: "Write an idea" }).click();
@@ -48,7 +54,7 @@ test("a phone idea survives reload, keyboard reordering and completion without a
   await back.click();
   await page.reload();
   const list = page.getByRole("article");
-  await expect(list.first()).toContainText(first);
+  await expect(list.first()).toHaveAccessibleName(first);
   const card = page.getByRole("article", { name: second });
   await expect(card).toContainText("High");
   await expect(card).toContainText("Ready");
@@ -57,17 +63,19 @@ test("a phone idea survives reload, keyboard reordering and completion without a
   await expect(page.getByText("Position 2 of 2", { exact: false })).toBeVisible();
   await page.keyboard.press("ArrowUp");
   await page.getByRole("button", { name: "Done" }).click();
-  await expect(list.first()).toContainText(second);
+  await expect(list.first()).toHaveAccessibleName(second);
   await expect(move).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await card.getByRole("button", { name: "Resume" }).click();
   await page.getByRole("button", { name: "Complete" }).click();
   await expect(page.getByRole("heading", { name: "Complete this design?" })).toBeVisible();
   await page.getByRole("button", { name: "Complete" }).click();
-  await expect(card).toContainText("Completed");
+  // A completed design is no longer resumed or reordered; it is only viewed.
+  await expect(card.getByRole("button", { name: "Resume" })).toHaveCount(0);
+  await expect(move).toHaveCount(0);
   await card.getByRole("button", { name: "View details" }).click();
   await page.getByRole("button", { name: "Reopen" }).click();
-  await expect(card).toContainText("Measure twice");
+  await expect(card.getByText("Measure twice", { exact: true })).toBeVisible();
   for (const name of [first, second]) {
     const entry = page.getByRole("article", { name });
     await entry.getByRole("button", { name: "Resume" }).click();
@@ -91,7 +99,7 @@ test("Library handoff returns to the saved revision after a later save and check
   await addLink.click();
   await click("File revision");
   await page.getByRole("combobox", { name: "File revision" }).selectOption({ index: 1 });
-  await expect(page.getByRole("region", { name: "Selection" })).toContainText("reference.3mf, revision 1");
+  await expect.poll(selection(page)).toContainEqual("reference.3mf, revision 1");
   await page.getByLabel("Design title").fill("Check first fit");
   await page.getByLabel("Private note").fill("Keep this size");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -112,7 +120,7 @@ test("Library handoff returns to the saved revision after a later save and check
   const card = page.getByRole("article", { name: "Check first fit" });
   await card.getByRole("button", { name: "Resume" }).click();
   const open = page.getByRole("link", { name: "Open project" });
-  await expect(page.getByRole("region", { name: "Selection" })).toContainText("reference.3mf, revision 1");
+  await expect.poll(selection(page)).toContainEqual("reference.3mf, revision 1");
   await open.click();
   await expect(page.getByRole("group", { name: "reference.3mf, revision 1", exact: true })).toBeFocused();
   await page.goBack();
@@ -137,7 +145,7 @@ test("a model and a named snapshot reopen at their own Library selections", asyn
   await page.getByRole("link", { name: "Add to My Designs" }).click();
   await click("Snapshot");
   await page.getByRole("combobox", { name: "Snapshot" }).selectOption({ label: "Initial hook" });
-  await expect(page.getByRole("region", { name: "Selection" })).toContainText("reference.3mf, revision 1");
+  await expect.poll(selection(page)).toContainEqual("reference.3mf, revision 1");
   await page.getByLabel("Design title").fill("Frozen fit");
   await click("Add to My Designs");
   const open = page.getByRole("link", { name: "Open project" });

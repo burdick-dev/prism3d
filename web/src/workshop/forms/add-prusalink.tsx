@@ -8,6 +8,7 @@ import { locationMaxLength, notices } from "../data/requests";
 import { useOneAtATime } from "../data/use-one-at-a-time";
 import type { PrusaPrinter } from "../data/use-prusa-fleet";
 import { typeOf } from "./printer-types";
+import { type Problem, refusal } from "./prusalink-refusal";
 import "./add-prusalink.css";
 
 type Props = {
@@ -19,33 +20,6 @@ type Props = {
 type Details = { address: string; model: PrinterModel; name: string; location: string | null };
 type Review = { kind: "review"; details: Details; token: string };
 type Step = { kind: "edit"; details?: Details | undefined } | Review;
-
-function refusal(status: number, code: unknown) {
-  if (status === 409) {
-    switch (code) {
-      case "prusa_cloud_identity_missing":
-        return "Prusa Connect couldn’t identify this printer. Refresh the printer in your fleet before trying again.";
-      case "prusa_local_identity_missing":
-        return "PrusaLink couldn’t identify this printer. Check the address and the printer’s firmware.";
-      case "prusa_identity_mismatch":
-        return "PrusaLink and Prusa Connect reported different printers. Check the local address.";
-      case "prusalink_ambiguous":
-        return "Multiple workshop printers report the same hardware. Resolve the duplicate before linking.";
-      case "prusalink_address_in_use":
-        return "This address is already in use. Check the workshop’s printer list.";
-      default:
-        return "The Prusa connection may have changed. Close this dialog and refresh the printer list.";
-    }
-  }
-  if (status === 502 && code === "prusalink_auth") {
-    return "Check the PrusaLink API key. If the printer does not support Digest authentication, use an HTTPS address.";
-  }
-  if (status === 502) return "Couldn’t reach PrusaLink. Check the address and make sure the printer is online.";
-  if (status === 401) return notices.signedOut;
-  if (status === 403) return "You need workshop admin access to add a local printer.";
-  if (status === 422) return "Go back and check the address, API key, model and shared details.";
-  return notices.failed;
-}
 
 async function addLocal({ id, account_id, revision }: PrusaPrinter, review: Review, signal: AbortSignal) {
   const { address, model, name, location } = review.details;
@@ -59,13 +33,13 @@ async function addLocal({ id, account_id, revision }: PrusaPrinter, review: Revi
       body: JSON.stringify({ id, account_id, revision, ...local, share_with_workshop: true }),
     });
     const body = await response.json().catch(() => null);
-    if (!response.ok) return { notice: refusal(response.status, body?.code ?? body?.error?.code) };
+    if (!response.ok) return { problem: refusal(response.status, body?.code ?? body?.error?.code) };
     const localId: unknown = body?.id;
     if ([200, 201].includes(response.status) && typeof localId === "string" && localId.trim()) return { id: localId };
   } catch {
     // A lost reply does not mean the printer was not added. Never retry automatically.
   }
-  return { notice: notices.lost };
+  return { problem: { code: "lost", notice: notices.lost } };
 }
 
 export function AddPrusaLink(props: Props) {
@@ -77,7 +51,7 @@ export function AddPrusaLink(props: Props) {
 function ConnectionDialog({ printer, models, onCancel, onLinked }: Props) {
   const formId = useId();
   const [step, setStep] = useState<Step>({ kind: "edit" });
-  const [notice, setNotice] = useState<string>();
+  const [problem, setProblem] = useState<Problem>();
   const [confirmed, setConfirmed] = useState(false);
   const { busy, run } = useOneAtATime();
   const pending = useRef<AbortController | null>(null);
@@ -90,17 +64,17 @@ function ConnectionDialog({ printer, models, onCancel, onLinked }: Props) {
     run(async () => {
       const controller = new AbortController();
       pending.current = controller;
-      setNotice(undefined);
+      setProblem(undefined);
       const result = await addLocal(printer, step, controller.signal);
       if (controller.signal.aborted) return;
       if (result.id) return onLinked(result.id);
       setConfirmed(false);
-      setNotice(result.notice);
+      setProblem(result.problem);
     });
   }
 
   function back() {
-    setNotice(undefined);
+    setProblem(undefined);
     setConfirmed(false);
     // Editing the address requires a fresh key.
     setStep({ kind: "edit", details: step.details });
@@ -125,7 +99,7 @@ function ConnectionDialog({ printer, models, onCancel, onLinked }: Props) {
             />
             Share this printer with the workshop
           </label>
-          {notice && <Banner>{notice}</Banner>}
+          {problem && <Banner code={problem.code}>{problem.notice}</Banner>}
         </>
       ) : (
         <ConnectionFields formId={formId} printer={printer} catalog={catalog} initial={step.details} review={setStep} />
@@ -167,8 +141,14 @@ function ConnectionFields({
   review: (step: Review) => void;
 }) {
   const [notice, setNotice] = useState<string>();
-  if (!catalog) return <p role="status">Loading PrusaLink models…</p>;
-  if (!catalog.length) return <Banner>PrusaLink models are unavailable. Reload the page and try again.</Banner>;
+  if (!catalog)
+    return (
+      <p role="status" data-state="loading">
+        Loading PrusaLink models…
+      </p>
+    );
+  if (!catalog.length)
+    return <Banner code="models_unavailable">PrusaLink models are unavailable. Reload the page and try again.</Banner>;
   const match = initial?.model.id ?? personalPrinter(printer, catalog).model.id;
   const selected = catalog.find(({ id }) => id === match);
   const type = typeOf("prusalink");

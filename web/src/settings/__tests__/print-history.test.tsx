@@ -33,7 +33,7 @@ test("an Admin can set the workshop threshold for new jobs, using the revision f
   const choice = await selector();
   const card = within(screen.getByRole("region", history));
   expect(card.getByText("Workshop")).toBeTruthy();
-  expect(card.getByText(/new jobs only/i).textContent).toMatch(/measured extrusion.*heating.*estimates/i);
+  expect(document.getElementById(choice.getAttribute("aria-describedby") ?? "")).toBe(card.getByText(/new jobs only/i));
   expect(choice.selectedOptions[0]?.textContent).toBe("First filament flow (default)");
   expect(screen.getByRole("link", { name: "Printers", current: "page" })).toBeTruthy();
 
@@ -57,7 +57,7 @@ test("a stale change reloads the current threshold without replaying the edit", 
   api.route(`GET ${path}`, { body: updated });
   await user.selectOptions(choice, "Successful completion");
   const card = within(screen.getByRole("region", history));
-  expect((await card.findByRole("alert")).textContent).toMatch(/changed/i);
+  expect((await card.findByRole("alert")).getAttribute("data-error")).toBe("changed");
   expect(choice.value).toBe("acceptance");
   expect(api.sent("PUT", path)).toHaveLength(1);
 
@@ -87,7 +87,7 @@ test("a failed save leaves the confirmed value selected and allows another edit"
   const choice = await selector();
   await user.selectOptions(choice, "Printer acceptance");
   const card = within(screen.getByRole("region", history));
-  expect((await card.findByRole("alert")).textContent).toMatch(/Could not save/);
+  expect((await card.findByRole("alert")).getAttribute("data-error")).toBe("save_failed");
   expect(choice.value).toBe("first_flow");
   api.route(`PUT ${path}`, { body: updated });
   await user.selectOptions(choice, "Printer acceptance");
@@ -100,7 +100,7 @@ test.each([{ status: 503 }, { body: { ...initial, threshold: "heating" } }, { bo
   async (reply) => {
     const { api, user } = open({ [`GET ${path}`]: reply });
     const card = within(await screen.findByRole("region", history));
-    expect((await card.findByRole("alert")).textContent).toMatch(/Could not read/);
+    expect((await card.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
     expect(card.queryByRole("combobox")).toBeNull();
     api.route(`GET ${path}`, { body: updated });
     await user.click(card.getByRole("button", { name: "Try again" }));
@@ -129,7 +129,7 @@ test.each([403, 404])("a forbidden or absent recording policy (%i) does not keep
 
 test("an expired Admin session returns to Printers after sign-in", async () => {
   const { api } = open({ [`GET ${path}`]: { status: 401 } });
-  await waitFor(() => expect(api.navigations()).toContain("/login?next=%2Fsettings%3Fcategory%3Dprinters"));
+  await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dprinters"]));
 });
 
 test("losing Admin access during a save removes the policy", async () => {

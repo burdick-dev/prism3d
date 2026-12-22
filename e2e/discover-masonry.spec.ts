@@ -72,7 +72,7 @@ test("Discover packs mixed heights, appends without moving results, and reflows 
   const gallery = page.getByRole("region", { name: "Search results" });
   const cards = gallery.getByRole("article");
   const headings = cards.getByRole("heading");
-  await expect(headings).toHaveText(titles.slice(0, 4));
+  await expect.poll(() => headings.allInnerTexts()).toEqual(titles.slice(0, 4));
   await expect(cards.first().getByAltText("")).toHaveJSProperty("naturalWidth", 64);
 
   await expect(async () => {
@@ -99,7 +99,7 @@ test("Discover packs mixed heights, appends without moving results, and reflows 
 
   const firstPage = await positions(cards);
   await gallery.getByRole("button", { name: "Load more" }).click();
-  await expect(headings).toHaveText(titles);
+  await expect.poll(() => headings.allInnerTexts()).toEqual(titles);
   await expect(async () => {
     const all = await positions(cards);
     expect(all.slice(0, 4)).toEqual(firstPage);
@@ -122,5 +122,5 @@ test("Discover packs mixed heights, appends without moving results, and reflows 
     const all = await positions(cards);
     for (let i = 1; i < all.length; i++) expectBelow(cardAt(all, i), cardAt(all, i - 1));
   }).toPass({ timeout: 5000 });
-  await expect(headings).toHaveText(titles);
+  await expect.poll(() => headings.allInnerTexts()).toEqual(titles);
 });

@@ -187,7 +187,7 @@ describe("standalone inventory", () => {
     window.history.replaceState(null, "", "/filament/spools");
     fakeApi({ [SHELF]: { status: 500 } });
     render(standalone);
-    expect((await screen.findByRole("alert")).textContent).toContain("Your spools could not be read.");
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("spools_unread");
     expect(screen.queryByRole("heading", { name: start })).toBeNull();
   });
 });

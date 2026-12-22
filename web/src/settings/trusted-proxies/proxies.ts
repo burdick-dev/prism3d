@@ -69,9 +69,15 @@ export function proxyRows(list: TrustedProxy[]): ProxyRow[] {
   return [...rows.values()];
 }
 
+/** The address to trust instead of Tailscale serve's, when this request came from elsewhere; else null. */
+export function trustInstead(seenFrom: string | null): string | null {
+  return !seenFrom || tailscaleServe.includes(seenFrom) ? null : seenFrom;
+}
+
 /** What trusting Tailscale serve adds, and, when this request came from elsewhere, what to trust instead on the host. */
 export function serveDetail(seenFrom: string | null, product = "Prism3D"): string {
   const adds = `Adds 127.0.0.1 and ::1, where tailscale serve connects from when it runs in ${product}'s Tailscale container.`;
-  if (!seenFrom || tailscaleServe.includes(seenFrom)) return adds;
-  return `${adds} With Tailscale on the host, trust ${seenFrom} instead: the address this request came from.`;
+  const instead = trustInstead(seenFrom);
+  if (instead === null) return adds;
+  return `${adds} With Tailscale on the host, trust ${instead} instead: the address this request came from.`;
 }

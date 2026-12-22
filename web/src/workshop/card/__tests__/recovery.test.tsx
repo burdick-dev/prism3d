@@ -92,11 +92,11 @@ describe("fault recovery choices", () => {
     const status = screen.getByRole("status");
     await confirm("Filament replaced — resume");
     expect(screen.queryByRole("button", { name: "Filament replaced — resume" })).toBeNull();
-    expect(status.textContent).toMatch(/Sending/);
+    expect(status.getAttribute("data-state")).toBe("sending");
     expect(api.sent("POST", path).map(({ body }) => body)).toEqual([{ offer, action: "refill_resume" }]);
     reading = { body: report("pending") };
     finish(reading);
-    await waitFor(() => expect(status.textContent).toMatch(/Waiting for the printer/));
+    await waitFor(() => expect(status.getAttribute("data-state")).toBe("pending"));
     expect(screen.getByText("Paused")).toBeTruthy();
 
     reading = { body: report("resumed") };
@@ -105,7 +105,7 @@ describe("fault recovery choices", () => {
     await waitFor(() => expect(status.textContent).toBe("The printer confirmed the print resumed."));
     expect(screen.getByRole("status")).toBe(status);
     expect(screen.getByText("Printing")).toBeTruthy();
-    expect(api.sent("GET", path).map(({ query }) => query)).toContain("?refresh=true");
+    expect(api.sent("GET", path).some(({ query }) => query === "?refresh=true")).toBe(true);
     expect(api.sent("POST", path)).toHaveLength(1);
   });
 
@@ -142,7 +142,7 @@ describe("ineligible or uncertain recovery", () => {
       const first = render(card());
       await confirm();
       expect(await screen.findByRole("button", { name: check })).toBeTruthy();
-      expect(screen.getByRole("status").textContent).toContain("not confirmed");
+      expect(screen.getByRole("status").getAttribute("data-state")).toBe("not_confirmed");
       await userEvent.click(screen.getByRole("button", { name: check }));
       expect(screen.queryByRole("button", { name: label })).toBeNull();
 
@@ -165,7 +165,7 @@ describe("ineligible or uncertain recovery", () => {
     fakeApi({ [`GET ${path}`]: { body: choices() }, [`POST ${path}`]: { status: 409 } });
     render(card());
     await confirm();
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("No request was sent to the printer"));
+    await waitFor(() => expect(screen.getByRole("status").getAttribute("data-state")).toBe("stale"));
     await userEvent.click(screen.getByRole("button", { name: check }));
     expect(screen.queryByRole("button", { name: label })).toBeNull();
   });
@@ -228,11 +228,11 @@ describe("recovery telemetry", () => {
     await confirm();
     await userEvent.click(await screen.findByRole("button", { name: check }));
     const status = screen.getByRole("status");
-    await waitFor(() => expect(status.textContent).toContain("Printer status could not be read"));
-    expect(status.textContent).toContain("not confirmed");
+    await waitFor(() => expect(status.getAttribute("data-unread")).toBe("true"));
+    expect(status.getAttribute("data-state")).toBe("not_confirmed");
     failed = false;
     await userEvent.click(screen.getByRole("button", { name: check }));
-    await waitFor(() => expect(status.textContent).toContain("printer’s state changed"));
+    await waitFor(() => expect(status.getAttribute("data-state")).toBe("changed"));
     expect(screen.queryByRole("button", { name: label })).toBeNull();
     expect(api.sent("POST", path)).toHaveLength(1);
   });
@@ -245,7 +245,7 @@ describe("recovery telemetry", () => {
     });
     render(card());
     await confirm();
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("printer rejected"));
+    await waitFor(() => expect(screen.getByRole("status").getAttribute("data-state")).toBe("rejected"));
     expect(screen.queryByRole("button", { name: label })).toBeNull();
     reading = choices(["retry_feeding"], next);
     expect(await screen.findByRole("button", { name: label }, { timeout: 7000 })).toBeTruthy();

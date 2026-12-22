@@ -69,7 +69,7 @@ test("conflicting guidance never blends temperatures or times; invalid targets s
   await add(user, "M2FZC");
   await add(user, "P5TGH");
   await user.click(button("Continue"));
-  expect(screen.getByRole("alert").textContent).toContain("different drying guidance");
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("guidance_differs");
   expect(degrees().value).toBe("");
   expect(hours().value).toBe("");
   await user.type(degrees(), "151");
@@ -111,7 +111,7 @@ test("manual finish can be adjusted without changing targets; invalid finishes a
   await user.click(button("Finish session"));
   fireEvent.change(field("Finished"), { target: { value: "2999-01-01T00:00" } });
   await user.click(button("Finish session"));
-  expect(screen.getByRole("alert").textContent).toContain("future");
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("finish");
   expect(api.sent("POST", finish)).toHaveLength(0);
   const end = new Date(Date.now() - 5000);
   const local = new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, 19);

@@ -159,7 +159,9 @@ export function Problem({ problem, onAgain }: { problem: InvoiceProblem; onAgain
         <section className="invoice-card" aria-labelledby="invoice-problem">
           <p className="invoice-eyebrow">Try another document</p>
           <h2 id="invoice-problem">{title}</h2>
-          <p role="alert">{!invoiceAi && parserOnly ? parserOnly : recovery}</p>
+          <p role="alert" data-error={problem.code}>
+            {!invoiceAi && parserOnly ? parserOnly : recovery}
+          </p>
           <div className="invoice-actions">
             <button type="button" className="pill primary" onClick={onAgain}>
               Choose another file

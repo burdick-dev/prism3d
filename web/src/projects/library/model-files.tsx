@@ -201,5 +201,5 @@ function FileModel({ file, models, assignment }: FileModelProps) {
 
 function AssignmentFeedback({ assignment }: { assignment: Assignment }) {
   if (assignment.isPending) return <span role="status">Moving file…</span>;
-  return assignment.error ? <Banner>{assignment.error.message}</Banner> : null;
+  return assignment.error ? <Banner code="assign_failed">{assignment.error.message}</Banner> : null;
 }

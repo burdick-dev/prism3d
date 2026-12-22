@@ -67,7 +67,7 @@ function SharedFilament({ local }: Pick<PrusaLink, "local">) {
 
 function PrusaCheck({ printer, fleet, linked }: Props & { linked: boolean }) {
   const { snapshot, reading } = printer;
-  const { busy, run, notice } = usePrusaAction(snapshot, fleet);
+  const { busy, run, notice, code } = usePrusaAction(snapshot, fleet);
   return (
     <div className="prusa-check card-controls">
       {linked && <FallbackControls tone={reading.tone} />}
@@ -80,7 +80,7 @@ function PrusaCheck({ printer, fleet, linked }: Props & { linked: boolean }) {
       <Button type="button" variant="secondary" disabled={busy} onClick={() => run("refresh")}>
         {busy ? "Refreshing…" : "Refresh"}
       </Button>
-      {notice && <Banner>{notice}</Banner>}
+      {notice && <Banner code={code}>{notice}</Banner>}
     </div>
   );
 }

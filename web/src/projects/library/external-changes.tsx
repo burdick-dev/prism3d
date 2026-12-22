@@ -56,10 +56,14 @@ type ReviewPropsWithScan = Changes & { models?: ProjectModel[] | undefined };
 function ReviewList(props: ReviewPropsWithScan) {
   const { scan, apply, recovering } = props;
   if (recovering) return <p role="status">Checking project history and publication…</p>;
-  if (apply.error) return <Banner>{externalError(apply.error, "Could not confirm the save. Scan again.")}</Banner>;
+  if (apply.error) return <Failure {...externalError(apply.error, "Could not confirm the save. Scan again.")} />;
   if (scan.error)
-    return <Banner>{externalError(scan.error, "Could not check for external changes. Scan again.")}</Banner>;
+    return <Failure {...externalError(scan.error, "Could not check for external changes. Scan again.")} />;
   return <ReviewRows {...props} />;
+}
+
+function Failure({ code, message }: ReturnType<typeof externalError>) {
+  return <Banner code={code}>{message}</Banner>;
 }
 
 // Polls must not reset a model choice for an unchanged new file. Other

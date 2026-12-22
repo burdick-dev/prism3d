@@ -85,14 +85,16 @@ test.each([
   `${authorize}#fragment`,
   `${authorize}%XZ`,
   null,
-])("rejects a malformed sign-in URL (%s)", async (authorization_url) => {
+])("rejects a malformed sign-in URL (%s) and keeps it off the screen", async (authorization_url) => {
   const { api, user, show } = open({ body: { enabled: true, connections: [] } });
   show();
   await user.click(await screen.findByRole("button", { name: "Connect" }));
   await user.type(screen.getByRole("textbox", { name: "Connection name" }), "Home");
   api.route(`POST ${path}/connect`, { body: { authorization_url } });
   await user.click(screen.getByRole("button", { name: "Connect on Prusa’s site" }));
-  expect((await screen.findByRole("alert")).textContent).not.toContain("authorize");
+  const alert = await screen.findByRole("alert");
+  expect(alert.getAttribute("data-error")).toBe("unreachable");
+  expect(alert.textContent).not.toContain("authorize"); // allow-text-assert: the untrusted URL is absent
   expect(api.navigations()).toEqual([]);
 });
 
@@ -110,7 +112,7 @@ test("a test verifies only this revision and never certifies a replacement", asy
   expect(await screen.findByText("New")).toBeTruthy();
   expect(Boolean(screen.queryByRole("dialog"))).toBe(false);
   expect(screen.queryByText(/passed/i)).toBeNull();
-  expect(screen.getByRole("alert").textContent).toMatch(/changed/i);
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("stale");
 });
 
 test("a stale removal rereads the connections and requires new confirmation", async () => {
@@ -121,7 +123,7 @@ test("a stale removal rereads the connections and requires new confirmation", as
   api.route(`POST ${path}/disconnect`, { status: 409 });
   api.route(read, { body: { ...saved, connections: [home] } });
   await user.click(screen.getByRole("button", { name: "Remove" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/changed/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("stale");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(garage.name)).toBeNull();
   expect(screen.getByText(home.name)).toBeTruthy();
@@ -161,25 +163,28 @@ test("returning to Settings cancels a pending handoff from the previous profile"
 });
 
 test.each([
-  [409, "prusa_reconnect", /reconnect your prusa account/i],
-  [409, "prusa_duplicate", /already in use/i],
-  [502, "prusa_rejected", /rejected access/i],
-  [403, "forbidden", /configured address/i],
-  [503, "unavailable", /setup and settings key/i],
-] as const)("the %i %s response gives trusted guidance, not upstream data", async (status, code, message) => {
-  const { api, show, user, manage } = open();
-  show();
-  const panel = await manage();
-  const action = code === "prusa_duplicate" ? "connect" : "test";
-  api.route(`POST ${path}/${action}`, { status, body: { code, error: "private detail" } });
-  if (action === "connect") {
-    await user.click(panel.getByRole("button", { name: "Use a different account" }));
-    await user.click(panel.getByRole("button", { name: "Connect on Prusa’s site" }));
-  } else {
-    await user.click(panel.getByRole("button", { name: "Test connection" }));
-  }
-  const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toMatch(message);
-  expect(alert.textContent).not.toContain("private detail");
-  expect(api.navigations()).toEqual([]);
-});
+  [409, "prusa_reconnect", "reconnect"],
+  [409, "prusa_duplicate", "duplicate"],
+  [502, "prusa_rejected", "rejected"],
+  [403, "forbidden", "address"],
+  [503, "unavailable", "setup"],
+] as const)(
+  "the %i %s response gives trusted guidance, and the upstream detail is absent",
+  async (status, code, shown) => {
+    const { api, show, user, manage } = open();
+    show();
+    const panel = await manage();
+    const action = code === "prusa_duplicate" ? "connect" : "test";
+    api.route(`POST ${path}/${action}`, { status, body: { code, error: "private detail" } });
+    if (action === "connect") {
+      await user.click(panel.getByRole("button", { name: "Use a different account" }));
+      await user.click(panel.getByRole("button", { name: "Connect on Prusa’s site" }));
+    } else {
+      await user.click(panel.getByRole("button", { name: "Test connection" }));
+    }
+    const alert = await screen.findByRole("alert");
+    expect(alert.getAttribute("data-error")).toBe(shown);
+    expect(alert.textContent).not.toContain("private detail"); // allow-text-assert: the upstream detail is absent
+    expect(api.navigations()).toEqual([]);
+  },
+);

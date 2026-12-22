@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Banner } from "../../ui";
+import { PreviewProblem } from "./limits";
 import { MeshView } from "./mesh-view";
 import { type PreviewRevision, readPreview } from "./read-preview";
 
@@ -19,7 +20,10 @@ function usePreview(project: string, revision: PreviewRevision) {
 export function Preview({ project, revision }: { project: string; revision: PreviewRevision }) {
   const result = usePreview(project, revision);
   if (result.isPending) return <p role="status">Loading preview…</p>;
-  if (result.isError) return <Banner>{result.error.message}</Banner>;
+  if (result.isError) {
+    const code = result.error instanceof PreviewProblem ? result.error.code : undefined;
+    return <Banner code={code}>{result.error.message}</Banner>;
+  }
   return <Content data={result.data} name={revision.file_name} />;
 }
 
@@ -41,6 +45,6 @@ function Picture({ image, name }: { image: Blob; name: string }) {
     setSrc(url);
     return () => URL.revokeObjectURL(url);
   }, [image]);
-  if (failed) return <Banner>Could not decode this image.</Banner>;
+  if (failed) return <Banner code="decode_failed">Could not decode this image.</Banner>;
   return src && <img src={src} alt={name} onError={() => setFailed(true)} />;
 }

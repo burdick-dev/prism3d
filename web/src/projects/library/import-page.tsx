@@ -1,6 +1,6 @@
 import { type ChangeEvent, type FormEvent, useEffect, useState } from "react";
 import { Banner, Button, Field } from "../../ui";
-import { fileProblem } from "../data/import-file";
+import { type FileProblem, fileProblem } from "../data/import-file";
 import { discoveryDetails, type ImportSource, InvalidFile, needsSignIn, type ProjectImport } from "../data/library-api";
 import { projectSize } from "../data/project-presentation";
 import { useImportDestination } from "../data/use-destination";
@@ -190,7 +190,7 @@ function ImportActions({
 }
 
 function LocalFile({ required, select }: { required: boolean; select: (source: ImportSource | null) => void }) {
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<FileProblem | null>(null);
 
   function choose({ currentTarget }: ChangeEvent<HTMLInputElement>) {
     const files = currentTarget.files;
@@ -215,7 +215,7 @@ function LocalFile({ required, select }: { required: boolean; select: (source: I
         aria-invalid={problem ? true : undefined}
         onChange={choose}
       />
-      {problem ? <Banner>{problem}</Banner> : null}
+      {problem ? <Banner code={problem.code}>{problem.message}</Banner> : null}
     </>
   );
 }

@@ -136,34 +136,35 @@ test.each([
   `${authorize}%XZ`,
   null,
 ])(
-  "replacement refuses an unexpected authorization target (%s) and keeps the saved account",
+  "replacement refuses an unexpected authorization target (%s), keeps it off the screen and keeps the saved account",
   async (authorization_url) => {
     const { account, api, user, dialog } = await open({ body: connected });
     api.route(`POST ${path}/connect`, { body: { authorization_url } });
     const consent = await dialog("Reconnect");
     await user.click(consent.getByRole("button", { name: /on MyMiniFactory/i }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).not.toContain("authorize");
+    expect(alert.getAttribute("data-error")).toBe("update_failed");
+    expect(alert.textContent).not.toContain("authorize"); // allow-text-assert: the untrusted target is absent
     expect(api.navigations()).toEqual([]);
     expect(account.getByText("Connected")).toBeTruthy();
   },
 );
 
 test.each([
-  [429, /request limit.*later/i],
-  [502, /try again/i],
-  [503, /try again/i],
-  [200, /try again/i],
+  [429, "limited"],
+  [502, "update_failed"],
+  [503, "update_failed"],
+  [200, "update_failed"],
 ] as const)(
-  "an inconclusive test (%i) leaves the last verified time and offers another test",
-  async (status, message) => {
+  "an inconclusive test (%i) leaves the last verified time, keeps the server's detail absent and offers another test",
+  async (status, code) => {
     const { account, api, user } = await open({ body: connected });
     api.route(`POST ${path}/test`, { status, body: { error: "private detail" } });
     const check = await account.findByRole("button", { name: "Test connection" });
     await user.click(check);
     const alert = await account.findByRole("alert");
-    expect(alert.textContent).toMatch(message);
-    expect(alert.textContent).not.toContain("private detail");
+    expect(alert.getAttribute("data-error")).toBe(code);
+    expect(alert.textContent).not.toContain("private detail"); // allow-text-assert: the server's detail is absent
     expect(account.getByText("Connected")).toBeTruthy();
     expect(account.getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:00:00.000Z");
     api.route(`POST ${path}/test`, { status: 204 });
@@ -223,7 +224,7 @@ test("a stale disconnect refreshes and requires confirmation for the new revisio
   api.route(`POST ${path}/disconnect`, { status: 409 });
   api.route(read, { body: expired });
   await user.click(first.getByRole("button", { name: "Disconnect" }));
-  expect((await account.findByRole("alert")).textContent).toMatch(/connection changed/i);
+  expect((await account.findByRole("alert")).getAttribute("data-error")).toBe("stale");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(account.getByText(/sign-in expired/i)).toBeTruthy();
   const again = await dialog("Disconnect");
@@ -243,7 +244,7 @@ test("a failed refresh marks the last answer stale and blocks actions until relo
   api.route(`POST ${path}/test`, { status: 204 });
   api.route(read, { status: 503 });
   await user.click(await account.findByRole("button", { name: "Test connection" }));
-  expect((await account.findByRole("alert")).textContent).toMatch(/out of date/i);
+  expect((await account.findByRole("alert")).getAttribute("data-error")).toBe("outdated_load_failed");
   expect(account.queryByRole("button", { name: "Disconnect" })).toBeNull();
   expect(account.getByRole("time").getAttribute("datetime")).toBe("2025-01-01T12:00:00.000Z");
   api.route(read, { body: empty });
@@ -257,14 +258,14 @@ test("a successful test cannot certify the replacement returned by a refresh", a
   api.route(`POST ${path}/test`, { status: 204 });
   api.route(read, { body: { ...connected, revision: "replaced" } });
   await user.click(check);
-  expect((await account.findByRole("alert")).textContent).toMatch(/connection changed/i);
+  expect((await account.findByRole("alert")).getAttribute("data-error")).toBe("stale");
   expect(account.queryByText(/passed/i)).toBeNull();
   expect(account.getByText("Connected")).toBeTruthy();
 });
 
 test("a throttled account read offers retry without claiming the integration is disabled", async () => {
   const { account } = await open({ status: 429 });
-  expect((await account.findByRole("alert")).textContent).toMatch(/request limit.*later/i);
+  expect((await account.findByRole("alert")).getAttribute("data-error")).toBe("limited");
   expect(account.queryAllByText(/not available/i)).toHaveLength(0);
   expect(account.getByRole("button", { name: /retry/i })).toBeTruthy();
 });
@@ -279,6 +280,7 @@ test.each([
   const { account, api } = await open({ body: connected });
   expect(await account.findByText("Connected")).toBeTruthy();
   expect(account.getByText(message)).toBeTruthy();
+  expect(account.getByRole("alert").getAttribute("data-error")).toBe(outcome);
   expect(window.location.search + window.location.hash).toBe("?category=general#connected-accounts");
   expect(document.activeElement).toBe(account.getByText("MyMiniFactory"));
   expect(api.navigations()).toEqual([]);

@@ -96,25 +96,25 @@ test.each(["design.pdf", "clip.html", "script.js", "spacer.STEP", "clip.fcstd", 
 );
 
 test.each([
-  ["big.txt", 524289, /too large/i],
-  ["large.stl", 8388609, /too large/i],
+  ["big.txt", 524289, "too_large"],
+  ["large.stl", 8388609, "too_large"],
 ] as const)("%s stays downloadable without a preview request", async (name, size, problem) => {
   const api = fakeApi();
   const dialog = await show(name, { size }, true).open();
-  expect((await dialog.findByRole("alert")).textContent).toMatch(problem);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe(problem);
   expect(dialog.getByRole("link", { name: "Download original" }).getAttribute("href")).toBe(original);
   expect(api.sent("GET", original)).toHaveLength(0);
 });
 
 test.each([
-  [404, /not available/i],
-  [422, /cannot be previewed/i],
-  [503, /try again/i],
+  [404, "not_available"],
+  [422, "unpreviewable"],
+  [503, "unavailable"],
 ] as const)("a %d mesh response leaves the legacy rebuild available", async (status, reason) => {
   const mesh = "/api/projects/library/clip/revisions/import/mesh";
   const api = fakeApi({ [`GET ${mesh}`]: { status } });
   const dialog = await show("clip.3mf", { id: "import", origin: "manual_import" }).open();
-  expect((await dialog.findByRole("alert")).textContent).toMatch(reason);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe(reason);
   expect(dialog.getByRole("link", { name: "Download 3MF" }).getAttribute("href")).toBe(
     "/api/projects/library/clip/revisions/import/download",
   );
@@ -147,9 +147,9 @@ test("image preview uses local raster bytes and shows an error if the browser ca
   attachment(original, () => bytes(webp));
   const dialog = await show("clip.webp").open();
   const image = await dialog.findByRole("img", { name: "clip.webp" });
-  expect(image.getAttribute("src")).toMatch(/^blob:/);
+  expect(new URL(image.getAttribute("src") ?? "").protocol).toBe("blob:");
   fireEvent.error(image);
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/image/i);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("decode_failed");
   expect(dialog.queryByRole("img")).toBeNull();
 });
 
@@ -197,7 +197,7 @@ test("dragging a local OBJ rotates the view without reading materials", async ()
 test("a broken mesh shows an error and not a partial model", async () => {
   attachment(original, () => bytes("solid bad\nfacet normal 1 0 0"));
   const dialog = await show("broken.stl").open();
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/model/i);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("invalid");
   expect(dialog.queryByRole("img")).toBeNull();
   expect(dialog.getByRole("link", { name: "Download original" })).toBeTruthy();
 });

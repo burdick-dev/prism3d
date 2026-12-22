@@ -110,3 +110,79 @@ async fn a_viewer_that_joins_a_test_receives_the_current_failure_reason() {
     ));
     assert_eq!(cameras.failure(&source), Some(Failure::Unsupported));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_snapshot_waits_for_a_decodable_frame_or_a_failure() {
+    let source = entered("rtsp://camera/video");
+    let (cameras, feed) = open_camera(Duration::ZERO, &source);
+    let mut snapshot = Box::pin(cameras.snapshot(&source));
+    assert!(futures::poll!(&mut snapshot).is_pending());
+    feed.send(
+        Piece::Frame {
+            bytes: Bytes::new(),
+            key: true,
+        },
+        Keep::After(0),
+    );
+    assert!(futures::poll!(&mut snapshot).is_pending());
+    feed.send(Piece::Failed(Failure::Unsupported), Keep::After(0));
+    assert_eq!(snapshot.await, Err(Failure::Unsupported));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_limited_viewer_waits_past_a_stale_picture_kept_for_snapshots() {
+    let source = entered("http://camera/video");
+    let (cameras, feed) = open_camera(Duration::from_secs(60), &source);
+    let _full = cameras.watch(&source);
+    feed.keep_still(Still::Jpeg(Bytes::from_static(b"old")));
+    tokio::time::advance(Duration::from_secs(30)).await;
+    let rate: rate::Rate = serde_json::from_str(r#"{"fps":1}"#).unwrap();
+    let mut viewer = rate.apply(cameras.watch(&source));
+    assert_eq!(cameras.snapshot(&source).await.unwrap(), "old");
+    let update = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        feed.keep_still(Still::Jpeg(Bytes::from_static(b"new")));
+    };
+    let (first, ()) = tokio::join!(viewer.next(), update);
+    assert!(matches!(first, Some(Piece::Frame {bytes, ..}) if bytes == "new"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_limit_samples_the_newest_picture_without_repeating_or_delaying_a_failure() {
+    use tokio::time::{Instant, sleep};
+
+    let source = entered("http://camera/video");
+    let (cameras, feed) = open_camera(Duration::ZERO, &source);
+    let rate: rate::Rate = serde_json::from_str(r#"{"fps":2}"#).unwrap();
+    let mut viewer = rate.apply(cameras.watch(&source));
+    let picture = |value| feed.keep_still(Still::Jpeg(Bytes::from_static(value)));
+    let start = Instant::now();
+    picture(b"one");
+    assert!(matches!(viewer.next().await, Some(Piece::Frame {bytes, ..}) if bytes == "one"));
+    assert_eq!(start.elapsed(), Duration::ZERO);
+    picture(b"two");
+    let replace = async {
+        sleep(Duration::from_millis(250)).await;
+        picture(b"three");
+    };
+    let (next, ()) = tokio::join!(viewer.next(), replace);
+    assert!(matches!(next, Some(Piece::Frame {bytes, ..}) if bytes == "three"));
+    assert_eq!(start.elapsed(), Duration::from_millis(500));
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), viewer.next())
+            .await
+            .is_err()
+    );
+    picture(b"four");
+    assert!(matches!(viewer.next().await, Some(Piece::Frame {bytes, ..}) if bytes == "four"));
+    let failed = async {
+        picture(b"five");
+        sleep(Duration::from_millis(20)).await;
+        feed.send(Piece::Failed(Failure::Certificate), Keep::After(0));
+    };
+    let before = Instant::now();
+    let (next, ()) = tokio::join!(viewer.next(), failed);
+    assert!(matches!(next, Some(Piece::Failed(Failure::Certificate))));
+    assert_eq!(before.elapsed(), Duration::from_millis(20));
+    assert!(viewer.next().await.is_none());
+}

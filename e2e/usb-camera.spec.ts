@@ -79,11 +79,25 @@ for (const width of [390, 1356]) {
   });
 }
 
+async function setFrameRate(page: Page, fps: number) {
+  await page.goto("/settings?category=printers");
+  const control = page.getByRole("combobox", { name: "Maximum frame rate" });
+  const saved = page.waitForResponse(
+    (response) => response.url().endsWith("/api/printers/camera-preferences") && response.request().method() === "PUT",
+  );
+  await control.selectOption(String(fps));
+  expect((await saved).status()).toBe(204);
+  await page.reload();
+  await expect(control).toHaveValue(String(fps));
+  await page.goto("/");
+}
+
 // Run against the isolated E2E workshop with compose.camera-test.yaml.
 // No route mocks: exercise inventory, saving, FFmpeg and the JPEG relay.
 if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
   test("the host test pattern plays through the actual USB relay", async ({ page }) => {
     await signIn(page);
+    await setFrameRate(page, 2);
     const catalog = await page.request.get(inventory);
     expect(catalog.status()).toBe(200);
     const { devices } = await catalog.json();
@@ -101,13 +115,21 @@ if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
     await rotation.selectOption("90");
     await page.getByRole("button", { name: "Connect" }).click();
     const camera = page.getByRole("button", { name: "Camera on USB fixture" });
+    const frames: number[] = [];
+    page.on("websocket", (socket) => {
+      if (socket.url().endsWith("/camera/stream?fps=2")) {
+        socket.on("framereceived", () => frames.push(Date.now()));
+      }
+    });
     await camera.click();
     const image = page.getByRole("img", { name: "Live camera" });
     await expect
       .poll(() => image.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]))
       .toEqual([640, 360]);
     await expect(image).toHaveCSS("transform", "matrix(0, 1, -1, 0, 0, 0)");
-    await expect(page.getByText("USB camera · through Prism3D")).toBeVisible();
+    await expect(page.getByText("USB camera · through Prism3D · Up to 2 fps")).toBeVisible();
+    await expect.poll(() => frames.length).toBeGreaterThanOrEqual(4);
+    expect(frames[3] - frames[0]).toBeGreaterThanOrEqual(1300);
     const printers = await (await page.request.get("/api/printers")).json();
     const printer = printers.find((p: { name: string }) => p.name === "USB fixture");
     expect(printer.camera.kind).toBe("usb");
@@ -129,5 +151,6 @@ if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
     await expect(page.getByRole("heading", { name: "USB fixture" })).toBeVisible();
     await expect(camera).toHaveCount(0);
     expect((await page.request.get(route)).status()).toBe(404);
+    await setFrameRate(page, 0);
   });
 }

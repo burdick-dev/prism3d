@@ -4,9 +4,11 @@ import {
   cameraFailure,
   cameraPath,
   type FeedState,
+  feedActive,
   playStream,
-  playUsb,
+  rateQuery,
 } from "../data/camera-stream";
+import { playJpeg } from "../data/jpeg-stream";
 import type { Camera } from "../data/printers";
 import type { useZoom } from "./zoom";
 
@@ -17,7 +19,7 @@ function notShown(camera: Camera) {
 }
 
 function messageFor(state: FeedState, camera: Camera) {
-  if (camera.kind === "usb" && state !== "connecting" && state !== "live") {
+  if (camera.kind === "usb" && !feedActive(state)) {
     return "USB camera unavailable. Check that it’s connected to the Prism3D host, then try again.";
   }
   if (camera.kind === "snapshot" && (state === "unsupported" || state === "page")) {
@@ -26,6 +28,7 @@ function messageFor(state: FeedState, camera: Camera) {
   return {
     connecting: "Connecting to the camera…",
     live: null,
+    waiting: null,
     unreachable: "The camera could not be reached.",
     unsupported: notShown(camera),
     unplayable: "This browser can't play the camera's video.",
@@ -55,6 +58,7 @@ export function FeedStatus({ state, camera, onRetry }: { state: FeedState; camer
 
 type AttemptProps = {
   printerId: string;
+  fps: number;
   onState: (state: FeedState) => void;
   zoom: ReturnType<typeof useZoom> | null;
 };
@@ -67,29 +71,40 @@ function zoomAttributes(zoom: AttemptProps["zoom"]) {
 
 /** One playback attempt; retry remounts these frames without replacing the fullscreen surface. */
 export function CameraFrames({ camera, state, ...attempt }: AttemptProps & { camera: Camera; state: FeedState }) {
-  const visible = state === "connecting" || state === "live";
-  if (camera.kind === "usb") return visible ? <UsbFrames {...attempt} /> : null;
+  const visible = feedActive(state);
   if (camera.kind === "mjpeg" || camera.kind === "snapshot") {
     return <MjpegFrames {...attempt} visible={visible} snapshots={camera.kind === "snapshot"} />;
   }
-  if (visible && (camera.kind === "rtsp" || camera.kind === "webrtc")) {
-    return <StreamFrames {...attempt} buddy={camera.buddy} />;
+  if (!visible || camera.kind === "unsupported") return null;
+  const usb = camera.kind === "usb";
+  if (usb || attempt.fps > 0) {
+    return <JpegFrames {...attempt} buddy={camera.buddy} usb={usb} waiting={state === "waiting"} />;
   }
-  return null;
+  return <StreamFrames {...attempt} buddy={camera.buddy} />;
 }
 
-function UsbFrames({ printerId, onState, zoom }: AttemptProps) {
+function JpegFrames({
+  printerId,
+  onState,
+  zoom,
+  fps,
+  buddy,
+  usb,
+  waiting,
+}: AttemptProps & { buddy?: Camera["buddy"]; usb: boolean; waiting: boolean }) {
   const image = useRef<HTMLImageElement>(null);
+  const binding = buddy?.printerId;
+  const camera = buddy?.cameraId;
   useEffect(() => {
-    if (image.current) return playUsb(printerId, image.current, onState);
-  }, [printerId, onState]);
+    const source = binding && camera ? { printerId: binding, cameraId: camera } : undefined;
+    if (image.current) return playJpeg(printerId, image.current, onState, { fps, buddy: source, usb });
+  }, [printerId, onState, fps, binding, camera, usb]);
   return (
     <img
       ref={image}
-      alt="Live camera"
+      alt={waiting ? "Last camera frame" : "Live camera"}
       draggable={false}
       {...zoomAttributes(zoom)}
-      onLoad={() => onState("live")}
       onError={() => onState("unreachable")}
     />
   );
@@ -109,7 +124,7 @@ function StreamFrames({ printerId, onState, zoom, buddy }: AttemptProps & { budd
   return <video ref={video} muted autoPlay playsInline aria-label="Live camera" {...zoomAttributes(zoom)} />;
 }
 
-function MjpegFrames({ printerId, visible, onState, zoom, snapshots }: FrameProps) {
+function MjpegFrames({ printerId, visible, onState, zoom, snapshots, fps }: FrameProps) {
   const image = useRef<HTMLImageElement>(null);
   const current = useRef(false);
 
@@ -117,13 +132,13 @@ function MjpegFrames({ printerId, visible, onState, zoom, snapshots }: FrameProp
     const shown = image.current;
     if (!shown) return;
     current.current = true;
-    shown.src = `${cameraPath(printerId)}/mjpeg`;
+    shown.src = `${cameraPath(printerId)}/mjpeg${rateQuery(fps)}`;
     return () => {
       current.current = false;
       // Taking an image out of the page doesn't stop the browser's request; clearing the source does.
       shown.removeAttribute("src");
     };
-  }, [printerId]);
+  }, [printerId, fps]);
 
   function diagnoseFailure() {
     onState("unreachable");

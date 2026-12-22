@@ -3,6 +3,7 @@
 //! frame, or an MJPEG camera's last frame). A camera is closed a while after its last viewer leaves.
 
 mod capture;
+pub(super) mod rate;
 
 use std::collections::HashMap;
 use std::sync::Arc;

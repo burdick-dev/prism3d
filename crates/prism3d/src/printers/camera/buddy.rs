@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::ws::{WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::get;
@@ -12,6 +12,7 @@ use tokio::time::{sleep, timeout};
 use url::Url;
 use uuid::Uuid;
 
+use super::feed::rate::Rate;
 use super::source::Source;
 use super::{Cameras, http};
 use crate::app::AppState;
@@ -49,6 +50,7 @@ fn same_origin(headers: &HeaderMap, public_url: &str, websocket: bool) -> ApiRes
 async fn stream(
     State(state): State<AppState>,
     Path((printer, camera)): Path<(Uuid, Uuid)>,
+    Query(rate): Query<Rate>,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> ApiResult {
@@ -56,7 +58,7 @@ async fn stream(
     let url = buddy_camera(&state, &headers, printer, camera).await?;
     Ok(upgrade.on_upgrade(move |socket| async move {
         let check = || buddy_camera(&state, &headers, printer, camera);
-        playback(socket, &state.cameras, camera, url, check).await;
+        playback(socket, &state.cameras, camera, url, rate, check).await;
     }))
 }
 
@@ -65,13 +67,14 @@ async fn playback<F: Future<Output = ApiResult<Url>>>(
     cameras: &Cameras,
     id: Uuid,
     url: Url,
+    rate: Rate,
     check: impl Fn() -> F,
 ) {
     let source = Source::Buddy {
         id,
         url: url.clone(),
     };
-    let relay = async { http::relay(socket, Some(cameras.watch(&source))).await };
+    let relay = async { http::relay(socket, Some(rate.apply(cameras.watch(&source)))).await };
     while_current(&url, check, relay).await;
 }
 

@@ -159,35 +159,45 @@ async fn live(listener: TcpListener) {
             .await
             .unwrap();
     }
-    let mut sequence = 1;
-    // Join partway through a GOP. The initial dependent frames cannot start playback.
-    for (index, frame) in frames.iter().skip(1).enumerate() {
-        writer
-            .write_all(&h264::packets(frame, &mut sequence, index as u32 * 9000))
-            .await
-            .unwrap();
+    tokio::select! {
+        () = stream_clip(&mut writer, &frames) => {},
+        last = lines.next_line() => assert!(last.unwrap().is_none_or(|line| line.starts_with("TEARDOWN "))),
     }
-    // A TCP close or an RTSP TEARDOWN should follow the last viewer leaving.
-    let last = lines.next_line().await.unwrap();
-    assert!(last.is_none_or(|line| line.starts_with("TEARDOWN ")));
+}
+
+// A late viewer may need a new key frame after the cached one expires.
+async fn stream_clip(writer: &mut tokio::net::tcp::OwnedWriteHalf, frames: &[Vec<Vec<u8>>]) {
+    let mut sequence = 1;
+    let mut tick = tokio::time::interval(Duration::from_millis(100));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // Join mid-stream once, but keep both key frames on subsequent loops.
+    for (index, frame) in frames.iter().cycle().skip(1).enumerate() {
+        tick.tick().await;
+        let packets = h264::packets(frame, &mut sequence, (index as u32).wrapping_mul(9000));
+        if writer.write_all(&packets).await.is_err() {
+            break;
+        }
+    }
 }
 
 async fn websocket(cameras: Cameras, id: Uuid, url: Url, allowed: Arc<AtomicBool>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let route = get(move |upgrade: WebSocketUpgrade| async move {
-        upgrade.on_upgrade(move |socket| async move {
-            let check = || {
-                ready(
-                    allowed
-                        .load(Ordering::SeqCst)
-                        .then(|| url.clone())
-                        .ok_or(ApiError::Status(StatusCode::NOT_FOUND)),
-                )
-            };
-            playback(socket, &cameras, id, url.clone(), check).await;
-        })
-    });
+    let route = get(
+        move |Query(rate): Query<Rate>, upgrade: WebSocketUpgrade| async move {
+            upgrade.on_upgrade(move |socket| async move {
+                let check = || {
+                    ready(
+                        allowed
+                            .load(Ordering::SeqCst)
+                            .then(|| url.clone())
+                            .ok_or(ApiError::Status(StatusCode::NOT_FOUND)),
+                    )
+                };
+                playback(socket, &cameras, id, url.clone(), rate, check).await;
+            })
+        },
+    );
     let app = Router::new().route("/", route);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     format!("ws://127.0.0.1:{port}/")
@@ -222,12 +232,12 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     let id = Uuid::new_v4();
     let allowed = Arc::new(AtomicBool::new(true));
     let ws = websocket(cameras.clone(), id, url.clone(), allowed.clone()).await;
-    let (mut socket, _) = tokio_tungstenite::connect_async(ws).await.unwrap();
-    let codec = socket.next().await.unwrap().unwrap();
+    let (mut socket, _) = tokio_tungstenite::connect_async(&ws).await.unwrap();
+    let codec = read_message(&mut socket).await;
     assert!(matches!(codec, Message::Text(text) if text.contains("avc1.42")));
-    let init = socket.next().await.unwrap().unwrap();
+    let init = read_message(&mut socket).await;
     assert!(matches!(init, Message::Binary(data) if &data[4..8] == b"ftyp"));
-    let Message::Binary(first) = socket.next().await.unwrap().unwrap() else {
+    let Message::Binary(first) = read_message(&mut socket).await else {
         panic!("expected a video fragment");
     };
     assert_eq!(&first[4..8], b"moof");
@@ -253,6 +263,15 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
         .unwrap();
     assert!(bytes.starts_with(b"\xff\xd8\xff"));
 
+    let (mut limited, _) = tokio_tungstenite::connect_async(format!("{ws}?fps=2"))
+        .await
+        .unwrap();
+    // Require more than the two key frames in a single pass of the fixture.
+    for _ in 0..3 {
+        let picture = read_message(&mut limited).await;
+        assert!(matches!(picture, Message::Binary(data) if data.starts_with(b"\xff\xd8\xff")));
+    }
+
     reject_changed_snapshot(&cameras, id, &url, true).await;
     reject_changed_snapshot(&cameras, id, &url, false).await;
 
@@ -262,8 +281,21 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     tokio::time::resume();
     timeout(Duration::from_secs(2), async {
         while let Some(Ok(_)) = socket.next().await {}
+        while let Some(Ok(_)) = limited.next().await {}
         camera.await.unwrap();
     })
     .await
     .expect("revoked socket and RTSP feed closed without lingering");
+}
+
+async fn read_message(
+    socket: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+) -> Message {
+    timeout(Duration::from_secs(5), socket.next())
+        .await
+        .expect("timed out waiting for a Buddy3D message")
+        .expect("Buddy3D socket closed")
+        .expect("read Buddy3D message")
 }

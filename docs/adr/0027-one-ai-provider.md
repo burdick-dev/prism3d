@@ -57,7 +57,7 @@ Prism3D does not rank the listed models by capability. If the preferred model fa
 
 The installation's host and client IDs do not identify an owner. Completion, replacement, refresh and revocation apply only to the initiating profile's ChatGPT connection. A previous workshop-wide sign-in is cleared with the other earlier connections.
 
-**Where it lives.** Bundled, `prism3d` stores the connections, as it stores profiles and sign-in. It runs the model request: a service that wants AI sends `prism3d` the request and the profile it is for, and gets the answer back. Where the person's page already holds what the model reads, as the invoice import holds the file, the page carries the request: it sends the file to `prism3d`, which runs it for the session's profile, and takes the answer to the service that wanted it. No internal route between the services is needed. No other service reads a key or a sign-in. Standalone, the filament service runs the same code from the same library, as it does for sign-in ([ADR 0022](0022-filament-product.md)), and its settings screen shows the same AI providers section.
+**Where it lives.** The host stores the connections, as it stores profiles and sign-in ([ADR 0010](0010-running-services.md)). Until the host is split out ([#566](https://github.com/burdick-dev/prism3d/issues/566)), that is the `prism3d` server in the bundle. The host runs the model request: a service that wants AI sends the host the request and the profile it is for, and gets the answer back. Where the person's page already holds what the model reads, as the invoice import holds the file, the page carries the request: it sends the file to the host, which runs it for the session's profile, and takes the answer to the service that wanted it. No internal route between the services is needed. No other service reads a key or a sign-in. In Filament by Prism3D the host does the same, and the Settings app shows the same AI providers section ([ADR 0022](0022-filament-product.md)). Until the host is split out, the standalone filament service runs that code from the same library, as it does for sign-in.
 
 **Enforcement.** Use the trusted session profile, never an owner supplied in the request body. Check access on the server for lists, status, model discovery, tests, edits, removal and every execution, including retries and backups. Do not reveal another person's connection names, models, usage, errors or existence through direct IDs, duplicate checks, caches or events. An open workshop does not give a guest access to providers. Removing a profile removes its credentials, pending sign-ins and preferences, not shared local services, other profiles' connections or saved workshop work.
 
@@ -78,7 +78,7 @@ The installation's host and client IDs do not identify an owner. Completion, rep
 - Bad, because each person connects and pays for their own hosted providers.
 - Bad, because a model that cannot do what a feature asks is found out only when the feature tries it.
 - Bad, because this is a setting more than one service acts on, kept by one of them, an exception to [ADR 0011](0011-settings.md).
-- Bad, because every AI request in a bundled install passes through `prism3d`.
+- Bad, because every AI request passes through the host.
 - Bad, because each native provider, and each subscription sign-in, is code that follows that provider's API and terms.
 
 ### Confirmation
@@ -87,7 +87,7 @@ The installation's host and client IDs do not identify an owner. Completion, rep
 - Tests show both profiles can choose a confirmed credential-free local service independently. A keyless public URL and a credentialed local service are not workshop providers. Removing one profile preserves the other person's choices and shared work.
 - Tests show the network-address rules hold: an unconfirmed host, plain HTTP to a public address, plain HTTP to a confirmed name that resolves to a public address, a redirect from HTTPS to HTTP, a redirect to another host, an oversize response, and a timeout are refused.
 - Provider tests run against recorded responses, not a live provider ([ADR 0005](0005-testing-trophy.md)).
-- Review rejects a service other than `prism3d`, or the standalone filament service, reading a provider key or token, a feature that fails without a provider instead of saying what one would add, and a subscription sign-in for a provider whose terms do not permit it.
+- Review rejects a service other than the host reading a provider key or token (until the host is split out, `prism3d` and the standalone filament service stand in for it), a feature that fails without a provider instead of saying what one would add, and a subscription sign-in for a provider whose terms do not permit it.
 
 ## Pros and Cons of the Options
 

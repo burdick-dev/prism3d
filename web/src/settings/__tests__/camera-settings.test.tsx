@@ -29,20 +29,59 @@ function open(routes: Parameters<typeof fakeApi>[0] = {}) {
 
 const modeLabel = { name: "Live feeds" };
 const liveFeeds = () => screen.findByRole<HTMLSelectElement>("combobox", modeLabel);
+const frameRate = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Maximum frame rate" });
 const maxFeeds = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Maximum live feeds" });
 const refresh = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Refresh other tiles every" });
 const showWithoutCamera = () =>
   screen.getByRole<HTMLButtonElement>("switch", { name: "Show printers without a camera" });
 
-test("saves camera settings for the displayed profile and retains the limited settings when hidden", async () => {
-  let saved: unknown = defaults;
-  const { api, user } = open({
+function openSavedPreferences() {
+  const saved: typeof defaults & { max_fps?: number } = { ...defaults };
+  const view = open({
     [`GET ${path}`]: () => ({ body: saved }),
     [`PUT ${path}`]: ({ body }) => {
-      saved = body;
+      Object.assign(saved, body);
       return { status: 204 };
     },
   });
+  return { ...view, saved };
+}
+
+test("a missing frame rate means Original, and every choice saves a numeric profile limit", async () => {
+  const { api, user } = openSavedPreferences();
+  await liveFeeds();
+  const rate = frameRate();
+  expect(rate.selectedOptions[0]?.textContent).toBe("Original");
+  expect(Array.from(rate.options, (option) => option.textContent)).toEqual([
+    "Original",
+    "1 fps",
+    "2 fps",
+    "5 fps",
+    "10 fps",
+    "15 fps",
+  ]);
+  for (const fps of [1, 2, 5, 10, 15, 0]) {
+    await user.selectOptions(rate, fps === 0 ? "Original" : `${fps} fps`);
+    await waitFor(() => expect(api.sent("PUT", path).at(-1)?.body).toEqual({ ...defaults, max_fps: fps }));
+    await waitFor(() => expect(rate.disabled).toBe(false));
+    expect(rate.value).toBe(String(fps));
+  }
+});
+
+test("a stale tab changing playback mode preserves a newer frame rate saved elsewhere", async () => {
+  const { api, user, saved } = openSavedPreferences();
+  const mode = await liveFeeds();
+  expect(frameRate().value).toBe("0");
+  saved.max_fps = 10;
+
+  await user.selectOptions(mode, "Paused until played");
+  await waitFor(() => expect(mode.value).toBe("paused"));
+  expect(api.sent("PUT", path).at(-1)?.body).toEqual({ ...defaults, live_feeds: "paused" });
+  expect(frameRate().value).toBe("10");
+});
+
+test("saves camera settings for the displayed profile and retains the limited settings when hidden", async () => {
+  const { api, user } = openSavedPreferences();
   const mode = await liveFeeds();
   expect(mode.selectedOptions[0]?.textContent).toBe("All open tiles");
   expect(screen.queryByRole("combobox", { name: "Maximum live feeds" })).toBeNull();
@@ -50,6 +89,9 @@ test("saves camera settings for the displayed profile and retains the limited se
 
   await user.selectOptions(mode, "A set number");
   await waitFor(() => expect(maxFeeds().value).toBe("2"));
+  await waitFor(() => expect(frameRate().disabled).toBe(false));
+  await user.selectOptions(frameRate(), "5 fps");
+  await waitFor(() => expect(frameRate().value).toBe("5"));
   await waitFor(() => expect(maxFeeds().disabled).toBe(false));
   await user.selectOptions(maxFeeds(), "16");
   await waitFor(() => expect(maxFeeds().value).toBe("16"));
@@ -59,6 +101,7 @@ test("saves camera settings for the displayed profile and retains the limited se
   await waitFor(() => expect(mode.disabled).toBe(false));
   await user.selectOptions(mode, "Paused until played");
   await waitFor(() => expect(mode.value).toBe("paused"));
+  expect(frameRate().value).toBe("5");
   expect(screen.queryByRole("combobox", { name: "Maximum live feeds" })).toBeNull();
   expect(screen.queryByRole("combobox", { name: "Refresh other tiles every" })).toBeNull();
 
@@ -78,13 +121,14 @@ test("a rejected camera save reloads the new profile without moving the edit to 
   const { api, user } = open({ [`PUT ${path}`]: { status: 412 } });
   const mode = await liveFeeds();
   api.route(`GET ${path}`, {
-    body: { ...defaults, live_feeds: "limited", max_live_feeds: 4, profile_scope: otherProfile },
+    body: { ...defaults, live_feeds: "limited", max_live_feeds: 4, max_fps: 10, profile_scope: otherProfile },
   });
   await user.selectOptions(mode, "Paused until played");
   const card = within(await screen.findByRole("region", { name: "Cameras view" }));
   expect((await card.findByRole("alert")).textContent).toContain("profile changed");
   expect((await liveFeeds()).value).toBe("limited");
   expect(maxFeeds().value).toBe("4");
+  expect(frameRate().value).toBe("10");
   expect(api.sent("PUT", path).map(({ body }) => body)).toEqual([{ ...defaults, live_feeds: "paused" }]);
 });
 
@@ -93,6 +137,7 @@ test("finishing an old profile's save after switching profiles leaves the new va
   const { api, user } = open({ [`PUT ${path}`]: () => pending.promise });
   const mode = await liveFeeds();
   await user.selectOptions(mode, "A set number");
+  await waitFor(() => expect(frameRate().disabled).toBe(true));
   api.route(`GET ${path}`, { body: { ...defaults, live_feeds: "paused", profile_scope: otherProfile } });
   act(() => window.dispatchEvent(new Event("focus")));
   await waitFor(() => expect(mode.value).toBe("paused"));
@@ -131,6 +176,9 @@ test("a read failure offers retry rather than allowing edits with an unknown pro
 test.each([
   ["an unknown playback mode", { live_feeds: "unknown" }],
   ["an out-of-range limit", { max_live_feeds: 17 }],
+  ["an unsupported frame rate", { max_fps: 3 }],
+  ["a non-numeric frame rate", { max_fps: "5" }],
+  ["a null frame rate", { max_fps: null }],
   ["an unsupported interval", { snapshot_interval_seconds: 11 }],
   ["a non-boolean visibility", { show_without_camera: "true" }],
   ["a missing profile scope", { profile_scope: "" }],

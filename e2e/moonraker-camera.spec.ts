@@ -1,6 +1,56 @@
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { signIn } from "./sign-in";
 
+test("a capped camera stops claiming Live between sparse key frames and resumes on the same socket", async ({
+  page,
+}) => {
+  const printer = {
+    id: "sparse",
+    name: "Sparse camera",
+    address: "http://printer.invalid",
+    status: "connected",
+    model: { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" },
+    job_state: "standby",
+    toolheads: [],
+    camera: { kind: "webrtc", shown: "Chamber", mjpeg_fallback: true },
+  };
+  await page.clock.install();
+  await page.route("**/api/printers/events", (route) => route.abort());
+  await page.route("**/api/printers", (route) => route.fulfill({ json: [printer] }));
+  await page.route("**/api/printers/camera-preferences", (route) =>
+    route.fulfill({
+      json: {
+        profile_scope: "67156da3-620e-499c-889b-8359d95ddd16",
+        live_feeds: "all",
+        max_fps: 2,
+        max_live_feeds: 2,
+        snapshot_interval_seconds: 10,
+        show_without_camera: true,
+      },
+    }),
+  );
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket("**/api/printers/sparse/camera/stream?fps=2", (socket) => {
+    sockets.push(socket);
+  });
+  await signIn(page);
+  await page.getByRole("button", { name: "Camera on Sparse camera" }).click();
+  await expect.poll(() => sockets.length).toBe(1);
+  const jpeg = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg").split(",")[1]);
+  const live = page.getByText("Live", { exact: true });
+  sockets[0].send(Buffer.from(jpeg, "base64"));
+  await expect(live).toBeVisible();
+  await page.clock.fastForward(15_000);
+  await expect(live).toBeHidden();
+  const waiting = page.getByText("Waiting for a new frame…");
+  await expect(waiting).toBeVisible();
+  await expect(page.getByRole("img", { name: "Last camera frame" })).toBeVisible();
+  sockets[0].send(Buffer.from(jpeg, "base64"));
+  await expect(live).toBeVisible();
+  await expect(waiting).toBeHidden();
+  expect(sockets).toHaveLength(1);
+});
+
 async function rotatePreview(page: Page) {
   const media = page.getByRole("img", { name: "Live camera" });
   const rotation = page.getByRole("combobox", { name: "Camera rotation" });

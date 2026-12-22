@@ -338,9 +338,9 @@ Saving a revision or [staging a standalone artifact](../development/README.md#st
 
 Protect queued, active and uncertain starts until reconciled. Sending is not recording a print, and recording is not accepting a successful plate. A print-recorded event protects the exact revision or artifact and its dependencies independently of project lifetime. Observation alone never stores a copy. Archiving an external file requires explicit per-job authorization and verified file identity and destination.
 
-Unknown external settings and slicer versions stay unknown. Only reproducible, unprotected slices can be cache candidates. Before releasing bytes account for all references, including pins, snapshots, dependencies, shared parts, artifacts and print records. Until that audit exists, do not reclaim orphaned objects automatically.
+Unknown external settings and slicer versions stay unknown. Only reproducible, unprotected slices can be cache candidates. Before releasing bytes account for all references, including pins, snapshots, dependencies, shared parts, artifacts and print records. Reclaim only bytes that Projects itself recorded and nothing at that location still uses. Never remove an object just because it is unknown.
 
-An unused standalone upload stays available for 30 days, and one its owner discards can be recovered for 7. Being pinned, attached to Library, needed by a print or part of a recorded print always overrides both. The periods are fixed, so no Admin setting is needed. A period ending removes access to the upload, not its bytes. See [upload retention](../development/README.md#upload-retention-and-recovery).
+An unused standalone upload stays available for 30 days, and one its owner discards can be recovered for 7. Being pinned, attached to Library, needed by a print or part of a recorded print always overrides both. The periods are fixed, so no Admin setting is needed. A period ending removes access to the upload. An hourly check then deletes the bytes nothing else uses, along with what an unfinished upload left behind after 24 hours. See [upload retention](../development/README.md#upload-retention-and-recovery) and [removing unused files](../development/README.md#removing-unused-files).
 
 ### Workshop permissions and project access
 

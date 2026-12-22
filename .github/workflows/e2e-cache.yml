@@ -11,6 +11,7 @@ on:
       - rust-toolchain.toml
       - crates/**
       - host/service/**
+      - apps/printers/service/**
 
 permissions:
   contents: read

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { FilamentApp } from "../app";
 import type { Spool } from "../data/spools";
 import { custom4, values4, values12 } from "./custom-fixtures";
@@ -34,7 +35,7 @@ describe("a spool's own values", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Dark Gray" })).toBeTruthy();
     const paragraphs = screen.getAllByRole("paragraph").map((paragraph) => paragraph.textContent);
-    expect(paragraphs).toContain("Custom spool · ELEGOO PLA Sparkle · PLA · 1.75 mm · #4A4A4A · TD 3.2");
+    expect(nth(paragraphs, 1)).toBe("Custom spool · ELEGOO PLA Sparkle · PLA · 1.75 mm · #4A4A4A · TD 3.2");
     expect(screen.queryByRole("link", { name: /PLA Sparkle/ })).toBeNull();
     const datasheet = screen.getByRole("region", { name: "Datasheet" });
     expect(within(datasheet).getByText("55 MPa")).toBeTruthy();

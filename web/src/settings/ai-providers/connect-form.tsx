@@ -18,6 +18,7 @@ type Props = {
   initial?: Draft | undefined;
   pending: boolean;
   error: string | null;
+  errorCode?: string | undefined;
   onConnect: (draft: Draft) => void;
   onEdit: () => void;
   onStop: () => void;
@@ -45,7 +46,8 @@ function wording(kind: Kind, editing?: Provider) {
 }
 
 /** Connecting a provider, or changing one: Prism3D checks it and saves it only if the check works. */
-export function ConnectForm({ kind, editing, initial, pending, error, onConnect, onEdit, onStop, onBack }: Props) {
+export function ConnectForm(props: Props) {
+  const { kind, editing, initial, pending, error, errorCode, onConnect, onEdit, onStop, onBack } = props;
   const personal = useAccess().role !== "admin";
   const [draft, setDraft] = useState<Draft>(initial ?? { address: editing?.address ?? "", key: "" });
   const change = (next: Partial<Draft>) => {
@@ -68,7 +70,7 @@ export function ConnectForm({ kind, editing, initial, pending, error, onConnect,
       <p className="quiet">{personal ? audience(false) : whose(kind, editing)}</p>
       <p>{words.intro}</p>
       <ConnectionFields kind={kind} editing={editing} draft={draft} change={change} />
-      {error ? <Banner>{error}</Banner> : null}
+      {error ? <Banner code={errorCode}>{error}</Banner> : null}
       <div className="actions">
         <Button type="submit">{words.submit}</Button>
         <Button type="button" variant="secondary" onClick={onBack}>
@@ -150,7 +152,7 @@ export function Connecting({ label, editing, onStop }: { label: string; editing:
   return (
     <div className="ai-panel">
       <h3>{`Connecting to ${label}…`}</h3>
-      <p role="status">
+      <p role="status" data-state={editing ? "checking_change" : "checking_new"}>
         {editing
           ? "Checking the connection. The working connection is left as it is unless the check works."
           : "Checking the connection. Nothing is saved yet."}

@@ -71,11 +71,13 @@ test("detection validates thresholds and confirmation windows before sending; re
   };
   await set(standby, "40");
   await user.click(button("Save detection"));
-  expect(screen.getByRole("alert").textContent).toMatch(/standby/i);
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("standby_watts");
+  expect(standby.getAttribute("aria-invalid")).toBe("true");
   await set(standby, "0");
   await set(seconds, "1.5");
   await user.click(button("Save detection"));
-  expect(screen.getByRole("alert").textContent).toMatch(/whole seconds/i);
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("stop_seconds");
+  expect(seconds.getAttribute("aria-invalid")).toBe("true");
   expect(api.sent("PUT", base)).toHaveLength(0);
   await set(seconds, "86400");
   api.route(`PUT ${base}`, { status: 422, body: { error: "Check this meter." } });

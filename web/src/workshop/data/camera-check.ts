@@ -11,7 +11,12 @@ export type CameraCheck =
   | { source: "discovered"; printer_id: string; uid?: string | undefined };
 
 const formats = { rtsp: "RTSP", mjpeg: "MJPEG", snapshot: "Snapshot", usb: "USB", webrtc: "WebRTC" };
-const retry = "Could not complete the camera test. Check your connection and try again.";
+/** How a test ended: `code` names the outcome for a test, and `message` is what a person reads. */
+export type CameraResult = { code: string; message: string };
+const retry: CameraResult = {
+  code: "retry",
+  message: "Could not complete the camera test. Check your connection and try again.",
+};
 
 type Measurement = {
   kind: keyof typeof formats;
@@ -42,15 +47,20 @@ function measured(body: Reply): body is Measurement {
   );
 }
 
-function received(body: Reply, port: string) {
+function received(body: Reply, port: string): CameraResult {
   if (!measured(body)) return retry;
   const { kind, width, height, bytes, elapsed_ms } = body;
   const size = bytes >= 1024 ? `${Math.round(bytes / 1024)} KiB` : `${bytes} bytes`;
   const frame = `${formats[kind]} frame received · ${width} × ${height} · ${size} JPEG · ${elapsed_ms} ms`;
-  return port ? `${frame} · ${port}` : frame;
+  return { code: "received", message: port ? `${frame} · ${port}` : frame };
 }
 
-function failure(error: string | undefined, port: string, source: CameraCheck["source"]) {
+function failure(error: string | undefined, port: string, source: CameraCheck["source"]): CameraResult {
+  const message = failureMessage(error, port, source);
+  return message && error ? { code: error, message } : retry;
+}
+
+function failureMessage(error: string | undefined, port: string, source: CameraCheck["source"]) {
   const prefix = port ? `${port}: ` : "";
   switch (error) {
     case "liveview":
@@ -69,24 +79,27 @@ function failure(error: string | undefined, port: string, source: CameraCheck["s
       if (source === "usb") return notices.usbCamera;
       return `${prefix}Camera unreachable. Check the address and network connection from the Prism3D host.`;
     default:
-      return retry;
+      return null;
   }
 }
 
+const refusals: Record<number, CameraResult> = {
+  401: { code: "signed_out", message: notices.signedOut },
+  403: { code: "forbidden", message: "Sign in as a workshop administrator to test cameras." },
+  404: { code: "not_found", message: "Printer or camera not found. Check the selected source and try again." },
+  422: { code: "bad_camera", message: notices.badCamera },
+};
+
 /** Only recognized codes and frame measurements may appear in the form. */
-function result(status: number, body: Reply, source: CameraCheck["source"]) {
+function result(status: number, body: Reply, source: CameraCheck["source"]): CameraResult {
   const port = positive(body.port) ? `Port ${body.port}` : "";
   if (status === 200) return received(body, port);
-  if (status === 401) return notices.signedOut;
-  if (status === 403) return "Sign in as a workshop administrator to test cameras.";
-  if (status === 404) return "Printer or camera not found. Check the selected source and try again.";
-  if (status === 422) return notices.badCamera;
   if (status === 502) return failure(body.error, port, source);
-  return retry;
+  return refusals[status] ?? retry;
 }
 
 /** A one-shot check, not a saved change or a cacheable read. */
-export async function checkCamera(target: CameraCheck, signal: AbortSignal): Promise<string> {
+export async function checkCamera(target: CameraCheck, signal: AbortSignal): Promise<CameraResult> {
   try {
     const response = await fetch("/api/printers/camera/test", {
       method: "POST",

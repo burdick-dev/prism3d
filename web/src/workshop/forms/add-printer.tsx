@@ -3,7 +3,7 @@ import { Picker } from "../../picker";
 import { Banner, Button, Field, PageHeader } from "../../ui";
 import type { PrinterDraft } from "../data/bambu-setup";
 import type { BambuControls, PrinterModel } from "../data/printers";
-import { notices, printerDraft } from "../data/requests";
+import { noticeName, notices, printerDraft } from "../data/requests";
 import { AddPrusa } from "./add-prusa";
 import { AllowBambuControls, BambuResult, CheckingBambu } from "./bambu-panels";
 import { LocalCamera } from "./camera-field";
@@ -71,7 +71,9 @@ export function AddPrinter({
             }}
           />
           <AddFields type={type} models={typeModels} />
-          {bambu.notice || notice ? <Banner>{bambu.notice ?? retryNotice(notice, type)}</Banner> : null}
+          {bambu.notice || notice ? (
+            <Banner code={noticeName(bambu.notice ?? notice)}>{bambu.notice ?? retryNotice(notice, type)}</Banner>
+          ) : null}
           <div className="actions">
             <Button type="button" variant="secondary" onClick={onCancel}>
               Cancel

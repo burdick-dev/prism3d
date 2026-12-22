@@ -18,14 +18,17 @@ function notShown(camera: Camera) {
   return "Prism3D can't show this camera's video format yet.";
 }
 
-function messageFor(state: FeedState, camera: Camera) {
-  if (camera.kind === "usb" && !feedActive(state)) {
-    return "USB camera unavailable. Check that it’s connected to the Prism3D host, then try again.";
-  }
-  if (camera.kind === "snapshot" && (state === "unsupported" || state === "page")) {
-    return "That address did not return a JPEG. Check the camera URL in Edit printer.";
-  }
+/** What the status stands for: the feed's state, or the one reason a USB or snapshot camera gives instead. */
+function shownAs(state: FeedState, camera: Camera) {
+  if (camera.kind === "usb" && !feedActive(state)) return "usb-unavailable";
+  if (camera.kind === "snapshot" && (state === "unsupported" || state === "page")) return "not-jpeg";
+  return state;
+}
+
+function messageFor(shown: ReturnType<typeof shownAs>, camera: Camera) {
   return {
+    "usb-unavailable": "USB camera unavailable. Check that it’s connected to the Prism3D host, then try again.",
+    "not-jpeg": "That address did not return a JPEG. Check the camera URL in Edit printer.",
     connecting: "Connecting to the camera…",
     live: null,
     waiting: null,
@@ -35,17 +38,18 @@ function messageFor(state: FeedState, camera: Camera) {
     page: "That address is a web page, not a camera stream. Edit the printer and enter the camera's stream address.",
     liveview: "The printer turned the camera away. Turn on LAN Mode Liveview in the printer's network settings.",
     certificate: cameraCertificateMessage,
-  }[state];
+  }[shown];
 }
 
 export function FeedStatus({ state, camera, onRetry }: { state: FeedState; camera: Camera; onRetry: () => void }) {
-  const message = messageFor(state, camera);
+  const shown = shownAs(state, camera);
+  const message = messageFor(shown, camera);
   if (!message) return null;
   const retry =
     state !== "connecting" &&
     (camera.kind === "usb" || camera.kind === "snapshot" || (state !== "unsupported" && state !== "page"));
   return (
-    <div className="camera-status" role={state === "connecting" ? "status" : "alert"}>
+    <div className="camera-status" role={state === "connecting" ? "status" : "alert"} data-state={shown}>
       <p>{message}</p>
       {retry ? (
         <button type="button" onClick={onRetry}>

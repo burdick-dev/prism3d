@@ -38,15 +38,15 @@ test("a first model is chosen from every list the person's providers give, group
   expect(screen.getByText("Your providers and the shared local service · 3 models")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^No preferred model/ })).toBeNull();
   const shared = screen.getByRole("region", { name: /^OpenAI-compatible/ });
-  expect(shared.textContent).toContain("OpenAI-compatible · Shared local service");
-  expect(screen.getByRole("region", { name: "Anthropic" }).textContent).toContain("Anthropic · Your provider");
+  expect(within(shared).getByText("OpenAI-compatible · Shared local service")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Anthropic" })).getByText("Anthropic · Your provider")).toBeTruthy();
   await user.click(within(shared).getByRole("button", { name: /^qwen3-vl/ }));
 
   await screen.findByRole("button", { name: /^Preferred model/ });
   expect(api.sent("PUT", choicesPath).map(({ body }) => body)).toEqual([
     { preferred: { provider: ollama.id, model: "qwen3-vl" } },
   ]);
-  expect(screen.getByRole("button", { name: /^Backup model/ }).textContent).toContain("None · Optional");
+  expect(screen.getByRole("button", { name: /^Backup model/ }).getAttribute("data-chosen")).toBe("none");
   expect(screen.getByRole("button", { name: "Add a backup model" })).toBeTruthy();
 });
 
@@ -56,14 +56,15 @@ test("the backup is any other model, and the preferred one is greyed out", async
   const user = show();
   const row = await screen.findByRole("button", { name: /^Preferred model/ });
   await screen.findByText("Claude Sonnet 5.5");
-  expect(row.textContent).toContain("Claude Sonnet 5.5");
+  expect(row.textContent).toBe("Preferred model ›Claude Sonnet 5.5");
+  expect(row.getAttribute("data-chosen")).toBe("claude-sonnet-5-5");
   await user.click(screen.getByRole("button", { name: "Add a backup model" }));
 
   await screen.findByRole("heading", { name: "Models from your providers" });
   const taken = screen.getByRole("button", { name: /^Claude Sonnet 5.5/ });
   expect(taken.hasAttribute("disabled")).toBe(true);
-  expect(taken.textContent).toContain("Already your preferred model");
-  expect(screen.getByRole("button", { name: /^No backup/ }).textContent).toContain("Use the preferred model only");
+  expect(taken.getAttribute("data-taken")).toBe("preferred");
+  expect(screen.getByRole("button", { name: /^No backup/ }).getAttribute("data-promotes")).toBeNull();
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
   api.route(`PUT ${choicesPath}`, async () => {
@@ -94,12 +95,12 @@ test("clearing the preferred model says the backup takes its place, and removing
   await user.click(await screen.findByRole("button", { name: /^Preferred model/ }));
   await screen.findByRole("heading", { name: "Models from your providers" });
   const backup = screen.getByRole("button", { name: /^qwen3-vl/ });
-  expect(backup.textContent).toContain("Already your backup model");
+  expect(backup.getAttribute("data-taken")).toBe("backup");
   expect(screen.getByRole("button", { name: /^Claude Sonnet 5.5/ }).textContent).toContain(
     "claude-sonnet-5-5 · Current",
   );
   const clear = screen.getByRole("button", { name: /^No preferred model/ });
-  expect(clear.textContent).toContain("Your backup, qwen3-vl, becomes the preferred model");
+  expect(clear.getAttribute("data-promotes")).toBe("qwen3-vl");
   await user.click(clear);
   await screen.findByRole("button", { name: "Add a backup model" });
 

@@ -58,7 +58,10 @@ export function useProviders(initial: Providers) {
   const [saved, setSaved] = useState(initial);
   const [view, setView] = useState<View>({ at: "list" });
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ code: string; message: string } | null>(null);
+  /** Shows `message`, or nothing for null; `code` names it for a test. */
+  const setError = (message: string | null, code = "refused") =>
+    setProblem(message === null ? null : { code, message });
   // True while the list may be out of date: a stopped check could not be followed by a read.
   const [stale, setStale] = useState(false);
   const checking = useRef<AbortController | null>(null);
@@ -89,17 +92,17 @@ export function useProviders(initial: Providers) {
     const providers = await reread();
     const now = providers && refreshed(providers, editing);
     show(now ? { at: "provider", provider: now, checked: false } : { at: "list" });
-    if (providers === null) setError(unread);
+    if (providers === null) setError(unread, "unread");
   }
 
   /** After someone else changed the provider: the form again, with the draft, against the provider as it is now. */
   async function overtaken(kind: Kind, draft: Draft, editing: Provider | undefined, why: string) {
     const providers = await reread();
-    if (providers === null) return setError(unread);
+    if (providers === null) return setError(unread, "unread");
     const now = refreshed(providers, editing);
     if (!now) return show({ at: "list" });
     setView({ at: "form", kind, editing: now, draft });
-    setError(why);
+    setError(why, "provider_changed");
   }
 
   async function settle(kind: Kind, draft: Draft, editing: Provider | undefined, aborted: boolean, result: Saving) {
@@ -113,7 +116,8 @@ export function useProviders(initial: Providers) {
     if (result.code === "confirm_host") return show({ at: "confirm", kind, editing, draft });
     if (result.code === "provider_changed") return overtaken(kind, draft, editing, result.error);
     setView({ at: "form", kind, editing, draft });
-    setError(result.status ? `${result.error} ${nothingSaved}` : result.error);
+    if (!result.status) return setError(result.error, "unreachable");
+    setError(`${result.error} ${nothingSaved}`, result.code);
   }
 
   async function connect(kind: Kind, draft: Draft, editing?: Provider, confirming = false) {
@@ -152,7 +156,7 @@ export function useProviders(initial: Providers) {
     setPending(true);
     const providers = await reread();
     setPending(false);
-    setError(providers === null ? failedRead : null);
+    setError(providers === null ? failedRead : null, "read_failed");
   }
 
   async function remove(provider: Provider) {
@@ -160,7 +164,7 @@ export function useProviders(initial: Providers) {
     setError(null);
     const result = await removeProvider(provider.id);
     setPending(false);
-    if (!result.ok && result.status !== 404) return setError(result.error);
+    if (!result.ok && result.status !== 404) return setError(result.error, result.code);
     setSaved((now) => ({ ...now, providers: now.providers.filter(({ id }) => id !== provider.id) }));
     show({ at: "list" });
   }
@@ -171,14 +175,15 @@ export function useProviders(initial: Providers) {
   }
 
   const chatgpt = signingIn({ keep, show, reread, setError });
-  return { saved, view, pending, error, stale, show, connect, stop, choose, retry, remove, edited, ...chatgpt };
+  const shown = { error: problem?.message ?? null, errorCode: problem?.code };
+  return { saved, view, pending, ...shown, stale, show, connect, stop, choose, retry, remove, edited, ...chatgpt };
 }
 
 type Card = {
   keep: (provider: Provider) => void;
   show: (next: View) => void;
   reread: () => Promise<Provider[] | null>;
-  setError: (error: string | null) => void;
+  setError: (error: string | null, code?: string) => void;
 };
 
 /** ChatGPT as `providers` have it now; null while it is still what the sign-in started from. */
@@ -203,13 +208,13 @@ function signingIn({ keep, show, reread, setError }: Card) {
     async settledSignIn(replacing: Provider | undefined, why?: string) {
       const providers = await reread();
       if (providers === null) {
-        setError(unreadSignIn);
+        setError(unreadSignIn, "unread");
         return false;
       }
       const next = signInOutcome(providers, replacing);
       if (next === null) return false;
       show(next);
-      if (why) setError(why);
+      if (why) setError(why, "provider_changed");
       return true;
     },
   };

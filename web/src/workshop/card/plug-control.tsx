@@ -1,7 +1,7 @@
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import type { Printer } from "../data/printers";
-import { send } from "../data/requests";
+import { notices, send } from "../data/requests";
 import type { PrinterPowerReading } from "../data/use-power-readings";
 import "./plug-control.css";
 import { PrinterSvg } from "./printer-glyph";
@@ -132,7 +132,7 @@ function usePlugCommand(printerId: string, onNotice: (notice: string | null) => 
       body: command,
     }).then((reply) => {
       if (reply?.status !== 204) {
-        onNotice(reply?.error ?? "Could not confirm the power change. Check the plug before trying again.");
+        onNotice(reply?.error ?? notices.powerUnconfirmed);
       }
       refresh();
       inFlight.current = false;

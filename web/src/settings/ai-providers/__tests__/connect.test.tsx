@@ -15,13 +15,14 @@ async function choose(kind: string) {
 test("an empty list says no provider is connected", async () => {
   providersApi();
   render(<AiProviders />);
-  expect((await screen.findByText(/No AI provider is connected/)).textContent).toContain("Invoice import");
+  expect(await screen.findByText(/No AI provider is connected/)).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "Connected providers" })).toBeNull();
 });
 
 test("a server with no settings key says so", async () => {
   providersApi([], false);
   render(<AiProviders />);
-  expect((await screen.findByText(/no settings key/)).textContent).toContain("log");
+  expect((await screen.findByText(/no settings key/)).getAttribute("data-warning")).toBe("no_settings_key");
 });
 
 test("connecting a native provider sends only its kind and key, and shows the provider once checked", async () => {
@@ -35,7 +36,7 @@ test("connecting a native provider sends only its kind and key, and shows the pr
   expect(api.sent("POST", path).map(({ body }) => body)).toEqual([{ kind: "anthropic", key }]);
   expect(document.body.textContent).not.toContain(key);
   await user.click(screen.getByRole("button", { name: "Done" }));
-  expect(screen.getByRole("button", { name: /^Anthropic/ }).textContent).toContain("Key saved");
+  expect(screen.getByRole("button", { name: /^Anthropic/ }).getAttribute("data-saved")).toBe("key");
 });
 
 test("a refused key keeps the form, says nothing was saved, and never shows the key", async () => {
@@ -77,7 +78,7 @@ test("a dropped network says what failed without claiming the server answered", 
   const user = await choose("Google Gemini");
   await user.type(screen.getByLabelText("API key"), key);
   await user.click(screen.getByRole("button", { name: "Connect" }));
-  expect((await screen.findByRole("alert")).textContent).not.toContain("Nothing was saved.");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unreachable");
 });
 
 test("a host on the network is connected only after it is allowed, with the host confirmed", async () => {
@@ -117,7 +118,7 @@ test("an allowed host shows the check in progress, which can be stopped", async 
   await user.click(screen.getByRole("button", { name: "Connect" }));
   await user.click(await screen.findByRole("button", { name: "Confirm host & connect" }));
 
-  expect((await screen.findByRole("status")).textContent).toContain("Nothing is saved yet");
+  expect((await screen.findByRole("status")).getAttribute("data-state")).toBe("checking_new");
   expect(screen.queryByRole("button", { name: "Confirm host & connect" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(await screen.findByRole("button", { name: "Add a provider" })).toBeTruthy();
@@ -139,11 +140,11 @@ test("cancelling a check stops waiting and reads the list again", async () => {
   const user = await choose("Anthropic");
   await user.type(screen.getByLabelText("API key"), key);
   await user.click(screen.getByRole("button", { name: "Connect" }));
-  expect((await screen.findByRole("status")).textContent).toContain("Nothing is saved yet");
+  expect((await screen.findByRole("status")).getAttribute("data-state")).toBe("checking_new");
 
   api.route(`GET ${path}`, { body: { providers: [anthropic], keeps_keys: true } });
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect((await screen.findByRole("button", { name: /^Anthropic/ })).textContent).toContain("Key saved");
+  expect((await screen.findByRole("button", { name: /^Anthropic/ })).getAttribute("data-saved")).toBe("key");
 });
 
 test("change provider goes back to the kinds, and cancel to the list", async () => {

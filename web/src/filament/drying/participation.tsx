@@ -4,7 +4,7 @@ import { choices } from "../data/assignment";
 import type { Visit } from "../data/automatic-drying";
 import { dayAndTime, localInput, span } from "../data/drying";
 import type { Places } from "../data/places";
-import { type Draft, visitError, whole } from "../data/session-times";
+import { type Draft, problemText, type TimeProblem, visitError, whole } from "../data/session-times";
 import { listedText } from "../data/spool-names";
 import { SpoolSearch } from "../places/assign-spool";
 import { SpoolDialog } from "../spool-page/dialog";
@@ -115,7 +115,7 @@ type IntervalProps = Selection & { title: string; draft: Draft; close: () => voi
 
 function Interval({ title, draft, index, visit, close, done }: IntervalProps) {
   const [item, setItem] = useState(visit);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<TimeProblem | null>(null);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const invalid = visitError(draft, item, index);
@@ -138,7 +138,7 @@ function Interval({ title, draft, index, visit, close, done }: IntervalProps) {
             Must fall inside the session, {dayAndTime(draft.started_at)} to {dayAndTime(draft.ended_at)}.
           </p>
         )}
-        {error && <Banner>{error}</Banner>}
+        {error && <Banner code={error}>{problemText(error)}</Banner>}
         <div className="spool-actions">
           <button type="button" className="pill secondary" onClick={close}>
             Cancel

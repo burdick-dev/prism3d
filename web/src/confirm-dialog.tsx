@@ -14,6 +14,7 @@ export function ConfirmDialog({
   busyConfirm,
   cancel = "Cancel",
   notice,
+  noticeCode,
   busy = false,
   onCancel,
   onConfirm,
@@ -24,6 +25,8 @@ export function ConfirmDialog({
   busyConfirm: string;
   cancel?: string;
   notice: string | null;
+  /** Names what the notice stands for, for a test. */
+  noticeCode?: string | undefined;
   busy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -50,7 +53,7 @@ export function ConfirmDialog({
       <div className="dialog-body">
         <h2 id={titleId}>{title}</h2>
         <p id={detailId}>{children}</p>
-        {notice ? <Banner>{notice}</Banner> : null}
+        {notice ? <Banner code={noticeCode}>{notice}</Banner> : null}
         <div className="actions">
           <Button type="button" variant="secondary" autoFocus onClick={onCancel}>
             {cancel}

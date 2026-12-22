@@ -29,10 +29,18 @@ export function ContextCard({ id, title, children }: { id: string; title: string
   );
 }
 
-export type Card = { title: string; sub?: string; notice: ReactNode; actions: ReactNode; busy?: boolean };
+/** `code` names the failure the notice stands for. */
+export type Card = {
+  title: string;
+  sub?: string;
+  notice: ReactNode;
+  actions: ReactNode;
+  busy?: boolean;
+  code?: string;
+};
 
 /** A step's card: what was sent, which models, what happened, and what to do. */
-export function AiCard({ title, sub, notice, actions, busy }: Card) {
+export function AiCard({ title, sub, notice, actions, busy, code }: Card) {
   // Not aria-busy: the status inside must be announced when the backup starts reading.
   return (
     <section className="invoice-card" aria-labelledby="invoice-ai">
@@ -50,7 +58,7 @@ export function AiCard({ title, sub, notice, actions, busy }: Card) {
           {sub && <p>{sub}</p>}
         </>
       )}
-      <p className="invoice-warning" role={busy ? "status" : "alert"}>
+      <p className="invoice-warning" role={busy ? "status" : "alert"} data-error={code}>
         {notice}
       </p>
       <div className="invoice-actions">{actions}</div>

@@ -51,7 +51,7 @@ function FirstPageStatus(view: SearchViewProps) {
   if (!search.tooLong) return <p role="status">Searching model sites with {provider}…</p>;
   return (
     <section className="card project-panel">
-      <div role="alert">
+      <div role="alert" data-error="scope_too_long">
         <h2>Search scope is too long</h2>
         <p>Shorten your query or select fewer communities, then search again.</p>
         <p className="project-query">Search: “{submitted.query}”</p>
@@ -100,7 +100,7 @@ function ResultSummary({ matches }: { matches: DiscoverMatches }) {
   const { results, duplicates, partial, failed_engines } = matches;
   const notice = partialDetails(partial, failed_engines);
   return (
-    <p role="status">
+    <p role="status" data-partial={partial}>
       {results.length} {results.length === 1 ? "result" : "results"} loaded
       {duplicates ? " · Duplicates removed" : null}
       {notice ? ` · ${notice}` : null}
@@ -124,7 +124,9 @@ function Continuation(view: SearchViewProps) {
   if (search.isError || search.tooLong) {
     return (
       <div className="project-panel">
-        <p role="alert">Could not load more from {provider}. Your earlier matches are still here.</p>
+        <p role="alert" data-error="more_failed">
+          Could not load more from {provider}. Your earlier matches are still here.
+        </p>
         <Recovery retry={search.retry} switchProvider={switchProvider} />
       </div>
     );

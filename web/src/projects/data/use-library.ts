@@ -81,6 +81,15 @@ export async function refreshProjectFiles(client: QueryClient, id: string) {
   return refreshWorkingDirectory(client, id);
 }
 
+class SaveUncertain extends Error {}
+
+/** What a failed file save stands for: refused by the service, possibly committed, or not confirmed. */
+export function saveFailure(error: Error | null) {
+  if (!error) return undefined;
+  const code = error instanceof FileRejected ? "rejected" : error instanceof SaveUncertain ? "uncertain" : "failed";
+  return { code, message: error.message };
+}
+
 export function useSaveFile() {
   const client = useQueryClient();
   const uncertain = useRef<string | null>(null);
@@ -92,7 +101,7 @@ export function useSaveFile() {
         // A rejection on replay cannot rule out a previous commit. An older
         // service, for example, can reject new fields before looking up the ID.
         if (uncertain.current === attempt.save_id) {
-          throw new Error(
+          throw new SaveUncertain(
             "The earlier save may have succeeded. Retry this save or check the project before starting over.",
           );
         }

@@ -15,7 +15,7 @@ async function panel() {
 test("readers can find the relative path and download the last published manifest while newer changes wait", async () => {
   openProject({ body: { ...ready, ready: false } }, false);
   const view = await panel();
-  expect(view.getByRole("status").textContent).toMatch(/pending/i);
+  expect(view.getByRole("status").getAttribute("data-state")).toBe("pending");
   expect(view.getByText("Relative path")).toBeTruthy();
   expect(view.getByText(directory)).toBeTruthy();
   expect(view.getByText(/editable copies/i).textContent).toMatch(/review/i);
@@ -40,13 +40,13 @@ test("a writer can retry an unpublished directory without sending a storage path
   api.route(`POST ${scan}`, { body: { generation: 1, location_revision: "1", changes: [] } });
   await user.click(view.getByRole("button", prepare));
   expect((await view.findByRole<HTMLButtonElement>("button", prepare)).disabled).toBe(true);
-  expect(view.getByRole("status").textContent).toMatch(/publishing/i);
+  expect(view.getByRole("status").getAttribute("data-state")).toBe("publishing");
   const request = nth(api.sent("POST", endpoint), 0);
   expect(request.headers.get("Content-Type")).toBe("application/json");
   expect(request.body).toEqual({});
   publish.resolve({ body: ready });
   expect(await view.findByRole("link", manifest)).toBeTruthy();
-  expect(view.getByRole("status").textContent).toMatch(/up to date at last publish/i);
+  expect(view.getByRole("status").getAttribute("data-state")).toBe("ready");
   expect(view.queryByRole("button")).toBeNull();
   expect(await screen.findByText("No external changes.")).toBeTruthy();
 });
@@ -56,7 +56,7 @@ test("a blocked publish keeps the previous download and explains how to retry wi
   const view = await panel();
   api.route(`POST ${endpoint}`, { status: 409, body: { error: "Conflict: /private/storage" } });
   await user.click(view.getByRole("button", retry));
-  expect((await view.findByRole("alert")).textContent).toMatch(/existing file/i);
+  expect((await view.findByRole("alert")).getAttribute("data-error")).toBe("file_blocks");
   expect(screen.queryByText(/private\/storage/)).toBeNull();
   expect(view.getByRole("link", manifest)).toBeTruthy();
   api.route(`POST ${endpoint}`, { body: ready });
@@ -68,11 +68,11 @@ test("a blocked publish keeps the previous download and explains how to retry wi
 test("unavailable storage leaves history usable and a failed retry does not expose the service error", async () => {
   const { user, api } = openProject({ status: 503 });
   const view = await panel();
-  expect(view.getByRole("status").textContent).toMatch(/unavailable/i);
+  expect(view.getByRole("status").getAttribute("data-state")).toBe("unavailable");
   expect(await screen.findByRole("link", { name: "Download clip.obj, revision 1" })).toBeTruthy();
   api.route(`POST ${endpoint}`, { status: 503, body: { error: "Storage: s3://private" } });
   await user.click(view.getByRole("button", prepare));
-  expect((await view.findByRole("alert")).textContent).toMatch(/unavailable/i);
+  expect((await view.findByRole("alert")).getAttribute("data-error")).toBe("unavailable");
   expect(screen.queryByText(/s3:/)).toBeNull();
   expect(view.queryByRole("link")).toBeNull();
   expect(view.getByRole<HTMLButtonElement>("button", prepare).disabled).toBe(false);
@@ -112,7 +112,7 @@ test("moving to a server folder replaces the bucket's status and download withou
   await user.click(dialog.getByRole("button", { name: "Move project" }));
   expect(await screen.findByText(archive.name)).toBeTruthy();
   const moved = await panel();
-  expect(moved.getByRole("status").textContent).toMatch(/pending/i);
+  expect(moved.getByRole("status").getAttribute("data-state")).toBe("pending");
   expect(moved.queryByRole("link")).toBeNull();
   expect(moved.getByRole("button", prepare)).toBeTruthy();
 });
@@ -130,7 +130,7 @@ test.each(["GET", "POST"])(
     } else {
       await user.click(view.getByRole("button", retry));
     }
-    expect((await screen.findByRole("alert")).textContent).toMatch(/location.*reload/i);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("location_changed");
     const changed = await panel();
     expect(changed.queryByText(directory)).toBeNull();
     expect(changed.queryByRole("link")).toBeNull();

@@ -43,38 +43,60 @@ const saved: Partial<Record<Action["action"], string>> = {
   automatic: "Automatic plate check setting saved.",
 };
 
-const messages: Record<number, string> = {
-  401: notices.signedOut,
-  403: "You don’t have access to plate check.",
-  404: "Printer not found.",
-  409: "Calibration changed or the photo expired. Reload and take a new photo.",
-  422: "Check the detection area and reference details. Use a well-lit photo with visible plate detail and try again.",
-  502: "No fresh image. Check the shared camera or snapshot connection and try again. Discovery-only and personal cameras cannot be used.",
+/** What went wrong: `code` names it for a test, and `message` is what a person reads. */
+type Problem = { code: string; message: string };
+
+const problems: Record<number, Problem> = {
+  401: { code: "signed_out", message: notices.signedOut },
+  403: { code: "forbidden", message: "You don’t have access to plate check." },
+  404: { code: "not_found", message: "Printer not found." },
+  409: { code: "stale", message: "Calibration changed or the photo expired. Reload and take a new photo." },
+  422: {
+    code: "invalid",
+    message:
+      "Check the detection area and reference details. Use a well-lit photo with visible plate detail and try again.",
+  },
+  502: {
+    code: "no_image",
+    message:
+      "No fresh image. Check the shared camera or snapshot connection and try again. Discovery-only and personal cameras cannot be used.",
+  },
 };
 
-const automaticErrors: Record<number, string> = {
-  409: "Calibration changed. Reload before changing automatic plate checks.",
-  422: "Could not save automatic plate checks. Make sure this printer supports them and has a saved area and reference.",
+const automaticProblems: Record<number, Problem> = {
+  409: {
+    code: "automatic_stale",
+    message: "Calibration changed. Reload before changing automatic plate checks.",
+  },
+  422: {
+    code: "automatic_invalid",
+    message:
+      "Could not save automatic plate checks. Make sure this printer supports them and has a saved area and reference.",
+  },
 };
+const unavailable: Problem = { code: "unavailable", message: "Plate check is unavailable. Try again." };
 
 class PlateError extends Error {
+  readonly code: string;
+
   constructor(
     readonly status: number,
-    message?: string,
+    problem: Problem = problems[status] ?? unavailable,
   ) {
-    super(message ?? messages[status] ?? "Plate check is unavailable. Try again.");
+    super(problem.message);
+    this.code = problem.code;
   }
 }
 
-export function failure(error: Error) {
+export function failure(error: Error): Problem {
   return error instanceof PlateError
-    ? error.message
-    : "Could not reach plate check. Check your connection and try again.";
+    ? { code: error.code, message: error.message }
+    : { code: "unreachable", message: "Could not reach plate check. Check your connection and try again." };
 }
 
 const key = (printerId: string) => ["plate-check", printerId] as const;
 
-async function request<T>(printerId: string, init: RequestInit, errors?: Record<number, string>): Promise<T> {
+async function request<T>(printerId: string, init: RequestInit, errors?: Record<number, Problem>): Promise<T> {
   const response = await fetch(`/api/printers/${encodeURIComponent(printerId)}/plate-check`, {
     ...init,
     cache: "no-store",
@@ -92,7 +114,7 @@ function submitAction(printerId: string, revision: string, action: Action) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...action, revision }),
     },
-    action.action === "automatic" ? automaticErrors : undefined,
+    action.action === "automatic" ? automaticProblems : undefined,
   );
 }
 

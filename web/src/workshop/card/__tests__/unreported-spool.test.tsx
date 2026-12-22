@@ -49,7 +49,7 @@ describe("a printer that cannot say whether its external holder has filament", (
     await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
     const holder = await screen.findByRole("button", { name: /Ext 1.*Yellow.*PLA.*800 g.*YEL01/ });
     expect(screen.getByText("From your inventory. This printer does not report its filament.")).toBeTruthy();
-    expect(holder.textContent).not.toContain("%");
+    expect(holder.textContent).toBe("Ext 1YellowPLA · 800 g · YEL01");
     await userEvent.setup().click(holder);
     expect(details().getByText(yellow.hex)).toBeTruthy();
     expect(details().queryByText("Remaining")).toBeNull();

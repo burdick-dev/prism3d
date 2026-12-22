@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
+import { nth } from "../../__tests__/items";
 import { FilamentApp } from "../app";
 import type { Spool } from "../data/spools";
 import { polyterra } from "./fixtures";
@@ -25,7 +26,7 @@ describe("one spool", () => {
     expect(screen.getByText("Spool K7Q2M")).toBeTruthy();
     expect(screen.getByText("In a printer")).toBeTruthy();
     const paragraphs = screen.getAllByRole("paragraph").map((paragraph) => paragraph.textContent);
-    expect(paragraphs).toContain("Polymaker PolyTerra PLA · PLA · 1.75 mm · #5EBDDB · TD 1.5");
+    expect(nth(paragraphs, 1)).toBe("Polymaker PolyTerra PLA · PLA · 1.75 mm · #5EBDDB · TD 1.5");
     expect(screen.getByRole("link", { name: "Polymaker PolyTerra PLA" }).getAttribute("href")).toBe(
       "/filament/catalog/colors/aqua",
     );

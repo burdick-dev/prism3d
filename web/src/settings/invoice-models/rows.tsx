@@ -57,6 +57,7 @@ export function ModelRow({
     <button
       type="button"
       className="ai-row"
+      data-taken={taken ? (role === "preferred" ? "backup" : "preferred") : undefined}
       disabled={busy || taken}
       onClick={() => onPick({ provider, model: model.id })}
     >

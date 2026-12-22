@@ -31,19 +31,21 @@ export function FinishedWithIt({
   onClose: () => void;
 }) {
   const [reason, setReason] = useState<ArchiveReason | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ code?: "no_reason"; error: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const finish = async (change: () => Promise<Changed<Spool>>) => {
     setBusy(true);
     const saved = await change();
     setBusy(false);
-    if (!saved.ok) return setError(saved.error);
+    if (!saved.ok) return setError({ error: saved.error });
     onChanged(saved.value);
     onClose();
   };
   const archive = () => {
-    if (!reason) return setError("Choose why it is leaving: given away, damaged or other.");
+    if (!reason) {
+      return setError({ code: "no_reason", error: "Choose why it is leaving: given away, damaged or other." });
+    }
     return finish(() => archiveSpool(spool.code, reason));
   };
   const inUse = spool.archived_at === null;
@@ -106,7 +108,7 @@ export function FinishedWithIt({
         </div>
       </details>
       {/* Outside the fold, so an outcome stays in sight even if it was folded while waiting. */}
-      {error ? <Banner>{error}</Banner> : null}
+      {error ? <Banner code={error.code}>{error.error}</Banner> : null}
       {confirming ? <DeleteSpool spool={spool} onDeleted={onDeleted} onCancel={() => setConfirming(false)} /> : null}
     </>
   );

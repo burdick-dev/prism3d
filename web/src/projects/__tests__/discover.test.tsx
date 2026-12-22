@@ -45,7 +45,7 @@ test("submits only on request with the selected domains and offers the original 
   const open = screen.getByRole("link", { name: /open on site/i });
   expect(open.getAttribute("href")).toBe(url);
   expect(open.getAttribute("target")).toBe("_blank");
-  expect(open.getAttribute("rel")).toContain("noreferrer");
+  expect(open.getAttribute("rel")).toBe("noreferrer");
   expect(screen.queryByRole("img")).toBeNull();
 
   await user.click(screen.getByRole("button", { name: "Copy source link" }));
@@ -171,7 +171,7 @@ test("an overlong search scope asks the user to shorten the query or select fewe
   const user = openPage();
   const input = await screen.findByRole<HTMLInputElement>("searchbox");
   await user.type(input, "bracket{Enter}");
-  expect((await screen.findByRole("alert")).textContent).toMatch(/shorten your query or select fewer communities/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("scope_too_long");
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   expect(input.value).toBe("bracket");
   await user.click(screen.getByRole("button", { name: "Edit search" }));

@@ -17,8 +17,8 @@ test("disjoint visits retain the same offset and their separate microsecond boun
     ],
   };
   expect(correction(split)).toEqual(split);
-  expect(correction({ ...split, spools: [visit, nth(split.spools, 1)] })).toMatch(/overlap/);
-  expect(correction({ ...session, spools: [{ ...visit, ended_at: null }] })).toMatch(/within/);
+  expect(correction({ ...split, spools: [visit, nth(split.spools, 1)] })).toBe("overlap");
+  expect(correction({ ...session, spools: [{ ...visit, ended_at: null }] })).toBe("outside_session");
 });
 
 test("an equivalent instant in another time zone follows the session, but a part visit retains its actual times", () => {
@@ -34,9 +34,9 @@ test("an equivalent instant in another time zone follows the session, but a part
 
 test("future, reversed, zero-length and empty sessions and visits outside the run cannot be saved", () => {
   for (const end of [null, started_at, "2025-12-31T00:00Z", "2999-01-01T00:00Z"]) {
-    expect(correction({ ...session, ended_at: end })).toMatch(/finish after/);
+    expect(correction({ ...session, ended_at: end })).toBe("finish");
   }
-  expect(correction({ ...session, spools: [] })).toMatch(/at least one spool/);
-  expect(correction({ ...session, started_at: mid })).toMatch(/within/);
-  expect(correction({ ...session, ended_at: mid })).toMatch(/within/);
+  expect(correction({ ...session, spools: [] })).toBe("no_spools");
+  expect(correction({ ...session, started_at: mid })).toBe("outside_session");
+  expect(correction({ ...session, ended_at: mid })).toBe("outside_session");
 });

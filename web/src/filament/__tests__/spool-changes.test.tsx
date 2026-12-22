@@ -115,7 +115,7 @@ describe("editing and finishing with a spool", () => {
     await user.click(finished);
     expect(finished.closest("details")?.open).toBe(true);
     await user.click(within(dialog).getByRole("button", { name: "Archive" }));
-    expect(within(dialog).getByRole("alert").textContent).toContain("Choose why it is leaving");
+    expect(within(dialog).getByRole("alert").getAttribute("data-error")).toBe("no_reason");
     // Outside the fold, so it stays in sight if Finished with it is folded again.
     expect(within(dialog).getByRole("alert").closest("details")).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Damaged" }));

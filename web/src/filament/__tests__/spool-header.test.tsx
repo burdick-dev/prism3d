@@ -45,7 +45,7 @@ const actions = (spool: Spool) => {
 test("a spool in stock can be weighed or moved, a used-up one only edited, a removed one nothing", () => {
   expect(actions(spool12)).toEqual(["More ▾", "Print label", "Move", "Update weight"]);
   const loose = { ...spool12, bought_as: "refill" as const, holder: null };
-  expect(actions(loose)).toContain("Put on a reusable spool");
+  expect(actions(loose)).toEqual(["More ▾", "Print label", "Move", "Put on a reusable spool"]);
   const usedUp = { ...spool12, archived_at: "2026-12-10T12:00:00Z" };
   expect(actions(usedUp)).toEqual(["More ▾"]);
   expect(actions({ ...usedUp, removed_at: "2026-12-17T09:00:00Z" })).toEqual([]);

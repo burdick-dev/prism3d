@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within }
 import { fakeApi } from "../../../__tests__/fake-api";
 import { nth } from "../../../__tests__/items";
 import { unchanged, unconfirmed } from "../../address-list/requests";
-import { empty, serveDetail, unread } from "../proxies";
+import { empty, trustInstead, unread } from "../proxies";
 import { TrustedProxies } from "../section";
 
 const path = "/api/filament/trusted-proxies";
@@ -252,8 +252,8 @@ describe("the Trusted proxies section, Tailscale serve", () => {
   });
 
   test("names the address to trust instead only when this request came from elsewhere", () => {
-    expect(serveDetail("172.18.0.1")).toContain("trust 172.18.0.1 instead");
-    expect(serveDetail("127.0.0.1")).not.toContain("instead");
-    expect(serveDetail(null)).not.toContain("instead");
+    expect(trustInstead("172.18.0.1")).toBe("172.18.0.1");
+    expect(trustInstead("127.0.0.1")).toBeNull();
+    expect(trustInstead(null)).toBeNull();
   });
 });

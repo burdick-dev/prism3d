@@ -237,7 +237,9 @@ describe("what printers report on Places", () => {
 
     const notPlaced = region("Holding");
     const link = within(notPlaced).getByRole("link", { name: /Charcoal · K2BWN/ });
-    expect(link.textContent).toContain("Panchroma Basic PLA · 1,000 g · taken out of H2D Workshop A, position 3 today");
+    expect(link.textContent).toBe(
+      "Charcoal · K2BWNPanchroma Basic PLA · 1,000 g · taken out of H2D Workshop A, position 3 today",
+    );
     expect(
       within(notPlaced).getByRole("button", { name: "Return spool K2BWN to Shelf A, column 3, row 1" }),
     ).toBeTruthy();

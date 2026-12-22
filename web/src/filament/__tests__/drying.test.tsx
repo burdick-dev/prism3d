@@ -45,10 +45,9 @@ describe("Drying on a spool's page", () => {
       session_energy_kwh: 0.21,
     });
     await open({ ...spool12, drying: [visit] });
-    expect(rows()[0]).toContain("Detected automatically · times corrected");
-    expect(rows()[0]).toContain("Session peak 48 W · 0.21 kWh");
-    expect(rows()[0]).toContain("15:30 to 19:10");
-    expect(rows()[0]).toContain("3 h 40 min");
+    expect(rows()[0]).toBe(
+      "Dec 8 · Sunlu dryerDetected automatically · times corrected15:30 to 19:10Session peak 48 W · 0.21 kWhTarget: None recordedCorrect session3 h 40 min",
+    );
     expect(within(card()).queryByRole("button", { name: /Edit/ })).toBeNull();
   });
 
@@ -58,9 +57,9 @@ describe("Drying on a spool's page", () => {
       ...spool12,
       drying: [run("visit", { automatic_session_id: "session", hours: 2 / 3600, temperature_celsius: null })],
     });
-    expect(rows()[0]).toContain("Detected automatically");
-    expect(rows()[0]).toContain("2 s");
-    expect(rows()[0]).not.toMatch(/kWh|corrected|W\b|°C/);
+    expect(rows()[0]).toBe(
+      "Dec 8 · Sunlu dryerDetected automatically14:00:00 to 14:00:02Target: None recordedCorrect session2 s",
+    );
   });
 
   test("the card lists its runs newest first, and Details says when it last dried", async () => {

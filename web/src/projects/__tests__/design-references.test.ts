@@ -16,11 +16,11 @@ async function unavailable(request: Promise<unknown>) {
   expect(error).toMatchObject({ status: 404 });
 }
 
-async function failed(request: Promise<unknown>) {
+async function failedWithoutLeaking(request: Promise<unknown>) {
   const error = await request.catch((reason: unknown) => reason);
   expect(error).toBeInstanceOf(Error);
   expect(error).not.toBeInstanceOf(LibraryReadError);
-  expect(String(error)).not.toContain("private data");
+  expect(String(error)).not.toContain("private data"); // allow-text-assert: proves the server's private detail is absent
 }
 
 test("project links encode the exact project and never reuse its details after access is lost", async () => {
@@ -43,7 +43,7 @@ test("a different project is unavailable; malformed project data is not evidence
   await unavailable(resolveReference(target, signal));
   for (const body of [{ ...project, title: " " }, { ...project, id: null }, null]) {
     api.route(`GET ${detail}`, { body });
-    await failed(resolveReference(target, signal));
+    await failedWithoutLeaking(resolveReference(target, signal));
   }
 });
 
@@ -85,15 +85,15 @@ test("legacy saves without sizes keep the disambiguated revision choice", async 
 
 test("malformed model and revision records cannot become selection text", async () => {
   const api = fakeApi({ ...routes, [files]: { body: { ...history, models: [{ id: "clamp", name: " " }] } } });
-  await failed(resolveReference({ ...target, model_id: "clamp" }, signal));
+  await failedWithoutLeaking(resolveReference({ ...target, model_id: "clamp" }, signal));
   const broken = { ...nth(history.files, 1), revisions: [{ ...mesh, file_name: null }] };
   api.route(files, { body: { ...history, files: [broken] } });
-  await failed(resolveReference({ ...target, revision_id: mesh.id }, signal));
+  await failedWithoutLeaking(resolveReference({ ...target, revision_id: mesh.id }, signal));
 });
 
 test("a failed history read returns neither a substitute project nor raw transport details", async () => {
   fakeApi({ ...routes, [files]: () => Promise.reject(new TypeError("private data")) });
-  await failed(resolveReference({ ...target, revision_id: mesh.id }, signal));
+  await failedWithoutLeaking(resolveReference({ ...target, revision_id: mesh.id }, signal));
 });
 
 test("an aborted reference read keeps the caller's cancellation reason", async () => {
@@ -155,9 +155,9 @@ test("large snapshots summarize the remaining selected files", async () => {
   }));
   fakeApi({ ...routes, [capture]: { body: { ...saved, files: parts, file_count: 10 } } });
   const { selection } = await resolveReference(snapshot, signal);
-  expect(selection).toContain("clip-0.obj, revision 1");
-  expect(selection).toContain("+7 more");
-  expect(selection).not.toContain("clip-9.obj");
+  expect(selection).toBe(
+    "First assembly · clip-0.obj, revision 1; clip-1.obj, revision 1; clip-2.obj, revision 1; +7 more",
+  );
 });
 
 test("a mismatched snapshot ID or parent project cannot resolve", async () => {
@@ -178,7 +178,7 @@ test("incomplete snapshot data cannot be presented as exact saved revisions", as
     { ...saved, files: [clip, { ...plate, file_name: " " }] },
   ]) {
     fakeApi({ ...routes, [capture]: { body } });
-    await failed(resolveReference(snapshot, signal));
+    await failedWithoutLeaking(resolveReference(snapshot, signal));
   }
 });
 
@@ -187,7 +187,7 @@ test("the picker receives a fresh validated snapshot list in server order", asyn
   const api = fakeApi({ [snapshots]: { body: { snapshots: [latest, summary] } } });
   expect(await getSnapshotChoices(project.id, signal)).toEqual([latest, summary]);
   api.route(snapshots, { body: { snapshots: [latest, { ...summary, created_at: "not a date" }] } });
-  await failed(getSnapshotChoices(project.id, signal));
+  await failedWithoutLeaking(getSnapshotChoices(project.id, signal));
   api.route(snapshots, { status: 404 });
   await unavailable(getSnapshotChoices(project.id, signal));
 });

@@ -7,6 +7,7 @@
 import argparse
 import fnmatch
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -24,6 +25,18 @@ LINES = "lines"
 TEXT_ASSERT = "text-assert"
 DOUBLE_ASSERTION = "as-unknown-as"
 SOURCE_RULES = frozenset({LINES, TEXT_ASSERT, DOUBLE_ASSERTION})
+
+# Compiler options from docs/development/typescript.md that existing code does not pass yet.
+TSC_FLAGS = (
+    "noUncheckedIndexedAccess",
+    "exactOptionalPropertyTypes",
+    "noPropertyAccessFromIndexSignature",
+    "noImplicitReturns",
+)
+TSC_RULES = frozenset(f"tsc::{flag}" for flag in TSC_FLAGS)
+# Each folder with a tsconfig.json. Between them they include every TypeScript source.
+TSC_PROJECTS = ("web", "shared/web", "e2e")
+TSC_ERROR = re.compile(r"(.+?)\((\d+),(\d+)\): error TS\d+: ")
 
 # Lints from docs/development/rust.md, measured on production code only (no test targets).
 CLIPPY_RULES = frozenset(
@@ -154,6 +167,39 @@ def measure_clippy(messages: Iterable[str]) -> dict[Key, int]:
     return dict(Counter((rule, path) for rule, path, _, _ in seen))
 
 
+class TscFailedError(Exception):
+    """The compiler did not finish checking a project, as when its packages are not installed or it was stopped."""
+
+    def __init__(self, project: str, detail: str) -> None:
+        super().__init__(f"tsc could not check {project}: {detail}")
+        self.project = project
+
+
+def tsc_errors(project: str, status: int, lines: Iterable[str]) -> list[tuple[str, int, int]]:
+    """Read one compiler run's errors as (path, line, column). An unfinished run is refused, not read as fewer."""
+    found: list[tuple[str, int, int]] = []
+    for line in lines:
+        if line.startswith("error TS"):
+            raise TscFailedError(project, line)
+        if error := TSC_ERROR.match(line):
+            # The compiler names a file from the project's folder; two projects can include the same file.
+            found.append((posixpath.normpath(f"{project}/{error[1]}"), int(error[2]), int(error[3])))
+    # The compiler exits 0 with nothing to report and 1 or 2 when it reports errors.
+    if status != 0 and not (status in (1, 2) and found):
+        raise TscFailedError(project, f"exit status {status}")
+    return found
+
+
+def measure_tsc(runs: Iterable[tuple[str, str, int, Iterable[str]]]) -> dict[Key, int]:
+    """Count the errors each flag adds per file, from (flag, project, exit status, output), once per position."""
+    seen = {
+        (f"tsc::{flag}", *position)
+        for flag, project, status, lines in runs
+        for position in tsc_errors(project, status, lines)
+    }
+    return dict(Counter((rule, path) for rule, path, _, _ in seen))
+
+
 def tracked_sources() -> Iterable[tuple[str, str]]:
     """Yield every tracked Rust, TypeScript and CSS source with its text."""
     patterns = ["crates/*.rs", "host/service/*.rs", "e2e/*.ts", *(pattern for pattern, _ in WEB_LINE_LIMITS)]
@@ -168,6 +214,24 @@ def run_clippy() -> Iterable[str]:
     command = ["cargo", "clippy", "--workspace", "--locked", "--message-format=json", "--", *flags]
     result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True)
     return result.stdout.splitlines()
+
+
+def run_tsc() -> Iterator[tuple[str, str, int, list[str]]]:
+    """Type-check every project once per flag, keeping each run's exit status."""
+    for project in TSC_PROJECTS:
+        for flag in TSC_FLAGS:
+            command = ["bunx", "tsc", "--noEmit", "--pretty", "false", "-p", ".", f"--{flag}"]
+            result = subprocess.run(command, cwd=ROOT / project, stdout=subprocess.PIPE, text=True, check=False)
+            yield flag, project, result.returncode, result.stdout.splitlines()
+
+
+def measured(group: str) -> tuple[frozenset[str], dict[Key, int]]:
+    """Measure one group of rules in this checkout."""
+    if group == "source":
+        return SOURCE_RULES, measure_source(tracked_sources())
+    if group == "clippy":
+        return CLIPPY_RULES, measure_clippy(run_clippy())
+    return TSC_RULES, measure_tsc(run_tsc())
 
 
 def describe(finding: Finding) -> str:
@@ -185,16 +249,14 @@ def describe(finding: Finding) -> str:
 def main(argv: Sequence[str]) -> int:
     """Check one group of rules against the budget."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("group", choices=["source", "clippy"])
+    parser.add_argument("group", choices=["source", "clippy", "tsc"])
     parser.add_argument("--update", action="store_true", help="lower and remove budget entries that are out of date")
     parser.add_argument("--budget", type=Path, default=BUDGET)
     args = parser.parse_args(argv)
     try:
-        if args.group == "source":
-            findings = check(args.budget, SOURCE_RULES, measure_source(tracked_sources()), limit, args.update)
-        else:
-            findings = check(args.budget, CLIPPY_RULES, measure_clippy(run_clippy()), limit, args.update)
-    except (BudgetFormatError, subprocess.CalledProcessError) as error:
+        rules, counts = measured(args.group)
+        findings = check(args.budget, rules, counts, limit, args.update)
+    except (BudgetFormatError, TscFailedError, OSError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1
     for finding in findings:

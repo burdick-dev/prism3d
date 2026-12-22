@@ -78,6 +78,12 @@ mod tests {
     use super::*;
     use axum::http::StatusCode;
 
+    async fn until_free(watched: &Watched, location: Uuid) {
+        while watched.run(location, async { Ok(()) }).await.is_err() {
+            tokio::task::yield_now().await;
+        }
+    }
+
     #[tokio::test]
     async fn a_stalled_location_is_left_alone_until_its_worker_returns() {
         let watched = Watched::default();
@@ -101,11 +107,7 @@ mod tests {
         assert!(attempt(healthy).await.is_ok());
 
         release.send(()).unwrap();
-        let returned = async {
-            while attempt(stalled).await.is_err() {
-                tokio::task::yield_now().await;
-            }
-        };
+        let returned = until_free(&watched, stalled);
         tokio::time::timeout(std::time::Duration::from_secs(10), returned)
             .await
             .unwrap();

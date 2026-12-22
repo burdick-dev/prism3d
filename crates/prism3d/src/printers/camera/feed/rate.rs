@@ -3,13 +3,13 @@
 
 use std::time::Duration;
 
+use printer_service::valid_camera_frame_rate;
 use serde::Deserialize;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 use super::super::pieces::Latest;
 use super::{Failure, Piece, Still, Viewer, Watch};
-use crate::printers::camera_preferences::valid_limit;
 
 const MAX_AGE: Duration = Duration::from_secs(2);
 
@@ -21,7 +21,7 @@ pub(in crate::printers::camera) struct Rate {
 
 fn limit<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<u8>, D::Error> {
     let fps = u8::deserialize(input)?;
-    if valid_limit(fps) {
+    if valid_camera_frame_rate(fps) {
         Ok(Some(fps))
     } else {
         Err(serde::de::Error::custom("unsupported frame rate"))

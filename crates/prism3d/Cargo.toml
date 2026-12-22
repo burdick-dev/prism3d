@@ -22,6 +22,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 jpeg-encoder = "0.7.1"
 miniz_oxide = "0.9.1"
 openh264 = "0.9.10"
+printer-service = { path = "../../apps/printers/service" }
 prism3d-ai = { path = "../ai" }
 prism3d-home-assistant = { path = "../home-assistant" }
 prism3d-host = { path = "../../host/service" }

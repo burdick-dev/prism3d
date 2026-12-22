@@ -45,7 +45,8 @@ pub fn router(state: AppState) -> Router {
         state.home_assistant.clone(),
     );
     // Profile-only routes check the session themselves, regardless of whether the workshop is open.
-    let profile_only = printers::profile_preference_routes()
+    let profile_only = printer_service::profile_preference_routes(state.host.clone())
+        .with_state(())
         .merge(crate::production::routes())
         .merge(crate::prusa::routes());
     let equipment = Router::new()

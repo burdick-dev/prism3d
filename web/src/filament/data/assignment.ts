@@ -65,16 +65,17 @@ function eligible(chip: Chip, { reading, report, occupants }: ReturnType<typeof 
 }
 
 /** Search all in-stock spools, including Holding. A report is a hint, never an automatic choice. */
-export function choices(places: Places, target: Target, query: string): Choice[] {
-  const slot = destination(target);
+export function choices(places: Places, target: Target | null, query: string): Choice[] {
+  // Participation in an earlier drying session is independent of the spool's current location.
+  const slot = target && destination(target);
   const found: Choice[] = [];
   const suggested: Choice[] = [];
   function include(chip: Chip, from: string) {
-    if (!eligible(chip, slot)) return;
+    if (slot && !eligible(chip, slot)) return;
     const filament = chip.filament;
     const fields = [filament?.brand, filament?.name, filament && materialName(filament.material), chip.color?.name];
     if (!searched(query, chip.code, from, ...fields)) return;
-    const match = slot.report && searched(slot.report.filament, ...fields);
+    const match = slot?.report && searched(slot.report.filament, ...fields);
     (match ? suggested : found).push({ chip, from });
   }
   for (const chip of places.not_placed) include(chip, HOLDING);

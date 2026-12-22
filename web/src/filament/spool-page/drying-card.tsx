@@ -1,11 +1,35 @@
 import { useRef, useState } from "react";
 import { useAccess } from "../../access";
 import { Banner } from "../../ui";
-import { type DryingRun, runSource, runTitle, runValue } from "../data/drying";
+import { type DryingRun, measured, runSource, runTitle, runValue, shortDay, span } from "../data/drying";
 import { getSpool, type Spool } from "../data/spools";
+import { type HistoryEntry, HistorySession } from "../drying/history-session";
 import "../drying/drying.css";
 
 const UNREAD = "The drying was saved, but this spool could not be read again. Reload the page to see it.";
+
+function AutomaticDetails({ run, correct }: { run: DryingRun; correct?: (entry: HistoryEntry) => void }) {
+  const readings = measured(run.session_peak_watts, run.session_energy_kwh);
+  const end = run.hours === null ? null : new Date(Date.parse(run.started_at) + run.hours * 3_600_000);
+  const { place, automatic_session_id: id } = run;
+  return (
+    <>
+      {end && <small>{span(run.started_at, end.toISOString())}</small>}
+      {readings && <small>{readings}</small>}
+      <small>Target: None recorded</small>
+      {correct && place && id && (
+        <button
+          type="button"
+          className="text-link"
+          aria-label={`Correct session, ${shortDay(run.started_at)}, ${place.name}`}
+          onClick={() => correct({ place, id })}
+        >
+          Correct session
+        </button>
+      )}
+    </>
+  );
+}
 
 /**
  * A drying run spans several spools, so saving one answers with no spool: `reread` reads this one
@@ -50,6 +74,8 @@ export function DryingCard({
 }) {
   const archived = spool.archived_at !== null;
   const guest = useAccess().role === "guest";
+  const [entry, setEntry] = useState<HistoryEntry | null>(null);
+  const correct = guest || unread ? undefined : setEntry;
   if (archived && !spool.drying.length) return null;
   return (
     <section className="spool-panel spool-list spool-drying" aria-labelledby="drying-title">
@@ -65,28 +91,43 @@ export function DryingCard({
       {spool.drying.length ? (
         <ul>
           {spool.drying.map((run) => (
-            <li key={run.id}>
-              <span>
-                <strong>{runTitle(run)}</strong>
-                <small>{runSource(run, narrow)}</small>
-                {run.notes ? <small>{run.notes}</small> : null}
-              </span>
-              <span className="drying-value">{runValue(run)}</span>
-              {/* Not while the runs shown may be old: an edit would send their old values back. */}
-              {guest || narrow || unread || run.from_ams ? null : (
-                <button
-                  type="button"
-                  className="text-link"
-                  aria-label={`Edit drying of ${runTitle(run)}`}
-                  onClick={() => onEdit(run)}
-                >
-                  Edit
-                </button>
-              )}
-            </li>
+            <HistoryRow key={run.id} {...{ run, narrow, correct, onEdit }} />
           ))}
         </ul>
       ) : null}
+      {entry && !guest && <HistorySession entry={entry} close={() => setEntry(null)} />}
     </section>
+  );
+}
+
+type RowProps = {
+  run: DryingRun;
+  narrow: boolean;
+  correct?: (entry: HistoryEntry) => void;
+  onEdit: (run: DryingRun) => void;
+};
+
+function HistoryRow({ run, narrow, correct, onEdit }: RowProps) {
+  const automatic = Boolean(run.automatic_session_id);
+  return (
+    <li className={automatic ? "automatic-run" : undefined}>
+      <span>
+        <strong>{runTitle(run)}</strong>
+        <small>{runSource(run, narrow)}</small>
+        {automatic && <AutomaticDetails run={run} correct={correct} />}
+        {run.notes ? <small>{run.notes}</small> : null}
+      </span>
+      <span className="drying-value">{runValue(run)}</span>
+      {correct && !narrow && !run.from_ams && !automatic && (
+        <button
+          type="button"
+          className="text-link"
+          aria-label={`Edit drying of ${runTitle(run)}`}
+          onClick={() => onEdit(run)}
+        >
+          Edit
+        </button>
+      )}
+    </li>
   );
 }

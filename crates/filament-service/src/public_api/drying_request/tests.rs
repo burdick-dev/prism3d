@@ -24,7 +24,7 @@ fn started() -> DateTime<Utc> {
 fn row() -> Row {
     Row {
         id: Uuid::new_v4(),
-        from_ams: false,
+        source: "person".to_string(),
         started_at: started(),
         duration_seconds: Some(4 * 3600),
         temperature_celsius: Some(50),

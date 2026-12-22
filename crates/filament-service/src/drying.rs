@@ -2,7 +2,9 @@
 //! 213:3117, Drying card 143:2387). A run says when, how hot and how long, which spools were in it,
 //! and the dryer it was in, or none for somewhere else such as an oven. Recording a run moves no
 //! spool, and it is not a change to the spool: the spool's page lists it on its Drying card only.
-//! Runs an AMS records (`ams_drying`) are listed with them, and cannot be edited.
+//! AMS reports and automatic dryer sessions appear alongside them but cannot be edited here.
+
+mod selection;
 
 use std::collections::HashMap;
 
@@ -28,7 +30,9 @@ use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::stored;
-use crate::spool_name::spool_name;
+
+pub(crate) const AUTOMATIC_CONFLICT: &str =
+    "This run was detected automatically. Correct the dryer session instead.";
 
 /// The hottest a typed run may be. Filament dryers and ovens used for filament stay below it.
 const HOTTEST: i32 = 150;
@@ -123,10 +127,10 @@ pub async fn record_run(state: &AppState, form: &NewRun) -> Result<Uuid, Failure
         .filter(|notes| !notes.is_empty());
     let mut change = state.pool.begin().await?;
     let place = match &form.place {
-        Some(code) => Some(dryer(&mut change, code).await?),
+        Some(code) => Some(selection::dryer(&mut change, code).await?),
         None => None,
     };
-    let spools = in_use(&mut change, &codes).await?;
+    let spools = selection::in_use(&mut change, &codes).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into drying_entries (id, place_id, started_at, temperature_celsius, \
          duration_seconds, notes) values (gen_random_uuid(), $1, $2, $3, $4, $5) returning id",
@@ -163,7 +167,7 @@ pub async fn edit(
 }
 
 /// Corrects the run `id` to `timing`, and its notes when `notes` is given: `Some(None)` clears
-/// them. A run an AMS recorded is refused.
+/// them. Only a person's run can be edited here.
 pub async fn correct(
     change: &mut PgConnection,
     id: Uuid,
@@ -175,7 +179,8 @@ pub async fn correct(
     let changed = sqlx::query(
         "update drying_entries set temperature_celsius = $2, duration_seconds = $3, \
          started_at = $4, notes = case when $5 then $6 else notes end, \
-         updated_at = clock_timestamp() where id = $1 and ams_spot_id is null",
+         updated_at = clock_timestamp() where id = $1 \
+         and ams_spot_id is null and automatic_session_id is null",
     )
     .bind(id)
     .bind(timing.temperature_celsius)
@@ -192,69 +197,23 @@ pub async fn correct(
                 .fetch_optional(&mut *change)
                 .await?;
         return Err(match from_ams {
-            Some(_) => {
+            Some(true) => {
                 Failure::Conflict("The AMS recorded this run, so it can't be edited.".to_string())
             }
+            Some(false) => Failure::Conflict(AUTOMATIC_CONFLICT.to_string()),
             None => Failure::NotFound("No drying run has that id.".to_string()),
         });
     }
     Ok(())
 }
 
-/// The id of the dryer with `code`, refusing a place that is not a dryer. A run somewhere else
-/// names no place.
-async fn dryer(change: &mut PgConnection, code: &str) -> Result<Uuid, Failure> {
-    let found: Option<(Uuid, String)> =
-        sqlx::query_as("select id, kind from places where code = $1")
-            .bind(crate::places::normal(code))
-            .fetch_optional(&mut *change)
-            .await?;
-    match found {
-        None => Err(crate::places::no_place()),
-        Some((id, kind)) if kind == "dryer" => Ok(id),
-        Some(_) => Err(Failure::Refused(
-            "Pick a dryer, or Somewhere else.".to_string(),
-        )),
-    }
-}
-
-/// Why the spool `code` can't be dried: a conflict while it is on order, as every change that
-/// needs it in hand is, and a refusal once it is used up.
-fn not_dried(code: &str, unready: &str, stored: &Stored) -> Failure {
-    let text = format!(
-        "Spool {} {unready}, so it can't be dried.",
-        spool_name(code, stored)
-    );
-    if unready == "is on order" {
-        return Failure::Conflict(text);
-    }
-    Failure::Refused(text)
-}
-
-/// The ids of the spools with `codes`, each one neither used up nor on order.
-async fn in_use(change: &mut PgConnection, codes: &[&str]) -> Result<Vec<Uuid>, Failure> {
-    let found: Vec<(String, Uuid, Option<String>, sqlx::types::Json<Stored>)> =
-        sqlx::query_as(concat!(
-            "select s.code, s.id, case when s.on_order then 'is on order' \
-             when s.archived_at is not null then 'is used up' end, ",
-            stored!(),
-            " from spools s where s.code = any($1)"
-        ))
-        .bind(codes)
-        .fetch_all(&mut *change)
-        .await?;
-    let by_code: HashMap<String, (Uuid, Option<String>, sqlx::types::Json<Stored>)> = found
-        .into_iter()
-        .map(|(code, id, unready, stored)| (code, (id, unready, stored)))
-        .collect();
-    codes
-        .iter()
-        .map(|code| match by_code.get(*code) {
-            None => Err(Failure::NotFound(format!("No spool has the code {code}."))),
-            Some((_, Some(unready), stored)) => Err(not_dried(code, unready, &stored.0)),
-            Some((id, None, _)) => Ok(*id),
-        })
-        .collect()
+/// These measurements describe the whole session, not this spool's share of it.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+struct Session {
+    automatic_session_id: Option<Uuid>,
+    corrected: bool,
+    session_peak_watts: Option<f64>,
+    session_energy_kwh: Option<f64>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -270,6 +229,8 @@ struct RunRow {
     updated_at: DateTime<Utc>,
     from_ams: bool,
     unit: Option<String>,
+    #[sqlx(flatten)]
+    session: Session,
     codes: Vec<String>,
     details: Vec<sqlx::types::Json<Stored>>,
 }
@@ -295,10 +256,12 @@ pub struct Run {
     pub(crate) notes: Option<String>,
     /// When it was recorded or last corrected, so the page can tell an older read of it.
     updated_at: DateTime<Utc>,
-    /// Whether an AMS recorded it, rather than a person.
+    /// Whether an AMS recorded it.
     from_ams: bool,
     /// The AMS as its printer names it, such as "AMS 3H", for a run an AMS recorded.
     unit: Option<String>,
+    #[serde(flatten)]
+    session: Session,
     /// Every spool in the run, this one too, in the order they were added.
     spools: Vec<RunSpool>,
 }
@@ -315,6 +278,8 @@ macro_rules! runs_with_unit {
         concat!(
             "select e.id, p.code as place_code, p.name as place_name, e.started_at, e.temperature_celsius, \
              e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
+             e.automatic_session_id, coalesce(d.corrected, false) as corrected, \
+             d.peak_watts as session_peak_watts, d.energy_kwh as session_energy_kwh, \
              e.ams_spot_id is not null as from_ams, ",
             $unit,
             " as unit, array_agg(des.spool_id) filter (where des.spool_id = any($1)) as requested_spools, \
@@ -324,8 +289,9 @@ macro_rules! runs_with_unit {
              from drying_entries e join drying_entry_spools des on des.drying_entry_id = e.id \
              join spools s on s.id = des.spool_id \
              left join places p on p.id = e.place_id \
+             left join dryer_sessions d on d.id = e.automatic_session_id \
              where e.id in (select drying_entry_id from drying_entry_spools where spool_id = any($1)) \
-             group by e.id, p.code, p.name order by e.started_at desc, e.id",
+             group by e.id, p.code, p.name, d.id order by e.started_at desc, e.id",
         )
     };
 }
@@ -362,6 +328,7 @@ pub async fn runs(
             updated_at: row.updated_at,
             from_ams: row.from_ams,
             unit: row.unit,
+            session: row.session,
             spools: row
                 .codes
                 .into_iter()
@@ -388,8 +355,9 @@ pub async fn runs(
 /// When each dryer last started a run, for its card on Places and its own page.
 pub async fn last_dried(pool: &PgPool) -> Result<HashMap<Uuid, DateTime<Utc>>, sqlx::Error> {
     let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
-        "select place_id, max(started_at) from drying_entries \
-         where place_id is not null group by place_id",
+        "select e.place_id, max(coalesce(d.started_at, e.started_at)) from drying_entries e \
+         left join dryer_sessions d on d.id = e.automatic_session_id \
+         where e.place_id is not null group by e.place_id",
     )
     .fetch_all(pool)
     .await?;

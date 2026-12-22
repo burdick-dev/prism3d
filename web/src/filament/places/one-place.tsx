@@ -8,6 +8,7 @@ import { inPrinter } from "../data/printer-places";
 import { keys, refresh, useRead } from "../data/query";
 import { gridOf } from "../data/spots";
 import { unreadSpools } from "../data/use-spools";
+import { DryerSessions } from "../drying/dryer-sessions";
 import { RecordDrying } from "../drying/record-drying";
 import { useFilamentCapabilities } from "../host";
 import { Link } from "../link";
@@ -80,6 +81,7 @@ export function OnePlace({ which, search }: { which: string; search: string }) {
       />
       {/* Reading it again failed: the last answer stays, said to be old. */}
       {error ? <Banner>{error}</Banner> : null}
+      {place.kind === "dryer" && <DryerSessions name={place.name} code={place.code} />}
       <dl className="spool-counts">
         <Count label="Spools" value={String(all.length)} />
         <Count label="Filaments" value={String(shelf.groups.length)} />

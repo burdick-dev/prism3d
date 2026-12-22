@@ -697,7 +697,7 @@ paths:
       operationId: listDryingRuns
       tags: [Condition]
       summary: List drying runs
-      description: Drying runs newest first, whether a person recorded them or an AMS that dries did.
+      description: Drying runs newest first, including manual entries, AMS reports and automatic dryer sessions.
       security:
         - client: [condition:read]
       parameters:
@@ -819,8 +819,8 @@ paths:
       tags: [Condition]
       summary: Correct a drying run
       description: |
-        A JSON Merge Patch of when the run started, how hot and how long it was, and its notes. A run an AMS recorded
-        cannot be corrected, and is refused with 409.
+        A JSON Merge Patch of when the run started, how hot and how long it was, and its notes.
+        Only a person's run can be edited here. AMS reports and automatic runs return 409.
       security:
         - client: [condition:write]
       parameters:
@@ -1857,9 +1857,11 @@ components:
           type: string
           format: uuid
         source:
-          description: Whether a person recorded the run, or an AMS that dries reported it. Only a person's can be corrected.
+          description: |
+            A person entered the run, an AMS reported it, or power readings detected it automatically.
+            Each automatic run covers one spool's stay in the dryer, not necessarily the whole session.
           type: string
-          enum: [person, ams]
+          enum: [person, ams, automatic]
         started_at:
           type: string
           format: date-time
@@ -1869,7 +1871,7 @@ components:
             - $ref: "#/components/schemas/Duration"
             - type: "null"
         temperature:
-          description: How hot it was, or `null` when an AMS did not say.
+          description: How hot it was, or `null` for automatic runs and when an AMS did not say.
           oneOf:
             - $ref: "#/components/schemas/Temperature"
             - type: "null"
@@ -2412,6 +2414,18 @@ components:
             spools: [P9WZT]
             notes: null
             updated_at: "2026-12-12T15:30:00Z"
+          - id: 5ca6c774-7f67-4362-b832-0caf28bfd1fa
+            source: automatic
+            started_at: "2026-12-11T12:00:00Z"
+            duration: { value: 90, unit: min }
+            temperature: null
+            place:
+              code: D4X
+              name: Sunlu S4
+              spot: { column: null, row: null, position: null }
+            spools: [K7Q2M]
+            notes: null
+            updated_at: "2026-12-11T13:30:00Z"
         next: null
     NewDryingRunRequest:
       value:

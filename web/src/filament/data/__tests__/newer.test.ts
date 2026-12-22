@@ -36,4 +36,17 @@ describe("the newer of two answers for one spool", () => {
 
     expect(newer({ ...spool12, drying: [run("sunlu")] }, again)).toBe(again);
   });
+
+  test("a correction can shorten or remove automatic history without losing manual edits", () => {
+    const auto = run("visit", { automatic_session_id: "session", updated_at: "2026-12-12T08:00:00Z" });
+    const manual = run("typed");
+    const before = { ...spool12, drying: [auto, manual] };
+    const after = { ...spool12, drying: [manual] };
+    expect(newer(before, after)).toBe(after);
+    expect(newer(after, before)).toBe(before);
+    expect(newer(after, { ...spool12, drying: [auto] })).toBe(after);
+    expect(newer(before, { ...spool12, drying: [auto, { ...manual, updated_at: "2026-12-01T08:00:00Z" }] })).toBe(
+      before,
+    );
+  });
 });

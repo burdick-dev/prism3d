@@ -20,6 +20,10 @@ export type DryingRun = {
   updated_at: string;
   /** Whether an AMS recorded it, rather than a person. A person cannot edit it. */
   from_ams: boolean;
+  automatic_session_id: string | null;
+  corrected: boolean;
+  session_peak_watts: number | null;
+  session_energy_kwh: number | null;
   /** The AMS as its printer names it, such as "AMS 3H", for a run an AMS recorded. */
   unit: string | null;
   /** Every spool in the run, in the order they were added. */
@@ -56,14 +60,39 @@ const two = (value: number) => String(value).padStart(2, "0");
 
 /** "Dec 8 20:00". */
 export function dayAndTime(iso: string): string {
+  return `${shortDay(iso)} ${clock(iso)}`;
+}
+
+export function clock(iso: string, seconds = false): string {
   const date = new Date(iso);
-  return `${shortDay(iso)} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  return `${two(date.getHours())}:${two(date.getMinutes())}${seconds ? `:${two(date.getSeconds())}` : ""}`;
 }
 
 /** The value a datetime-local field shows for `iso`, in the person's own time zone. */
-export function localInput(iso: string): string {
+export function localInput(iso: string, seconds = false): string {
   const date = new Date(iso);
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${clock(iso, seconds)}`;
+}
+
+/** Use elapsed time, not rounded decimal hours or time with the heater on. */
+export function elapsed(seconds: number) {
+  if (seconds < 60) return seconds < 1 ? "Less than 1 s" : `${Math.floor(seconds)} s`;
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${two(minutes % 60)} min`;
+}
+
+export const energyText = (kwh: number) => `${Number(kwh.toPrecision(5))} kWh`;
+
+export function measured(peak: number | null, energy: number | null) {
+  return [peak === null ? null : `Session peak ${peak} W`, energy === null ? null : energyText(energy)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function span(start: string, end: string) {
+  const seconds = Date.parse(end) - Date.parse(start) < 60_000;
+  const day = new Date(start).toDateString() === new Date(end).toDateString() ? "" : `${shortDay(end)} `;
+  return `${clock(start, seconds)} to ${day}${clock(end, seconds)}`;
 }
 
 /** "6 h", "4.5 h". */
@@ -78,6 +107,7 @@ export function soFar(startedAt: string, now: Date): string {
 
 /** "55 °C · 6 h", or "55 °C · 1 h 20 m so far" while an AMS still dries it, as a run's row reads on the right. */
 export function runValue(run: DryingRun, now = new Date()): string {
+  if (run.automatic_session_id && run.hours !== null) return elapsed(run.hours * 3600);
   const length = run.hours === null ? `${soFar(run.started_at, now)} so far` : hoursText(run.hours);
   const parts = [run.temperature_celsius === null ? null : `${run.temperature_celsius} °C`, length];
   return parts.filter(Boolean).join(" · ");
@@ -97,6 +127,7 @@ export function runTitle(run: DryingRun, now = new Date()): string {
 
 /** Who recorded a run, as the line under its title says (Figma 266:2636, 143:2387; phone 266:2668, 144:2321). */
 export function runSource(run: DryingRun, narrow: boolean): string {
+  if (run.automatic_session_id) return `Detected automatically${run.corrected ? " · times corrected" : ""}`;
   if (!run.from_ams) return "Typed by a person";
   if (run.hours === null) return "Drying now · from the AMS";
   return narrow ? "From the AMS" : "Recorded from the AMS";

@@ -10,6 +10,10 @@ const going: DryingRun = {
   notes: null,
   updated_at: "2026-12-12T09:00:00Z",
   from_ams: true,
+  automatic_session_id: null,
+  corrected: false,
+  session_peak_watts: null,
+  session_energy_kwh: null,
   unit: "AMS 3H",
   spools: [{ code: "K7Q2M", color: "Aqua Blue" }],
 };

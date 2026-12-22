@@ -1,3 +1,4 @@
+mod automatic;
 mod drying;
 mod home_assistant;
 mod place_climate;

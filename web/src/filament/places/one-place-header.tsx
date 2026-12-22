@@ -1,9 +1,11 @@
 import type { Ref } from "react";
+import { useAccess } from "../../access";
 import { shortDay } from "../data/drying";
 import { counted } from "../data/format";
 import type { Climate } from "../data/place-climate";
 import type { OnePlace } from "../data/places";
 import { kindParts } from "../data/spots";
+import { ManageDryer } from "../drying/manage-dryer";
 import { StockChange } from "../frame";
 import { PlaceClimate } from "./climate";
 import { toPlaceCode } from "./place-code";
@@ -29,6 +31,7 @@ export function OnePlaceHeader({
   onDry: () => void;
 }) {
   const dryer = place.kind === "dryer";
+  const admin = useAccess().role === "admin";
   const summary = [
     ...kindParts(place),
     counted(spools, "spool", "spools"),
@@ -53,7 +56,9 @@ export function OnePlaceHeader({
               {place.kind === "ams" ? "Rename" : "Edit"}
             </button>
           )}
-          {dryer ? (
+          {dryer && admin ? (
+            <ManageDryer name={place.name} code={place.code} onDry={onDry} />
+          ) : dryer ? (
             <button type="button" className="pill secondary" onClick={onDry}>
               Record drying
             </button>

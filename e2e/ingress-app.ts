@@ -1,6 +1,15 @@
 import { expect, type Page, test } from "@playwright/test";
 import { guardIngress, permissions, type Session, session } from "./ingress-session";
-import { assistant, connection, dryerReadings, monitorDryer, noOverflow, withDryer } from "./place-sensors";
+import {
+  assistant,
+  automatic,
+  configureDetection,
+  connection,
+  dryerReadings,
+  monitorDryer,
+  noOverflow,
+  withDryer,
+} from "./place-sensors";
 import { invoiceFlow } from "./standalone-ai";
 import { vendorInvoice } from "./standalone-shell";
 
@@ -8,6 +17,185 @@ const clients = "/api/filament/clients";
 const addresses = "/api/filament/spoolman/addresses";
 const places = "/api/filament/places";
 const settings = "/settings?category=filament";
+
+async function sensors(
+  page: Page,
+  action: "missing" | "recover" | "disconnect" | "reset" | "heat" | "standby" | "power-missing",
+) {
+  expect((await page.request.post(`/fixture/sensors/${action}`)).status()).toBe(204);
+}
+
+async function sensorStats(page: Page) {
+  return (await page.request.post("/fixture/sensors/stats")).json();
+}
+
+async function observe(page: Page, member: Session, path: string, action: "heat" | "standby" | "power-missing") {
+  // Wake a fresh HA snapshot on each poll. Startup may take the host's
+  // five-second idle check, and confirmation requires *two* fresh samples.
+  const sessions = async () => (await (await member.api(path, 200)).json()).sessions;
+  await expect
+    .poll(
+      async () => {
+        await sensors(page, action);
+        return sessions();
+      },
+      { timeout: 12_000, intervals: [500] },
+    )
+    .toMatchObject([{ status: action === "heat" ? "active" : "review" }]);
+  const [run] = await sessions();
+  return run;
+}
+
+async function unassignedRun(page: Page, member: Session, path: string) {
+  const active = await observe(page, member, path, "heat");
+  expect(active).toMatchObject({ peak_watts: 241, ended_at: null, spools: [] });
+  const review = await observe(page, member, path, "standby");
+  expect(review).toMatchObject({
+    id: active.id,
+    reason: "unassigned",
+    started_at: active.started_at,
+    detected_start: active.started_at,
+    ended_at: expect.any(String),
+    corrected: false,
+    spools: [],
+  });
+  expect(review.detected_end).toBe(review.ended_at);
+  expect(Date.parse(review.ended_at) - Date.parse(review.started_at)).toBeGreaterThanOrEqual(1000);
+  expect(review.energy_kwh).toBeCloseTo(0.0001, 6);
+  return review;
+}
+
+async function interruptedRun(page: Page, member: Session, place: string) {
+  const path = `${automatic}/${place}`;
+  const active = await observe(page, member, path, "heat");
+  const review = await observe(page, member, path, "power-missing");
+  expect(review).toMatchObject({
+    id: active.id,
+    reason: "interrupted",
+    started_at: active.started_at,
+    ended_at: null,
+    detected_end: null,
+    energy_kwh: null,
+  });
+  await page.goto(`${member.prefix}/filament/places/${place}`);
+  const opener = page.getByRole("button", { name: "Review", exact: true });
+  await opener.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Review drying session" });
+  await expect(dialog.getByLabel("Finished")).toHaveValue("");
+  await noOverflow(page, dialog);
+  await dialog.getByRole("button", { name: "Decide later" }).press("Enter");
+  await expect(opener).toBeFocused();
+  // With both pages closed, only the host takes snapshots. A third read
+  // means it has published two sustained high samples since the outage.
+  await page.goto("about:blank");
+  await expect
+    .poll(
+      async () => {
+        await sensors(page, "heat");
+        return (await sensorStats(page)).snapshots;
+      },
+      { timeout: 8_000, intervals: [500] },
+    )
+    .toBeGreaterThanOrEqual(3);
+  expect((await (await member.api(path, 200)).json()).sessions).toMatchObject([review]);
+}
+
+async function addParticipant(page: Page, code: string) {
+  await page.getByRole("button", { name: "Review", exact: true }).press("Enter");
+  const review = page.getByRole("dialog", { name: "Review drying session" });
+  await review.getByRole("button", { name: "Add spools", exact: true }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Correct session" });
+  await dialog.getByRole("button", { name: "Add a spool", exact: true }).press("Enter");
+  const picker = page.getByRole("dialog", { name: "Add a spool to this session" });
+  await picker.getByRole("searchbox", { name: "Find a spool" }).fill(code);
+  await picker.getByRole("button", { name: code }).press("Enter");
+  const interval = page.getByRole("dialog", { name: code });
+  await expect(interval.getByLabel("In from")).not.toHaveValue("");
+  await expect(interval.getByLabel("Out at")).not.toHaveValue("");
+  await noOverflow(page, interval);
+  await interval.getByRole("button", { name: "Save", exact: true }).press("Enter");
+  await dialog.getByRole("button", { name: "Save changes", exact: true }).press("Enter");
+  await expect(dialog).toBeHidden();
+}
+
+async function assignRun(page: Page, member: Session, place: string) {
+  const path = `${automatic}/${place}`;
+  const code = await addSpool(member, "Cobalt");
+  const spool = `/api/filament/spools/${code}`;
+  const { id, revision, started_at, ended_at } = await unassignedRun(page, member, path);
+  await page.goto(`${member.prefix}/filament/places/${place}`);
+  await addParticipant(page, code);
+  const { sessions } = await (await member.api(path, 200)).json();
+  expect(sessions).toMatchObject([
+    {
+      id,
+      status: "recorded",
+      corrected: true,
+      detected_start: started_at,
+      detected_end: ended_at,
+      spools: [{ code, started_at, ended_at }],
+    },
+  ]);
+  expect(sessions[0].revision).not.toBe(revision);
+  const history = async () => (await (await member.api(spool, 200)).json()).drying;
+  expect(await history()).toMatchObject([
+    {
+      place: { code: place },
+      started_at,
+      automatic_session_id: id,
+      corrected: true,
+      session_peak_watts: 241,
+      temperature_celsius: null,
+      from_ams: false,
+    },
+  ]);
+  await page.goto(`${member.prefix}/filament/spools/${code}`);
+  const drying = page.getByRole("region", { name: "Drying" });
+  await expect(drying.getByText(/Detected automatically/)).toBeVisible();
+  await noOverflow(page);
+  await drying.getByRole("button", { name: /Correct session/ }).press("Enter");
+  const correct = page.getByRole("dialog", { name: "Correct session" });
+  await correct.getByRole("button", { name: "Discard session" }).press("Enter");
+  const discard = page.getByRole("dialog", { name: "Discard session?" });
+  await noOverflow(page, discard);
+  await discard.getByRole("button", { name: "Discard session" }).press("Enter");
+  await expect(drying.getByText(/Detected automatically/)).toHaveCount(0);
+  expect(await history()).toEqual([]);
+}
+
+test("the App detects drying without an open page and a Member can review it on a phone", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const admin = await session(page.request, "admin");
+  const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
+  const member = await session(phone.request, "member");
+  const checkAdmin = await guardIngress(page, admin);
+  const checkMember = await guardIngress(phone, member);
+  try {
+    await withDryer(page, admin, async ({ place }) => {
+      const path = `${automatic}/${place}`;
+      try {
+        await configureDetection(page, place, admin.prefix);
+        await page.goto("about:blank");
+        await test.step("assign an empty run and check its spool history", () => assignRun(phone, member, place));
+        await test.step("a lost reading is not standby", () => interruptedRun(phone, member, place));
+        expect(await sensorStats(page)).toMatchObject({ serviceCalls: 0 });
+      } finally {
+        await sensors(page, "reset");
+        const { sessions } = await (await admin.api(path, 200)).json();
+        for (const { id, revision, status } of sessions) {
+          if (status !== "active") await admin.api(`${path}/${id}?revision=${revision}`, 204, { method: "DELETE" });
+        }
+      }
+    });
+    await checkAdmin();
+    await checkMember();
+  } finally {
+    await phone.close();
+  }
+});
 
 async function sensorStatus(page: Page, user: Session, expected: "connected" | "disconnected") {
   await expect
@@ -40,9 +228,6 @@ test("App sensor loss and recovery never interrupt ingress identity or stock", a
   const member = await session(phone.request, "member");
   const checkAdmin = await guardIngress(page, admin);
   const checkMember = await guardIngress(phone, member);
-  async function sensors(action: "missing" | "recover" | "disconnect" | "reset") {
-    expect((await page.request.post(`/fixture/sensors/${action}`)).status()).toBe(204);
-  }
   try {
     await admin.api(connection, 404);
     await sensorStatus(page, admin, "connected");
@@ -51,13 +236,13 @@ test("App sensor loss and recovery never interrupt ingress identity or stock", a
       await expect(assistant(phone).getByRole("button", { name: /sensor|Dryer probe/ })).toHaveCount(0);
       await monitorDryer(phone, binding, "member", member.prefix);
       try {
-        await sensors("missing");
+        await sensors(page, "missing");
         await dryerReadings(phone, member.prefix, "Unavailable");
         await sensorStatus(phone, member, "connected");
-        await sensors("recover");
+        await sensors(page, "recover");
         await dryerReadings(phone, member.prefix, "37% RH");
 
-        await sensors("disconnect");
+        await sensors(page, "disconnect");
         await sensorStatus(phone, member, "disconnected");
         expect(await (await member.api(permissions, 200)).json()).toMatchObject({
           role: "member",
@@ -67,7 +252,7 @@ test("App sensor loss and recovery never interrupt ingress identity or stock", a
         await expect(phone.getByRole("button", { name: "Record drying" })).toBeVisible();
         await expect(phone.getByRole("list", { name: "External climate" }).getByText("Unavailable")).toHaveCount(4);
       } finally {
-        await sensors("reset");
+        await sensors(page, "reset");
       }
       await sensorStatus(phone, member, "connected");
       await dryerReadings(phone, member.prefix, "41% RH");
@@ -177,22 +362,26 @@ test("a Member can maintain inventory from a phone, not administer integrations"
   await check();
 });
 
-test("manual stock, scanned returns and vendor invoices need no AI", async ({ page }) => {
-  const member = await session(page.request, "member");
-  const check = await guardIngress(page, member);
+async function addSpool(member: Session, color: string): Promise<string> {
   const created = await member.api("/api/filament/spools", 201, {
     method: "POST",
     data: {
       custom: {
         from: null,
-        values: { brand: "Acme", "filament.name": "Matte", "filament.material": "PLA", "color.name": "Moss" },
+        values: { brand: "Acme", "filament.name": "Matte", "filament.material": "PLA", "color.name": color },
       },
       starting_weight_grams: 1000,
       bought_as: "spool",
       size: { weight: 1000, diameter: 1.75, refill: false },
     },
   });
-  const { code } = (await created.json()).spools[0];
+  return (await created.json()).spools[0].code;
+}
+
+test("manual stock, scanned returns and vendor invoices need no AI", async ({ page }) => {
+  const member = await session(page.request, "member");
+  const check = await guardIngress(page, member);
+  const code = await addSpool(member, "Moss");
   await page.goto(`${member.prefix}/filament/s/${code}`);
   await expect(page).toHaveURL(`${member.prefix}/filament/spools/${code}`);
   await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();

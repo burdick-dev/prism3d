@@ -199,6 +199,9 @@ pub async fn delete(
             "Move its spools first. A place with spools in it is not deleted.".to_string(),
         ));
     }
+    if kind == "dryer" {
+        check_dryer_empty(&mut change, id).await?;
+    }
     sqlx::query("update spools set place_id = null, spot_column = null, spot_row = null where place_id = $1")
         .bind(id)
         .execute(&mut *change)
@@ -216,6 +219,25 @@ pub async fn delete(
         .await?;
     change.commit().await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+// An empty dryer may still be recording, or waiting for someone to identify
+// the spools. Do not lose its state through the settings cascade.
+async fn check_dryer_empty(change: &mut Change<'_>, id: Uuid) -> Result<(), Failure> {
+    let in_use: bool = sqlx::query_scalar(
+        "select exists (select from dryer_settings where place_id = $1 and tracking)
+             or exists (select from dryer_sessions where place_id = $1)
+             or exists (select from drying_entries where place_id = $1)",
+    )
+    .bind(id)
+    .fetch_one(&mut **change)
+    .await?;
+    if in_use {
+        return Err(Failure::Conflict(
+            "This dryer has drying records or a session in progress. It can't be deleted.".into(),
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]

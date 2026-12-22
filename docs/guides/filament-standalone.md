@@ -85,6 +85,35 @@ Unlink sensors before removing the connection. In the Home Assistant App
 the connection is automatic: check the App configuration in Home Assistant
 instead of entering a URL or token in Filament.
 
+### Automatic drying
+
+In **Places**, open a dryer and choose **Manage → Automatic detection**.
+An Admin can turn this on separately for each dryer with a linked power
+meter. This also works in bundled Prism3D. Operate the dryer yourself:
+Filament only observes the meter, even when no browser is open.
+
+Choose a start threshold above idle draw and a lower standby threshold.
+Use whole seconds (1–86400) for each confirmation period. Set the start
+period longer than a brief power spike, and the finish period longer than
+a normal heater pause. Confirmation requires another reading. Filament
+counts from the first sustained reading at or above start to the first
+sustained reading at or below standby, including heater pauses. Wait for
+the session to finish before changing detection settings.
+
+The session shows peak watts and, when available, the difference between
+cumulative kWh readings at the two boundaries. These belong to the dryer,
+not each spool. Neither says how hot or dry the filament got. Put spools
+in the right place in Filament: each receives only the time it was there.
+Moving a spool by itself does not record drying.
+
+If the meter becomes unavailable, is unlinked or goes 90 seconds without a
+fresh reading, Filament leaves the finish unknown. It waits for confirmed
+standby before detecting another session. A run with no known spools also
+needs review. Neither adds spool history until a Member or Admin opens
+**Review** on the dryer and supplies the missing details. You can decide
+later, correct times and spools, or discard a false detection. Discarding
+removes its entries from all participating spools, not manual or AMS runs.
+
 ## Optional settings key for AI providers
 
 Manual entry and supported vendor invoices work without AI. For photos and

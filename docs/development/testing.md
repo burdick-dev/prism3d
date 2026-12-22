@@ -86,7 +86,7 @@ docker compose -f compose.yaml -f e2e/compose.yaml -f compose.camera-test.yaml u
 docker compose -f compose.yaml -f e2e/compose.yaml -f compose.camera-test.yaml down -v
 ```
 
-The extra scenario sets **Maximum frame rate** to 2 fps, reloads, tests the pattern before saving a mock printer, then verifies a persisted quarter turn and the timing of moving JPEGs through the real relay. It disables the camera and restores **Original**. `cargo test --locked -p prism3d --test camera frame_rate::` also exercises simultaneous limited and full-rate viewers with fakes.
+The extra scenario sets **Maximum frame rate** to 2 fps, reloads and tests the pattern before saving a mock printer. It verifies a persisted quarter turn and measures the arrival times of four WebSocket messages. A separate check compares successive snapshot responses to confirm the picture changes. The scenario disables the camera and restores **Original**. `cargo test --locked -p prism3d --test camera frame_rate::` also exercises simultaneous limited and full-rate viewers with fakes.
 
 This does not validate camera firmware, the Linux UVC driver or permissions. For a physical acceptance check use an authorized Linux test host and the [USB overlay](../guides/discover.md#usb-cameras-on-the-prism3d-host). Verify that the intended view opens, a second viewer shares it, capture stops when both leave, disconnect does not switch to another feed, and reconnect plus retry restores it.
 

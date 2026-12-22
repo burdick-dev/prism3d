@@ -12,20 +12,18 @@ const lab = printer({ id: "2", name: "Lab", camera, bed_temp: 60, light_on: true
 const core = printer({ id: "3", name: "Core", camera: null, bed_temp: 40 });
 const preferencesPath = "/api/printers/camera-preferences";
 const profile = "67156da3-620e-499c-889b-8359d95ddd16";
+const preferences = {
+  profile_scope: profile,
+  live_feeds: "all",
+  max_live_feeds: 2,
+  snapshot_interval_seconds: 10,
+  show_without_camera: true,
+};
 
 function openFleet(overrides: Record<string, unknown> = {}, printers = [atlas, lab, core]) {
   const api = workshop(printers);
   const stream = api.stream("/api/printers/events");
-  api.route(`GET ${preferencesPath}`, {
-    body: {
-      profile_scope: profile,
-      live_feeds: "all",
-      max_live_feeds: 2,
-      snapshot_interval_seconds: 10,
-      show_without_camera: true,
-      ...overrides,
-    },
-  });
+  api.route(`GET ${preferencesPath}`, { body: { ...preferences, ...overrides } });
   const user = userEvent.setup();
   render(<WorkshopScreen />);
   return { api, stream, user };
@@ -188,6 +186,41 @@ test("a new visit can open directly in Cameras without writing that preference",
   await screen.findByRole("img", { name: "Live camera" });
   expect(screen.getByRole("button", { name: "Cameras" }).getAttribute("aria-pressed")).toBe("true");
   expect(api.sent("PUT", "/api/printers/display-preference")).toHaveLength(0);
+});
+
+test.each(["Cards", "Compact"])("%s waits for settings, then allows Original playback on failure", async (layout) => {
+  const pending = Promise.withResolvers<{ status: number }>();
+  const { api, user } = openFleet();
+  api.route(`GET ${preferencesPath}`, () => pending.promise);
+  await user.click(await screen.findByRole("button", { name: layout }));
+  await user.click(await screen.findByRole("button", { name: "Camera on Lab" }));
+  expect(screen.getByText("Waiting for camera settings…")).toBeTruthy();
+  expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
+
+  pending.resolve({ status: 503 });
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  const original = "/api/printers/2/camera/mjpeg";
+  const liveSource = () => screen.getByRole("img", { name: "Live camera" }).getAttribute("src");
+  expect(liveSource()).toBe(original);
+  expect(screen.getByText(/Original frame rate/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Float the camera" }));
+  expect(liveSource()).toBe(original);
+
+  api.route(`GET ${preferencesPath}`, { body: { ...preferences, max_fps: 2 } });
+  await user.click(retry);
+  await waitFor(() => expect(liveSource()).toBe(`${original}?fps=2`));
+  expect(screen.queryByText(/Original frame rate/)).toBeNull();
+});
+
+test("a failed refresh retains the known frame rate for manually opened feeds", async () => {
+  const { api, user } = openFleet({ max_fps: 5 });
+  await user.click(await screen.findByRole("button", { name: "Camera on Lab" }));
+  const image = await screen.findByRole("img", { name: "Live camera" });
+  api.route(`GET ${preferencesPath}`, { status: 503 });
+  act(() => window.dispatchEvent(new Event("focus")));
+  await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByText(/Could not read the Cameras settings.*5 fps/)).toBeTruthy();
+  expect(image.getAttribute("src")).toBe("/api/printers/2/camera/mjpeg?fps=5");
 });
 
 test("a failed settings read never opens all cameras as a fallback", async () => {

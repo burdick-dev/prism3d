@@ -143,6 +143,8 @@ The limit applies separately to each live feed in Cards, Compact, Cameras and th
 
 For MJPEG and USB cameras, Prism3D sends the latest available picture. For RTSP and WebRTC, a limit shows only key frames, the pictures that can be displayed without earlier video frames. If the camera sends one key frame every two seconds, that's how often the picture updates even at a higher limit. Use **Original** to see the frames in between.
 
+If a limited video feed goes 12 seconds without displaying a new picture, **Waiting for a new frame…** identifies the last picture. The next picture restores live status automatically. If Prism3D can't load your camera settings, you can still open a feed in Cards or Compact at the last known rate, or Original if no rate is available. Choose **Try again** to reload your settings.
+
 ### USB cameras on the Prism3D host
 
 Use a webcam connected to the **server**, not the phone or laptop displaying Prism3D. The default Compose stack has no camera devices. Choose one of the two optional setups below, not both. Keep any other Compose files your workshop normally uses in the command. Changing the printer service restarts monitoring, so do this between jobs.

@@ -128,6 +128,36 @@ test("a long interval between key frames is not a USB capture timeout", () => {
   }
 });
 
+test("only loaded key frames refresh the picture, and stopping cancels its deadline", () => {
+  jest.useFakeTimers();
+  try {
+    const states: FeedState[] = [];
+    const image = document.createElement("img");
+    const stop = playJpeg("video", image, (state) => states.push(state), { fps: 2, usb: false });
+    const load = () => image.dispatchEvent(new Event("load"));
+    FakeSocket.last.say(new ArrayBuffer(10));
+    load();
+    jest.advanceTimersByTime(8000);
+    FakeSocket.last.say(new ArrayBuffer(10));
+    load();
+    jest.advanceTimersByTime(11999);
+    expect(states.at(-1)).toBe("live");
+    FakeSocket.last.say(new ArrayBuffer(10));
+    jest.advanceTimersByTime(1);
+    expect(states.at(-1)).toBe("waiting");
+    expect(image.src).toBe("blob:camera");
+    load();
+    expect(states.at(-1)).toBe("live");
+    stop();
+    const count = states.length;
+    load();
+    jest.advanceTimersByTime(12000);
+    expect(states).toHaveLength(count);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test("capped Buddy3D uses the private route and preserves camera errors", () => {
   const image = document.createElement("img");
   const states: FeedState[] = [];

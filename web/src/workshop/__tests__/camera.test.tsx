@@ -31,8 +31,8 @@ class FakeSocket {
   close() {
     this.closed = true;
   }
-  say(text: string) {
-    act(() => this.onmessage?.({ data: text }));
+  say(data: string | ArrayBuffer) {
+    act(() => this.onmessage?.({ data }));
   }
 }
 
@@ -73,32 +73,83 @@ async function openCamera() {
   return { user, feed: within(screen.getByRole("region", { name: "U1 camera" })) };
 }
 
-describe("the camera button", () => {
-  test("limited WebRTC uses independent frames and keeps its limit on the MJPEG fallback", async () => {
-    const api = workshop({ camera: chamber });
-    api.route("GET /api/printers/camera-preferences", {
-      body: {
-        profile_scope: "one",
-        max_fps: 5,
-        live_feeds: "all",
-        max_live_feeds: 2,
-        snapshot_interval_seconds: 10,
-        show_without_camera: true,
-      },
-    });
+function limitedCamera(camera: Camera) {
+  const api = workshop({ camera });
+  api.route("GET /api/printers/camera-preferences", {
+    body: {
+      profile_scope: "one",
+      max_fps: 5,
+      live_feeds: "all",
+      max_live_feeds: 2,
+      snapshot_interval_seconds: 10,
+      show_without_camera: true,
+    },
+  });
+}
+
+describe("limited camera playback", () => {
+  test("WebRTC waits on the same stream between key frames and falls back only on failure", async () => {
+    limitedCamera(chamber);
     const { feed } = await openCamera();
     await waitFor(() => expect(FakeSocket.opened[0]?.url).toEndWith("/camera/stream?fps=5"));
+    const [stream] = FakeSocket.opened;
     const image = feed.getByRole("img", { name: "Live camera" });
-    act(() => FakeSocket.opened[0].onmessage?.({ data: new ArrayBuffer(10) }));
-    fireEvent.load(image);
-    expect(feed.getByText("Live")).toBeTruthy();
-    FakeSocket.opened[0].say(JSON.stringify({ error: "unreachable" }));
-    expect(FakeSocket.opened[0].closed).toBe(true);
-    expect(feed.getByRole("img", { name: "Live camera" }).getAttribute("src")).toBe(
-      "/api/printers/1/camera/mjpeg?fps=5",
-    );
+    jest.useFakeTimers();
+    try {
+      stream.say(new ArrayBuffer(10));
+      fireEvent.load(image);
+      expect(feed.getByText("Live")).toBeTruthy();
+      act(() => jest.advanceTimersByTime(12000));
+      expect(feed.getByRole("status").textContent).toBe("Waiting for a new frame…");
+      expect(feed.queryByText("Live")).toBeNull();
+      expect(feed.getByRole("img", { name: "Last camera frame" })).toBe(image);
+      expect(feed.getByRole<HTMLButtonElement>("button", { name: "Zoom in" }).disabled).toBe(false);
+      expect(feed.queryByRole("alert")).toBeNull();
+      expect(feed.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(stream.closed).toBe(false);
+
+      stream.say(new ArrayBuffer(10));
+      expect(feed.queryByText("Live")).toBeNull();
+      fireEvent.load(image);
+      expect(feed.getByRole("img", { name: "Live camera" })).toBe(image);
+      expect(feed.getByText("Live")).toBeTruthy();
+      expect(feed.queryByRole("status")).toBeNull();
+      expect(FakeSocket.opened).toHaveLength(1);
+
+      stream.say(JSON.stringify({ error: "unreachable" }));
+      expect(stream.closed).toBe(true);
+      expect(feed.getByRole("img", { name: "Live camera" }).getAttribute("src")).toBe(
+        "/api/printers/1/camera/mjpeg?fps=5",
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
+  test.each(["tile", "floating"])("RTSP shows the wait without the card's Live badge (%s)", async (view) => {
+    limitedCamera(rtsp);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Cameras" }));
+    if (view === "floating") await user.click(await screen.findByRole("button", { name: "Float camera, U1" }));
+    const image = await screen.findByRole("img", { name: "Live camera" });
+    const stream = FakeSocket.opened[FakeSocket.opened.length - 1];
+    jest.useFakeTimers();
+    try {
+      stream.say(new ArrayBuffer(10));
+      fireEvent.load(image);
+      act(() => jest.advanceTimersByTime(12000));
+      expect(screen.getByText("Waiting for a new frame…")).toBeTruthy();
+      expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
+      act(() => stream.onclose?.());
+      expect(screen.getByRole("alert").textContent).toContain("could not be reached");
+      expect(screen.queryByText("Waiting for a new frame…")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe("the camera button", () => {
   test("shows on a reachable printer with a camera, and not on one without or one offline", async () => {
     workshop({ camera: null });
     await screen.findByRole("button", { name: "Actions for U1" });

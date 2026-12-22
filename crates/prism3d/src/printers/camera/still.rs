@@ -6,11 +6,22 @@ use std::sync::{Arc, OnceLock};
 use bytes::Bytes;
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
+use tokio::sync::{Mutex, Semaphore};
 
 /// The largest picture decoded, on either side. A printer's camera is at most 4K.
 const LARGEST: usize = 8192;
 /// How closely a decoded picture is kept: a photo of a print, not an archive.
 const QUALITY: u8 = 85;
+
+// Bound playback work across cameras, not just across viewers of one camera.
+// Snapshot and diagnostic requests never have to queue for these permits.
+static PLAYBACK: Semaphore = Semaphore::const_new(2);
+
+#[derive(Debug, Default)]
+pub struct Conversion {
+    cached: OnceLock<Option<Bytes>>,
+    playback: Arc<Mutex<()>>,
+}
 
 /// The newest picture a snapshot can be made from.
 #[derive(Clone, Debug)]
@@ -23,7 +34,7 @@ pub enum Still {
         length: usize,
         frame: Bytes,
         /// One conversion of this key frame shared by snapshots and all limited viewers.
-        jpeg: Arc<OnceLock<Option<Bytes>>>,
+        jpeg: Arc<Conversion>,
     },
 }
 
@@ -38,6 +49,7 @@ impl Still {
                 frame,
                 jpeg,
             } => jpeg
+                .cached
                 .get_or_init(|| {
                     let mut stream = parameters.to_vec();
                     stream.extend(annex_b(frame, *length)?);
@@ -55,6 +67,31 @@ impl Still {
                 .ok()
                 .flatten(),
         }
+    }
+
+    pub(super) async fn sample(self) -> Option<Bytes> {
+        self.limited(&PLAYBACK).await
+    }
+
+    async fn limited(self, slots: &'static Semaphore) -> Option<Bytes> {
+        let Self::H264 { jpeg, .. } = &self else {
+            return self.jpeg();
+        };
+        // Waiters for the same key frame sleep asynchronously, not on blocking workers.
+        let guard = jpeg.playback.clone().lock_owned().await;
+        if let Some(result) = jpeg.cached.get() {
+            return result.clone();
+        }
+        let permit = slots.acquire().await.ok()?;
+        // A disconnected viewer can drop its future, but not cancel blocking work.
+        // Keep both guards in the job until the conversion actually finishes.
+        tokio::task::spawn_blocking(move || {
+            let _guards = (guard, permit);
+            self.jpeg()
+        })
+        .await
+        .ok()
+        .flatten()
     }
 }
 
@@ -172,17 +209,42 @@ mod tests {
         (avcc, frame)
     }
 
-    #[test]
-    fn an_h264_key_frame_as_a_camera_sends_it_becomes_a_jpeg_of_its_size() {
+    fn key_frame() -> Still {
         let (avcc, frame) = as_sent(&encoded(64, 48));
         let (parameters, length) = parameters(&avcc).unwrap();
         assert_eq!(length, 4);
-        let still = Still::H264 {
+        Still::H264 {
             parameters,
             length,
             frame: frame.into(),
             jpeg: Arc::default(),
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn playback_waits_off_the_worker_pool_and_reuses_the_first_viewers_result() {
+        static SLOTS: Semaphore = Semaphore::const_new(0);
+        let frame = key_frame();
+        let mut first = Box::pin(frame.clone().limited(&SLOTS));
+        let mut second = Box::pin(frame.limited(&SLOTS));
+        assert!(futures::poll!(&mut first).is_pending());
+        assert!(futures::poll!(&mut second).is_pending());
+        // Even a different, uncached frame can supply a snapshot under contention.
+        assert!(key_frame().picture().await.is_some());
+        SLOTS.add_permits(1);
+        let jpeg = first.await.unwrap();
+        let _occupied = SLOTS.try_acquire().unwrap();
+        // A cached frame needs neither a worker nor another permit.
+        let cached = tokio::time::timeout(std::time::Duration::from_secs(1), second)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(jpeg.as_ptr(), cached.as_ptr());
+    }
+
+    #[test]
+    fn an_h264_key_frame_as_a_camera_sends_it_becomes_a_jpeg_of_its_size() {
+        let still = key_frame();
         let jpeg = still.jpeg().unwrap();
         assert_eq!(jpeg.as_ptr(), still.clone().jpeg().unwrap().as_ptr());
         assert!(jpeg.starts_with(b"\xff\xd8\xff"));

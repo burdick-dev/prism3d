@@ -147,6 +147,25 @@ async fn usb_workshop(db: &common::Database) -> (App, Uuid) {
 }
 
 #[tokio::test]
+async fn removing_the_camera_closes_a_limited_socket_even_if_the_browser_stays_open() {
+    let db = common::database().await;
+    let (app, id) = usb_workshop(&db).await;
+    let mut socket = stream(&app, id, "1").await.unwrap();
+    socket_jpegs(&mut socket, 1, (32, 24)).await;
+    assert_eq!(
+        edit(&app, id, json!({"forget_camera":true})).await.status(),
+        204
+    );
+    tokio::time::pause();
+    tokio::time::advance(WAIT).await;
+    tokio::time::resume();
+    within(Duration::from_secs(3), async {
+        while let Some(Ok(Message::Binary(_))) = socket.next().await {}
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn usb_websockets_keep_sending_individual_jpegs_at_each_viewers_rate() {
     let db = common::database().await;
     let (app, id) = usb_workshop(&db).await;
@@ -185,6 +204,17 @@ async fn invalid_frame_rates_fail_before_streaming_or_upgrading() {
         };
         assert_eq!(refusal.status(), 400, "WebSocket fps={fps}");
     }
+}
+
+#[tokio::test]
+async fn a_limit_does_not_enable_the_wrong_transport() {
+    let db = common::database().await;
+    let (app, id) = workshop(&db, "http://camera.invalid/feed").await;
+    let mut socket = stream(&app, id, "2").await.unwrap();
+    assert_eq!(first_error(&mut socket).await, r#"{"error":"unsupported"}"#);
+    let change = json!({"camera":"rtsp://camera.invalid/live"});
+    assert_eq!(edit(&app, id, change).await.status(), 204);
+    assert_eq!(mjpeg(&app, id, "?fps=2").await.status(), 404);
 }
 
 #[tokio::test]

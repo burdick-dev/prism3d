@@ -10,12 +10,18 @@ import type { Camera } from "./printers";
 export type FeedState =
   | "connecting"
   | "live"
+  | "waiting"
   | "unreachable"
   | "unsupported"
   | "unplayable"
   | "page"
   | "liveview"
   | "certificate";
+
+/** Waiting for a fresh key frame keeps the current playback attempt and its controls. */
+export function feedActive(state: FeedState) {
+  return state === "connecting" || state === "live" || state === "waiting";
+}
 
 export const cameraCertificateMessage =
   "The camera certificate could not be verified. Check the printer's address and serial in Edit printer.";

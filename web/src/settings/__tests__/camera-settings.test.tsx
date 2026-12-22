@@ -36,14 +36,15 @@ const showWithoutCamera = () =>
   screen.getByRole<HTMLButtonElement>("switch", { name: "Show printers without a camera" });
 
 function openSavedPreferences() {
-  let saved: unknown = defaults;
-  return open({
+  const saved: typeof defaults & { max_fps?: number } = { ...defaults };
+  const view = open({
     [`GET ${path}`]: () => ({ body: saved }),
     [`PUT ${path}`]: ({ body }) => {
-      saved = body;
+      Object.assign(saved, body);
       return { status: 204 };
     },
   });
+  return { ...view, saved };
 }
 
 test("a missing frame rate means Original, and every choice saves a numeric profile limit", async () => {
@@ -65,6 +66,18 @@ test("a missing frame rate means Original, and every choice saves a numeric prof
     await waitFor(() => expect(rate.disabled).toBe(false));
     expect(rate.value).toBe(String(fps));
   }
+});
+
+test("a stale tab changing playback mode preserves a newer frame rate saved elsewhere", async () => {
+  const { api, user, saved } = openSavedPreferences();
+  const mode = await liveFeeds();
+  expect(frameRate().value).toBe("0");
+  saved.max_fps = 10;
+
+  await user.selectOptions(mode, "Paused until played");
+  await waitFor(() => expect(mode.value).toBe("paused"));
+  expect(api.sent("PUT", path).at(-1)?.body).toEqual({ ...defaults, live_feeds: "paused" });
+  expect(frameRate().value).toBe("10");
 });
 
 test("saves camera settings for the displayed profile and retains the limited settings when hidden", async () => {
@@ -97,7 +110,6 @@ test("saves camera settings for the displayed profile and retains the limited se
   await waitFor(() => expect(showWithoutCamera().getAttribute("aria-checked")).toBe("false"));
   expect(api.sent("PUT", path).at(-1)?.body).toEqual({
     live_feeds: "paused",
-    max_fps: 5,
     max_live_feeds: 16,
     snapshot_interval_seconds: 120,
     show_without_camera: false,
@@ -117,7 +129,7 @@ test("a rejected camera save reloads the new profile without moving the edit to 
   expect((await liveFeeds()).value).toBe("limited");
   expect(maxFeeds().value).toBe("4");
   expect(frameRate().value).toBe("10");
-  expect(api.sent("PUT", path).map(({ body }) => body)).toEqual([{ ...defaults, live_feeds: "paused", max_fps: 0 }]);
+  expect(api.sent("PUT", path).map(({ body }) => body)).toEqual([{ ...defaults, live_feeds: "paused" }]);
 });
 
 test("finishing an old profile's save after switching profiles leaves the new values in place", async () => {

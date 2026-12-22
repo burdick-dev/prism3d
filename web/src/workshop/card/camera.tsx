@@ -1,7 +1,7 @@
 import "./camera.css";
 import { type ReactNode, type RefObject, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { cameraLayout } from "../data/camera";
-import type { FeedState } from "../data/camera-stream";
+import { type FeedState, feedActive } from "../data/camera-stream";
 import type { Camera } from "../data/printers";
 import { CameraRate } from "../data/use-camera-layout";
 import { CameraFrames, FeedStatus } from "./camera-media";
@@ -70,9 +70,7 @@ export function CameraView({
       overlay={({ zoom, feed }, state) => (
         <>
           {state === "live" && camera.kind !== "snapshot" && <span className="camera-live">Live</span>}
-          {state === "connecting" || state === "live" ? (
-            <FeedControls zoom={zoom} light={light} onFloat={onFloat} feed={feed} />
-          ) : null}
+          {feedActive(state) && <FeedControls zoom={zoom} light={light} onFloat={onFloat} feed={feed} />}
         </>
       )}
     />
@@ -126,7 +124,7 @@ function usePlayback(camera: Camera) {
   const canFallBack = kind === "webrtc" && camera.mjpeg_fallback === true;
   const onState = useCallback(
     (next: FeedState) => {
-      if (canFallBack && next !== "live" && next !== "connecting") {
+      if (canFallBack && !feedActive(next)) {
         setKind("mjpeg");
         setState("connecting");
       } else {
@@ -179,6 +177,11 @@ function CameraFeed({
           onState={onState}
           zoom={zoomable ? mediaZoom : null}
         />
+        {state === "waiting" && (
+          <span className="camera-snapshot-age" role="status">
+            Waiting for a new frame…
+          </span>
+        )}
         {state === "live" && kind === "snapshot" && <span className="camera-snapshot-age">Snapshots · ~1 s</span>}
         {overlay?.({ zoom, feed }, state)}
       </div>

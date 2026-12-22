@@ -5,11 +5,13 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::sync::watch;
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep_until, timeout_at};
 
 use super::super::pieces::Latest;
 use super::{Failure, Piece, Still, Viewer, Watch};
 use crate::printers::camera_preferences::valid_limit;
+
+const MAX_AGE: Duration = Duration::from_secs(2);
 
 #[derive(Default, Deserialize)]
 pub(in crate::printers::camera) struct Rate {
@@ -65,7 +67,7 @@ pub(in crate::printers::camera) struct Sampled {
 }
 
 impl Sampled {
-    async fn fresh(&mut self) -> Result<Still, Failure> {
+    async fn fresh(&mut self) -> Result<bytes::Bytes, Failure> {
         loop {
             // A deadline alone must never repeat the last frame on a slow camera.
             self.latest
@@ -79,17 +81,25 @@ impl Sampled {
                     _ = self.latest.wait_for(|state| state.failure.is_some()) => {}
                 }
             }
-            let latest = self.latest.borrow_and_update();
-            if let Some(failure) = latest.failure {
-                return Err(failure);
-            }
-            // The snapshot cache can hold an old key frame indefinitely.
-            // Match the browser's two-second live playback window.
-            if let Some((received, still)) = &latest.picture
-                && received.elapsed() <= Duration::from_secs(2)
+            let Some((received, still)) = self.current()? else {
+                continue;
+            };
+            // Don't replay stale work after contention for a conversion slot.
+            let expires = received + MAX_AGE;
+            if expires > Instant::now()
+                && let Ok(bytes) = timeout_at(expires, still.sample()).await
+                && expires > Instant::now()
             {
-                return Ok(still.clone());
+                return bytes.ok_or(Failure::Unsupported);
             }
+        }
+    }
+
+    fn current(&mut self) -> Result<Option<(Instant, Still)>, Failure> {
+        let latest = self.latest.borrow_and_update();
+        match latest.failure {
+            Some(failure) => Err(failure),
+            None => Ok(latest.picture.clone()),
         }
     }
 
@@ -97,11 +107,7 @@ impl Sampled {
         if self.done {
             return None;
         }
-        let result = match self.fresh().await {
-            Ok(still) => still.picture().await.ok_or(Failure::Unsupported),
-            Err(failure) => Err(failure),
-        };
-        match result {
+        match self.fresh().await {
             Ok(bytes) => {
                 self.due = Instant::now() + self.period;
                 Some(Piece::Frame { bytes, key: true })

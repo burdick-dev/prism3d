@@ -96,7 +96,7 @@ function WorkshopFleet({ shared, personal }: { shared: WorkshopProps; personal: 
         camerasButton={camerasButton}
         onChange={onChange}
       />
-      {cameraLayout.retry && <CameraSettingsError retry={cameraLayout.retry} />}
+      {cameraLayout.retry && <CameraSettingsError retry={cameraLayout.retry} maxFps={cameraLayout.maxFps} />}
       <CameraRate.Provider value={cameraLayout.maxFps}>
         <FleetList
           printers={!fleet.length && (!printers || personal.loading) ? null : fleet}
@@ -124,10 +124,11 @@ function CloudUpdates({ fleet, personal }: { fleet: ReturnType<typeof combineFle
   return failed ? <Banner>Prusa Connect could not update. Showing the last saved status.</Banner> : null;
 }
 
-function CameraSettingsError({ retry }: { retry: () => void }) {
+function CameraSettingsError({ retry, maxFps }: { retry: () => void; maxFps: number | null }) {
   return (
     <Banner>
-      Could not read the Cameras settings.{" "}
+      Could not read the Cameras settings. Feeds you open in Cards or Compact{" "}
+      {maxFps ? `are limited to ${maxFps} fps.` : "use the Original frame rate."}{" "}
       <button type="button" className="link" onClick={retry}>
         Try again
       </button>

@@ -1,6 +1,8 @@
 import type { Camera } from "./camera";
 import { type FeedState, failedAs, openSocket } from "./camera-stream";
 
+const FRAME_SILENCE_MS = 12000;
+
 function failure(data: unknown) {
   try {
     return failedAs(JSON.parse(String(data))?.error);
@@ -23,13 +25,21 @@ export function playJpeg(
     return () => {};
   }
   let url: string | undefined;
-  // Only USB guarantees a steady JPEG cadence. The H.264 relay checks
-  // upstream liveness including delta frames which this viewer never sees.
-  const watchdog = () => (usb ? setTimeout(fail, 12000) : undefined);
-  let deadline = watchdog();
+  let deadline = usb ? setTimeout(fail, FRAME_SILENCE_MS) : undefined;
+
+  function loaded() {
+    // H.264 delta frames can keep the relay healthy without updating the picture.
+    if (!usb) {
+      clearTimeout(deadline);
+      deadline = setTimeout(() => onState("waiting"), FRAME_SILENCE_MS);
+    }
+    onState("live");
+  }
+  image.addEventListener("load", loaded);
 
   const stop = () => {
     clearTimeout(deadline);
+    image.removeEventListener("load", loaded);
     socket.onmessage = null;
     socket.onclose = null;
     socket.close();
@@ -44,8 +54,10 @@ export function playJpeg(
   socket.onclose = () => fail();
   socket.onmessage = ({ data }) => {
     if (!(data instanceof ArrayBuffer)) return fail(failure(data));
-    clearTimeout(deadline);
-    deadline = watchdog();
+    if (usb) {
+      clearTimeout(deadline);
+      deadline = setTimeout(fail, FRAME_SILENCE_MS);
+    }
     if (url) URL.revokeObjectURL(url);
     url = URL.createObjectURL(new Blob([data], { type: "image/jpeg" }));
     image.src = url;

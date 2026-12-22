@@ -4,6 +4,7 @@ import {
   cameraFailure,
   cameraPath,
   type FeedState,
+  feedActive,
   playStream,
   rateQuery,
 } from "../data/camera-stream";
@@ -18,7 +19,7 @@ function notShown(camera: Camera) {
 }
 
 function messageFor(state: FeedState, camera: Camera) {
-  if (camera.kind === "usb" && state !== "connecting" && state !== "live") {
+  if (camera.kind === "usb" && !feedActive(state)) {
     return "USB camera unavailable. Check that it’s connected to the Prism3D host, then try again.";
   }
   if (camera.kind === "snapshot" && (state === "unsupported" || state === "page")) {
@@ -27,6 +28,7 @@ function messageFor(state: FeedState, camera: Camera) {
   return {
     connecting: "Connecting to the camera…",
     live: null,
+    waiting: null,
     unreachable: "The camera could not be reached.",
     unsupported: notShown(camera),
     unplayable: "This browser can't play the camera's video.",
@@ -69,13 +71,15 @@ function zoomAttributes(zoom: AttemptProps["zoom"]) {
 
 /** One playback attempt; retry remounts these frames without replacing the fullscreen surface. */
 export function CameraFrames({ camera, state, ...attempt }: AttemptProps & { camera: Camera; state: FeedState }) {
-  const visible = state === "connecting" || state === "live";
+  const visible = feedActive(state);
   if (camera.kind === "mjpeg" || camera.kind === "snapshot") {
     return <MjpegFrames {...attempt} visible={visible} snapshots={camera.kind === "snapshot"} />;
   }
   if (!visible || camera.kind === "unsupported") return null;
   const usb = camera.kind === "usb";
-  if (usb || attempt.fps > 0) return <JpegFrames {...attempt} buddy={camera.buddy} usb={usb} />;
+  if (usb || attempt.fps > 0) {
+    return <JpegFrames {...attempt} buddy={camera.buddy} usb={usb} waiting={state === "waiting"} />;
+  }
   return <StreamFrames {...attempt} buddy={camera.buddy} />;
 }
 
@@ -86,7 +90,8 @@ function JpegFrames({
   fps,
   buddy,
   usb,
-}: AttemptProps & { buddy?: Camera["buddy"]; usb: boolean }) {
+  waiting,
+}: AttemptProps & { buddy?: Camera["buddy"]; usb: boolean; waiting: boolean }) {
   const image = useRef<HTMLImageElement>(null);
   const binding = buddy?.printerId;
   const camera = buddy?.cameraId;
@@ -97,10 +102,9 @@ function JpegFrames({
   return (
     <img
       ref={image}
-      alt="Live camera"
+      alt={waiting ? "Last camera frame" : "Live camera"}
       draggable={false}
       {...zoomAttributes(zoom)}
-      onLoad={() => onState("live")}
       onError={() => onState("unreachable")}
     />
   );

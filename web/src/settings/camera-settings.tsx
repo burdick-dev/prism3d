@@ -30,7 +30,7 @@ export function CameraSettings() {
 
   function change(patch: Partial<CameraPreferences>) {
     if (!current || preference.isFetching || save.isPending) return;
-    save.mutate({ ...current, ...patch });
+    save.mutate({ current, patch });
   }
 
   return (
@@ -53,7 +53,7 @@ export function CameraSettings() {
           {save.data === "profile-changed" ? (
             <Banner>Your signed-in profile changed. Review the Cameras view settings and try again.</Banner>
           ) : null}
-          {save.isError && save.variables?.profileScope === current.profileScope ? (
+          {save.isError && save.variables?.current.profileScope === current.profileScope ? (
             <Banner>Could not save the Cameras view settings. Try again.</Banner>
           ) : null}
           <CameraControls current={current} busy={preference.isFetching || save.isPending} change={change} />

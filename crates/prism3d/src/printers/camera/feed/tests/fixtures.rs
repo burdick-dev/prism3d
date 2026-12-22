@@ -92,6 +92,24 @@ async fn a_viewer_that_joins_a_test_receives_the_current_failure_reason() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_snapshot_waits_for_a_decodable_frame_or_a_failure() {
+    let source = entered("rtsp://camera/video");
+    let (cameras, feed) = open_camera(Duration::ZERO, &source);
+    let mut snapshot = Box::pin(cameras.snapshot(&source));
+    assert!(futures::poll!(&mut snapshot).is_pending());
+    feed.send(
+        Piece::Frame {
+            bytes: Bytes::new(),
+            key: true,
+        },
+        Keep::After(0),
+    );
+    assert!(futures::poll!(&mut snapshot).is_pending());
+    feed.send(Piece::Failed(Failure::Unsupported), Keep::After(0));
+    assert_eq!(snapshot.await, Err(Failure::Unsupported));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_new_limited_viewer_waits_past_a_stale_picture_kept_for_snapshots() {
     let source = entered("http://camera/video");
     let (cameras, feed) = open_camera(Duration::from_secs(60), &source);

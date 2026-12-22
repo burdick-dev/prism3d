@@ -22,8 +22,9 @@ export function useCameraLayout(
     enabled || fleet.some((printer) => !!printer.camera),
   );
   const preferences = data ?? defaultCameraPreferences;
-  // Never start a full-rate connection while its limit is still loading.
-  const maxFps = isPending || (isError && !data) ? null : preferences.maxFps;
+  // Wait for the first read. On failure, manual feeds can use the last known rate or Original.
+  // Cameras tiles remain unavailable through cameraPlayback below.
+  const maxFps = isPending ? null : preferences.maxFps;
   const retry = isError ? () => void refetch() : undefined;
   if (!enabled) return { results, floating, maxFps, retry };
 

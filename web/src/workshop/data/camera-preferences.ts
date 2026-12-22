@@ -85,24 +85,25 @@ export function useCameraPreferences(enabled = true) {
 
 /** Only Settings writes; the scope guards against edits after the signed-in profile changes. */
 export async function saveCameraPreferences({
-  liveFeeds,
-  maxFps,
-  maxLiveFeeds,
-  snapshotIntervalSeconds,
-  showWithoutCamera,
-  profileScope,
-}: ProfileCameraPreferences): Promise<"saved" | "profile-changed"> {
+  current,
+  patch,
+}: {
+  current: ProfileCameraPreferences;
+  patch: Partial<CameraPreferences>;
+}): Promise<"saved" | "profile-changed"> {
+  const preferences = { ...current, ...patch };
   const response = await fetch(path, {
     method: "PUT",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      live_feeds: liveFeeds,
-      max_fps: maxFps,
-      max_live_feeds: maxLiveFeeds,
-      snapshot_interval_seconds: snapshotIntervalSeconds,
-      show_without_camera: showWithoutCamera,
-      profile_scope: profileScope,
+      live_feeds: preferences.liveFeeds,
+      // Omission preserves a newer limit from another tab; zero explicitly restores Original.
+      max_fps: patch.maxFps,
+      max_live_feeds: preferences.maxLiveFeeds,
+      snapshot_interval_seconds: preferences.snapshotIntervalSeconds,
+      show_without_camera: preferences.showWithoutCamera,
+      profile_scope: current.profileScope,
     }),
   });
   const profileChanged = response.status === 412 || response.status === 401;

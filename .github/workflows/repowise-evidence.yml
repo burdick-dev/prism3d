@@ -61,56 +61,17 @@ jobs:
 
           # Fold leaf-first call chains into root-first stacks, retaining source locations
           # so Repowise can join Rust frames to the index. Exclude the shell running the loop.
-          profile="$RUNNER_TEMP/filament-catalog.collapsed"
+          folded="$RUNNER_TEMP/filament-catalog.collapsed.tmp"
           diagnostics="$RUNNER_TEMP/perf-script.stderr"
           profile_status=0
           sudo "$perf" script -i "$data" -F comm,pid,ip,sym,srcline --full-source-path --inline 2>"$diagnostics" |
             c++filt --format=rust |
-            awk '
-              function push() {
-                if (frame != "") stack = frame (stack == "" ? "" : ";" stack)
-                frame = ""
-              }
-              function finish() {
-                push()
-                if (stack != "") counts[stack]++
-                stack = ""
-                active = 0
-              }
-              /^[[:space:]]*$/ { finish(); next }
-              $1 ~ /^filament-servic(e)?$/ { active = 1; next }
-              active && /^\t[[:space:]]*[[:xdigit:]]+[[:space:]]+/ {
-                push()
-                sub(/^[[:space:]]*[[:xdigit:]]+[[:space:]]+/, "")
-                gsub(/;/, ",")
-                frame = $0
-                next
-              }
-              active && frame != "" && /^  [^?].*:[0-9]+( \(inlined\))?[[:space:]]*$/ {
-                sub(/^[[:space:]]+/, "")
-                sub(/[[:space:]]+$/, "")
-                sub(/ \(inlined\)$/, "")
-                frame = frame " (" $0 ")"
-              }
-              END { finish(); for (s in counts) print s, counts[s] }
-            ' > "$profile.tmp" || profile_status=$?
-          awk -f scripts/summarize-perf-stderr.awk "$diagnostics" >&2
+            python3 -m tools.profiling.perf fold > "$folded" || profile_status=$?
+          python3 -m tools.profiling.perf diagnostics "$diagnostics"
           if [ "$profile_status" -ne 0 ]; then
             exit "$profile_status"
           fi
-          if ! grep -Fq 'crates/filament/src/' "$profile.tmp"; then
-            echo "::error::perf did not resolve any filament catalog source locations."
-            exit 1
-          fi
-          mv "$profile.tmp" "$profile"
-          samples=$(awk '{count += $NF} END {print count}' "$profile")
-          if [ "$PROFILE_FORMAT" = speedscope ]; then
-            encoded="$RUNNER_TEMP/filament-catalog.speedscope.json"
-            python3 scripts/folded-to-speedscope.py < "$profile" > "$encoded"
-            profile="$encoded"
-          fi
-          printf 'Profile: %s samples, %s bytes, %s format\n' "$samples" "$(wc -c < "$profile")" "$PROFILE_FORMAT"
-          printf 'path=%s\nformat=%s\n' "$profile" "$PROFILE_FORMAT" >> "$GITHUB_OUTPUT"
+          python3 -m tools.profiling.perf publish "$folded" "$RUNNER_TEMP" --format "$PROFILE_FORMAT"
       - name: Upload runtime evidence to Repowise
         uses: ./.github/actions/upload-runtime-evidence
         with:

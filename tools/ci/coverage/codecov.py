@@ -1,0 +1,459 @@
+"""Wait for Codecov to merge this attempt's reports, then for its verdict on the pull request.
+
+An accepted upload is only queued. `uploads` waits for this attempt's reports before CI asks
+Codecov to evaluate them, and `verdict` waits for the result before the pull request may merge.
+
+    python3 -m tools.ci.coverage.codecov uploads
+    python3 -m tools.ci.coverage.codecov verdict
+"""
+
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import Enum
+from pathlib import Path
+
+from tools.ci.coverage.file_floors import (
+    Change,
+    FileReport,
+    Totals,
+    checked_totals,
+    file_coverage,
+    needs_baseline,
+    pr_sources,
+    report_file_coverage,
+)
+from tools.process import ToolError, exit_status, output
+
+# Codecov posts patch results as either a check run or a commit status. Only accept the
+# Codecov GitHub App and codecov[bot], not a namesake.
+CODECOV_APP = 254
+CODECOV_BOT = 22429695
+
+Fetch = Callable[[str, str | None], object | None]
+"""Read a URL as JSON, with an optional bearer token. None means not there yet, so ask again."""
+
+
+@dataclass(frozen=True)
+class Upload:
+    """One report Codecov holds for a commit."""
+
+    upload_type: str
+    state: str
+    flags: tuple[str, ...]
+    name: str
+
+
+@dataclass(frozen=True)
+class Check:
+    """A GitHub check run on the commit."""
+
+    name: str
+    app: int | None
+    status: str
+    conclusion: str | None
+    completed_at: str | None
+
+
+@dataclass(frozen=True)
+class Status:
+    """A GitHub commit status on the commit."""
+
+    context: str
+    creator: int | None
+    state: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class Report:
+    """Codecov's report for one commit. Files are absent when the report carries none."""
+
+    commitid: str
+    state: str
+    totals: Totals | None
+    files: tuple[FileReport, ...] | None = None
+
+
+@dataclass(frozen=True)
+class Settings:
+    """What this check reads from codecov.yml."""
+
+    ignore: tuple[str, ...]
+    project_target: str
+
+
+class Outcome(Enum):
+    """What Codecov has said about one of its statuses since the reports were merged."""
+
+    ABSENT = "absent"
+    PENDING = "pending"
+    SUCCESS = "success"
+
+
+class CodecovRejectedError(ToolError):
+    """Codecov reported a result other than success for a status."""
+
+    def __init__(self, name: str, result: str) -> None:
+        super().__init__(f"{name}: {result}")
+        self.name = name
+        self.result = result
+
+
+class ProjectBelowTargetError(ToolError):
+    """The combined coverage on the head commit is below the project target."""
+
+    def __init__(self, totals: Totals, target: str) -> None:
+        super().__init__(f"Codecov project: {totals.hits}/{totals.lines} lines covered, below {target}")
+        self.totals = totals
+        self.target = target
+
+
+class MissingFileReportError(ToolError):
+    """A complete commit report has no per-file coverage."""
+
+    def __init__(self, sha: str) -> None:
+        super().__init__(f"Missing Codecov file report for {sha}")
+        self.sha = sha
+
+
+class TimedOutError(ToolError):
+    """What was waited for did not happen in time. A missing answer is never a pass."""
+
+    def __init__(self, label: str) -> None:
+        super().__init__(f"Timed out waiting for {label}")
+        self.label = label
+
+
+def uploads_ready(uploads: Sequence[Upload], flags: Sequence[str], attempt: str) -> bool:
+    """Every selected flag has a report from this run attempt that Codecov has merged, not just queued."""
+    merged = [upload for upload in uploads if upload.upload_type == "uploaded" and upload.state == "merged"]
+    return len(flags) > 0 and all(
+        any(upload.name == f"{attempt}-{flag}" and flag in upload.flags for upload in merged) for flag in flags
+    )
+
+
+def _check_result(name: str, checks: Sequence[Check], since: str) -> str | None:
+    check = next((item for item in checks if item.name == name and item.app == CODECOV_APP), None)
+    if check is None:
+        return None
+    if check.status != "completed":
+        return "pending"
+    if check.completed_at and check.completed_at > since:
+        return check.conclusion or "error"
+    return None
+
+
+def _commit_status(name: str, statuses: Sequence[Status], since: str) -> str | None:
+    status = next((item for item in statuses if item.context == name and item.creator == CODECOV_BOT), None)
+    if status is not None and status.updated_at > since:
+        return status.state
+    return None
+
+
+def result_for(name: str, checks: Sequence[Check], statuses: Sequence[Status], since: str) -> Outcome:
+    """Combine the check run and the commit status. A failing one is never masked by a success."""
+    results = [_check_result(name, checks, since), _commit_status(name, statuses, since)]
+    for result in results:
+        if result and result not in ("success", "pending"):
+            raise CodecovRejectedError(name, result)
+    if "pending" in results:
+        return Outcome.PENDING
+    return Outcome.SUCCESS if "success" in results else Outcome.ABSENT
+
+
+def verdict(checks: Sequence[Check], statuses: Sequence[Status], since: str) -> bool:
+    """Patch must have passed since the merge. Project may be absent, but not pending or failing."""
+    patch = result_for("codecov/patch", checks, statuses, since)
+    project = result_for("codecov/project", checks, statuses, since)
+    return patch is Outcome.SUCCESS and project is not Outcome.PENDING
+
+
+def project_passed(report: Report, sha: str, target: str) -> bool:
+    """Check the head's own completed totals against the project target, without rounding up.
+
+    Codecov doesn't always publish a project status. Its commit report includes the combined
+    coverage, including the carried-forward flag on a one-suite pull request.
+    """
+    if report.commitid != sha or report.state != "complete":
+        return False
+    totals = checked_totals(report.totals, "project")
+    if not re.fullmatch(r"\d+(\.\d+)?%", target):
+        raise ToolError(f"Invalid project target: {target}")
+    if totals.hits * 100 < totals.lines * Decimal(target[:-1]):
+        raise ProjectBelowTargetError(totals, target)
+    return True
+
+
+def report_files(report: Report, sha: str) -> tuple[FileReport, ...] | None:
+    """Only use complete per-file evidence for the requested commit."""
+    if report.commitid != sha or report.state != "complete":
+        return None
+    if not report.files:
+        raise MissingFileReportError(sha)
+    return report.files
+
+
+def wait_for(
+    label: str,
+    ready: Callable[[], bool],
+    timeout: float = 180.0,
+    *,
+    pause: float = 10.0,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Ask until the answer is yes, or fail when the time is up."""
+    deadline = clock() + timeout
+    while clock() < deadline:
+        if ready():
+            print(f"Verified {label}")
+            return
+        sleep(pause)
+    raise TimedOutError(label)
+
+
+def _mapping(value: object) -> Mapping[str, object]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _items(value: object) -> list[object]:
+    return list(value) if isinstance(value, list) else []
+
+
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _optional_text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _whole(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
+def _identifier(value: object) -> int | None:
+    return _whole(_mapping(value).get("id"))
+
+
+def parse_totals(value: object) -> Totals | None:
+    """Read hit and line counts. Anything that is not two whole numbers is no totals at all."""
+    fields = _mapping(value)
+    hits, lines = _whole(fields.get("hits")), _whole(fields.get("lines"))
+    return None if hits is None or lines is None else Totals(hits, lines)
+
+
+def parse_uploads(value: object) -> list[Upload]:
+    """Read the uploads Codecov lists for a commit."""
+    uploads: list[Upload] = []
+    for item in _items(_mapping(value).get("results")):
+        fields = _mapping(item)
+        flags = tuple(_text(flag) for flag in _items(fields.get("flags")))
+        uploads.append(
+            Upload(_text(fields.get("upload_type")), _text(fields.get("state")), flags, _text(fields.get("name")))
+        )
+    return uploads
+
+
+def parse_checks(value: object) -> list[Check]:
+    """Read GitHub's check runs for a commit."""
+    checks: list[Check] = []
+    for item in _items(_mapping(value).get("check_runs")):
+        fields = _mapping(item)
+        checks.append(
+            Check(
+                _text(fields.get("name")),
+                _identifier(fields.get("app")),
+                _text(fields.get("status")),
+                _optional_text(fields.get("conclusion")),
+                _optional_text(fields.get("completed_at")),
+            )
+        )
+    return checks
+
+
+def parse_statuses(value: object) -> list[Status]:
+    """Read GitHub's commit statuses for a commit."""
+    statuses: list[Status] = []
+    for item in _items(value):
+        fields = _mapping(item)
+        statuses.append(
+            Status(
+                _text(fields.get("context")),
+                _identifier(fields.get("creator")),
+                _text(fields.get("state")),
+                _text(fields.get("updated_at")),
+            )
+        )
+    return statuses
+
+
+def parse_report(value: object) -> Report:
+    """Read Codecov's report for a commit, with its per-file totals when it has them."""
+    fields = _mapping(value)
+    listed = _mapping(fields.get("report")).get("files")
+    files = None
+    if isinstance(listed, list):
+        files = tuple(
+            FileReport(_text(_mapping(item).get("name")), parse_totals(_mapping(item).get("totals"))) for item in listed
+        )
+    return Report(_text(fields.get("commitid")), _text(fields.get("state")), parse_totals(fields.get("totals")), files)
+
+
+def parse_settings(value: object) -> Settings:
+    """Read the ignore globs and the project target from codecov.yml's parsed content."""
+    fields = _mapping(value)
+    target: object = fields
+    for key in ("coverage", "status", "project", "default", "target"):
+        target = _mapping(target).get(key)
+    return Settings(tuple(_text(pattern) for pattern in _items(fields.get("ignore"))), _text(target))
+
+
+def read_settings(path: Path = Path("codecov.yml")) -> Settings:
+    """Read codecov.yml through yq, since the standard library has no YAML parser."""
+    return parse_settings(json.loads(output(["yq", "-o=json", ".", path])))
+
+
+def http_get(url: str, token: str | None = None) -> object | None:
+    """Read a URL as JSON. Not found, rate limited and server errors mean ask again later."""
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10) as response:
+            parsed: object = json.loads(response.read())
+            return parsed
+    except urllib.error.HTTPError as error:
+        if error.code in (404, 429) or error.code >= 500:
+            return None
+        raise ToolError(f"{url}: HTTP {error.code}") from error
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise ToolError(f"{url}: {error}") from error
+
+
+def uploads_merged(fetch: Fetch, commit: str, flags: Sequence[str], attempt: str) -> bool:
+    """Ask Codecov once whether this attempt's reports are merged."""
+    data = fetch(f"{commit}uploads/?page_size=100", None)
+    return data is not None and uploads_ready(parse_uploads(data), flags, attempt)
+
+
+def github_verdict(fetch: Fetch, github: str, token: str, since: str) -> bool:
+    """Ask GitHub once for Codecov's check runs and statuses on the commit."""
+    checks = fetch(f"{github}/check-runs?app_id={CODECOV_APP}&per_page=100", token)
+    statuses = fetch(f"{github}/statuses?per_page=100", token)
+    if checks is None or statuses is None:
+        return False
+    return verdict(parse_checks(checks), parse_statuses(statuses), since)
+
+
+def check_files(
+    fetch: Fetch,
+    changes: Sequence[Change],
+    head: Sequence[FileReport],
+    commits: str,
+    base_sha: str,
+    summary: Path | None = None,
+) -> bool:
+    """Judge the changed files, reading the base report only when a file's floor depends on it."""
+    base: Sequence[FileReport] = ()
+    if needs_baseline(changes, head):
+        baseline = fetch(f"{commits}/{base_sha}/", None)
+        files = report_files(parse_report(baseline), base_sha) if baseline is not None else None
+        if not files:
+            return False
+        base = files
+    report_file_coverage(file_coverage(changes, head, base), len(changes), summary)
+    return True
+
+
+def results_ready(
+    fetch: Fetch,
+    *,
+    commits: str,
+    sha: str,
+    base_sha: str,
+    github: str,
+    token: str,
+    since: str,
+    settings: Settings,
+    changes: Sequence[Change],
+    summary: Path | None = None,
+) -> bool:
+    """Ask once whether patch, project and whole-file coverage have all passed on the head commit."""
+    if not github_verdict(fetch, github, token, since):
+        return False
+    data = fetch(f"{commits}/{sha}/", None)
+    if data is None:
+        return False
+    report = parse_report(data)
+    if not project_passed(report, sha, settings.project_target):
+        return False
+    if not changes:
+        return True
+    head = report_files(report, sha)
+    return bool(head) and check_files(fetch, changes, head or (), commits, base_sha, summary)
+
+
+def _wait_for_uploads(commit: str, env: Mapping[str, str], fetch: Fetch) -> None:
+    flags = [flag for flag, report in (("rust", env.get("RUST_REPORT")), ("web", env.get("WEB_REPORT"))) if report]
+    attempt = f"{env.get('GITHUB_RUN_ID')}-{env.get('GITHUB_RUN_ATTEMPT')}"
+    wait_for(f"Codecov uploads {', '.join(flags)} ({attempt})", lambda: uploads_merged(fetch, commit, flags, attempt))
+
+
+def _wait_for_verdict(commits: str, sha: str, env: Mapping[str, str], fetch: Fetch) -> None:
+    token, since, base = env.get("GH_TOKEN"), env.get("SINCE"), env.get("BASE_SHA")
+    if not token or not since or not base:
+        raise ToolError("Missing Codecov verdict inputs")
+    github = f"https://api.github.com/repos/{env.get('GITHUB_REPOSITORY')}/commits/{sha}"
+    settings = read_settings()
+    changes = pr_sources(base, settings.ignore)
+    wait_for(
+        f"Codecov results for {sha}",
+        lambda: results_ready(
+            fetch,
+            commits=commits,
+            sha=sha,
+            base_sha=base,
+            github=github,
+            token=token,
+            since=since,
+            settings=settings,
+            changes=changes,
+        ),
+    )
+
+
+def check(argv: Sequence[str], env: Mapping[str, str], fetch: Fetch = http_get) -> None:
+    """Run the `uploads` or `verdict` wait for the repository and commit named in the environment."""
+    owner, _, repo = env.get("GITHUB_REPOSITORY", "").partition("/")
+    sha = env.get("HEAD_SHA")
+    if not owner or not repo or not sha:
+        raise ToolError("Missing repository or commit SHA")
+    commits = f"https://api.codecov.io/api/v2/github/{owner}/repos/{repo}/commits"
+    if argv[:1] == ["uploads"]:
+        _wait_for_uploads(f"{commits}/{sha}/", env, fetch)
+    elif argv[:1] == ["verdict"]:
+        _wait_for_verdict(commits, sha, env, fetch)
+    else:
+        raise ToolError("Expected uploads or verdict")
+
+
+def main(argv: Sequence[str]) -> int:
+    """Return the exit status for the command line."""
+    return exit_status(lambda: check(list(argv), os.environ))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

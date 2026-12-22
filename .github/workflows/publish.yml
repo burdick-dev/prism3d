@@ -29,11 +29,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: plan
-        run: python3 scripts/ghcr.py plan >> "$GITHUB_OUTPUT"
+        run: python3 -m tools.release.ghcr plan >> "$GITHUB_OUTPUT"
       - name: Prepare and check the downloadable alpha assets before any push
         env:
           VERSION: ${{ steps.plan.outputs.version }}
-        run: bash scripts/package-alpha.sh "$VERSION" "$RUNNER_TEMP/dist"
+        run: python3 -m tools.release.package_alpha "$VERSION" "$RUNNER_TEMP/dist"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: alpha-assets
@@ -67,7 +67,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          python3 scripts/ghcr.py bake "$ARCH" > "$RUNNER_TEMP/bake.json"
+          python3 -m tools.release.ghcr bake "$ARCH" > "$RUNNER_TEMP/bake.json"
           docker buildx bake -f "$RUNNER_TEMP/bake.json" --metadata-file "$RUNNER_TEMP/$ARCH.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -102,7 +102,7 @@ jobs:
       - name: Publish signed image indexes and versioned OCI charts
         run: |
           export HELM_REGISTRY_CONFIG="$HOME/.docker/config.json"
-          python3 scripts/ghcr.py assemble "$RUNNER_TEMP/packages"
+          python3 -m tools.release.ghcr assemble "$RUNNER_TEMP/packages"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published-digests
@@ -129,7 +129,7 @@ jobs:
           mkdir "$DOCKER_CONFIG"
           export HELM_REGISTRY_CONFIG="$DOCKER_CONFIG/config.json"
           echo '{"auths":{}}' > "$HELM_REGISTRY_CONFIG"
-          python3 scripts/ghcr.py verify "$RUNNER_TEMP/packages"
+          python3 -m tools.release.ghcr verify "$RUNNER_TEMP/packages"
 
   promote:
     needs: public
@@ -153,7 +153,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Advance alpha to the verified release
-        run: python3 scripts/ghcr.py promote "$RUNNER_TEMP/packages"
+        run: python3 -m tools.release.ghcr promote "$RUNNER_TEMP/packages"
 
   prerelease:
     needs: promote

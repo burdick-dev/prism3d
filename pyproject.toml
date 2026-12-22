@@ -1,0 +1,14 @@
+# Settings for the Python tooling under tools/. This is not a package and nothing installs it.
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+include = ["tools/**/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ANN", "SIM", "PTH", "RUF", "N", "C4", "RET", "ARG", "PLC", "PLE"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["tools"]

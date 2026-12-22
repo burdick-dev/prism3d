@@ -1,0 +1,52 @@
+import itertools
+import unittest
+from typing import Any
+
+from tools.workflows import load, step
+
+UPLOAD_ACTION = "./.github/actions/upload-runtime-evidence"
+
+
+class RepositoryWorkflow(unittest.TestCase):
+    def setUp(self) -> None:
+        self.jobs: dict[str, Any] = load(".github/workflows/repo.yml")["jobs"]
+
+    def test_the_gate_always_runs_and_waits_for_every_other_job_including_new_ones(self) -> None:
+        gate = self.jobs["repository"]
+        self.assertEqual((gate["name"], gate["if"]), ("Repository", "always()"))
+        self.assertEqual(sorted(gate["needs"]), sorted(name for name in self.jobs if name != "repository"))
+
+    def test_coverage_starts_without_waiting_for_the_browser_scenarios(self) -> None:
+        self.assertEqual(sorted(self.jobs["coverage"]["needs"]), ["changes", "lint", "rust", "scripts", "web"])
+
+
+class EvidenceWorkflows(unittest.TestCase):
+    def test_a_failed_profile_upload_fails_the_evidence_job(self) -> None:
+        job = load(".github/workflows/repowise-evidence.yml")["jobs"]["evidence"]
+        upload = step(job, name="Upload runtime evidence to Repowise")
+        self.assertEqual(upload["uses"], UPLOAD_ACTION)
+        self.assertFalse(job.get("continue-on-error", False))
+        self.assertFalse(upload.get("continue-on-error", False))
+
+    def test_the_browser_benchmark_keeps_its_results_before_an_upload_that_may_fail(self) -> None:
+        steps = load(".github/workflows/web-benchmark.yml")["jobs"]["benchmark"]["steps"]
+        names = [item.get("name") for item in steps]
+        save = names.index("Save benchmark samples and summary")
+        upload = names.index("Upload benchmark to Repowise")
+        self.assertLess(save, upload)
+        self.assertEqual(steps[upload]["uses"], UPLOAD_ACTION)
+        self.assertIs(steps[upload]["continue-on-error"], True)
+
+
+class PublishWorkflow(unittest.TestCase):
+    def test_only_an_alpha_tag_push_starts_publication(self) -> None:
+        workflow = load(".github/workflows/publish.yml")
+        self.assertEqual(workflow["on"], {"push": {"tags": ["v*.*.*-alpha.*"]}})
+
+    def test_each_publishing_job_runs_only_after_the_one_before_it_succeeds(self) -> None:
+        jobs = load(".github/workflows/publish.yml")["jobs"]
+        chain = ["plan", "build", "publish", "public", "promote", "prerelease"]
+        for before, after in itertools.pairwise(chain):
+            with self.subTest(job=after):
+                self.assertEqual(jobs[after]["needs"], before)
+                self.assertNotIn("if", jobs[after])

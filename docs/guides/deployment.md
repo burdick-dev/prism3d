@@ -7,8 +7,8 @@ separate from using Home Assistant sensors.
 
 | Product | Compose | Helm | Sign-in owner |
 |---|---|---|---|
-| Prism3D workshop | `compose.yaml` | `docker/prism3d` | `prism3d` |
-| Filament by Prism3D | `compose.filament.yaml` | `docker/filament` | `filament` |
+| Prism3D workshop | `compose.yaml` | `deploy/charts/prism3d` | `prism3d` |
+| Filament by Prism3D | `compose.filament.yaml` | `deploy/charts/filament` | `filament` |
 
 Never layer the product files, share their databases, or switch modes
 against an existing database. Use separate domains, keys, providers and
@@ -109,7 +109,7 @@ In a dedicated namespace provision these Secrets outside Helm:
   pre-existing S3-compatible bucket. Compose accepts the same variables.
 
 Use managed Postgres or install the optional **single-instance**, non-HA
-`docker/postgres` chart with a default storage class. Install one release
+`deploy/charts/postgres` chart with a default storage class. Install one release
 per product. Its `db` Secret needs separate `POSTGRES_PASSWORD` (bootstrap)
 and `APP_PASSWORD` values. The following example assumes a `workshop`
 namespace and an application URL of
@@ -119,9 +119,9 @@ use the `inventory` namespace, `database=filament`, and user and database
 alone does not rotate a database password.
 
 ```sh
-helm install local docker/postgres -n workshop --wait \
+helm install local deploy/charts/postgres -n workshop --wait \
   --set database=prism3d,existingSecret=db,size=8Gi
-helm install workshop docker/prism3d -n workshop --wait \
+helm install workshop deploy/charts/prism3d -n workshop --wait \
   --set image=prism3d:alpha,filamentImage=filament:alpha,projects.image=projects:alpha \
   --set publicUrl=https://workshop.example.org,existingSecret=auth,settingsKeySecret=settings \
   --set projects.settingsKeySecret=storage-key,projects.storageSecret=bucket
@@ -130,7 +130,7 @@ helm install workshop docker/prism3d -n workshop --wait \
 For **standalone** with its own prepared database:
 
 ```sh
-helm install inventory docker/filament -n inventory --wait \
+helm install inventory deploy/charts/filament -n inventory --wait \
   --set image=filament:alpha,publicUrl=https://filament.example.org,existingSecret=auth
 kubectl -n inventory logs deployment/filament-inventory -c filament | grep 'Setup code'
 ```

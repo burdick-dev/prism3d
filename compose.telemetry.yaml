@@ -10,7 +10,7 @@ services:
       FILAMENT_HEALTH_URL: http://filament:8080/api/filament/health
       CADDY_HEALTH_URL: http://proxy:8080/health
     volumes:
-      - ./docker/prism3d/health.yaml:/etc/otelcol-contrib/health.yaml:ro
+      - ./deploy/charts/prism3d/health.yaml:/etc/otelcol-contrib/health.yaml:ro
     read_only: true
     cap_drop: [ALL]
     networks: [health]

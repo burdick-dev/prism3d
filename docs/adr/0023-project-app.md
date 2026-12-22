@@ -20,19 +20,19 @@
 
 ## Considered Options
 
-- A `project-service` program with immutable file revisions, each with an origin, behind the same proxy pattern as the filament service
+- A Projects module with immutable file revisions, each with an origin
 - Files with a role tag in a flat list
 - Models in a shared library that projects reference
-- Part of the `prism3d` program
+- Store projects inside the printer service
 
 ## Decision Outcome
 
-Chosen option: "A `project-service` program with immutable file revisions, each with an origin", because attribution and the relation between representations are stored data, not a naming convention.
+Chosen option: "A Projects module with immutable file revisions, each with an origin", because attribution and the relation between representations are stored data, not a naming convention.
 
-**The program and the products:**
+**The module and the products:**
 - The `project-service` is the Projects app's service ([ADR 0010](0010-running-services.md)). Projects is files bundled into projects across their life, from CAD source to sliced file, with discovery and import. Plate preparation, the slicer and CAD belong to Production, not to this service ([#568](https://github.com/burdick-dev/prism3d/issues/568)).
 - A `project-service` crate owns projects, models, file revisions, locks and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is the file service: there is no second one. It does what a person needs to acquire and keep a model and its files, which overlaps with what a self-hosted model library such as Manyfold offers, so a person has no reason to run both.
-- It follows [ADR 0015](0015-filament-service-process.md) and [ADR 0022](0022-filament-product.md): its own migration history and its own build. The bundled proxy routes `/library`, `/workspace`, existing `/projects` links, `/projects/assets/` and `/api/projects/` to it with a profile check. Keep these routes until an approved design changes them ([ADR 0008](0008-frontend-composition.md#two-destinations-in-the-projects-frontend)). The host supplies trusted sign-in in every release. The service boundary need not appear in the names of the pages.
+- Like [Filament](0015-filament-service-process.md), Projects builds independently and owns its migrations. Register it in the standalone Projects executable and the full bundle. Preserve the profile check on `/library`, `/workspace`, existing `/projects` links, `/projects/assets/` and `/api/projects/` when the host serves the [shell document](0008-frontend-composition.md#two-destinations-in-the-projects-frontend). The host supplies trusted sign-in in every release.
 - **Projects by Prism3D** is the release with the host, the Projects app and the Settings app. It includes file storage and access checks, not a printer service, Filament or Production. Plate preparation, slicing, CAD and printing appear with Production, which only the full Prism3D includes. The [distribution](0006-helm-and-compose.md#product-and-distribution-are-separate-choices) supplies the trusted host, including [ingress identity](0004-oidc-sign-in.md#home-assistant-apps) in a Home Assistant App. An installation Admin still has no implicit right to another person's files.
 
 **The shape of the data:**
@@ -55,7 +55,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - Print path: a downloaded 3MF is sliced and printed, usually as it is. Re-arranging it forks a new branch from that revision, and the old branch is untouched.
 - Alter path: export a mesh from the 3MF, edit it in CAD, and make a new 3MF on a new branch.
 - A mesh is exported from a 3MF only on request, choosing plate and objects. The choice is recorded on the revision.
-- Conversion may run in the browser or on the server as a job inside `project-service` (a Postgres job row, no broker). The derived revision records the tool and settings, not where it ran.
+- Conversion may run in the browser or on the server as a job inside `project-service` (a job row in Projects' database, no broker). The derived revision records the tool and settings, not where it ran.
 
 **Size:**
 - The history is not git's tree. Nothing merges back, and a new line can start from any revision, including one in another project or one shared by someone else, through a derived-from link. Each revision still has one parent.
@@ -135,7 +135,7 @@ Whether working directories and the proposed folder are one thing, or two that c
 
 ## Pros and Cons of the Options
 
-### A `project-service` program with immutable file revisions, each with an origin
+### A Projects module with immutable file revisions, each with an origin
 
 - Good, because provenance and lineage are data.
 - Bad, because every producer has to supply them.
@@ -150,7 +150,7 @@ Whether working directories and the proposed folder are one thing, or two that c
 - Good, because one improvement reaches every project.
 - Bad, because a model shared by several projects needs a rule for every project that uses it when it is deleted, and it is a library whose scope the workflow does not set.
 
-### Part of the `prism3d` program
+### Store projects inside the printer service
 
 - Good, because it is the least work now.
 - Bad, because it contradicts [ADR 0010](0010-running-services.md) and cannot run on its own.
@@ -266,7 +266,7 @@ Treat external CAD tools and slicers as first-class clients of the user's storag
 
 Keep a model's design and exchange files and meshes together in `Models/<model>/`. Use `Plates/` for print files and `Sliced/` for sliced files. Only supporting folders are configurable. Create folders as needed. The manifest identifies files and models by ID, maps paths to exact revisions and hashes, and records parents and derivations. The latest save is the working selection, not a merge, a release or an instruction to update the recorded inputs of another file.
 
-Postgres and immutable storage remain authoritative. Publish native files first, then replace the service-owned manifest. Keep a generation and publication receipt to recover after interruption. A failed publication leaves the Library usable. Do not ingest a working manifest as instructions or infer ancestry from filenames. Create distinct names for new revisions rather than overwriting a possible external edit. Never delete former working copies automatically. This costs extra storage but preserves work until external edits can be reconciled.
+Projects' database and immutable storage remain authoritative. Publish native files first, then replace the service-owned manifest. Keep a generation and publication receipt to recover after interruption. A failed publication leaves the Library usable. Do not ingest a working manifest as instructions or infer ancestry from filenames. Create distinct names for new revisions rather than overwriting a possible external edit. Never delete former working copies automatically. This costs extra storage but preserves work until external edits can be reconciled.
 
 ### Review external edits against the published baseline
 

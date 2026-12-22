@@ -6,7 +6,7 @@
 
 ## Context and Problem Statement
 
-The filament service is already its own program with its own migrations ([ADR 0015](0015-filament-service-process.md)), and the filament app is its own build at `/filament` ([ADR 0008](0008-frontend-composition.md)). When this record was written it ran only inside Prism3D: Prism3D's proxy checked every request with Prism3D's session, Prism3D stored sign-in, and the filament app had no settings of its own.
+Today Filament runs as a separate program, with its own web build at `/filament` ([ADR 0008](0008-frontend-composition.md)). The target is one [Filament module](0015-filament-service-process.md) that the standalone and bundled executables both register.
 
 A spool library is useful without printers connected to Prism3D, for instance as a Spoolman replacement for Klipper and OctoPrint. Is the filament app part of Prism3D only, or can it also be a product of its own, and what does it use for sign-in and settings when it is?
 
@@ -34,14 +34,14 @@ Filament by Prism3D is the host, the Filament app and the Settings app ([ADR 001
 **In both products:**
 - The same service is the only writer of inventory. The same web build serves catalog, stock, places, purchases, imports, labels, tags and drying. Select the host explicitly in deployment configuration. A missing table, failed request or disconnected service never changes product or grants access.
 - Compose the same navigation and settings components from the configured capabilities and the person's grants. Omit unavailable areas and their requests, not just their navigation links. A configured service that is down is unavailable, not uninstalled.
-- [Home Assistant](0011-settings.md#home-assistant-connection-and-device-bindings) supports storage climate and [dryer observations](0028-drying-sessions.md) from the first standalone release. Inventory, manual entry and assisted timers still work without sensors. The host also runs [personal AI connections for invoice imports](0027-one-ai-provider.md).
+- Storage climate and [automatic drying](0028-drying-sessions.md) use [bound device capabilities](0011-settings.md#device-providers). Home Assistant is the first provider. Inventory, manual entry and assisted timers still work without sensors. The host also runs [personal AI connections for invoice imports](0027-one-ai-provider.md).
 
 **Bundled with Prism3D:**
 - The host supplies the verified identity and holds the shared configuration. The Settings app is the screen that edits it, and it is not where configuration is stored. Moving to Filament never prompts again. The bundled service does not own a second login, provider secret or session store ([ADR 0015](0015-filament-service-process.md)).
 - Printer places, AMS moves and drying, and job consumption stay integrated. Keep existing accounting and history when upgrading.
 
 **On its own:**
-- Run the host, the Filament service and the Filament and Settings apps with Postgres and an ingress. Open directly to inventory with add and import paths. General and Filament settings do not require Printers, Projects, Production, object storage or search services.
+- Run a single executable with the host, [Observations](0013-sampled-readings.md) and Filament modules behind ingress. Include the Filament and Settings screens. Filament's database is SQLite unless it is given Postgres ([ADR 0001](0001-runtime-baseline.md)). Open directly to inventory with add and import paths. General and Filament settings do not require Printers, Projects, Production, object storage or search services.
 - On Compose and Helm, the host runs the shared [sign-in implementation](0004-oidc-sign-in.md) and session check with this installation's own profiles and grants. Until the host is split out ([#566](https://github.com/burdick-dev/prism3d/issues/566)), the filament service runs that implementation itself. Keep passkeys, configured providers, bootstrap, last-Admin protection and recovery. Never transfer personal credentials automatically.
 - As a [Home Assistant App](0004-oidc-sign-in.md#home-assistant-apps), use only the verified ingress identity. Offer neither a local login nor a manual Home Assistant connection.
 - Start against an empty database using the [standalone baseline](0015-filament-service-process.md). Do not execute printer joins, job-event writes or printer workers. Omit printer slots, AMS discovery and Prism3D job reconciliation. Preserve usage and drying reported by external clients.

@@ -1,4 +1,4 @@
-# Keep sampled readings in Postgres
+# Give Observations one workshop time-series database per installation
 
 - Status: proposed
 - Deciders: coffeehorn
@@ -6,96 +6,81 @@
 
 ## Context and Problem Statement
 
-The history view (#89) graphs a reading and its target over a chosen range, with the current, average, minimum, and maximum. Today the printer service keeps recent readings in memory. A restart loses them, and they don't reach back as far as the view's longer ranges.
-
-ADR 0001 says the workshop screen does not read the service telemetry store. ADR 0007 says raw printer payloads are not stored as the workshop history. The design mandates say a finished job does not keep a temperature sample for every second. Where should the printer service keep readings for the history view, and in what form?
+The printer history view (#89) graphs a reading and its target over a chosen range. Filament needs storage climate and dryer power readings. Automations may use the same measurements. How can these apps share readings without each collecting, storing and pruning its own copy?
 
 ## Decision Drivers
 
-- The graph has to cover the view's longest range and survive a restart of the service.
-- The workshop screen does not read the service telemetry store (ADR 0001).
-- Prism3D stores its own description of a printer, not the printer's payload (ADR 0007).
-- A graph shows a few hundred points, so samples much finer than that add storage without adding detail.
-- The service should not gain a second database or a new store to run.
+- Graphs must cover their longest range and survive a restart. They need a few hundred points, not every poll.
+- A detector may need a brief outage or a change that would disappear when averaging points for a graph.
+- Workshop history must work with [OpenTelemetry export](0001-runtime-baseline.md#operational-telemetry) disabled or unavailable.
+- An installation should need neither a time-series store per app nor a separate server to operate.
 
 ## Considered Options
 
-- Keep readings in memory, as today
-- Sample Prism3D's readings into Postgres at a fixed interval, and prune them past a retention period
-- Store every poll in Postgres
-- Keep readings in a time-series store, such as TimescaleDB or Prometheus
-- Read the service's OpenTelemetry metrics
+- One in-process Observations module with its own database
+- A shared library with a time-series store in each app
+- A dedicated time-series server or external observability backend
 
 ## Decision Outcome
 
-Chosen option: "Sample Prism3D's readings into Postgres at a fixed interval, and prune them past a retention period", because it covers every range the view offers, survives a restart, and uses the database the service already has.
+Register **Observations** once per installation. It is a [Rust backend module](0010-running-services.md#the-services), not a frontend app, standalone product, broker or observability platform. It alone reads, writes, migrates and prunes one time-series database, SQLite by default or Postgres by opt-in under [ADR 0007](0007-schema-migrations.md). Sharing the capability does not mean sharing tables or connections.
 
-- **What is kept:** Prism3D's own readings, not the printer's payload:
-  - each heater's temperature and target, keyed as the card names it: a toolhead's label, `nozzle`, `bed`, or `chamber`;
-  - each fan's speed, keyed `fan:` and the fan's label.
+### Recording and reading observations
 
-  Another reading the card shows as a tile can join under the same rules.
-- **Where:** the printer service writes and reads them in its own Postgres schema. The screen gets them through the service's history API, never from the telemetry store.
-- **How often:** one sample per interval for each connected printer, whatever it is doing. The sample is the reading at that time. The printer service sets the interval: coarse enough that a printer's samples stay far below one per poll, and fine enough that the view's shortest range still holds enough samples to draw a line.
-- **Gaps:** no sample is written while a printer is unreachable. Where samples are further apart than a few intervals, the graph breaks its line.
-- **How long:** the printer service sets the retention period, at least as long as the view's longest range, and deletes older samples. Removing a printer deletes its samples.
-- **Jobs:** samples are not part of a job's record. A job keeps its events (ADR 0007), and the history view finds a job's stretch of samples by its start and end.
-- **Summaries:** the current value is the newest sample. The average, minimum, and maximum are worked out from every sample in the range before the points are averaged down for the graph.
+- Machines and [device providers](0011-settings.md#device-providers) submit normalized measurements through a versioned in-process contract. They keep their connections. Observations never polls a printer or controls a device.
+- Identify a series by stable source, source generation, device and capability or channel, not its display label. Preserve observation time, unit, quality and availability. Keep a target distinct from a measured value. Do not store raw protocol payloads.
+- Store a reading once even if several apps use it. The consuming module owns the binding, including its revision and effective interval. Rebinding a dryer must not attribute the old meter's readings to its replacement.
+- The contract offers the latest reading with freshness, time ranges, summaries and ordered catch-up. Restrict reads and change notices to authorized resources and intervals. A series ID is not permission to read it.
+- Announce committed changes through [native notifications](0010-running-services.md#events-between-apps). A missed notice is recoverable from the owner. Unavailable is not zero, and a stale reading is not evidence that a machine is ready.
+
+### Graphs and retention
+
+Observations owns sampling, aggregation, downsampling and retention by series. Choose an interval fine enough for the shortest view and keep history at least as long as the longest supported range. Prune older graph samples. Keep one point per interval for a connected printer, whether printing or idle. Do not invent values while disconnected. Break the line at outages and gaps longer than a few intervals.
+
+The printer history API stays with Machines. It checks access and requests the relevant series and time range from Observations. Preserve the card's heater keys (toolhead label, `nozzle`, `bed`, `chamber`) and fan keys (`fan:` plus label). The current value is the newest sample, with its age. Compute average, minimum and maximum from all valid samples in the range before reducing points for display.
+
+A job keeps its events, not a second copy of the series. Machines uses the job's start and end to query history. Removing a printer clears its own samples without deleting its jobs or another resource's history from a shared meter.
+
+### Inputs to automations
+
+Graph samples are not a recovery log. When an automation needs finer detail, Observations preserves the ordered inputs it needs, including outages, with stable identities and a bounded recovery window. Downsampling or clearing a graph must not silently discard pending inputs. If required inputs are no longer available, report a gap rather than reconstructing them from averages.
+
+For example, [Filament](0028-drying-sessions.md) reads dryer power changes and outages, not graph points. It commits its detector state, cursor, sessions and spool participation in its own database. Pruning the readings later does not remove those records. Observations neither interprets a drying cycle nor owns any resulting business action.
 
 ### Consequences
 
-- Good, because the history view's ranges are covered, and a restart doesn't lose them.
-- Good, because no new store is run, and the telemetry store stays out of the screen.
-- Good, because the size is bounded by the interval, the retention period, and the number of readings.
-- Bad, because a spike shorter than the interval may not show.
-- Bad, because the in-memory history goes, and with it the finer samples it keeps during a print.
+- One measurement can serve several authorized views and rules without several ingestion pipelines.
+- Observations adds one database to back up. A failure affects all dependent histories. Surface missing coverage and reconcile after recovery; do not fall back to an app-local history or an external telemetry store.
+- A spike shorter than a graph interval may not appear on the graph.
 
 ### Confirmation
 
-- History is read from a Postgres table that holds Prism3D's series keys, values, and targets, with no column for a printer's payload.
-- No sample is older than the retention period, and no printer has two samples in the same interval.
-- The retention period is at least the view's longest range, and the interval leaves the shortest range enough samples to draw a line.
-- The screen's history requests go to the printer service, not to the telemetry store.
-- Review rejects storing every poll, keeping samples without pruning them, and storing a printer's raw payload as history.
+- Test on SQLite and Postgres, bundled and standalone, with no collector. Prove two consumers can use one series without duplicating it or exposing unauthorized history.
+- Check sampling intervals, gaps, targets, summaries before downsampling, retention, printer removal and meter rebinding.
+- Interrupt delivery during a drying cycle. Replay from the committed cursor and check that an outage survives graph aggregation, the session is recorded once and expired inputs require review.
+- Reject per-app time-series databases, cross-module queries, unbounded raw polls and workshop features that read from an observability backend.
 
 ## Pros and Cons of the Options
 
-### Keep readings in memory, as today
+### One Observations module
 
-- Good, because it needs no schema and costs nothing to write.
-- Bad, because a restart loses the history.
-- Bad, because holding the longest range in memory grows with every printer.
+One owner can enforce consistent quality, access and retention rules across sources. Consumers must agree on a contract that covers both graph resolution and recovery needs.
 
-### Sample Prism3D's readings into Postgres at a fixed interval, and prune them past a retention period
+### Shared library with storage in each app
 
-- Good, because it fills every range and survives a restart.
-- Good, because Postgres is already run, backed up, and migrated with SQLx (ADR 0007).
-- Bad, because the service writes samples for every printer and prunes old ones.
+This shares code but still duplicates storage, migrations and pruning. Two consumers of the same meter could retain different accounts of an outage.
 
-### Store every poll in Postgres
+### Dedicated server or external observability backend
 
-- Good, because nothing between polls is lost.
-- Bad, because it writes many more rows than a graph can show.
-- Bad, because it goes against the mandate that a job does not keep a sample for every second.
-
-### Keep readings in a time-series store, such as TimescaleDB or Prometheus
-
-- Good, because such a store is built for this, with downsampling and retention.
-- Bad, because it is another store, or a Postgres extension, to run, back up, and upgrade on every install, including Docker Compose (ADR 0006).
-
-### Read the service's OpenTelemetry metrics
-
-- Good, because the service may already emit them.
-- Bad, because ADR 0001 says the workshop screen does not read the telemetry store, and an install without one would have no history.
+A specialized server offers time-series queries but adds infrastructure to every installation. An operator's monitoring system is optional and may drop or expire data independently of workshop needs. Neither is required for workshop history.
 
 ## More Information
 
-- #89 sets out the history view and its ranges.
-- ADR 0001, ADR 0006, and ADR 0007 set the stores this decision uses.
-- Look at this again if samples start to cost real storage, or if a graph needs detail finer than the interval.
+- [#89](https://github.com/burdick-dev/prism3d/issues/89) sets out the printer history view. [ADR 0020](0020-server-data-and-change-stream.md#the-workshops-stream) describes its browser notifications.
+- [ADR 0010](0010-running-services.md#when-an-app-is-absent-or-restored) covers recovery across module databases.
 
 ## Amendments
 
-Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
+While this record is proposed, edit it in place. Once accepted, follow the [amendment rules](README.md#immutable-once-accepted).
 
 None.

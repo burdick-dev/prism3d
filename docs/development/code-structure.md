@@ -28,18 +28,21 @@ apps/
   filament/     service/   web/
   projects/     service/   web/
   production/   service/   web/
+  automations/             web/
   settings/                web/
 host/           service/   web/      sign-in, configuration, the shell
+observations/   service/             workshop time series
 shared/                              code more than one app uses
 ```
 
 - An app's server code and web code sit together under its folder. Settings has screens only.
-- `host/` is the piece every release includes.
+- `host/` contains the common host and the release entry points. Only the entry points link the selected backend implementations and register them together ([ADR 0003](../adr/0003-compile-time-crates.md)). Keep domain logic out of that wiring.
+- `observations/service/` owns the installation's [measurement history](../adr/0013-sampled-readings.md) and its migrations. Apps use the contract in `shared/contracts`, not a copy of the storage code.
 - `shared/` holds what more than one app uses: the web runtime, design tokens, contract definitions and their stand-ins, the filament rules library, and test helpers.
 - Nothing under one app's folder is imported by another app. Code two apps need moves to `shared/`, or is reached through a contract.
 - `e2e/`, `scripts/`, `docker/` and `docs/` stay at the root. `e2e/` covers what crosses apps.
 
-The code is not in this layout yet. Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/issues/564) moves the code it touches, and updates the size budget, coverage paths and CI job selection that name the old paths. There is no separate move of everything at once. The sections below this one describe the code where it is today.
+The code is not in this layout yet. Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/issues/564) moves the code it touches, and updates the size budget, coverage paths and CI job selection that name the old paths. There is no separate move of everything at once.
 
 ### Where today's crates go
 
@@ -48,18 +51,19 @@ The code is not in this layout yet. Each restructuring issue under [#564](https:
 | `crates/prism3d`: `printers`, `prusa`, `jpeg`, and the printer power bindings in `home_assistant` | `apps/printers/service` | `printer-service` |
 | `crates/prism3d`: `app`, `pages` | `host/service` | `prism3d-host` |
 | `crates/home-assistant` | `host/service` | part of `prism3d-host` |
-| `crates/prism3d`: `production` | `apps/production/service` | Not decided |
+| `crates/prism3d`: `production` | `apps/production/service` | Production library |
 | `crates/identity` | `host/service` | part of `prism3d-host` |
 | `crates/ai` | `host/service` | part of `prism3d-host` |
 | `crates/filament-service` | `apps/filament/service` | `filament-service` |
 | `crates/filament` | `shared/filament` | `filament` |
 | `crates/project-service`, without the plate-preparation code [#568](https://github.com/burdick-dev/prism3d/issues/568) identifies | `apps/projects/service` | `project-service` |
-| `crates/project-service`: that plate-preparation code | `apps/production/service` | Not decided |
+| `crates/project-service`: that plate-preparation code | `apps/production/service` | same Production library |
 | `crates/test-support` | `shared/test-support` | `test-support` |
 | What one service offers another, and the stand-ins tests use for it | `shared/contracts` | `prism3d-contracts` |
 
-- `prism3d` stops being a program. It names the full release.
-- Production's code goes to `apps/production/service` however it ends up running. Whether it is a crate, a program or a service of its own is not decided ([ADR 0010](../adr/0010-running-services.md)), so it has no member name yet.
+- Each release builds one application executable. The service entries above are independently testable libraries, not processes. A module receives the contracts it needs, never another module's database pool.
+- The printer service implements [Machines](../adr/0010-running-services.md#machines-and-capabilities). The app folder and product still use **Printers**. Model equipment identity and availability once, not once per process it can perform.
+- Production runs inside the full bundle. [#569](https://github.com/burdick-dev/prism3d/issues/569) names its Cargo member and implements its [module boundary](../adr/0010-running-services.md#the-services).
 - `designs` in `crates/project-service` is My Designs. It stays with the project service until its ownership is decided ([ADR 0023](../adr/0023-project-app.md#personal-work-is-not-project-membership)).
 - What a service needs in order to trust the caller the host verified is a contract, so it moves from `crates/identity` to `shared/contracts`.
 
@@ -67,10 +71,11 @@ The code is not in this layout yet. Each restructuring issue under [#564](https:
 
 | Today | Goes to | Web member |
 | --- | --- | --- |
-| `web/src/workshop/` | `apps/printers/web` | `@prism3d/printers` |
+| `web/src/workshop/`, `web/src/overlays/`, `web/src/timelapses/` | `apps/printers/web` | `@prism3d/printers` |
 | `web/src/filament/`, `web/filament/` | `apps/filament/web` | `@prism3d/filament` |
 | `web/src/projects/`, `web/projects/` | `apps/projects/web` | `@prism3d/projects` |
 | Production's screens, which [#572](https://github.com/burdick-dev/prism3d/issues/572) builds | `apps/production/web` | `@prism3d/production` |
+| [Automations](../adr/0010-running-services.md#user-defined-automations) editor, preview and run history | `apps/automations/web` | `@prism3d/automations` |
 | `web/src/settings/`: the page and the common sections | `apps/settings/web` | `@prism3d/settings` |
 | `web/src/settings/`: a section one app contributes, such as `projects/` or `spoolman/` | that app's `web` folder | that app's member |
 | `web/src/sign-in/`, `brand/`, `App.tsx`, `main.tsx`, `access.tsx`, the `shell*` and `sidebar-*` files | `host/web` | `@prism3d/host` |
@@ -105,33 +110,18 @@ Inside `printers`:
 
 ## Web screens
 
-A screen gets a folder named for what it shows. The workshop screen is the example:
+Apply the [element model](../adr/0008-frontend-composition.md#element-app-and-release) as each app moves from [today's web folders](#where-todays-web-folders-go). Each app's `web/` owns its build, manifest, pages, elements and tests. It must build and run in a bare host without the shell or another app.
 
-| Folder | Holds |
-| --- | --- |
-| `workshop/` | `screen.tsx`, which chooses the view and connects the hooks to the parts, and `workshop.tsx`, the printer list. |
-| `workshop/data/` | Types, pure helpers, requests, and hooks: `use-printers` polls the list, `use-models` reads the models, `use-one-at-a-time` runs one write at a time, and `printer-api` turns each write into the outcome a person sees. Nothing here renders. |
-| `workshop/card/` | The printer card and its sections, with their styles. |
-| `workshop/forms/` | The add and edit forms, the model picker, and the printer types. |
-| `workshop/dialogs/` | The remove and stop dialogs. |
+A page is a thin layout. It chooses and places elements, passes route values and responds to navigation events. It does not fetch a list, distribute records to children or manage their writes. A list that needs data is itself an element.
 
-The filament app is a second build from the same `web/src` ([ADR 0008](../adr/0008-frontend-composition.md)). Its page is `web/filament/index.html`, whose one-line `entry.ts` loads `filament/main.tsx`, because the dev server serves only that folder. `web/vite.filament.config.ts` builds it to `web/dist-filament`. It uses the shell, tokens and parts the workshop uses:
+Give each Lit element a folder named for its job. Keep together:
 
-| Folder | Holds |
-| --- | --- |
-| `filament/` | `main.tsx`, the entry; `app.tsx`, which chooses the page from the address; and the parts every page uses: the section chips, the credit, links, swatches and the meter that shows what is left of a spool. |
-| `filament/data/` | The catalog's and your spools' types and requests, how their values read, the page's address, and the hooks that load each page. Nothing here renders. |
-| `filament/catalog/` | The catalog: search, filters and cards. |
-| `filament/filament-page/` | A filament's page: its colors, print settings and sizes. |
-| `filament/my-spools/` | My spools: your spools grouped by filament, their counts, search and filters, and the Used up view. |
-| `filament/add-spool/` | Add a spool: the form for one catalog color, and what it sends. |
-| `filament/import/` | Import spools: a Spoolman or 3D Filament Profiles export in four steps, File, Filaments, Places, and Check and import, with the choices kept between steps until Import. |
-| `filament/spool-page/` | One spool, by the code on its label: its weight, where it is, what it cost and its history; updating its weight, editing it, its holder, moving it and finishing with it. |
-| `filament/places/` | Places: storage with the boxes inside it, dryers, and each printer's AMS units and external holders with the spools in each; adding, editing, deleting and ordering places; and One place, My spools for one place. |
+- Its unique app-prefixed tag, attributes for IDs and simple values, properties for richer inputs and DOM events for outcomes. Do not expose another element's internals.
+- Its data needs, rendering and behavior. Read and write through the [shared runtime](../adr/0020-server-data-and-change-stream.md#reading-and-writing). Share resource definitions within the owning app. Use a Lit reactive controller to release subscriptions when the element disconnects or changes records.
+- Its light DOM stylesheet, [loaded before the module](../adr/0008-frontend-composition.md#loading-a-published-element) from the URL in the app manifest, not Lit `static styles`. Use shared tokens and keep IDs unique across instances. Qualify selectors with the tag and target only owned classes or direct children. A broad descendant selector can restyle a nested element. Only shared rules belong in `styles.css`.
+- Its [component tests](testing.md#web-component-tests) and fixtures in `__tests__/` beside the code. Shared DOM setup, fake API and accessibility helpers live in `web/src/__tests__/` today.
 
-Across the web app, tests live in a `__tests__` folder beside the code they cover, such as `workshop/card/__tests__/` or `sign-in/__tests__/`. Helpers every test uses (the DOM setup, the fake API, and accessibility queries) sit in `web/src/__tests__/`. Tests of the whole screen live in `workshop/__tests__/`, one file for each thing a person does there: the list, adding, editing, and controls. Shared fixtures and fake-API helpers sit in the same `__tests__` folder; they are not tests themselves and do not count towards coverage.
-
-A part's styles sit with the part and are imported by it. `styles.css` holds only what the whole app shares.
+For example, Filament publishes its spool element in its manifest. A printer card asks the runtime to load that tag and passes a spool code. The card neither reads the spool nor imports Filament. The element and its CSS, data access and tests stay in Filament, not `shared/`.
 
 ## What review rejects
 
@@ -142,7 +132,9 @@ A part's styles sit with the part and are imported by it. `styles.css` holds onl
 - A module or component with two jobs. If describing what it owns needs "and" between unrelated things, it is two modules.
 - A new `match` on the protocol outside `printers/protocol.rs`.
 - A 500 returned without going through `ApiError`, which means it is not logged.
-- A web screen component that fetches, polls, and renders. Data loading belongs in a hook or a request module, and the component renders.
+- A page that loads or caches data, or an element that needs a page hook, the shell or the Settings screens to work.
+- Reaching into another element's markup, state or implementation modules, or copying a published element into its consumer.
+- A shadow root, element styles that affect unrelated controls, or a private request cache or change stream per element.
 - Copying a helper instead of moving it somewhere both callers can use it.
 
 ## Why

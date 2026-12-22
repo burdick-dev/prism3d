@@ -192,6 +192,31 @@ fn download_path(project: &Value) -> String {
 }
 
 #[tokio::test]
+async fn a_folder_that_already_holds_other_files_is_not_taken_over_as_a_storage_root() {
+    let root = tempdir().await;
+    let path = tokio::fs::canonicalize(root.path()).await.unwrap();
+    tokio::fs::write(path.join("holiday.jpg"), b"not ours")
+        .await
+        .unwrap();
+    let storage = Rustfs::start().await;
+    let roots = json!({"NAS":path});
+    let api = Api::start(storage.config_with_roots(&storage.server.endpoint, roots)).await;
+    let profile = Uuid::new_v4();
+    let initial = read(&api, profile).await;
+    let add = json!({
+        "action":"add_filesystem","root":"NAS","name":"Archive","revision":initial["revision"]
+    });
+    save(&api, Some(profile), add, 422).await;
+    let mut entries = tokio::fs::read_dir(&path).await.unwrap();
+    let only = entries.next_entry().await.unwrap().unwrap();
+    assert_eq!(only.file_name(), "holiday.jpg");
+    assert!(entries.next_entry().await.unwrap().is_none());
+    let after = read(&api, profile).await;
+    assert_eq!(after["locations"], initial["locations"]);
+    assert_eq!(after["roots"], json!(["NAS"]));
+}
+
+#[tokio::test]
 async fn filesystem_roots_are_allowlisted_stay_private_and_removed_ids_never_retarget() {
     let root = tempdir().await;
     let mounts = tokio::fs::canonicalize(root.path()).await.unwrap();

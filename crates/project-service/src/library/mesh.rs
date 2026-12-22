@@ -45,7 +45,7 @@ pub(super) async fn preview(
         Ok::<_, ApiError>((links, model))
     })
     .await
-    .map_err(|_elapsed| ApiError::storage("time out reading mesh"))??;
+    .map_err(ApiError::storage_cause("time out reading mesh"))??;
     let bytes = with_codec(lease, move || {
         xml::check_links(&links.decode()?, &path).map_err(|_invalid| unsupported())?;
         model::preview(&model.decode()?).map_err(|_invalid| unsupported())

@@ -164,7 +164,7 @@ impl Cleanup {
         if let Backend::Filesystem(folder) = backend {
             timeout(SWEEP_TIMEOUT, folder.sweep())
                 .await
-                .map_err(|_elapsed| ApiError::storage("time out removing partial files"))??;
+                .map_err(ApiError::storage_cause("time out removing partial files"))??;
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         drop(backend);

@@ -126,7 +126,7 @@ pub(super) async fn attach(
         plan.copy(&mut tx, &state, profile.0, &lease),
     )
     .await
-    .map_err(|_elapsed| ApiError::storage("time out copying artifact"))?;
+    .map_err(ApiError::storage_cause("time out copying artifact"))?;
     // A concurrent commit may have changed the generation. Check the receipt
     // again under the same locks as a grouped import, after all storage I/O.
     store::writer_location(&mut *tx, profile.0, plan.project_id, true).await?;

@@ -195,7 +195,7 @@ pub(super) async fn start(
     let lease = state.begin_transfer()?;
     let result = tokio::time::timeout(STORAGE_TIMEOUT, request.stage(&mut tx, &state, &lease))
         .await
-        .map_err(|_elapsed| ApiError::storage("time out copying revision"))?;
+        .map_err(ApiError::storage_cause("time out copying revision"))?;
     // A concurrent retry may have advanced the reviewed generation.
     if result.is_ok() {
         request.lock_projects(&mut tx).await?;

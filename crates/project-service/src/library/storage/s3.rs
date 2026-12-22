@@ -366,3 +366,21 @@ fn compressed_size(response: &GetObjectOutput) -> Result<Option<u64>, ApiError> 
 fn object_key(key: BlobKey) -> String {
     format!("parts/sha256/{key}")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{GetObjectOutput, compressed_size};
+    use crate::library::STORAGE_UNAVAILABLE;
+
+    #[test]
+    fn a_reply_with_a_negative_length_is_a_storage_failure_not_an_unbounded_part() {
+        let reply = |length| {
+            GetObjectOutput::builder()
+                .set_content_length(length)
+                .build()
+        };
+        assert_eq!(compressed_size(&reply(Some(-1))), Err(STORAGE_UNAVAILABLE));
+        assert_eq!(compressed_size(&reply(Some(7))), Ok(Some(7)));
+        assert_eq!(compressed_size(&reply(None)), Ok(None));
+    }
+}

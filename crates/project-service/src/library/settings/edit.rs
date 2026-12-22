@@ -140,7 +140,7 @@ async fn prepare(update: Update, state: &Library, registry: &Registry) -> Result
             prepare_folder(state, registry, name(label)?, root),
         )
         .await
-        .map_err(|_elapsed| invalid_root())?,
+        .or(Err(invalid_root()))?,
         Update::Rotate {
             id,
             access_key_id,

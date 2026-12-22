@@ -156,7 +156,7 @@ pub(super) async fn save(
     let leftovers = cleanup::expect(&state.pool, binding.0, [save.file]).await?;
     timeout(STORAGE_TIMEOUT, save.file.store(&backend, &lease))
         .await
-        .map_err(|_elapsed| ApiError::storage("time out storing project file"))??;
+        .map_err(ApiError::storage_cause("time out storing project file"))??;
     // Only hold project and membership locks while publishing. A move or
     // permission change during transfer must not strand a committed revision.
     let current = store::writer_location(&mut *tx, profile.0, project, true).await?;

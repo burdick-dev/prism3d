@@ -179,7 +179,7 @@ impl WebSearch {
         let response = request(&terms)?
             .send()
             .await
-            .map_err(|_transport_error| Failure::Unavailable)?;
+            .or(Err(Failure::Unavailable))?;
         let bytes = read_response(provider, response).await?;
         normalize(provider, &bytes, domains, page, engines)
     }
@@ -280,11 +280,7 @@ async fn read_response(provider: Provider, mut response: Response) -> Result<Vec
         _ => return Err(Failure::UnexpectedReply),
     }
     let mut bytes = Vec::new();
-    while let Some(part) = response
-        .chunk()
-        .await
-        .map_err(|_transport_error| Failure::Unavailable)?
-    {
+    while let Some(part) = response.chunk().await.or(Err(Failure::Unavailable))? {
         if bytes.len() + part.len() > MAX_REPLY {
             return Err(Failure::UnexpectedReply);
         }

@@ -14,6 +14,10 @@ const PACKAGING: &[(&str, &[u8])] = &[
 ];
 
 fn archive(parts: &[(&str, &[u8])]) -> Cursor<Vec<u8>> {
+    writer(parts).finish().unwrap()
+}
+
+fn writer(parts: &[(&str, &[u8])]) -> ZipWriter<Cursor<Vec<u8>>> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     zip.add_directory("Metadata/", SimpleFileOptions::default())
         .unwrap();
@@ -21,7 +25,21 @@ fn archive(parts: &[(&str, &[u8])]) -> Cursor<Vec<u8>> {
         zip.start_file(*name, SimpleFileOptions::default()).unwrap();
         zip.write_all(content).unwrap();
     }
-    zip.finish().unwrap()
+    zip
+}
+
+/// `ZipWriter` refuses to repeat a name, so rename an entry in the finished
+/// archive: once in its own header and once in the central directory.
+fn renamed(archive: Cursor<Vec<u8>>, from: &[u8], to: &[u8]) -> Cursor<Vec<u8>> {
+    let mut bytes = archive.into_inner();
+    let found: Vec<usize> = (0..bytes.len())
+        .filter(|at| bytes[*at..].starts_with(from))
+        .collect();
+    assert_eq!((found.len(), from.len()), (2, to.len()));
+    for at in found {
+        bytes[at..at + to.len()].copy_from_slice(to);
+    }
+    Cursor::new(bytes)
 }
 
 #[test]
@@ -141,6 +159,31 @@ fn rejects_bad_paths_ambiguous_names_and_missing_model_parts() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn an_archive_that_lists_the_same_path_twice_is_refused() {
+    let parts = &[
+        (MODEL, b"model".as_slice()),
+        ("Metadata/first.txt", b"one"),
+        ("Metadata/again.txt", b"two"),
+    ];
+    let repeated = renamed(archive(parts), b"Metadata/again.txt", b"Metadata/first.txt");
+    assert!(matches!(
+        stage(repeated, Limits::default()),
+        Err(Error::Invalid(Defect::DuplicatePath))
+    ));
+}
+
+#[test]
+fn an_archive_whose_entries_share_the_same_bytes_is_refused() {
+    let mut zip = writer(&[(MODEL, b"model")]);
+    zip.shallow_copy_file(MODEL, "3D/Objects/copy.model")
+        .unwrap();
+    assert!(matches!(
+        stage(zip.finish().unwrap(), Limits::default()),
+        Err(Error::Invalid(Defect::OverlappingEntries))
+    ));
 }
 
 #[test]

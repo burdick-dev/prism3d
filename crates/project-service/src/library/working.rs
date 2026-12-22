@@ -193,7 +193,9 @@ async fn refresh(
     };
     timeout(STORAGE_TIMEOUT, publish(state, id, writer, lease, incoming))
         .await
-        .map_err(|_elapsed| ApiError::storage("time out preparing working directory"))?
+        .map_err(ApiError::storage_cause(
+            "time out preparing working directory",
+        ))?
 }
 
 #[derive(sqlx::FromRow)]

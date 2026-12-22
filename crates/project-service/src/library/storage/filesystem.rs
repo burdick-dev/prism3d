@@ -287,7 +287,7 @@ impl Root {
 mod tests {
     use std::io::{self, Read};
 
-    use super::{Root, VerificationBudget};
+    use super::{MARKER, Root, VerificationBudget};
 
     #[test]
     fn a_root_read_accepts_a_leaf_but_not_a_nested_path() {
@@ -296,6 +296,16 @@ mod tests {
         std::fs::create_dir(dir.path().join("folder")).unwrap();
         std::fs::write(dir.path().join("folder/item"), b"nested").unwrap();
         assert!(root.file("folder/item").is_err());
+    }
+
+    #[test]
+    fn a_marker_that_is_not_an_identifier_makes_the_root_unusable_instead_of_new() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Root::open(&dir.path().canonicalize().unwrap()).unwrap();
+        assert_eq!(root.marker().map_err(|error| error.kind()), Ok(None));
+        std::fs::write(dir.path().join(MARKER), "z".repeat(36)).unwrap();
+        let unreadable = root.marker().map_err(|error| error.kind());
+        assert_eq!(unreadable, Err(io::ErrorKind::InvalidData));
     }
 
     #[test]

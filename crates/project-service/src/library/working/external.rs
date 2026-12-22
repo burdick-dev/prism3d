@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::{ApiError, Library, ProjectPath, Publication, Working, manifest::Manifest};
 use crate::Profile;
 use crate::library::{
-    STORAGE_TIMEOUT, files, files::Saved, original::StagedFile, policies, settings,
+    STORAGE_TIMEOUT, files, files::Saved, original::StagedFile, policies, settings, slots,
     storage::Observed, store, with_codec,
 };
 use compare::{Change, Kind, Tracked};
@@ -58,6 +58,11 @@ pub(super) fn baseline(document: &[u8]) -> Result<Baseline, ApiError> {
         .map_err(ApiError::internal_cause("read working directory receipt"))
 }
 
+const SCANS_BUSY: ApiError = ApiError(
+    StatusCode::SERVICE_UNAVAILABLE,
+    "Working directory scans are busy. Try again shortly.",
+);
+
 pub(super) fn stale() -> ApiError {
     ApiError(
         StatusCode::CONFLICT,
@@ -65,9 +70,7 @@ pub(super) fn stale() -> ApiError {
     )
 }
 
-fn unavailable() -> ApiError {
-    ApiError::storage("time out scanning working directory")
-}
+const TIMED_OUT: &str = "time out scanning working directory";
 
 pub(in crate::library) async fn scan(
     State(state): State<Library>,
@@ -79,7 +82,7 @@ pub(in crate::library) async fn scan(
     let Json(_) = body.map_err(|_rejection| ApiError::invalid("Send an empty JSON object."))?;
     timeout(STORAGE_TIMEOUT, inspect(&state, profile.0, id, None))
         .await
-        .map_err(|_elapsed| unavailable())?
+        .map_err(ApiError::storage_cause(TIMED_OUT))?
         .map(|review| Json(review.scan))
 }
 
@@ -96,7 +99,7 @@ pub(in crate::library) async fn apply(
         inspect(&state, profile.0, id, Some(&request)),
     )
     .await
-    .map_err(|_elapsed| unavailable())??;
+    .map_err(ApiError::storage_cause(TIMED_OUT))??;
     review.accept(&state, profile.0, request).await.map(Json)
 }
 
@@ -136,17 +139,7 @@ async fn inspect(
     }
     let lease = match request {
         Some(_) => state.begin_transfer()?,
-        None => state
-            .scan_slots
-            .clone()
-            .try_acquire_owned()
-            .map(std::sync::Arc::new)
-            .map_err(|_no_permits| {
-                ApiError(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "Working directory scans are busy. Try again shortly.",
-                )
-            })?,
+        None => slots::take(&state.scan_slots, SCANS_BUSY)?,
     };
     settings::reserve(&mut tx, work.location_id).await?;
     let backend = settings::backend(&mut tx, state, work.location_id).await?;
@@ -321,7 +314,7 @@ impl Review {
                     backend.publish_working(&path, file, change.size, hash),
                 )
                 .await
-                .map_err(|_elapsed| unavailable())??;
+                .map_err(ApiError::storage_cause(TIMED_OUT))??;
                 self.tx.commit().await?;
                 return existing();
             }

@@ -90,7 +90,10 @@ pub(super) fn require_header(headers: &HeaderMap) -> Result<(), ApiError> {
 pub(super) async fn receive(multipart: Multipart, mode: Mode) -> Result<(Import, Source), Failure> {
     timeout(UPLOAD_TIMEOUT, parse(multipart, mode))
         .await
-        .map_err(|_elapsed| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out. Try again."))?
+        .or(Err(ApiError(
+            StatusCode::REQUEST_TIMEOUT,
+            "Upload timed out. Try again.",
+        )))?
 }
 
 struct Form {

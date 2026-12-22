@@ -15,6 +15,7 @@ mod original;
 mod policies;
 mod presentation;
 mod settings;
+mod slots;
 mod snapshots;
 mod storage;
 mod store;
@@ -87,16 +88,7 @@ struct Import {
 
 impl Library {
     fn begin_transfer(&self) -> Result<Lease, ApiError> {
-        self.slots
-            .clone()
-            .try_acquire_owned()
-            .map(Arc::new)
-            .map_err(|_no_permits| {
-                ApiError(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "Project transfers are busy. Try again shortly.",
-                )
-            })
+        slots::take(&self.slots, TRANSFERS_BUSY)
     }
 }
 
@@ -365,6 +357,10 @@ impl ApiError {
     }
 }
 
+const TRANSFERS_BUSY: ApiError = ApiError(
+    StatusCode::SERVICE_UNAVAILABLE,
+    "Project transfers are busy. Try again shortly.",
+);
 const STORAGE_UNAVAILABLE: ApiError = ApiError(
     StatusCode::SERVICE_UNAVAILABLE,
     "Project storage is unavailable. Check the storage location and try again.",
@@ -393,3 +389,6 @@ impl IntoResponse for ApiError {
         crate::json_error(self.0, self.1)
     }
 }
+
+#[cfg(test)]
+mod tests;

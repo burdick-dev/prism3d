@@ -188,15 +188,15 @@ pub(super) async fn cover(
         .ok_or_else(ApiError::not_found)?;
     let permit = tokio::time::timeout(COVER_TIMEOUT, state.cover_slots.clone().acquire_owned())
         .await
-        .map_err(|_elapsed| ApiError::storage("wait for project cover slot"))?
-        .map_err(|_closed| ApiError::internal("acquire project cover slot"))?;
+        .map_err(ApiError::storage_cause("wait for project cover slot"))?
+        .map_err(ApiError::internal_cause("acquire project cover slot"))?;
     let bucket = settings::reader(&state, project.location_id).await?;
     let bytes = tokio::time::timeout(
         COVER_TIMEOUT,
         bucket.read_small_part(cover.digest, MAX_COVER + MAX_COVER / 8),
     )
     .await
-    .map_err(|_elapsed| ApiError::storage("time out reading project cover"))??
+    .map_err(ApiError::storage_cause("time out reading project cover"))??
     .ok_or_else(|| ApiError::storage("check compressed cover size"))?;
     let image = with_codec(std::sync::Arc::new(permit), move || cover.decode(bytes)).await?;
     Ok((

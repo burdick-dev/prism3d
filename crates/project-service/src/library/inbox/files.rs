@@ -114,7 +114,7 @@ mod platform {
             worker::run(permit, "read Inbox", job).await?
         })
         .await
-        .map_err(|_elapsed| unavailable())?
+        .or(Err(unavailable()))?
     }
 
     struct Root {
@@ -248,7 +248,7 @@ mod platform {
         // without holding a filesystem worker or any open files while waiting.
         tokio::time::timeout_at(limit, tokio::time::sleep(SETTLE))
             .await
-            .map_err(|_elapsed| unavailable())?;
+            .or(Err(unavailable()))?;
         let root = path.to_owned();
         bounded(limit, move || scan.recheck(&root, maximum)).await
     }

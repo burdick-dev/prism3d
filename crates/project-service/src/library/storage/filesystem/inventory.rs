@@ -292,4 +292,23 @@ mod tests {
         drop(WORKERS.acquire().await.unwrap());
         assert!(run(&WORKERS, "next", || Ok(())).await.is_ok());
     }
+
+    // macOS refuses to create such a name, so only Linux can hold one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_name_that_is_not_utf8_fails_the_scan_instead_of_being_skipped_or_renamed() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let name = std::ffi::OsStr::from_bytes(b"caf\xe9.stl");
+        std::fs::write(dir.path().join(name), b"solid").unwrap();
+        let root = Root::open(&dir.path().canonicalize().unwrap()).unwrap();
+        let mut scan = Scan {
+            directory: "projects/bracket",
+            remaining: inventory::ENTRIES,
+            files: Vec::new(),
+        };
+        let refused = scan.visit(&root, "").map_err(|error| error.kind());
+        assert_eq!(refused, Err(ErrorKind::InvalidData));
+        assert_eq!(scan.files.len(), 0);
+    }
 }

@@ -1,4 +1,5 @@
 use super::model::preview;
+use super::xml::Invalid;
 
 const MESH: &str = r#"<object id="1"><mesh>
 <vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>
@@ -115,4 +116,44 @@ fn repeated_components_cannot_multiply_work_even_outside_the_build() {
         ));
     }
     assert!(preview(&model(&objects, ITEM)).is_err());
+}
+
+#[test]
+fn an_object_id_or_vertex_index_that_is_not_a_whole_number_is_refused() {
+    let valid = model(MESH, ITEM);
+    for (number, replacement) in [
+        ("id=\"1\"", "id=\"one\""),
+        ("id=\"1\"", "id=\"-1\""),
+        ("v3=\"2\"", "v3=\"two\""),
+        ("v3=\"2\"", "v3=\"2.0\""),
+    ] {
+        let invalid = valid.replace(number, replacement);
+        assert!(matches!(preview(&invalid), Err(Invalid)), "{replacement}");
+    }
+}
+
+#[test]
+fn an_attribute_with_an_undefined_entity_is_refused_even_when_nothing_reads_it() {
+    let named = MESH.replace("id=\"1\"", "id=\"1\" name=\"Bracket &amp; clip\"");
+    assert_eq!(positions(&model(&named, ITEM)).len(), 9);
+    let undefined = named.replace("&amp;", "&custom;");
+    assert!(matches!(preview(&model(&undefined, ITEM)), Err(Invalid)));
+}
+
+#[test]
+fn metadata_text_may_use_character_references_but_not_custom_or_malformed_ones() {
+    let with_title = |text: &str| {
+        let title = format!("<metadata name=\"Title\">{text}</metadata><resources>");
+        model(MESH, ITEM).replace("<resources>", &title)
+    };
+    for text in [
+        "Bracket &amp; clip",
+        "Bracket &#38; clip",
+        "Bracket &#x26; clip",
+    ] {
+        assert_eq!(positions(&with_title(text)).len(), 9, "{text}");
+    }
+    for text in ["Bracket &custom; clip", "Bracket &#xZZ; clip"] {
+        assert!(matches!(preview(&with_title(text)), Err(Invalid)), "{text}");
+    }
 }

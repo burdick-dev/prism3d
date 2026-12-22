@@ -171,11 +171,7 @@ impl Client {
 
 async fn bounded_body(mut response: reqwest::Response) -> Result<Vec<u8>, Failure> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_transport_error| Failure::Unavailable)?
-    {
+    while let Some(chunk) = response.chunk().await.or(Err(Failure::Unavailable))? {
         if bytes.len() + chunk.len() > MAX_REPLY {
             return Err(Failure::Unavailable);
         }
@@ -217,8 +213,6 @@ fn unexpired(expiry: i64) -> Result<i64, Failure> {
 }
 
 fn now() -> Result<i64, Failure> {
-    let elapsed = UNIX_EPOCH
-        .elapsed()
-        .map_err(|_clock_before_epoch| Failure::Unavailable)?;
+    let elapsed = UNIX_EPOCH.elapsed().or(Err(Failure::Unavailable))?;
     i64::try_from(elapsed.as_secs()).map_err(|_overflow| Failure::Unavailable)
 }

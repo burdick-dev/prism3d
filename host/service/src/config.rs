@@ -19,6 +19,9 @@ use sqlx::PgPool;
 pub enum StartupError {
     #[error("DATABASE_URL is required")]
     DatabaseUrl,
+    // Keep the existing diagnostic without retaining the non-Unicode URL or its credentials.
+    #[error("DATABASE_URL is required")]
+    DatabaseUrlEncoding,
     #[error("PRISM3D_SESSION_KEY must be base64 for at least 32 bytes")]
     SessionKey,
     #[error("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")]
@@ -54,7 +57,10 @@ impl BundleConfig {
     }
 
     fn read(lookup: impl Fn(&str) -> Result<String, env::VarError>) -> Result<Self, StartupError> {
-        let database_url = lookup("DATABASE_URL").map_err(|_| StartupError::DatabaseUrl)?;
+        let database_url = lookup("DATABASE_URL").map_err(|error| match error {
+            env::VarError::NotPresent => StartupError::DatabaseUrl,
+            env::VarError::NotUnicode(_) => StartupError::DatabaseUrlEncoding,
+        })?;
         let session_key = lookup("PRISM3D_SESSION_KEY")
             .ok()
             .as_deref()
@@ -198,6 +204,18 @@ mod tests {
         assert!(matches!(
             without("PRISM3D_PUBLIC_URL"),
             Err(StartupError::PublicUrl)
+        ));
+    }
+
+    #[test]
+    fn an_invalid_database_url_encoding_is_distinguished_from_an_absent_url() {
+        let settings = |name: &str| match name {
+            "DATABASE_URL" => Err(VarError::NotUnicode("fixture".into())),
+            _ => deployment(name),
+        };
+        assert!(matches!(
+            BundleConfig::read(settings),
+            Err(StartupError::DatabaseUrlEncoding)
         ));
     }
 

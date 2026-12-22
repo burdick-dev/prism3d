@@ -40,7 +40,7 @@ pub(super) use h264::Video;
 pub use http::routes;
 pub(super) use pieces::Feed;
 pub(super) use snapshot::allowed as allowed_snapshot;
-pub(super) use source::{Purpose, finish_frame, layer_frame, of_printer};
+pub(super) use source::{Purpose, finish_frame, fresh_frame, of_printer};
 
 /// How long a camera may take to answer, and to send its next frame, before it counts as
 /// unreachable.

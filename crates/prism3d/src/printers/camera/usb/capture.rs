@@ -66,8 +66,9 @@ async fn frames(
     let mut check = Some(verify);
     let mut buffer = BytesMut::new();
     let mut chunk = vec![0; 64 * 1024];
-    let mut deadline = Instant::now() + WAIT;
+    let mut started = Instant::now();
     loop {
+        let deadline = started + WAIT;
         let limit = chunk.len().min(MAX_FRAME - buffer.len());
         if limit == 0 {
             return Failure::Unsupported;
@@ -82,14 +83,15 @@ async fn frames(
         if !buffer[from..].windows(2).any(|pair| pair == [0xff, 0xd9]) {
             continue;
         }
+        let received = Instant::now();
         while let Some(bytes) = take_frame(&mut buffer) {
             if let Some(verify) = check.take()
                 && !timeout_at(deadline, verify).await.unwrap_or(false)
             {
                 return Failure::Unreachable;
             }
-            deadline = Instant::now() + WAIT;
-            feed.keep_still(Still::Jpeg(bytes.clone()));
+            feed.keep_since(started, Still::Jpeg(bytes.clone()));
+            started = received;
             feed.send(Piece::Frame { bytes, key: true }, Keep::After(0));
         }
     }

@@ -1,0 +1,255 @@
+.plate-check {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+.plate-check > header {
+  display: grid;
+  gap: 0.625rem;
+  color: var(--muted);
+}
+
+.plate-check > header p:first-child {
+  white-space: pre-wrap;
+}
+
+.plate-check a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.plate-check a:hover {
+  text-decoration: underline;
+}
+
+.plate-title,
+.plate-camera header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.plate-title h1 {
+  font: var(--type-page-title);
+  color: var(--ink);
+}
+
+.plate-title span {
+  font: var(--type-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.plate-check h2 {
+  font: var(--type-card-title);
+}
+
+.plate-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.plate-check :where(button:not(.plate-photo button), .plate-thumb span) {
+  border-radius: 0.625rem;
+  padding: 0.55rem 1rem;
+  font-weight: 600;
+  min-height: 2.5rem;
+}
+
+.plate-check button.secondary:enabled,
+.plate-thumb span {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.plate-check button:enabled:hover {
+  filter: brightness(0.93);
+}
+
+.plate-check > .plate-buttons button {
+  min-width: 7.8rem;
+}
+
+.plate-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.61fr) minmax(20rem, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.plate-side,
+.plate-camera,
+.plate-add,
+.plate-references,
+.plate-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+}
+
+.plate-camera {
+  padding-bottom: 3rem;
+}
+
+.plate-camera > div:last-child button {
+  min-width: 8.5rem;
+}
+
+.plate-camera fieldset {
+  gap: 0.375rem;
+}
+
+.plate-camera fieldset button {
+  padding-inline: 0.625rem;
+  min-width: 6rem;
+}
+
+.plate-side > div:empty {
+  display: none;
+}
+
+.plate-advisory,
+.plate-result {
+  padding: 1rem;
+  border-radius: 0.85rem;
+  background: var(--sunken);
+}
+
+.plate-advisory {
+  padding-block: 1.35rem;
+  font-weight: 600;
+}
+
+.plate-result[data-verdict="change"] {
+  background: color-mix(in srgb, var(--light-on) 18%, var(--surface));
+}
+
+.plate-result[data-verdict="change"] h2 {
+  color: var(--status-paused);
+}
+
+.plate-result[data-verdict="match"] {
+  background: color-mix(in srgb, var(--status-finished) 11%, var(--surface));
+}
+
+.plate-result[data-verdict="match"] h2 {
+  color: var(--status-finished);
+}
+
+.plate-result dl {
+  margin: 0.75rem 0 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.plate-result dl div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-weight: 600;
+}
+
+.plate-result dl div + div {
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.plate-result dd {
+  margin: 0;
+}
+
+.plate-add p,
+.plate-references p {
+  color: var(--muted);
+}
+
+.plate-add label {
+  display: grid;
+  gap: 0.375rem;
+  font-weight: 600;
+}
+
+.plate-add input[type="text"] {
+  width: 100%;
+  min-width: 0;
+  border-radius: 0.625rem;
+  border: 1px solid var(--field);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0.55rem 0.75rem;
+}
+
+.plate-add .plate-inspected {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+
+.plate-inspected input {
+  margin: 0;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
+}
+
+.plate-reference.dialog {
+  width: min(48rem, calc(100% - 2rem));
+}
+
+.plate-row,
+.plate-thumb {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.plate-row .plate-thumb {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 0;
+  color: inherit;
+  background: none;
+}
+
+.plate-thumb img {
+  width: min(40%, 5.625rem);
+  aspect-ratio: 8 / 5;
+  object-fit: contain;
+  background: var(--scrim);
+  border-radius: 0.5rem;
+}
+
+.plate-thumb span {
+  margin-left: auto;
+  min-width: 5rem;
+  text-align: center;
+}
+
+@container (width < 52rem) {
+  .plate-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (width < 23rem) {
+  .plate-camera fieldset button,
+  .plate-camera > div:last-child button,
+  .plate-check > .plate-buttons button {
+    padding-inline: 0.625rem;
+    min-width: 0;
+  }
+}

@@ -145,6 +145,19 @@ For MJPEG and USB cameras, Prism3D sends the latest available picture. For RTSP 
 
 If a limited video feed goes 12 seconds without displaying a new picture, **Waiting for a new frame…** identifies the last picture. The next picture restores live status automatically. If Prism3D can't load your camera settings, you can still open a feed in Cards or Compact at the last known rate, or Original if no rate is available. Choose **Try again** to reload your settings.
 
+### Check a build plate
+
+As a workshop Admin, choose **Printers → … → Plate check** on a shared printer. Use a fixed [shared camera or snapshot URL](#shared-camera-and-snapshot-urls), the built-in Bambu camera or a [USB camera](#usb-cameras-on-the-prism3d-host). A separate snapshot URL takes priority. A discovered stream alone or a personal Prusa Connect camera cannot supply reference photos.
+
+1. With the printer stopped, remove prints and debris, seat the plate and put the toolhead out of the way. Open **Calibration → Take new photo**.
+2. Drag the numbered corners just inside the plate, or focus a corner and use the arrow keys. Avoid clips and moving parts. **Save area** changes the outline without adding a photo.
+3. Inspect the whole plate in person and check that the picture shows it empty. Name the lighting condition, confirm the checkbox and choose **Add empty reference**. This saves both the photo and its outline. If the photo is too dark, washed out or featureless, adjust the light and retake it. Keep up to five references per printer. Use **View** to inspect a photo or **Remove** to delete it.
+4. Before printing, choose **Check plate → Check now**. Compare **Current**, **Reference** and **Changes**. Orange highlights show differences inside the outline, not identified objects. Investigate any warning and check again after removing debris.
+
+**Always inspect the bed in person.** Small, transparent or low-contrast objects can be missed. A frozen camera can repeat an old picture. If the view is dark, shifted or unavailable, restore the lighting and camera position and try again. Recalibrate after moving the camera or changing the plate. Changing the saved printer connection, camera, snapshot source or rotation can remove the calibration and its photos.
+
+The check runs only when requested. It never clears a plate, authorizes a start, releases a queue or pauses a job.
+
 ### Record and edit timelapses
 
 As a workshop Admin, open **Printers → Timelapses → Capture settings** or **Settings → Printers → Print history → Timelapse capture settings**. Recording is **Off** by default. Choose how to record each printer, then **Apply to new prints**. The change does not start a print or affect one already in progress.

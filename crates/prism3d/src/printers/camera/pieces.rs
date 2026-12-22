@@ -55,6 +55,8 @@ pub struct Feed {
 
 #[derive(Default)]
 pub(super) struct Latest {
+    /// Poll start for freshness checks, distinct from delivery time for rate-limited viewers.
+    started: Option<Instant>,
     pub picture: Option<(Instant, Still)>,
     pub failure: Option<Failure>,
 }
@@ -79,8 +81,16 @@ impl Feed {
 
     /// Keeps `still` as the newest picture a snapshot can be made from.
     pub fn keep_still(&self, still: Still) {
-        self.latest
-            .send_modify(|latest| latest.picture = Some((Instant::now(), still)));
+        self.keep_since(Instant::now(), still);
+    }
+
+    /// For a polled camera, the GET may have started before a fresh picture
+    /// was requested. Do not date that response by when decoding finished.
+    pub(super) fn keep_since(&self, started: Instant, still: Still) {
+        self.latest.send_modify(|latest| {
+            latest.started = Some(started);
+            latest.picture = Some((Instant::now(), still));
+        });
     }
 
     pub fn still(&self) -> Option<Still> {
@@ -104,8 +114,8 @@ impl Feed {
         loop {
             pictures.changed().await.ok()?;
             let latest = pictures.borrow_and_update();
-            if let Some((received, still)) = &latest.picture
-                && *received > triggered
+            if let Some((_, still)) = &latest.picture
+                && latest.started.is_some_and(|start| start > triggered)
             {
                 return Some(still.clone());
             }

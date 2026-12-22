@@ -1,7 +1,7 @@
 //! The screens. The built web app is served when it exists; otherwise a plain fallback page.
 
 use axum::Router;
-use axum::extract::{RawQuery, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::HeaderMap;
 use axum::response::Html;
 use axum::response::IntoResponse;
@@ -19,20 +19,33 @@ pub fn routes() -> Router<AppState> {
         .route("/", get(home))
         .route("/settings", get(settings))
         .route("/timelapses", get(timelapses))
+        .route("/plate-check/{id}", get(plate_check))
         .route("/overlay", get(overlay))
 }
 
 async fn timelapses(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    admin_page(&state, &headers, "/timelapses").await
+}
+
+async fn plate_check(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<uuid::Uuid>,
+) -> Response {
+    admin_page(&state, &headers, &format!("/plate-check/{id}")).await
+}
+
+async fn admin_page(state: &AppState, headers: &HeaderMap, path: &str) -> Response {
     use crate::permissions::{Access, current};
     use axum::http::StatusCode;
-    match current(&state, &headers).await {
+    match current(state, headers).await {
         Ok(Some(Access::Admin { .. })) => match &state.web_index {
             Some(index) => Html(index.to_string()).into_response(),
             None => StatusCode::NOT_FOUND.into_response(),
         },
         Ok(Some(Access::Member { .. })) => StatusCode::FORBIDDEN.into_response(),
-        Ok(_) => see_other("/login?next=/timelapses", None),
-        Err(error) => ApiError::internal("timelapse access", error).into_response(),
+        Ok(_) => see_other(&format!("/login?next={path}"), None),
+        Err(error) => ApiError::internal("admin page access", error).into_response(),
     }
 }
 

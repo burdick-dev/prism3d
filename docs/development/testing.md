@@ -97,6 +97,10 @@ A test must not talk to a live workshop.
 
 Before relying on Projects' 3MF part storage, [check round-trips with real MakerWorld and Printables files](3mf-round-trip.md).
 
+## Plate checks
+
+Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_check printer_photo_pages` for simulated JPEGs, reference storage, camera changes during capture, access checks and isolation from human clearance. Run `cd web && bun test src/workshop/plate-check` for the screen. In the [USB test-pattern sandbox](#usb-camera-check), run `e2e/plate-check.spec.ts` with `PRISM3D_E2E_USB_PATTERN=true` for keyboard and pointer calibration, saving, comparison and deletion. The moving test pattern exercises the relay, not real-world detection accuracy.
+
 ## Timelapse checks
 
 With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --test camera timelapse` for loopback FTPS listing and download, layer capture against a fake Moonraker printer, container inspection, retiming, audio, range requests, admin access and render cancellation. The installed-codec cases use generated video and sound; a run without those tools is not evidence of real encoding. `bun test src/timelapses` from `web/` covers the user controls.

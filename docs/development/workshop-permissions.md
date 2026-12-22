@@ -29,6 +29,8 @@ In **Settings → People**, Admins can invite Members and change access. `PUT /a
 
 Only Admins can issue, list or revoke [streaming overlay links](README.md#streaming-overlays). A link is not a workshop role. Even with sign-in required, it allows read-only access to the explicitly shared fields and optional camera of one shared printer. It grants no fleet access, personal camera access or commands.
 
+Only Admins can open [plate checks](README.md#advisory-plate-checks), capture or inspect reference photos, edit a detection area or request a comparison. The result is advisory and confers no clearance or start permission.
+
 Only Admins can configure [timelapses](README.md#timelapses), inspect recordings, review a Bambu file, play or download video, edit, cancel, retry and delete. These are saved workshop camera records, not live monitoring. An open workshop, a printer assignment or an overlay token grants no access to them.
 
 ## Printing without an approval step

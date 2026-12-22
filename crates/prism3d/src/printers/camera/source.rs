@@ -245,8 +245,8 @@ pub(in crate::printers) async fn finish_frame(
     Some((revision, cameras.snapshot(&source).await.ok()?))
 }
 
-/// Only a picture published after this layer was requested can represent it.
-pub(in crate::printers) async fn layer_frame(
+/// Layers and advisory checks must not use a picture held before the request.
+pub(in crate::printers) async fn fresh_frame(
     pool: &sqlx::PgPool,
     cameras: &Cameras,
     printer: Uuid,

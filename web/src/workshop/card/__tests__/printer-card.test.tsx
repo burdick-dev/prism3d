@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import userEvent from "@testing-library/user-event";
 import { render, screen } from "../../../__tests__/as-admin";
 import { coreOneModel, genericModel, printer } from "../../__tests__/fixtures";
 import { PrinterCard } from "../printer-card";
@@ -80,6 +81,13 @@ describe("a printer card", () => {
     expect(screen.queryByRole("button", { name: "Actions for U1" })).toBeNull();
     rerender(<PrinterCard printer={printer({ name: "U1" })} actions={actions()} />);
     expect(screen.getByRole("button", { name: "Actions for U1" })).toBeTruthy();
+  });
+
+  test("the admin menu opens this printer's advisory check separately from clearance", async () => {
+    const user = userEvent.setup();
+    render(<PrinterCard printer={printer({ name: "Atlas", id: "abc" })} actions={actions()} />);
+    await user.click(screen.getByRole("button", { name: "Actions for Atlas" }));
+    expect(screen.getByRole("link", { name: "Plate check" }).getAttribute("href")).toBe("/plate-check/abc");
   });
 
   test("gives a job name its whole text as a title, for when the card cuts it short", () => {

@@ -54,6 +54,7 @@ async fn stream(
     let mut camera = relay::connect(host, port, tls, feed).await?;
     sign_in_to(&mut camera, access_code).await?;
     loop {
+        let started = tokio::time::Instant::now();
         let frame = match tokio::time::timeout(WAIT, next_frame(&mut camera)).await {
             Ok(Ok(frame)) => frame,
             Ok(Err(error)) => {
@@ -67,7 +68,7 @@ async fn stream(
                 return Err(Problem::new(Failure::Unreachable, detail));
             }
         };
-        feed.keep_still(Still::Jpeg(frame.clone()));
+        feed.keep_since(started, Still::Jpeg(frame.clone()));
         feed.send(
             Piece::Frame {
                 bytes: frame,

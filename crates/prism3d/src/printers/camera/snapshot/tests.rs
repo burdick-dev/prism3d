@@ -124,6 +124,41 @@ async fn photo(n: u32) -> impl IntoResponse {
 }
 
 #[tokio::test]
+async fn a_poll_already_in_flight_is_not_a_fresh_picture() {
+    let (tx, mut requests) = mpsc::unbounded_channel();
+    let count = Arc::new(AtomicU32::new(0));
+    let url = fixture(get(move || {
+        let n = count.fetch_add(1, Ordering::Relaxed);
+        let (release, wait) = tokio::sync::oneshot::channel();
+        tx.send(release).unwrap();
+        async move {
+            wait.await.unwrap();
+            ([(header::CONTENT_TYPE, "image/jpeg")], jpeg(12 + n, 9))
+        }
+    }))
+    .await;
+    let feed = Feed::new();
+    let verify = async {
+        let first = requests.recv().await.unwrap();
+        let triggered = Instant::now();
+        first.send(()).unwrap();
+        let next = feed.picture_after(triggered);
+        tokio::pin!(next);
+        let second = tokio::select! {
+            _ = &mut next => panic!("used an earlier request"),
+            second = requests.recv() => second.unwrap(),
+        };
+        second.send(()).unwrap();
+        let bytes = next.await.unwrap().jpeg().unwrap();
+        assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 13);
+    };
+    tokio::select! {
+        failure = playback(&url, &feed) => panic!("relay stopped: {failure:?}"),
+        result = timeout(WAIT,verify) => result.unwrap(),
+    }
+}
+
+#[tokio::test]
 async fn shares_only_pixels_at_the_camera_cadence_with_explicit_basic_credentials() {
     let (tx, mut calls) = mpsc::unbounded_channel();
     let count = Arc::new(AtomicU32::new(0));

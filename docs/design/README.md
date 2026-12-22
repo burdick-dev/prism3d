@@ -60,6 +60,12 @@ Home Assistant shows Connected, Disconnected, or Not connected in words beside t
 
 A finished job keeps the events worth remembering, such as started, paused, failed, finished, and filament used. It does not keep a temperature sample for every second. The printer history API gets sampled readings from [Observations](../adr/0013-sampled-readings.md), which keeps them for a limited time.
 
+## Plate check
+
+Follow the [desktop and phone plate checks](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1132-53045) from the shared printer's action menu. Keep calibration and comparison separate. Show the exact photo being saved, number the four corners, and support both dragging and keyboard adjustment. Never take a photo just because someone opened the page.
+
+Distinguish **Possible obstruction**, **No obvious change** and **Unable to compare** in words, not just color. Show changed areas over the current image, with the original and closest reference available for inspection. No result certifies an empty bed. Never couple this view to **Plate cleared**, queue release, start or pause.
+
 ## Timelapses
 
 Follow the [desktop and phone timelapse workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1127-52655) for the printer gallery, viewer, editor, capture settings, file review and background rendering. Recording is a workshop Admin decision, off on each printer until enabled. Show which source produced each recording. Never imply that importing a Bambu recording turns on the printer's timelapse feature. Keep unconfirmed matches separate from playable clips.

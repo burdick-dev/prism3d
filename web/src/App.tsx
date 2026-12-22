@@ -6,10 +6,21 @@ import { SignIn } from "./sign-in/sign-in";
 import { WorkshopScreen } from "./workshop/screen";
 
 const Timelapses = lazy(async () => ({ default: (await import("./timelapses/timelapses")).Timelapses }));
+const PlateCheck = lazy(async () => ({ default: (await import("./workshop/plate-check/plate-check")).PlateCheck }));
 
 export function App() {
   const access = useAccess();
   if (window.location.pathname === "/login") return <SignIn />;
+  const printerId = /^\/plate-check\/([\w-]+)$/.exec(window.location.pathname)?.[1];
+  if (printerId && access.role === "admin") {
+    return (
+      <Shell current="Printers">
+        <Suspense fallback={<p role="status">Loading plate check…</p>}>
+          <PlateCheck printerId={printerId} />
+        </Suspense>
+      </Shell>
+    );
+  }
   if (window.location.pathname === "/timelapses" && access.role === "admin") {
     return (
       <Shell current="Printers">

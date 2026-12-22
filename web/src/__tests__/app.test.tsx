@@ -14,6 +14,16 @@ describe("the app", () => {
     expect(screen.getByRole("link", { name: "Timelapses" }).getAttribute("href")).toBe("/timelapses");
   });
 
+  test("admins can open calibration for a single shared printer", async () => {
+    window.history.replaceState(null, "", "/plate-check/one");
+    fakeApi({
+      "GET /api/printers/one/plate-check": { body: { name: "Atlas", revision: "a", area: null, references: [] } },
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Plate check" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Take new photo" })).toBeTruthy();
+  });
+
   test("admins can open the timelapse gallery without reading the fleet", async () => {
     window.history.replaceState(null, "", "/timelapses");
     fakeApi({ "GET /api/printers/timelapses": { body: { printers: [], clips: [] } } });

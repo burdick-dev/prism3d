@@ -107,13 +107,44 @@ async function interruptedRun(page: Page, member: Session, place: string) {
   expect((await (await member.api(path, 200)).json()).sessions).toMatchObject([review]);
 }
 
-async function addParticipant(page: Page, code: string) {
+async function openParticipantPicker(page: Page, prefix: string) {
   await page.getByRole("button", { name: "Review", exact: true }).press("Enter");
   const review = page.getByRole("dialog", { name: "Review drying session" });
-  await review.getByRole("button", { name: "Add spools", exact: true }).press("Enter");
   const dialog = page.getByRole("dialog", { name: "Correct session" });
-  await dialog.getByRole("button", { name: "Add a spool", exact: true }).press("Enter");
+  const add = dialog.getByRole("button", { name: "Add a spool", exact: true });
   const picker = page.getByRole("dialog", { name: "Add a spool to this session" });
+  // Let the real stock read complete only after exercising the disabled button.
+  let releaseStock = () => {};
+  const stock = new Promise<void>((resolve) => {
+    releaseStock = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === `${prefix}${places}`,
+    async (route) => {
+      await stock;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  try {
+    await review.getByRole("button", { name: "Add spools", exact: true }).press("Enter");
+    await expect(add).toBeDisabled();
+    await add.press("Enter");
+    await expect(picker).toBeHidden();
+  } finally {
+    releaseStock();
+  }
+
+  // Keyboard press does not wait for enablement or queue an activation.
+  await expect(add).toBeEnabled();
+  await expect(picker).toBeHidden();
+  await add.press("Enter");
+  await expect(picker).toBeVisible();
+  return { dialog, picker };
+}
+
+async function addParticipant(page: Page, member: Session, code: string) {
+  const { dialog, picker } = await openParticipantPicker(page, member.prefix);
   await picker.getByRole("searchbox", { name: "Find a spool" }).fill(code);
   await picker.getByRole("button", { name: code }).press("Enter");
   const interval = page.getByRole("dialog", { name: code });
@@ -131,7 +162,7 @@ async function assignRun(page: Page, member: Session, place: string) {
   const spool = `/api/filament/spools/${code}`;
   const { id, revision, started_at, ended_at } = await unassignedRun(page, member, path);
   await page.goto(`${member.prefix}/filament/places/${place}`);
-  await addParticipant(page, code);
+  await addParticipant(page, member, code);
   const { sessions } = await (await member.api(path, 200)).json();
   expect(sessions).toMatchObject([
     {

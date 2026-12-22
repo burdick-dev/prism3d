@@ -98,6 +98,7 @@ function JpegFrames({
   useEffect(() => {
     const source = binding && camera ? { printerId: binding, cameraId: camera } : undefined;
     if (image.current) return playJpeg(printerId, image.current, onState, { fps, buddy: source, usb });
+    return undefined;
   }, [printerId, onState, fps, binding, camera, usb]);
   return (
     <img

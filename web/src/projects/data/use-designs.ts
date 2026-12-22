@@ -73,4 +73,5 @@ function isCreation(request: Write | undefined) {
 export function pendingCreation({ variables, error }: DesignWrite) {
   if (error instanceof DesignError && [413, 422].includes(error.status)) return;
   if (isCreation(variables)) return variables;
+  return undefined;
 }

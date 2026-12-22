@@ -17,6 +17,7 @@ export function AiProviders({ targeted = false }: { targeted?: boolean }) {
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
     if (targeted && card.current) return focusSettingsTarget(card.current, "start");
+    return undefined;
   }, [targeted]);
   return (
     <section ref={card} id="ai-providers" tabIndex={-1} className="settings-card ai-settings" aria-label="AI providers">

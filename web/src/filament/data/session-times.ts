@@ -30,6 +30,7 @@ function sessionError(draft: Draft) {
   if (!started_at || !ended_at || !(instant(ended_at) > instant(started_at)) || Date.parse(ended_at) > Date.now()) {
     return "Choose a finish after the start and not in the future.";
   }
+  return undefined;
 }
 
 function overlaps(other: Visit, start: number, end: number) {
@@ -49,6 +50,7 @@ export function visitError(draft: Draft, visit: Visit, index: number) {
     (other, i) => i !== index && other.code === visit.code && overlaps(other, start, end),
   );
   if (conflict) return "The same spool’s times cannot overlap.";
+  return undefined;
 }
 
 export function correction(draft: Draft): Correction | string {

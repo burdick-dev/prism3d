@@ -104,6 +104,7 @@ function PanelBody({ model, panel, settings, title }: PanelProps & { title: stri
     case "list":
       return null;
   }
+  return undefined;
 }
 
 function canManage(settings: DiscoverSettings, current?: ProviderOption): current is ProviderOption {

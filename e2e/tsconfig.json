@@ -5,6 +5,8 @@
     "moduleResolution": "Bundler",
     "strict": true,
     "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noPropertyAccessFromIndexSignature": true,
     "noEmit": true,
     "skipLibCheck": true,
     "types": ["node"]

@@ -5,6 +5,7 @@ export function listingProblem(value: string) {
   if (!value) return;
   if (!webUrl(value)) return "Enter an HTTP or HTTPS listing URL without credentials.";
   if (new TextEncoder().encode(value).length > 4096) return "Use a shorter listing URL (up to 4,096 bytes).";
+  return undefined;
 }
 
 export function extension(name: string) {
@@ -23,6 +24,7 @@ export function revisionProblem(file: Pick<File, "name" | "size">, parent?: stri
 export function sourceProblem({ history, ids }: { history?: ProjectHistory; ids: string[] }, parentId?: string) {
   const sources = parentId ? [parentId, ...ids] : ids;
   if (missingSources(history, sources)) return "Reload the project to check the selected revisions.";
+  return undefined;
 }
 
 function dependencies({ parent_revision_id, derivation }: FileRevision) {

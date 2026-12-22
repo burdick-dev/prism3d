@@ -70,6 +70,7 @@ function PickerActions({
 function retryLabel(catalog: Catalog, failedSave: boolean) {
   if (failedSave) return "Reload engine list";
   if (catalogUnavailable(catalog)) return "Try again";
+  return undefined;
 }
 
 function EngineOptions({

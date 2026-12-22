@@ -55,7 +55,7 @@ async function calibrate(page: Page) {
 }
 
 // Real persisted references and JPEG relay. No host camera or printer is mounted.
-if (process.env.PRISM3D_E2E_USB_PATTERN === "true") {
+if (process.env["PRISM3D_E2E_USB_PATTERN"] === "true") {
   test("compare the USB pattern against an inspected reference on desktop and phone", async ({ page }) => {
     await signIn(page);
     const { devices } = await (await page.request.get("/api/printers/usb-cameras")).json();

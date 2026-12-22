@@ -742,7 +742,7 @@ async function previewMesh(page: Page, file: string, count: string) {
 // path. Pass the editor's bytes on stdin, not through a shell.
 function editOnTestDrive(directory: string, content: Buffer) {
   expect(directory).toMatch(/^Projects\/Clip to move \[[a-f0-9]{12}\]$/);
-  const container = `${process.env.COMPOSE_PROJECT_NAME ?? "prism3d-e2e"}-projects-1`;
+  const container = `${process.env["COMPOSE_PROJECT_NAME"] ?? "prism3d-e2e"}-projects-1`;
   const mounts = execFileSync("docker", ["inspect", "--format", "{{json .HostConfig.Tmpfs}}", container]);
   expect(JSON.parse(mounts.toString())).toHaveProperty("/mnt/archive");
   const path = `/mnt/archive/${directory}/Models/Model 1/clip.obj`;

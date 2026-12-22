@@ -31,12 +31,12 @@ class CameraSocket {
 }
 
 const scope = globalThis as unknown as Record<string, unknown>;
-const original = scope.WebSocket;
+const original = scope["WebSocket"];
 beforeEach(() => {
-  scope.WebSocket = CameraSocket;
+  scope["WebSocket"] = CameraSocket;
 });
 afterEach(() => {
-  scope.WebSocket = original;
+  scope["WebSocket"] = original;
 });
 
 function edit(model: PrinterModel, devices = [front, side]) {

@@ -91,6 +91,7 @@ export function useSnapshotSource(printer: FleetPrinter) {
   if (!context?.fleet.signedIn) return;
   const source = snapshotSource(printer, context.links);
   if (source) return { source, fleet: context.fleet };
+  return undefined;
 }
 
 export function useWorkshopId() {

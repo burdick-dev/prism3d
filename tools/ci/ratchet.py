@@ -30,8 +30,6 @@ SOURCE_RULES = frozenset({LINES, TEXT_ASSERT, DOUBLE_ASSERTION})
 TSC_FLAGS = (
     "noUncheckedIndexedAccess",
     "exactOptionalPropertyTypes",
-    "noPropertyAccessFromIndexSignature",
-    "noImplicitReturns",
 )
 TSC_RULES = frozenset(f"tsc::{flag}" for flag in TSC_FLAGS)
 # Each folder with a tsconfig.json. Between them they include every TypeScript source.

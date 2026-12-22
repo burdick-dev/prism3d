@@ -46,6 +46,7 @@ function snapshotNameHint(name: string, snapshots: Summary[]) {
     return "This name is already in use. Choose another.";
   }
   if (Array.from(name.trim()).length > 100) return "Shorten the name to 100 characters.";
+  return undefined;
 }
 
 export function CreateSnapshot({ id, generation, snapshots, select }: CreateProps) {

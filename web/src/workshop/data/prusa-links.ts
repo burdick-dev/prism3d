@@ -42,6 +42,7 @@ function cloudSighting(local: Printer, cloud: PersonalPrinter, now: number) {
   if (!checked_at || online !== true || cloud.reading.tone === "offline") return;
   const at = Date.parse(checked_at) / 1000;
   if (at >= (local.offline_since ?? 0) && at <= now / 1000) return at;
+  return undefined;
 }
 
 function connection(local: Printer, cloud: PersonalPrinter, now: number): PrusaLink {

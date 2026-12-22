@@ -43,6 +43,7 @@ export function ConnectedAccounts({ visit, targeted = false }: { visit: number |
   }, [visit]);
   useEffect(() => {
     if (targeted && card.current) return focusSettingsTarget(card.current, "start");
+    return undefined;
   }, [targeted]);
   // Keep the card in the column layout while private content resets between visits.
   return (

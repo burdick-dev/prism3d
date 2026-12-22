@@ -70,6 +70,7 @@ function selected(clips: Clip[], panel: Panel) {
   const clip = clips.find(({ id }) => id === panel.id);
   if (clip?.state !== "ready" || clip.revision !== panel.revision) return;
   if (panel.view === "watch" || panel.view === "edit" || rendering(clip)) return clip;
+  return undefined;
 }
 
 function Browser({ data, focus }: { data: Library; focus: () => void }) {

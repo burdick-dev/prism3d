@@ -161,6 +161,7 @@ function knownSearchIssue(status: number, builtin: boolean, code: unknown) {
   if (status === 422 && code === "scope_too_long") return code;
   if (!builtin && code === "search_provider_setup_required") return code;
   if (builtin && status === 409 && isSearxngSearchIssue(code)) return code;
+  return undefined;
 }
 
 export function isSearxngSearchIssue(code: unknown): code is SearxngSearchIssue {

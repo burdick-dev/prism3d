@@ -53,6 +53,7 @@ export function policyProblem(policy: Policy | undefined) {
   const { minutes, amount } = policy;
   if (!validNumber("minutes", minutes)) return `Minutes must be a whole number from 1 to ${limits.minutes}.`;
   if (!validNumber("amount", amount)) return `Amount must be a whole number from 1 to ${limits.amount}.`;
+  return undefined;
 }
 
 function validEntry(entry: Policies["policies"][FileKind]) {

@@ -62,6 +62,7 @@ function visibleCapture(scan: DirectoryScan, paused: boolean) {
   if (paused || !focusManager.isFocused()) return;
   const data = currentScan(scan);
   if (data?.capture) return data;
+  return undefined;
 }
 
 // Each save republishes the manifest. Submit at most one edit per scan.

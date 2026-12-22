@@ -102,7 +102,7 @@ export function ColorPage({ id, search = "" }: { id: string; search?: string }) 
 
 /** The catalog's color, then the color's codes. */
 function ColorCard({ color }: { color: Color }) {
-  const catalogSource = color.sources.hex;
+  const catalogSource = color.sources["hex"];
   return (
     <section className="filament-panel color-card" aria-labelledby="color-title">
       <header className="panel-head">

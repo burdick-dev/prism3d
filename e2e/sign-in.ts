@@ -6,7 +6,7 @@ import { expect, type Page } from "@playwright/test";
  * log the way whoever runs the deployment would.
  */
 export function setupCode(): string {
-  const project = process.env.COMPOSE_PROJECT_NAME ?? "prism3d-e2e";
+  const project = process.env["COMPOSE_PROJECT_NAME"] ?? "prism3d-e2e";
   const log = execFileSync("docker", ["logs", `${project}-prism3d-1`], { encoding: "utf8", stdio: "pipe" });
   const codes = [...log.matchAll(/Setup code: ([A-Z0-9-]+)/g)];
   const code = codes.at(-1)?.[1];

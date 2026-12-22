@@ -18,6 +18,11 @@ async function longFleet(page: Page) {
   await expect(page.getByRole("article")).toHaveCount(24);
 }
 
+/** Where each link in a navigation leads, in the order they are listed. */
+function destinations(nav: Locator) {
+  return nav.getByRole("link").evaluateAll((links: HTMLAnchorElement[]) => links.map((link) => link.pathname));
+}
+
 async function bounds(locator: Locator) {
   const rect = await locator.boundingBox();
   if (!rect) throw new Error("Expected a visible control");
@@ -66,7 +71,9 @@ test("the sidebar stays put and can reclaim width without changing the fleet", a
   const collapse = page.getByRole("button", { name: "Collapse sidebar" });
   const toggleTop = (await bounds(collapse)).y;
   expect(720 - toggleTop).toBeLessThan(72);
-  await expect(collapse).toHaveText("Collapse sidebar", { useInnerText: true });
+  // The expanded rail spells the control out and needs no tooltip for it.
+  await expect(collapse.getByText("Collapse sidebar", { exact: true })).toBeVisible();
+  await expect(collapse.getByRole("tooltip")).toHaveCount(0);
   const github = sidebar.getByRole("link", { name: "Prism3D on GitHub" });
   await expect(github).toHaveAttribute("href", "https://github.com/burdick-dev/prism3d");
   expect((await bounds(github)).y).toBeLessThan(toggleTop);
@@ -166,7 +173,7 @@ test("desktop Settings sits below About and reappears selected after expanding t
   const settings = sidebar.getByRole("link", { name: "Settings" });
   const collapse = sidebar.getByRole("button", { name: "Collapse sidebar" });
   const expand = sidebar.getByRole("button", { name: "Expand sidebar" });
-  await expect(nav.getByRole("link")).toHaveText(["Printers", "Filament", "Library", "Workspace"]);
+  await expect.poll(() => destinations(nav)).toEqual(["/", "/filament", "/library", "/workspace"]);
   await expect(sidebar.getByText("Documentation Soon")).toBeVisible();
   await expect(sidebar.getByRole("link", { name: /documentation/i })).toHaveCount(0);
   expect((await bounds(about)).y).toBeLessThan((await bounds(settings)).y);
@@ -241,9 +248,11 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await expect(nav).toBeHidden();
   await menu.press("Enter");
   await expect(close).toBeFocused();
-  await expect(nav.getByRole("link")).toHaveText(["Printers", "Filament", "Library", "Workspace", "Settings"], {
-    useInnerText: true,
-  });
+  await expect.poll(() => destinations(nav)).toEqual(["/", "/filament", "/library", "/workspace", "/settings"]);
+  // The open menu spells each destination out, not only its icon.
+  for (const name of ["Printers", "Filament", "Library", "Workspace", "Settings"]) {
+    await expect(nav.getByRole("link", { name, exact: true }).getByText(name, { exact: true })).toBeVisible();
+  }
   await expect(nav.getByRole("link", { name: "Printers" })).toHaveAttribute("aria-current", "page");
   await page.keyboard.press("Tab");
   await expect(nav.getByRole("link", { name: "Printers" })).toBeFocused();

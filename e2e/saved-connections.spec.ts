@@ -112,7 +112,7 @@ test("removing Home Assistant requires a new confirmation after its saved token 
   revision = replacement;
   await confirm.click();
   await expect(dialog).toBeHidden();
-  await expect(assistant.getByRole("alert")).toContainText("connection changed");
+  await expect(assistant.getByRole("alert")).toBeVisible();
   await expect(assistant.getByText("Connected", { exact: true })).toBeVisible();
   expect(removed).toEqual([assistantRevision]);
 

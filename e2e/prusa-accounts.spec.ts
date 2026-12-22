@@ -81,7 +81,9 @@ test("a failed printer lookup can be retried without reconnecting Prusa", async 
   limited = false;
   await retry.click();
   await dialog.getByRole("button", { name: "Review printers" }).click();
-  await expect(page.getByRole("list", { name: /Organization.*42/ })).toContainText("Garage");
+  await expect(
+    page.getByRole("list", { name: /Organization.*42/ }).getByRole("checkbox", { name: "Garage" }),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(row).toContainText("Connected");
 });

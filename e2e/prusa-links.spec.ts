@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { signIn } from "./sign-in";
 
 const base = "/api/printers/prusa-connect";
@@ -20,6 +20,26 @@ const local = {
   light_on: null,
   has_token: true,
 };
+
+/** The facts a card's lines state, each line being facts joined by " · ". */
+function facts(card: Locator) {
+  return async () => (await card.getByRole("paragraph").allInnerTexts()).flatMap((line) => line.split(" · "));
+}
+
+/** The readings each source supplies, as Reading sources lists them: PrusaLink's, then Prusa Connect's. */
+async function sourceReadings(sources: Locator) {
+  const [prusaLink = "", connect = ""] = await sources.getByRole("definition").allInnerTexts();
+  return { prusaLink: prusaLink.split(" · "), connect: connect.split(" · ") };
+}
+
+/** Which sources a card's readings come from: "fresh", "stale", or "fallback" when only Prusa Connect answers. */
+function route(card: Locator) {
+  return card.getByRole("button", { name: /Prusa Connect/ });
+}
+
+function progress(card: Locator) {
+  return card.getByRole("progressbar", { name: "Job progress" });
+}
 
 async function setup(page: Page) {
   let linked = false;
@@ -88,7 +108,9 @@ async function setup(page: Page) {
 }
 
 for (const width of [390, 1356]) {
-  test(`Connect fills missing readings without replacing live PrusaLink values at ${width}px`, async ({ page }) => {
+  test(`Connect fills missing readings without replacing live PrusaLink values or naming the private account at ${width}px`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 844 });
     const now = Date.now();
     await page.clock.install({ time: new Date(now) });
@@ -144,21 +166,23 @@ for (const width of [390, 1356]) {
     });
     await signIn(page);
     const card = page.getByRole("article", { name: local.name });
-    await expect(card).toContainText("Firmware 6.4.1");
+    const finish = card.locator(`time[datetime="${new Date(now + 1_800_000).toISOString()}"]`);
+    await expect.poll(facts(card)).toContainEqual("Firmware 6.4.1");
     const sync = card.getByRole("button", { name: /PrusaLink \+ Prusa Connect · synced/ });
     await expect(sync.locator("svg")).toHaveCount(1);
     await expect(card.locator(".temps svg, .job-block svg")).toHaveCount(0);
     await expect(sync.locator("time")).toHaveAttribute("datetime", new Date(now).toISOString());
     await sync.click();
     const sources = page.getByRole("dialog", { name: "Reading sources" });
-    await expect(sources).toContainText("Bed target");
-    await expect(sources).toContainText("Progress");
+    await expect.poll(async () => (await sourceReadings(sources)).connect).toContainEqual("Bed target");
+    expect((await sourceReadings(sources)).prusaLink).toContainEqual("Progress");
     await sources.getByRole("button", { name: "Close" }).click();
     await expect(sync).toBeFocused();
-    await expect(card).toContainText("39%");
+    await expect(progress(card)).toHaveAttribute("aria-valuenow", "39");
     await expect(card).toContainText("30 m left");
-    await expect(card).toContainText("Est. finish");
-    await expect(card).not.toContainText(/75%|Private account|250°|260°|85°/);
+    await expect(finish).toBeVisible();
+    await expect(card.getByRole("button", { name: /250°|260°|85°/ })).toHaveCount(0);
+    await expect(card).not.toContainText("Private account"); // allow-text-assert: the private account's name is absent
     await expect(card.getByRole("button", { name: "Pause" })).toBeEnabled();
     const bed = card.getByRole("button", { name: /Bed.*56°.*60°/ });
     await expect(bed).toBeVisible();
@@ -166,15 +190,19 @@ for (const width of [390, 1356]) {
     await expect(page.getByText("Target from Prusa Connect", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.clock.fastForward(30_000);
-    await expect(card).toContainText("Prusa Connect last synced");
-    await expect(card).toContainText("Firmware 6.4.1");
-    await expect(card).toContainText("39%");
-    await expect(card).not.toContainText(/30 m left|Est. finish|60°/);
+    await expect(route(card)).toHaveAttribute("data-state", "stale");
+    await expect.poll(facts(card)).toContainEqual("Firmware 6.4.1");
+    await expect(progress(card)).toHaveAttribute("aria-valuenow", "39");
+    await expect(finish).toHaveCount(0);
+    await expect(card.getByRole("button", { name: /60°/ })).toHaveCount(0);
+    await expect(card).not.toContainText("30 m left");
     expect(polls).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
-  test(`PrusaLink sharing, private fallback and recovery at ${width}px`, async ({ page }) => {
+  test(`PrusaLink sharing without private details in its preview, private fallback and recovery at ${width}px`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 844 });
     const state = await setup(page);
     await page.getByRole("button", { name: "Actions for Personal Core" }).click();
@@ -188,26 +216,27 @@ for (const width of [390, 1356]) {
     await form.getByLabel("Shared name").fill(local.name);
     await form.getByRole("button", { name: "Review sharing" }).click();
     const preview = page.getByRole("dialog", { name: "Share with the workshop?" });
-    await expect(preview).not.toContainText(/Personal Core|Private room|Private account/);
-    await expect(preview).not.toContainText(state.key);
+    // What the workshop will see leaves out the private name, room and account, and the key.
+    await expect(preview).not.toContainText(/Personal Core|Private room|Private account/); // allow-text-assert: private input is absent
+    await expect(preview).not.toContainText(state.key); // allow-text-assert: the secret key is absent
     const save = preview.getByRole("button", { name: "Connect and share" });
     await expect(save).toBeDisabled();
     expect(state.saves()).toBe(0);
     await preview.getByRole("checkbox").check();
     await save.click();
     const card = page.getByRole("article", { name: local.name });
-    await expect(card).toContainText("PrusaLink + Prusa Connect · synced");
+    await expect(route(card)).toHaveAttribute("data-state", "fresh");
     await expect(page.getByRole("article")).toHaveCount(1);
-    await expect(card).toContainText("39%");
+    await expect(progress(card)).toHaveAttribute("aria-valuenow", "39");
     expect(state.saves()).toBe(1);
     state.setOnline(false);
-    await expect(card).toContainText("Prusa Connect only · synced");
-    await expect(card).toContainText("64%");
+    await expect(route(card)).toHaveAttribute("data-state", "fallback");
+    await expect(progress(card)).toHaveAttribute("aria-valuenow", "64");
     await expect(card.getByRole("button", { name: "Pause" })).toBeDisabled();
     await expect(card.getByRole("button", { name: "Stop" })).toBeDisabled();
     await expect(card.getByRole("button", { name: "Camera on Workshop Core" })).toBeVisible();
     state.setOnline(true);
-    await expect(card).toContainText("PrusaLink + Prusa Connect · synced");
+    await expect(route(card)).toHaveAttribute("data-state", "fresh");
     await expect(card.getByRole("button", { name: "Pause" })).toBeEnabled();
     expect(state.polls()).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

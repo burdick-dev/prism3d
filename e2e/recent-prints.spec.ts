@@ -66,8 +66,11 @@ test("on a phone, Recent prints lists the latest three without the printer, and 
   const prints = page.getByRole("region", { name: "Recent prints" });
   const rows = prints.getByRole("listitem");
   await expect(rows).toHaveCount(3);
-  await expect(rows.first()).toContainText("Today · printing42 g");
-  await expect(prints).not.toContainText("H2D Workshop");
+  // A phone's line under the name is the day and the state, with no printer.
+  const line = async () => ((await rows.first().locator("small").textContent()) ?? "").split(" · ");
+  await expect.poll(line).toEqual(["Today", "printing"]);
+  await expect(rows.first().getByText("42 g", { exact: true })).toBeVisible();
+  await expect(prints.getByText("H2D Workshop")).toHaveCount(0);
 
   // Where the name's text ends, not its box: a word too long for its column spills out of it.
   const textEnd = await rows

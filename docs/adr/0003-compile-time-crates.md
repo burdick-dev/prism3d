@@ -24,7 +24,7 @@ How should filament, and later the slicer, stay separate on the server without b
 
 ## Decision Outcome
 
-Chosen option: "One Cargo workspace, library crates, and one connection owner", because the boundaries are compile-time and the spool has one owner and one writer, the filament service, with a database of its own ([ADR 0007](0007-schema-migrations.md)).
+Chosen option: "One Cargo workspace, library crates, and one connection owner", because the boundaries are compile-time and every domain has a clear owner, a private database and a published contract ([ADR 0007](0007-schema-migrations.md)). Filament remains the one inventory writer.
 
 Each backend module is a Rust library crate. A thin release entry point links the host and selected implementations, registers their contracts and wires subscriptions at startup. It is the only place that needs the concrete implementations together. The host and individual modules build and test against contracts without depending on one another's internals.
 

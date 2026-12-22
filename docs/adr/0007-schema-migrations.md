@@ -30,6 +30,8 @@ Chosen option: "SQLx migrations: ordered SQL files, applied by the server before
 
 **One database per data owner.** Each [backend data owner](0010-running-services.md#storage-and-events) is the only writer of its rows. Settings owns no database.
 
+The rule and execution owner for [Automations](0010-running-services.md#user-defined-automations) is settled under #587; it follows these ownership and migration rules.
+
 - The host owns profiles, sign-in, grants and shared configuration.
 - [Storage](0029-managed-storage.md) owns the location registry, encrypted storage credentials, object references and quota accounting. It does not own another module's schema or business records.
 - [Observations](0013-sampled-readings.md) owns one time-series database per installation. Only it migrates measurement history, regardless of how many apps use it.
@@ -48,21 +50,13 @@ Nothing before Milestone 1 needs an upgrade path ([#533](https://github.com/burd
 
 ### Order of work
 
-> **Proposed.** The [order of the host and Production ports](0010-running-services.md#open-questions-for-534) still needs confirmation.
+#534 selects ownership, contracts and the query approach. #535 defines contract shapes and authorization while #536 prepares the dual-database harness. In the server lane, #566 extracts the host and #568 removes Projects' plate-preparation implementation; #569 implements Production behind its own contract. #537 and #538 replace cross-owner database access. These steps may run concurrently only where their explicit blockers permit.
 
-1. [#535](https://github.com/burdick-dev/prism3d/issues/535) publishes the contracts, and [#536](https://github.com/burdick-dev/prism3d/issues/536) lets a suite run on either database.
-2. [#537](https://github.com/burdick-dev/prism3d/issues/537) and [#538](https://github.com/burdick-dev/prism3d/issues/538) move the printer service, Filament and Projects onto contracts, still on Postgres.
-3. [#539](https://github.com/burdick-dev/prism3d/issues/539) gives those three their own Postgres database each, with a squashed baseline. Under this proposal the host's tables leave the printer service's database when [#566](https://github.com/burdick-dev/prism3d/issues/566) extracts the host module, and Production's when [#569](https://github.com/burdick-dev/prism3d/issues/569) extracts the Production module. Neither requires a process split.
-4. [#540](https://github.com/burdick-dev/prism3d/issues/540) announces each app's own changes in-process.
-5. [#546](https://github.com/burdick-dev/prism3d/issues/546) converts every query to the [query library](#query-library), still on Postgres only.
-6. [#541](https://github.com/burdick-dev/prism3d/issues/541), [#542](https://github.com/burdick-dev/prism3d/issues/542) and [#543](https://github.com/burdick-dev/prism3d/issues/543) port Filament, Projects and the printer service to SQLite. Each adds its app's SQLite baseline and from then on writes every migration for both. No SQLite port is filed for the host or Production yet.
-7. [#544](https://github.com/burdick-dev/prism3d/issues/544) makes SQLite the default in every package.
+After boundaries are explicit, #539 gives Machines, Filament and Projects distinct Postgres databases and fresh baselines. Host and Production receive their own databases when extracted, through #626 and #627. #540 replaces Postgres `NOTIFY` inside an owner with bounded in-process browser notifications; #590 routes cross-owner native notices while durable catch-up remains an owner-contract read. #546 converts the Postgres queries using the selected builder before SQLite ports. Port Filament (#541), Projects (#542) and Machines (#543); separately port Host (#626) and Production (#627). New owners Observations (#613) and Storage (#616) begin with SQLite and Postgres support. #544 packages SQLite defaults only after all owners included in a release have passing database tests. Preserve #622 as the external snapshot handoff; it does not depend on or implement a backup service.
 
 ### Query library
 
-> **Proposed, not confirmed.** Confirm the query library in [#534](https://github.com/burdick-dev/prism3d/issues/534) before [#546](https://github.com/burdick-dev/prism3d/issues/546) converts the queries.
-
-Proposed: **SeaQuery over SQLx**, with `sea-query` 1.0 and `sea-query-sqlx` 0.9, which binds to the SQLx 0.9 the workspace already uses. One query definition produces Postgres or SQLite SQL. SQLx keeps the pools, transactions, row types and the migration runner, so ADR 0007's migrations and the test harness stay as they are.
+Select **SeaQuery 1.0 over SQLx 0.9** (`sea-query-sqlx` 0.9) for #546. Crates.io metadata confirms the adapter supports this workspace's SQLx 0.9.1 and Postgres/SQLite backends. One query definition targets both databases while SQLx keeps pools, transactions, row types and the migration runner. The ADR remains `proposed` under the [status policy](README.md#proposed-until-milestone-1).
 
 - **JSON:** values bind on both databases. The operators differ (`jsonb` and `->>` on Postgres, `json_extract` on SQLite), so an app keeps them in its one named place for database-specific expressions, as #546 requires.
 - **Upserts and returned rows:** `ON CONFLICT` and `RETURNING` are expressed once. SQLite has had `RETURNING` since 3.35.
@@ -71,7 +65,7 @@ Proposed: **SeaQuery over SQLx**, with `sea-query` 1.0 and `sea-query-sqlx` 0.9,
 
 Options weighed:
 
-- **SeaQuery over SQLx (proposed).** Good, because it keeps SQLx, the migrations and the integration tests, and converts a query at a time. Bad, because the queries become builder code that is longer than the SQL, and anything only one database offers is still written by hand in the named place.
+- **SeaQuery over SQLx (selected for #546).** Good, because it keeps SQLx, reviewed migrations and existing integration tests while converting one query at a time. Bad, because query-builder code is longer than SQL, and any database-specific operation remains explicit in its app's named place.
 - **SeaORM.** Good, because it is built on SeaQuery and SQLx 0.9, and adds entities and relations. Bad, because entity models and active records are a second model of every table beside the store modules, and its migration tool would compete with reviewed SQL files.
 - **Diesel.** Good, because queries are checked against the schema at compile time. Bad, because it replaces SQLx with its own connections and migrations, needs a separate crate to run async, and code shared across two backends needs a connection that can be either. That means rewriting the data layer, the migrations and the test harness at once.
 - **Hand-written SQL that both databases accept.** Good, because it adds nothing. Bad, because `jsonb`, upserts and date functions differ, so about 280 call sites would each need two versions or a lowest-common-denominator query.

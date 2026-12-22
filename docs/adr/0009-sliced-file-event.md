@@ -48,7 +48,7 @@ Observing an external job does not authorize file retrieval. See [#31](https://g
 
 Production calls Machines directly through its [in-process contract](0010-running-services.md#events-between-apps). A start is a command, never a subscription to a job event. The print-recorded notice only prompts a read of Machines' committed history. Projects can replay that history to protect a file, but replay cannot claim a start authorization.
 
-Sharing an executable does not make the stores transactional together. Preserve the [single-use start authorization](../development/README.md#single-use-u1-start-authorization) and existing interruption safeguards. The following division of durable records is proposed for [#535](https://github.com/burdick-dev/prism3d/issues/535) and [#569](https://github.com/burdick-dev/prism3d/issues/569):
+Sharing an executable does not make the stores transactional together. Preserve the [single-use start authorization](../development/README.md#single-use-u1-start-authorization) and existing interruption safeguards. #534 settles the boundary; [#535](https://github.com/burdick-dev/prism3d/issues/535) and [#569](https://github.com/burdick-dev/prism3d/issues/569) implement the contracts and workflow.
 
 - **Production commits the confirmed dispatch instruction** in its own database. It holds the job, the exact revision or artifact and its digest, the service-resolved storage reference, plate, printer and printer revision, mapping, and the confirming profile. It is Production's recovery journal.
 - **Machines keeps the authority to start.** Production owns the queue reservation. The printer service must enforce exclusive use of the [physical machine](0010-running-services.md#machines-and-capabilities) across capabilities. It records the single-use claim and the attempt marker in its own database before sending a start. A second capability must not bypass an outstanding claim or an uncertain attempt.
@@ -59,9 +59,9 @@ Sharing an executable does not make the stores transactional together. Preserve 
 - **Projects' input is read through Projects' contract** when the request is confirmed. That read resolves the storage reference. Production keeps no copy of Projects' rows.
 - **Machines records a print in its own database.** Projects uses a verified association to protect the exact managed input. Production tracks the workflow outcome separately. A missing, ambiguous or reused printer job id is not evidence of a match. A verified association arriving later must still protect that input without counting a second print. [Reconciliation](0010-running-services.md#when-an-app-is-absent-or-restored) must work even if the application stops before delivering the notice.
 
-### What is still open
+### What implementation must reconcile
 
-How the final checks coordinate with concurrent cancellation, grant revocation and printer reconfiguration across separate stores. The contract must define when a start becomes irrevocable and fail closed if authority cannot be established.
+Production owns reservations and its durable dispatch instruction. Machines owns the single-use claim, attempt marker and equipment outcome. #535 and #569 define and test how a confirmed instruction, cancellation, grant revocation and printer reconfiguration coordinate across separate stores. Fail closed before the attempt marker. After it, reconcile status instead of retrying a start. No event or snapshot restores authorization.
 
 ### Consequences
 

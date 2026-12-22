@@ -162,10 +162,16 @@ class Tsc(unittest.TestCase):
             (
                 "noUncheckedIndexedAccess",
                 "web",
+                2,
                 [self.INDEX, "src/card.tsx(9,1): error TS18048: 'spool' is possibly 'undefined'."],
             ),
-            ("noImplicitReturns", "web", ["src/card.tsx(4,9): error TS7030: Not all code paths return a value."]),
-            ("noImplicitReturns", "e2e", ["workshop.spec.ts(2,3): error TS7030: Not all code paths return a value."]),
+            ("noImplicitReturns", "web", 2, ["src/card.tsx(4,9): error TS7030: Not all code paths return a value."]),
+            (
+                "noImplicitReturns",
+                "e2e",
+                2,
+                ["workshop.spec.ts(2,3): error TS7030: Not all code paths return a value."],
+            ),
         ]
         self.assertEqual(
             measure_tsc(runs),
@@ -179,23 +185,31 @@ class Tsc(unittest.TestCase):
     def test_a_file_two_projects_include_is_counted_once_under_its_own_path(self) -> None:
         error = "(4,9): error TS2532: Object is possibly 'undefined'."
         runs = [
-            ("noUncheckedIndexedAccess", "shared/web", ["../../host/web/src/session.ts" + error]),
-            ("noUncheckedIndexedAccess", "host/web", ["src/session.ts" + error]),
+            ("noUncheckedIndexedAccess", "shared/web", 2, ["../../host/web/src/session.ts" + error]),
+            ("noUncheckedIndexedAccess", "host/web", 2, ["src/session.ts" + error]),
         ]
         self.assertEqual(measure_tsc(runs), {("tsc::noUncheckedIndexedAccess", "host/web/src/session.ts"): 1})
 
     def test_the_lines_that_continue_an_error_are_not_counted(self) -> None:
         lines = [self.INDEX, "  Type 'undefined' is not assignable to type 'Spool'.", ""]
         self.assertEqual(
-            measure_tsc([("noUncheckedIndexedAccess", "web", lines)]),
+            measure_tsc([("noUncheckedIndexedAccess", "web", 2, lines)]),
             {("tsc::noUncheckedIndexedAccess", "web/src/card.tsx"): 1},
         )
 
     def test_a_compiler_that_could_not_check_the_project_is_not_read_as_no_errors(self) -> None:
         lines = ["error TS2688: Cannot find type definition file for 'bun'."]
         with self.assertRaises(TscFailedError) as failed:
-            measure_tsc([("noImplicitReturns", "web", lines)])
+            measure_tsc([("noImplicitReturns", "web", 2, lines)])
         self.assertEqual(failed.exception.project, "web")
 
     def test_a_file_with_an_error_and_no_entry_is_over_the_limit_of_zero(self) -> None:
         self.assertEqual(limit("tsc::noImplicitReturns", "web/src/card.tsx"), 0)
+
+    def test_a_run_that_was_stopped_part_way_is_not_read_as_fewer_errors(self) -> None:
+        for status in (-15, 137, 1):
+            with self.subTest(status=status), self.assertRaises(TscFailedError):
+                measure_tsc([("noImplicitReturns", "web", status, [self.INDEX] if status != 1 else [])])
+
+    def test_a_clean_run_counts_nothing(self) -> None:
+        self.assertEqual(measure_tsc([("noImplicitReturns", "e2e", 0, [])]), {})

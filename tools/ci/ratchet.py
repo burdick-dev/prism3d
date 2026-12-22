@@ -166,24 +166,35 @@ def measure_clippy(messages: Iterable[str]) -> dict[Key, int]:
 
 
 class TscFailedError(Exception):
-    """The compiler stopped before it checked the sources, as it does when a project's packages are not installed."""
+    """The compiler did not finish checking a project, as when its packages are not installed or it was stopped."""
 
-    def __init__(self, project: str, line: str) -> None:
-        super().__init__(f"tsc could not check {project}: {line}")
+    def __init__(self, project: str, detail: str) -> None:
+        super().__init__(f"tsc could not check {project}: {detail}")
         self.project = project
 
 
-def measure_tsc(runs: Iterable[tuple[str, str, Iterable[str]]]) -> dict[Key, int]:
-    """Count the errors each flag adds per file, from (flag, project, compiler output), once per source position."""
-    seen: set[tuple[str, str, int, int]] = set()
-    for flag, project, lines in runs:
-        for line in lines:
-            if line.startswith("error TS"):
-                raise TscFailedError(project, line)
-            if error := TSC_ERROR.match(line):
-                # The compiler names a file from the project's folder; two projects can include the same file.
-                path = posixpath.normpath(f"{project}/{error[1]}")
-                seen.add((f"tsc::{flag}", path, int(error[2]), int(error[3])))
+def tsc_errors(project: str, status: int, lines: Iterable[str]) -> list[tuple[str, int, int]]:
+    """Read one compiler run's errors as (path, line, column). An unfinished run is refused, not read as fewer."""
+    found: list[tuple[str, int, int]] = []
+    for line in lines:
+        if line.startswith("error TS"):
+            raise TscFailedError(project, line)
+        if error := TSC_ERROR.match(line):
+            # The compiler names a file from the project's folder; two projects can include the same file.
+            found.append((posixpath.normpath(f"{project}/{error[1]}"), int(error[2]), int(error[3])))
+    # The compiler exits 0 with nothing to report and 1 or 2 when it reports errors.
+    if status != 0 and not (status in (1, 2) and found):
+        raise TscFailedError(project, f"exit status {status}")
+    return found
+
+
+def measure_tsc(runs: Iterable[tuple[str, str, int, Iterable[str]]]) -> dict[Key, int]:
+    """Count the errors each flag adds per file, from (flag, project, exit status, output), once per position."""
+    seen = {
+        (f"tsc::{flag}", *position)
+        for flag, project, status, lines in runs
+        for position in tsc_errors(project, status, lines)
+    }
     return dict(Counter((rule, path) for rule, path, _, _ in seen))
 
 
@@ -203,13 +214,13 @@ def run_clippy() -> Iterable[str]:
     return result.stdout.splitlines()
 
 
-def run_tsc() -> Iterator[tuple[str, str, list[str]]]:
-    """Type-check every project once per flag. The compiler exits non-zero when it reports errors."""
+def run_tsc() -> Iterator[tuple[str, str, int, list[str]]]:
+    """Type-check every project once per flag, keeping each run's exit status."""
     for project in TSC_PROJECTS:
         for flag in TSC_FLAGS:
             command = ["bunx", "tsc", "--noEmit", "--pretty", "false", "-p", ".", f"--{flag}"]
             result = subprocess.run(command, cwd=ROOT / project, stdout=subprocess.PIPE, text=True, check=False)
-            yield flag, project, result.stdout.splitlines()
+            yield flag, project, result.returncode, result.stdout.splitlines()
 
 
 def measured(group: str) -> tuple[frozenset[str], dict[Key, int]]:

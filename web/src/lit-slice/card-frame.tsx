@@ -1,5 +1,6 @@
-import { createElement, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { createElement, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { CardSpoolPlacement } from "./spool";
 
 type CardProps = {
   name: string;
@@ -26,11 +27,18 @@ function cardParts() {
   return { machine: port("span", "well"), tools: port("div", "card-tools"), summary, details: port("div"), actions };
 }
 
-type CardElement = HTMLElement & { setCardParts(parts: ReturnType<typeof cardParts>): void };
+type CardElement = HTMLElement & {
+  setCardParts(parts: ReturnType<typeof cardParts>): void;
+  placeSpool(): Promise<HTMLElement>;
+};
 
 /** #558: the published card owns its frame; undisplaced React sections keep their content and state. */
 export function CardFrame({ name, model, state, readingsId, expanded, ...sections }: CardProps) {
   const card = useRef<CardElement>(null);
+  const placeSpool = useCallback(
+    () => card.current?.placeSpool() ?? Promise.reject(new Error("The printer card is not mounted")),
+    [],
+  );
   const [parts] = useState(cardParts);
   const { details } = parts;
   useLayoutEffect(() => {
@@ -49,7 +57,10 @@ export function CardFrame({ name, model, state, readingsId, expanded, ...section
     createPortal(sections.machine, parts.machine),
     createPortal(sections.tools, parts.tools),
     createPortal(sections.summary, parts.summary),
-    createPortal(expanded ? sections.details : null, parts.details),
+    createPortal(
+      <CardSpoolPlacement value={placeSpool}>{expanded ? sections.details : null}</CardSpoolPlacement>,
+      parts.details,
+    ),
     createPortal(sections.actions, parts.actions),
   );
 }

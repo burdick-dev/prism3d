@@ -1,3 +1,4 @@
+import { runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement } from "lit";
 import "./card.css";
 
@@ -26,6 +27,11 @@ class PrintersCard extends LitElement {
   setCardParts(parts: Parts) {
     this.parts = parts;
     this.performUpdate();
+  }
+
+  /** The card requests a publication; it never imports Filament or reads its stock. */
+  placeSpool() {
+    return runtimeFor(this.ownerDocument).place("filament", "filament-spool");
   }
 
   protected override createRenderRoot() {

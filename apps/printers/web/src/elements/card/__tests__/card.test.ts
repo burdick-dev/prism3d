@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { installRuntime } from "@prism3d/shared/runtime";
 import { screen, within } from "@testing-library/dom";
 import { element } from "../card";
 
@@ -26,4 +27,19 @@ test("a card exposes the printer and keeps its readings accessible in light DOM"
   expect(card.shadowRoot).toBeNull();
   card.setAttribute("printer-name", "Bench Two");
   expect(await shown.findByRole("heading", { name: "Bench Two" })).toBe(screen.getByRole("heading"));
+});
+
+test("the card delegates spool placement to the installed Filament publication", async () => {
+  const host = document.implementation.createHTMLDocument();
+  const placed = host.createElement("div");
+  installRuntime(host, {
+    installed: [{ id: "filament", apiBase: "/api/filament/" }],
+    placeElement: async (owner, tag) => {
+      expect([owner, tag]).toEqual(["filament", "filament-spool"]);
+      return placed;
+    },
+  });
+  const card = new element();
+  host.adoptNode(card);
+  expect(await card.placeSpool()).toBe(placed);
 });

@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { SpoolReading } from "../../../apps/filament/web/src/spool-resource";
 import { placePublished } from "./document";
 
 type SpoolElement = HTMLElement & { snapshot?: SpoolReading | undefined };
+const ownSpool = () => placePublished("filament", "filament-spool");
+export const CardSpoolPlacement = createContext(ownSpool);
 
 type SpoolProps = {
   code: string;
@@ -21,12 +23,13 @@ function update({ code, materialLabel, snapshot }: SpoolProps, element: SpoolEle
 
 /** #558 removes this React placement; production loading always uses the owning build's publication. */
 export function LitSpool(props: SpoolProps) {
+  const placeSpool = useContext(CardSpoolPlacement);
   const [element, setElement] = useState<SpoolElement>();
   const [failed, setFailed] = useState(false);
   const outlet = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let present = true;
-    void placePublished("filament", "filament-spool").then(
+    void placeSpool().then(
       (placed) => {
         if (present) setElement(placed);
       },
@@ -37,7 +40,7 @@ export function LitSpool(props: SpoolProps) {
     return () => {
       present = false;
     };
-  }, []);
+  }, [placeSpool]);
   useEffect(() => {
     if (element) {
       update(props, element);

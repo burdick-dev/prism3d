@@ -10,14 +10,16 @@ use std::pin::Pin;
 use super::JobId;
 use crate::binding::Binding;
 
-pub use super::fdm_v1::{AmsSerial, EmptyPositionIdentifier, HolderKey, Position, ReportedTag};
 pub use super::replay_v1::{
     Cursor, FeedId, History, HistoryGeneration, PAGE_LIMIT, ReadError, ReplayWindow, VERSION,
 };
+pub use super::units_v1::{
+    CelsiusSetPoint, InvalidCelsiusSetPoint, InvalidProportion, JobProgress, RemainingPercent,
+};
+pub use super::{AmsSerial, EmptyPositionIdentifier, HolderKey, Position, ReportedTag};
 pub use current::{
-    ActivePrint, Availability, CurrentMachine, FdmHolder, HolderKind, HolderPresence,
-    InvalidProportion, JobProgress, JobState, JobSummary, LoadedSlot, RemainingPercent,
-    ReportedSlot, SlotReport,
+    ActivePrint, AmsPort, Availability, CurrentMachine, FdmHolder, HolderKind, HolderPresence,
+    JobState, JobSummary, LoadedSlot, ReportedSlot, SlotReport,
 };
 pub use facts::{
     AmsDryingInterval, ChangePage, CommittedChange, DryingIntervalId, DryingRunId, DryingState,

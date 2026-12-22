@@ -3,8 +3,30 @@
 //! Use the explicit version modules. The Cargo package version is not the
 //! version of any individual contract.
 
-mod binding;
 mod ids;
 
-pub mod host;
+/// Host-owned caller identity and shared configuration.
+pub mod host {
+    pub mod configuration_v1;
+    pub mod identity_v1;
+}
+
+// All versions use the same release-local notion of a bound pair.
+mod binding {
+    use std::sync::Arc;
+
+    #[derive(Clone)]
+    pub(crate) struct Binding(Arc<()>);
+
+    impl Binding {
+        pub(crate) fn new() -> Self {
+            Self(Arc::new(()))
+        }
+
+        pub(crate) fn matches(&self, other: &Self) -> bool {
+            Arc::ptr_eq(&self.0, &other.0)
+        }
+    }
+}
+
 pub mod machines;

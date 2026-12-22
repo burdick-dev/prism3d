@@ -6,7 +6,7 @@ use std::pin::Pin;
 
 use chrono::{DateTime, Utc};
 use prism3d_contracts::machines::materials_v1::{
-    ActivePrint, AmsSerial, Availability, ChangePage, CurrentMachine, Cursor,
+    ActivePrint, AmsPort, AmsSerial, Availability, ChangePage, CurrentMachine, Cursor,
     EmptyPositionIdentifier, FdmHolder, FilamentMaterialsGrant, HolderKey, HolderKind,
     HolderPresence, InvalidProportion, JobProgress, JobState, JobSummary, LoadedSlot,
     MachinesMaterialsAccess, MaterialsReader, ReadError, RemainingPercent, ReportedSlot,
@@ -28,7 +28,7 @@ fn machine() -> CurrentMachine {
             key: "ams:0".try_into().unwrap(),
             presence: HolderPresence::Attached,
             kind: HolderKind::Ams {
-                port: 0,
+                port: AmsPort::from(0),
                 model: Some("Example AMS".into()),
                 serial: Some("fixture-ams".try_into().unwrap()),
                 positions: NonZeroU32::new(3).unwrap(),
@@ -199,8 +199,9 @@ fn v1_current_facts_have_exact_client_shapes() {
             model,
             positions,
         } => {
-            let _: (u32, Option<AmsSerial>, Option<String>, NonZeroU32) =
+            let _: (AmsPort, Option<AmsSerial>, Option<String>, NonZeroU32) =
                 (port, serial, model, positions);
+            assert_eq!(u32::from(port), 0);
         }
         HolderKind::External { label } => {
             let _: Option<String> = label;

@@ -6,9 +6,9 @@ use std::task::{Context, Poll, Waker};
 use chrono::{DateTime, Utc};
 use prism3d_contracts::machines::usage_v1::{
     AmsSerial, ChangePage, CommittedChange, Cursor, FeedId, FilamentUsageGrant, History,
-    HistoryGeneration, HolderKey, MachinesUsageAccess, PAGE_LIMIT, Percentages, Position,
-    ReadError, ReplayWindow, ReportedTag, UsageFactId, UsageOutcome, UsageReader, UsageRevision,
-    VERSION, bind_filament_usage,
+    HistoryGeneration, HolderKey, InvalidPlannedGrams, MachinesUsageAccess, PAGE_LIMIT,
+    Percentages, PlannedGrams, Position, ReadError, RemainingPercent, ReplayWindow, ReportedTag,
+    UsageFactId, UsageOutcome, UsageReader, UsageRevision, VERSION, bind_filament_usage,
 };
 use prism3d_contracts::machines::{JobId, MachineId};
 use uuid::Uuid;
@@ -57,10 +57,10 @@ fn change(position: u64) -> CommittedChange {
                 value: "fixture-tag".into(),
             }),
             percentages: Some(Percentages {
-                at_start: 50.0,
-                latest: 30.0,
+                at_start: 50.0.try_into().unwrap(),
+                latest: 30.0.try_into().unwrap(),
             }),
-            planned_grams: Some(42.0),
+            planned_grams: Some(42.0.try_into().unwrap()),
             outcome: UsageOutcome::Finished,
         },
     }
@@ -99,11 +99,11 @@ fn published_v1_usage_shape() {
     assert_eq!(Uuid::from(job_id), Uuid::from_u128(11));
     assert_eq!(holder.as_ref(), "ams:0");
     assert_eq!(unit_serial.unwrap().as_ref(), "fixture-ams");
-    let _: (Option<DateTime<Utc>>, Option<f64>) = (occupancy_observed_at, planned_grams);
+    let _: (Option<DateTime<Utc>>, Option<PlannedGrams>) = (occupancy_observed_at, planned_grams);
     let ReportedTag { kind, value } = tag.unwrap();
     let _: (String, String) = (kind, value);
     let Percentages { at_start, latest } = percentages.unwrap();
-    let _: (f64, f64) = (at_start, latest);
+    let _: (RemainingPercent, RemainingPercent) = (at_start, latest);
     let _: u64 = position;
     assert_eq!(record_version, 1_u16);
     assert_eq!(VERSION, 1_u16);
@@ -113,6 +113,18 @@ fn published_v1_usage_shape() {
         UsageOutcome::Finished | UsageOutcome::EndedWithoutSuccess => true,
     };
     assert!(settled);
+}
+
+#[test]
+fn usage_distinguishes_zero_planned_grams_from_missing_and_rejects_invalid_values() {
+    for invalid in [-0.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(PlannedGrams::try_from(invalid), Err(InvalidPlannedGrams));
+    }
+    let mut usage = change(1).usage;
+    usage.planned_grams = Some(PlannedGrams::try_from(0.0).unwrap());
+    assert_eq!(usage.planned_grams.map(f64::from), Some(0.0));
+    usage.planned_grams = None;
+    assert_eq!(usage.planned_grams.map(f64::from), None);
 }
 
 #[test]

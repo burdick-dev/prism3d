@@ -9,11 +9,12 @@ use std::pin::Pin;
 
 use chrono::{DateTime, Utc};
 
-pub use super::fdm_v1::{AmsSerial, EmptyPositionIdentifier, HolderKey, Position, ReportedTag};
 use super::replay_v1::check_page;
 pub use super::replay_v1::{
     Cursor, FeedId, History, HistoryGeneration, PAGE_LIMIT, ReadError, ReplayWindow, VERSION,
 };
+pub use super::units_v1::{InvalidPlannedGrams, InvalidProportion, PlannedGrams, RemainingPercent};
+pub use super::{AmsSerial, EmptyPositionIdentifier, HolderKey, Position, ReportedTag};
 use super::{JobId, MachineId};
 use crate::binding::Binding;
 use crate::ids::uuid_id;
@@ -37,15 +38,15 @@ pub struct UsageRevision {
     pub occupancy_observed_at: Option<DateTime<Utc>>,
     pub tag: Option<ReportedTag>,
     pub percentages: Option<Percentages>,
-    pub planned_grams: Option<f64>,
+    pub planned_grams: Option<PlannedGrams>,
     pub outcome: UsageOutcome,
 }
 
 /// Percent left (0 through 100), from the same tagged occupant.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Percentages {
-    pub at_start: f64,
-    pub latest: f64,
+    pub at_start: RemainingPercent,
+    pub latest: RemainingPercent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +100,7 @@ impl ChangePage {
     }
 
     /// Checkpoint to persist with application of the last delivered row.
+    /// An empty first read returns position zero with the feed's history.
     pub fn next(&self) -> Cursor {
         self.next
     }

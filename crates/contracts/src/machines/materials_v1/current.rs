@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
 
-use super::{AmsSerial, HolderKey, ReportedTag};
+use super::{AmsSerial, HolderKey, JobProgress, RemainingPercent, ReportedTag};
 use crate::machines::{JobId, MachineId};
 
 /// Known FDM machine and its last recorded facts, in a consistent owner snapshot.
@@ -48,7 +48,7 @@ pub struct FdmHolder {
 pub enum HolderKind {
     Ams {
         /// Machine-local port, as used to match an AMS whose serial is missing.
-        port: u32,
+        port: AmsPort,
         serial: Option<AmsSerial>,
         model: Option<String>,
         positions: NonZeroU32,
@@ -56,6 +56,22 @@ pub enum HolderKind {
     External {
         label: Option<String>,
     },
+}
+
+/// Machine-local AMS port number; port zero is valid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AmsPort(u32);
+
+impl From<u32> for AmsPort {
+    fn from(port: u32) -> Self {
+        Self(port)
+    }
+}
+
+impl From<AmsPort> for u32 {
+    fn from(port: AmsPort) -> Self {
+        port.0
+    }
 }
 
 /// Attached, previously known, or a manual-holder fallback with no report.
@@ -96,54 +112,6 @@ pub struct LoadedSlot {
     pub product: Option<String>,
     pub rgb: Option<[u8; 3]>,
     pub remaining: Option<RemainingPercent>,
-}
-
-/// Reported remaining percentage in the inclusive range 0–100.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RemainingPercent(f64);
-
-/// Reported job completion as a fraction in the inclusive range 0–1.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct JobProgress(f64);
-
-/// A percentage or fraction is out of range or non-finite.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("reported fraction or percentage is outside its finite range")]
-pub struct InvalidProportion;
-
-impl TryFrom<f64> for RemainingPercent {
-    type Error = InvalidProportion;
-
-    fn try_from(value: f64) -> Result<Self, Self::Error> {
-        proportion(value, 100.0).map(Self)
-    }
-}
-
-impl From<RemainingPercent> for f64 {
-    fn from(value: RemainingPercent) -> Self {
-        value.0
-    }
-}
-
-impl TryFrom<f64> for JobProgress {
-    type Error = InvalidProportion;
-
-    fn try_from(value: f64) -> Result<Self, Self::Error> {
-        proportion(value, 1.0).map(Self)
-    }
-}
-
-impl From<JobProgress> for f64 {
-    fn from(value: JobProgress) -> Self {
-        value.0
-    }
-}
-
-fn proportion(value: f64, maximum: f64) -> Result<f64, InvalidProportion> {
-    (0.0..=maximum)
-        .contains(&value)
-        .then_some(value)
-        .ok_or(InvalidProportion)
 }
 
 /// Owner metadata used to display an existing print, not to charge inventory.

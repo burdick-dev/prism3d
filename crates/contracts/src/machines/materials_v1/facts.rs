@@ -1,8 +1,8 @@
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::NonZeroU64;
 
 use chrono::{DateTime, Utc};
 
-use super::{Cursor, Position, ReadError, ReplayWindow, ReportedTag};
+use super::{CelsiusSetPoint, Cursor, Position, ReadError, ReplayWindow, ReportedTag};
 use crate::ids::uuid_id;
 use crate::machines::MachineId;
 use crate::machines::replay_v1::check_page;
@@ -55,7 +55,7 @@ pub struct AmsDryingInterval {
     pub present_from: DateTime<Utc>,
     pub state: DryingState,
     /// Reported positive set point in Celsius, not measured air temperature.
-    pub target_celsius: Option<NonZeroU32>,
+    pub target_celsius: Option<CelsiusSetPoint>,
 }
 
 /// End evidence, not an estimate of time from an unobserved period.
@@ -120,6 +120,7 @@ impl ChangePage {
     }
 
     /// Last delivered position, or the submitted checkpoint for an empty page.
+    /// An empty first read returns position zero with the feed's history.
     pub fn next(&self) -> Cursor {
         self.next
     }

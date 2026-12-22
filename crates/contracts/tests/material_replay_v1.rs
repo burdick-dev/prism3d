@@ -3,9 +3,9 @@ use std::num::{NonZeroU32, NonZeroU64};
 use chrono::{DateTime, Utc};
 use prism3d_contracts::machines::MachineId;
 use prism3d_contracts::machines::materials_v1::{
-    AmsDryingInterval, ChangePage, CommittedChange, Cursor, DryingIntervalId, DryingRunId,
-    DryingState, History, MaterialFact, Occupancy, OccupancyId, OccupancyRevision, Position,
-    ReadError, ReplayWindow, ReportedTag,
+    AmsDryingInterval, CelsiusSetPoint, ChangePage, CommittedChange, Cursor, DryingIntervalId,
+    DryingRunId, DryingState, History, InvalidCelsiusSetPoint, MaterialFact, Occupancy,
+    OccupancyId, OccupancyRevision, Position, ReadError, ReplayWindow, ReportedTag,
 };
 use uuid::Uuid;
 
@@ -57,7 +57,7 @@ fn drying() -> CommittedChange {
             tag: None,
             present_from: DateTime::UNIX_EPOCH,
             state: DryingState::Open,
-            target_celsius: NonZeroU32::new(55),
+            target_celsius: Some(CelsiusSetPoint::try_from(55).unwrap()),
         }),
     }
 }
@@ -118,8 +118,9 @@ fn fact_id(fact: MaterialFact) -> Uuid {
                 String,
                 Option<ReportedTag>,
                 DateTime<Utc>,
-                Option<NonZeroU32>,
+                Option<CelsiusSetPoint>,
             ) = (unit_name, tag, present_from, target_celsius);
+            assert_eq!(target_celsius.map(u32::from), Some(55));
             match state {
                 DryingState::Open => {}
                 DryingState::EndedAt(at) | DryingState::UncertainAfter(at) => {
@@ -161,6 +162,37 @@ fn later_checkpoint_can_replay_undelivered_drying_revision_of_same_interval() {
     assert_eq!(next, read());
     assert_eq!(next.next().position, 3);
     assert!(!next.more());
+}
+
+#[test]
+fn zero_is_not_a_drying_set_point() {
+    assert_eq!(CelsiusSetPoint::try_from(0), Err(InvalidCelsiusSetPoint));
+}
+
+#[test]
+fn an_empty_feed_binds_the_first_checkpoint() {
+    let empty = ReplayWindow {
+        tail: 0,
+        ..window()
+    };
+    let page = ChangePage::from_committed(empty, None, vec![]).unwrap();
+    assert_eq!(
+        page.next(),
+        Cursor {
+            version: 1,
+            history: empty.history,
+            position: 0
+        }
+    );
+    assert!(page.changes().is_empty());
+    assert!(!page.more());
+    let received = ChangePage::from_committed(
+        ReplayWindow { tail: 1, ..empty },
+        Some(page.next()),
+        vec![fill()],
+    )
+    .unwrap();
+    assert_eq!(received.next().position, 1);
 }
 
 #[test]

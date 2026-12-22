@@ -7,6 +7,11 @@
       "devDependencies": {
         "@biomejs/biome": "2.6.8",
         "@stoplight/spectral-cli": "6.17.1",
+        "@stoplight/spectral-core": "1.24.1",
+        "@stoplight/spectral-functions": "1.11.1",
+        "@stoplight/spectral-parsers": "1.0.5",
+        "@stoplight/spectral-ref-resolver": "1.0.5",
+        "@stoplight/spectral-rulesets": "1.23.1",
         "@types/bun": "1.4.5",
         "dependency-cruiser": "18.9.1",
         "lit-analyzer": "2.0.3",

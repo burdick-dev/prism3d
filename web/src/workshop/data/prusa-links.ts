@@ -106,6 +106,13 @@ function sharedView(printer: Printer) {
   return { ...printer, camera: rotated(camera, camera_rotation) };
 }
 
+/** The shared printer a snapshot is linked to, and where it sits in the fleet. */
+function linkedLocal(snapshot: PrusaPrinter, shared: Printer[], indices: Map<string, number>) {
+  const index = snapshot.local_id ? indices.get(snapshot.local_id) : undefined;
+  const local = index === undefined ? undefined : shared[index];
+  return index !== undefined && local && matches(local, snapshot) ? { index, local } : undefined;
+}
+
 /** Only the server can associate machines. Match the exact local connection
  * revision too: an edit may already have arrived on the workshop stream. */
 export function combineFleet(
@@ -121,12 +128,12 @@ export function combineFleet(
   const localIndices = new Map(shared.map((printer, index) => [printer.id, index]));
   for (const snapshot of snapshots) {
     const cloud = personalPrinter(snapshot, models);
-    const index = snapshot.local_id ? localIndices.get(snapshot.local_id) : undefined;
-    const local = index === undefined ? undefined : shared[index];
-    if (index === undefined || !local || !matches(local, snapshot)) {
+    const linked = linkedLocal(snapshot, shared, localIndices);
+    if (!linked) {
       fleet.push(cloud);
       continue;
     }
+    const { index, local } = linked;
     // Give a private camera its own viewer identity. Losing access must not
     // cause a watched feed to switch to a different, shared source.
     const id = cloud.camera ? cloud.id : local.id;

@@ -10,8 +10,14 @@ const messages = {
   rejected: "Prusa rejected access. Check your account permissions and try again.",
   stale,
 };
-// The outcome in a return address is any text, so it is looked up as a plain record.
-const byOutcome: Readonly<Record<string, string>> = messages;
+// The outcome in a return address is any text, so only the listed outcomes are looked up.
+const byOutcome = new Map(Object.entries(messages));
+
+/** The value when there is exactly one. */
+function only(values: string[]) {
+  const [value, ...others] = values;
+  return others.length ? undefined : value;
+}
 
 function isReturnPage(destination: Destination, params: URLSearchParams) {
   const categories = params.getAll("category");
@@ -25,13 +31,12 @@ function isReturnPage(destination: Destination, params: URLSearchParams) {
 // The return is a hint about which account to check, never evidence of success.
 export function signInReturn(destination: Destination) {
   const params = new URLSearchParams(window.location.search);
-  const [outcome, ...others] = params.getAll("prusa");
+  const outcome = only(params.getAll("prusa"));
   const ids = params.getAll("prusa_id");
-  if (outcome === undefined || others.length || params.has("community")) return {};
+  if (outcome === undefined || params.has("community")) return {};
   if (outcome === "connected" && ids.length === 1 && isReturnPage(destination, params)) return { id: ids[0] };
-  const error = Object.hasOwn(byOutcome, outcome) ? byOutcome[outcome] : undefined;
-  if (error !== undefined) return { error };
-  return {};
+  const error = byOutcome.get(outcome);
+  return error === undefined ? {} : { error };
 }
 
 export function failure(error: unknown) {

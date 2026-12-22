@@ -52,8 +52,7 @@ function result({ action, revision }: Change, account: CommunityAccount): Feedba
 
 function testResult(account: CommunityAccount, revision: string): Feedback | undefined {
   if (account.revision !== revision) return { kind: "error", message: stale };
-  if (account.status === "connected") return { kind: "success", message: "Connection test passed." };
-  return undefined;
+  return account.status === "connected" ? { kind: "success", message: "Connection test passed." } : undefined;
 }
 
 function useAccountStatus(client: QueryClient) {

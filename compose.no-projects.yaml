@@ -1,0 +1,28 @@
+# Omit Projects and the workflow that depends on it, including storage and search.
+services:
+  projects: !reset null
+  project-storage-init: !reset null
+  rustfs: !reset null
+  searxng: !reset null
+  prism3d:
+    volumes: !override
+      - prism3d_settings:/var/lib/prism3d/settings
+  proxy:
+    environment:
+      PROJECTS_PROFILE: without_projects
+      WORKFLOW_PROFILE: without_workflow
+
+networks:
+  project_storage: !reset null
+  project_search: !reset null
+
+volumes:
+  projects_blobs: !reset null
+  project_storage_keys: !reset null
+  project_storage_settings_keys: !reset null
+  project_staging: !reset null
+  project_search_socket: !reset null
+
+configs:
+  project_buckets: !reset null
+  private_project_bucket: !reset null

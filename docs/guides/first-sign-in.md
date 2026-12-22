@@ -22,8 +22,8 @@ Read it from the `prism3d` service's log:
 # Compose
 docker compose logs prism3d | grep "Setup code"
 
-# Kubernetes: use your deployment's name and namespace
-kubectl logs deployment/prism3d | grep "Setup code"
+# Workshop Helm example: release "workshop" in namespace "workshop"
+kubectl -n workshop logs statefulset/prism3d-workshop -c prism3d | grep "Setup code"
 ```
 
 Each start replaces the code, so after a restart only the newest one works. If the line has scrolled out of the log, restart Prism3D for a new one. Once the first profile exists, no code is printed.

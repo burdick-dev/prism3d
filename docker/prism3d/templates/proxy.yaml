@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "prism3d.name" . }}
+data:
+  Caddyfile: |
+{{ .Files.Get "Caddyfile" | indent 4 }}
+  {{- if .Values.otlpHost }}
+  health.yaml: |
+{{ .Files.Get "health.yaml" | indent 4 }}
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "prism3d.name" . }}
+spec:
+  type: ClusterIP
+  # This single ordinal has no failover target. Keep Caddy reachable when
+  # a sibling fails readiness; app ports stay on loopback behind forward_auth.
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "prism3d.labels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: proxy

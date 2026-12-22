@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "image": { "type": "string" },
+    "filamentImage": { "type": "string" },
+    "publicUrl": { "type": "string", "pattern": "^(https://[^/?#@\\s]+|http://localhost(:[0-9]+)?)/?$" },
+    "existingSecret": { "type": "string" },
+    "settingsKeySecret": { "type": "string" },
+    "settingsKeyReplace": { "type": "boolean" },
+    "providersSecret": { "type": "string" },
+    "workflow": { "type": "boolean" },
+    "otlpHost": { "type": "string" },
+    "projects": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "type": "string" },
+        "settingsKeySecret": { "type": "string" },
+        "storageSecret": { "type": "string" },
+        "connectorsSecret": { "type": "string" }
+      }
+    }
+  }
+}

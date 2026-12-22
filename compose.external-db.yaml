@@ -1,0 +1,22 @@
+# Workshop with a private operator-managed Postgres. Use instead of the sandbox database.
+services:
+  postgres: !reset null
+  prism3d:
+    environment:
+      DATABASE_URL: &database ${PRISM3D_DATABASE_URL:?Set the workshop Postgres URL}
+      PRISM3D_SESSION_KEY: ${PRISM3D_SESSION_KEY:?Set the workshop session key}
+    depends_on: !reset {}
+  filament:
+    environment:
+      DATABASE_URL: *database
+    depends_on: !override
+      prism3d:
+        condition: service_healthy
+  projects:
+    environment:
+      DATABASE_URL: *database
+    depends_on:
+      postgres: !reset null
+
+volumes:
+  postgres_data: !reset null

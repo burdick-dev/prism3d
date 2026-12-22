@@ -4,6 +4,8 @@ This guide is how a test is written and how a reviewer judges one. A passing tes
 
 How to run the suites, what CI checks and the coverage floors are in [CI and tooling](ci.md).
 
+During the [temporary local-only E2E policy](ci.md#temporary-local-only-e2e), run affected scenarios locally and record the candidate, commands and results in the PR. The policy changes where E2E runs, not what the suites must prove.
+
 ## Which suite proves it
 
 Behavior is proven by a test in the suite that owns the code, in that code's language. The test is committed with the change.

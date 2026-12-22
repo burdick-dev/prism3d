@@ -9,7 +9,6 @@ from typing import Any
 
 RUST_ONLY = frozenset({"rust-lint", "rust-shard", "rust-build"})
 WEB_ONLY = frozenset({"web-build"})
-NEEDS_EITHER = frozenset({"e2e", "coverage"})
 
 
 class InvalidChangesError(Exception):
@@ -27,13 +26,14 @@ class Unexpected:
 
 def intended_skips(rust: bool, web: bool) -> frozenset[str]:
     """Name the jobs that should be skipped for this selection. Every other job must succeed."""
-    skipped: set[str] = set()
+    # #573: Hosted E2E is temporarily local-only, even when Rust or web checks are selected.
+    skipped = {"e2e"}
     if not rust:
         skipped |= RUST_ONLY
     if not web:
         skipped |= WEB_ONLY
     if not rust and not web:
-        skipped |= NEEDS_EITHER
+        skipped.add("coverage")
     return frozenset(skipped)
 
 

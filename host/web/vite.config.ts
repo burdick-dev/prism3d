@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import { importsFor, isAppId, readPublishedApp } from "../../shared/web/src/manifest.ts";
 
-const id = process.env.PRISM3D_BARE_APP ?? "sample";
+const { PRISM3D_BARE_APP: selectedApp } = process.env;
+const id = selectedApp ?? "sample";
 if (!isAppId(id)) throw new Error(`Invalid bare host app ID: ${id}`);
 const artifacts = resolve(import.meta.dirname, "../../apps", id, "web/dist");
 const published: unknown = JSON.parse(readFileSync(resolve(artifacts, "manifest.json"), "utf8"));

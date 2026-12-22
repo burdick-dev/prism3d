@@ -58,15 +58,21 @@ function path(value: unknown): value is string {
 }
 
 function route(value: unknown): value is Route {
-  return object(value) && path(value.path) && text(value.element);
+  if (!object(value)) return false;
+  const { path: routePath, element } = value;
+  return path(routePath) && text(element);
 }
 
 function destination(value: unknown): value is Destination {
-  return object(value) && path(value.path) && text(value.label);
+  if (!object(value)) return false;
+  const { path: routePath, label } = value;
+  return path(routePath) && text(label);
 }
 
 function element(value: unknown): value is { readonly tag: string } {
-  return object(value) && text(value.tag);
+  if (!object(value)) return false;
+  const { tag } = value;
+  return text(tag);
 }
 
 function list<T>(value: unknown, item: (value: unknown) => value is T): value is T[] {
@@ -74,14 +80,15 @@ function list<T>(value: unknown, item: (value: unknown) => value is T): value is
 }
 
 function manifestShape(value: unknown): value is AppManifest {
+  if (!object(value)) return false;
+  const { id, routes, sidebar, settingsSections, elements, uses } = value;
   return (
-    object(value) &&
-    text(value.id) &&
-    list(value.routes, route) &&
-    list(value.sidebar, destination) &&
-    list(value.settingsSections, text) &&
-    list(value.elements, element) &&
-    list(value.uses, text)
+    text(id) &&
+    list(routes, route) &&
+    list(sidebar, destination) &&
+    list(settingsSections, text) &&
+    list(elements, element) &&
+    list(uses, text)
   );
 }
 
@@ -145,14 +152,15 @@ export function readAppManifest(value: unknown): AppManifest {
 }
 
 function publishedElement(value: unknown): value is PublishedElement {
+  if (!object(value)) return false;
+  const { tag, module, script, stylesheet } = value;
   return (
-    object(value) &&
-    text(value.tag) &&
-    text(value.module) &&
-    typeof value.script === "string" &&
-    /^elements\/[a-zA-Z0-9_-]+\.js$/.test(value.script) &&
-    typeof value.stylesheet === "string" &&
-    /^elements\/[a-zA-Z0-9_-]+\.css$/.test(value.stylesheet)
+    text(tag) &&
+    text(module) &&
+    typeof script === "string" &&
+    /^elements\/[a-zA-Z0-9_-]+\.js$/.test(script) &&
+    typeof stylesheet === "string" &&
+    /^elements\/[a-zA-Z0-9_-]+\.css$/.test(stylesheet)
   );
 }
 

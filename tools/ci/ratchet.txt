@@ -117,7 +117,7 @@ clippy::map_err_ignore crates/identity/src/sign_in/passkeys.rs 1
 clippy::map_err_ignore crates/identity/src/sign_in/session.rs 2
 clippy::map_err_ignore crates/observations-bench/src/graph.rs 2
 clippy::map_err_ignore crates/prism3d/src/home_assistant/power/control.rs 7
-clippy::map_err_ignore crates/prism3d/src/main.rs 6
+clippy::map_err_ignore crates/prism3d/src/main.rs 4
 clippy::map_err_ignore crates/prism3d/src/printers/bambu/fans.rs 1
 clippy::map_err_ignore crates/prism3d/src/printers/bambu/link.rs 5
 clippy::map_err_ignore crates/prism3d/src/printers/bambu/mod.rs 1

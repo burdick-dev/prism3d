@@ -3,7 +3,7 @@ import { clearFragment } from "../browser/fragment";
 import type { ProjectHistory } from "../data/file-api";
 import type { Project } from "../data/library-api";
 
-const Snapshots = lazy(() => import("./panel"));
+const Snapshots = lazy(() => import("./panel").then(({ Snapshots }) => ({ default: Snapshots })));
 
 type Props = { project: Project; history?: ProjectHistory; requested?: string };
 

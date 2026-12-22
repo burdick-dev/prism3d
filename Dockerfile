@@ -9,23 +9,23 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 # Compile dependencies before copying application code. Cargo needs a target for each
 # manifest. Remove both the stand-ins and their build products so even a source tree
 # older than this layer (a restored CI cache) always builds the real services.
-COPY --parents crates/*/Cargo.toml ./
+COPY --parents crates/*/Cargo.toml host/service/Cargo.toml ./
 RUN set -eu; \
-    for crate in crates/*; do mkdir "$crate/src"; touch "$crate/src/lib.rs"; done; \
+    for crate in crates/* host/service; do mkdir "$crate/src"; touch "$crate/src/lib.rs"; done; \
     for service in prism3d filament-service project-service; do \
         echo 'fn main() {}' > "crates/$service/src/main.rs"; \
     done; \
     cargo build --release --locked -p prism3d -p filament-service; \
     cargo build --release --locked -p project-service; \
-    cargo clean --release -p prism3d -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p filament -p filament-service -p project-service; \
-    rm -r crates
+    cargo clean --release -p prism3d -p prism3d-host -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p filament -p filament-service -p project-service; \
+    rm -r crates host
 
 # Cargo parses every workspace member even when building only one service.
 # Keep the unused manifests valid, but fail if a new dependency is missing its
 # real source instead of silently linking a stand-in.
-COPY --parents crates/*/Cargo.toml ./
+COPY --parents crates/*/Cargo.toml host/service/Cargo.toml ./
 RUN set -eu; \
-    for crate in crates/*; do \
+    for crate in crates/* host/service; do \
         mkdir "$crate/src"; \
         echo 'compile_error!("missing service build input in Dockerfile");' > "$crate/src/lib.rs"; \
     done
@@ -33,7 +33,8 @@ RUN set -eu; \
 # Select the same packages as the dependency build to preserve Cargo's feature
 # resolution. --bin needs only that service's sources and the shared libraries.
 FROM rust-source AS printer-rust
-COPY --parents --exclude=crates/*/tests crates/prism3d crates/identity crates/ai crates/home-assistant crates/filament ./
+COPY --parents --exclude=crates/*/tests --exclude=host/service/tests \
+    crates/prism3d crates/identity crates/ai crates/home-assistant crates/filament host/service ./
 RUN cargo build --release --locked -p prism3d -p filament-service --bin prism3d
 
 FROM rust-source AS filament-rust

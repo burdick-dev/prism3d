@@ -120,9 +120,15 @@ class FileFloors(unittest.TestCase):
 
     def test_a_rename_uses_the_old_path_but_a_move_from_outside_production_code_is_new(self) -> None:
         old = "web/src/old screen.tsx"
-        changes = changed_sources(f"R085\0{old}\0{WEB}\0R100\0scripts/foo.rs\0{PATH}\0", IGNORE)
-        self.assertEqual(changes, [Change(WEB, old), ADDED])
-        self.assertEqual(file_coverage(changes, [file(94, 100, WEB), file(100)], [file(93, 100, old)]), [])
+        host = "host/service/src/pages.rs"
+        changes = changed_sources(f"R085\0{old}\0{WEB}\0R069\0{PATH}\0{host}\0R100\0tools/foo.rs\0{PATH}\0", IGNORE)
+        self.assertEqual(changes, [Change(WEB, old), Change(host, PATH), ADDED])
+        self.assertEqual(
+            file_coverage(
+                changes, [file(94, 100, WEB), file(94, 100, host), file(100)], [file(93, 100, old), file(93)]
+            ),
+            [],
+        )
 
     def test_an_added_file_has_no_previous_path(self) -> None:
         self.assertEqual(changed_sources(f"A\0{PATH}\0M\0{WEB}\0", IGNORE), [ADDED, Change(WEB, WEB)])
@@ -154,6 +160,8 @@ class FileFloors(unittest.TestCase):
             "crates/prism3d/src/feature/tests.rs",
             "crates/prism3d/src/feature_tests.rs",
             "crates/prism3d/src/feature/tests/fixtures.rs",
+            "host/service/tests/pages.rs",
+            "host/service/src/pages/tests.rs",
             "web/src/__tests__/helpers.ts",
             "web/src/feature.test.ts",
             "web/src/test/fixtures.tsx",

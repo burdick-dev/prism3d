@@ -18,8 +18,8 @@ Images support Linux on `amd64` and `arm64`.
 
 ## Install a specific version
 
-Choose one product per installation. The deployment guide shipped in the
-tagged source (`docs/guides/deployment.md`) describes databases, secrets,
+Choose one product per installation. The [deployment guide](deployment.md)
+describes databases, secrets,
 HTTPS, backups and recovery. Use those instructions with the following
 published packages **instead of** building images or using chart paths.
 Do not share databases, settings keys or sessions across installations.
@@ -88,8 +88,7 @@ docker buildx imagetools inspect "$image@$digest" --format '{{json .Provenance}}
 
 [Publish public packages](../../.github/workflows/publish.yml) is off by
 default. Merging this workflow is **not** approval to publish. For a local
-dry run after [#584](https://github.com/burdick-dev/prism3d/pull/584) lands,
-run `bash scripts/__tests__/package-alpha.sh` at the repository root with
+dry run, run `bash scripts/__tests__/package-alpha.sh` at the repository root with
 Helm, Compose, `jq`, mikefarah `yq` v4 and GNU coreutils installed. It never
 publishes. `python3 -B -m unittest discover -s scripts/__tests__ -p '*_test.py'`
 exercises the publishing safeguards without registry credentials.
@@ -99,14 +98,13 @@ exercises the publishing safeguards without registry credentials.
    token to write its packages and the organization to host public packages.
    Do not supply a personal access token.
 2. After authorization, set the Actions repository variable `GHCR_PUBLISH`
-   to `true`. This also enables public **development** images. Successful
-   `Main coverage` runs for pushes to `main` publish `sha-<full-commit>` and
-   move `edge` only if that commit is still the tip. A protected, newly
-   created `vX.Y.Z-alpha.N` tag on a reviewed commit from `main` builds
-   versioned images and charts, advances the image-only `alpha` channel and
-   creates a GitHub prerelease. Use increasing versions with a positive `N`.
-   Tagged assets have release links built in and do not replace SHA builds.
-   No path publishes `latest`. Wait for one alpha to finish before tagging another.
+   to `true`. **Merging to `main` or completing CI never publishes anything.**
+   Only pushing a newly created, protected `vX.Y.Z-alpha.N` tag on a reviewed
+   commit from `main` builds versioned images and charts, advances the
+   image-only `alpha` channel and creates a GitHub prerelease. Use increasing
+   versions with a positive `N`. The images record the tagged commit SHA.
+   No path publishes `edge` or `latest`. Wait for one alpha to finish before
+   tagging another.
 3. **First publication:** [GHCR defaults new packages to private](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
    In the [organization's packages](https://github.com/orgs/burdick-dev/packages),
    open each new package's **Package settings → Change visibility → Public**.

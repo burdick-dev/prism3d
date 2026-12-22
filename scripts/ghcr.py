@@ -29,11 +29,9 @@ def run(*args):
 def version_for(ref, sha):
     if not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("Expected a full commit SHA")
-    if ref == "refs/heads/main":
-        return f"sha-{sha}"
     tag = ref.removeprefix("refs/tags/")
     if not ref.startswith("refs/tags/") or not ALPHA.fullmatch(tag) or len(tag) > 128:
-        raise ValueError("Expected main or an exact vX.Y.Z-alpha.N tag")
+        raise ValueError("Expected an exact vX.Y.Z-alpha.N tag")
     return tag[1:]
 
 
@@ -42,12 +40,8 @@ def plan(ref, sha):
     if run("git", "rev-parse", "HEAD") != sha:
         raise ValueError("Checked out commit does not match the event")
     subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"], check=True)
-    if ref != "refs/heads/main":
-        if run("git", "rev-parse", f"{ref}^{{commit}}") != sha:
-            raise ValueError("Release tag does not identify this commit")
-        for chart in ("prism3d", "filament", "postgres"):
-            if not Path("docker", chart, "Chart.yaml").is_file():
-                raise ValueError("Merge the packaging changes from #584 before tagging an alpha")
+    if run("git", "rev-parse", f"{ref}^{{commit}}") != sha:
+        raise ValueError("Release tag does not identify this commit")
     print(f"version={version}")
 
 
@@ -55,12 +49,11 @@ def bake(version, sha, arch):
     """Bake all four targets together on each native runner to share expensive Rust layers."""
     if arch not in ARCHES:
         raise ValueError("Unknown architecture")
-    alpha = not version.startswith("sha-")
     args = {
         "VITE_PRISM3D_BUILD": sha,
-        "VITE_PRISM3D_VERSION": version if alpha else "edge",
-        "VITE_PRISM3D_PUBLISHED": str(alpha).lower(),
-        "VITE_PRISM3D_RELEASE_TAG": f"v{version}" if alpha else "",
+        "VITE_PRISM3D_VERSION": version,
+        "VITE_PRISM3D_PUBLISHED": "true",
+        "VITE_PRISM3D_RELEASE_TAG": f"v{version}",
     }
     labels = {
         "org.opencontainers.image.source": SOURCE,
@@ -104,8 +97,7 @@ def existing_digest(ref):
 
 def references(version):
     refs = [f"{REGISTRY}/{name}:{version}" for name in IMAGES.values()]
-    if not version.startswith("sha-"):
-        refs.extend(f"{REGISTRY}/charts/{name}:{version}" for name in CHARTS)
+    refs.extend(f"{REGISTRY}/charts/{name}:{version}" for name in CHARTS)
     return refs
 
 
@@ -211,13 +203,12 @@ def verify(version, directory):
             if not chart_matches(ref, directory):
                 raise ValueError(f"Chart differs from the release download: {ref}")
         else:
-            git_ref = "refs/heads/main" if version.startswith("sha-") else f"refs/tags/v{version}"
             run(
                 "cosign",
                 "verify",
                 f"{repo}@{value}",
                 "--certificate-identity",
-                f"{SOURCE}/.github/workflows/publish.yml@{git_ref}",
+                f"{SOURCE}/.github/workflows/publish.yml@refs/tags/v{version}",
                 "--certificate-oidc-issuer",
                 "https://token.actions.githubusercontent.com",
             )
@@ -237,26 +228,19 @@ def verify(version, directory):
 
 def promote(version, directory):
     published = published_refs(version, directory)
-    edge = version.startswith("sha-")
-    channel = "edge" if edge else "alpha"
-    if edge:
-        head = run("gh", "api", "repos/burdick-dev/prism3d/commits/main", "--jq", ".sha")
-        if version != f"sha-{head}":
-            raise ValueError("A newer main commit superseded this edge build")
-    else:
-        tags = run("oras", "repo", "tags", f"{REGISTRY}/prism3d").splitlines()
-        versions = [tag for tag in tags if ALPHA.fullmatch(f"v{tag}")]
-        newest = max(versions, key=lambda tag: tuple(map(int, re.findall("[0-9]+", tag))))
-        if version != newest:
-            raise ValueError(f"Refusing to move alpha backwards from {newest}")
+    tags = run("oras", "repo", "tags", f"{REGISTRY}/prism3d").splitlines()
+    versions = [tag for tag in tags if ALPHA.fullmatch(f"v{tag}")]
+    newest = max(versions, key=lambda tag: tuple(map(int, re.findall("[0-9]+", tag))))
+    if version != newest:
+        raise ValueError(f"Refusing to move alpha backwards from {newest}")
     for ref, value in published.items():
         if "/charts/" not in ref:
-            run("oras", "tag", f"{ref.rsplit(':', 1)[0]}@{value}", channel)
+            run("oras", "tag", f"{ref.rsplit(':', 1)[0]}@{value}", "alpha")
 
 
 def main():
     ref = os.environ["GITHUB_REF"]
-    sha = os.environ["RELEASE_SHA"]
+    sha = os.environ["GITHUB_SHA"]
     version = version_for(ref, sha)
     operation = sys.argv[1]
     if operation == "plan":

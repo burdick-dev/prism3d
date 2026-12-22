@@ -16,7 +16,7 @@ number='(0|[1-9][0-9]*)'
 [[ $version =~ ^$number\.$number\.$number-alpha\.[1-9][0-9]*$ && ${#version} -le 128 ]] ||
   fail "expected an alpha version such as 0.1.0-alpha.1"
 root=$(realpath -- "${3-.}")
-[[ -f $root/docker/prism3d/Chart.yaml ]] || fail "missing workshop chart under $root/docker (requires #584)"
+[[ -f $root/docker/prism3d/Chart.yaml ]] || fail "missing workshop chart under $root/docker"
 [[ $(yq --version) == *mikefarah*yq*'version v4.'* ]] || fail "requires mikefarah/yq v4"
 
 [[ -n $2 && ! -L $(realpath -ms -- "$2") ]] || fail "expected a private output directory"

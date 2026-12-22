@@ -4,7 +4,6 @@ import os
 import subprocess
 import sys
 import unittest
-from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -14,7 +13,6 @@ import ghcr
 
 SHA = "a" * 40
 ALPHA = "0.1.0-alpha.9"
-EDGE = f"sha-{SHA}"
 DIGEST = "sha256:" + "b" * 64
 
 
@@ -29,10 +27,11 @@ class Publishing(unittest.TestCase):
         (self.dist / "digests.json").write_text(json.dumps(refs))
         return refs
 
-    def test_accepts_only_alpha_tags_and_main(self):
-        self.assertEqual(ghcr.version_for("refs/heads/main", SHA), EDGE)
+    def test_accepts_only_alpha_tags(self):
         self.assertEqual(ghcr.version_for(f"refs/tags/v{ALPHA}", SHA), ALPHA)
         for ref in (
+            "refs/heads/main",
+            f"refs/heads/v{ALPHA}",
             "refs/heads/release",
             "v0.1.0-alpha.1",
             "refs/tags/v1.0.0",
@@ -61,8 +60,8 @@ class Publishing(unittest.TestCase):
             ghcr.plan(tag, SHA)
 
     def test_bake_has_no_mutable_tags_or_shared_architecture(self):
-        for arch, version in product(ghcr.ARCHES, (ALPHA, EDGE)):
-            config = ghcr.bake(version, SHA, arch)
+        for arch in ghcr.ARCHES:
+            config = ghcr.bake(ALPHA, SHA, arch)
             self.assertEqual(len(config["group"]["default"]["targets"]), 4)
             for target, image in ghcr.IMAGES.items():
                 build = config["target"][target]
@@ -70,9 +69,8 @@ class Publishing(unittest.TestCase):
                 self.assertEqual(build["target"], target)
                 self.assertIn(f"name=ghcr.io/burdick-dev/{image},push-by-digest=true", build["output"][0])
                 self.assertEqual(build["attest"], ["type=provenance,mode=max", "type=sbom"])
-                self.assertEqual(
-                    build["args"]["VITE_PRISM3D_RELEASE_TAG"], "" if version == EDGE else f"v{ALPHA}"
-                )
+                self.assertEqual(build["args"]["VITE_PRISM3D_RELEASE_TAG"], f"v{ALPHA}")
+                self.assertEqual(build["args"]["VITE_PRISM3D_BUILD"], SHA)
 
     def test_before_any_write_existing_versions_must_match(self):
         last = ghcr.references(ALPHA)[-1]
@@ -106,17 +104,18 @@ class Publishing(unittest.TestCase):
             (self.dist / f"{arch}.json").write_text(json.dumps(data))
         with (
             patch.object(ghcr, "existing_digest", return_value=DIGEST),
+            patch.object(ghcr, "chart_matches", return_value=True),
             patch("subprocess.run") as write,
             patch.object(ghcr, "check_attestations"),
             patch.object(ghcr, "run") as read,
         ):
             read.side_effect = ['{"layers": []}', '{"layers": [1]}']
             with self.assertRaisesRegex(ValueError, "Refusing"):
-                ghcr.assemble(EDGE, SHA, self.dist)
+                ghcr.assemble(ALPHA, SHA, self.dist)
             write.assert_not_called()
             read.side_effect = None
             read.return_value = '{"layers": [1]}'
-            ghcr.assemble(EDGE, SHA, self.dist)
+            ghcr.assemble(ALPHA, SHA, self.dist)
             self.assertEqual(write.call_count, 4)
             for call in write.call_args_list:
                 self.assertEqual(call.args[0][:2], ["cosign", "sign"])
@@ -174,29 +173,25 @@ class Publishing(unittest.TestCase):
         ):
             ghcr.promote(ALPHA, self.dist)
 
-    def test_delayed_jobs_cannot_roll_channels_back(self):
-        for version, current, newer, channel in (
-            (EDGE, SHA, "f" * 40, "edge"),
-            (ALPHA, f"edge\n{ALPHA}\n0.1.0-alpha.8", f"{ALPHA}\n0.1.0-alpha.10", "alpha"),
-        ):
-            self.manifest(version)
-            with patch.object(ghcr, "resolve", return_value=DIGEST), patch.object(ghcr, "run") as run:
-                run.return_value = newer
-                with self.assertRaises(ValueError):
-                    ghcr.promote(version, self.dist)
-                self.assertEqual(run.call_count, 1)
-                run.return_value = current
-                ghcr.promote(version, self.dist)
-                tags = [call.args for call in run.call_args_list if call.args[:2] == ("oras", "tag")]
-                self.assertEqual(len(tags), 4)
-                for _, _, ref, tag in tags:
-                    self.assertTrue(ref.endswith(f"@{DIGEST}"))
-                    self.assertEqual(tag, channel)
+    def test_delayed_jobs_cannot_roll_alpha_back(self):
+        self.manifest(ALPHA)
+        with patch.object(ghcr, "resolve", return_value=DIGEST), patch.object(ghcr, "run") as run:
+            run.return_value = f"{ALPHA}\n0.1.0-alpha.10"
+            with self.assertRaises(ValueError):
+                ghcr.promote(ALPHA, self.dist)
+            self.assertEqual(run.call_count, 1)
+            run.return_value = f"alpha\n{ALPHA}\n0.1.0-alpha.8"
+            ghcr.promote(ALPHA, self.dist)
+            tags = [call.args for call in run.call_args_list if call.args[:2] == ("oras", "tag")]
+            self.assertEqual(len(tags), 4)
+            for _, _, ref, tag in tags:
+                self.assertTrue(ref.endswith(f"@{DIGEST}"))
+                self.assertEqual(tag, "alpha")
 
     def test_write_commands_fail_closed_without_explicit_opt_in(self):
         for operation in ("assemble", "promote"):
             with (
-                patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "RELEASE_SHA": SHA}, clear=True),
+                patch.dict(os.environ, {"GITHUB_REF": f"refs/tags/v{ALPHA}", "GITHUB_SHA": SHA}, clear=True),
                 patch.object(sys, "argv", ["ghcr.py", operation]),
                 self.assertRaisesRegex(ValueError, "disabled"),
             ):

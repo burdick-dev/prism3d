@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { render as guest } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { GlobalWindow } from "happy-dom";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi, type Sent } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
@@ -74,6 +75,53 @@ describe("the filament catalog", () => {
     expect(chips).toEqual(["Any material", "PLA", "PETG", "PCTG", "ABS", "ASA", "TPU"]);
     const more = within(material).getByRole("combobox", { name: "More materials" }) as HTMLSelectElement;
     expect(more.value).toBe("PC");
+  });
+});
+
+describe("catalog filter layouts", () => {
+  test("a row with exactly enough chips for every brand has no More list", async () => {
+    window.history.replaceState(null, "", "/filament/catalog?brand=prusament");
+    fakeApi({
+      "GET /api/filament/catalog": { body: { ...overview, brand_count: 4, brands: overview.brands.slice(0, 4) } },
+      [SEARCH]: { body: page([]) },
+    });
+    render(<FilamentApp />);
+    const brands = within(await screen.findByRole("group", { name: "Brand" }));
+    expect(brands.getByRole("button", { name: "Prusament", pressed: true })).toBeTruthy();
+    expect(brands.queryByRole("combobox")).toBeNull();
+  });
+
+  test("phone filters carry over to the desktop rows, including choices outside the common chips", async () => {
+    const user = userEvent.setup();
+    const { happyDOM, innerWidth } = window as unknown as GlobalWindow;
+    const match = "?material=PC&brand=polymaker&trait=contains_carbon_fiber";
+    open("/filament/catalog", ({ query }) => ({
+      body: page(query === match ? [card("pc", "Carbon PC", { material: "PC" })] : []),
+    }));
+    await screen.findByRole("group", { name: "Material" });
+    try {
+      act(() => happyDOM.setViewport({ width: 390 }));
+      const material = screen.getByRole("combobox", { name: "Material" });
+      const brand = screen.getByRole("combobox", { name: "Brand" });
+      const color = screen.getByRole("combobox", { name: "Color" });
+      const trait = screen.getByRole("combobox", { name: "Trait" });
+      await user.selectOptions(material, "PC");
+      await user.selectOptions(brand, "Polymaker");
+      await user.selectOptions(color, "Red");
+      await user.selectOptions(trait, "Carbon fiber");
+      expect(window.location.search).toBe("?material=PC&brand=polymaker&color=red&trait=contains_carbon_fiber");
+      expect(screen.getByText("No filament matches. Try fewer filters.")).toBeTruthy();
+
+      await user.selectOptions(color, "");
+      expect(await screen.findByRole("link", { name: "Carbon PC" })).toBeTruthy();
+      expect(window.location.search).toBe(match);
+      act(() => happyDOM.setViewport({ width: 1280 }));
+      expect(screen.getByRole("combobox", { name: "More materials" })).toHaveProperty("value", "PC");
+      expect(screen.getByRole("combobox", { name: "More brands" })).toHaveProperty("value", "polymaker");
+      expect(screen.getByRole("button", { name: "Carbon fiber", pressed: true })).toBeTruthy();
+    } finally {
+      act(() => happyDOM.setViewport({ width: innerWidth }));
+    }
   });
 });
 

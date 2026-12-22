@@ -39,11 +39,8 @@ async fn run() -> Result<(), String> {
             .bind(directory.as_ref())
             .await
             .map_err(|error| format!("could not open private staging socket: {error}"))?;
-        tokio::spawn(async move {
-            if axum::serve(socket, routes).await.is_err() {
-                tracing::error!("private staging listener failed");
-            }
-        });
+        // After bind, axum::serve handles accept errors internally and never returns.
+        tokio::spawn(axum::serve(socket, routes).into_future());
     }
     #[cfg(not(unix))]
     drop(staging);

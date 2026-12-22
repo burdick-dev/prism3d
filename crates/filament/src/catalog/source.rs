@@ -89,3 +89,17 @@ impl Sources {
         self.0.insert(field.to_string(), source);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Sources;
+
+    #[test]
+    fn an_unknown_source_refuses_the_whole_map_instead_of_giving_partial_credit() {
+        let map = r#"{"bed":"ofdb","nozzle":"unlisted"}"#;
+        assert_eq!(
+            Sources::parse(Some(map)).unwrap_err(),
+            "sources: unknown source \"unlisted\""
+        );
+    }
+}

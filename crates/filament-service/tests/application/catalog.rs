@@ -1,6 +1,7 @@
 //! The catalog as the app asks for it, answered from the test catalog (ADR 0018).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use filament_service::Settings;
 use serde_json::Value;
@@ -231,12 +232,61 @@ async fn it_refuses_to_start_on_a_catalog_it_cannot_read() {
     }
 }
 
+fn check_catalog(folder: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_filament-service"))
+        .arg("check-catalog")
+        .arg(folder)
+        .env_remove("DATABASE_URL")
+        .env("RUST_LOG", "info")
+        .output()
+        .expect("run the image build check")
+}
+
+#[tokio::test]
+async fn a_catalog_query_failure_is_diagnosed_at_build_time_but_private_over_http() {
+    // SQLite permits a blob in a text column. This passes the schema check but the
+    // overview cannot read the brand name as text.
+    let folder =
+        Folder(std::env::temp_dir().join(format!("filament-catalog-brand-{}", std::process::id())));
+    let rows = format!(
+        "{}\nupdate brands set name = X'FF' where id = 'brand-bambu';",
+        test_support::CATALOG_ROWS
+    );
+    test_support::write_catalog(&folder.0, test_support::CATALOG_SCHEMA, &rows);
+
+    let check = check_catalog(&folder.0);
+    let log = String::from_utf8_lossy(&check.stdout);
+    assert_eq!(check.status.code(), Some(1), "{log}");
+    assert!(
+        log.contains("filament catalog unreadable: filament catalog query failed:"),
+        "{log}"
+    );
+
+    let postgres = test_support::migrated_by_prism3d().await;
+    let (listener, router) = filament_service::start(&settings(&postgres.url, folder.0.clone()))
+        .await
+        .expect("start");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(filament_service::serve(listener, router));
+    let (status, body) = get(&address, "/api/filament/catalog").await;
+    assert_eq!(status, 500);
+    assert_eq!(
+        body,
+        serde_json::json!({ "error": "The filament service could not read its catalog." })
+    );
+    let (status, detail) = get(&address, "/api/filament/catalog/filaments/prusa-petg").await;
+    assert_eq!(status, 200);
+    assert_eq!(detail["filament"]["name"], "PETG");
+}
+
 #[test]
 fn the_image_build_checks_the_catalog_it_bundles() {
-    let summary = filament_service::check_catalog(test_support::catalog()).expect("readable");
-    assert_eq!(
-        summary,
-        "filament catalog 2026.12.12.1: 5 filaments from 4 brands"
+    let check = check_catalog(test_support::catalog());
+    let log = String::from_utf8_lossy(&check.stdout);
+    assert!(check.status.success(), "{log}");
+    assert!(
+        log.contains("filament catalog 2026.12.12.1: 5 filaments from 4 brands"),
+        "{log}"
     );
     let missing = filament_service::check_catalog(&fixture("no-catalog-here"));
     assert!(

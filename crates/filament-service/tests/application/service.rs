@@ -66,8 +66,14 @@ async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_p
 
 #[tokio::test]
 async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() {
-    let missing = filament_service::run(|_| None).await;
-    assert_eq!(missing, Err("DATABASE_URL is required".to_string()));
+    let missing = std::process::Command::new(env!("CARGO_BIN_EXE_filament-service"))
+        .env_remove("DATABASE_URL")
+        .env("RUST_LOG", "error")
+        .output()
+        .expect("start without a database URL");
+    let log = String::from_utf8_lossy(&missing.stdout);
+    assert_eq!(missing.status.code(), Some(1), "{log}");
+    assert!(log.contains("DATABASE_URL is required"), "{log}");
 
     // prism3d's rule, so both services agree on the address a label opens.
     let public = "PRISM3D_PUBLIC_URL must be an https origin, or http on localhost";

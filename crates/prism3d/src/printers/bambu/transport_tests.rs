@@ -1,3 +1,5 @@
+mod files_tests;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -287,57 +289,62 @@ async fn ftps_disconnect_during_tls_does_not_warn_about_the_certificate() {
     assert!(!warned);
 }
 
-async fn files_peer(control: &TcpListener, data: &TcpListener) {
-    let (tcp, _) = control.accept().await.unwrap();
-    let mut stream = BufReader::new(acceptor(SERIAL).accept(tcp).await.unwrap());
-    let port = data.local_addr().unwrap().port();
+type FilesPeer = BufReader<TlsStream<TcpStream>>;
+
+async fn reply(stream: &mut FilesPeer, command: &str, response: &str) {
+    let mut line = String::new();
+    stream.read_line(&mut line).await.unwrap();
+    assert_eq!(line, format!("{command}\r\n"));
     stream
         .get_mut()
-        .write_all(b"220 Bambu FTP\r\n")
+        .write_all(format!("{response}\r\n").as_bytes())
         .await
         .unwrap();
-    let session = [
-        ("USER bblp".to_owned(), "331 password".to_owned()),
-        (format!("PASS {CODE}"), "230 signed in".to_owned()),
-        ("PBSZ 0".to_owned(), "200 ok".to_owned()),
-        ("PROT P".to_owned(), "200 ok".to_owned()),
-        ("TYPE I".to_owned(), "200 ok".to_owned()),
-        (
-            "PASV".to_owned(),
-            format!("227 (10,9,9,9,{},{})", port / 256, port % 256),
-        ),
-        ("REST 0".to_owned(), "350 restarting".to_owned()),
-        ("RETR /file".to_owned(), "150 sending".to_owned()),
-    ];
-    let mut line = String::new();
-    for (command, reply) in session {
-        line.clear();
-        stream.read_line(&mut line).await.unwrap();
-        assert_eq!(line.trim_end(), command);
-        stream
-            .get_mut()
-            .write_all(format!("{reply}\r\n").as_bytes())
-            .await
-            .unwrap();
-    }
-    // A different server session cache forces a full handshake. The data peer must also be
-    // authenticated, even though the control channel has already signed in successfully.
-    rejected(data, acceptor(OTHER)).await;
+}
+
+async fn signed_in_files() -> (ftps::Files, FilesPeer) {
+    let control = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = control.local_addr().unwrap().port();
+    let (files, peer) = tokio::join!(
+        ftps::Files::open("127.0.0.1", port, CODE, trust().files_config(SERIAL)),
+        async {
+            let (tcp, _) = control.accept().await.unwrap();
+            let mut stream = BufReader::new(acceptor(SERIAL).accept(tcp).await.unwrap());
+            stream
+                .get_mut()
+                .write_all(b"220 Bambu FTP\r\n")
+                .await
+                .unwrap();
+            reply(&mut stream, "USER bblp", "331 password").await;
+            reply(&mut stream, &format!("PASS {CODE}"), "230 signed in").await;
+            reply(&mut stream, "PBSZ 0", "200 ok").await;
+            reply(&mut stream, "PROT P", "200 ok").await;
+            reply(&mut stream, "TYPE I", "200 ok").await;
+            stream
+        }
+    );
+    (files.expect("trusted control channel must sign in"), peer)
+}
+
+async fn passive(peer: &mut FilesPeer, data: &TcpListener, code: u16) {
+    let port = data.local_addr().unwrap().port();
+    let address = format!("{code} (10,9,9,9,{},{})", port / 256, port % 256);
+    reply(peer, "PASV", &address).await;
 }
 
 #[tokio::test]
 async fn ftps_rejects_a_data_peer_with_a_different_serial() {
-    let control = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let data = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = control.local_addr().unwrap().port();
     timeout(WAIT, async {
-        tokio::join!(files_peer(&control, &data), async {
-            let mut files =
-                ftps::Files::open("127.0.0.1", port, CODE, trust().files_config(SERIAL))
-                    .await
-                    .expect("trusted control channel must sign in");
-            assert!(files.read("/file", 0, 8).await.is_none());
+        let (mut files, mut peer) = signed_in_files().await;
+        let (bytes, ()) = tokio::join!(files.read("/file", 0, 8), async {
+            passive(&mut peer, &data, 227).await;
+            reply(&mut peer, "REST 0", "350 restarting").await;
+            reply(&mut peer, "RETR /file", "150 sending").await;
+            // A different session cache forces a full handshake on the data channel.
+            rejected(&data, acceptor(OTHER)).await;
         });
+        assert!(bytes.is_none());
     })
     .await
     .unwrap();

@@ -289,6 +289,55 @@ async fn turning_off_a_grid_hides_the_first_spot_without_losing_the_home() {
 }
 
 #[tokio::test]
+async fn a_resize_conflict_names_unmatched_spools_without_inventing_filament_names() {
+    let service = service().await;
+    let shelf = place(
+        &service,
+        json!({ "name": "Shelf", "kind": "shelf", "rows": 4 }),
+    )
+    .await;
+    // The seller's name is all we have for the first spool. The others have no
+    // catalog copy yet, or only a material without a brand, product or color name.
+    for (row, to_choose, details) in [
+        (2, Some(json!({ "name": "Ocean Blue" })), None),
+        (3, None, None),
+        (4, None, Some(json!({ "filament": { "material": "PLA" } }))),
+    ] {
+        sqlx::query(
+            "insert into spools (id, place_id, spot_column, spot_row, remaining_weight_grams,
+                                 starting_weight_grams, bought_as, to_choose, details)
+             select gen_random_uuid(), id, 1, $2, 750, 1000, 'spool', $3, $4
+             from places where code = $1",
+        )
+        .bind(&shelf)
+        .bind(row)
+        .bind(to_choose)
+        .bind(details)
+        .execute(&service.pool)
+        .await
+        .expect("stock the shelf");
+    }
+    let pending = service.code(1).await;
+    let missing = service.code(2).await;
+    let unnamed = service.code(3).await;
+    let (status, refused) = service
+        .send(
+            Method::PATCH,
+            &format!("/api/filament/places/{shelf}"),
+            Some(json!({ "name": "Shelf", "rows": 1 })),
+        )
+        .await;
+    assert_eq!(status, 409, "{refused}");
+    assert_eq!(
+        refused["error"],
+        format!(
+            "Move spool {pending} (Ocean Blue), spool {missing}, spool {unnamed} first. \
+             A spool sits in, or has its home in, a column or row this would remove."
+        )
+    );
+}
+
+#[tokio::test]
 async fn a_shelf_is_not_made_smaller_past_a_spool_or_its_home() {
     let service = service().await;
     let cube = place(

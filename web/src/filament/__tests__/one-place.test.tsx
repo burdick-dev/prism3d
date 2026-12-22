@@ -5,8 +5,9 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { OnePlace } from "../data/places";
 import type { Group, SpoolPlace } from "../data/spools";
+import { card } from "./fixtures";
 import { RACK_C } from "./place-fixtures";
-import { groups, shelf } from "./spool-fixtures";
+import { groups, listed, shelf } from "./spool-fixtures";
 
 /** Rack C, at a spot or at none. */
 const inRack = (column: number | null, row: number | null): SpoolPlace => ({
@@ -148,7 +149,9 @@ describe("One place", () => {
     expect(within(spots()).getByRole("heading", { name: "Column 2" })).toBeTruthy();
     expect(within(spots()).getAllByText("Empty")).toHaveLength(6);
   });
+});
 
+describe("One place by filament", () => {
   test("counts what is in it, lists a row per filament, and a row opens its spools", async () => {
     const user = await open("?view=filaments");
 
@@ -174,6 +177,30 @@ describe("One place", () => {
     expect(window.location.search).toBe("");
     expect(screen.getByRole("region", { name: "By filament" })).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Only" })).toBeNull();
+  });
+
+  test("Show all counts the spools in the first eight rows and lets you open a hidden filament", async () => {
+    const extra = Array.from({ length: 7 }, (_, index) => ({
+      filament: card(`pla-${index}`, `PLA ${index}`),
+      spools: [listed(`EXTR${index}`, `Blue ${index}`, { place: inRack(null, null) })],
+    }));
+    const user = await open("", {
+      ...rack,
+      shelf: { ...shelf, counts: { ...shelf.counts, spools: 10 }, groups: [...racked, ...extra] },
+    });
+    const rows = within(screen.getByRole("region", { name: "By filament" }));
+    expect(rows.getByText("Showing 8 of 9 filaments · 9 of 10 spools")).toBeTruthy();
+    expect(rows.getAllByRole("listitem")).toHaveLength(8);
+    expect(rows.queryByRole("button", { name: /PLA 6/ })).toBeNull();
+
+    await user.click(rows.getByRole("button", { name: /Show all/ }));
+    expect(rows.getAllByRole("listitem")).toHaveLength(9);
+    expect(rows.queryByRole("button", { name: /Show all/ })).toBeNull();
+    expect(rows.queryByText(/^Showing /)).toBeNull();
+    await user.click(rows.getByRole("button", { name: /PLA 6/ }));
+    expect(window.location.search).toBe("?view=every&filament=pla-6");
+    expect(screen.getByRole("link", { name: "Blue 6" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Black" })).toBeNull();
   });
 
   test("a dryer has no columns and rows, and opens on a row per filament", async () => {

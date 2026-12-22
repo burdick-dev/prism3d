@@ -170,7 +170,8 @@ async fn stream_clip(writer: &mut tokio::net::tcp::OwnedWriteHalf, frames: &[Vec
     let mut sequence = 1;
     let mut tick = tokio::time::interval(Duration::from_millis(100));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    for (index, frame) in frames.iter().cycle().enumerate() {
+    // Join mid-stream once, but keep both key frames on subsequent loops.
+    for (index, frame) in frames.iter().cycle().skip(1).enumerate() {
         tick.tick().await;
         let packets = h264::packets(frame, &mut sequence, (index as u32).wrapping_mul(9000));
         if writer.write_all(&packets).await.is_err() {
@@ -234,10 +235,19 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     let (mut socket, _) = tokio_tungstenite::connect_async(&ws).await.unwrap();
     let codec = read_message(&mut socket).await;
     assert!(matches!(codec, Message::Text(text) if text.contains("avc1.42")));
-    for kind in [b"ftyp", b"moof"] {
-        let message = read_message(&mut socket).await;
-        assert!(matches!(message, Message::Binary(data) if &data[4..8] == kind));
-    }
+    let init = read_message(&mut socket).await;
+    assert!(matches!(init, Message::Binary(data) if &data[4..8] == b"ftyp"));
+    let Message::Binary(first) = read_message(&mut socket).await else {
+        panic!("expected a video fragment");
+    };
+    assert_eq!(&first[4..8], b"moof");
+    let frames = h264::frames();
+    let next_idr = frames[1..]
+        .iter()
+        .flatten()
+        .find(|nal| nal[0] & 0x1f == 5)
+        .unwrap();
+    assert!(first.ends_with(next_idr));
     let response = capture(&cameras, id, || ready(Ok(url.clone())))
         .await
         .unwrap();

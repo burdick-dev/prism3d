@@ -20,10 +20,23 @@ use tokio::net::UdpSocket;
 const SSRC: u32 = 0x5052_4933;
 const CLIP: &[u8] = include_bytes!("../../fixtures/camera.h264");
 
+/// A loopback origin is allowed to serve UDP only on its own HTTP port.
+pub(super) async fn serve(router: axum::Router) -> (std::net::SocketAddr, UdpSocket) {
+    for _ in 0..10 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        if let Ok(socket) = UdpSocket::bind(addr).await {
+            tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+            return (addr, socket);
+        }
+    }
+    panic!("no shared TCP/UDP fixture port");
+}
+
 pub(super) struct Camera {
     pc: RTCPeerConnection,
     sender: RTCRtpSenderId,
-    socket: UdpSocket,
+    pub(super) socket: UdpSocket,
     payload: u8,
 }
 
@@ -101,9 +114,17 @@ impl Camera {
             .collect()
     }
 
-    pub fn offer(&mut self) -> String {
+    pub fn offer(&mut self, early: bool) -> String {
         let offer = self.pc.create_offer(None).unwrap();
-        self.local(offer)
+        let sdp = self.local(offer);
+        if !early {
+            return sdp;
+        }
+        sdp.split_inclusive('\n')
+            .filter(|line| {
+                !line.starts_with("a=candidate:") && !line.starts_with("a=end-of-candidates")
+            })
+            .collect()
     }
 
     pub fn accept(&mut self, sdp: String) {

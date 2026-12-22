@@ -71,6 +71,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::printers::bambu::device::details;
 
     #[test]
     fn a_job_a_person_cancelled_is_told_apart_from_one_that_failed() {
@@ -81,6 +82,47 @@ mod tests {
             &json!({"gcode_state": "FAILED", "print_error": 50_364_418})
         ));
         assert!(!cancelled(&json!({"gcode_state": "FAILED"})));
+    }
+
+    #[test]
+    fn preparation_progress_follows_the_planned_codes_even_when_labels_repeat() {
+        let steps = [
+            (13, "Homing the toolhead"),
+            (2, "Heating the bed"),
+            (11, "Identifying the build plate"),
+            (22, "Unloading filament"),
+            (24, "Loading filament"),
+            (15, "Checking the extruder temperature"),
+            (14, "Cleaning the nozzle tip"),
+            (3, "Sweeping XY mech mode"),
+            (25, "Calibrating motor noise"),
+            (12, "Calibrating the micro lidar"),
+            (9, "Scanning the bed surface"),
+            (8, "Calibrating extrusion"),
+            (18, "Calibrating the micro lidar"),
+            (19, "Calibrating extrusion"),
+            (29, "Cooling the chamber"),
+            (10, "Inspecting the first layer"),
+        ];
+        let mut print = json!({
+            "gcode_state": "RUNNING", "layer_num": 0, "stg": steps.map(|(code, _)| code)
+        });
+        for (index, (code, label)) in steps.into_iter().enumerate() {
+            print["stg_cur"] = json!(code);
+            let read = details(&print);
+            assert_eq!(read.preparing.as_deref(), Some(label), "stage {code}");
+            assert_eq!(
+                read.preparing_step,
+                Some((index as u32 + 1, steps.len() as u32)),
+                "stage {code}"
+            );
+        }
+
+        // The last reported stage can linger after the first layer starts.
+        print["layer_num"] = json!(1);
+        let read = details(&print);
+        assert_eq!(read.preparing, None);
+        assert_eq!(read.preparing_step, None);
     }
 
     #[test]

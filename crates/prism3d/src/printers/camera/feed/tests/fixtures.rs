@@ -59,6 +59,26 @@ async fn usb_pattern_id(cameras: &Cameras) -> Uuid {
     id
 }
 
+#[tokio::test]
+async fn a_pattern_probe_requires_capture_and_releases_the_reader_even_when_ffmpeg_is_missing() {
+    let cameras = Cameras::new(Duration::from_secs(60))
+        .with_usb_mode("test-pattern")
+        .unwrap();
+    let source = Source::Usb(usb_pattern_id(&cameras).await);
+    let result = cameras.probe(&source).await;
+    // The optional USB image installs FFmpeg. A normal server must not
+    // silently substitute the in-process fixture when capture can't start.
+    if std::path::Path::new("/usr/bin/ffmpeg").is_file() {
+        let bytes = result.unwrap().jpeg().unwrap();
+        let frame = crate::jpeg::decode(&bytes).unwrap();
+        assert_eq!((frame.width(), frame.height()), (640, 360));
+    } else {
+        assert_eq!(result.unwrap_err(), "unreachable");
+    }
+    assert!(!is_open(&cameras, &source));
+    assert_eq!(cameras.failure(&source), None);
+}
+
 #[tokio::test(start_paused = true)]
 async fn testing_a_stalled_feed_cannot_succeed_from_its_held_frame() {
     let source = entered("http://camera/video");

@@ -141,6 +141,16 @@ mod tests {
         }
         let linux = registry().with_usb_mode("linux").unwrap().usb();
         assert_eq!(linux, Mode::Linux);
+        // On hosts without a V4L2 backend, switching out of test mode
+        // must invalidate a previously saved pattern, not keep streaming it.
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert!(linux.devices().await.is_empty());
+            assert_eq!(
+                linux.read(Device::pattern().id, &Feed::new()).await,
+                Failure::Unreachable
+            );
+        }
         let pattern = registry().with_usb_mode("test-pattern").unwrap().usb();
         let devices = pattern.devices().await;
         assert_eq!(devices.len(), 1);

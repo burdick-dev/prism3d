@@ -163,22 +163,43 @@ async fn a_printer_that_answers_is_sent_again_on_each_poll() {
 }
 
 #[tokio::test]
-async fn a_printer_removed_is_sent_as_removed() {
-    let db = database().await;
+async fn a_moonraker_session_has_no_recovery_actions_and_is_gone_after_the_removed_event() {
+    let (_db, app) = common::serve_with_database().await;
     let address = common::serve_fake(moonraker()).await;
-    let app = common::serve(&db.pool).await;
     let mut stream = Stream::open(&app).await;
     let id = add(&app, &address).await;
     stream.next_where("printer", names(&id)).await;
 
-    let removed = reqwest::Client::new()
-        .delete(format!("{}/api/printers/{id}", app.url))
+    let printer = format!("{}/api/printers/{id}", app.url);
+    let recovery = format!("{printer}/recovery");
+    let client = reqwest::Client::new();
+    let read = client
+        .get(&recovery)
+        .query(&[("refresh", true)])
         .send()
         .await
-        .expect("remove");
-    assert!(removed.status().is_success(), "{}", removed.status());
+        .unwrap();
+    assert_eq!(read.status(), 200);
+    assert_eq!(
+        read.json::<Value>().await.unwrap(),
+        json!({"state": "unavailable"})
+    );
+    let attempt = client
+        .post(&recovery)
+        .json(&json!({"offer": uuid::Uuid::new_v4(), "action": "refill_resume"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(attempt.status(), 409);
+    assert_eq!(
+        attempt.json::<Value>().await.unwrap(),
+        json!({"error": "recovery_changed"})
+    );
 
+    let removed = client.delete(printer).send().await.unwrap();
+    assert!(removed.status().is_success());
     stream.next_where("removed", names(&id)).await;
+    assert_eq!(client.get(recovery).send().await.unwrap().status(), 404);
 }
 
 #[tokio::test]

@@ -95,6 +95,19 @@ test("suspension cuts off the same Member session across all three services", as
     expect(response.status()).toBe(200);
     expect(response.headers()["cache-control"]).toBe("private, no-store");
   }
+  const preferences = [
+    ["/api/printers/display-preference", { default_view: "cards" }],
+    [
+      "/api/printers/camera-preferences",
+      { live_feeds: "all", max_live_feeds: 2, snapshot_interval_seconds: 10, show_without_camera: true },
+    ],
+  ] as const;
+  for (const [path, defaults] of preferences) {
+    const response = await member.get(path);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toBe("no-store");
+    expect(await response.json()).toEqual({ ...defaults, profile_scope: profile });
+  }
   for (const path of [
     "/api/sign-in-policy",
     "/api/filament/clients",
@@ -109,6 +122,9 @@ test("suspension cuts off the same Member session across all three services", as
   expect(suspend.status()).toBe(204);
   for (const path of reads) {
     expect((await member.get(path, { headers })).status()).toBe(401);
+  }
+  for (const [path] of preferences) {
+    expect((await member.get(path)).status()).toBe(401);
   }
   await other.context.close();
 });

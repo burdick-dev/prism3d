@@ -121,19 +121,20 @@ Printers by Prism3D records jobs even though Filament is not part of that releas
 If a registered receiver is down, the producer continues recording facts within its retention limits. Report the receiver as unavailable. It catches up when it returns; no in-memory queue has to survive the outage.
 
 - Subscribe before taking the initial snapshot. Reconcile by revision at startup, on a missed notice and periodically, so a lost wake-up cannot leave state stale indefinitely.
-- Reuse the producer's committed domain records when they preserve all required facts. Otherwise, write an outbox entry in the same local transaction. Expose changes through a versioned read contract with stable event IDs, source identity, history generation and a cursor that cannot skip a late commit. A Postgres sequence alone does not establish commit order.
-- Commit the local business result, deduplication state and cursor in one receiver transaction. Ignore duplicate or stale revisions. If a 40 g charge moves to a 500 g replacement and is then corrected to 60 g, deduct only the additional 20 g. Replaying either revision must leave 440 g. Preserve the historical occupancy needed to attribute usage and drying ([ADR 0019](0019-physical-places.md)).
+- Reuse the producer's committed domain records when they preserve all required facts. Otherwise, write an outbox entry in the same local transaction. Expose changes through a versioned read contract with stable event IDs, source identity, history generation and a cursor that cannot skip a late commit. A Postgres sequence alone does not establish commit order. #535 defines each contract's recovery window. It must retain pending consumer facts within that window and surface an expired or invalid cursor; do not promise an unbounded backlog for an absent optional module.
+- Machines owns job identity, measured usage and the observed printer position. Filament owns the mapping from recorded occupancy to spools, its corrections and inventory ledger. Never infer historical occupancy from the current slot. If mapping a job is ambiguous, keep its usage unassigned for review. #537 and #535 define the operations and revisions.
+- Commit the local business result, deduplication state and cursor in one receiver transaction. Ignore duplicate or stale revisions. If a 40 g charge moves to a 500 g replacement and is then corrected to 60 g, Filament deducts only the additional 20 g. Replaying either revision must leave 440 g. Preserve the historical occupancy needed to attribute usage and drying ([ADR 0019](0019-physical-places.md)).
 - Resume from the last committed cursor. Never advance past a gap. Each contract must specify its retention limits and recovery path for an expired cursor, changed history after restore or unsupported record version. Rebuild from the owner when possible; otherwise flag the gap for review. A current slot reading cannot reconstruct past occupancy.
 - Recover an interrupted command by checking status, not by sending it again. A possible start remains uncertain until reconciled. Preserve reservations and protected files through that uncertainty ([ADR 0009](0009-sliced-file-event.md#dispatch-requires-confirmation)).
 
-#### What #535 must define
+#### What #535, #537 and #569 implement
 
 The [contracts](https://github.com/burdick-dev/prism3d/issues/535) must cover more than existing notifications:
 
-- Filament currently updates `job_events.spool_id` when replacing a spool. Define who owns the correction and how it is applied idempotently.
+- Filament currently updates `job_events.spool_id` when replacing a spool. Filament owns the corrected mapping and adjustment; Machines owns the source job and usage observation. #535 defines the contract and #537 implements this boundary.
 - Recent prints, usage and place names currently join printer tables. Use contract reads or a local projection with explicit freshness rules.
-- Device bindings must still match the authoritative provider source and generation when saved. A change notification cannot substitute for [conditional validation](0011-settings.md#device-providers).
-- Define caller authority, compatibility, recovery bounds and the ordering of revocation, cancellation and reconfiguration relative to a start. A call within one process is not a transaction across databases.
+- Device bindings must match the authoritative provider source and generation when saved. A change notification cannot substitute for [conditional validation](0011-settings.md#device-providers); #589 and #590 cover that contract.
+- Production owns queue reservations and confirmed dispatch instructions. Machines owns single-use authorization, the pre-wire attempt marker and observed outcome. #535 defines the calls; #569 implements Production. A transaction cannot span those databases. Cancellation, revocation or reconfiguration racing the final check must fail closed before a start; after the marker, reconcile status without retrying the physical command.
 
 ### Consequences
 
@@ -156,7 +157,7 @@ The same crates serve standalone and bundled releases. A shared process simplifi
 
 ### Separate services over HTTP
 
-Independent restarts and scaling may justify a network adapter later. Subscribing to another module's HTTP change stream adds connection and authentication handling but cannot recover missed facts on its own. HTTP delivery from an outbox adds destination-specific retries. Inside one process, a reader can retrieve the same committed changes directly without either network path.
+Independent restarts and scaling may justify a network adapter later. Subscribing to another module's HTTP change stream adds connection and authentication handling but cannot recover missed facts on its own. HTTP delivery from an outbox adds destination-specific retries. Inside one process, a reader retrieves committed changes directly through the contract; native notices supply the wake-up.
 
 ### One program with shared tables
 
@@ -175,13 +176,6 @@ The broker alone used about 23 MiB of idle resident memory on the ARM64 Mac and 
 ## More Information
 
 [ADR 0003](0003-compile-time-crates.md) records composition and [ADR 0006](0006-helm-and-compose.md) records packaging. [#564](https://github.com/burdick-dev/prism3d/issues/564) tracks the implementation.
-
-### Open questions for #534
-
-- How long should facts remain replayable? Compare a fixed window with retaining unacknowledged entries for known consumers. What reconciliation is needed after a gap or independent restore?
-- When historical occupancy is ambiguous, should usage remain unassigned? Should Filament own the spool link or ask Machines to correct it?
-- How should Production and Machines coordinate final authorization and the durable attempt marker across their two stores?
-- When do the host and Production get their SQLite ports? Is the proposed local-storage policy sufficient for each distribution?
 
 ## Amendments
 

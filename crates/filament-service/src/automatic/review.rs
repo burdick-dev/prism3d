@@ -97,7 +97,7 @@ pub(super) async fn apply(
     let mut tx = pool.begin().await?;
     let place = places::known(&mut *tx, code).await?;
     let current: Option<Uuid> = sqlx::query_scalar(
-        "select revision from dryer_sessions where id = $1 and place_id = $2 for update",
+        "select revision from dryer_sessions where id = $1 and place_id = $2 and not active for update",
     )
     .bind(id)
     .bind(place)

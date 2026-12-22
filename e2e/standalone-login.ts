@@ -1,4 +1,5 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { guestDrying, manualDrying } from "./assisted-drying";
 import { monitorDryer, replaceSource, withDryer } from "./place-sensors";
 import { deniedAi, emptyAi, invoiceFlow } from "./standalone-ai";
 import { adminSettings, guestNavigation, memberSettings, watchAbsentServices } from "./standalone-shell";
@@ -198,6 +199,8 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
   try {
     await test.step("monitor stock as a Guest without seeing purchases or changing weight", () =>
       monitor(other, code, admin));
+    const basic = await test.step("a Guest can monitor but cannot start or finish drying", () =>
+      guestDrying(page, other, code));
     const member = await withDryer(page, "standalone", async (binding) => {
       await test.step("a Guest can monitor only bound dryer readings", () => monitorDryer(other, binding, "guest"));
       await other.setViewportSize({ width: 1280, height: 900 });
@@ -211,6 +214,8 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
       await test.step("a replacement source cannot inherit the dryer link", () => replaceSource(page, binding));
       return access;
     });
+    await test.step("finish an overrun and record an early finish without Home Assistant", () =>
+      manualDrying(other, basic, code));
     await invoiceFlow(page, other);
     checkAdmin();
     checkMember();

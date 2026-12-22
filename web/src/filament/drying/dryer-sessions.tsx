@@ -1,23 +1,22 @@
 import { useState } from "react";
 import { useAccess } from "../../access";
 import { Banner } from "../../ui";
+import { duration } from "../data/assisted";
 import { type Session, useDryer } from "../data/automatic-drying";
-import { clock, dayAndTime, elapsed, energyText, shortDay, span } from "../data/drying";
+import { clock, dayAndTime, energyText, shortDay, span } from "../data/drying";
 import { listedText } from "../data/spool-names";
 import { usePlaces } from "../data/use-places";
 import { SpoolDialog } from "../spool-page/dialog";
+import { AssistedSession, AssistedSummary } from "./assisted-session";
+import { PlanSession } from "./plan-session";
 import { ReviewSession } from "./review-session";
 import "./automatic.css";
 
 type Place = { code: string; name: string };
 
-function duration(session: Session) {
-  const end = session.ended_at ? Date.parse(session.ended_at) : Date.now();
-  return elapsed((end - Date.parse(session.started_at)) / 1000);
-}
-
 const power = (session: Session) => (session.watts == null ? "Unavailable" : `${session.watts} W`);
 const reason = (session: Session) => (session.reason === "interrupted" ? "Finish unknown" : "Unassigned");
+const source = (session: Session) => (session.target_seconds ? "assisted" : "detected");
 
 function reviewCount(pending: Session[]) {
   return pending.length === 1
@@ -32,10 +31,10 @@ export function DryerSessions(place: Place) {
   const { value, failed, retry } = useDryer(place.code);
   const sessions = value?.sessions ?? [];
   const [view, setView] = useState<View | null>(null);
-  if (!failed && !sessions.length && !view) return null;
+  if (!value && !failed) return null;
   const rows = { sessions, failed, choose: setView };
   return (
-    <section className="dryer-sessions" aria-label="Automatic drying">
+    <section className="dryer-sessions" aria-label="Drying sessions">
       {failed && (
         <Banner>
           Drying sessions could not be read. Shown details may be out of date.{" "}
@@ -44,32 +43,57 @@ export function DryerSessions(place: Place) {
           </button>
         </Banner>
       )}
+      <Current key={place.code} {...rows} place={place} />
       <SessionRows {...rows} />
       {view && <SessionDialog {...rows} place={place} view={view} close={() => setView(null)} />}
     </section>
   );
 }
 
-function SessionRows({ sessions, failed, choose }: Rows) {
+function Current({ sessions, failed, choose, place }: Rows & { place: Place }) {
   const guest = useAccess().role === "guest";
   const active = sessions.find((session) => session.status === "active");
+  const [plan, setPlan] = useState<{ detected?: Session } | null>(null);
+  const open = () => setPlan({ detected: active });
+  return (
+    <>
+      <div className="dryer-current">
+        {active && <Active session={active} open={() => choose(active)} />}
+        {!guest && !active?.target_seconds && (
+          <button type="button" className="pill secondary" disabled={failed} onClick={open}>
+            {active ? "Add a plan" : "Plan a session"}
+          </button>
+        )}
+      </div>
+      {plan && !guest && <PlanSession {...place} {...plan} failed={failed} close={() => setPlan(null)} />}
+    </>
+  );
+}
+
+function Active({ session, open }: { session: Session; open: () => void }) {
+  return (
+    <>
+      {session.target_seconds ? (
+        <AssistedSummary session={session} />
+      ) : (
+        <span>
+          Drying now · detected {clock(session.started_at)} · {duration(session)} · {power(session)}
+        </span>
+      )}
+      <button type="button" className="text-link" onClick={open}>
+        View session
+      </button>
+      <p>Filament does not control the dryer.</p>
+    </>
+  );
+}
+
+function SessionRows({ sessions, failed, choose }: Rows) {
+  const guest = useAccess().role === "guest";
   const pending = sessions.filter((session) => session.status === "review");
   const latest = sessions.find((session) => session.status === "recorded");
   return (
     <>
-      {active && (
-        <>
-          <p>Detected from power draw. Filament does not control the dryer.</p>
-          <div>
-            <span>
-              Drying now · detected {clock(active.detected_start)} · {duration(active)} · {power(active)}
-            </span>
-            <button type="button" className="text-link" onClick={() => choose(active)}>
-              View session
-            </button>
-          </div>
-        </>
-      )}
       {pending.length > 0 && (
         <div>
           <span>{reviewCount(pending)}</span>
@@ -87,7 +111,7 @@ function SessionRows({ sessions, failed, choose }: Rows) {
         <div>
           <span>
             Last run {shortDay(latest.started_at)} · {duration(latest)} ·{" "}
-            {latest.corrected ? "times corrected" : "detected"}
+            {latest.corrected ? "times corrected" : source(latest)}
           </span>
           <button type="button" className="text-link" disabled={failed} onClick={() => choose(latest)}>
             {guest ? "View last run" : "Correct session"}
@@ -107,7 +131,10 @@ function SessionDialog({ place, sessions, view, choose, failed, close }: DialogP
     return <Pending name={place.name} sessions={pending} choose={choose} close={close} />;
   }
   if (guest || view.status === "active") {
-    return <SessionDetails {...place} session={sessions.find((item) => item.id === view.id)} close={close} />;
+    const session = sessions.find((item) => item.id === view.id);
+    if (session?.target_seconds)
+      return <AssistedSession {...place} {...{ session, failed, close }} correct={() => choose(session)} />;
+    return <SessionDetails {...place} session={session} close={close} />;
   }
   return <ReviewSession {...place} session={view} failed={failed} close={close} />;
 }
@@ -127,7 +154,7 @@ function Pending({ name, sessions, choose, close }: PendingProps) {
           <small>{reason(session)}</small>
           {session.ended_at
             ? `${shortDay(session.started_at)} · ${span(session.started_at, session.ended_at)} · ${duration(session)}`
-            : `${dayAndTime(session.started_at)} · readings unavailable since ${dayAndTime(session.last_reading)}`}{" "}
+            : `${dayAndTime(session.started_at)} · readings unavailable since ${dayAndTime(session.last_reading ?? session.started_at)}`}{" "}
           ›
         </button>
       ))}
@@ -160,7 +187,7 @@ function SessionDetails({ code, name, session, close }: DetailsProps) {
           </div>
           {session.reason && (
             <div className="session-fact">
-              <small>{reason(session)}</small>Last reading · {dayAndTime(session.last_reading)}
+              <small>{reason(session)}</small>Last reading · {dayAndTime(session.last_reading ?? session.started_at)}
             </div>
           )}
           {session.ended_at && (

@@ -41,7 +41,8 @@ fn not_dried(code: &str, unready: &str, stored: &Stored) -> Failure {
 }
 
 /// The ids of the spools with `codes`, each one neither used up nor on order.
-pub(super) async fn in_use(
+/// Hold them in id order until the transaction records their participation.
+pub(crate) async fn in_use(
     change: &mut PgConnection,
     codes: &[&str],
 ) -> Result<Vec<Uuid>, Failure> {
@@ -50,7 +51,7 @@ pub(super) async fn in_use(
             "select s.code, s.id, case when s.on_order then 'is on order' \
              when s.archived_at is not null then 'is used up' end, ",
             stored!(),
-            " from spools s where s.code = any($1)"
+            " from spools s where s.code = any($1) order by s.id for share of s"
         ))
         .bind(codes)
         .fetch_all(&mut *change)

@@ -16,6 +16,7 @@ use reqwest::{Client, RequestBuilder};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+mod assisted;
 mod automatic;
 mod climate;
 mod revocation;

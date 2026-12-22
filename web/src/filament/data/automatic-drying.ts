@@ -6,19 +6,26 @@ import { submit } from "./request";
 
 export type Detection = { start_watts: number; standby_watts: number; start_seconds: number; stop_seconds: number };
 export type Visit = { code: string; started_at: string; ended_at: string | null };
-export type Session = {
+export type Targets = {
+  target_temperature_celsius: number | null;
+  target_seconds: number | null;
+  peak_temperature_celsius: number | null;
+};
+export type Plan = { spools: string[]; target_temperature_celsius: number; target_hours: number; detected_id?: string };
+export type Session = Targets & {
   id: string;
   revision: string;
   status: "active" | "review" | "recorded";
   reason: "interrupted" | "unassigned" | null;
   started_at: string;
   ended_at: string | null;
-  detected_start: string;
+  detected_start: string | null;
   detected_end: string | null;
-  last_reading: string;
+  last_reading: string | null;
+  power_interrupted: boolean;
   corrected: boolean;
   watts: number | null;
-  peak_watts: number;
+  peak_watts: number | null;
   energy_kwh: number | null;
   spools: Visit[];
 };
@@ -39,10 +46,22 @@ export function useDryer(code: string) {
   return { value, failed: Boolean(error), retry: () => void refresh(key(code)) };
 }
 
-type Change = { config: Detection | null } | { session: Session; correction: Correction | null };
+type Change =
+  | { config: Detection | null }
+  | { plan: Plan }
+  | { finish: Session; finished_at?: string }
+  | { session: Session; correction: Correction | null };
 
 async function write(code: string, change: Change) {
   const base = path(code);
+  const assisted = `/api/filament/assisted-drying/${encodeURIComponent(code)}`;
+  if ("plan" in change) return submit("POST", assisted, change.plan);
+  if ("finish" in change) {
+    return submit("POST", `${assisted}/${encodeURIComponent(change.finish.id)}/finish`, {
+      revision: change.finish.revision,
+      finished_at: change.finished_at,
+    });
+  }
   if ("config" in change) return change.config ? submit("PUT", base, change.config) : submit("DELETE", base);
   const { session, correction } = change;
   const url = `${base}/${encodeURIComponent(session.id)}`;

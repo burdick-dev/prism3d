@@ -2,7 +2,7 @@
 //! 213:3117, Drying card 143:2387). A run says when, how hot and how long, which spools were in it,
 //! and the dryer it was in, or none for somewhere else such as an oven. Recording a run moves no
 //! spool, and it is not a change to the spool: the spool's page lists it on its Drying card only.
-//! AMS reports and automatic dryer sessions appear alongside them but cannot be edited here.
+//! AMS reports and dryer sessions appear alongside them but cannot be edited here.
 
 mod selection;
 
@@ -30,9 +30,10 @@ use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::stored;
+pub(crate) use selection::in_use;
 
-pub(crate) const AUTOMATIC_CONFLICT: &str =
-    "This run was detected automatically. Correct the dryer session instead.";
+pub(crate) const SESSION_CONFLICT: &str =
+    "This run belongs to a dryer session. Correct the session instead.";
 
 /// The hottest a typed run may be. Filament dryers and ovens used for filament stay below it.
 const HOTTEST: i32 = 150;
@@ -51,26 +52,31 @@ pub struct Timing {
     pub started_at: DateTime<Utc>,
 }
 
+/// Manual runs and assisted targets accept the same temperature and duration.
+pub(crate) fn duration_seconds(temperature_celsius: i32, hours: f64) -> Result<i64, Failure> {
+    if !(1..=HOTTEST).contains(&temperature_celsius) {
+        return Err(Failure::Refused(format!(
+            "Type a temperature from 1 to {HOTTEST} °C."
+        )));
+    }
+    if !(hours > 0.0 && hours <= LONGEST_HOURS) {
+        return Err(Failure::Refused(format!(
+            "Type a duration greater than 0 and up to {LONGEST_HOURS} h."
+        )));
+    }
+    // Whole seconds; at least one, so a very short run is still a run.
+    Ok(((hours * 3600.0).round() as i64).max(1))
+}
+
 impl Timing {
-    /// The run's length in seconds, once each value is one a person could mean.
     fn seconds(&self) -> Result<i64, Failure> {
-        if !(1..=HOTTEST).contains(&self.temperature_celsius) {
-            return Err(Failure::Refused(format!(
-                "Type a temperature from 1 to {HOTTEST} °C."
-            )));
-        }
-        if !(self.hours > 0.0 && self.hours <= LONGEST_HOURS) {
-            return Err(Failure::Refused(format!(
-                "Type how long it dried, up to {LONGEST_HOURS} h."
-            )));
-        }
+        let seconds = duration_seconds(self.temperature_celsius, self.hours)?;
         if self.started_at > Utc::now() + CLOCK_SLACK {
             return Err(Failure::Refused(
                 "A drying run can't start in the future.".to_string(),
             ));
         }
-        // Whole seconds; at least one, so a very short run is still a run.
-        Ok(((self.hours * 3600.0).round() as i64).max(1))
+        Ok(seconds)
     }
 }
 
@@ -130,7 +136,7 @@ pub async fn record_run(state: &AppState, form: &NewRun) -> Result<Uuid, Failure
         Some(code) => Some(selection::dryer(&mut change, code).await?),
         None => None,
     };
-    let spools = selection::in_use(&mut change, &codes).await?;
+    let spools = in_use(&mut change, &codes).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into drying_entries (id, place_id, started_at, temperature_celsius, \
          duration_seconds, notes) values (gen_random_uuid(), $1, $2, $3, $4, $5) returning id",
@@ -200,18 +206,23 @@ pub async fn correct(
             Some(true) => {
                 Failure::Conflict("The AMS recorded this run, so it can't be edited.".to_string())
             }
-            Some(false) => Failure::Conflict(AUTOMATIC_CONFLICT.to_string()),
+            Some(false) => Failure::Conflict(SESSION_CONFLICT.to_string()),
             None => Failure::NotFound("No drying run has that id.".to_string()),
         });
     }
     Ok(())
 }
 
-/// These measurements describe the whole session, not this spool's share of it.
+/// Targets and measurements describe the whole session, not this spool's share of it.
 #[derive(Debug, Clone, sqlx::FromRow, Serialize)]
 struct Session {
+    /// The shared session editor uses this id for both automatic and assisted runs.
     automatic_session_id: Option<Uuid>,
     corrected: bool,
+    detected_finish: bool,
+    target_temperature_celsius: Option<i32>,
+    target_seconds: Option<i64>,
+    peak_temperature_celsius: Option<f64>,
     session_peak_watts: Option<f64>,
     session_energy_kwh: Option<f64>,
 }
@@ -279,6 +290,8 @@ macro_rules! runs_with_unit {
             "select e.id, p.code as place_code, p.name as place_name, e.started_at, e.temperature_celsius, \
              e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
              e.automatic_session_id, coalesce(d.corrected, false) as corrected, \
+             d.detected_end is not null as detected_finish, \
+             d.target_temperature_celsius, d.target_seconds, d.peak_temperature_celsius, \
              d.peak_watts as session_peak_watts, d.energy_kwh as session_energy_kwh, \
              e.ams_spot_id is not null as from_ams, ",
             $unit,
@@ -362,4 +375,20 @@ pub async fn last_dried(pool: &PgPool) -> Result<HashMap<Uuid, DateTime<Utc>>, s
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().collect())
+}
+
+#[test]
+fn manual_and_assisted_durations_round_to_positive_seconds_within_the_same_limits() {
+    assert_eq!(duration_seconds(1, 0.0001).unwrap(), 1);
+    assert_eq!(duration_seconds(150, 168.0).unwrap(), 604_800);
+    assert_eq!(duration_seconds(50, 1.0005).unwrap(), 3602);
+    for (temperature, hours) in [
+        (0, 1.0),
+        (151, 1.0),
+        (50, 0.0),
+        (50, 168.01),
+        (50, f64::NAN),
+    ] {
+        assert!(duration_seconds(temperature, hours).is_err());
+    }
 }

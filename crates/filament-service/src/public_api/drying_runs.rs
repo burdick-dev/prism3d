@@ -44,6 +44,9 @@ pub(super) struct Row {
     pub(super) started_at: DateTime<Utc>,
     pub(super) duration_seconds: Option<i64>,
     pub(super) temperature_celsius: Option<i32>,
+    pub(super) target_seconds: Option<i64>,
+    pub(super) target_temperature_celsius: Option<i32>,
+    pub(super) peak_temperature_celsius: Option<f64>,
     pub(super) place_code: Option<String>,
     pub(super) place_name: Option<String>,
     pub(super) notes: Option<String>,
@@ -70,14 +73,17 @@ async fn rows(
 ) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as(
         "select e.id, case when e.ams_spot_id is not null then 'ams' \
+             when d.target_seconds is not null then 'assisted' \
              when e.automatic_session_id is not null then 'automatic' else 'person' end as source, \
          e.started_at, \
          e.duration_seconds::int8 as duration_seconds, e.temperature_celsius, \
+         d.target_seconds, d.target_temperature_celsius, d.peak_temperature_celsius, \
          p.code as place_code, p.name as place_name, e.notes, \
          e.updated_at, array(select s.code from drying_entry_spools des \
            join spools s on s.id = des.spool_id where des.drying_entry_id = e.id \
            order by s.number) as spools, count(*) over () as total \
          from drying_entries e left join filament_places p on p.id = e.place_id \
+         left join dryer_sessions d on d.id = e.automatic_session_id \
          where ($1::uuid is null or e.id = $1) \
          and ($2::text is null or exists (select 1 from drying_entry_spools des \
            join spools s on s.id = des.spool_id where des.drying_entry_id = e.id and s.code = $2)) \
@@ -105,12 +111,17 @@ fn answer(row: &Row, units: Units) -> Value {
         }),
         _ => Value::Null,
     };
+    let duration = |seconds: i64| units.duration(seconds as f64 / 60.0);
+    let temperature = |celsius: i32| units.temperature(f64::from(celsius));
     json!({
         "id": row.id,
         "source": row.source,
         "started_at": row.started_at,
-        "duration": row.duration_seconds.map(|seconds| units.duration(seconds as f64 / 60.0)),
-        "temperature": row.temperature_celsius.map(|celsius| units.temperature(f64::from(celsius))),
+        "duration": row.duration_seconds.map(duration),
+        "temperature": row.temperature_celsius.map(temperature),
+        "target_duration": row.target_seconds.map(duration),
+        "target_temperature": row.target_temperature_celsius.map(temperature),
+        "session_peak_temperature": row.peak_temperature_celsius.map(|peak| units.temperature(peak)),
         "place": place,
         "spools": row.spools,
         "notes": row.notes,
@@ -240,13 +251,13 @@ pub async fn correct(
     if !matches(&headers, &super::etag(&answer(&row, Units::default()))) {
         return Err(Problem::changed());
     }
-    if row.source == "automatic" {
-        return Err(Problem::conflict(drying::AUTOMATIC_CONFLICT));
-    }
     if row.source == "ams" {
         return Err(Problem::conflict(
             "The AMS recorded this run, so it can't be corrected.",
         ));
+    }
+    if row.source != "person" {
+        return Err(Problem::conflict(drying::SESSION_CONFLICT));
     }
     let (timing, notes) = correction(&patch, &row)?;
     drying::correct(

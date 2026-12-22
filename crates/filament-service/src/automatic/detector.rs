@@ -127,6 +127,12 @@ impl Detector {
         }
     }
 
+    /// A manual finish is not a standby reading. Do not record the tail
+    /// of a confirmed or still-confirming cycle as a second session.
+    pub fn manual_finish(&mut self) {
+        self.phase = Phase::AwaitStandby(None);
+    }
+
     pub fn reconfigure(&mut self) {
         // Re-saving thresholds must not rearm an interrupted run.
         self.phase = match self.phase {

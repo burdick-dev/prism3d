@@ -1,6 +1,7 @@
 //! Per-dryer observation and review (ADR 0028). No Home Assistant credentials
 //! or equipment operations: all three hosts publish the same measurements.
 
+mod assisted;
 mod detector;
 mod history;
 mod review;
@@ -11,7 +12,7 @@ mod worker;
 
 use axum::extract::{Path, Query, State, rejection::JsonRejection};
 use axum::http::StatusCode;
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -70,6 +71,11 @@ pub fn routes() -> Router<AppState> {
         .delete(disable)
         .layer(axum::middleware::from_fn(crate::access::administration));
     Router::new()
+        .route("/api/filament/assisted-drying/{place}", post(start))
+        .route(
+            "/api/filament/assisted-drying/{place}/{id}/finish",
+            post(finish),
+        )
         .route(
             "/api/filament/automatic-drying/{place}",
             get(list).merge(settings),
@@ -78,6 +84,26 @@ pub fn routes() -> Router<AppState> {
             "/api/filament/automatic-drying/{place}/{id}",
             put(correct).delete(discard),
         )
+}
+
+async fn start(
+    State(state): State<AppState>,
+    Path(place): Path<String>,
+    form: Result<Json<assisted::Plan>, JsonRejection>,
+) -> Result<(StatusCode, Json<serde_json::Value>), Failure> {
+    let Json(plan) = form?;
+    let id = assisted::start(&state.pool, &place, plan).await?;
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
+}
+
+async fn finish(
+    State(state): State<AppState>,
+    Path((place, id)): Path<(String, Uuid)>,
+    form: Result<Json<assisted::Finish>, JsonRejection>,
+) -> Result<StatusCode, Failure> {
+    let Json(finish) = form?;
+    assisted::finish(&state.pool, &place, id, finish).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list(
@@ -117,6 +143,7 @@ async fn correct(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Version {
     revision: Uuid,
 }

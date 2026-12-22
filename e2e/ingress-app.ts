@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { finishSession, planSession, targets, viewSession } from "./assisted-drying";
 import { guardIngress, permissions, type Session, session } from "./ingress-session";
 import {
   assistant,
@@ -29,7 +30,13 @@ async function sensorStats(page: Page) {
   return (await page.request.post("/fixture/sensors/stats")).json();
 }
 
-async function observe(page: Page, member: Session, path: string, action: "heat" | "standby" | "power-missing") {
+async function observe(
+  page: Page,
+  member: Session,
+  path: string,
+  action: "heat" | "standby" | "power-missing",
+  expected: object[] = [{ status: action === "heat" ? "active" : "review" }],
+) {
   // Wake a fresh HA snapshot on each poll. Startup may take the host's
   // five-second idle check, and confirmation requires *two* fresh samples.
   const sessions = async () => (await (await member.api(path, 200)).json()).sessions;
@@ -41,7 +48,7 @@ async function observe(page: Page, member: Session, path: string, action: "heat"
       },
       { timeout: 12_000, intervals: [500] },
     )
-    .toMatchObject([{ status: action === "heat" ? "active" : "review" }]);
+    .toMatchObject(expected);
   const [run] = await sessions();
   return run;
 }
@@ -163,38 +170,75 @@ async function assignRun(page: Page, member: Session, place: string) {
   expect(await history()).toEqual([]);
 }
 
-test("the App detects drying without an open page and a Member can review it on a phone", async ({
-  page,
-  browser,
-  baseURL,
-}) => {
-  const admin = await session(page.request, "admin");
-  const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
-  const member = await session(phone.request, "member");
-  const checkAdmin = await guardIngress(page, admin);
-  const checkMember = await guardIngress(phone, member);
-  try {
-    await withDryer(page, admin, async ({ place }) => {
-      const path = `${automatic}/${place}`;
-      try {
-        await configureDetection(page, place, admin.prefix);
-        await page.goto("about:blank");
-        await test.step("assign an empty run and check its spool history", () => assignRun(phone, member, place));
-        await test.step("a lost reading is not standby", () => interruptedRun(phone, member, place));
-        expect(await sensorStats(page)).toMatchObject({ serviceCalls: 0 });
-      } finally {
-        await sensors(page, "reset");
-        const { sessions } = await (await admin.api(path, 200)).json();
-        for (const { id, revision, status } of sessions) {
-          if (status !== "active") await admin.api(`${path}/${id}?revision=${revision}`, 204, { method: "DELETE" });
+const dryerTest = test.extend<{ dryer: { phone: Page; member: Session; place: string } }>({
+  dryer: async ({ page, browser, baseURL }, use) => {
+    const admin = await session(page.request, "admin");
+    const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
+    const member = await session(phone.request, "member");
+    const checkAdmin = await guardIngress(page, admin);
+    const checkMember = await guardIngress(phone, member);
+    try {
+      await withDryer(page, admin, async ({ place }) => {
+        const path = `${automatic}/${place}`;
+        try {
+          await configureDetection(page, place, admin.prefix);
+          await page.goto("about:blank");
+          await use({ phone, member, place });
+          expect(await sensorStats(page)).toMatchObject({ serviceCalls: 0 });
+        } finally {
+          await sensors(page, "reset");
+          const { sessions } = await (await admin.api(path, 200)).json();
+          for (const { id, revision, status } of sessions) {
+            if (status !== "active") await admin.api(`${path}/${id}?revision=${revision}`, 204, { method: "DELETE" });
+          }
         }
-      }
-    });
-    await checkAdmin();
-    await checkMember();
-  } finally {
-    await phone.close();
-  }
+      });
+      await checkAdmin();
+      await checkMember();
+    } finally {
+      await phone.close();
+    }
+  },
+});
+
+dryerTest("the App detects drying without an open page and a Member can review it on a phone", async ({ dryer }) => {
+  const { phone, member, place } = dryer;
+  await test.step("assign an empty run and check its spool history", () => assignRun(phone, member, place));
+  await test.step("a lost reading is not standby", () => interruptedRun(phone, member, place));
+});
+
+dryerTest("assisted drying uses the same plan when power confirms a finish or goes missing", async ({ dryer }) => {
+  const { phone, member, place } = dryer;
+  const path = `${automatic}/${place}`;
+  const code = await addSpool(member, "Honey");
+  const history = async () => (await (await member.api(`/api/filament/spools/${code}`, 200)).json()).drying;
+  await phone.goto(`${member.prefix}/filament/places/${place}`);
+  const id = await planSession(phone, place, code);
+  const dialog = await viewSession(phone);
+  await observe(phone, member, path, "heat", [{ id, ...targets, watts: 241, peak_temperature_celsius: 46 }]);
+  await expect(dialog).toContainText("46 °C");
+  const saved = await observe(phone, member, path, "standby", [{ id, status: "recorded", ...targets }]);
+  await expect(dialog).toContainText("Power stayed at standby");
+  await expect(dialog.getByRole("button", { name: "Finish session" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).press("Enter");
+  expect(await history()).toMatchObject([
+    {
+      automatic_session_id: id,
+      ...targets,
+      detected_finish: true,
+      peak_temperature_celsius: 46,
+      temperature_celsius: null,
+    },
+  ]);
+  await member.api(`${path}/${id}?revision=${saved.revision}`, 204, { method: "DELETE" });
+
+  const detected = await observe(phone, member, path, "heat");
+  await planSession(phone, place, code, detected.id);
+  await viewSession(phone);
+  await observe(phone, member, path, "power-missing", [{ id: detected.id, status: "active", power_interrupted: true }]);
+  await expect(dialog).toContainText("The timer continues");
+  await finishSession(phone, place, detected.id);
+  expect(await history()).toMatchObject([{ automatic_session_id: detected.id, ...targets, detected_finish: false }]);
 });
 
 async function sensorStatus(page: Page, user: Session, expected: "connected" | "disconnected") {

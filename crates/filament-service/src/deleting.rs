@@ -100,6 +100,16 @@ pub async fn delete_spool(
     // also keeps usage accounting from charging a print while its spool changes.
     print_usage::lock(&mut change).await?;
     let spool = current(&mut change, code).await?;
+    let participating: bool =
+        sqlx::query_scalar("select exists (select from assisted_visits where spool_id = $1)")
+            .bind(spool.id)
+            .fetch_one(&mut *change)
+            .await?;
+    if participating {
+        return Err(Failure::Conflict(
+            "Finish the assisted drying session before deleting this spool.".into(),
+        ));
+    }
     let found = recorded(&mut change, spool.id, state.mode).await?;
     match replacement {
         None if found.used() => {

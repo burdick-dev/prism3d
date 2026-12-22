@@ -1,5 +1,6 @@
 //! Automatic drying through the browser API and the service's background worker (#495).
 
+mod assisted;
 mod fixture;
 mod recovery;
 

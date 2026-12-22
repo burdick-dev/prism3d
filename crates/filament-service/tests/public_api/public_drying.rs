@@ -1,5 +1,5 @@
 //! Drying runs through the public API (#123 step 6, ADR 0021): recorded, read, listed by spool,
-//! place and time, and corrected by JSON Merge Patch, while a run an AMS recorded stays as it was.
+//! place and time, and corrected by JSON Merge Patch. AMS reports and dryer sessions are read-only.
 
 use crate::support;
 
@@ -247,18 +247,22 @@ async fn a_run_is_refused_for_a_used_up_spool_a_shelf_or_a_wrong_value() {
     assert_eq!(invalid.status, 422, "{}", invalid.body);
 }
 
-#[tokio::test]
-async fn an_automatic_stay_keeps_its_source_and_cannot_be_patched_as_a_manual_run() {
-    let service = service().await;
-    let code = spool(&service).await;
-    let place = dryer(&service).await;
-    let client = public::client(&service, &["condition:read", "condition:write"]).await;
-    let id: Uuid = sqlx::query_scalar(
+/// A ten-minute stay during a one-hour session with power readings.
+async fn metered_stay(
+    service: &Service,
+    code: &str,
+    targets: Option<(i32, i64)>,
+    peak: Option<f64>,
+) -> Uuid {
+    let place = dryer(service).await;
+    sqlx::query_scalar(
         "with session as (
             insert into dryer_sessions (id, place_id, detected_start, detected_end,
-                last_reading, started_at, ended_at, peak_watts, meter_revision)
+                last_reading, started_at, ended_at, peak_watts, meter_revision,
+                target_temperature_celsius, target_seconds, peak_temperature_celsius)
             select gen_random_uuid(), id, now() - interval '1 hour', now(), now(),
-                now() - interval '1 hour', now(), 45, gen_random_uuid() from places where code = $1
+                now() - interval '1 hour', now(), 45, gen_random_uuid(), $3, $4, $5
+            from places where code = $1
             returning id, place_id, ended_at
          ), stay as (
             insert into drying_entries (id, automatic_session_id, place_id, started_at,
@@ -271,20 +275,95 @@ async fn an_automatic_stay_keeps_its_source_and_cannot_be_patched_as_a_manual_ru
          returning drying_entry_id",
     )
     .bind(place)
-    .bind(&code)
+    .bind(code)
+    .bind(targets.map(|(temperature, _)| temperature))
+    .bind(targets.map(|(_, seconds)| seconds))
+    .bind(peak)
     .fetch_one(&service.pool)
     .await
-    .unwrap();
+    .unwrap()
+}
+
+#[tokio::test]
+async fn an_automatic_stay_keeps_its_source_and_cannot_be_patched_as_a_manual_run() {
+    let service = service().await;
+    let code = spool(&service).await;
+    let client = public::client(&service, &["condition:read", "condition:write"]).await;
+    let id = metered_stay(&service, &code, None, None).await;
     let page = list(&service, &client.token, &format!("?spool={code}")).await;
     let run = &page.body["items"][0];
     assert_eq!(run["source"], "automatic");
     assert_eq!(run["duration"], json!({"value":10.0,"unit":"min"}));
     assert_eq!(run["temperature"], Value::Null);
+    assert_eq!(run["target_duration"], Value::Null);
+    assert_eq!(run["target_temperature"], Value::Null);
+    assert_eq!(run["session_peak_temperature"], Value::Null);
     let path = RUN.replace("{run_id}", &id.to_string());
     let refused = public::call(
         &service,
         &client.token,
         Call::new(Method::PATCH, RUN, &path).body(json!({"notes":"x"})),
+    )
+    .await;
+    assert_eq!(refused.status, 409, "{}", refused.body);
+}
+
+#[tokio::test]
+async fn an_assisted_stay_keeps_its_plan_and_measured_peak_separate_and_refuses_manual_edits() {
+    let service = service().await;
+    let code = spool(&service).await;
+    let client = public::client(&service, &["condition:read", "condition:write"]).await;
+    let id = metered_stay(&service, &code, Some((50, 5400)), Some(48.5)).await;
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
+    let history = &spool["drying"][0];
+    assert_eq!(history["id"], json!(id));
+    assert!(history["automatic_session_id"].is_string());
+    assert_eq!(history["detected_finish"], true);
+    assert_eq!(history["target_seconds"], 5400);
+    assert_eq!(history["target_temperature_celsius"], 50);
+    assert_eq!(history["peak_temperature_celsius"], 48.5);
+    assert_eq!(history["temperature_celsius"], Value::Null);
+
+    let page = list(&service, &client.token, &format!("?spool={code}")).await;
+    let run = &page.body["items"][0];
+    assert_eq!(run["source"], "assisted");
+    assert_eq!(run["duration"], json!({"value": 10.0, "unit": "min"}));
+    assert_eq!(run["temperature"], Value::Null);
+    assert_eq!(
+        run["target_duration"],
+        json!({"value": 90.0, "unit": "min"})
+    );
+    assert_eq!(
+        run["target_temperature"],
+        json!({"value": 50.0, "unit": "C"})
+    );
+    assert_eq!(
+        run["session_peak_temperature"],
+        json!({"value": 48.5, "unit": "C"})
+    );
+
+    let path = RUN.replace("{run_id}", &id.to_string());
+    let asked = format!("{path}?units=duration:h,temperature:F");
+    let read = public::call(&service, &client.token, Call::new(Method::GET, RUN, &asked)).await;
+    assert_eq!(read.status, 200, "{}", read.body);
+    assert_eq!(
+        read.body["target_duration"],
+        json!({"value": 1.5, "unit": "h"})
+    );
+    assert_eq!(
+        read.body["target_temperature"],
+        json!({"value": 122.0, "unit": "F"})
+    );
+    assert_eq!(
+        read.body["session_peak_temperature"],
+        json!({"value": 119.3, "unit": "F"})
+    );
+    let refused = public::call(
+        &service,
+        &client.token,
+        Call::new(Method::PATCH, RUN, &path)
+            .body(json!({"notes": "x"}))
+            .if_match(read.header("etag")),
     )
     .await;
     assert_eq!(refused.status, 409, "{}", refused.body);

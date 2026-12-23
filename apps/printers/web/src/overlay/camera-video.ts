@@ -1,29 +1,11 @@
-export type FrameState = "connecting" | "live" | "waiting" | "unreachable" | "unplayable";
-export type Publish = (state: FrameState) => void;
-
-export type CameraSocket = Pick<WebSocket, "binaryType" | "close" | "onmessage" | "onerror" | "onclose">;
-export type CameraTimeout = ReturnType<typeof setTimeout> | number;
-
-export interface CameraBrowser {
-  readonly WebSocket: new (url: URL) => CameraSocket;
-  readonly window: object;
-  readonly MediaSource?: typeof MediaSource;
-  readonly URL: Pick<typeof URL, "createObjectURL" | "revokeObjectURL">;
-  setTimeout(callback: () => void, delay?: number): CameraTimeout;
-  clearTimeout(timeout?: CameraTimeout): void;
-}
-
-export function openCameraSocket(browser: CameraBrowser, url: URL) {
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new browser.WebSocket(url);
-  socket.binaryType = "arraybuffer";
-  return socket;
-}
-
-export function cameraPicture(media: HTMLElement) {
-  media.className = "printers-streaming-overlays-picture";
-  return media;
-}
+import {
+  type CameraBrowser,
+  type CameraSocket,
+  closeCameraSocket,
+  type Publish,
+  type RelayFailure,
+  relayMessage,
+} from "./camera-browser";
 
 function mediaSource(browser: CameraBrowser) {
   const managed = "ManagedMediaSource" in browser.window ? browser.window.ManagedMediaSource : undefined;
@@ -41,22 +23,21 @@ function keepUp(video: HTMLVideoElement, buffer: SourceBuffer) {
   if (video.currentTime - oldest > 30) buffer.remove(oldest, video.currentTime - 20);
 }
 
-function cameraCodec(data: unknown, start: (codec: string) => void, fail: Publish) {
+function cameraCodec<Failure extends string>(
+  data: unknown,
+  start: (codec: string) => void,
+  fail: Publish<Failure>,
+  failure: RelayFailure<Failure> | undefined,
+) {
+  const message = relayMessage(data);
+  if (!message) return fail("unplayable");
+  const { error, codec } = message;
+  if (typeof error === "string" && error) return fail(failure?.(error) ?? "unreachable");
   try {
-    const { error, codec } = JSON.parse(String(data));
-    if (error) fail("unreachable");
-    else if (typeof codec === "string") start(codec);
+    if (typeof codec === "string") start(codec);
   } catch {
     fail("unplayable");
   }
-}
-
-function videoSurface(host: HTMLElement) {
-  const element = host.ownerDocument.createElement("video");
-  element.muted = element.autoplay = element.playsInline = element.disableRemotePlayback = true;
-  element.setAttribute("aria-label", "Live camera");
-  host.replaceChildren(cameraPicture(element));
-  return element;
 }
 
 function appendFrame(video: HTMLVideoElement, buffer: SourceBuffer, frames: ArrayBuffer[], fail: Publish) {
@@ -75,12 +56,13 @@ function appendFrame(video: HTMLVideoElement, buffer: SourceBuffer, frames: Arra
   }
 }
 
-function videoSource(
+function videoSource<Failure extends string>(
   video: HTMLVideoElement,
   Media: typeof MediaSource,
   isClosed: () => boolean,
-  fail: Publish,
+  fail: Publish<Failure>,
   urls: CameraBrowser["URL"],
+  failure: RelayFailure<Failure> | undefined,
 ) {
   let objectUrl: string | undefined;
   let buffer: SourceBuffer | undefined;
@@ -130,45 +112,52 @@ function videoSource(
         frames.push(data);
         append();
       } else {
-        cameraCodec(data, start, fail);
+        cameraCodec(data, start, fail, failure);
       }
     },
   };
 }
 
-export function playCameraVideo(host: HTMLElement, url: URL, publish: Publish, browser: CameraBrowser) {
+/** Play fMP4 from either relay, without owning the caller's media surface or credentials. */
+export function playVideo<Failure extends string = never>(
+  video: HTMLVideoElement,
+  connect: () => CameraSocket,
+  publish: Publish<Failure>,
+  browser: CameraBrowser = globalThis,
+  failure?: RelayFailure<Failure>,
+) {
   const Media = mediaSource(browser);
   if (!Media) {
     publish("unplayable");
     return () => {};
   }
-  const video = videoSurface(host);
+  video.disableRemotePlayback = true;
   let socket: CameraSocket | undefined;
   let over = false;
-  const source = videoSource(video, Media, () => over, fail, browser.URL);
+  const source = videoSource(video, Media, () => over, fail, browser.URL, failure);
+  const playing = () => publish("live");
+  const error = () => fail("unplayable");
   function close() {
     if (over) return;
     over = true;
-    if (socket) {
-      socket.onclose = socket.onmessage = socket.onerror = null;
-      socket.close();
-    }
-    video.onerror = video.onplaying = null;
+    if (socket) closeCameraSocket(socket);
+    video.removeEventListener("error", error);
+    video.removeEventListener("playing", playing);
     video.removeAttribute("src");
     video.load();
     source.release();
-    host.replaceChildren();
   }
-  function fail(state: FrameState) {
+  function fail(state: Parameters<typeof publish>[0]) {
+    if (over) return;
     close();
     publish(state);
   }
   try {
-    socket = openCameraSocket(browser, url);
+    socket = connect();
     socket.onclose = socket.onerror = () => fail("unreachable");
     socket.onmessage = ({ data }) => source.receive(data);
-    video.onplaying = () => publish("live");
-    video.onerror = () => fail("unplayable");
+    video.addEventListener("playing", playing);
+    video.addEventListener("error", error);
   } catch {
     fail("unreachable");
   }

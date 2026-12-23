@@ -243,6 +243,28 @@ async fn home_assistant_seeds_a_stable_source_without_a_credential() -> sqlx::Re
 }
 
 #[tokio::test]
+async fn upgrading_tailnet_read_failures_preserves_the_previous_explanation() -> sqlx::Result<()> {
+    let db = test_support::migrated_by_prism3d().await;
+    let pool = &db.pool;
+    let mut old = sqlx::migrate!("./migrations");
+    old.dangerous_set_table_name(MIGRATION_HISTORY);
+    old.run_to(39, pool).await.expect("old schema");
+    sqlx::query("insert into tailscale_connection (secret, read_failure) values ($1, $2)")
+        .bind("fixture-credential")
+        .bind("The previous read failed.")
+        .execute(pool)
+        .await?;
+
+    migrate(pool).await.expect("upgrade workshop");
+    let failure: (String, Option<String>) =
+        sqlx::query_as("select read_failure, read_failure_code from tailscale_connection")
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(failure, ("The previous read failed.".into(), None));
+    Ok(())
+}
+
+#[tokio::test]
 async fn upgrading_retains_climate_bindings_and_accepts_a_second_device() -> sqlx::Result<()> {
     let db = test_support::migrated_by_prism3d().await;
     let pool = &db.pool;

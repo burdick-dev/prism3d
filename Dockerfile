@@ -17,7 +17,7 @@ RUN set -eu; \
     done; \
     cargo build --release --locked -p prism3d -p filament-service; \
     cargo build --release --locked -p project-service; \
-    cargo clean --release -p prism3d -p printer-service -p prism3d-host -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p filament -p filament-service -p project-service -p prism3d-storage; \
+    cargo clean --release -p prism3d -p printer-service -p prism3d-host -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p filament -p filament-service -p project-service -p prism3d-storage -p prism3d-contracts; \
     rm -r crates host apps storage
 
 # Cargo parses every workspace member even when building only one service.
@@ -44,7 +44,8 @@ RUN cargo build --release --locked -p prism3d -p filament-service --bin filament
 
 # Projects enables another rustls provider. Keep its feature set separate.
 FROM rust-source AS project-rust
-COPY --parents --exclude=crates/*/tests --exclude=storage/service/tests crates/project-service storage/service ./
+COPY --parents --exclude=crates/*/tests --exclude=storage/service/tests \
+    crates/project-service crates/contracts storage/service ./
 RUN cargo build --release --locked -p project-service
 
 # Match the runtime COPY instructions below. --link makes each executable an

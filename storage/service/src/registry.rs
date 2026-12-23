@@ -1,0 +1,175 @@
+//! Storage's internal local registry. Only trusted service composition uses it;
+//! it does not admit users or owners and must not be exposed as an API.
+
+mod root;
+mod store;
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io;
+use std::path::PathBuf;
+
+use prism3d_contracts::storage::objects_v1::LocationId;
+use sqlx::{PgPool, SqlitePool, migrate::MigrateError};
+use uuid::Uuid;
+
+use crate::{OpenRootError, RootMarkerId};
+use store::{Binding, Store};
+
+/// A dedicated Storage database and an immutable snapshot of deployment-supplied roots.
+///
+/// A root key is not a display name. Only deployment configuration resolves it
+/// to a path. The caller supplies dedicated, non-overlapping directories, and
+/// must ensure a new root is ready before explicitly registering it.
+pub struct LocalRegistry {
+    store: Store,
+    roots: BTreeMap<String, PathBuf>,
+}
+
+/// Metadata for a rename, not proof of root availability or permission to use it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Location {
+    pub id: LocationId,
+    pub name: String,
+    pub revision: LocationRevision,
+}
+
+/// Opaque edit precondition from the last observed location metadata.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocationRevision(Uuid);
+
+/// A refusal or an inability to establish the registry or root state.
+#[derive(Debug, thiserror::Error)]
+pub enum RegistryError {
+    #[error("a location name must have 1–80 non-control characters")]
+    InvalidName,
+    #[error("location not registered")]
+    Missing,
+    #[error("location edit conflicts with the registry or the root is not empty")]
+    Conflict,
+    #[error("local storage root unavailable")]
+    Unavailable(#[source] io::Error),
+    #[error("local storage root identity not verified")]
+    WrongRoot(#[source] io::Error),
+    #[error("local storage worker did not finish")]
+    Worker(#[from] tokio::task::JoinError),
+    // In particular, a database error does not prove that a write did not commit.
+    #[error("cannot confirm local registry operation")]
+    Database(#[from] sqlx::Error),
+}
+
+impl From<OpenRootError> for RegistryError {
+    fn from(error: OpenRootError) -> Self {
+        match error {
+            OpenRootError::Unavailable(cause) => Self::Unavailable(cause),
+            OpenRootError::WrongRoot(cause) => Self::WrongRoot(cause),
+        }
+    }
+}
+
+impl LocalRegistry {
+    /// Apply only Storage's SQLite migrations to its private, local database.
+    ///
+    /// # Errors
+    ///
+    /// Returns the migration failure without starting a registry.
+    pub async fn sqlite(
+        pool: SqlitePool,
+        roots: BTreeMap<String, PathBuf>,
+    ) -> Result<Self, MigrateError> {
+        sqlx::migrate!("./migrations/sqlite").run(&pool).await?;
+        Ok(Self {
+            store: Store::Sqlite(pool),
+            roots,
+        })
+    }
+
+    /// Apply only Storage's PostgreSQL migrations to its dedicated database.
+    ///
+    /// # Errors
+    ///
+    /// Returns the migration failure without starting a registry.
+    pub async fn postgres(
+        pool: PgPool,
+        roots: BTreeMap<String, PathBuf>,
+    ) -> Result<Self, MigrateError> {
+        sqlx::migrate!("./migrations/postgres").run(&pool).await?;
+        Ok(Self {
+            store: Store::Postgres(pool),
+            roots,
+        })
+    }
+
+    /// Register a new, existing empty directory by its deployment root key.
+    ///
+    /// # Errors
+    ///
+    /// Refuses unavailable, nonempty or already registered roots. Never adopts
+    /// an existing marker. Interruption between filesystem publication and the
+    /// database commit can leave a marker without a row; retries fail closed
+    /// rather than adopt, overwrite or clean up that marker.
+    pub async fn register(&self, root_key: &str, name: &str) -> Result<Location, RegistryError> {
+        let name = name_for_edit(name)?;
+        let path = self.path(root_key)?;
+        let binding = Binding {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            revision: Uuid::new_v4(),
+            root_key: root_key.into(),
+            marker: Uuid::new_v4(),
+        };
+        self.store.register(binding, path).await
+    }
+
+    /// Get the current metadata for this ID without touching the filesystem.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Missing` for an unregistered ID or a database failure.
+    pub async fn location(&self, id: LocationId) -> Result<Location, RegistryError> {
+        self.store.binding(id).await.map(Binding::location)
+    }
+
+    /// Conditionally change only the display name and edit revision.
+    ///
+    /// # Errors
+    ///
+    /// Refuses invalid names, duplicate names and stale or unknown edit targets.
+    pub async fn rename(
+        &self,
+        id: LocationId,
+        revision: LocationRevision,
+        name: &str,
+    ) -> Result<Location, RegistryError> {
+        self.store.rename(id, revision, name_for_edit(name)?).await
+    }
+
+    /// Resolve only the saved binding and return the pinned verified directory.
+    /// Use the descriptor, never a second path lookup, for subsequent I/O.
+    ///
+    /// # Errors
+    ///
+    /// An unknown ID is `Missing`. A missing configuration or unreachable path
+    /// is unavailable. A reached directory with a missing or different marker
+    /// is `WrongRoot`. This method never initializes a directory.
+    pub async fn open(&self, id: LocationId) -> Result<File, RegistryError> {
+        let binding = self.store.binding(id).await?;
+        let path = self.path(&binding.root_key)?;
+        root::open(path, RootMarkerId(binding.marker)).await
+    }
+
+    fn path(&self, key: &str) -> Result<PathBuf, RegistryError> {
+        self.roots
+            .get(key)
+            .cloned()
+            .ok_or_else(|| RegistryError::Unavailable(io::ErrorKind::NotFound.into()))
+    }
+}
+
+fn name_for_edit(name: &str) -> Result<&str, RegistryError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+        return Err(RegistryError::InvalidName);
+    }
+    Ok(name)
+}

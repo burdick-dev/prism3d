@@ -6,7 +6,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use prism3d_storage::{
-    OpenRootError, RootMarkerId, copy_exact_file, open_verified_root, regular_file,
+    OpenRootError, RootMarkerId, copy_exact_file, directory, open_verified_root, regular_file,
 };
 use uuid::Uuid;
 
@@ -95,6 +95,27 @@ fn unreadable_identity_is_not_reinitialized() {
     fs::remove_file(&marker).unwrap();
     symlink(&other, &marker).unwrap();
     assert!(matches!(open(&path), Err(OpenRootError::WrongRoot(_))));
+}
+
+#[test]
+fn a_root_must_be_absolute_dedicated_and_not_use_parent_traversal() {
+    let (_temp, path) = root();
+    for invalid in [PathBuf::from("/"), "bound".into(), path.join("..")] {
+        assert_eq!(
+            directory(&invalid).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput,
+            "accepted {invalid:?} as a storage root"
+        );
+    }
+}
+
+#[test]
+fn the_io_error_keeps_the_cause_of_a_failed_open_for_existing_callers() {
+    let (_temp, path) = root();
+    let missing = open(&path.join("missing")).unwrap_err();
+    assert_eq!(io::Error::from(missing).kind(), io::ErrorKind::NotFound);
+    let wrong = open_verified_root(&path, MARKER, OTHER_ID).unwrap_err();
+    assert_eq!(io::Error::from(wrong).kind(), io::ErrorKind::InvalidData);
 }
 
 #[test]

@@ -4,7 +4,12 @@ mod filesystem;
 mod inventory;
 mod publication;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) mod read_only;
+pub(super) mod read_only {
+    pub(in crate::library) use prism3d_storage::{directory, regular_file};
+    pub(super) use prism3d_storage::{directory_flags, is_single_file};
+
+    pub(in crate::library) const MARKER: &str = ".prism3d-projects";
+}
 mod s3;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;

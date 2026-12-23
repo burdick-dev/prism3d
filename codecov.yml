@@ -32,6 +32,7 @@ flags:
     paths:
       - crates/
       - host/service/
+      - storage/service/
       - "apps/*/service/src/**"
     carryforward: true
   web:
@@ -46,6 +47,7 @@ flags:
 ignore:
   - "crates/*/tests/**"
   - "host/service/tests/**"
+  - "storage/service/tests/**"
   - "apps/*/service/tests/**"
   - "web/src/**/*.test.ts"
   - "web/src/**/*.test.tsx"

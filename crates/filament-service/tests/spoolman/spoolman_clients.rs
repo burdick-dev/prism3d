@@ -8,13 +8,13 @@ use crate::support;
 use reqwest::Method;
 use serde_json::Value;
 use support::contract;
+use support::spoolman;
 use support::spoolman::get;
 use support::spoolman::listed;
 use support::spoolman::number;
 use support::spoolman::public_spool;
 use support::spoolman::red;
 use support::spoolman::remaining;
-use support::spoolman::send;
 use support::spoolman::shelf;
 
 /// The values `pointer` names in `answer`, where `*` is every item of a list, so an empty list
@@ -50,8 +50,10 @@ async fn drive(client: &str) {
         let path = path.replace("{spool_id}", &id);
         let method = call["method"].as_str().expect("method").to_uppercase();
         let method = Method::from_bytes(method.as_bytes()).expect("method");
-        let body = call.get("body").map(Value::to_string);
-        let (status, answer) = send(&service, method.clone(), &path, body.as_deref()).await;
+        let (status, answer) = match call.get("body") {
+            Some(body) => spoolman::call(&service, method.clone(), &path, body.clone()).await,
+            None => spoolman::send(&service, method.clone(), &path, None).await,
+        };
         let answers = call["answers"].as_object().expect("answers");
         let succeeds = answers.keys().any(|status| status.starts_with('2'));
         assert!(

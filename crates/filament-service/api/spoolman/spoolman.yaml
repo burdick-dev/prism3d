@@ -957,7 +957,8 @@ paths:
       summary: Every event
       description: |
         A websocket only. It sends every event the spool, filament and vendor websockets send,
-        answers pings, and answers any text with `{"status":"healthy"}`.
+        answers pings, and answers any text with `{"status":"healthy"}`. Without a websocket
+        upgrade, an admitted request receives 404.
       x-differs: >-
         Spoolman serves its root websocket without describing it in its document; ADR 0014 serves
         it too.
@@ -976,6 +977,16 @@ paths:
                   $ref: "#/components/examples/filament_added"
         "403":
           $ref: "#/components/responses/Refused"
+        "404":
+          description: The admitted request did not upgrade to a websocket.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                unserved:
+                  value:
+                    message: Prism3D does not serve this Spoolman route.
 components:
   parameters:
     spool_id:

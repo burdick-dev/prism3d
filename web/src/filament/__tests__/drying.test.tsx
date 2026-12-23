@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { fireEvent, screen, within } from "@testing-library/react";
+import { firstItems } from "../../__tests__/items";
 import type { DryingRun } from "../data/drying";
 import { dryingCard as card, inDryer, local, openSpool as open, SPOOL_PATH as PATH, run } from "./drying-fixtures";
 import { DRYER } from "./place-fixtures";
@@ -81,7 +82,6 @@ describe("Drying on a spool's page", () => {
 });
 
 describe("Drying an AMS recorded", () => {
-  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const ams = (more: Partial<DryingRun>) =>
     run("ams", { from_ams: true, place: { code: "h2d-a", name: "H2D A" }, notes: null, ...more });
   const ended = ams({ started_at: local("2026-12-10T08:00"), temperature_celsius: 50, hours: 8 });
@@ -89,18 +89,29 @@ describe("Drying an AMS recorded", () => {
   test("a run going on shows the time so far from the AMS, and neither it nor an ended one has Edit", async () => {
     const going = ams({
       id: "ams-now",
-      started_at: minutesAgo(80.5),
+      started_at: local("2026-12-12T09:00:00"),
       hours: null,
       unit: "AMS 3H",
       place: { code: "h3c-a", name: "h3c A" },
     });
-    await open({ ...spool12, drying: [going, ended, run("sunlu")] });
-
-    const [now, before, typed] = rows();
-    expect(now).toMatch(/^(Today|[A-Z][a-z]{2} \d{1,2}) · AMS 3HDrying now · from the AMS55 °C · 1 h 20 m so far$/);
-    expect(before).toBe("Dec 10 · H2D ARecorded from the AMS50 °C · 8 h");
-    expect(typed).toBe("Dec 8 · Sunlu dryerTyped by a person55 °C · 6 hEdit");
-    expect(within(card()).getAllByRole("button", { name: /^Edit drying/ })).toHaveLength(1);
+    setSystemTime(new Date(2026, 11, 12, 10, 20, 30));
+    try {
+      await open({ ...spool12, drying: [going, ended, run("sunlu")] });
+      const history = within(card());
+      const runs = history.getAllByRole("listitem");
+      expect(runs).toHaveLength(3);
+      const [now, before, typed] = firstItems(runs, 3);
+      const ongoing = within(now);
+      expect(ongoing.getByText("Today · AMS 3H")).toBeTruthy();
+      expect(ongoing.getByText("Drying now · from the AMS")).toBeTruthy();
+      expect(ongoing.getByText("55 °C · 1 h 20 m so far")).toBeTruthy();
+      expect(before.textContent).toBe("Dec 10 · H2D ARecorded from the AMS50 °C · 8 h");
+      expect(typed.textContent).toBe("Dec 8 · Sunlu dryerTyped by a person55 °C · 6 hEdit");
+      const edit = within(typed).getByRole("button", { name: "Edit drying of Dec 8 · Sunlu dryer" });
+      expect(history.getAllByRole("button", { name: /^Edit drying/ })).toEqual([edit]);
+    } finally {
+      setSystemTime();
+    }
   });
 
   test("on a phone an ended run reads From the AMS", async () => {

@@ -5,7 +5,7 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { firstItems, nth } from "../../__tests__/items";
 import { ProjectsApp } from "../app";
 import { revisionProblem } from "../data/import-file";
-import { workshop } from "./fixtures";
+import { knownSaveId, withSaveIdEntropy, workshop } from "./fixtures";
 
 const library = "/api/projects/library";
 const detail = `${library}/clip`;
@@ -244,9 +244,11 @@ test("adding an arbitrary file saves once without a parent and refreshes the pro
   await user.upload(input, new File(["instructions"], "README"));
   expect(add.disabled).toBe(false);
   const form = dialog.getByRole("form", { name: "Add file" });
-  act(() => {
-    fireEvent.submit(form);
-    fireEvent.submit(form);
+  await act(async () => {
+    await withSaveIdEntropy(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
   });
   expect((await dialog.findByRole("status")).getAttribute("data-state")).toBe("pending");
   expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
@@ -255,10 +257,13 @@ test("adding an arbitrary file saves once without a parent and refreshes the pro
   expect(requests).toHaveLength(1);
   expect(nth(requests, 0).headers.get("X-Prism3D-Upload")).toBe("1");
   expect(nth(requests, 0).headers.has("Content-Type")).toBe(false);
-  const body = nth(requests, 0).body as FormData;
+  const body = nth(requests, 0).body;
+  if (!(body instanceof FormData)) throw new Error("Expected a multipart file save.");
   expect(body.has("parent_revision_id")).toBe(false);
-  expect(body.get("save_id")).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
-  expect(await (body.get("file") as File).text()).toBe("instructions");
+  expect(body.get("save_id")).toBe(knownSaveId);
+  const uploaded = body.get("file");
+  if (!(uploaded instanceof File)) throw new Error("Expected a saved file.");
+  expect(await uploaded.text()).toBe("instructions");
   const notes = {
     id: "notes",
     file_name: "README",

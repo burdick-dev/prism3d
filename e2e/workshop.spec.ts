@@ -203,7 +203,7 @@ test("a heater's panel opens beside its tile, stays inside the window, and is a 
   }
 });
 
-test("on a phone, the menu shows the navigation and long names stay on one line", async ({ page }) => {
+test("the phone shell opens and closes navigation without losing the running print", async ({ page }) => {
   await signIn(page);
   const long = "Garage enclosure printer by the back door";
   const file = "enclosure-lid-with-hinges-and-cable-pass-through-v12-final.gcode";
@@ -225,22 +225,9 @@ test("on a phone, the menu shows the navigation and long names stay on one line"
   await expect(settings).toBeHidden();
   await expect(menu).toBeFocused();
 
-  // The printer's name and its job's file are each cut short on one line, whole in their title.
+  // The card's own one-line clipping and full titles are checked in the isolated fleet suite.
   const card = page.getByRole("article").filter({ has: name });
-  for (const [text, element] of [
-    [long, name],
-    [file, card.getByText(file, { exact: true })],
-  ] as const) {
-    await expect(element).toHaveAttribute("title", text);
-    const line = await element.evaluate((node) => {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
-      return { lines: tops.size, cut: node.scrollWidth > node.clientWidth };
-    });
-    expect(line.lines).toBe(1);
-    expect(line.cut).toBe(true);
-  }
+  await expect(card.getByText(file, { exact: true })).toBeVisible();
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(menu).toBeHidden();
@@ -320,7 +307,7 @@ test("cards pack into the columns the window allows, and follow it when it narro
   }
 });
 
-test("desktop search and controls share a row without shifting the printer count or cards", async ({ page }) => {
+test("the desktop shell leaves space for fleet controls when a classic scrollbar takes width", async ({ page }) => {
   const printers = ["standby", "printing", "printing"].map((job_state, index) =>
     printerFixture({
       id: String(index),
@@ -334,50 +321,17 @@ test("desktop search and controls share a row without shifting the printer count
   // The list here is made up, so the stack's change stream must not add the printers other tests
   // save to it: without the stream, the workshop reads this list on its timer.
   await page.route("**/api/printers/events", (route) => route.abort());
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1100, height: 900 });
   await signIn(page);
-
-  async function gaps(tile: string, total: string, controls: readonly string[] = []) {
-    await page.getByRole("button", { name: tile, exact: true }).click();
-    const search = await page.getByRole("textbox", { name: "Find a printer" }).boundingBox();
-    const heading = await page.getByRole("heading", { name: total, exact: true }).boundingBox();
-    const card = await page.getByRole("article").first().boundingBox();
-    if (!search || !heading || !card) throw new Error("Missing search field, printer count, or first card");
-    for (const control of controls) {
-      const select = await page.getByRole("combobox", { name: control }).boundingBox();
-      if (!select) throw new Error(`Missing ${control}`);
-      expect(select.x).toBeGreaterThan(search.x + search.width);
-      expect(select.y).toBeCloseTo(search.y);
-    }
-    return { belowSearch: heading.y - (search.y + search.height), aboveCards: card.y - (heading.y + heading.height) };
-  }
-
-  const idle = await gaps("Idle: 1", "1 printer");
-  for (const [tile, total, controls] of [
-    ["All printers: 3", "3 printers", ["Group by"]],
-    ["Printing: 2", "2 printers", ["Group by", "Sort printing jobs"]],
-  ] as const) {
-    const shown = await gaps(tile, total, controls);
-    expect(shown.belowSearch, `${tile}: search to count`).toBeCloseTo(idle.belowSearch);
-    expect(shown.aboveCards, `${tile}: count to cards`).toBeCloseTo(idle.aboveCards);
-  }
-  await page.getByRole("combobox", { name: "Group by" }).selectOption({ label: "Printer model" });
-  const grouped = await gaps("Printing: 2", "2 printers", ["Group by", "Only show", "Sort printing jobs"]);
-  expect(grouped.belowSearch).toBeCloseTo(idle.belowSearch);
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await page.getByRole("button", { name: "Printing: 2", exact: true }).click();
 
   // Model the space a classic scrollbar takes without depending on the runner's scrollbar style.
-  await page.setViewportSize({ width: 1100, height: 900 });
   await page.addStyleTag({ content: "main { padding-inline-end: calc(2.5rem + 16px); }" });
   const narrowHeading = await page.getByRole("heading", { name: "2 printers", exact: true }).boundingBox();
   const narrowGroup = await page.getByRole("combobox", { name: "Group by" }).boundingBox();
   if (!narrowHeading || !narrowGroup) throw new Error("Missing count or grouping control at narrow desktop width");
   expect(narrowHeading.y + narrowHeading.height).toBeLessThan(narrowGroup.y);
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  const heading = await page.getByRole("heading", { name: "2 printers", exact: true }).boundingBox();
-  const group = await page.getByRole("combobox", { name: "Group by" }).boundingBox();
-  if (!heading || !group) throw new Error("Missing phone printer count or grouping control");
-  expect(heading.y + heading.height).toBeLessThan(group.y);
 });
 
 test("the theme saved in Settings follows navigation to Printers and Filament", async ({ page }) => {

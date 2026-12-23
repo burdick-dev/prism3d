@@ -13,5 +13,6 @@ export default defineConfig({
     command: "bun run apps/host.ts",
     url: `${origin}/.isolated-ready`,
     reuseExistingServer: false,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
   },
 });

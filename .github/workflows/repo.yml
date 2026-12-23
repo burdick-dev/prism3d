@@ -343,9 +343,11 @@ jobs:
       - name: Run the same conformance tests against the owner and stand-in
         if: matrix.app != 'settings'
         working-directory: e2e
-        run: >-
-          bunx playwright test -c contracts.config.ts --workers=2
-          --project="$PRISM3D_BROWSER_APP-owner" --project="$PRISM3D_BROWSER_APP-stand-in"
+        run: bunx playwright test -c contracts.config.ts --workers=2 --project="$PRISM3D_BROWSER_APP-*"
+      - name: Run Settings against contributed stand-ins
+        if: matrix.app == 'settings'
+        working-directory: e2e
+        run: bunx playwright test -c contracts.config.ts --workers=2 --project='*-settings-stand-in'
 
   # #573: E2E runs locally during the refactor. Restore change-based selection with the gate and cache warm-up.
   e2e:

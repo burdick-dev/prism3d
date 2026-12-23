@@ -280,17 +280,19 @@ bun install --cwd e2e --frozen-lockfile
 
 bun run --cwd apps/filament/web build
 (cd e2e && PRISM3D_BROWSER_APP=filament bunx playwright test -c apps.config.ts)
-(cd e2e && bunx playwright test -c contracts.config.ts --project=filament-owner --project=filament-stand-in)
+(cd e2e && bunx playwright test -c contracts.config.ts --project='filament-*')
 
 bun run --cwd apps/printers/web build
 (cd e2e && PRISM3D_BROWSER_APP=printers bunx playwright test -c apps.config.ts)
-(cd e2e && bunx playwright test -c contracts.config.ts --project=printers-owner --project=printers-stand-in)
+(cd e2e && bunx playwright test -c contracts.config.ts --project='printers-*')
 
 bun run --cwd apps/projects/web build
 (cd e2e && PRISM3D_BROWSER_APP=projects bunx playwright test -c apps.config.ts)
+(cd e2e && bunx playwright test -c contracts.config.ts --project='projects-*')
 
 bun run --cwd apps/settings/web build
 (cd e2e && PRISM3D_BROWSER_APP=settings bunx playwright test -c apps.config.ts)
+(cd e2e && bunx playwright test -c contracts.config.ts --project='*-settings-stand-in')
 ```
 
 Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green hosted `Repository` check is not E2E evidence.

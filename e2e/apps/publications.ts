@@ -1,5 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir, readFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
 import { readAppBuild } from "../../host/web/app-build";
@@ -8,7 +7,7 @@ import { releaseManifestId } from "../../host/web/src/release-manifest";
 import { publishStandIn } from "../contracts/publications";
 import type { browserApp } from "./selection";
 
-export function isolatedPublications(owner: ReturnType<typeof browserApp>): Plugin {
+export function isolatedPublications(owner: ReturnType<typeof browserApp>, scratch: string): Plugin {
   const latest = readAppBuild(owner);
   const owned = { ...latest, base: `/published/owner/${owner}/` };
   const root = resolve(import.meta.dirname, "../..");
@@ -36,16 +35,8 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>): Plug
     name: "prism3d-test-installed-publications",
     async configureServer(server) {
       if (owner === "printers") {
-        const scratch = await mkdtemp(join(tmpdir(), "prism3d-stand-in-"));
-        const cleanup = () => rm(scratch, { recursive: true, force: true });
-        server.httpServer?.once("close", () => void cleanup());
-        try {
-          standIn = await publishStandIn("filament", scratch);
-          await index(standIn);
-        } catch (error) {
-          await cleanup();
-          throw error;
-        }
+        standIn = await publishStandIn("filament", join(scratch, "filament"));
+        await index(standIn);
       }
       await index(owned);
       server.middlewares.use(async (request, response, next) => {

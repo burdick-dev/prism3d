@@ -89,7 +89,13 @@ pub(super) async fn resolve(url: &Url, fixture: Option<SocketAddr>) -> Result<Ip
     {
         return Ok(peer.ip());
     }
-    let addresses = tokio::time::timeout(WAIT, tokio::net::lookup_host((name.as_str(), 0)))
+    resolve_name(tokio::net::lookup_host((name.as_str(), 0))).await
+}
+
+async fn resolve_name(
+    lookup: impl Future<Output = std::io::Result<impl Iterator<Item = SocketAddr>>>,
+) -> Result<IpAddr, Failure> {
+    let addresses = tokio::time::timeout(WAIT, lookup)
         .await
         .or(Err(Failure::Unreachable))?
         .or(Err(Failure::Unreachable))?;
@@ -99,6 +105,26 @@ pub(super) async fn resolve(url: &Url, fixture: Option<SocketAddr>) -> Result<Ip
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_failed_dns_lookup_reports_an_unreachable_camera() {
+        let lookup = std::future::ready(Err::<std::iter::Empty<SocketAddr>, _>(
+            std::io::Error::from(std::io::ErrorKind::NotFound),
+        ));
+        assert_eq!(resolve_name(lookup).await, Err(Failure::Unreachable));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_dns_lookup_reports_an_unreachable_camera_within_the_deadline() {
+        let lookup = std::future::pending::<std::io::Result<std::iter::Empty<SocketAddr>>>();
+        let resolution = resolve_name(lookup);
+        tokio::pin!(resolution);
+        assert!(futures::poll!(&mut resolution).is_pending());
+        assert_eq!(
+            tokio::time::timeout(WAIT * 2, resolution).await,
+            Ok(Err(Failure::Unreachable))
+        );
+    }
 
     #[tokio::test]
     async fn validate_at_open_and_reject_even_one_unsafe_dns_answer() {

@@ -143,3 +143,29 @@ pub(super) async fn negotiate(
         _resource: resource,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_a_camera_offer_missing_its_ice_password() {
+        let addr = "127.0.0.1:9000".parse().unwrap();
+        let offer = local(&mut receiver().unwrap(), addr, false)
+            .unwrap()
+            .replace("a=recvonly", "a=sendonly");
+        let complete = RemoteSdp::parse(offer.clone()).unwrap();
+        let (candidate, _) = remote(&mut receiver().unwrap(), addr, complete, true).unwrap();
+        assert_eq!(candidate, Some(addr));
+
+        let incomplete = offer
+            .split_inclusive("\r\n")
+            .filter(|line| !line.starts_with("a=ice-pwd:"))
+            .collect();
+        let parsed = RemoteSdp::parse(incomplete).unwrap();
+        assert_eq!(
+            remote(&mut receiver().unwrap(), addr, parsed, true),
+            Err(Error::Invalid)
+        );
+    }
+}

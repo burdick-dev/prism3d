@@ -200,6 +200,26 @@ pub async fn guest_access(state: &AppState) -> Result<Option<Access>, sqlx::Erro
     Ok((!policy::required(&state.pool).await?).then_some(Access::Guest))
 }
 
+/// Equipment probes and configuration locks can outlast the Admin's grant.
+/// Start this only after those waits, and write through the returned transaction.
+pub async fn admin_write(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> ApiResult<sqlx::PgTransaction<'static>> {
+    let mut tx = state
+        .pool
+        .begin_with("begin isolation level read committed")
+        .await
+        .map_err(internal("begin equipment change"))?;
+    if !recheck(state, headers, &mut tx, Action::Administer)
+        .await
+        .map_err(internal("authorize equipment change"))?
+    {
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
+    }
+    Ok(tx)
+}
+
 /// Recheck an already authenticated request on the write transaction.
 /// Don't take another pool connection while this one is held.
 pub async fn recheck(

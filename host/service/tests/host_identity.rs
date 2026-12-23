@@ -9,7 +9,7 @@ use prism3d_contracts::host::identity_v1::{
 };
 use prism3d_host::LocalIdentity;
 use prism3d_identity::cookie::Way;
-use prism3d_identity::sign_in::permissions::Access;
+use prism3d_identity::sign_in::permissions::{self, Access};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use support::{PASSKEY, PROFILE, VERSION, database, host, member, session_headers};
@@ -303,6 +303,25 @@ async fn anonymous_workshop_admission_does_not_hold_a_session_grant() {
             .recheck(&HeaderMap::new(), &mut tx, action)
             .await
             .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn an_already_expired_session_is_refused_even_when_the_grant_cannot_be_locked() {
+    let database = database().await;
+    member(&database.pool, &[PRINTER]).await;
+    let identity = LocalIdentity::new(host(&database.pool).await);
+    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let mut session = identity.legacy_session(&headers).await.unwrap();
+    session.exp = 0;
+
+    // PostgreSQL refuses grant row locks in a read-only transaction.
+    let mut tx = database.pool.begin_with("begin read only").await.unwrap();
+    assert_eq!(
+        permissions::hold_grant(&mut tx, &session, permissions::Action::ViewWorkshop)
+            .await
+            .unwrap(),
+        None
     );
 }
 

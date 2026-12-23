@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn reviewed_bytes_cannot_cross_a_replaced_binding_or_model() {
-        let revision = Uuid::new_v4();
+        let revision = Uuid::from_u128(1);
         let request = Request {
             bytes: Bytes::new(),
             checksum: String::new(),
@@ -155,7 +155,7 @@ mod tests {
             },
         };
         assert!(request.matches_binding(revision, "snapmaker-u1"));
-        assert!(!request.matches_binding(Uuid::new_v4(), "snapmaker-u1"));
+        assert!(!request.matches_binding(Uuid::from_u128(2), "snapmaker-u1"));
         assert!(!request.matches_binding(revision, "another-model"));
     }
 }

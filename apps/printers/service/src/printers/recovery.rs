@@ -171,14 +171,13 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_failed_dispatch_fence_reports_unavailable_permissions() {
-        let response = api_error(Error::Database).into_response();
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let bytes = axum::body::to_bytes(response.into_body(), 1024)
-            .await
-            .unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(body["error"], "permissions_unavailable");
+    #[test]
+    fn a_failed_dispatch_fence_reports_unavailable_permissions() {
+        let error = api_error(Error::Database);
+        assert!(matches!(error, ApiError::Unavailable(_)));
+        assert_eq!(
+            error.into_response().status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
     }
 }

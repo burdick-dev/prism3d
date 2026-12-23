@@ -46,8 +46,17 @@ INVENTORY = """WITH shelf AS (
 INSERT INTO spools (id, place_id, remaining_weight_grams) SELECT gen_random_uuid(), id, 417 FROM shelf;
 """
 FILAMENT_URL = "PRISM3D_FILAMENT_DATABASE_URL"
+PRODUCTION_URL = "PRISM3D_PRODUCTION_DATABASE_URL"
 FILAMENT_BASELINE = "crates/filament-service/migrations/standalone/0000_filament_tables.sql"
 DISCOVER_PROFILE = "2f3ff858-f3d6-41d9-95ad-f843b41c5edb"
+QUEUE_REQUEST = "749820b3-c6a2-4860-9385-b0b95725f4ae"
+QUEUE_FIXTURE = f"""WITH demand AS (
+  INSERT INTO submissions (submitter, grant_revision, submission_key)
+  VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid()) RETURNING id
+)
+INSERT INTO plate_requests (id, submission_id, artifact_id, copies, requirements)
+SELECT '{QUEUE_REQUEST}', id, gen_random_uuid(), 2, '{{"format":"gcode"}}' FROM demand;
+"""
 TABLES = (
     "printers",
     "_sqlx_migrations",
@@ -58,6 +67,7 @@ TABLES = (
     "drying_entries",
     "drying_entry_spools",
     "_filament_migrations",
+    "plate_requests",
 )
 SCHEMA_QUERY = "SELECT " + ", ".join(f"to_regclass('public.{table}') IS NOT NULL" for table in TABLES)
 
@@ -100,6 +110,14 @@ PROJECTS = Database(
     "_project_migrations",
     1,
 )
+PRODUCTION = Database(
+    "production-postgres",
+    "production",
+    "production_data",
+    ("apps/production/service/migrations/0001_queue.sql",),
+    "_sqlx_migrations",
+    1,
+)
 
 
 @dataclass(frozen=True)
@@ -116,7 +134,7 @@ class Package:
 
     @property
     def databases(self) -> tuple[Database, ...]:
-        return (self.inventory,) if self.host is None else (self.host, self.inventory, PROJECTS)
+        return (self.inventory,) if self.host is None else (self.host, self.inventory, PROJECTS, PRODUCTION)
 
 
 WORKSHOP = Package(
@@ -126,6 +144,7 @@ WORKSHOP = Package(
         "filament-postgres",
         "postgres",
         "prism3d",
+        "production-postgres",
         "project-storage-init",
         "projects",
         "projects-postgres",
@@ -158,10 +177,12 @@ class Rule(Enum):
     POSTGRES_IDENTITY = "Postgres must have the expected database and role"
     FILAMENT_NETWORK = "only Filament Postgres and its consumers may join the private filament_database network"
     PROJECTS_NETWORK = "only Projects and its Postgres may join the private projects_database network"
+    PRODUCTION_NETWORK = "only Production Postgres and its consumers may join the private production_database network"
     APP_SOURCE = "the app must be built from this checkout and use the package's database URL"
     REUSED = "refusing to reuse an existing project"
-    MIGRATION_DEPENDENCIES = "migration-only startup must start just workshop-schema and both databases"
+    MIGRATION_DEPENDENCIES = "migration-only startup must start only workshop-schema and the databases it migrates"
     SCHEMA = "wrong database schema"
+    QUEUE_CHANGED = "missing or changed Production queue request"
     WRITE_ALLOWED = "expected a forbidden write"
     INVENTORY_NOT_EMPTY = "expected an empty inventory"
     INVENTORY_CHANGED = "missing or changed inventory"
@@ -198,7 +219,11 @@ def _check_resources(found: Findings, config: object, project: str) -> None:
 def _check_apps(found: Findings, services: dict[str, object], package: Package) -> None:
     """Each app is built from this checkout and uses the package's own database."""
     if package.host:
-        workshop = {"DATABASE_URL": package.host.url, FILAMENT_URL: package.inventory.url}
+        workshop = {
+            "DATABASE_URL": package.host.url,
+            FILAMENT_URL: package.inventory.url,
+            PRODUCTION_URL: PRODUCTION.url,
+        }
         apps = {package.app: workshop, "workshop-schema": workshop, "projects": {"DATABASE_URL": PROJECTS.url}}
     else:
         apps = {package.app: {"DATABASE_URL": package.inventory.url}}
@@ -253,6 +278,9 @@ def check_isolation(config: object, project: str, package: Package) -> list[Prob
             found, config, MOUNTED, "filament_database", {"prism3d", "workshop-schema"}, Rule.FILAMENT_NETWORK
         )
         _check_owner_network(found, config, PROJECTS, "projects_database", {"projects"}, Rule.PROJECTS_NETWORK)
+        _check_owner_network(
+            found, config, PRODUCTION, "production_database", {"prism3d", "workshop-schema"}, Rule.PRODUCTION_NETWORK
+        )
     return found.problems
 
 
@@ -266,9 +294,10 @@ def check_unused(*listings: str) -> list[Problem]:
 def check_schema(database: Database, answer: str) -> list[Problem]:
     """Require the owner's tables and reject peer tables even when their history is missing."""
     expected = {
-        HOST: "t|t|f|f|f|f|f|f|f",
-        PROJECTS: "f|f|t|t|f|f|f|f|f",
-    }.get(database, "f|f|f|f|t|t|t|t|t")
+        HOST: "t|t|f|f|f|f|f|f|f|f",
+        PROJECTS: "f|f|t|t|f|f|f|f|f|f",
+        PRODUCTION: "f|t|f|f|f|f|f|f|f|t",
+    }.get(database, "f|f|f|f|t|t|t|t|t|f")
     found = Findings()
     found.expect(Rule.SCHEMA, answer.strip() == expected, database.service)
     return found.problems
@@ -326,7 +355,8 @@ def check_refusal(status: int, said: str, subject: str, reason: str) -> list[Pro
 def check_migration_dependencies(services: str) -> list[Problem]:
     found = Findings()
     found.expect(
-        Rule.MIGRATION_DEPENDENCIES, set(services.splitlines()) == {"postgres", "filament-postgres", "workshop-schema"}
+        Rule.MIGRATION_DEPENDENCIES,
+        set(services.splitlines()) == {"postgres", "filament-postgres", "production-postgres", "workshop-schema"},
     )
     return found.problems
 
@@ -396,12 +426,12 @@ class Run:
 
     def clean_install(self) -> None:
         if self.package.host:
-            # Both stores must be ready before any app listens.
+            # The stores mounted by Prism3D must be ready before any app listens.
             self.do("up", "--no-build", "-d", "workshop-schema")
             self.do("wait", "workshop-schema")
             services = self.do("ps", "--all", "--services")
             require(self.package.name, check_migration_dependencies(services))
-            self.verify_databases("migration-only startup", (self.package.host, self.package.inventory))
+            self.verify_databases("migration-only startup", (self.package.host, self.package.inventory, PRODUCTION))
         self.up("--no-build")
 
     def stop_apps(self) -> None:
@@ -439,6 +469,8 @@ class Run:
             self.psql(database, stdin=INVENTORY)
         if database == PROJECTS:
             self.psql(database, "-c", f"insert into discover_settings (profile_id) values ('{DISCOVER_PROFILE}')")
+        if database == PRODUCTION:
+            self.psql(database, stdin=QUEUE_FIXTURE)
 
     def restore(self, database: Database) -> None:
         dump = self.tmp / f"{database.service}.dump"
@@ -468,6 +500,8 @@ class Run:
             found = Findings()
             profiles = self.psql(PROJECTS, "-c", "select profile_id from discover_settings").splitlines()
             found.expect(Rule.DISCOVER_CHANGED, profiles == ([] if stage == "fresh" else [DISCOVER_PROFILE]))
+            queue = self.psql(PRODUCTION, "-c", "select id, copies from plate_requests").splitlines()
+            found.expect(Rule.QUEUE_CHANGED, queue == ([] if stage == "fresh" else [f"{QUEUE_REQUEST}|2"]))
             require(label, found.problems)
         self.denied()
         self.denied(*ADMIN)
@@ -604,7 +638,7 @@ def check(local: Images | None) -> None:
     for package in (WORKSHOP, STANDALONE):
         with tempfile.TemporaryDirectory() as tmp:
             Run(package, endpoint, Path(tmp)).check(local)
-    print("Workshop (including Projects) and standalone Filament recovery checks passed")
+    print("Workshop (including Projects and Production) and standalone Filament recovery checks passed")
 
 
 def main(argv: Sequence[str]) -> int:

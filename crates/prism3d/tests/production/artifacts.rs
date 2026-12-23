@@ -2,7 +2,7 @@
 //! database. Only the printer is a protocol fixture.
 use std::os::unix::fs::PermissionsExt;
 
-use prism3d::production::{ArtifactStaging, DesktopPlate};
+use crate::production::{ArtifactStaging, DesktopPlate};
 use project_service::retention::{Change, Reference, Target};
 use reqwest::multipart::{Form, Part};
 use tokio::fs;
@@ -141,7 +141,7 @@ async fn u1_stages_the_protected_original_only_after_the_selected_feed_matches()
     loaded("PLA");
     assert!(matches!(
         stage().await,
-        Err(Error::Preflight(prism3d::production::u1::Blocker::Filament))
+        Err(Error::Preflight(crate::production::u1::Blocker::Filament))
     ));
     device.assert_transfers(0);
     assert_eq!(projects.holds().await, 2);

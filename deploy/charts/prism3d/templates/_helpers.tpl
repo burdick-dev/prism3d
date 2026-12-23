@@ -29,6 +29,23 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
       key: PRISM3D_FILAMENT_DATABASE_URL
 {{- end -}}
 
+{{- define "prism3d.production" -}}
+- name: WORKFLOW_PROFILE
+  value: {{ ternary "with_workflow" "without_workflow" .Values.workflow | quote }}
+{{- if .Values.workflow }}
+- name: PRISM3D_PRODUCTION_DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.existingSecret | quote }}
+      key: PRISM3D_PRODUCTION_DATABASE_URL
+- name: PRISM3D_HOST_GRANT_HISTORY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.existingSecret | quote }}
+      key: PRISM3D_HOST_GRANT_HISTORY
+{{- end }}
+{{- end }}
+
 {{- define "prism3d.probe" -}}
 exec:
   command: ["curl", "-fsS", "--max-time", "3", {{ . | quote }}]

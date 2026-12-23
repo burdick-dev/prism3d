@@ -1,6 +1,6 @@
 {{- $name := printf "db-%s" .Release.Name -}}
-{{- if not (has .Values.database (list "prism3d" "filament" "projects")) }}
-{{- fail "Choose the dedicated database: prism3d, filament or projects" }}
+{{- if not (has .Values.database (list "prism3d" "filament" "projects" "production")) }}
+{{- fail "Choose the dedicated database: prism3d, filament, projects or production" }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap

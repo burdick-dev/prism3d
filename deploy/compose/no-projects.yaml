@@ -1,13 +1,28 @@
 # Omit Projects and the workflow that depends on it, including storage and search.
 services:
+  production-postgres: !reset null
+  workshop-schema:
+    networks:
+      production_database: !reset null
+    depends_on:
+      production-postgres: !reset null
+    environment:
+      WORKFLOW_PROFILE: without_workflow
+      PRISM3D_PRODUCTION_DATABASE_URL: ""
+      PRISM3D_HOST_GRANT_HISTORY: ""
   projects: !reset null
   projects-postgres: !reset null
   project-storage-init: !reset null
   rustfs: !reset null
   searxng: !reset null
   prism3d:
+    networks:
+      production_database: !reset null
     environment:
       PROJECTS_PROFILE: &projects_profile without_projects
+      WORKFLOW_PROFILE: without_workflow
+      PRISM3D_PRODUCTION_DATABASE_URL: ""
+      PRISM3D_HOST_GRANT_HISTORY: ""
     volumes: !override
       - prism3d_settings:/var/lib/prism3d/settings
       - workshop_ingress:/run/prism3d/ingress
@@ -17,11 +32,13 @@ services:
       WORKFLOW_PROFILE: without_workflow
 
 networks:
+  production_database: !reset null
   project_storage: !reset null
   project_search: !reset null
   projects_database: !reset null
 
 volumes:
+  production_data: !reset null
   projects_data: !reset null
   projects_blobs: !reset null
   project_storage_keys: !reset null

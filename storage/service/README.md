@@ -6,6 +6,10 @@ Storage-owned history on fresh databases. Use a dedicated PostgreSQL database or
 a private SQLite file on local persistent storage, not inside a managed root.
 Neither the release nor Projects starts this registry.
 
+The `registry` feature is enabled by default. A caller that only opens
+descriptor-relative files, such as the standalone Filament document reader,
+can disable default features without linking the registry's database code.
+
 Trusted deployment code supplies a map from root keys to dedicated, existing
 directories. An explicit registration of a new key requires an empty directory;
 the caller must ensure the intended root is present before enrollment. Storage

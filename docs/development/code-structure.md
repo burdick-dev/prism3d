@@ -134,7 +134,7 @@ For example, Filament publishes its spool element in its manifest. A printer car
 
 ### Publishing elements
 
-An app declares its folder ID, routes, sidebar entries, Settings section IDs, published tags and optional app dependencies in `manifest.json`. A route names a tag published by that app. A sidebar entry uses one of its routes. Dependencies name apps, not modules; they need not be installed in the bare host.
+An app declares its folder ID, routes, sidebar entries, Settings section IDs, published tags and optional app dependencies in `manifest.json`. A route names a tag published by that app. During the migration, a `legacy: true` route supplies a sidebar destination without claiming that the old screen is a published element. It does not register or authorize the HTTP route. A sidebar entry uses one of the app's routes. Dependencies name apps, not modules; they need not be installed in the bare host.
 
 Use the [shared app Vite configuration](../../shared/web/app.config.ts). For each `<app>-<job>` tag, it builds `src/elements/<job>/<job>.ts`, whose named `element` export is the custom element class. The class renders in light DOM and imports its companion stylesheet. Do not call `customElements.define` from the entry: the host registers the published tag. The build derives the module name `@prism3d/<app>/<job>` and writes the actual JS and CSS paths into `dist/manifest.json`. It rejects a missing entry or stylesheet, a tag or route conflict, or bundled Lit. The build and the host both reject invalid declarations.
 
@@ -143,6 +143,12 @@ Every selector in the emitted stylesheet starts with the published tag. Target t
 The bare host reads the chosen app's **built** manifest. It uses an import map, waits for the stylesheet before importing the module, registers the tag and reuses the same load for subsequent placements. To try a different app, build it, then run `PRISM3D_BARE_APP=<app> bun run --filter @prism3d/host build`. The default is the sample. Run the preview with the same app selection; it never installs that app's dependencies or draws release navigation or Settings.
 
 Use `createRenderRoot()` to return the element itself instead of Lit's default shadow root. The bare host registers published tags with the browser's shadow feature disabled, so it rejects both open and closed roots at placement. This is a browser check, not a TypeScript lint or a sandbox for app code.
+
+### Composing Settings
+
+`settings-page` is the `/settings` route. The host supplies verified access, the ingress path, its existing capability flags, and the installed apps' `settingsSections` declarations through [`SettingsContext`](../../shared/web/src/settings.ts). Those declarations name published tags in the owning app's manifest. The document runtime places each contribution through its publication. Do not import the owning app or probe an endpoint to decide whether it is installed.
+
+Settings owns General, category and bookmark navigation, and how long a visit keeps its editors mounted. An owner gets `SectionContext`: use `visible` to suspend hidden dialogs or activity, and report an unavailable section without changing release membership. A category switch does not save a draft. A session replacement discards drafts and outstanding work. Owner elements still own their reads, writes, and permission-specific controls. Keep the canonical category IDs separate from their labels; in particular, `category=projects` is **Library**.
 
 ### Reading and writing through the runtime
 
@@ -158,7 +164,11 @@ Mutations use the same owner-relative record key across all writes for that reco
 
 The first release slice [#552](https://github.com/burdick-dev/prism3d/issues/552) builds Filament's `filament-spool` and Printers' `printers-card` before building the existing documents in `web/`. From the repository root run `bun install --frozen-lockfile`, then from `web/` run `bun install --frozen-lockfile` and `bun run build`. For the existing Vite dev servers first run `bun run build:elements` from `web/`. They use the same built publications; restart the dev server after rebuilding an element.
 
-The Workshop document imports the spool from Filament's `/filament/assets/` surface only when an identified spool is shown. The temporary Workshop/Filament React adapters in `web/src/lit-slice/` preserve the existing controls and sign-in; they are not another element API. The Filament Weight card supplies its existing stock snapshot to the same element until the page's reads and writes migrate. [#553](https://github.com/burdick-dev/prism3d/issues/553) owns replacement of the release-document wiring, and [#558](https://github.com/burdick-dev/prism3d/issues/558) removes the remaining React bridges and temporary test composition. The shared manifest loader stays.
+The Workshop document imports the spool from Filament's `/filament/assets/` surface only when an identified spool is shown. The temporary Workshop/Filament React adapters in `web/src/lit-slice/` preserve existing controls and sign-in; they are not another element API. The Filament Weight card supplies its existing stock snapshot until that page's reads and writes migrate.
+
+The release document in `host/web` supplies one installed-app manifest to the Lit frame and element loader. Its native import map uses the same publications; JS and CSS remain on the app asset surfaces. Settings is a publication in each release and reads section declarations from installed owner manifests. An installed owner can report an unavailable section without changing release membership. Compose and Helm use the same Projects profile for routing and for the Host document: omitting Projects removes its destinations and contributions; a Projects outage does not uninstall it.
+
+The existing proxy still admits requests and the app servers still recognize their own routes. In the bundle, the proxy hands off a successful, marked HTML entry to the Host; redirects, denials, missing files and API responses remain with their owners. Standalone Filament and Home Assistant read one bounded HTML entry at startup; only older builds that predate the release manifest fall back to `index.html`. Home Assistant applies its server-validated ingress prefix to the entry and publications. The Lit frame and sign-in have no app screens. Adapters still place the existing React owner screens until those migrate; [#558](https://github.com/burdick-dev/prism3d/issues/558) removes the remaining React bridges and temporary test composition.
 
 The rest of the Filament and Workshop clients are unchanged. In particular, Workshop's `printer`/`removed` events carry list updates, not generic invalidation notices; the existing Workshop code still applies and replays those payloads as described in [ADR 0020](../adr/0020-server-data-and-change-stream.md#the-workshops-stream).
 

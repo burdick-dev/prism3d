@@ -12,6 +12,7 @@ on:
       - crates/**
       - host/service/**
       - apps/printers/service/**
+      - storage/service/**
       - shared/http/**
       - shared/home-assistant/**
 

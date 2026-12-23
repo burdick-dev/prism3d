@@ -1,27 +1,6 @@
-/** Only the server's entry document selects the host and supplies its validated ingress path. */
-export function isIngress(): boolean {
-  return document.documentElement.dataset["filamentHost"] === "home-assistant";
-}
+import { appHref, isIngress } from "../../host/web/src/app-path";
 
-function ingressPath(): string {
-  return isIngress() ? (document.documentElement.dataset["ingressPath"] ?? "") : "";
-}
-
-/** The logical pathname used by the router, never the session-specific ingress prefix. */
-export function appPath(): string {
-  const { pathname } = window.location;
-  const prefix = ingressPath();
-  if (pathname === prefix) return "/";
-  return pathname.startsWith(`${prefix}/`) ? pathname.slice(prefix.length) : pathname;
-}
-
-/** Translate root-relative app paths at the browser boundary. Leave external URLs and fragments alone. */
-export function appHref(href: string): string {
-  const prefix = ingressPath();
-  if (!prefix || !href.startsWith("/") || href.startsWith("//")) return href;
-  if (href.startsWith(`${prefix}/`) || href.split(/[?#]/, 1)[0] === prefix) return href;
-  return prefix + href;
-}
+export { appHref, appPath, isIngress } from "../../host/web/src/app-path";
 
 let displayedProfile: string | undefined;
 

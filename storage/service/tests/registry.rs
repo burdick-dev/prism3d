@@ -1,4 +1,4 @@
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(all(feature = "registry", any(target_os = "linux", target_os = "macos")))]
 
 use std::collections::BTreeMap;
 use std::fs;

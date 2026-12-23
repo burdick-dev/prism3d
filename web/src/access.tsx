@@ -96,6 +96,7 @@ function usePermissions(requireProfile: boolean) {
     const timer = window.setInterval(refresh, 30_000);
     window.addEventListener("focus", refresh);
     window.addEventListener("pageshow", refresh);
+    window.addEventListener("prism3d:refresh-access", refresh);
     if (ingress) window.addEventListener("prism3d:ingress-denied", denied);
     return () => {
       active?.abort();
@@ -104,6 +105,7 @@ function usePermissions(requireProfile: boolean) {
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", refresh);
+      window.removeEventListener("prism3d:refresh-access", refresh);
       window.removeEventListener("prism3d:ingress-denied", denied);
     };
   }, [requireProfile, ingress]);

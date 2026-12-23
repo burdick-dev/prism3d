@@ -22,12 +22,24 @@ export interface RequestContext {
 
 export type FetchApi = (url: string, init: RequestInit) => Promise<Response>;
 
+/** An authoritative replacement or removal within one resource answer. */
+export interface ResourceUpdate<T> {
+  /** The latest update for a key must supersede all earlier updates for that key. */
+  readonly key: string;
+  /** Do not mutate the answer: the runtime applies this both to cached data and to a fresh read. */
+  readonly apply: (answer: T) => T;
+}
+
 export interface Resource<T> {
   readonly owner: DataOwner;
   readonly key: ResourceKey;
   /** Defaults to five minutes. With a configured stream, it is zero while not connected. */
   readonly staleTime?: number;
+  /** Optional polling while this resource is observed and its owner's stream is not open. */
+  readonly pollWhileDisconnected?: number;
   readonly read: (context: RequestContext) => Promise<T>;
+  /** Decode authoritative events on the owner's stream. Ignore malformed notices and do not also invalidate this key. */
+  readonly updates?: Readonly<Record<string, (notice: MessageEvent<unknown>) => ResourceUpdate<T> | undefined>>;
 }
 
 export type ReadValue<T> =

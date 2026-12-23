@@ -144,12 +144,18 @@ pub async fn start_with_staging(
             .route_service("/library/discover", index.clone())
             .route_service("/library/import", index.clone())
             .route("/library/{id}", get(project_page).with_state(index.clone()));
-        router = router
-            .merge(pages.clone())
+        let documents = pages
+            .clone()
             .nest("/projects", pages)
             .route_service("/projects", index.clone())
             .route_service("/projects/", index.clone())
             .route_service("/projects/discover", index)
+            .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+                axum::http::HeaderName::from_static("x-prism3d-document"),
+                axum::http::HeaderValue::from_static("projects"),
+            ));
+        router = router
+            .merge(documents)
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
     let mut config = config;

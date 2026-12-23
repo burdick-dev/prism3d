@@ -1,0 +1,63 @@
+settings-page .settings-page-network-title {
+  color: var(--ink);
+  font: var(--type-card-title);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+settings-page .settings-page-network-divider {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+}
+
+settings-page .settings-page-network-address {
+  color: var(--ink);
+}
+
+settings-page .settings-page-network-actions {
+  margin-top: 0.8rem;
+}
+
+settings-page .settings-page-network-form {
+  display: grid;
+  gap: 0.8rem;
+}
+
+settings-page .settings-page-network-fields {
+  margin-top: 0.8rem;
+  display: grid;
+  gap: 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  padding: 0.9rem 1rem;
+}
+
+settings-page .settings-page-network-shown {
+  margin-top: 0.8rem;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  padding: 0.9rem 1rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
+settings-page .settings-page-network-value {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+settings-page .settings-page-network-value-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+settings-page .settings-page-network-code {
+  font-size: 1rem;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

@@ -18,8 +18,8 @@ from tools.ci.lit_publications import check_publications
 from tools.process import ROOT, ToolError, exit_status, run
 
 WORKSPACE = (".gitignore", "package.json", "bun.lock", "biome.json", "apps/sample/web", "host/web", "shared/web")
-# The sample's stylesheets import these two from the first web app.
-STYLES = ("web/src/appearance-canvas.css", "web/src/tokens.css")
+# The shared stylesheet also imports the legacy token values.
+STYLES = ("web/src/tokens.css",)
 SOURCE = "apps/sample/web/src"
 RECORD = f"{SOURCE}/elements/record/record.ts"
 STYLE = f"{SOURCE}/elements/record/record.css"
@@ -74,6 +74,13 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
             {
                 "apps/sibling/web/src/probe.ts": "export type PrivateRecord = string;\n",
                 PROBE: 'export type { PrivateRecord } from "../../../sibling/web/src/probe";\n',
+            },
+        ),
+        Gate(
+            "app import from the release host",
+            {
+                "host/web/src/probe.ts": "export type PrivateFrame = string;\n",
+                PROBE: 'export type { PrivateFrame } from "../../../../host/web/src/probe";\n',
             },
         ),
         Gate(

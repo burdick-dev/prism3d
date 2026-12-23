@@ -236,7 +236,7 @@ With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --t
 
 The `prism3d` and `interfaces` PR coverage shards and the main coverage job install FFmpeg and FFprobe before running Rust tests. Include both tools when measuring coverage locally for the timelapse worker or native imports.
 
-Run `python3 -m tools.e2e.sandbox usb timelapses.spec.ts` for a four-layer mock print, real FFmpeg, the rotated MP4, a byte range and an edited copy. The isolated `e2e/apps/printers/timelapses.browser.ts` scenarios cover desktop and phone settings and explicit review of ambiguous files. No physical printer, USB device or private account is required.
+Run `printers-timelapses.owner.browser.ts` in the [local Printers owner sandbox](#temporary-local-only-e2e) for a four-layer mock print, real FFmpeg, the rotated MP4, a byte range and an edited copy. The isolated `e2e/apps/printers/timelapses.browser.ts` scenarios cover desktop and phone settings and explicit review of ambiguous files. No physical printer, USB device or private account is required.
 
 ## Streaming overlay checks
 

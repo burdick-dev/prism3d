@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-import { signIn } from "./sign-in";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./owner-session";
 
 const api = "/api/printers/timelapses";
 
@@ -15,7 +15,7 @@ if (process.env["PRISM3D_E2E_USB_PATTERN"] === "true") {
     page,
   }) => {
     test.setTimeout(90000);
-    await signIn(page);
+    await page.goto("/");
     await sample(page, 0);
     const { devices } = await (await page.request.get("/api/printers/usb-cameras")).json();
     const created = await page.request.post("/api/printers", {

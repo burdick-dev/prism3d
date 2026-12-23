@@ -7,6 +7,7 @@ import { ProjectsApp } from "../app";
 import {
   archive,
   emptyPage,
+  knownSaveId,
   offline,
   oneLocation,
   searchPath,
@@ -15,6 +16,7 @@ import {
   storagePath,
   tavily,
   withMakerWorld,
+  withSaveIdEntropy,
   workshop,
 } from "./fixtures";
 
@@ -728,7 +730,7 @@ test("only a confirmed receipt miss for the original profile resends the same mu
   expect(screen.queryAllByText(/permission to store/i).length).toBe(0);
   await user.type(license, project.license);
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
-  await user.click(save);
+  await withSaveIdEntropy(() => user.click(save));
   expect((await screen.findByRole("alert")).textContent).toBe("Object storage did not respond.");
   expect(window.location.pathname).toBe(importPath);
   expect(title.value).toBe(project.title);
@@ -739,18 +741,22 @@ test("only a confirmed receipt miss for the original profile resends the same mu
   expect(screen.getByText(archive.name)).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: "Save to" })).toBeNull();
 
-  const first = nth(api.sent("POST", libraryApi), 0).body as FormData;
-  const importId = first.get("import_id");
-  expect(first.get("location_id")).toBe(archive.id);
-  expect(importId).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
-  expect(first.get("title")).toBe(project.title);
-  expect(first.get("source_url")).toBe(project.source_url);
-  expect(first.get("creator")).toBe(project.creator);
-  expect(first.get("license")).toBe(project.license);
+  const first = nth(api.sent("POST", libraryApi), 0).body;
+  if (!(first instanceof FormData)) throw new Error("Expected a multipart import.");
+  expect(Object.fromEntries(first)).toMatchObject({
+    location_id: archive.id,
+    import_id: knownSaveId,
+    title: project.title,
+    source_url: project.source_url,
+    creator: project.creator,
+    license: project.license,
+  });
   expect(first.getAll("file")).toHaveLength(1);
-  expect(await (first.get("file") as File).text()).toBe("local package");
+  const uploaded = first.get("file");
+  if (!(uploaded instanceof File)) throw new Error("Expected an imported file.");
+  expect(await uploaded.text()).toBe("local package");
 
-  const path = `${libraryApi}/receipts/${importId}`;
+  const path = `${libraryApi}/receipts/${knownSaveId}`;
   api.route(`GET ${path}`, { status: 404, headers });
   api.route(`POST ${libraryApi}`, {
     status: 200,
@@ -761,10 +767,11 @@ test("only a confirmed receipt miss for the original profile resends the same mu
   expect(nth(api.sent("GET", path), 0).headers.get("X-Prism3D-Import-Scope")).toBe("writer");
   for (const post of api.sent("POST", libraryApi)) expect(post.headers.get("X-Prism3D-Import-Scope")).toBe("writer");
   expect(window.location.pathname).toBe(projectPath);
-  const retry = nth(api.sent("POST", libraryApi), 1).body as FormData;
-  expect(retry.get("import_id")).toBe(importId);
+  const retry = nth(api.sent("POST", libraryApi), 1).body;
+  if (!(retry instanceof FormData)) throw new Error("Expected a multipart retry.");
+  expect(retry.get("import_id")).toBe(knownSaveId);
   expect(retry.get("location_id")).toBe(archive.id);
-  expect((retry.get("file") as File).name).toBe(project.file_name);
+  expect(retry.get("file")).toEqual(expect.objectContaining({ name: project.file_name }));
 });
 
 test("an interrupted import stays pinned across ambiguous lookups and a rejected replay", async () => {

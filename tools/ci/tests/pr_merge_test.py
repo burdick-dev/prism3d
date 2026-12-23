@@ -71,7 +71,10 @@ class PullRequestMerge(unittest.TestCase):
         with chdir(self.checkout), patch.dict(os.environ, self.env):
             self.assertEqual(select_suites([]), 0)
         outputs = Path(self.env["GITHUB_OUTPUT"]).read_text(encoding="utf-8").splitlines()
-        self.assertEqual(dict(line.split("=", 1) for line in outputs), {"rust": "false", "web": "true"})
+        self.assertEqual(
+            dict(line.split("=", 1) for line in outputs),
+            {"rust": "false", "web": "true", "browser-apps": '["filament","printers","projects"]'},
+        )
 
     def test_whole_file_floor_enforces_the_actual_merge_baseline_on_only_the_pr_files(self) -> None:
         head = self.env["HEAD_SHA"]

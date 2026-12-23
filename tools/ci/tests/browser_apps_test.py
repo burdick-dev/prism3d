@@ -1,0 +1,64 @@
+import unittest
+
+from tools.ci.browser_apps import browser_apps, published_uses
+from tools.process import ROOT
+
+
+class BrowserApps(unittest.TestCase):
+    def setUp(self) -> None:
+        self.consumers = published_uses(ROOT)
+
+    def test_only_the_owner_runs_for_app_implementation_or_test_changes(self) -> None:
+        for owner, path in (
+            ("filament", "apps/filament/web/src/spool-resource.ts"),
+            ("filament", "crates/filament-service/src/access.rs"),
+            ("printers", "apps/printers/service/src/startup_tests.rs"),
+            ("printers", "web/src/workshop/screen.tsx"),
+            ("projects", "web/src/projects/app.tsx"),
+            ("projects", "e2e/apps/projects/library.browser.ts"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(browser_apps([path], self.consumers), [owner])
+
+    def test_publication_or_stand_in_changes_include_declared_consumers(self) -> None:
+        paths = (
+            "apps/filament/web/manifest.json",
+            "e2e/contracts/filament.browser.ts",
+            "e2e/contracts/stand-ins/filament/web/manifest.json",
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(browser_apps([path], self.consumers), ["filament", "printers"])
+                self.assertEqual(browser_apps([path], {"filament": {"projects"}}), ["filament", "projects"])
+
+    def test_the_versioned_contract_selects_its_specific_readers(self) -> None:
+        self.assertEqual(
+            browser_apps(["crates/contracts/src/machines/usage_v1.rs"], self.consumers),
+            ["filament", "printers"],
+        )
+        self.assertEqual(
+            browser_apps(["shared/contracts/src/machines/print_records_v1/record.rs"], self.consumers),
+            ["printers", "projects"],
+        )
+
+    def test_host_shared_and_unclassified_ports_select_all_app_lanes(self) -> None:
+        for path in (
+            "host/web/src/main.ts",
+            "shared/web/src/runtime/index.ts",
+            "crates/contracts/src/host/identity_v1.rs",
+            "crates/contracts/src/future-port.rs",
+            "e2e/apps/host.config.ts",
+            ".github/workflows/repo.yml",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(browser_apps([path], self.consumers), ["filament", "printers", "projects"])
+        self.assertEqual(browser_apps([], self.consumers), ["filament", "printers", "projects"])
+
+    def test_independent_paths_are_combined_without_duplicates(self) -> None:
+        self.assertEqual(
+            browser_apps(["e2e/apps/filament/entry.tsx", "web/src/projects/app.tsx", "web/src/projects/ui.tsx"], {}),
+            ["filament", "projects"],
+        )
+
+    def test_unrelated_release_or_documentation_changes_do_not_run_app_lanes(self) -> None:
+        self.assertEqual(browser_apps(["docs/README.md", "e2e/run-ingress.sh", "tools/packaging/recovery.py"], {}), [])

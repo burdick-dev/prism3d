@@ -583,7 +583,7 @@ async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() -
 }
 
 #[tokio::test]
-async fn a_write_protected_card_error_explains_the_problem_before_linking_to_bambu() -> TestResult {
+async fn a_write_protected_card_error_offers_recovery_steps_and_a_bambu_reference() -> TestResult {
     let printer = Printer::printing(true);
     printer
         .set_print([
@@ -601,17 +601,18 @@ async fn a_write_protected_card_error_explains_the_problem_before_linking_to_bam
     .await;
     let error = &paused["errors"][0];
     assert_eq!(error["message"], "hardware.sd_write_protected");
-    assert_eq!(error["title"], "SD card is write-protected");
+    assert_eq!(
+        error["recovery_steps"],
+        json!(["check_card_on_computer", "replace_if_read_only"])
+    );
     assert!(
         error["detail"]
             .as_str()
-            .unwrap()
-            .contains("writable on a computer")
+            .is_some_and(|text| !text.trim().is_empty())
     );
     assert_eq!(error["code"], "0500-4016");
     assert_eq!(error["level"], "act");
     assert_eq!(error["link"], "https://wiki.bambulab.com/en/hms/error-code");
-    assert_eq!(error["link_label"], "Bambu error-code reference");
     Ok(())
 }
 

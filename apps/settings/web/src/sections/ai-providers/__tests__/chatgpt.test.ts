@@ -56,6 +56,16 @@ test("ChatGPT is a subscription beside xAI and OpenAI's API key, and cannot be a
   expect(button(kinds.getByRole("button", { name: /^OpenAI Native/ })).disabled).toBe(false);
 });
 
+test("ChatGPT removal describes deletion of the saved sign-in before confirmation", async () => {
+  const f = signInFixture(true);
+  await open(f, /^ChatGPT/);
+  click(f.ui.getByRole("button", { name: "Remove provider" }));
+
+  const dialog = await f.ui.findByRole("alertdialog", { description: (text) => text.length > 0 });
+  const description = dialog.ownerDocument.getElementById(dialog.getAttribute("aria-describedby") ?? "");
+  expect(description?.getAttribute("data-warning")).toBe("delete_saved_sign_in");
+});
+
 test("the pasted ChatGPT return finishes through the host and clears the code, showing the plan notice once", async () => {
   const f = signInFixture();
   f.route("POST", finish, () => {

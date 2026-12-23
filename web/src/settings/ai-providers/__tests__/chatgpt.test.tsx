@@ -231,8 +231,18 @@ test("signing in again replaces the saved sign-in without the plan notice", asyn
   expect(screen.queryByRole("heading", { name: "You’re using your ChatGPT plan" })).toBeNull();
   const replacing = { id: chatgpt.id, revision: chatgpt.updated_at };
   expect(api.sent("POST", start).map(({ body }) => body)).toEqual([{ replacing }, { replacing }]);
+});
+
+test("ChatGPT removal describes deletion of the saved sign-in before confirmation", async () => {
+  providersApi([chatgpt]);
+  const user = userEvent.setup();
+  render(<AiProviders />);
+  await user.click(await screen.findByRole("button", { name: /^ChatGPT/ }));
   await user.click(screen.getByRole("button", { name: "Remove provider" }));
-  expect(screen.getByRole("alertdialog").textContent).toContain("its saved sign-in is deleted");
+
+  const dialog = screen.getByRole("alertdialog", { description: (text) => text.length > 0 });
+  const description = dialog.ownerDocument.getElementById(dialog.getAttribute("aria-describedby") ?? "");
+  expect(description?.getAttribute("data-warning")).toBe("delete_saved_sign_in");
 });
 
 test("a sign-in over a connection changed meanwhile shows ChatGPT as it is now", async () => {

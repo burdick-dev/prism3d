@@ -9,13 +9,16 @@
 //! Each message also has a place: the part of the card it is about, where it shows (ADR 0012).
 
 mod catalog;
+mod detail;
 
 use serde::Deserialize;
 use serde::Serialize;
+use std::borrow::Cow;
 
 use super::status::PrinterStatus;
 
 pub use catalog::message;
+use detail::RecoveryStep;
 
 /// What the print needs, from least to most.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -170,7 +173,10 @@ pub struct Shown {
     pub level: Level,
     pub place: Place,
     pub title: &'static str,
-    pub detail: &'static str,
+    pub detail: Cow<'static, str>,
+    /// Ordered actions that also produce the plain-text `detail`.
+    #[serde(skip_serializing_if = "<[RecoveryStep]>::is_empty")]
+    pub recovery_steps: &'static [RecoveryStep],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -234,7 +240,8 @@ fn describe(raised: &Raised) -> Shown {
         level: message.level,
         place: place(message.place, raised),
         title: message.title,
-        detail: message.detail,
+        detail: message.detail.text(),
+        recovery_steps: message.detail.steps(),
         code: raised.code.clone(),
         link: raised.link.clone(),
         link_label: raised.link_label.clone(),

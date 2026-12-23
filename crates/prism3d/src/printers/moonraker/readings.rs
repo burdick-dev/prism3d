@@ -130,7 +130,6 @@ pub(super) fn wanted_objects<'a>(objects: &[&'a str]) -> Vec<&'a str> {
         "heater_bed",
         "toolhead",
         "print_task_config",
-        "print_stats",
         "virtual_sdcard",
         "fan",
     ] {

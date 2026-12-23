@@ -125,6 +125,31 @@ async fn two_stable_files_stay_in_review_without_downloading_either() {
 }
 
 #[tokio::test]
+async fn a_native_recording_that_disappears_before_download_clears_the_selection() {
+    let db = test_support::postgres().await;
+    let (control, port) = listener().await;
+    let task = start(&db.pool, port.unwrap()).await;
+    timeout(Duration::from_secs(20), async {
+        record(&db.pool, &control, LISTING).await;
+        let tls = acceptor(SERIAL);
+        let mut peer = files_peer(&control, &tls).await;
+        // The two earlier listings agreed, but the recording is gone on the fresh control session.
+        transfer(&mut peer, &tls, MLSD, b"", 226).await;
+        wait_for(&db.pool, "select state='failed' from timelapses").await;
+        let row: (bool, bool, bool) = sqlx::query_as(
+            "select selected_file is null,confirmed_end,video is null from timelapses",
+        )
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(row, (true, false, true));
+    })
+    .await
+    .unwrap();
+    task.abort();
+}
+
+#[tokio::test]
 async fn imports_one_new_bambu_video_and_keeps_it_with_the_print() {
     let Ok(sample) = std::process::Command::new("ffmpeg")
         .args([

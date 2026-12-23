@@ -35,7 +35,7 @@ async fn connection(
 ) -> Result<store::Connection, &'static str> {
     let saved = store::connection(pool, printer)
         .await
-        .map_err(|_| REPLACED)?
+        .or(Err(REPLACED))?
         .filter(|c| c.protocol == Protocol::Bambu)
         .ok_or(REPLACED)?;
     let valid: bool = sqlx::query_scalar(
@@ -47,7 +47,7 @@ async fn connection(
     .bind(saved.revision)
     .fetch_one(pool)
     .await
-    .map_err(|_| REPLACED)?;
+    .or(Err(REPLACED))?;
     if valid { Ok(saved) } else { Err(REPLACED) }
 }
 

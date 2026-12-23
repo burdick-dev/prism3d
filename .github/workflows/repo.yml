@@ -148,6 +148,8 @@ jobs:
       - uses: ./.github/actions/setup-rust-coverage
         with:
           toolchain: ${{ needs.changes.outputs.coverage-toolchain }}
+          # Bambu import and codec units run in interfaces; camera integration tests run in prism3d.
+          with-ffmpeg: ${{ matrix.shard == 'prism3d' || matrix.shard == 'interfaces' }}
       - name: Restore coverage dependencies built by main
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

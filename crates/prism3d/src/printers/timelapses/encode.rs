@@ -42,7 +42,7 @@ pub(super) struct Edit {
     pub end: f64,
     pub speed: f64,
     pub music: Option<Vec<u8>>,
-    pub volume: u8,
+    pub volume: i32,
 }
 
 pub(super) struct Movie {
@@ -206,7 +206,7 @@ impl Job {
             || edit.end > duration
             || !matches!(edit.speed, 0.5 | 1.0 | 1.5 | 2.0 | 4.0)
             || seconds > MAX_SECONDS
-            || edit.volume > 100
+            || !(0..=100).contains(&edit.volume)
         {
             return Err(INVALID_EDIT);
         }

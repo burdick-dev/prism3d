@@ -47,13 +47,14 @@ class WorkshopRelease {
     this.frame.current = route.current;
     this.frame.accessRole = access.role;
     this.notice.remove();
-    this.frame.style.removeProperty("display");
     if (!this.frame.isConnected) this.root.append(this.frame);
     this.placement ??= this.place(route);
   };
 
   failed = (status: FailureStatus, retry: () => void) => {
-    this.frame.style.display = "none";
+    // Detach owner controllers before clearing access, so a temporary outage can resume the same visit.
+    this.frame.remove();
+    this.runtime.setSession(null);
     this.notice.removeAttribute("role");
     delete this.notice.dataset["state"];
     const message = this.root.ownerDocument.createElement("div");
@@ -90,7 +91,10 @@ class WorkshopRelease {
   }
 
   private active(marker: HTMLElement) {
-    return marker.isConnected && !!this.runtime.session;
+    if (marker.parentElement !== this.outlet) return false;
+    if (this.runtime.session) return true;
+    this.placement = undefined;
+    return false;
   }
 
   private prepareSettings(node: HTMLElement) {

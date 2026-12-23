@@ -161,11 +161,31 @@ test("a temporary verification outage hides a Settings draft and restores the sa
   fireEvent(window, new Event("focus"));
   await screen.findByRole("alert");
   expect(screen.queryByRole("textbox", { name: "Home Assistant URL" })).toBeNull();
-  expect(input.isConnected).toBe(true);
+  expect(input.isConnected).toBe(false);
   api.route(permissions, { body: admin });
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect((await screen.findByRole("textbox", { name: "Home Assistant URL" })) === input).toBe(true);
   expect(input.value).toBe("https://fixture.invalid");
+});
+
+test("a temporary verification outage stops the fleet stream until the same visit is verified", async () => {
+  const api = fakeApi({ ...fleet, [permissions]: { body: member } });
+  const stream = api.stream("/api/printers/events");
+  await open();
+  const heading = await screen.findByRole("heading", { name: "Printers" });
+  await waitFor(() => expect(stream.opened()).toBe(1));
+
+  api.route(permissions, { status: 503 });
+  fireEvent(window, new Event("focus"));
+  await screen.findByRole("alert");
+  expect(heading.isConnected).toBe(false);
+  expect(screen.queryByRole("heading", { name: "Printers" })).toBeNull();
+  expect(stream.opened()).toBe(0);
+
+  api.route(permissions, { body: member });
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect((await screen.findByRole("heading", { name: "Printers" })) === heading).toBe(true);
+  await waitFor(() => expect(stream.opened()).toBe(1));
 });
 
 test("a changed grant reloads instead of reusing the earlier verified view", async () => {

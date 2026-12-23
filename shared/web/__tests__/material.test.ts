@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isSupport, materialName } from "../material";
+import { isSupport, materialName } from "../src/material";
 
 describe("a material's name", () => {
   test("a support code reads as the material it supports", () => {

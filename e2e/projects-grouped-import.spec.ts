@@ -213,10 +213,15 @@ test("a license URL alone identifies a saved project without fetching the terms"
   await editCredit(page, file.name, { "License URL": terms });
   await saveGroup(page, writes, "Adjustable hinge", 1);
   await expect(page.getByRole("definition").filter({ hasText: terms })).toBeVisible();
+  const savedProject = new URL(page.url()).pathname;
   await page.getByRole("link", { name: "Back to Library" }).click();
-  await page.getByRole("searchbox", { name: "Search projects" }).fill("hinge-terms");
-  const result = page.getByRole("listitem").filter({ hasText: "Adjustable hinge" });
-  await expect(result).toContainText(`Initial file license: ${terms}`);
+  const search = page.getByRole("searchbox", { name: "Search projects" });
+  const result = page.getByRole("listitem").getByRole("link", { name: "Adjustable hinge", exact: true });
+  await expect(result).toHaveAttribute("href", savedProject);
+  await search.fill("terms-not-on-this-project");
+  await expect(result).toHaveCount(0);
+  await search.fill("hinge-terms");
+  await expect(result).toHaveAttribute("href", savedProject);
   expect(requests).toEqual([]);
 });
 

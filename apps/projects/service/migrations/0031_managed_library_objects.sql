@@ -35,5 +35,9 @@ create table project_managed_releases (
     id uuid primary key default gen_random_uuid(),
     object_id uuid not null unique,
     digest bytea not null check (octet_length(digest) = 32),
-    size bigint not null check (size >= 0)
+    size bigint not null check (size >= 0),
+    last_attempt_at timestamptz
 );
+
+create index project_managed_releases_replay
+    on project_managed_releases (last_attempt_at asc nulls first, id);

@@ -270,3 +270,58 @@ async fn projects_keeps_an_unconfirmed_release_intent_and_will_not_replace_it() 
     f.storage.replay_releases(&f.projects).await.unwrap();
     assert_eq!(store::releases(&f.projects).await.unwrap(), saved);
 }
+
+#[tokio::test]
+async fn a_page_of_unconfirmed_releases_does_not_starve_a_later_valid_release() {
+    let f = Library::fresh().await;
+    let bytes = b"unlinked managed bytes";
+    let content = descriptor(bytes);
+    let reference = f
+        .storage
+        .put(&f.projects, f.location, content, &mut Source(bytes))
+        .await
+        .unwrap();
+    let blocked: Vec<_> = (1..=128).map(Uuid::from_u128).collect();
+    sqlx::query(
+        "insert into project_managed_releases (id,object_id,digest,size)
+         select id,gen_random_uuid(),$2,$3 from unnest($1::uuid[]) as ids(id)",
+    )
+    .bind(&blocked)
+    .bind(content.sha256.as_slice())
+    .bind(content.bytes as i64)
+    .execute(&f.projects)
+    .await
+    .unwrap();
+    let key: BlobKey =
+        serde_json::from_value(serde_json::json!(hex::encode(content.sha256))).unwrap();
+    let mut tx = f.projects.begin().await.unwrap();
+    ManagedStorage::queue_release(&mut tx, f.location.into(), [key])
+        .await
+        .unwrap();
+    let valid = Uuid::from_u128(u128::MAX);
+    sqlx::query("update project_managed_releases set id=$1 where object_id=$2")
+        .bind(valid)
+        .bind(Uuid::from(reference.object))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let range = ByteRange {
+        offset: 0,
+        length: content.bytes,
+    };
+    f.storage.replay_releases(&f.projects).await.unwrap();
+    assert!(f.storage.open(reference, range).await.is_ok());
+    f.storage.replay_releases(&f.projects).await.unwrap();
+    assert!(matches!(
+        f.storage.open(reference, range).await,
+        Err(Error::Storage(StorageError::Missing))
+    ));
+    let remaining: Vec<Uuid> =
+        sqlx::query_scalar("select id from project_managed_releases order by id")
+            .fetch_all(&f.projects)
+            .await
+            .unwrap();
+    assert_eq!(remaining, blocked);
+}

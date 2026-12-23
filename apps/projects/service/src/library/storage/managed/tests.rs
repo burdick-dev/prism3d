@@ -92,6 +92,7 @@ async fn preview_prefixes_bound_both_stored_and_encoded_bytes() {
     let varying: Vec<u8> = (0..128).collect();
     let key = library.put(&varying).await;
     let full = library.location.small(key, 256).await.unwrap().unwrap();
+    assert_eq!(decode(full.as_slice()), varying);
     assert!(full.len() > 128);
     let prefix = library.location.prefix(key, 128).await.unwrap();
     assert_eq!(prefix, full[..128]);

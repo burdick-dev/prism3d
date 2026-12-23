@@ -88,7 +88,7 @@ pub(super) async fn claim(
     location: LocationId,
     content: Content,
 ) -> Result<Intent, Error> {
-    let size = i64::try_from(content.bytes).map_err(|_| Error::Evidence)?;
+    let size = i64::try_from(content.bytes)?;
     let (write, object): (Uuid, Option<Uuid>) = sqlx::query_as(
         "insert into project_managed_objects as saved (location_id,digest,size)
          values ($1,$2,$3)
@@ -145,7 +145,7 @@ pub(super) async fn reference(
     .fetch_optional(db)
     .await?
     .ok_or(Error::Evidence)?;
-    let bytes = u64::try_from(size).map_err(|_| Error::Evidence)?;
+    let bytes = u64::try_from(size)?;
     Ok(ObjectRef {
         object: object.into(),
         content: Content { bytes, sha256 },
@@ -189,13 +189,9 @@ pub(super) async fn parts(
     .await?;
     rows.into_iter()
         .map(|(digest, size, object)| {
-            let sha256 = digest.try_into().map_err(|_| Error::Evidence)?;
-            let content = Content {
-                bytes: u64::try_from(size).map_err(|_| Error::Evidence)?,
-                sha256,
-            };
+            let content = stored_content(digest, size)?;
             Ok((
-                sha256,
+                content.sha256,
                 ObjectRef {
                     object: object.into(),
                     content,
@@ -206,11 +202,10 @@ pub(super) async fn parts(
 }
 
 pub(super) async fn releases(pool: &PgPool) -> Result<Vec<ReleaseRequest>, Error> {
-    const REPLAY_PAGE: i64 = 128;
     let entries: Vec<(Uuid, Uuid, Vec<u8>, i64)> = sqlx::query_as(
-        "select id,object_id,digest,size from project_managed_releases order by id limit $1",
+        "select id,object_id,digest,size from project_managed_releases
+         order by last_attempt_at nulls first,id limit 128",
     )
-    .bind(REPLAY_PAGE)
     .fetch_all(pool)
     .await?;
     entries
@@ -220,20 +215,34 @@ pub(super) async fn releases(pool: &PgPool) -> Result<Vec<ReleaseRequest>, Error
                 id: id.into(),
                 reference: ObjectRef {
                     object: object.into(),
-                    content: Content {
-                        bytes: u64::try_from(size).map_err(|_| Error::Evidence)?,
-                        sha256: digest.try_into().map_err(|_| Error::Evidence)?,
-                    },
+                    content: stored_content(digest, size)?,
                 },
             })
         })
         .collect()
 }
 
-pub(super) async fn releases_recorded(pool: &PgPool, ids: &[Uuid]) -> Result<(), Error> {
-    sqlx::query("delete from project_managed_releases where id=any($1)")
-        .bind(ids)
-        .execute(pool)
-        .await?;
+fn stored_content(digest: Vec<u8>, size: i64) -> Result<Content, Error> {
+    Ok(Content {
+        bytes: u64::try_from(size)?,
+        sha256: digest
+            .try_into()
+            .map_err(|digest: Vec<u8>| Error::DigestLength(digest.len()))?,
+    })
+}
+
+pub(super) async fn record_replay(
+    pool: &PgPool,
+    confirmed: &[Uuid],
+    failed: &[Uuid],
+) -> Result<(), Error> {
+    sqlx::query(
+        "with confirmed as (delete from project_managed_releases where id=any($1))
+         update project_managed_releases set last_attempt_at=now() where id=any($2)",
+    )
+    .bind(confirmed)
+    .bind(failed)
+    .execute(pool)
+    .await?;
     Ok(())
 }

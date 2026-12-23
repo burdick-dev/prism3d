@@ -147,23 +147,70 @@ const PENDING: Prepared = Prepared {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 async fn managed_api() -> (tempfile::TempDir, test_support::Postgres, Api, Uuid) {
+    let (root, storage_db, api, [original, _]) = managed_destinations().await;
+    (root, storage_db, api, original)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+async fn managed_destinations() -> (tempfile::TempDir, test_support::Postgres, Api, [Uuid; 2]) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().canonicalize().unwrap();
+    let library = path.join("library");
+    let archive = path.join("archive");
+    tokio::fs::create_dir(&library).await.unwrap();
+    tokio::fs::create_dir(&archive).await.unwrap();
     let storage_db = test_support::postgres().await;
     let registry = Arc::new(
-        LocalRegistry::postgres(storage_db.pool.clone(), [("library".into(), path)].into())
-            .await
-            .unwrap(),
+        LocalRegistry::postgres(
+            storage_db.pool.clone(),
+            [("library".into(), library), ("archive".into(), archive)].into(),
+        )
+        .await
+        .unwrap(),
     );
     let location = registry
         .register("library", "Local Library")
         .await
         .unwrap()
         .id;
+    let second = registry
+        .register("archive", "Archive Library")
+        .await
+        .unwrap()
+        .id;
     let storage =
         project_service::ManagedStorage::from_registry(Uuid::new_v4(), registry, location);
     let api = Api::start(Config::default().with_managed_storage(storage)).await;
-    (root, storage_db, api, location.into())
+    // Settings GET reconciles the approved destinations into the Projects projection.
+    super::super::settings::read(&api, Uuid::new_v4()).await;
+    (root, storage_db, api, [location.into(), second.into()])
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn retaining_identical_bytes_elsewhere_does_not_prevent_a_location_release() {
+    let (_root, storage_db, api, [source, archive]) = managed_destinations().await;
+    let owner = Uuid::new_v4();
+    let source_upload = selection(Uuid::new_v4(), source, NAME, TOOLPATH);
+    let archive_upload = selection(Uuid::new_v4(), archive, NAME, TOOLPATH);
+    let expired = response_json(send(&api, owner, source_upload).await, 201).await;
+    let retained = response_json(send(&api, owner, archive_upload).await, 201).await;
+    super::lifecycle::age(&api, uuid(&expired["id"]), 720).await;
+    api.cleanup.pass().await;
+
+    check_original(&api, owner, &retained, TOOLPATH).await;
+    let states = sqlx::query_as::<_, (Uuid, bool)>(
+        "select location_id, release_id is not null from storage_writes",
+    )
+    .fetch_all(&storage_db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        states
+            .into_iter()
+            .collect::<std::collections::BTreeMap<_, _>>(),
+        [(source, true), (archive, false)].into()
+    );
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

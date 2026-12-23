@@ -177,16 +177,19 @@ impl Cleanup {
         };
         let (entries, blobs) = due(&mut tx, location).await?;
         let unused = accounting::unreferenced(&mut tx, &[location], blobs).await?;
-        let removed = accounting::unreferenced(&mut tx, &locations, unused.clone()).await?;
-        // Only another S3 address uses these. It may be this same bucket, so
-        // keep them, but look again in case it isn't.
-        let deferred = &unused - &removed;
-        // Keep the lock until storage answers. A late deletion must not reach
-        // a file that a new upload has since stored or reused.
         if let Some(backend) = backend {
+            let removed = accounting::unreferenced(&mut tx, &locations, unused.clone()).await?;
+            // Legacy S3 addresses may be aliases for one bucket. Keep those
+            // blobs and look again later. Keep the lock until deletion answers.
+            let deferred = &unused - &removed;
             backend.delete(removed).await?;
+            if !deferred.is_empty() {
+                record(&mut *tx, location, &deferred, 24).await?;
+            }
         } else {
-            ManagedStorage::queue_release(&mut tx, location, removed)
+            // Storage releases the exact object at this location. Another
+            // location retaining the same digest cannot keep this reference alive.
+            ManagedStorage::queue_release(&mut tx, location, unused)
                 .await
                 .map_err(ApiError::storage_cause("journal Library release"))?;
         }
@@ -194,9 +197,6 @@ impl Cleanup {
             .bind(entries)
             .execute(&mut *tx)
             .await?;
-        if !deferred.is_empty() {
-            record(&mut *tx, location, &deferred, 24).await?;
-        }
         tx.commit().await?;
         Ok(())
     }

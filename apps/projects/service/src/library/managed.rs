@@ -208,15 +208,19 @@ impl ManagedStorage {
 
     pub(super) async fn replay_releases(&self, pool: &PgPool) -> Result<(), Error> {
         let mut confirmed = Vec::new();
+        let mut failed = Vec::new();
         for request in store::releases(pool).await? {
+            let id = Uuid::from(request.id);
             match self.port.release(&self.grant, request).await {
-                Ok(()) => confirmed.push(Uuid::from(request.id)),
-                Err(error) => tracing::warn!(%error, release = %Uuid::from(request.id),
-                    "Storage has not confirmed the Library release"),
+                Ok(()) => confirmed.push(id),
+                Err(error) => {
+                    tracing::warn!(%error, release = %id, "Storage has not confirmed the Library release");
+                    failed.push(id);
+                }
             }
         }
-        if !confirmed.is_empty() {
-            store::releases_recorded(pool, &confirmed).await?;
+        if !confirmed.is_empty() || !failed.is_empty() {
+            store::record_replay(pool, &confirmed, &failed).await?;
         }
         Ok(())
     }
@@ -241,6 +245,10 @@ pub(super) fn original_content(original: &Original) -> Content {
 pub(super) enum Error {
     #[error("Projects' managed reference is missing or does not match")]
     Evidence,
+    #[error("managed content size is outside its stored range")]
+    Size(#[from] std::num::TryFromIntError),
+    #[error("managed content digest has {0} bytes; expected 32")]
+    DigestLength(usize),
     #[error("could not establish Projects' managed references")]
     Database(#[from] sqlx::Error),
     #[error("Storage refused managed content")]

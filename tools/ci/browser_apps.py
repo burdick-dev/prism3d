@@ -14,6 +14,7 @@ APP_PATHS = {
         "e2e/bare-host.filament.",
     ),
     "printers": ("apps/printers/",),
+    "production": ("apps/production/web/", "e2e/bare-host.production."),
     "projects": ("apps/projects/", "web/projects/"),
     "settings": ("apps/settings/",),
 }

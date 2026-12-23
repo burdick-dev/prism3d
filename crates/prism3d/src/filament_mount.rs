@@ -17,7 +17,9 @@ use prism3d_contracts::machines::{
     usage_v1::bind_filament_usage,
 };
 use prism3d_contracts::recovery_v1::RecoveryWindow;
-use prism3d_host::{HomeAssistantMonitor, Host, LocalIdentity, PostgresSourceConfiguration};
+use prism3d_host::{
+    HomeAssistantMonitor, Host, LocalIdentity, PostgresSourceConfiguration, WorkshopProfile,
+};
 use sqlx::PgPool;
 
 use super::RunError;
@@ -65,6 +67,7 @@ pub async fn configure(
     host: &Host,
     identity: &Arc<LocalIdentity>,
     printer: &Runtime,
+    workshop: WorkshopProfile,
 ) -> Result<(Router, HomeAssistantMonitor), RunError> {
     let Some(inventory) = inventory else {
         let monitor = HomeAssistantMonitor::start_without_filament(&host.pool)
@@ -72,7 +75,7 @@ pub async fn configure(
             .map_err(|_error| RunError::HomeAssistantSettings)?;
         return Ok((Router::new(), monitor));
     };
-    mount(inventory, host, identity, printer).await
+    mount(inventory, host, identity, printer, workshop).await
 }
 
 async fn mount(
@@ -80,6 +83,7 @@ async fn mount(
     host: &Host,
     identity: &Arc<LocalIdentity>,
     printer: &Runtime,
+    workshop: WorkshopProfile,
 ) -> Result<(Router, HomeAssistantMonitor), RunError> {
     let settings = Settings::from_lookup(|name| match name {
         "DATABASE_URL" => Some(database_url.clone()),
@@ -133,7 +137,7 @@ async fn mount(
             sources,
             machines: Some(Arc::new(machines)),
             material_wakes: printer.sessions().material_wakes(),
-            document: prism3d_host::workshop_document(),
+            document: workshop.document(),
         },
     )
     .await

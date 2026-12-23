@@ -25,7 +25,7 @@ export function publishedElement({ apps }: ReleaseManifest, owner: string, tag: 
 }
 
 export function releaseNavigation({ apps }: ReleaseManifest, guest: boolean) {
-  const primary = apps.filter(({ id }) => id !== "settings" && !(id === "projects" && guest));
+  const primary = apps.filter(({ id }) => id !== "settings" && !(guest && (id === "projects" || id === "production")));
   return {
     primary: primary.flatMap(({ sidebar }) => sidebar),
     settings: guest ? undefined : apps.find(({ id }) => id === "settings")?.sidebar[0],

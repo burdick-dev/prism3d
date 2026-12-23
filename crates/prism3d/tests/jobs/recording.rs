@@ -131,8 +131,18 @@ async fn heating_progress_and_estimates_are_not_flow_and_cancellation_is_still_a
 }
 
 #[tokio::test]
-async fn flow_survives_restart_policy_changes_and_failure_without_a_second_record() {
+async fn flow_survives_restart_and_policy_changes_without_legacy_production_tables() {
     let db = common::database().await;
+    // Dispose of the obsolete workflow schema only in this private test
+    // database. RESTRICT also proves that neither jobs nor the physical view
+    // still has a schema dependency on it.
+    sqlx::query(
+        "drop table production_start_authorizations, production_bed_reviews,
+                    production_jobs, production_requests, production_submissions restrict",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
     let Bench { printer, id, app } = bench(&db, report("printing", "1", Value::Null)).await;
     until_jobs(&db, id, &[("same.gcode", Some("1"), false, &["started"])]).await;
     change(&app, "completion").await;

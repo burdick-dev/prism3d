@@ -4,6 +4,7 @@ const applications = {
   printers: { surface: "/assets/" },
   filament: { surface: "/filament/assets/" },
   projects: { surface: "/projects/assets/" },
+  production: { surface: "/assets/" },
   settings: { surface: "/assets/" },
 } as const;
 
@@ -13,6 +14,7 @@ export type AssetSurface = (typeof applications)[App]["surface"];
 // Order is the approved sidebar order. These are release selections, not health checks.
 export const releases = {
   workshop: ["printers", "filament", "projects", "settings"],
+  withWorkflow: ["printers", "filament", "projects", "production", "settings"],
   withoutProjects: ["printers", "filament", "settings"],
   filament: ["filament", "settings"],
   projects: ["projects", "settings"],

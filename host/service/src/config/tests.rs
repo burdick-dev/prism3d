@@ -91,14 +91,12 @@ async fn the_identity_host_uses_the_packaged_release_without_requiring_a_databas
         .connect_lazy(&config.database_url)
         .expect("identity database address");
     let index = "<!doctype html><title>Release</title>";
-    tokio::try_join!(
-        tokio::fs::write(root.path().join("index.html"), index),
-        tokio::fs::write(root.path().join("without-projects.html"), index),
-    )
-    .expect("packaged release entries");
+    tokio::fs::write(root.path().join("with-workflow.html"), index)
+        .await
+        .expect("selected release entry");
     let host = config
         .identity
-        .into_host(pool, root.path())
+        .into_host(pool, root.path(), "with-workflow.html")
         .expect("identity host");
     assert_eq!(host.web_index.as_deref(), Some(index));
 }

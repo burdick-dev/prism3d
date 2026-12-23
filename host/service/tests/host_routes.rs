@@ -7,8 +7,8 @@ use axum::Router;
 use axum::http::{StatusCode, header};
 use axum::routing::get;
 use prism3d_host::{
-    HomeAssistantMonitor, LocalConfig, Reach, SettingsKey, StartupError, bundle_routes,
-    host_routes, read_settings_key, settings_routes, supervisor_settings_routes,
+    HomeAssistantMonitor, LocalConfig, Reach, SettingsKey, StartupError, WorkshopProfile,
+    bundle_routes, host_routes, read_settings_key, settings_routes, supervisor_settings_routes,
 };
 use prism3d_identity::cookie::Way;
 use prism3d_identity::ingress::Ingress;
@@ -150,6 +150,7 @@ async fn absent_apps_do_not_serve_their_documents() {
     for path in [
         "/filament",
         "/projects",
+        "/production",
         "/timelapses",
         "/plate-check/00000000-0000-0000-0000-000000000003",
         "/overlay",
@@ -179,7 +180,10 @@ async fn installed_printer_fallback_does_not_bypass_host_admission() {
     let server = Server::start(bundle_routes(
         host,
         root,
-        Some(get(|| async { "Printer fixture" })),
+        Some((
+            WorkshopProfile::WithoutWorkflow,
+            get(|| async { "Printer fixture" }),
+        )),
         Router::new(),
     ))
     .await;
@@ -215,7 +219,10 @@ async fn installed_printer_documents_keep_their_distinct_http_admission() {
     let server = Server::start(bundle_routes(
         host(&database.pool).await,
         Path::new("no-web-build"),
-        Some(get(|| async { "Printer fixture" })),
+        Some((
+            WorkshopProfile::WithoutWorkflow,
+            get(|| async { "Printer fixture" }),
+        )),
         Router::new(),
     ))
     .await;
@@ -240,6 +247,100 @@ async fn installed_printer_documents_keep_their_distinct_http_admission() {
     assert_eq!(overlay.status(), StatusCode::OK);
     assert_eq!(overlay.headers()["referrer-policy"], "no-referrer");
     assert_eq!(overlay.headers()["x-robots-tag"], "noindex, nofollow");
+}
+
+#[tokio::test]
+async fn the_workshop_document_routes_follow_the_selected_profile() {
+    let database = database().await;
+    let root = tempfile::tempdir().unwrap();
+    let projects = root.path().join("projects");
+    tokio::fs::create_dir(&projects).await.unwrap();
+    for name in ["index.html", "with-workflow.html", "without-projects.html"] {
+        tokio::fs::write(projects.join(name), name).await.unwrap();
+    }
+    for (profile, projects_entry) in [
+        (WorkshopProfile::WithoutWorkflow, Some("index.html")),
+        (WorkshopProfile::WithWorkflow, Some("with-workflow.html")),
+        (WorkshopProfile::WithoutProjects, None),
+    ] {
+        let mut host = host(&database.pool).await;
+        if matches!(profile, WorkshopProfile::WithWorkflow) {
+            // With no packaged Host entry, even an installed route has no shell to serve.
+            host.web_index = None;
+        }
+        let server = Server::start(bundle_routes(
+            host,
+            root.path(),
+            Some((profile, get(|| async { "Printer fixture" }))),
+            Router::new(),
+        ))
+        .await;
+        let response = server.get("/_prism3d/release/projects").await;
+        if let Some(entry) = projects_entry {
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["x-prism3d-document"], "host");
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "text/html");
+            assert_eq!(response.text().await.unwrap(), entry);
+        } else {
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        }
+        assert_eq!(
+            server.get("/production").await.status(),
+            StatusCode::NOT_FOUND,
+        );
+    }
+}
+
+#[tokio::test]
+async fn production_requires_a_current_signed_in_profile_even_in_an_open_workshop() {
+    let database = database().await;
+    member(&database.pool, &[]).await;
+    let host = host(&database.pool).await;
+    let index = host.web_index.as_deref().unwrap().to_owned();
+    let server = Server::start(bundle_routes(
+        host,
+        Path::new("no-web-build"),
+        Some((
+            WorkshopProfile::WithWorkflow,
+            get(|| async { "Printer fixture" }),
+        )),
+        Router::new(),
+    ))
+    .await;
+
+    let signed_out = server.get("/production?from=bookmark").await;
+    assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        signed_out.headers()[header::LOCATION],
+        "/login?next=%2Fproduction%3Ffrom%3Dbookmark"
+    );
+    let request = |version| {
+        server
+            .client
+            .get(format!("{}/production", server.origin))
+            .headers(session_headers(Way::Passkey(PASSKEY), version))
+            .send()
+    };
+    let signed_in = request(VERSION).await.unwrap();
+    assert_eq!(signed_in.status(), StatusCode::OK);
+    assert_eq!(
+        signed_in.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
+    assert_eq!(signed_in.text().await.unwrap(), index);
+
+    let revoked = request(VERSION + 1).await.unwrap();
+    assert_eq!(revoked.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        revoked.headers()[header::LOCATION],
+        "/login?next=%2Fproduction"
+    );
+
+    database.pool.close().await;
+    assert_eq!(
+        request(VERSION).await.unwrap().status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
 }
 
 #[tokio::test]

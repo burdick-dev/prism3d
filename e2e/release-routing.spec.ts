@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { publishedUrl } from "./release-document";
 import { signIn } from "./sign-in";
 
 test("the Host answers admitted Filament documents while keeping the app asset boundary", async ({ page }) => {
@@ -44,4 +45,48 @@ test("the frame, Settings and owner sections load the same Lit runtime", async (
     }),
   );
   expect(copies).toEqual([1, 1, 1]);
+});
+
+test("the workflow-enabled Workshop mounts the same Production publication from its release document", async ({
+  page,
+  request,
+}) => {
+  const signedOut = await request.get("/production?from=bookmark", { maxRedirects: 0 });
+  expect(signedOut.status()).toBe(303);
+  expect(new URL(signedOut.headers()["location"] ?? "", signedOut.url()).searchParams.get("next")).toBe(
+    "/production?from=bookmark",
+  );
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const destination = nav.getByRole("link", { name: "Production", exact: true });
+  const url = await publishedUrl(page, "@prism3d/production/page");
+  expect(url).toBe("/assets/apps/production/elements/production-page.js");
+  const api: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/api/") && !pathname.startsWith("/api/session/")) api.push(pathname);
+  });
+  const load = page.waitForResponse((response) => new URL(response.url()).pathname === url);
+  await destination.click();
+  expect((await load).ok()).toBe(true);
+  const production = page.locator("production-page");
+  await expect(production.getByRole("heading", { name: "Production", exact: true })).toBeVisible();
+  await expect(production.getByRole("heading", { name: "Production is on its way" })).toBeVisible();
+  await expect(production.locator("button, a, input")).toHaveCount(0);
+  await expect(destination).toHaveAttribute("aria-current", "page");
+  expect(api).toEqual([]);
+
+  await nav.getByRole("link", { name: "Workspace" }).click();
+  await expect(page).toHaveURL("/workspace");
+  await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
+  await expect(destination).toHaveAttribute("href", "/production");
+
+  await page.route(url, (route) => route.fulfill({ status: 503 }));
+  expect((await page.goto("/production?from=bookmark"))?.status()).toBe(200);
+  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+  await expect(production).toHaveCount(0);
+  await expect(destination).toHaveAttribute("aria-current", "page");
+  await page.unroute(url);
+  await page.reload();
+  await expect(production.getByRole("heading", { name: "Production is on its way" })).toBeVisible();
 });

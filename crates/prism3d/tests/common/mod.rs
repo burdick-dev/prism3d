@@ -11,7 +11,7 @@ use std::time::Duration;
 use printer_service::{Equipment, Runtime};
 use prism3d::AppState;
 use prism3d::Sessions;
-use prism3d_host::LocalIdentity;
+use prism3d_host::{LocalIdentity, WorkshopProfile};
 use prism3d_identity::{Host, Product};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -67,6 +67,7 @@ impl App {
             &self.web_root,
             settings,
             self.state.clone(),
+            WorkshopProfile::WithoutWorkflow,
             (self.app_routes)(&self.state, &self.host),
         )
     }

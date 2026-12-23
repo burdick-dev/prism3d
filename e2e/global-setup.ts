@@ -12,7 +12,11 @@ export default async function globalSetup(config: FullConfig) {
   const baseURL = required(config.projects[0], "a Playwright project").use.baseURL;
   // Read before anything changes: this throws unless the sandbox's own stack is running.
   const code = setupCode();
-  const browser = await chromium.launch();
+  // Match the test workers when they use a separately hosted Chromium.
+  const endpoint = process.env["PW_TEST_CONNECT_WS_ENDPOINT"];
+  const browser = endpoint
+    ? await chromium.connect(endpoint, { exposeNetwork: process.env["PW_TEST_CONNECT_EXPOSE_NETWORK"] ?? "" })
+    : await chromium.launch();
   try {
     const page = await browser.newPage({ ...(baseURL === undefined ? {} : { baseURL }) });
     // The first person sets up while the workshop is still open, then requires sign-in: only
@@ -37,7 +41,7 @@ export default async function globalSetup(config: FullConfig) {
     await expect(guest.getByRole("link", { name: "Continue with Sandbox" })).toBeVisible();
     await guest.getByRole("link", { name: "Back to workshop" }).click();
     await expect(guest.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
-    for (const name of ["Library", "Workspace", "Settings"]) {
+    for (const name of ["Library", "Workspace", "Production", "Settings"]) {
       await expect(guest.getByRole("link", { name, exact: true })).toHaveCount(0);
     }
     await expect(guest.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();

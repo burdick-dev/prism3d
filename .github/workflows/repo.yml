@@ -343,6 +343,9 @@ jobs:
           (cd e2e && bunx playwright install --with-deps chromium)
       - name: Build the selected publication
         run: bun run --cwd "apps/$PRISM3D_BROWSER_APP/web" build
+      - name: Build the bare host for Production
+        if: matrix.app == 'production'
+        run: PRISM3D_BARE_APP=production bun run --filter @prism3d/host build
       - name: Run the selected standalone browser suite
         working-directory: e2e
         run: bunx playwright test -c apps.config.ts --workers=2
@@ -353,7 +356,7 @@ jobs:
           cd e2e
           bunx playwright test -c bare-host.filament.config.ts --workers=2
       - name: Run the same conformance tests against the owner and stand-in
-        if: matrix.app != 'settings'
+        if: matrix.app != 'settings' && matrix.app != 'production'
         working-directory: e2e
         run: bunx playwright test -c contracts.config.ts --workers=2 --project="$PRISM3D_BROWSER_APP-*"
       - name: Run Settings against contributed stand-ins

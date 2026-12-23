@@ -191,25 +191,43 @@ impl<C: Continuation> Transfer<C> {
         }
         #[cfg(not(unix))]
         let _ = verified;
-        if fresh {
-            let upload = device.upload(id, self.request.bytes.clone(), &self.request.checksum);
-            let result = timeout_at(deadline, upload)
-                .await
-                .or(Err(Error::Unverified))?;
-            if matches!(result, Err(Error::UnexpectedPrint)) {
-                self.continuation
-                    .record_receipt(guard, Receipt::UnexpectedPrint)
-                    .await?;
-                return Err(Error::UnexpectedPrint.into());
-            }
-            result?;
-        }
-        timeout_at(deadline, device.verify(id, &self.request.bytes))
-            .await
-            .map_err(|_elapsed| Error::Unverified)??;
         if !fresh {
+            self.verify(&device, id, deadline).await?;
             return Ok(Staged::Present);
         }
+        self.upload(&device, id, deadline, guard).await
+    }
+
+    async fn verify(
+        &self,
+        device: &moonraker::FileTransfer<'_>,
+        id: Uuid,
+        deadline: Instant,
+    ) -> Result<(), Error> {
+        timeout_at(deadline, device.verify(id, &self.request.bytes))
+            .await
+            .map_err(|_elapsed| Error::Unverified)?
+    }
+
+    async fn upload(
+        &self,
+        device: &moonraker::FileTransfer<'_>,
+        id: Uuid,
+        deadline: Instant,
+        guard: C::Guard,
+    ) -> Result<Staged, C::Error> {
+        let upload = device.upload(id, self.request.bytes.clone(), &self.request.checksum);
+        let result = timeout_at(deadline, upload)
+            .await
+            .or(Err(Error::Unverified))?;
+        if matches!(result, Err(Error::UnexpectedPrint)) {
+            self.continuation
+                .record_receipt(guard, Receipt::UnexpectedPrint)
+                .await?;
+            return Err(Error::UnexpectedPrint.into());
+        }
+        result?;
+        self.verify(device, id, deadline).await?;
         self.continuation
             .record_receipt(guard, Receipt::Verified)
             .await?;

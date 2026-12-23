@@ -10,6 +10,12 @@ pub enum StartError {
     Host(#[from] prism3d_host::StartupError),
     #[error("database connection failed: {0}")]
     Database(#[source] sqlx::Error),
+    #[error("database check failed: {0}")]
+    WorkshopSchemaCheck(#[source] sqlx::Error),
+    #[error(
+        "the spool tables do not exist yet: run `prism3d migrate` against the workshop database first"
+    )]
+    MissingWorkshopSchema,
     #[error("database migration failed: {0}")]
     Migration(#[source] MigrateError),
     #[error("bind failed: {0}")]

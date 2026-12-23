@@ -60,15 +60,13 @@ pub fn bundled(root: &Path, state: AppState) -> Router<AppState> {
     pages(page, state)
 }
 
-/// Serve the same entry document for standalone inventory, settings and login.
-/// The in-memory index already names the configured host, not the user's role.
-pub fn standalone(index: Option<Arc<str>>, state: AppState) -> Router<AppState> {
-    let page = get(move || async move {
+/// The built inventory entry, also used for Settings and login in this release.
+pub fn standalone_document(index: Option<Arc<str>>) -> MethodRouter<AppState> {
+    get(move || async move {
         index
             .map(|html| Html(html.to_string()))
             .ok_or(StatusCode::NOT_FOUND)
-    });
-    pages(page.clone(), state).route("/settings", page)
+    })
 }
 
 pub(super) fn pages(page: MethodRouter<AppState>, state: AppState) -> Router<AppState> {

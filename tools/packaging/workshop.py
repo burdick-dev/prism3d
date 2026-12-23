@@ -32,6 +32,7 @@ from tools.process import ROOT, ToolError, exit_status, run
 PUBLIC_URL = "https://workshop.example.org"
 OTLP_HOST = "collector.example.org:4318"
 DATABASE_URL = "postgres://db.example.org/prism3d"
+SANDBOX_DATABASE_URL = "postgres://prism3d@postgres/prism3d"
 PROJECT = "workshop-check"
 KUBE_VERSION = "1.33.0"
 CHART = CHARTS / "prism3d"
@@ -58,7 +59,12 @@ class Rule(Enum):
     POSTGRES_VOLUME = "Postgres must keep its data in the postgres_data volume"
     POSTGRES_NETWORK = "Postgres must be on the database network only"
     PROXY_NETWORK = "the proxy must be on the default network only"
-    FILAMENT_WAITS = "Filament must wait for a healthy printer service"
+    SCHEMA_SERVICE = "workshop-schema must run only the migration command in the workshop image"
+    SCHEMA_DATABASE = "workshop-schema must receive only the workshop database URL and reach its network"
+    SCHEMA_WAITS = "workshop-schema must wait for local Postgres when it is included"
+    APP_WAITS_FOR_SCHEMA = "the app must wait only for successful workshop schema completion"
+    PROXY_WAITS = "the proxy must wait only for healthy Prism3D"
+    COMPOSE_PROBE = "the service must keep its local health check"
     FILAMENT_BUNDLED = "Filament must run in bundled mode"
     APP_PUBLIC_URL = "the app must receive the public URL"
     APP_DATABASE_NETWORK = "the app must be on the database network"
@@ -80,9 +86,10 @@ class Rule(Enum):
     SERVICE_ACCOUNT_TOKEN = "the pod must not mount a service account token"
     SERVICE = "the Service must be ClusterIP, target only the proxy, and publish before ready"
     PROXY_PROBE = "the proxy must be ready on /health"
-    PRINTER_CONTAINER = "the printer service must be a restartable sidecar with a startup probe"
+    PRINTER_CONTAINER = "Prism3D must be a normal server container with its startup probe"
+    SCHEMA_INIT = "workshop-schema must be a migration-only init container with only the database Secret key"
     IMAGE = "the container must use the image it was given"
-    APP_PROBE = "the app must have an exec readiness probe"
+    APP_PROBE = "the app must probe its own listener for readiness"
     APP_DATABASE_SECRET = "the app must read DATABASE_URL from the existing Secret"
     PRINTER_ENVIRONMENT = "the printer service must bind to loopback and read its session key from the Secret"
     FILAMENT_ENVIRONMENT = "Filament must bind to loopback, run bundled and hold no session key"
@@ -96,6 +103,54 @@ class Rule(Enum):
     DATABASE_SERVICE = "the database Service must be headless"
     DATABASE_CLAIM = "the database must keep its data in a claim named data"
     DATABASE_SECRET = "the database chart must not create a Secret"
+
+
+def _waits_for(service: object, name: str, condition: str) -> bool:
+    depends = at(service, "depends_on")
+    return (
+        keys(depends) == [name]
+        and at(depends, name, "condition") == condition
+        and at(depends, name, "required") is not False
+    )
+
+
+def _check_compose_startup(found: Findings, services: dict[str, object], database_url: str, sandbox: bool) -> None:
+    schema = at(services, "workshop-schema")
+    found.expect(
+        Rule.SCHEMA_SERVICE,
+        at(schema, "build") == at(services, "prism3d", "build")
+        and at(schema, "build", "target") == "prism3d"
+        and at(schema, "entrypoint") == ["prism3d", "migrate"]
+        and at(schema, "command") is None
+        and at(schema, "restart") == "no"
+        and not any(at(schema, key) for key in ("ports", "healthcheck", "volumes")),
+    )
+    found.expect(
+        Rule.SCHEMA_DATABASE,
+        at(schema, "environment") == {"DATABASE_URL": database_url}
+        and keys(at(schema, "networks")) == ["database" if sandbox else "default"],
+    )
+    found.expect(
+        Rule.SCHEMA_WAITS,
+        _waits_for(schema, "postgres", "service_healthy") if sandbox else not keys(at(schema, "depends_on")),
+    )
+    for app in ("prism3d", "filament"):
+        found.expect(
+            Rule.APP_WAITS_FOR_SCHEMA,
+            _waits_for(at(services, app), "workshop-schema", "service_completed_successfully"),
+            app,
+        )
+    found.expect(Rule.PROXY_WAITS, _waits_for(at(services, "proxy"), "prism3d", "service_healthy"))
+    health = "http://127.0.0.1:8080/health"
+    probes = {
+        "prism3d": ["CMD", "curl", "-fsS", health],
+        "filament": ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/filament/health"],
+        "proxy": ["CMD", "wget", "-q", "-O", "/dev/null", health],
+    }
+    if sandbox:
+        probes["postgres"] = ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "prism3d", "-d", "prism3d"]
+    for app, probe in probes.items():
+        found.expect(Rule.COMPOSE_PROBE, at(services, app, "healthcheck", "test") == probe, app)
 
 
 def check_default(config: object, public_url: str) -> list[Problem]:
@@ -113,9 +168,7 @@ def check_default(config: object, public_url: str) -> list[Problem]:
     found.expect(Rule.POSTGRES_VOLUME, at(services, "postgres", "volumes", 0, "source") == "postgres_data")
     found.expect(Rule.POSTGRES_NETWORK, keys(at(services, "postgres", "networks")) == ["database"])
     found.expect(Rule.PROXY_NETWORK, keys(at(services, "proxy", "networks")) == ["default"])
-    found.expect(
-        Rule.FILAMENT_WAITS, at(services, "filament", "depends_on", "prism3d", "condition") == "service_healthy"
-    )
+    _check_compose_startup(found, services, SANDBOX_DATABASE_URL, sandbox=True)
     found.expect(Rule.FILAMENT_BUNDLED, at(services, "filament", "environment", "FILAMENT_MODE") == "bundled")
     for app in APPS:
         found.expect(Rule.APP_PUBLIC_URL, at(services, app, "environment", "PRISM3D_PUBLIC_URL") == public_url, app)
@@ -139,7 +192,9 @@ def check_no_workflow(config: object) -> list[Problem]:
 
 def check_no_projects(config: object) -> list[Problem]:
     found = Findings()
-    found.expect(Rule.SERVICES, keys(at(config, "services")) == ["filament", "postgres", "prism3d", "proxy"])
+    found.expect(
+        Rule.SERVICES, keys(at(config, "services")) == ["filament", "postgres", "prism3d", "proxy", "workshop-schema"]
+    )
     found.expect(Rule.VOLUMES, keys(at(config, "volumes")) == ["postgres_data", "prism3d_settings"])
     found.expect(
         Rule.PROXY_PROFILES,
@@ -156,16 +211,14 @@ def check_external_database(config: object, database_url: str) -> list[Problem]:
     found.expect(Rule.POSTGRES_VOLUME_REMOVED, at(config, "volumes", "postgres_data") is None)
     for app in APPS:
         found.expect(Rule.APP_DATABASE_URL, at(services, app, "environment", "DATABASE_URL") == database_url, app)
-        found.expect(Rule.APP_WAITS_FOR_POSTGRES, at(services, app, "depends_on", "postgres") is None, app)
-    found.expect(
-        Rule.FILAMENT_WAITS, at(services, "filament", "depends_on", "prism3d", "condition") == "service_healthy"
-    )
+    found.expect(Rule.APP_WAITS_FOR_POSTGRES, at(services, "projects", "depends_on", "postgres") is None, "projects")
+    _check_compose_startup(found, services, database_url, sandbox=False)
     return found.problems
 
 
 def check_external_database_without_projects(config: object) -> list[Problem]:
     found = Findings()
-    found.expect(Rule.SERVICES, keys(at(config, "services")) == ["filament", "prism3d", "proxy"])
+    found.expect(Rule.SERVICES, keys(at(config, "services")) == ["filament", "prism3d", "proxy", "workshop-schema"])
     return found.problems
 
 
@@ -177,11 +230,39 @@ def telemetry_image(config: object) -> str:
 
 
 def _containers(pod: object) -> dict[str, object]:
-    return index(sequence(at(pod, "initContainers")) + sequence(at(pod, "containers")))
+    return index(at(pod, "containers"))
 
 
-def _container_names(pod: object) -> list[object]:
-    return field(at(pod, "initContainers"), "name") + field(at(pod, "containers"), "name")
+def _probe(url: str) -> list[str]:
+    return ["curl", "-fsS", "--max-time", "3", url]
+
+
+def _check_helm_startup(found: Findings, pod: object) -> None:
+    init = index(at(pod, "initContainers"))
+    apps = _containers(pod)
+    schema = at(init, "workshop-schema")
+    prism3d = at(apps, "prism3d")
+    found.expect(
+        Rule.SCHEMA_INIT,
+        at(schema, "command") == ["prism3d", "migrate"]
+        and at(schema, "image") == at(prism3d, "image")
+        and at(schema, "securityContext") == {"runAsUser": 10001, "allowPrivilegeEscalation": False}
+        and at(schema, "env") == [at(index(at(prism3d, "env")), "DATABASE_URL")]
+        and at(schema, "env", 0, "valueFrom", "secretKeyRef") == {"name": "auth", "key": "DATABASE_URL"}
+        and not any(
+            at(schema, key)
+            for key in ("args", "restartPolicy", "startupProbe", "readinessProbe", "livenessProbe", "volumeMounts")
+        )
+        and "workshop-schema" not in apps,
+    )
+    found.expect(
+        Rule.PRINTER_CONTAINER,
+        "prism3d" not in init
+        and at(prism3d, "command") == ["prism3d"]
+        and at(prism3d, "restartPolicy") is None
+        and at(prism3d, "securityContext") == {"runAsUser": 10001, "allowPrivilegeEscalation": False}
+        and at(prism3d, "startupProbe", "exec", "command") == _probe("http://127.0.0.1:8082/health"),
+    )
 
 
 def _check_pod(
@@ -203,12 +284,7 @@ def _check_pod(
     found.expect(
         Rule.PROXY_PROBE, at(containers, "proxy", "readinessProbe", "httpGet") == {"path": "/health", "port": "proxy"}
     )
-    found.expect(
-        Rule.PRINTER_CONTAINER,
-        at(containers, "prism3d", "command") == ["prism3d"]
-        and at(containers, "prism3d", "restartPolicy") == "Always"
-        and at(containers, "prism3d", "startupProbe", "exec") is not None,
-    )
+    _check_helm_startup(found, pod)
 
 
 def _check_apps(
@@ -223,8 +299,13 @@ def _check_apps(
     }
     for name, image in images.items():
         found.expect(Rule.IMAGE, at(containers, name, "image") == image, name)
-    for app in APPS:
-        found.expect(Rule.APP_PROBE, at(containers, app, "readinessProbe", "exec"), app)
+    probes = {
+        "prism3d": "http://127.0.0.1:8082/health",
+        "filament": "http://127.0.0.1:8083/api/filament/health",
+        "projects": "http://127.0.0.1:8084/health",
+    }
+    for app, url in probes.items():
+        found.expect(Rule.APP_PROBE, at(containers, app, "readinessProbe", "exec", "command") == _probe(url), app)
         found.expect(
             Rule.APP_DATABASE_SECRET,
             at(env.get(app), "DATABASE_URL", "valueFrom", "secretKeyRef") == {"name": "auth", "key": "DATABASE_URL"},
@@ -278,7 +359,8 @@ def check_minimal_chart(rendered: Sequence[object]) -> list[Problem]:
     found = Findings()
     pod = at(by_kind(rendered), "StatefulSet", "spec", "template", "spec")
     proxy = index(at(index(at(pod, "containers")), "proxy", "env"))
-    found.expect(Rule.CONTAINERS, _container_names(pod) == ["prism3d", "filament", "proxy"])
+    found.expect(Rule.CONTAINERS, field(at(pod, "containers"), "name") == ["prism3d", "filament", "proxy"])
+    _check_helm_startup(found, pod)
     found.expect(Rule.VOLUMES, field(at(pod, "volumes"), "name") == ["ingress", "settings"])
     found.expect(
         Rule.PROXY_PROFILES,
@@ -292,7 +374,8 @@ def check_chart_without_workflow(rendered: Sequence[object]) -> list[Problem]:
     found = Findings()
     pod = at(by_kind(rendered), "StatefulSet", "spec", "template", "spec")
     projects = index(at(index(at(pod, "containers")), "projects", "env"))
-    found.expect(Rule.CONTAINERS, _container_names(pod) == ["prism3d", "filament", "projects", "proxy"])
+    found.expect(Rule.CONTAINERS, field(at(pod, "containers"), "name") == ["prism3d", "filament", "projects", "proxy"])
+    _check_helm_startup(found, pod)
     found.expect(Rule.STAGING_MOUNT, "staging" not in field(at(pod, "volumes"), "name"))
     found.expect(Rule.STAGING_DIRECTORY, "PROJECT_STAGING_DIR" not in projects)
     return found.problems

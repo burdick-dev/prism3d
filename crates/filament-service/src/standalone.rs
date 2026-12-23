@@ -3,18 +3,12 @@
 //! group, never from a client-supplied URL prefix or a query parameter.
 
 use axum::Router;
-use axum::extract::{MatchedPath, Request, State};
-use axum::http::{StatusCode, header};
-use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::response::Redirect;
 use axum::routing::get;
 use prism3d_host::{
-    HomeAssistantMonitor, LocalConfig, prepare_local, settings_routes, sign_in_routes,
+    HomeAssistantMonitor, LocalConfig, admission, prepare_local, settings_routes, sign_in_routes,
 };
-use prism3d_identity::ForwardedIdentity;
-use prism3d_identity::cookie::open_session;
-use prism3d_identity::cookie_headers::{SESSION_COOKIE, named_cookie};
-use prism3d_identity::sign_in::{self, Target};
+use prism3d_identity::sign_in::Target;
 use prism3d_identity::{Host, Product, bootstrap};
 use sqlx::PgPool;
 
@@ -66,74 +60,25 @@ pub fn routes(
     state: AppState,
 ) -> Router<AppState> {
     let host = local.identity;
-    let pages = crate::web::standalone(host.web_index.clone(), state);
-    let gate = |target| middleware::from_fn_with_state((host.clone(), target), authenticate);
-    private
-        .route_layer(gate(Target::Inventory))
-        .merge(clients.route_layer(gate(Target::Clients)))
-        .merge(public.route_layer(middleware::from_fn_with_state(host.clone(), public_api)))
-        .merge(pages.route_layer(middleware::from_fn_with_state(host.clone(), page)))
+    let entry = crate::web::standalone_document(host.web_index.clone());
+    let pages = crate::web::pages(entry.clone(), state);
+    admission::admit_routes(host.clone(), Target::Inventory, private)
+        .merge(admission::admit_routes(
+            host.clone(),
+            Target::Clients,
+            clients,
+        ))
+        .merge(admission::public_api_routes(host.clone(), public))
+        .merge(admission::admit_documents(host.clone(), pages))
+        .route(
+            "/settings",
+            admission::settings_document(host.clone(), entry),
+        )
         .route("/", get(|| async { Redirect::to("/filament") }))
         // Host settings authenticate even in open mode. The inventory gate
         // would strip the cookie or admit a read-only Guest.
         .merge(local.settings.with_state(()))
         .merge(sign_in_routes(host).with_state(()))
-}
-
-async fn authenticate(
-    State((host, target)): State<(Host, Target)>,
-    mut request: Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
-    let identity = sign_in::authorize(&host, request.headers(), target).await?;
-    if let ForwardedIdentity::Admin(profile) = identity {
-        // authorize already checked the provider, credential and grant. Keep only
-        // that signed session for the write, never the cookie or the host key.
-        let session = named_cookie(request.headers(), SESSION_COOKIE)
-            .and_then(|value| open_session(&host.session_key, &value))
-            .filter(|session| session.profile_id == profile)
-            .ok_or(StatusCode::FORBIDDEN)?;
-        request.extensions_mut().insert(session);
-    }
-    let headers = request.headers_mut();
-    headers.remove(header::COOKIE);
-    // A Guest has no profile header, so replacing only the returned keys is unsafe.
-    headers.remove("x-prism3d-profile");
-    headers.remove("x-prism3d-role");
-    headers.extend(identity.headers());
-    Ok(next.run(request).await)
-}
-
-async fn page(
-    State(host): State<Host>,
-    route: MatchedPath,
-    request: Request,
-    next: Next,
-) -> Response {
-    let target = match route.as_str() {
-        "/settings" => Target::Profile,
-        _ => Target::Inventory,
-    };
-    match sign_in::authorize(&host, request.headers(), target).await {
-        Ok(_) => next.run(request).await,
-        Err(StatusCode::UNAUTHORIZED) => {
-            let path = request
-                .uri()
-                .path_and_query()
-                .map_or("/filament", |p| p.as_str());
-            sign_in::see_other(&format!("/login?next={}", urlencoding::encode(path)), None)
-        }
-        Err(status) => status.into_response(),
-    }
-}
-
-async fn public_api(
-    State(host): State<Host>,
-    request: Request,
-    next: Next,
-) -> Result<Response, Response> {
-    sign_in::allow_public_api(&host).await?;
-    Ok(next.run(request).await)
 }
 
 /// Deployment shell only. Check the existing standalone history before

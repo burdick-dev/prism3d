@@ -172,17 +172,15 @@ impl Settings {
 }
 
 /// `prism3d`'s first migration created the tables this service's migrations change (ADR 0015), so
-/// the service waits for `prism3d` by refusing to start, and is restarted, until they exist.
-async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
+/// bundled Filament refuses to start until the workshop schema is prepared.
+async fn workshop_tables_exist(pool: &PgPool) -> Result<(), StartError> {
     let spools: Option<String> = sqlx::query_scalar("select to_regclass('spools')::text")
         .fetch_one(pool)
         .await
-        .map_err(|error| format!("database check failed: {error}"))?;
+        .map_err(StartError::WorkshopSchemaCheck)?;
     match spools {
         Some(_) => Ok(()),
-        None => {
-            Err("the spool tables do not exist yet: prism3d creates them, so start it first".into())
-        }
+        None => Err(StartError::MissingWorkshopSchema),
     }
 }
 

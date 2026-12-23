@@ -12,6 +12,7 @@ use sqlx::PgPool;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+pub mod admission;
 mod config;
 mod identity;
 mod pages;

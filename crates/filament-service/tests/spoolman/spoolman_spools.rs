@@ -8,12 +8,11 @@ use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
 use support::Service;
-use support::contract;
 use support::service;
+use support::spoolman::answer;
 
 const PRINTER: &str = "192.168.1.42";
 const LIST: &str = "/spool";
-const ONE: &str = "/spool/{spool_id}";
 
 /// The service with the printer's address on the allowlist.
 async fn listed() -> Service {
@@ -33,18 +32,17 @@ async fn spoolman(service: &Service, path: &str) -> (u16, Option<String>, Value)
         .send()
         .await
         .expect("request");
-    let status = response.status().as_u16();
     let count = response
         .headers()
         .get("x-total-count")
         .map(|value| value.to_str().expect("count").to_string());
-    (status, count, response.json().await.expect("json"))
+    let (status, body) = answer(response, &Method::GET, path).await;
+    (status, count, body)
 }
 
 /// The spools listed, checked against the contract, with their count.
 async fn list(service: &Service, query: &str) -> Vec<Value> {
     let (status, count, body) = spoolman(service, &format!("{LIST}{query}")).await;
-    contract::check_spoolman("get", LIST, status, &body);
     assert_eq!(status, 200, "{body}");
     let spools = body.as_array().expect("spools").clone();
     assert_eq!(count, Some(spools.len().to_string()));
@@ -54,7 +52,6 @@ async fn list(service: &Service, query: &str) -> Vec<Value> {
 /// Spool `id`, checked against the contract, with its status.
 async fn one(service: &Service, id: &str) -> (u16, Value) {
     let (status, _, body) = spoolman(service, &format!("/spool/{id}")).await;
-    contract::check_spoolman("get", ONE, status, &body);
     (status, body)
 }
 
@@ -241,7 +238,6 @@ async fn bad_input_and_unknown_spools_are_refused_as_spoolman_refuses_them() {
     assert_eq!(body["detail"][0]["input"], "first");
 
     let (status, _, body) = spoolman(&service, "/spool?allow_archived=maybe").await;
-    contract::check_spoolman("get", LIST, status, &body);
     assert_eq!(status, 422);
     assert_eq!(body["detail"][0]["loc"], json!(["query", "allow_archived"]));
     assert_eq!(body["detail"][0]["type"], "bool_parsing");

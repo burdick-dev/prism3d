@@ -15,6 +15,7 @@ use support::BASIC_RED;
 use support::Service;
 use support::contract;
 use support::service;
+use support::spoolman;
 use tokio::net::TcpStream;
 use tokio_tungstenite::MaybeTlsStream;
 use tokio_tungstenite::WebSocketStream;
@@ -24,7 +25,6 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 const PRINTER: &str = "192.168.1.42";
 /// Another printer's address, on its own allowlist entry.
 const OTHER: &str = "192.168.1.50";
-const USE: &str = "/spool/{spool_id}/use";
 const LIST: &str = "/spool";
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -53,21 +53,13 @@ async fn red(service: &Service) -> String {
 
 /// `PUT /spool/{id}/use` from the printer with `body`, checked against the contract.
 async fn take(service: &Service, id: &str, body: &str) -> (u16, Value) {
-    let response = reqwest::Client::new()
-        .request(
-            Method::PUT,
-            service.url(&format!("/spoolman/api/v1/spool/{id}/use")),
-        )
-        .header("x-prism3d-client-address", PRINTER)
-        .header("content-type", "application/json")
-        .body(body.to_string())
-        .send()
-        .await
-        .expect("request");
-    let status = response.status().as_u16();
-    let body: Value = response.json().await.expect("json");
-    contract::check_spoolman("put", USE, status, &body);
-    (status, body)
+    spoolman::call(
+        service,
+        Method::PUT,
+        &format!("/spool/{id}/use"),
+        serde_json::from_str(body).expect("valid JSON"),
+    )
+    .await
 }
 
 async fn remaining(service: &Service, code: &str) -> f64 {
@@ -149,7 +141,7 @@ async fn until(socket: &mut Socket, wanted: impl Fn(&Value) -> bool) -> (Value, 
     loop {
         let message = next(socket).await;
         if message.get("resource").is_some() {
-            contract::check_spoolman("get", LIST, 299, &message);
+            contract::check_spoolman_event(LIST, &message);
         }
         if wanted(&message) {
             return (message, before);
@@ -242,7 +234,8 @@ async fn a_use_spoolman_would_refuse_is_refused_and_takes_nothing_off() {
         ("2", r#"{"use_weight": 1}"#, 404),
     ];
     for (id, body, expected) in refused {
-        let (status, answer) = take(&service, id, body).await;
+        let path = format!("/spool/{id}/use");
+        let (status, answer) = spoolman::send(&service, Method::PUT, &path, Some(body)).await;
         assert_eq!(status, expected, "{id} {body}: {answer}");
     }
     let (_, both) = take(&service, "1", r#"{"use_weight": 1, "use_length": 2}"#).await;
@@ -433,7 +426,7 @@ async fn event_of(socket: &mut Socket, path: &str, resource: &str) -> Value {
     loop {
         let message = next(socket).await;
         if message.get("resource").is_some() {
-            contract::check_spoolman("get", path, 299, &message);
+            contract::check_spoolman_event(path, &message);
         }
         if message["resource"] == resource {
             return message;

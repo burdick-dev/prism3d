@@ -17,7 +17,7 @@ fn document() -> &'static Value {
 }
 
 /// The Spoolman-compatible API's contract as JSON, read once (ADR 0014).
-fn spoolman() -> &'static Value {
+pub fn spoolman() -> &'static Value {
     static DOCUMENT: OnceLock<Value> = OnceLock::new();
     DOCUMENT.get_or_init(|| read("api/spoolman/spoolman.yaml"))
 }
@@ -69,15 +69,13 @@ pub fn check(method: &str, template: &str, status: u16, content_type: &str, body
 }
 
 /// As [`check`], for the Spoolman-compatible API's contract.
-pub fn check_spoolman(method: &str, template: &str, status: u16, body: &Value) {
-    checked(
-        spoolman(),
-        method,
-        template,
-        status,
-        "application/json",
-        body,
-    );
+pub fn check_spoolman(method: &str, template: &str, status: u16, content_type: &str, body: &Value) {
+    checked(spoolman(), method, template, status, content_type, body);
+}
+
+/// Spoolman's `299` describes a JSON websocket message, not an HTTP status.
+pub fn check_spoolman_event(template: &str, body: &Value) {
+    check_spoolman("get", template, 299, "application/json", body);
 }
 
 fn checked(
@@ -122,10 +120,30 @@ fn checked(
 /// that sends what the contract does not describe fails, rather than passing on a lenient service.
 /// A request a test sends on purpose to be refused is sent without this check.
 pub fn check_request(method: &str, template: &str, body: &Value) {
-    let operation = &document()["paths"][template][method];
-    // A JSON body, or a JSON Merge Patch for an edit.
+    checked_request(
+        document(),
+        method,
+        template,
+        &["application/json", "application/merge-patch+json"],
+        body,
+    );
+}
+
+/// Checks a JSON request body against the Spoolman-compatible API's contract.
+pub fn check_spoolman_request(method: &str, template: &str, body: &Value) {
+    checked_request(spoolman(), method, template, &["application/json"], body);
+}
+
+fn checked_request(
+    document: &'static Value,
+    method: &str,
+    template: &str,
+    media: &[&str],
+    body: &Value,
+) {
+    let operation = &document["paths"][template][method];
     let content = &operation["requestBody"]["content"];
-    let schema = ["application/json", "application/merge-patch+json"]
+    let schema = media
         .iter()
         .map(|media| content[media]["schema"].clone())
         .find(Value::is_object)
@@ -135,7 +153,7 @@ pub fn check_request(method: &str, template: &str, body: &Value) {
         "the contract takes no JSON body at {method} {template}"
     );
     valid(
-        document(),
+        document,
         schema,
         body,
         &format!("{method} {template} was sent"),

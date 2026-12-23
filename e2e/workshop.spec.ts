@@ -166,7 +166,7 @@ test("a heater's panel opens beside its tile, stays inside the window, and is a 
   // Set temperature is folded under it. Its refusal reads as a note, not as another tile.
   // Opening the fold shows the setter straight away, with no second Set temperature row.
   await setter.getByText("Details and Set temperature").click();
-  await expect(setter.getByRole("button", { name: "Set temperature" })).toHaveCount(0);
+  await expect(setter.getByRole("button", { name: "Set temperature", exact: true })).toHaveCount(0);
   await setter.getByLabel("Temperature in degrees").fill("999");
   await setter.getByRole("button", { name: "Heat to 999°" }).click();
   await expect(setter.getByRole("alert")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

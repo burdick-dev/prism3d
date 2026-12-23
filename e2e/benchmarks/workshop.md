@@ -126,3 +126,36 @@ slower startup and higher total renderer task time. It is not evidence of an
 overall speedup, or evidence for a later head. Reuse the same harness, with the
 dedicated estimate-mutation bucket, and record fresh exact-head runs before
 acceptance.
+
+### #556 repeated comparison
+
+The corrected update-scope audit was run serially on the same machine and pinned
+Chromium: baseline A, candidate A, candidate B, baseline B. Each trial used a
+fresh database, unique Compose project and OS-selected loopback port. The
+baseline remained `fe994f5005798f76d98bafb6f8bb5319dfa62ad9`; the candidate
+images were built from `6e80ef6699f2d2d319b032415baaaee535e7acce`.
+
+| Median (minimum–maximum) | Baseline A | Candidate A | Baseline B | Candidate B |
+| --- | ---: | ---: | ---: | ---: |
+| Usable fleet, ms (7 each) | 5,487.5 (5,363.4–5,654.5) | 6,432.2 (6,310.5–6,471.0) | 5,388.2 (5,369.5–5,753.6) | 6,465.9 (6,253.3–6,585.1) |
+| Transferred startup bytes (7 each) | 778,920 | 715,448 | 778,917 | 715,450 |
+| Additional first-spool bytes (7 each) | 9,242 | 8,304 | 9,242 | 8,304 |
+| Renderer task ms/tick (15 each) | 21.38 (8.91–52.22) | 50.17 (18.21–100.04) | 23.33 (13.15–62.10) | 33.99 (14.37–56.17) |
+| Script ms/tick (15 each) | 11.40 (3.01–24.20) | 4.57 (1.01–21.36) | 11.54 (6.81–20.61) | 1.62 (0.77–8.88) |
+| Layout ms/tick (15 each) | 4.31 | 5.73 | 4.27 | 5.23 |
+
+All four trials received 432 events each. Every tick showed the expected
+progress and Bed values on all 24 cards, with the original card nodes and the
+focused slot button retained. Both candidate trials recorded 72 progress and
+24 Bed mutations on each measured tick. Each also recorded 24 estimate mutations
+on the 12 ticks when all 24 displayed estimates changed, and none on the
+other three ticks. The candidate recorded no unrelated DOM mutations or
+same-value writes. Each baseline trial recorded 107 mutations to unrelated
+attributes on spool publications and filter inputs.
+
+The candidate used fewer transferred bytes but took about one second longer to
+become usable; both candidate trials completed requests for more separate
+scripts and stylesheets. `TaskDuration` rose while `ScriptDuration` fell.
+The counters and resource inventory do not identify the startup critical path
+or break down the remaining renderer task time. This proves narrower DOM
+updates, not a speedup.

@@ -771,9 +771,7 @@ test("only a confirmed receipt miss for the original profile resends the same mu
   if (!(retry instanceof FormData)) throw new Error("Expected a multipart retry.");
   expect(retry.get("import_id")).toBe(knownSaveId);
   expect(retry.get("location_id")).toBe(archive.id);
-  const retried = retry.get("file");
-  if (!(retried instanceof File)) throw new Error("Expected a retried file.");
-  expect(retried.name).toBe(project.file_name);
+  expect(retry.get("file")).toEqual(expect.objectContaining({ name: project.file_name }));
 });
 
 test("an interrupted import stays pinned across ambiguous lookups and a rejected replay", async () => {

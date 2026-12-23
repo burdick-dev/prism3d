@@ -50,27 +50,38 @@ test("a failed read offers a retry, including when no tokens have been made", as
 test("revocation needs confirmation, keeps the dialog on failure and refreshes on success", async () => {
   const user = userEvent.setup();
   const item = token();
+  const other = { ...item, id: "two", label: "Backup broadcast" };
   const api = fakeApi({
-    [`GET ${path}`]: () => ({ body: { tokens: [item] } }),
+    [`GET ${path}`]: () => ({ body: { tokens: [item, other] } }),
     [`DELETE ${path}/one`]: { status: 503 },
   });
   render(<OverlayTokens printers={[printer()]} />);
   const revoke = await screen.findByRole("button", { name: "Revoke Studio broadcast" });
+  const confirmation = () =>
+    within(
+      screen.getByRole("alertdialog", {
+        name: "Revoke overlay token?",
+        description: "Stop sharing U1 through “Studio broadcast”? Existing viewers will lose access.",
+      }),
+    );
   await user.click(revoke);
-  const dialog = screen.getByRole("alertdialog", { name: "Revoke overlay token?" });
-  expect(dialog.textContent).toContain("Stop sharing U1 through “Studio broadcast”?");
-  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(api.sent("DELETE", `${path}/one`)).toEqual([]);
+  await user.click(confirmation().getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(api.sent("DELETE", `${path}/one`)).toEqual([]);
 
   await user.click(revoke);
-  await user.click(screen.getByRole("button", { name: "Revoke link" }));
-  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("revoke_failed");
+  const confirm = confirmation();
+  await user.click(confirm.getByRole("button", { name: "Revoke link" }));
+  expect((await confirm.findByRole("alert")).getAttribute("data-error")).toBe("revoke_failed");
   api.route(`DELETE ${path}/one`, () => {
     item.revoked = true;
     return { status: 204 };
   });
-  await user.click(screen.getByRole("button", { name: "Revoke link" }));
+  await user.click(confirm.getByRole("button", { name: "Revoke link" }));
   expect(await screen.findByText("U1 · Revoked")).toBeTruthy();
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(screen.queryByRole("button", { name: /Revoke/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Revoke Studio broadcast" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Revoke Backup broadcast" })).toBeTruthy();
+  expect(api.sent("DELETE", `${path}/two`)).toEqual([]);
 });

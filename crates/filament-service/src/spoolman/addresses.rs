@@ -29,6 +29,7 @@ use crate::access::Admin;
 use crate::network;
 use crate::network::InTheWay;
 use crate::network::Overlap;
+use crate::network::OverlapCode;
 use crate::network::Refusal;
 use crate::network::SHOWN;
 
@@ -78,7 +79,7 @@ struct Adding {
 
 /// Why an entry overlapping another was refused, naming the other when it is still there.
 fn overlapping(found: InTheWay) -> Failure {
-    Failure::Conflict(match found {
+    found.conflict(OverlapCode::SpoolmanAddressOverlap, |found| match found {
         InTheWay::Gone => "Another entry covers part of this address. Reload to see it.".into(),
         InTheWay::Covers(Overlap {
             name, shown, ours, ..
@@ -127,18 +128,14 @@ const REFUSALS: [Refusal; 2] = [
 /// Why an entry overlapping a trusted proxy was refused: the allowlist would admit everyone behind
 /// the proxy.
 fn proxy_in_the_way(found: InTheWay) -> Failure {
-    let (InTheWay::Covers(overlap) | InTheWay::Inside(overlap)) = found else {
-        return Failure::Conflict(
-            "A trusted proxy covers part of this address. Reload to see it.".into(),
-        );
-    };
-    let Overlap {
-        name, shown, ours, ..
-    } = overlap;
-    Failure::Conflict(format!(
-        "{ours} overlaps {name}, {shown}, a trusted proxy. An allowed address can't be a trusted \
-         proxy's, or everyone behind the proxy could reach the Spoolman-compatible API."
-    ))
+    found.conflict(OverlapCode::TrustedProxyOverlap, |found| match found {
+        InTheWay::Gone => "A trusted proxy covers part of this address. Reload to see it.".into(),
+        InTheWay::Covers(Overlap { name, shown, ours, .. })
+        | InTheWay::Inside(Overlap { name, shown, ours, .. }) => format!(
+            "{ours} overlaps {name}, {shown}, a trusted proxy. An allowed address can't be a trusted \
+             proxy's, or everyone behind the proxy could reach the Spoolman-compatible API."
+        ),
+    })
 }
 
 #[derive(Deserialize)]
@@ -237,7 +234,7 @@ mod tests {
 
     fn said(failure: Failure) -> String {
         match failure {
-            Failure::Conflict(message) => message,
+            Failure::NetworkOverlap { message, .. } => message,
             _ => panic!("not a conflict"),
         }
     }
@@ -256,16 +253,31 @@ mod tests {
         );
         assert!(matches!(
             overlapping(InTheWay::Inside(found(false))),
-            Failure::Conflict(_)
+            Failure::NetworkOverlap {
+                code: OverlapCode::SpoolmanAddressOverlap,
+                overlap: Some(Overlap { covers: false, .. }),
+                ..
+            }
         ));
     }
 
     #[test]
     fn an_overlap_whose_entry_was_removed_meanwhile_is_still_a_conflict() {
-        assert!(matches!(overlapping(InTheWay::Gone), Failure::Conflict(_)));
+        assert!(matches!(
+            overlapping(InTheWay::Gone),
+            Failure::NetworkOverlap {
+                code: OverlapCode::SpoolmanAddressOverlap,
+                overlap: None,
+                ..
+            }
+        ));
         assert!(matches!(
             proxy_in_the_way(InTheWay::Gone),
-            Failure::Conflict(_)
+            Failure::NetworkOverlap {
+                code: OverlapCode::TrustedProxyOverlap,
+                overlap: None,
+                ..
+            }
         ));
     }
 
@@ -277,8 +289,12 @@ mod tests {
             covers: false,
             ours: "192.168.1.0/24".into(),
         };
-        assert!(said(proxy_in_the_way(InTheWay::Inside(found))).starts_with(
-            "192.168.1.0/24 overlaps Caddy on the NAS, 192.168.1.5, a trusted proxy."
-        ));
+        let Failure::NetworkOverlap { code, overlap, .. } =
+            proxy_in_the_way(InTheWay::Inside(found.clone()))
+        else {
+            panic!("not a network overlap");
+        };
+        assert_eq!(code, OverlapCode::TrustedProxyOverlap);
+        assert_eq!(overlap, Some(found));
     }
 }

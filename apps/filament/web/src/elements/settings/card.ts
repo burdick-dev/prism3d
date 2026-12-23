@@ -186,13 +186,15 @@ export function row(name: string, detail: string, line: string, action: Content)
   </article>`;
 }
 
-export function copyable(label: string, value: string, said: (notice: string) => void) {
+export type CopyState = "copied" | "copy_failed";
+
+export function copyable(label: string, value: string, said: (notice: string, state: CopyState) => void) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
-      said(`${label} copied.`);
+      said(`${label} copied.`, "copied");
     } catch {
-      said(`Could not copy the ${label.toLowerCase()}. Select it and copy it instead.`);
+      said(`Could not copy the ${label.toLowerCase()}. Select it and copy it instead.`, "copy_failed");
     }
   }
   return html`<div class="filament-settings-copy">

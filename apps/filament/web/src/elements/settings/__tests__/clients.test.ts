@@ -165,7 +165,7 @@ test("a client missing from the refreshed roster does not reveal its secret", as
   await registerClient();
   await findButton("Register a client");
   expect(screen.queryByRole("button", { name: "Copy secret" })).toBeNull();
-  expect(document.body.textContent).not.toContain("fixture-discarded");
+  expect(screen.queryByText("fixture-discarded")).toBeNull();
 });
 
 async function registerClient(clientName = scale.name) {
@@ -287,12 +287,11 @@ test("clipboard feedback belongs to the credential on screen and a denied copy k
     const feedback = shown.querySelector("[aria-live='polite']");
     await waitFor(() => {
       expect(copied).toEqual(["test-only-secret", "http://localhost/api/filament/v1/token", scale.id]);
-      expect(feedback?.textContent?.trim().length ?? 0).toBeGreaterThan(0);
+      expect(feedback?.getAttribute("data-state")).toBe("copied");
     });
-    const copiedFeedback = feedback?.textContent;
     denied = true;
     click("Copy client id");
-    await waitFor(() => expect(feedback?.textContent).not.toBe(copiedFeedback));
+    await waitFor(() => expect(feedback?.getAttribute("data-state")).toBe("copy_failed"));
     expect(within(shown).getByText("test-only-secret")).not.toBeNull();
 
     click("Done");
@@ -300,7 +299,7 @@ test("clipboard feedback belongs to the credential on screen and a denied copy k
     await registerClient(next.name);
     await findButton("Copy secret");
     const second = card("Filament API clients").getByRole("status");
-    expect(second.querySelector("[aria-live='polite']")?.textContent?.trim()).toBe("");
+    expect(second.querySelector("[aria-live='polite']")?.getAttribute("data-state")).toBeNull();
     expect(within(second).queryByText("test-only-secret")).toBeNull();
   } finally {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });

@@ -16,11 +16,12 @@ async function openAbout(build: Build) {
   screen.getByRole("button", { name: "About Prism3D" }).click();
   await mounted.updateComplete;
   const panel = screen.getByRole("region", { name: "About Prism3D" });
-  return { text: panel.textContent, links: within(panel).getAllByRole("link") };
+  const about = within(panel);
+  return { about, links: about.getAllByRole("link") };
 }
 
 test("a build without metadata shows only the issue chooser and license", async () => {
-  const { links, text } = await openAbout({});
+  const { about, links } = await openAbout({});
   expect(links.map((link) => link.getAttribute("href"))).toEqual([
     "https://github.com/burdick-dev/prism3d/issues/new/choose",
     "https://github.com/burdick-dev/prism3d/blob/main/LICENSE",
@@ -30,33 +31,33 @@ test("a build without metadata shows only the issue chooser and license", async 
     ["_blank", "noreferrer"],
   ]);
   expect(links[1]?.getAttribute("aria-label")).toBe("License, AGPL-3.0-or-later, opens GitHub in a new tab");
-  expect(text).not.toMatch(/Version|Build/);
+  expect(about.queryByText(/Version|Build/)).toBeNull();
 });
 
 test("an unpublished build may report its identifier without promising release notes", async () => {
-  const { links, text } = await openAbout({ revision: "4f2a9c1" });
-  expect(text).toContain("Build 4f2a9c1");
+  const { about, links } = await openAbout({ revision: "4f2a9c1" });
+  expect(about.getByText("Build 4f2a9c1")).toBeTruthy();
   expect(links.map((link) => link.getAttribute("aria-label"))).not.toContain(
     "Release notes, opens GitHub in a new tab",
   );
 });
 
 test("a tagged published build directs release notes to its installed release", async () => {
-  const { links, text } = await openAbout({
+  const { about, links } = await openAbout({
     version: "1.0.0",
     revision: "4f2a9c1",
     published: true,
     releaseTag: "stable/v1.0.0",
   });
-  expect(text).toContain("Version 1.0.0 · Build 4f2a9c1");
+  expect(about.getByText("Version 1.0.0 · Build 4f2a9c1")).toBeTruthy();
   const notes = links[0];
   expect(notes?.getAttribute("aria-label")).toBe("Release notes, opens GitHub in a new tab");
   expect(notes?.getAttribute("href")).toBe("https://github.com/burdick-dev/prism3d/releases/tag/stable%2Fv1.0.0");
 });
 
 test("a published build without a tag links to the list of releases", async () => {
-  const { links, text } = await openAbout({ version: "1.0.0", published: true });
-  expect(text).toContain("Version 1.0.0");
+  const { about, links } = await openAbout({ version: "1.0.0", published: true });
+  expect(about.getByText("Version 1.0.0")).toBeTruthy();
   expect(links.find((link) => link.getAttribute("aria-label")?.startsWith("Release notes"))?.getAttribute("href")).toBe(
     "https://github.com/burdick-dev/prism3d/releases",
   );

@@ -11,7 +11,7 @@ import {
 } from "../../settings/clients";
 import { admissionLost, Refusal, unchanged, unconfirmed } from "../../settings/transport";
 import { actions, alert, button, Card, CardRead, card, data, failure, formData, status, value } from "./card";
-import { clientRows, registrationForm, shownSecret } from "./client-templates";
+import { type CopyFeedback, clientRows, registrationForm, shownSecret } from "./client-templates";
 import { confirm, syncDialogs } from "./confirm";
 
 export class ClientCard extends Card {
@@ -21,7 +21,7 @@ export class ClientCard extends Card {
   private revoking: Client | null = null;
   private secret: Registration | null = null;
   private secretAgainst: Client[] | undefined;
-  private copied = "";
+  private copyFeedback: CopyFeedback | undefined;
   private notice: string | null = null;
 
   constructor(host: LitElement) {
@@ -62,7 +62,7 @@ export class ClientCard extends Card {
     this.revoking = null;
     this.secret = null;
     this.secretAgainst = undefined;
-    this.copied = "";
+    this.copyFeedback = undefined;
     this.notice = null;
   }
 
@@ -170,7 +170,7 @@ export class ClientCard extends Card {
         this.secret = secret;
         this.secretAgainst = outcome.at === "saved" && !outcome.list ? data(this.read.value) : undefined;
         secret = null;
-        this.copied = "";
+        this.copyFeedback = undefined;
         this.notice = outcome.at === "lost" ? lostRegistration : (outcome.notice ?? null);
       },
       (error) => this.refused(error),
@@ -188,12 +188,12 @@ export class ClientCard extends Card {
 
   private shown(secret: Registration) {
     const address = this.context?.ingressPath ? null : `${this.context?.returnUrl.origin}/api/filament/v1/token`;
-    const report = (notice: string) => {
+    const report = (message: string, state: CopyFeedback["state"]) => {
       if (this.secret !== secret) return;
-      this.copied = notice;
+      this.copyFeedback = { message, state };
       this.update();
     };
-    return shownSecret(secret, address, this.copied, report, () => {
+    return shownSecret(secret, address, this.copyFeedback, report, () => {
       this.secret = null;
       this.update();
     });

@@ -1,11 +1,12 @@
-.shell {
+prism3d-frame {
   --sidebar-width: 13.75rem;
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100vh;
 }
 
-.sidebar {
+prism3d-frame > .sidebar {
+  box-sizing: border-box;
   position: sticky;
   inset-block-start: 0;
   align-self: start;
@@ -73,9 +74,11 @@
   min-width: 2.75rem;
   min-height: 2.75rem;
   padding: 0;
+  border: 0;
   border-radius: 0.5rem;
   background: transparent;
   color: var(--muted);
+  cursor: pointer;
 }
 
 .sidebar-width-button:hover,
@@ -108,7 +111,7 @@
 }
 
 @media (width >= 900px) {
-  .sidebar {
+  prism3d-frame > .sidebar {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     gap: 0.625rem;
@@ -145,11 +148,11 @@
   }
 
   /* The narrow menu closes on resize; hide its Settings row immediately on desktop. */
-  .sidebar-links > a[href="/settings"] {
+  .sidebar-links > .sidebar-menu-settings {
     display: none;
   }
 
-  .shell[data-sidebar-collapsed] {
+  prism3d-frame[data-sidebar-collapsed] {
     --sidebar-width: 4.25rem;
   }
 
@@ -207,13 +210,13 @@
   }
 }
 
-main {
+prism3d-frame > main {
   min-width: 0;
   padding: 2.5rem 2.5rem 3rem;
 }
 
 @media (width < 900px) {
-  .shell {
+  prism3d-frame {
     --shell-header-height: 3.75rem;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -221,11 +224,11 @@ main {
 
   /* Keep focused content clear of the header without asking the browser to
      scroll the document when focus moves within the sticky header itself. */
-  .shell main :focus {
+  prism3d-frame > main :focus {
     scroll-margin-block-start: var(--shell-header-height);
   }
 
-  .sidebar {
+  prism3d-frame > .sidebar {
     height: var(--shell-header-height);
     padding: 0 1rem;
     border-inline-end: 0;
@@ -280,13 +283,13 @@ main {
     border-block-end: 1px solid var(--line);
   }
 
-  main {
+  prism3d-frame > main {
     padding: 1.5rem;
   }
 }
 
 @media (max-width: 719px) {
-  main {
+  prism3d-frame > main {
     padding: 1rem;
   }
 }

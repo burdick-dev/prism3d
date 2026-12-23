@@ -3,15 +3,21 @@ import { render as guest } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
 import { Shell } from "../shell";
-import { act, render, screen, within } from "./as-admin";
+import { act, render as admin, screen, within } from "./as-admin";
 import { setReleaseFixture } from "./release-fixture";
 
 afterEach(() => localStorage.removeItem("prism3d.sidebar"));
 
+async function render(content: Parameters<typeof admin>[0], mount = admin) {
+  const result = mount(content);
+  await result.container.querySelector("prism3d-frame")?.updateComplete;
+  return result;
+}
+
 // Responsive layout and browser focus behavior also run in e2e/navigation.spec.ts.
 describe("the shell's navigation", () => {
-  test("Filament opens the filament app", () => {
-    render(
+  test("Filament opens the filament app", async () => {
+    await render(
       <Shell current="Printers">
         <p>Page</p>
       </Shell>,
@@ -19,8 +25,8 @@ describe("the shell's navigation", () => {
     expect(screen.getByRole("link", { name: "Filament" }).getAttribute("href")).toBe("/filament");
   });
 
-  test("Library opens saved projects and Workspace opens personal work, not Discover", () => {
-    render(
+  test("Library opens saved projects and Workspace opens personal work, not Discover", async () => {
+    await render(
       <Shell current="Printers">
         <p>Page</p>
       </Shell>,
@@ -32,7 +38,7 @@ describe("the shell's navigation", () => {
 
   test("keeps the main destinations in the rail but leaves Settings in the expanded footer", async () => {
     const user = userEvent.setup();
-    const first = render(<Shell current="Library">Library page</Shell>);
+    const first = await render(<Shell current="Library">Library page</Shell>);
     const collapse = screen.getByRole("button", { name: "Collapse sidebar" });
     await user.click(collapse);
     const expand = screen.getByRole("button", { name: "Expand sidebar" });
@@ -40,7 +46,7 @@ describe("the shell's navigation", () => {
     expect(screen.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
     first.unmount();
 
-    render(<Shell current="Settings">Settings page</Shell>);
+    await render(<Shell current="Settings">Settings page</Shell>);
     const nav = within(screen.getByRole("navigation", { name: "Main" }));
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeTruthy();
     expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
@@ -58,7 +64,7 @@ describe("the shell's navigation", () => {
 
   test("a collapsed destination shows a pointer label that can be dismissed", async () => {
     const user = userEvent.setup();
-    render(<Shell current="Printers">Printers page</Shell>);
+    await render(<Shell current="Printers">Printers page</Shell>);
     await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
     await user.hover(screen.getByRole("link", { name: "Printers" }));
     expect(screen.getByRole("tooltip", { name: "Printers" })).toBeTruthy();
@@ -68,7 +74,7 @@ describe("the shell's navigation", () => {
 
   test("the rail's Expand sidebar control has its own dismissible hover label", async () => {
     const user = userEvent.setup();
-    render(<Shell current="Printers">Printers page</Shell>);
+    await render(<Shell current="Printers">Printers page</Shell>);
     await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
     const expand = screen.getByRole("button", { name: "Expand sidebar" });
     await user.unhover(expand);
@@ -81,7 +87,7 @@ describe("the shell's navigation", () => {
 
   test("the expanded sidebar links to Prism3D on GitHub, and the rail omits that link", async () => {
     const user = userEvent.setup();
-    render(
+    await render(
       <Shell current="Workspace" product="projects">
         Projects page
       </Shell>,
@@ -93,13 +99,16 @@ describe("the shell's navigation", () => {
     await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
     expect(screen.queryByRole("link", { name: "Prism3D on GitHub" })).toBeNull();
   });
+});
 
-  test("the standalone Projects app still offers only its own destinations", () => {
+describe("the document's installed apps", () => {
+  test("the standalone Projects app still offers only its own destinations", async () => {
     setReleaseFixture(["projects", "settings"]);
-    render(
+    await render(
       <Shell current="Workspace" product="projects">
         Projects page
       </Shell>,
+      guest,
     );
     const nav = within(screen.getByRole("navigation", { name: "Main" }));
     expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/library", "/workspace"]);
@@ -107,9 +116,9 @@ describe("the shell's navigation", () => {
     expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   });
 
-  test("the frame omits an uninstalled app without changing the product brand", () => {
+  test("the frame omits an uninstalled app without changing the product brand", async () => {
     setReleaseFixture(["printers", "settings"]);
-    render(<Shell current="Printers">Page</Shell>);
+    await render(<Shell current="Printers">Page</Shell>);
     const nav = within(screen.getByRole("navigation", { name: "Main" }));
     expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/"]);
     expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
@@ -121,7 +130,7 @@ describe("Filament by Prism3D", () => {
 
   test("the expanded sidebar keeps Settings separate from inventory and names the installed product", async () => {
     const user = userEvent.setup();
-    render(
+    await render(
       <Shell current="Settings" product="filament">
         Settings page
       </Shell>,
@@ -160,11 +169,11 @@ describe("Filament by Prism3D", () => {
     happyDOM.setViewport({ width: 390 });
     try {
       const isGuest = role === "Guest";
-      const mount = isGuest ? guest : render;
-      mount(
+      await render(
         <Shell current="Filament" product="filament">
           My spools
         </Shell>,
+        isGuest ? guest : admin,
       );
       if (isGuest) {
         expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
@@ -194,7 +203,7 @@ describe("Filament by Prism3D", () => {
 describe("the expanded sidebar's About disclosure", () => {
   test("About opens in standalone Projects without moving focus and is omitted from the rail", async () => {
     const user = userEvent.setup();
-    render(
+    await render(
       <Shell current="Workspace" product="projects">
         Projects page
       </Shell>,
@@ -233,7 +242,7 @@ describe("the expanded sidebar's About disclosure", () => {
 describe("the shell's menu button", () => {
   test("reports whether it is open, and Escape closes it back onto the button", async () => {
     const user = userEvent.setup();
-    render(
+    await render(
       <Shell current="Printers">
         <p>Page</p>
       </Shell>,
@@ -255,7 +264,7 @@ describe("the shell's menu button", () => {
 
   test("an outside click closes the menu and leaves focus on the clicked control", async () => {
     const user = userEvent.setup();
-    render(
+    await render(
       <Shell current="Printers">
         <button type="button">Page action</button>
       </Shell>,
@@ -271,7 +280,7 @@ describe("the shell's menu button", () => {
 
   test("dismissing the menu onto blank content restores focus to its button", async () => {
     const user = userEvent.setup();
-    render(<Shell current="Printers">Page content</Shell>);
+    await render(<Shell current="Printers">Page content</Shell>);
     await user.click(screen.getByRole("button", { name: "Menu" }));
     act(() => screen.getByRole("link", { name: "Printers" }).focus());
     await user.click(screen.getByRole("main"));
@@ -282,7 +291,7 @@ describe("the shell's menu button", () => {
 
   test("choosing a destination closes the menu before leaving the page", async () => {
     const user = userEvent.setup();
-    render(<Shell current="Printers">Page content</Shell>);
+    await render(<Shell current="Printers">Page content</Shell>);
     await user.click(screen.getByRole("button", { name: "Menu" }));
     const library = screen.getByRole("link", { name: "Library" });
     // Keep the old page mounted to observe focus before the browser follows the link.
@@ -295,7 +304,7 @@ describe("the shell's menu button", () => {
 
   test("focus leaving the menu closes it without pulling focus back", async () => {
     const user = userEvent.setup();
-    render(
+    const { container } = await render(
       <Shell current="Printers">
         <button type="button">Page action</button>
       </Shell>,
@@ -305,7 +314,8 @@ describe("the shell's menu button", () => {
     act(() => menu.getByRole("link", { name: "Settings" }).focus());
     const action = screen.getByRole("button", { name: "Page action" });
     // The browser test checks the tab order with the desktop-only controls hidden by CSS.
-    act(() => action.focus());
+    action.focus();
+    await container.querySelector("prism3d-frame")?.updateComplete;
     expect(screen.getByRole("button", { name: "Menu" }).getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(action);
   });
@@ -320,7 +330,7 @@ test.each([
   const { happyDOM, innerWidth } = window as unknown as GlobalWindow;
   const user = userEvent.setup();
   happyDOM.setViewport({ width: 390 });
-  render(<Shell current="Printers">Page content</Shell>);
+  const { container } = await render(<Shell current="Printers">Page content</Shell>);
   try {
     await user.click(screen.getByRole("button", { name: "Menu" }));
     const nav = within(screen.getByRole("navigation", { name: "Main" }));
@@ -331,7 +341,8 @@ test.each([
 
     // The desktop CSS can hide a focused phone-only control before matchMedia notifies the hook.
     if (blur) act(() => focused.blur());
-    act(() => happyDOM.setViewport({ width: 1280 }));
+    happyDOM.setViewport({ width: 1280 });
+    await container.querySelector("prism3d-frame")?.updateComplete;
     expect(screen.getByRole("button", { name: "Menu" }).getAttribute("aria-expanded")).toBe("false");
     const expected = name === "Library" ? focused : screen.getByRole("button", { name: "Collapse sidebar" });
     expect(document.activeElement === expected).toBe(true);

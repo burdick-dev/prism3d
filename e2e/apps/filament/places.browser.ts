@@ -1,7 +1,14 @@
 import { expect, type Page, test } from "@playwright/test";
-import { place } from "../../../web/src/filament/__tests__/place-fixtures";
-import type { OnePlace } from "../../../web/src/filament/data/places";
-import type { SpoolPlace } from "../../../web/src/filament/data/spools";
+import type {
+  moveSpool,
+  OnePlace,
+  PlaceCard,
+  PlaceForm,
+  Places,
+  SpotChoice,
+} from "../../../apps/filament/web/src/data/places";
+import type { SpoolPlace } from "../../../apps/filament/web/src/data/spools";
+import { place } from "../../../apps/filament/web/src/places/__tests__/answers";
 import { emptyStock, expectBody, fixture, json } from "./api";
 import { librarySpool } from "./stock";
 
@@ -21,7 +28,7 @@ const spool = "/filament/spools/K7Q2M";
 test("a shelf's code link focuses its PDF print action", async ({ context, page }) => {
   const details: OnePlace = { place: { ...shelf, path: "Fixture shelf" }, shelf: emptyStock };
   await fixture(context, {
-    "GET /api/filament/places": json({ places: [shelf], not_placed: [] }),
+    "GET /api/filament/places": json({ places: [shelf], not_placed: [] } satisfies Places),
     "GET /api/filament/places/SH2": json(details),
   });
   await page.goto("/filament/places");
@@ -47,34 +54,53 @@ async function addPlace(page: Page, name: string, kind: string) {
   await expect(page.getByRole("region", { name })).toBeVisible();
 }
 
-test("Places adds a shelf and dryer and a pending move stays open until its result", async ({ context, page }) => {
-  const saved: (typeof shelf)[] = [];
-  const held = Promise.withResolvers<void>();
+test("Places adds a shelf and a dryer to Storage", async ({ context, page }) => {
+  const saved: PlaceCard[] = [];
   await fixture(context, {
-    "GET /api/filament/places": (route) => route.fulfill({ json: { places: saved, not_placed: [] } }),
+    "GET /api/filament/places": (route) => route.fulfill({ json: { places: saved, not_placed: [] } satisfies Places }),
     "POST /api/filament/places": (route, request) => {
       const next = saved.length === 0 ? shelf : dryer;
-      expectBody(request, { name: next.name, kind: next.kind });
+      const kind = next === shelf ? "shelf" : "dryer";
+      expectBody<PlaceForm>(request, { name: next.name, kind });
       saved.push(next);
       return route.fulfill({ status: 201, json: { code: next.code } });
-    },
-    [`GET /api${spool}`]: json(librarySpool),
-    [`PUT /api${spool}/place`]: async (route, request) => {
-      expectBody(request, { place: "SH2" });
-      await held.promise;
-      await route.fulfill({ json: { ...librarySpool, place: atShelf } });
     },
   });
   await page.goto("/filament/places");
   await addPlace(page, "Fixture shelf", "Shelf");
   await addPlace(page, "Fixture dryer", "Dryer");
+  await expect(page.getByRole("region", { name: "Fixture shelf" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Fixture dryer" })).toBeVisible();
+});
+
+test("a pending move cannot be canceled and a refused move can be retried", async ({ context, page }) => {
+  const held = Promise.withResolvers<void>();
+  let current = librarySpool;
+  let refuse = true;
+  await fixture(context, {
+    "GET /api/filament/places": json({ places: [shelf, dryer], not_placed: [] } satisfies Places),
+    [`GET /api${spool}`]: (route) => route.fulfill({ json: current }),
+    [`PUT /api${spool}/place`]: async (route, request) => {
+      expectBody<SpotChoice & { place: Parameters<typeof moveSpool>[1] }>(request, { place: "SH2" });
+      if (refuse) {
+        await held.promise;
+        refuse = false;
+        return route.fulfill({ status: 409, json: { error: "The destination changed while the move was pending." } });
+      }
+      current = { ...librarySpool, place: atShelf };
+      return route.fulfill({ json: current });
+    },
+  });
   await page.goto(spool);
   const where = page.getByRole("region", { name: "Where it is" });
+  await expect(where.getByText("Holding", { exact: true })).toBeVisible();
   await where.getByRole("button", { name: "Move" }).click();
-  const move = page.getByRole("dialog", { name: /^Move spool K7Q2M/ });
+  const move = page.getByRole("dialog", { name: /^Move spool / });
+  const destination = move.getByRole("radio", { name: "Fixture shelf" });
+  const submit = move.getByRole("button", { name: "Move", exact: true });
   try {
-    await move.getByRole("radio", { name: "Fixture shelf" }).check();
-    await move.getByRole("button", { name: "Move", exact: true }).click();
+    await destination.check();
+    await submit.click();
     await expect(move.getByRole("button", { name: "Moving…" })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(move.getByRole("button", { name: "Cancel" })).toBeDisabled();
@@ -82,6 +108,10 @@ test("Places adds a shelf and dryer and a pending move stays open until its resu
   } finally {
     held.resolve();
   }
+  await expect(move.getByRole("alert")).toBeVisible();
+  await expect(destination).toBeChecked();
+  await expect(submit).toBeEnabled();
+  await submit.click();
   await expect(move).toBeHidden();
   await expect(where.getByText("Fixture shelf", { exact: true })).toBeVisible();
 });

@@ -1,15 +1,13 @@
 import { type BrowserContext, expect, type Request, type Route } from "@playwright/test";
+import { polyterra } from "../../../apps/filament/web/src/catalog/__tests__/fixtures";
+import type { Places } from "../../../apps/filament/web/src/data/places";
+import { empty } from "../../../apps/filament/web/src/my-spools/__tests__/fixtures";
 import type { Access } from "../../../shared/web/src/runtime/session";
-import { polyterra } from "../../../web/src/filament/__tests__/fixtures";
-import type { Shelf } from "../../../web/src/filament/data/spools";
 
 const viewer: Access = { role: "member", profile: "filament-browser", version: 1, printer_ids: null };
 
-export const emptyStock: Shelf = {
-  attribution: null,
-  counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0, used_up: 0, on_order: 0 },
-  groups: [],
-};
+export const emptyStock = empty;
+export const emptyPlaces: Places = { places: [], not_placed: [] };
 
 type Handler = (route: Route, request: Request, url: URL) => Promise<void>;
 type Answers = Readonly<Record<string, Handler>>;
@@ -36,7 +34,14 @@ export async function fixture(context: BrowserContext, answers: Answers, access:
     const url = new URL(request.url());
     const key = `${request.method()} ${url.pathname}`;
     const answer = routes[key];
-    if (answer) return answer(route, request, url);
+    if (answer) {
+      try {
+        return await answer(route, request, url);
+      } catch (error) {
+        await route.abort();
+        throw error;
+      }
+    }
     // Tests check link selection and focus, not the renderer's output.
     if (request.method() === "GET" && /^\/api\/filament\/labels\/.+\.png$/.test(url.pathname)) {
       return route.fulfill({
@@ -49,8 +54,8 @@ export async function fixture(context: BrowserContext, answers: Answers, access:
   });
 }
 
-/** Checks only the named input fields; the fixture never computes its response from the input. */
-export function expectBody(request: Request, fields: Readonly<Record<string, unknown>>) {
+/** Checks only named fields from the owner's input type; fixtures supply independent answers. */
+export function expectBody<T>(request: Request, fields: Partial<T>) {
   const body: unknown = request.postDataJSON();
   expect(body).toMatchObject(fields);
 }

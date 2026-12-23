@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { listed } from "../../../web/src/filament/__tests__/spool-fixtures";
-import type { Group } from "../../../web/src/filament/data/spools";
+import type { Group } from "../../../apps/filament/web/src/data/spools";
+import { listed } from "../../../apps/filament/web/src/my-spools/__tests__/fixtures";
 import { emptyStock, fixture, json } from "./api";
 
 const materials = [
@@ -22,18 +22,34 @@ const groups: Group[] = materials.map(([material, count], i) => ({
   },
   spools: Array.from({ length: count }, (_, n) => listed(`M2A${i + 2}${n + 2}`, `Layout ${material} ${n + 1}`)),
 }));
+const unrelated: Group = {
+  filament: {
+    id: "untagged",
+    brand: "Fixture Filament",
+    name: "Not in search",
+    material: "PLA",
+    diameters: [1.75],
+    drying: null,
+  },
+  spools: [listed("N8T42", "Cotton White")],
+};
 
 test("inventory packs unequal cards into four, three, two and one non-overlapping columns", async ({
   context,
   page,
 }) => {
   await fixture(context, {
-    "GET /api/filament/spools": json({ ...emptyStock, counts: { ...emptyStock.counts, spools: 11 }, groups }),
+    "GET /api/filament/spools": json({
+      ...emptyStock,
+      counts: { ...emptyStock.counts, spools: 12 },
+      groups: [...groups, unrelated],
+    }),
   });
   await page.goto("/filament/spools");
   await page.getByRole("searchbox", { name: "Find a spool" }).fill("layout");
   const cards = page.getByRole("region", { name: /^Fixture Filament / });
   await expect(cards).toHaveCount(5);
+  await expect(cards.getByRole("listitem")).toHaveCount(11);
   // Without a release sidebar, the viewport gives the list the available inline size directly.
   for (const [width, columns] of [
     [1700, 4],
@@ -69,9 +85,14 @@ test("inventory packs unequal cards into four, three, two and one non-overlappin
                   .map((other) => other.bottom),
               ),
           );
-          return { columns: new Set(boxes.map(left)).size, overlaps, extraGaps: gaps.filter((gap) => gap > 21) };
+          return {
+            columns: new Set(boxes.map(left)).size,
+            unequal: Math.max(...boxes.map((box) => box.height)) > Math.min(...boxes.map((box) => box.height)),
+            overlaps,
+            extraGaps: gaps.filter((gap) => gap > 21),
+          };
         }),
       )
-      .toEqual({ columns, overlaps: false, extraGaps: [] });
+      .toEqual({ columns, unequal: true, overlaps: false, extraGaps: [] });
   }
 });

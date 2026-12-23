@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { jade, ocean } from "../../../web/src/filament/__tests__/on-order-fixtures";
-import { chip } from "../../../web/src/filament/__tests__/place-fixtures";
+import type { Overview, Page } from "../../../apps/filament/web/src/data/catalog";
+import type { Destination } from "../../../apps/filament/web/src/data/on-order";
+import type { Places } from "../../../apps/filament/web/src/data/places";
+import { chip } from "../../../apps/filament/web/src/places/__tests__/answers";
+import { jade, ocean } from "../../../apps/filament/web/src/receive/__tests__/fixtures";
 import { emptyStock, expectBody, fixture, json } from "./api";
 
 test("receiving one ordered spool into Holding leaves the other on order", async ({ context, page }) => {
@@ -10,9 +13,11 @@ test("receiving one ordered spool into Holding leaves the other on order", async
     "GET /api/filament/spools/on-order": (route) =>
       route.fulfill({ json: { spools: received ? [ocean] : [jade, ocean] } }),
     "GET /api/filament/places": (route) =>
-      route.fulfill({ json: { places: [], not_placed: received ? [chip("J4DWT", "Jade White")] : [] } }),
+      route.fulfill({
+        json: { places: [], not_placed: received ? [chip("J4DWT", "Jade White")] : [] } satisfies Places,
+      }),
     "POST /api/filament/spools/receive": (route, request) => {
-      expectBody(request, { spools: ["J4DWT"], to: { place: null } });
+      expectBody<{ spools: string[]; to: Destination }>(request, { spools: ["J4DWT"], to: { place: null } });
       received = true;
       return route.fulfill({ json: { received: ["J4DWT"] } });
     },
@@ -24,8 +29,13 @@ test("receiving one ordered spool into Holding leaves the other on order", async
       materials: [],
       brands: [],
       colors: [],
-    }),
-    "GET /api/filament/catalog/filaments": json({ attribution: null, total: 0, offset: 0, filaments: [] }),
+    } satisfies Overview),
+    "GET /api/filament/catalog/filaments": json({
+      attribution: null,
+      total: 0,
+      offset: 0,
+      filaments: [],
+    } satisfies Page),
   });
   const orders = "/filament/spools?ordered=true&q=BL-10482";
   await page.goto(orders);

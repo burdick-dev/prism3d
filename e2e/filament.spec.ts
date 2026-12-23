@@ -72,9 +72,9 @@ test("the catalog lists the Open Filament Database and opens a filament", async 
   expect(unknown.status()).toBe(404);
 });
 
-// The filament app at /filament (ADR 0008): the shell links to my spools, and a catalog card
-// opens its filament.
-test("the filament app searches the catalog and opens a filament", async ({ page }) => {
+// The installed release links to My spools and serves its real catalog.
+// Filter, card navigation and Back are exercised by the isolated Filament suite.
+test("the release links to My spools and shows the installed catalog", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: "Filament", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools$/);
@@ -84,18 +84,6 @@ test("the filament app searches the catalog and opens a filament", async ({ page
   await expect(
     page.getByText(/^Every filament in the Open Filament Database: [\d,]+ from [\d,]+ brands\.$/),
   ).toBeVisible();
-
-  await page.getByRole("searchbox", { name: "Search the catalog" }).fill("bambu basic");
-  await page.getByRole("group", { name: "Material" }).getByRole("button", { name: "PLA", exact: true }).click();
-  await expect(page).toHaveURL(/\?q=bambu\+basic&material=PLA$/);
-  const first = page.getByRole("listitem").first().getByRole("heading", { level: 2 });
-  const name = await first.textContent();
-  await first.getByRole("link").click();
-
-  await expect(page.getByRole("heading", { level: 1, name: name ?? "" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Colors" })).toBeVisible();
-  await page.goBack();
-  await expect(page).toHaveURL(/\?q=bambu\+basic&material=PLA$/);
 });
 
 // The app itself, not only its API, is behind sign-in. The stranger chooses the sandbox beside the
@@ -518,29 +506,6 @@ test("Link an RFID tag stays open while a link is on its way", async ({ page }) 
   await expect(dialog).toBeHidden();
 });
 
-type Box = { left: number; right: number; top: number; bottom: number };
-
-/** How many columns the boxes stand in, by their left edges. */
-const columnsOf = (boxes: Box[]) => new Set(boxes.map((box) => Math.round(box.left))).size;
-
-/** The space above a box: to the box above it in its column, or to the top of the list. */
-function gapAbove(box: Box, boxes: Box[], top: number) {
-  const column = boxes.filter((other) => Math.round(other.left) === Math.round(box.left));
-  const above = column.filter((other) => other.bottom <= box.top).map((other) => other.bottom);
-  return box.top - Math.max(top, ...above);
-}
-
-const widestGapAbove = (boxes: Box[]) => {
-  const top = Math.min(...boxes.map((box) => box.top));
-  return Math.max(...boxes.map((box) => gapAbove(box, boxes, top)));
-};
-
-/** Two boxes overlap when they share more than a pixel both across and down. */
-const overlaps = (a: Box, b: Box) =>
-  a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-
-const anyOverlap = (boxes: Box[]) => boxes.some((a, i) => boxes.slice(i + 1).some((b) => overlaps(a, b)));
-
 /** Imports invented spools from `rows` of a Filament Profiles export, through the page's own session. */
 async function importRows(page: Page, rows: string[]) {
   const file = [
@@ -560,58 +525,6 @@ async function importRows(page: Page, rows: string[]) {
   );
   expect(status).toBe(201);
 }
-
-// My spools packs filament cards into as many columns as the list's width allows, each card under
-// the shortest column, so a long card leaves no gap beside the short ones.
-test("filament cards pack into the columns the list's width allows", async ({ page }) => {
-  await signIn(page);
-  const tag = `Masonry${Date.now()}`;
-  const filaments = [
-    ["ABS", "Basic", 6],
-    ["ASA", "Basic", 1],
-    ["PC", "FR", 1],
-    ["PETG", "HF", 1],
-    ["PLA", "Matte", 2],
-  ] as const;
-  const rows = filaments.flatMap(([material, type, count]) =>
-    Array.from(
-      { length: count },
-      (_, n) => `${tag}-${material}-${n},Bambu Lab,${material},${type},${tag} ${n + 1},,800,200,Plastic`,
-    ),
-  );
-  await page.goto("/filament/spools");
-  await importRows(page, rows);
-  await page.reload();
-  await page.getByRole("searchbox", { name: "Find a spool" }).fill(tag);
-  await expect(page.getByRole("region", { name: /^Bambu Lab / })).toHaveCount(filaments.length);
-
-  const cards = page.getByRole("region", { name: /^Bambu Lab / });
-  const layout = async () => {
-    const boxes = await cards.evaluateAll((sections) =>
-      sections.map((section) => {
-        const { left, right, top, bottom } = section.getBoundingClientRect();
-        return { left, right, top, bottom };
-      }),
-    );
-    return { columns: columnsOf(boxes), widestGap: widestGapAbove(boxes), overlap: anyOverlap(boxes) };
-  };
-
-  for (const [width, columns] of [
-    [1900, 4],
-    [1600, 3],
-    [1280, 2],
-    [600, 1],
-  ] as const) {
-    await page.setViewportSize({ width, height: 1000 });
-    await expect(async () => {
-      const now = await layout();
-      expect(now.columns).toBe(columns);
-      expect(now.overlap).toBe(false);
-      // The list's 20px gap and no more: a short card never waits under a long one's row.
-      expect(now.widestGap).toBeLessThanOrEqual(21);
-    }).toPass();
-  }
-});
 
 // The change stream (ADR 0020): a spool added in another tab shows on My spools without a reload,
 // through the proxy and its sign-in check.

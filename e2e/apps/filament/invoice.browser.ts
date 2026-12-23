@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import type { InvoiceLine, InvoiceReview } from "../../../web/src/filament/data/invoice";
-import { fixture, json } from "./api";
+import type { InvoiceLine, InvoiceProblem, InvoiceReview } from "../../../apps/filament/web/src/data/invoice";
+import { emptyStock, fixture, json } from "./api";
 
 const line: InvoiceLine = {
   name: "Fixture PLA",
@@ -33,6 +33,7 @@ test("the browser uploads the original order email and renders its dry-run revie
     repeat: null,
   };
   await fixture(context, {
+    "GET /api/filament/spools": json(emptyStock),
     "GET /api/ai/models/invoice": json({ preferred: null, backup: null }),
     "POST /api/filament/invoices/review": (route, request) => {
       expect(request.headers()["content-type"]).toBe("application/octet-stream");
@@ -40,13 +41,18 @@ test("the browser uploads the original order email and renders its dry-run revie
       return route.fulfill({ json: review });
     },
   });
-  await page.goto("/filament/invoice");
+  await page.goto("/filament/spools");
+  await page.getByRole("link", { name: "Add a spool", exact: true }).click();
+  await page.getByRole("link", { name: /^Add from invoice/ }).click();
+  await expect(page).toHaveURL("/filament/invoice");
   await page.getByLabel("Choose file").setInputFiles({ name: "order.eml", mimeType: "message/rfc822", buffer: email });
   await expect(page.getByRole("heading", { level: 1, name: "Review purchase" })).toBeVisible();
+  const lines = page.getByRole("region", { name: "Bambu Lab parser · No AI · order.eml" });
+  await expect(lines.getByRole("article")).toHaveCount(4);
   await expect(
     page.getByRole("region", { name: "Order details" }).getByText("us000000000000000001", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("article")).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "Choose arrival" })).toBeEnabled();
 });
 
 test("a photo with no configured provider offers its Settings destination without mounting Settings", async ({
@@ -59,7 +65,8 @@ test("a photo with no configured provider offers its Settings destination withou
     "POST /api/filament/invoices/review": (route, request) => {
       expect(request.headers()["content-type"]).toBe("application/octet-stream");
       expect(request.postDataBuffer()).toEqual(photo);
-      return route.fulfill({ status: 422, json: { code: "no_parser", kind: "image", error: "Needs a model." } });
+      const failure: InvoiceProblem = { code: "no_parser", kind: "image", error: "Needs a model." };
+      return route.fulfill({ status: 422, json: failure });
     },
     "POST /api/ai/invoices/read": (route, request, url) => {
       expect(url.searchParams.get("model")).toBe("preferred");
@@ -69,7 +76,14 @@ test("a photo with no configured provider offers its Settings destination withou
     "GET /api/ai/providers": json({ providers: [], keeps_keys: false }),
   });
   await page.goto("/filament/invoice");
+  await expect(page.getByRole("link", { name: "Choose a model" })).toHaveAttribute(
+    "href",
+    "/settings?category=filament",
+  );
   await page.getByLabel("Choose file").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: photo });
+  await expect(page.getByRole("heading", { level: 1, name: "A provider is needed" })).toBeVisible();
+  const refusal = page.getByRole("region", { name: "No file sent to AI" });
+  await expect(refusal.getByRole("alert")).toHaveAttribute("data-error", "no_provider");
   const connect = page.getByRole("link", { name: "Connect a provider" });
   await expect(connect).toHaveAttribute("href", "/settings#ai-providers");
   await expect(page.getByRole("button", { name: "Choose another file" })).toBeVisible();

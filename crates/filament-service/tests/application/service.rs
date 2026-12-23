@@ -139,44 +139,39 @@ async fn standalone_entry_point_serves_from_two_fresh_owner_databases() {
     let (host, inventory) = tokio::join!(test_support::postgres(), test_support::postgres());
     let reserved = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = reserved.local_addr().unwrap();
-    let (host_url, inventory_url) = (host.url.clone(), inventory.url.clone());
     drop(reserved);
-    let mut service = tokio::spawn(async move {
-        filament_service::run(|name| match name {
-            "FILAMENT_MODE" => Some("standalone".into()),
-            "DATABASE_URL" => Some(host_url.clone()),
-            "PRISM3D_FILAMENT_DATABASE_URL" => Some(inventory_url.clone()),
-            "FILAMENT_BIND" => Some(address.to_string()),
-            "PRISM3D_PUBLIC_URL" => Some(format!("http://localhost:{}", address.port())),
-            "PRISM3D_SESSION_KEY" => Some("YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=".into()),
-            "FILAMENT_CATALOG" => Some("/nonexistent/catalog".into()),
-            _ => None,
-        })
-        .await
+    let service = filament_service::run(|name| match name {
+        "FILAMENT_MODE" => Some("standalone".into()),
+        "DATABASE_URL" => Some(host.url.clone()),
+        "PRISM3D_FILAMENT_DATABASE_URL" => Some(inventory.url.clone()),
+        "FILAMENT_BIND" => Some(address.to_string()),
+        "PRISM3D_PUBLIC_URL" => Some(format!("http://localhost:{}", address.port())),
+        "PRISM3D_SESSION_KEY" => Some("YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=".into()),
+        "FILAMENT_CATALOG" => Some("/nonexistent/catalog".into()),
+        _ => None,
     });
+    tokio::pin!(service);
     let health = format!("http://{address}/api/filament/health");
-    let response = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+    let ready = async {
         loop {
-            tokio::select! {
-                result = &mut service => panic!("standalone stopped during startup: {result:?}"),
-                result = reqwest::get(&health) => {
-                    if let Ok(response) = result {
-                        return response;
-                    }
-                }
+            if let Ok(response) = reqwest::get(&health).await {
+                return (response.status(), response.text().await.unwrap());
             }
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
-    })
-    .await
-    .expect("standalone Filament starts");
-    assert_eq!(response.status(), 200);
-    assert_eq!(response.text().await.unwrap(), "ok");
+    };
+    let (status, body) = tokio::select! {
+        result = &mut service => panic!("standalone stopped during startup: {result:?}"),
+        response = tokio::time::timeout(std::time::Duration::from_secs(20), ready) => {
+            response.expect("standalone Filament starts")
+        }
+    };
+    assert_eq!(status, 200);
+    assert_eq!(body, "ok");
     assert!(table_exists(&host.pool, "profiles").await);
     assert!(!table_exists(&host.pool, "spools").await);
     assert!(!table_exists(&inventory.pool, "profiles").await);
     assert!(table_exists(&inventory.pool, "spools").await);
-    service.abort();
 }
 
 #[tokio::test]

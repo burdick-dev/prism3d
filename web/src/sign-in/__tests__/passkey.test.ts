@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { fakeApi } from "../../__tests__/fake-api";
 import { nth } from "../../__tests__/items";
-import { signInError } from "../flow";
 import { ask, assertionJson, attestationJson, bytes, text } from "../passkey";
-import { SignIn } from "../sign-in";
+import { asButton, mount, unmount } from "./mount";
+
+afterEach(unmount);
 
 // The browser's own passkey prompt is not faked here: the Playwright suite drives it with a virtual
 // authenticator (e2e/passkeys.spec.ts). These tests cover what happens before the prompt, and the
@@ -29,7 +30,7 @@ function setUp(join: { status: number; body?: unknown }) {
     "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: true } },
     "POST /login/passkey/join/options": join,
   });
-  render(<SignIn />);
+  mount();
   return api;
 }
 
@@ -44,7 +45,7 @@ describe("passkeys on the sign-in page", () => {
     const api = setUp({ status: 409, body: { error: "code" } });
     await submitSetup("OLD");
 
-    expect((await screen.findByRole("alert")).textContent).toBe(signInError("code") ?? "");
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("code");
     expect(nth(api.sent("POST", "/login/passkey/join/options"), 0).body).toEqual({ code: "OLD", name: "Ada" });
     expect(api.sent("POST", "/login/passkey/join")).toHaveLength(0);
     expect(api.navigations()).toEqual([]);
@@ -54,9 +55,46 @@ describe("passkeys on the sign-in page", () => {
     const api = setUp({ status: 200, body: {} });
     await submitSetup("7KQM-2RX9");
 
-    expect((await screen.findByRole("alert")).textContent).toBe(signInError("unavailable") ?? "");
-    expect((screen.getByRole("button", { name: "Set up with a passkey" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unavailable");
+    expect(asButton(screen.getByRole("button", { name: "Set up with a passkey" })).disabled).toBe(false);
     expect(api.navigations()).toEqual([]);
+  });
+
+  test("a pending attempt disables its button and a refusal allows another attempt", async () => {
+    window.history.replaceState(null, "", "/login?next=/settings");
+    const reply = Promise.withResolvers<{ status: number; body: { error: string } }>();
+    const api = fakeApi({
+      "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } },
+      "POST /login/passkey/options": () => reply.promise,
+    });
+    mount();
+    const signIn = asButton(await screen.findByRole("button", { name: "Sign in with a passkey" }));
+    fireEvent.click(signIn);
+    fireEvent.click(signIn);
+    await waitFor(() => expect(signIn.disabled).toBe(true));
+    expect(api.sent("POST", "/login/passkey/options")).toHaveLength(1);
+    reply.resolve({ status: 403, body: { error: "something-new" } });
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unavailable");
+    expect(signIn.disabled).toBe(false);
+    api.route("POST /login/passkey/options", { status: 403, body: { error: "cancelled" } });
+    fireEvent.click(signIn);
+    await waitFor(() => expect(screen.getByRole("alert").getAttribute("data-error")).toBe("cancelled"));
+    expect(api.navigations()).toEqual([]);
+  });
+
+  test("an invite sends the code and name to the same passkey join flow as setup", async () => {
+    window.history.replaceState(null, "", "/login");
+    const api = fakeApi({
+      "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } },
+      "POST /login/passkey/join/options": { status: 409, body: { error: "code" } },
+    });
+    mount();
+    fireEvent.click(await screen.findByText("Have an invite code?"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Invite code" }), { target: { value: "OLD" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Your name" }), { target: { value: "Ada" } });
+    fireEvent.click(screen.getByRole("button", { name: "Join with a passkey" }));
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("code");
+    expect(nth(api.sent("POST", "/login/passkey/join/options"), 0).body).toEqual({ code: "OLD", name: "Ada" });
   });
 });
 
@@ -67,13 +105,15 @@ describe("adding a device on the sign-in page", () => {
       "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } },
       "POST /login/passkey/add/options": { status: 409, body: { error: "code" } },
     });
-    render(<SignIn />);
+    mount();
+    const disclosure = await screen.findByText("Adding a device?");
+    expect(disclosure.closest("details")?.open).toBe(false);
+    fireEvent.click(disclosure);
     const code = await screen.findByRole("textbox", { name: "Device or recovery code" });
-    expect(code.closest("details")?.open).toBe(false);
     fireEvent.change(code, { target: { value: "OLD" } });
     fireEvent.click(screen.getByRole("button", { name: "Add a passkey" }));
 
-    expect((await screen.findByRole("alert")).textContent).toBe(signInError("code") ?? "");
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("code");
     expect(nth(api.sent("POST", "/login/passkey/add/options"), 0).body).toEqual({ code: "OLD" });
     expect(api.sent("POST", "/login/passkey/add")).toHaveLength(0);
     expect(api.navigations()).toEqual([]);
@@ -92,7 +132,7 @@ describe("adding a device on the sign-in page", () => {
         },
       },
     });
-    render(<SignIn />);
+    mount();
     await screen.findByRole("link", { name: "Continue with A" });
     expect(screen.queryByText("Adding a device?")).toBeNull();
   });

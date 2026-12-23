@@ -134,7 +134,10 @@ impl Refusal {
     /// A wrong address is the person's to fix; the others are ChatGPT's answer.
     pub fn error(self) -> ApiError {
         match self {
-            Self::WrongAddress => ApiError::Refused(self.message()),
+            Self::WrongAddress => ApiError::CodedRefusal {
+                code: self.code(),
+                reason: self.message(),
+            },
             other => ApiError::Upstream {
                 code: other.code(),
                 reason: other.message(),

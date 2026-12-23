@@ -1,6 +1,6 @@
 import { html, nothing } from "lit";
 import { areas, type Client, clientLine, type Registration, scopeLine } from "../../settings/clients";
-import { actions, button, copyable, field, row, submit } from "./card";
+import { actions, button, type CopyState, copyable, field, row, submit } from "./card";
 
 export function clientRows(entries: Client[] | undefined, busy: boolean, revoke: (client: Client) => void) {
   if (!entries?.length) return nothing;
@@ -46,11 +46,13 @@ function tick(area: (typeof areas)[number], access: "read" | "write") {
   </label>`;
 }
 
+export type CopyFeedback = { readonly message: string; readonly state: CopyState };
+
 export function shownSecret(
   secret: Registration,
   address: string | null,
-  copied: string,
-  report: (notice: string) => void,
+  feedback: CopyFeedback | undefined,
+  report: (message: string, state: CopyState) => void,
   done: () => void,
 ) {
   return html`
@@ -63,7 +65,7 @@ export function shownSecret(
           ? copyable("Token address", address, report)
           : html`<p>Use the integration address configured by your administrator for tokens, not the Home Assistant sidebar address.</p>`
       }
-      <p class="filament-settings-quiet" aria-live="polite">${copied}</p>
+      <p class="filament-settings-quiet" aria-live="polite" data-state=${feedback?.state ?? nothing}>${feedback?.message}</p>
     </div>
     ${actions(button("Done", done))}
   `;

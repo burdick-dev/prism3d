@@ -1,5 +1,6 @@
 import { type ReadValue, ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import { tailnetChanged } from "../../../../../../shared/web/src/settings";
 import { Confirmation } from "../people/confirmation";
 import { LocalSettingsSection, type SectionSession, signIn } from "../sign-in/session";
 import {
@@ -21,6 +22,15 @@ const unchanged = { code: "not_saved", message: "Nothing was changed. Try again.
 export class SettingsNetwork extends LocalSettingsSection {
   private readonly proxies = new ResourceController<Proxies>(this);
   private readonly tailscale = new ResourceController<Connection | null>(this);
+  private readonly tailnetStatus: typeof tailscale = {
+    ...tailscale,
+    read: async (context) => {
+      const status = await tailscale.read(context);
+      context.signal.throwIfAborted();
+      this.ownerDocument.defaultView?.dispatchEvent(new Event(tailnetChanged));
+      return status;
+    },
+  };
   private readonly confirm = new Confirmation(this);
   private lease: SectionSession | undefined;
   private lastAvailability: boolean | undefined;
@@ -36,7 +46,7 @@ export class SettingsNetwork extends LocalSettingsSection {
     this.reset();
     this.lease = lease;
     this.proxies.use(lease?.runtime, lease ? proxies : undefined);
-    this.tailscale.use(lease?.runtime, lease ? tailscale : undefined);
+    this.tailscale.use(lease?.runtime, lease ? this.tailnetStatus : undefined);
   }
 
   protected override updated() {

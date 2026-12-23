@@ -32,6 +32,17 @@ test("Members can see but cannot manage the workshop's shared provider", async (
   expect(f.ui.queryByRole("button", { name: "Edit connection" })).toBeNull();
 });
 
+test("opening a saved provider does not show its key or claim a new check", async () => {
+  const f = fixture();
+  f.route("GET", list, () => Response.json({ providers: [{ ...anthropic, key }], keeps_keys: true }));
+  f.mount();
+  expect((await f.ui.findByRole("button", { name: /^Anthropic/ })).dataset["saved"]).toBe("key");
+  await open(f, /^Anthropic/);
+  expect(f.ui.queryByRole("status")).toBeNull();
+  expect(f.ui.queryByLabelText("API key")).toBeNull();
+  expect(f.element.textContent).not.toContain(key);
+});
+
 test("an untouched edit field keeps the saved key and confirmed host using the saved revision, not the kind", async () => {
   const f = fixture();
   const personal = { ...ollama, shared: false, has_key: true };
@@ -250,7 +261,12 @@ test("removal failure stays inside the dialog, and a later confirmed removal ref
     },
   );
   click(f.ui.getByRole("button", { name: "Remove provider" }));
-  const dialog = within(await f.ui.findByRole("alertdialog"));
+  const confirmation = await f.ui.findByRole("alertdialog");
+  const descriptionId = confirmation.getAttribute("aria-describedby");
+  const description = descriptionId ? f.doc.getElementById(descriptionId) : null;
+  expect(description?.dataset["warning"]).toBe("remove_shared_service");
+  expect(description?.textContent?.trim().length ?? 0).toBeGreaterThan(0);
+  const dialog = within(confirmation);
   expect(f.sent("DELETE", editPath)).toEqual([]);
   click(dialog.getByRole("button", { name: "Remove provider" }));
   expect((await dialog.findByRole("alert")).dataset["error"]).toBe("remove_failed");

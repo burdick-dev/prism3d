@@ -174,9 +174,11 @@ function modelRow(provider: string, model: Model, { role, choices, busy, onPick 
   const other = role === "preferred" ? "backup" : "preferred";
   const on = (choice: Pick | null) => choice?.provider === provider && choice.model === model.id;
   const taken = on(choices[other]);
+  const current = on(choices[role]);
   return html`<button type="button" class="filament-settings-model" data-taken=${taken ? other : nothing}
+    aria-current=${current ? "true" : nothing}
     ?disabled=${taken || busy} @click=${() => onPick({ provider, model: model.id })}>
     <span>${model.name}${taken ? "" : " ›"}</span>
-    <span class="filament-settings-quiet">${taken ? `Already your ${other} model` : model.id}${on(choices[role]) ? " · Current" : ""}</span>
+    <span class="filament-settings-quiet">${taken ? `Already your ${other} model` : model.id}${current ? " · Current" : ""}</span>
   </button>`;
 }

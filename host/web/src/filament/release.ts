@@ -3,9 +3,9 @@ import { type Access, type BrowserRuntime, installRuntime } from "@prism3d/share
 import type { SettingsRoute } from "../../../../shared/web/src/settings";
 import { appHref, appPath, isIngress } from "../app-path";
 import "../frame/frame";
+import { accessTransport, type FailureStatus, trackAccess } from "../release-access";
 import { publishedElement, readReleaseManifest } from "../release-manifest";
 import { showAccessFailure } from "./access-failure";
-import { accessTransport, type FailureStatus, trackAccess } from "./release-access";
 
 export function mountFilamentRelease(root: HTMLElement, standalone: boolean, load = elementLoader()) {
   const page = root.ownerDocument;

@@ -6,27 +6,21 @@
     "dev": "vite",
     "dev:filament": "vite -c ../host/web/filament.config.ts",
     "dev:projects": "vite -c vite.projects.config.ts",
-    "build": "bun run build:elements && tsc --noEmit && vite build && vite build -c ../host/web/filament.config.ts && bun run build:projects && bun run build:projects-standalone",
+    "build": "bun run check:release && bun run build:elements && tsc --noEmit && vite build && vite build -c ../host/web/filament.config.ts && bun run build:projects && bun run build:projects-standalone",
     "build:elements": "cd .. && bun run --filter './apps/*/web' build",
+    "check:release": "bun check-no-react.ts && cd .. && bunx --no-install depcruise --config shared/web/dependency-cruiser.mjs web/src web/projects",
     "build:projects": "vite build -c vite.projects.config.ts",
     "build:projects-standalone": "vite build -c vite.projects.config.ts --mode standalone --outDir ../dist-projects-standalone",
     "test": "bun test src"
   },
   "dependencies": {
-    "@fontsource-variable/figtree": "5.3.1",
-    "@tanstack/react-query": "5.108.7",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "@fontsource-variable/figtree": "5.3.1"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
     "@testing-library/dom": "10.4.2",
-    "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.13",
     "@types/bun": "1.4.5",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
-    "@vitejs/plugin-react": "^5.1.0",
     "happy-dom": "21.0.4",
     "typescript": "~5.9.3",
     "vite": "^8.0.0"

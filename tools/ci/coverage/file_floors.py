@@ -73,7 +73,7 @@ WEB_SOURCE_ROOTS = ("web/src", "apps/*/web/src", "host/web/src", "shared/web/src
 _WEB_SOURCE = re.compile(r"(?:web|apps/[^/]+/web|host/web|shared/web)/src/.*\.tsx?", re.DOTALL)
 _WEB_TEST = re.compile(r"\.(?:test|d)\.tsx?$")
 # Entry points only mount an app; the Playwright scenarios run them.
-_WEB_ENTRY = re.compile(r"/main\.tsx$|^host/web/src/main\.ts$")
+_WEB_ENTRY = re.compile(r"/main\.tsx$|^(host/)?web/src/main\.ts$")
 
 
 def glob_pattern(glob: str) -> re.Pattern[str]:

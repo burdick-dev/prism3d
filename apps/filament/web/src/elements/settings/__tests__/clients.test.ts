@@ -114,6 +114,7 @@ test("validates a registration, retains the draft across categories, and shows t
   submit("Register");
   const secret = await card("Filament API clients").findByRole("status");
   expect(within(secret).getByText("test-only-secret")).not.toBeNull();
+  expect(within(secret).getByText(scale.id)).not.toBeNull();
   expect(within(secret).getByText("http://localhost/api/filament/v1/token")).not.toBeNull();
   expect(requests("POST", clients).map(({ body }) => body)).toEqual([{ name: scale.name, scopes: scale.scopes }]);
   expect(screen.getByText(/last request .* from 192.0.2.2/)).not.toBeNull();
@@ -141,6 +142,57 @@ test("an uncertain registration refreshes the list and never silently retries or
   expect(await card("Filament API clients").findByRole("alert")).not.toBeNull();
   expect(requests("POST", clients)).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Copy secret" })).toBeNull();
+});
+
+test.each(["unreachable", "malformed"] as const)(
+  "a client roster that is %s is not an empty roster",
+  async (failure) => {
+    mount(
+      {},
+      {
+        [`GET ${clients}`]: () =>
+          failure === "unreachable" ? Promise.reject(new Error("connection closed")) : Response.json({ clients: {} }),
+      },
+    );
+    const clientCard = within(await screen.findByRole("region", { name: "Filament API clients" }));
+    await clientCard.findByRole("alert");
+    expect(clientCard.queryByRole("button", { name: "Register a client" })).toBeNull();
+  },
+);
+
+test("a client missing from the refreshed roster does not reveal its secret", async () => {
+  mount({}, { [`POST ${clients}`]: () => Response.json({ ...scale, secret: "fixture-discarded" }, { status: 201 }) });
+  await registerClient();
+  await findButton("Register a client");
+  expect(screen.queryByRole("button", { name: "Copy secret" })).toBeNull();
+  expect(screen.queryByText("fixture-discarded")).toBeNull();
+});
+
+async function registerClient(clientName = scale.name) {
+  fireEvent.click(await findButton("Register a client"));
+  await findButton("Register");
+  const name = enter("Name", clientName);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Condition: write" }));
+  submit("Register");
+  return name;
+}
+
+test.each([409, 422, 500])("registration refusal %i keeps the draft without revealing a secret", async (code) => {
+  mount({}, { [`POST ${clients}`]: () => status(code) });
+  const name = await registerClient();
+  await card("Filament API clients").findByRole("alert");
+  expect(name.isConnected).toBe(true);
+  expect(name.value).toBe(scale.name);
+  expect(button("Register").disabled).toBe(false);
+  expect(screen.queryByRole("button", { name: "Copy secret" })).toBeNull();
+});
+
+test("registration closes when the workshop turns off required sign-in", async () => {
+  mount({}, { [`POST ${clients}`]: () => status(403) });
+  const name = await registerClient();
+  await waitFor(() => expect(name.isConnected).toBe(false));
+  expect(screen.queryByRole("button", { name: "Register a client" })).toBeNull();
+  await findButton("Add an address");
 });
 
 test("a late registration response never reveals a secret to the next session", async () => {
@@ -205,7 +257,7 @@ test("a completed registration with no secret in its answer closes the draft and
   expect(screen.queryByRole("button", { name: "Copy secret" })).toBeNull();
 });
 
-test("a registered credential can be copied once, and reports a blocked clipboard without hiding the value", async () => {
+test("clipboard feedback belongs to the credential on screen and a denied copy keeps it available", async () => {
   const clipboard = navigator.clipboard;
   const copied: string[] = [];
   let denied = false;
@@ -219,25 +271,36 @@ test("a registered credential can be copied once, and reports a blocked clipboar
     },
   });
   try {
-    mount(
+    const next = { ...scale, id: "scanner", name: "Shelf scanner" };
+    const { routes } = mount(
       {},
       {
-        [`GET ${clients}`]: () => Response.json({ clients: [scale] }),
+        [`GET ${clients}`]: () => Response.json({ clients: [scale, next] }),
         [`POST ${clients}`]: () => Response.json({ ...scale, secret: "test-only-secret" }, { status: 201 }),
       },
     );
-    fireEvent.click(await findButton("Register a client"));
-    await findButton("Register");
-    enter("Name", scale.name);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Condition: write" }));
-    submit("Register");
+    await registerClient();
     fireEvent.click(await findButton("Copy secret"));
-    await screen.findByText("Secret copied.");
-    expect(copied).toEqual(["test-only-secret"]);
+    click("Copy token address");
+    click("Copy client id");
+    const shown = card("Filament API clients").getByRole("status");
+    const feedback = shown.querySelector("[aria-live='polite']");
+    await waitFor(() => {
+      expect(copied).toEqual(["test-only-secret", "http://localhost/api/filament/v1/token", scale.id]);
+      expect(feedback?.getAttribute("data-state")).toBe("copied");
+    });
     denied = true;
     click("Copy client id");
-    await screen.findByText(/^Could not copy the client id/);
-    expect(screen.getByText("test-only-secret")).not.toBeNull();
+    await waitFor(() => expect(feedback?.getAttribute("data-state")).toBe("copy_failed"));
+    expect(within(shown).getByText("test-only-secret")).not.toBeNull();
+
+    click("Done");
+    routes.set(`POST ${clients}`, () => Response.json({ ...next, secret: "fixture-next-secret" }, { status: 201 }));
+    await registerClient(next.name);
+    await findButton("Copy secret");
+    const second = card("Filament API clients").getByRole("status");
+    expect(second.querySelector("[aria-live='polite']")?.getAttribute("data-state")).toBeNull();
+    expect(within(second).queryByText("test-only-secret")).toBeNull();
   } finally {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
   }
@@ -280,6 +343,46 @@ test("the native modal cancel event never sends a revoke", async () => {
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(requests("DELETE", `${clients}/${scale.id}`)).toHaveLength(0);
   expect(button("Revoke Kitchen scale").disabled).toBe(false);
+});
+
+test("revocation closes the confirmation when the workshop turns off required sign-in", async () => {
+  mount(
+    {},
+    {
+      [`GET ${clients}`]: () => Response.json({ clients: [scale] }),
+      [`DELETE ${clients}/${scale.id}`]: () => status(403),
+    },
+  );
+  const client = await findButton("Revoke Kitchen scale");
+  fireEvent.click(client);
+  const dialog = await screen.findByRole("alertdialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
+  await waitFor(() => expect(dialog.isConnected).toBe(false));
+  expect(client.isConnected).toBe(false);
+  expect(screen.queryByRole("button", { name: "Register a client" })).toBeNull();
+});
+
+test("an uncertain revoke refreshes the roster without retrying the write", async () => {
+  const { requests, routes } = mount(
+    {},
+    {
+      [`GET ${clients}`]: () => Response.json({ clients: [scale] }),
+      [`DELETE ${clients}/${scale.id}`]: () => {
+        routes.set(`GET ${clients}`, () => Response.json({ clients: [] }));
+        return Promise.reject(new Error("connection closed"));
+      },
+    },
+  );
+  const client = await findButton("Revoke Kitchen scale");
+  fireEvent.click(client);
+  const dialog = await screen.findByRole("alertdialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
+  await within(dialog).findByRole("alert");
+  await waitFor(() => expect(client.isConnected).toBe(false));
+  expect(requests("DELETE", `${clients}/${scale.id}`)).toHaveLength(1);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(dialog.isConnected).toBe(false));
+  expect(card("Filament API clients").queryByRole("alert")).toBeNull();
 });
 
 test("a 403 API client response explains open policy without hiding Spoolman; a 401 removes access to its editor", async () => {

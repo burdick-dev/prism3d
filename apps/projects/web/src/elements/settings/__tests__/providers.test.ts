@@ -10,6 +10,7 @@ import {
   place,
   region,
   row,
+  searxng,
   settingsPath,
   tavily,
   testPath,
@@ -55,23 +56,41 @@ test("saving and clearing a default writes only its preference and keeps unavail
   await screen.findByRole("heading", { name: pickerTitle });
   const picker = region(pickerTitle);
   expect(picker.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+  expect(picker.getAllByRole<HTMLInputElement>("radio").map(({ value }) => value)).toEqual([
+    "",
+    "searxng",
+    "brave",
+    "tavily",
+  ]);
+  expect(picker.getByRole("radio", { name: "Tavily" })).toHaveProperty("disabled", true);
   const pending = Promise.withResolvers<Response>();
   view.route("PUT", settingsPath, () => pending.promise);
   picker.getByRole("radio", { name: "Brave Search" }).click();
   await view.tagged.updateComplete;
   click("Save", picker);
   expect(await picker.findByRole("button", { name: "Saving…" })).toHaveProperty("disabled", true);
+  expect(picker.getByRole("button", { name: "Cancel" })).toHaveProperty("disabled", true);
   view.route("GET", settingsPath, Response.json({ ...discover, default_provider: "brave" }));
   pending.resolve(empty(204));
   await screen.findByRole("heading", { name: summaryTitle });
   const summary = region(summaryTitle);
   expect((await summary.findByRole("status")).getAttribute("data-state")).toBe("default-saved");
+  expect(document.activeElement).toBe(summary.getByRole("heading"));
   view.route("PUT", settingsPath, () => {
     view.route("GET", settingsPath, Response.json(discover));
     return empty(204);
   });
   click("Clear default", summary);
-  await waitFor(() => expect(Boolean(summary.queryByRole("button", { name: "Clear default" }))).toBe(false));
+  await waitFor(() =>
+    expect(summary.getByRole("button", { name: "Choose default" })).toHaveProperty("disabled", false),
+  );
+  click("Back to Search providers", summary);
+  await view.tagged.updateComplete;
+  const opener = row("Default for Discover").getByRole("button", { name: "Change" });
+  expect(document.activeElement).toBe(opener);
+  opener.click();
+  click("Choose default", within(await screen.findByRole("region", { name: summaryTitle })));
+  expect(await screen.findByRole("radio", { name: "No default" })).toHaveProperty("checked", true);
   expect(view.requests.filter(({ method }) => method !== "GET").map(({ url, body }) => ({ url, body }))).toEqual([
     { url: settingsPath, body: { action: "set_default_provider", default_provider: "brave" } },
     { url: settingsPath, body: { action: "set_default_provider", default_provider: null } },
@@ -96,6 +115,7 @@ test("SearXNG is read only after Library is shown and its picker preserves a dra
   expect(picker.getByRole("checkbox", { name: "Engine two" })).toHaveProperty("checked", true);
   click("Cancel", picker);
   await screen.findByRole("heading", { name: overviewTitle });
+  expect(document.activeElement).toBe(region(overviewTitle).getByRole("heading"));
   click("Change engines", region(overviewTitle));
   await screen.findByRole("heading", { name: engineTitle });
   expect(region(engineTitle).getByRole("checkbox", { name: "Engine two" })).toHaveProperty("checked", false);
@@ -129,8 +149,10 @@ test("a failed SearXNG save preserves the draft and reload discards only retired
   expect(view.requests.filter(({ method }) => method === "PUT").at(-1)?.body).toEqual({ engines: ["Engine two"] });
 });
 
-test("a partial built-in check tests the saved selection without saving or sending a hosted key", async () => {
+test("a partial built-in check leaves all selected engines saved without sending a hosted key", async () => {
   const view = place();
+  const selected = ["Engine one", "Engine two"];
+  view.route("GET", enginesPath, Response.json({ available: selected, selected }));
   await screen.findByRole("group", { name: "SearXNG" });
   click("Manage", row("SearXNG"));
   await screen.findByRole("heading", { name: overviewTitle });
@@ -145,6 +167,10 @@ test("a partial built-in check tests the saved selection without saving or sendi
       "partial",
     );
   });
+  click("Change engines", overview);
+  const picker = within(await screen.findByRole("region", { name: engineTitle }));
+  expect(picker.getByRole("checkbox", { name: "Engine one" })).toHaveProperty("checked", true);
+  expect(picker.getByRole("checkbox", { name: "Engine two" })).toHaveProperty("checked", true);
   expect(view.requests.filter(({ method }) => method !== "GET").map(({ body }) => body)).toEqual([
     { provider: "searxng" },
   ]);
@@ -275,13 +301,26 @@ test("repairing a built-in default's engine selection makes it usable without ch
 
 test("a bookmarked default with no usable provider leads back to provider setup", async () => {
   const view = place({ hash: "#discover-default-provider" });
-  view.route("GET", settingsPath, Response.json({ ...discover, providers: [tavily] }));
+  view.route("GET", settingsPath, Response.json({ ...discover, providers: [searxng, tavily] }));
+  const pending = Promise.withResolvers<Response>();
+  view.route("GET", enginesPath, () => pending.promise);
 
   const summary = within(await screen.findByRole("region", { name: summaryTitle }));
+  expect(summary.queryByRole("radio")).toBeNull();
   expect(summary.queryByRole("button", { name: "Choose default" })).toBeNull();
   expect(summary.queryByRole("button", { name: "Clear default" })).toBeNull();
+  pending.resolve(Response.json({ available: ["Engine one"], selected: [] }));
+  await waitFor(() => expect(Boolean(summary.queryByRole("status"))).toBe(false));
+  expect(summary.queryByRole("button", { name: "Choose default" })).toBeNull();
   click("Back to Search providers", summary);
 
   const hosted = within(await screen.findByRole("group", { name: "Tavily" }));
   expect(hosted.getByRole("button", { name: "Add" })).toHaveProperty("disabled", false);
+});
+
+test("the default bookmark keeps configured SearXNG eligible during a catalog outage", async () => {
+  const view = place({ hash: "#discover-default-provider" });
+  view.route("GET", enginesPath, Response.json({ available: null, selected: ["Engine one"] }));
+  const picker = within(await screen.findByRole("region", { name: pickerTitle }));
+  expect(picker.getByRole("radio", { name: "SearXNG" })).toHaveProperty("disabled", false);
 });

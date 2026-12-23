@@ -45,13 +45,17 @@ test("an unverified return cannot open a connection, even if a saved account has
   expect(view.screen.queryByRole("dialog")).toBeNull();
 });
 
-test("a captured cancellation is reported without treating it as an account admission", async () => {
-  const url = returned(connection.id);
-  url.searchParams.set("prusa", "cancelled");
-  const view = mount({ [`GET ${path}`]: saved }, { returnUrl: url });
-  expect((await view.screen.findByRole("alert")).getAttribute("data-error")).toBe("cancelled");
-  expect(view.screen.queryByRole("dialog")).toBeNull();
-});
+test.each(["cancelled", "failed", "rejected", "limited", "stale", "duplicate"])(
+  "a captured %s is reported without admitting or checking a connection",
+  async (outcome) => {
+    const url = returned(connection.id);
+    url.searchParams.set("prusa", outcome);
+    const view = mount({ [`GET ${path}`]: saved }, { returnUrl: url });
+    expect((await view.screen.findByRole("alert")).getAttribute("data-error")).toBe(outcome);
+    expect(view.screen.queryByRole("dialog")).toBeNull();
+    expect(view.sent(`POST ${path}/printers`)).toEqual([]);
+  },
+);
 
 test.each([
   { http: 403, providerCode: undefined, expected: "address" },
@@ -63,12 +67,15 @@ test.each([
 ])("connection errors surface the $expected state and keep the form open", async ({ http, providerCode, expected }) => {
   const view = mount({
     [`GET ${path}`]: saved,
-    [`POST ${path}/connect`]: () => Response.json({ code: providerCode }, { status: http }),
+    [`POST ${path}/connect`]: () =>
+      Response.json({ code: providerCode, error: "private provider detail" }, { status: http }),
   });
   await click(view, "Manage");
   await click(view, "Use a different account");
   await submit(view, "Connect on Prusa’s site");
-  expect((await view.screen.findByRole("alert")).getAttribute("data-error")).toBe(expected);
+  const alert = await view.screen.findByRole("alert");
+  expect(alert.getAttribute("data-error")).toBe(expected);
+  expect(alert.textContent).not.toContain("private provider detail"); // allow-text-assert: private provider detail is absent
   expect(view.screen.getByRole("dialog", { name: "Prusa account" })).toBeTruthy();
 });
 
@@ -158,6 +165,31 @@ test("disconnect success is not shown if readback still lists the connection", a
   expect(view.screen.getByRole("group", { name: connection.name })).toBeTruthy();
 });
 
+test("a stale removal presents the current accounts and does not reuse the old confirmation", async () => {
+  const other = { ...connection, id: connection.revision, name: "Workshop Prusa" };
+  const view = mount({ [`GET ${path}`]: saved, [`POST ${path}/disconnect`]: () => status(409) });
+  await click(view, "Manage");
+  await click(view, "Remove connection");
+  view.route(`GET ${path}`, () => accounts([other]));
+  await click(view, "Remove");
+  expect((await view.screen.findByRole("alert")).dataset["error"]).toBe("stale");
+  expect(view.screen.queryByRole("dialog")).toBeNull();
+  expect(view.screen.queryByRole("group", { name: connection.name })).toBeNull();
+  expect(view.screen.getByRole("group", { name: other.name })).toBeInstanceOf(HTMLElement);
+});
+
+test("a test against a replaced connection shows the latest account without certifying it", async () => {
+  const replacement = { ...connection, revision: connection.id, name: "Replacement" };
+  const view = mount({ [`GET ${path}`]: saved, [`POST ${path}/test`]: () => status(204) });
+  await click(view, "Manage");
+  view.route(`GET ${path}`, () => accounts([replacement]));
+  await click(view, "Test connection");
+  expect((await view.screen.findByRole("alert")).dataset["error"]).toBe("stale");
+  expect(view.screen.queryByRole("dialog")).toBeNull();
+  expect(view.screen.queryByRole("status")).toBeNull();
+  expect(view.screen.getByRole("group", { name: replacement.name })).toBeInstanceOf(HTMLElement);
+});
+
 test("trimmed duplicate name is blocked locally and a server conflict refreshes the account list", async () => {
   const view = mount({
     [`GET ${path}`]: saved,
@@ -165,6 +197,10 @@ test("trimmed duplicate name is blocked locally and a server conflict refreshes 
   });
   await click(view, "Connect");
   const input = await view.screen.findByRole("textbox", { name: "Connection name" });
+  const dialog = within(view.screen.getByRole("dialog", { name: "Prusa account" }));
+  expect(dialog.getAllByRole("textbox")).toEqual([input]);
+  expect(dialog.queryByLabelText(/password|token|code/i)).toBeNull();
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Connect on Prusa’s site" }).disabled).toBe(true);
   fireEvent.input(input, { target: { value: " home PRUSA " } });
   await view.element.updateComplete;
   const submitButton = view.screen.getByRole<HTMLButtonElement>("button", { name: "Connect on Prusa’s site" });
@@ -180,6 +216,23 @@ test("trimmed duplicate name is blocked locally and a server conflict refreshes 
   expect(view.screen.queryByRole("dialog")).toBeNull();
   expect(view.screen.getByRole("group", { name: other.name })).toBeTruthy();
   expect(view.sent(`POST ${path}/connect`)).toEqual([{ name: "Studio", return_to: "general" }]);
+});
+
+test("changing category suspends a Prusa dialog and returning restores its unsent draft", async () => {
+  const view = mount({ [`GET ${path}`]: saved });
+  await click(view, "Connect");
+  const dialog = await view.screen.findByRole<HTMLDialogElement>("dialog", { name: "Prusa account" });
+  const input = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Connection name" });
+  fireEvent.input(input, { target: { value: "Studio" } });
+  await view.element.updateComplete;
+  view.element.settings = { ...view.settings, visible: false };
+  await view.element.updateComplete;
+  expect(dialog.open).toBe(false);
+  view.element.settings = view.settings;
+  const restored = await view.screen.findByRole<HTMLDialogElement>("dialog", { name: "Prusa account" });
+  expect(restored.open).toBe(true);
+  expect(within(restored).getByRole<HTMLInputElement>("textbox", { name: "Connection name" }).value).toBe("Studio");
+  expect(view.sent(`POST ${path}/connect`)).toEqual([]);
 });
 
 test("reconnect keeps the same name and revision and hands off only to the allowed endpoint", async () => {

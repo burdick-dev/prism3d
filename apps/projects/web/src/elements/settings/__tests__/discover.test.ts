@@ -51,6 +51,26 @@ test("Library reports unavailable main connection sections without suppressing t
   expect(screen.getByRole("link", { name: "Manage connected accounts" })).toBeTruthy();
 });
 
+test.each([401, 403, 404, 502, 503])(
+  "a Discover read with %i reports unavailability without requesting sign-in",
+  async (status) => {
+    const original = window.location.assign;
+    const navigations: string[] = [];
+    window.location.assign = (href) => navigations.push(String(href));
+    try {
+      const view = place();
+      view.route("GET", settingsPath, empty(status));
+      expect(await alertCode()).toBe("discover_unavailable");
+      expect(view.availability.at(-1)).toBe(false);
+      expect(navigations).toEqual([]);
+      expect(view.navigated).toEqual([]);
+      expect(screen.getByRole("button", { name: "Retry Discover settings" })).toHaveProperty("disabled", false);
+    } finally {
+      window.location.assign = original;
+    }
+  },
+);
+
 test("no Library section or requests are made for an uninstalled Projects app", async () => {
   const view = place({ installed: false });
   await view.tagged.updateComplete;
@@ -107,10 +127,16 @@ test("a member can add a community, but an invalid domain never submits", async 
 
 test("adding a hosted key preserves the failed draft and never echoes a credential in the error", async () => {
   const view = place();
+  const storageLengths = [localStorage.length, sessionStorage.length];
   await screen.findByRole("group", { name: "Tavily" });
+  expect(screen.queryByLabelText("API key")).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Provider" })).toBeNull();
   click("Add", row("Tavily"));
   const dialog = within(await screen.findByRole("dialog", { name: "Add Tavily" }));
   expect(dialog.getByLabelText("API key")).toHaveProperty("type", "password");
+  typeValue("API key", "   ", dialog);
+  await view.tagged.updateComplete;
+  expect(dialog.getByRole("button", { name: "Test and save" })).toHaveProperty("disabled", true);
   typeValue("API key", " example-key ", dialog);
   await view.tagged.updateComplete;
   view.route("PUT", settingsPath, Response.json({ error: "example-key is private" }, { status: 422 }));
@@ -130,9 +156,11 @@ test("adding a hosted key preserves the failed draft and never echoes a credenti
     return empty(204);
   });
   click("Test and save", dialog);
-  await row("Tavily").findByRole("button", { name: "Manage" });
+  await waitFor(() => expect(row("Tavily").getByRole("button", { name: "Manage" })).toHaveProperty("disabled", false));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByLabelText("API key")).toBeNull();
+  expect(row("Brave Search").getByRole("button", { name: "Manage" })).toHaveProperty("disabled", false);
+  expect([localStorage.length, sessionStorage.length]).toEqual(storageLengths);
   expect(view.requests.filter(({ method }) => method === "PUT").at(-1)?.body).toEqual({
     action: "save_provider",
     provider: "tavily",

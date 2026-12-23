@@ -57,7 +57,7 @@ ignore:
   - "web/src/**/*.test.tsx"
   - "web/src/workshop/fixtures.ts"
   - "web/src/test/**"
-  - "web/src/main.tsx"
+  - "web/src/main.ts"
   - "apps/*/web/**/__tests__/**"
   - "apps/*/web/**/*.test.ts"
   - "apps/*/web/**/*.test.tsx"

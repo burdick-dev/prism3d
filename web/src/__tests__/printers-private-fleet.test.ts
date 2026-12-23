@@ -3,7 +3,7 @@ import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { printerFixture } from "../../../apps/printers/web/src/fleet-data/__tests__/printer-fixture";
 import type { Printer } from "../../../apps/printers/web/src/fleet-data/printers";
 import type { PrusaPrinter } from "../../../apps/printers/web/src/fleet-data/prusa-fleet";
-import { placePublished, setLitSession } from "../lit-slice/document";
+import { placePublished, setReleaseSession } from "../release/document";
 import { fakeApi } from "./fake-api";
 
 const list = "GET /api/printers";
@@ -85,7 +85,7 @@ test("an empty fleet keeps the view switch and only offers setup to an admin", a
   await page.findByRole("heading", { name: "No printers yet" });
   expect(page.queryByRole("status")).toBeNull();
   expect(page.getAllByRole("button", { name: "Add printer" })).toHaveLength(2);
-  setLitSession({ epoch: 1, access: { role: "guest" } });
+  setReleaseSession({ epoch: 1, access: { role: "guest" } });
   await waitFor(() => expect(page.queryByRole("button", { name: "Add printer" })).toBeNull());
   await page.findByRole("heading", { name: "No printers yet" });
   expect(within(page.getByRole("group", { name: "Fleet view" })).getAllByRole("button")).toHaveLength(3);
@@ -467,7 +467,7 @@ test("a session replacement drops the old visit's filter, layout and private car
   click(page, "Compact");
   click(page, "Printing: 1");
   await shown(page, "Studio Core");
-  setLitSession({ epoch: 1, access: { role: "guest" } });
+  setReleaseSession({ epoch: 1, access: { role: "guest" } });
   await shown(page, "Bench");
   expect(pressed(page, "Cards")).toBe("true");
   expect(pressed(page, "All printers: 1")).toBe("true");

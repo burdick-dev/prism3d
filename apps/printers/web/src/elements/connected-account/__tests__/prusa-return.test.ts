@@ -9,6 +9,8 @@ test.each([
 });
 
 test.each([
+  "category=general&prusa=connected#connected-accounts",
+  "category=general&prusa=constructor#connected-accounts",
   "category=general&prusa=connected&prusa_id=fixture#community-accounts",
   "category=projects&category=general&prusa=connected&prusa_id=fixture#community-accounts",
   "category=general&prusa=connected&prusa_id=fixture&prusa_id=other#connected-accounts",

@@ -106,7 +106,7 @@ class WebLcov(unittest.TestCase):
                 "web/src/deep/screen.tsx": SCREEN,
                 "web/src/deep/screen.test.tsx": SCREEN,
                 "web/src/__tests__/helper.ts": SCREEN,
-                "web/src/main.tsx": SCREEN,
+                "web/src/main.ts": SCREEN,
                 "web/src/tokens.css": "a {}",
             }.items():
                 Path(path).parent.mkdir(parents=True, exist_ok=True)

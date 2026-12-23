@@ -1,7 +1,19 @@
 import { expect, test } from "bun:test";
 import { fireEvent } from "@testing-library/dom";
 import { status } from "../../../settings/__tests__/fixture";
-import { accounts, click, connection, discovery, mount, path, printer, reviewPrinters, saved, submit } from "./fixture";
+import {
+  accounts,
+  click,
+  connection,
+  discovery,
+  mount,
+  path,
+  printer,
+  reviewPrinters,
+  saved,
+  submit,
+  target,
+} from "./fixture";
 
 const key = { id: printer.id, organization_id: printer.organization_id };
 const passed = { ...key, status: "passed", proof: "fixture-proof" };
@@ -144,9 +156,16 @@ test("retrying failed checks retains prior passes and excludes a printer that wa
   expect(view.screen.getByRole<HTMLButtonElement>("button", { name: "Test selected" }).disabled).toBe(true);
   await click(view, "Select all available");
   await click(view, "Test selected");
+  view.route(`POST ${path}/test-printers`, () => status(429));
+  await click(view, "Retry failed check");
+  expect((await view.screen.findByRole("alert")).dataset["error"]).toBe("limited");
   view.route(`POST ${path}/test-printers`, () => results({ ...passed, id: other.id }));
   await click(view, "Retry failed check");
   await click(view, "Continue with 2 printers");
+  expect(view.sent(`POST ${path}/test-printers`).at(-1)).toEqual({
+    ...target,
+    printers: [{ ...key, id: other.id }],
+  });
   expect(view.screen.getAllByRole("textbox", { name: "Printer name" })).toHaveLength(2);
   await click(view, "Back");
   await click(view, "Back");
@@ -179,21 +198,43 @@ test.each([
     confirm: "Link 2 printers",
   },
 ])("confirmation distinguishes $title for a batch", async ({ secondLink, confirm }) => {
-  const another = { ...printer, id: "two", name: "Mini" };
+  const another = { ...printer, organization_id: "studio", name: "Mini" };
+  const response = Promise.withResolvers<Response>();
   const view = mount({
     [`GET ${path}`]: saved,
     [`POST ${path}/printers`]: () => discovery([printer, another]),
     [`POST ${path}/test-printers`]: () =>
       results(
         { ...passed, local_id: connection.id, local_name: "Shared XL" },
-        { ...passed, id: another.id, ...secondLink },
+        { ...passed, organization_id: another.organization_id, ...secondLink },
       ),
+    [`POST ${path}/enroll`]: () => response.promise,
   });
   await reviewPrinters(view);
   await click(view, "Select all available");
   await click(view, "Test selected");
   await click(view, "Continue with 2 printers");
   await submit(view, "Review");
-  expect(await view.screen.findByRole("button", { name: confirm })).toBeTruthy();
   expect(view.sent(`POST ${path}/enroll`)).toEqual([]);
+  await click(view, confirm);
+  expect((await view.screen.findByRole<HTMLButtonElement>("button", { name: "Linking…" })).disabled).toBe(true);
+  expect(view.screen.queryByRole("link", { name: "Done" })).toBeNull();
+  response.resolve(status(204));
+  await view.screen.findByRole("link", { name: "Done" });
+  expect(view.sent(`POST ${path}/enroll`)).toEqual([
+    {
+      ...target,
+      printers: [
+        { ...key, name: "XL", location: null, proof: "fixture-proof", local_id: connection.id },
+        {
+          ...key,
+          organization_id: "studio",
+          name: "Mini",
+          location: null,
+          proof: "fixture-proof",
+          ...(secondLink.local_id ? { local_id: secondLink.local_id } : {}),
+        },
+      ],
+    },
+  ]);
 });

@@ -3,6 +3,7 @@ import type { SettingsRoute } from "../../../shared/web/src/settings";
 import { startAppearance } from "../../../web/src/appearance";
 import { initializeLitSlice, placePublished, setLitSession } from "../../../web/src/lit-slice/document";
 import "@fontsource-variable/figtree";
+import "../../../shared/web/appearance-canvas.css";
 import "../../../web/src/tokens.css";
 import "../../../web/src/styles.css";
 

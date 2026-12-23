@@ -16,6 +16,9 @@ use crate::library::managed::{ManagedStorage, VerifiedReader, original_content, 
 use crate::library::original::{Original, decode_blob};
 use crate::three_mf::{BlobKey, Manifest};
 
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests;
+
 // Temporary gzip files are a bridge to the 3MF codec, not persisted objects.
 const CHUNK: usize = 16 * 1024;
 

@@ -754,14 +754,14 @@ def _check_compose_packages() -> str:
         return compose_config(["-p", PROJECT, "-f", "compose.yaml", *files], env)
 
     require("workshop Compose", check_default(compose(), PUBLIC_URL))
-    require("workshop Compose without the workflow", check_no_workflow(compose("compose.no-workflow.yaml")))
-    require("workshop Compose without Projects", check_no_projects(compose("compose.no-projects.yaml")))
-    telemetry_config = compose("compose.telemetry.yaml")
+    require("workshop Compose without the workflow", check_no_workflow(compose("deploy/compose/no-workflow.yaml")))
+    require("workshop Compose without Projects", check_no_projects(compose("deploy/compose/no-projects.yaml")))
+    telemetry_config = compose("deploy/compose/telemetry.yaml")
     require("workshop Compose with telemetry", check_telemetry_overlay(telemetry_config))
     telemetry = telemetry_image(telemetry_config)
     require(
         "workshop Compose with Tailscale",
-        _sandbox_workshop(compose("compose.tailscale.yaml"), SANDBOX_SERVICES | {"tailscale"}).problems,
+        _sandbox_workshop(compose("deploy/compose/tailscale.yaml"), SANDBOX_SERVICES | {"tailscale"}).problems,
     )
     env["PRISM3D_DATABASE_URL"] = DATABASE_URL
     env[FILAMENT_DATABASE] = FILAMENT_DATABASE_URL
@@ -769,12 +769,14 @@ def _check_compose_packages() -> str:
     env[SESSION_KEY] = session_key
     require(
         "workshop Compose with an external database",
-        check_external_database(compose("compose.external-db.yaml"), DATABASE_URL, FILAMENT_DATABASE_URL, session_key),
+        check_external_database(
+            compose("deploy/compose/external-db.yaml"), DATABASE_URL, FILAMENT_DATABASE_URL, session_key
+        ),
     )
     require(
         "workshop Compose with an external database and no Projects",
         check_external_database(
-            compose("compose.external-db.yaml", "compose.no-projects.yaml"),
+            compose("deploy/compose/external-db.yaml", "deploy/compose/no-projects.yaml"),
             DATABASE_URL,
             FILAMENT_DATABASE_URL,
             session_key,

@@ -154,7 +154,7 @@ def check() -> None:
     env = environment({"PRISM3D_OTLP_HOST": OTLP_HOST})
     base = ["docker", "compose", "--env-file", "/dev/null", "-p", f"prism3d-health-check-{secrets.token_hex(8)}"]
     base += ["-f", "compose.yaml"]
-    overlay = [*base, "-f", "compose.telemetry.yaml"]
+    overlay = [*base, "-f", "deploy/compose/telemetry.yaml"]
 
     def config(command: Sequence[str | Path]) -> object:
         return json.loads(output([*command, "config", "--format", "json"], cwd=ROOT, env=env))

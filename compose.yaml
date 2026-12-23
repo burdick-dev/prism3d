@@ -121,7 +121,7 @@ services:
 
   # Search needs internet access, but must not reach the listener that trusts Caddy's profile.
   # Only SearXNG joins this network. Projects connects to the search socket instead.
-  # To omit the service and disable the provider, add -f compose.no-searxng.yaml.
+  # To omit the service and disable the provider, add -f deploy/compose/no-searxng.yaml.
   searxng:
     image: searxng/searxng:2026.12.19-d32e8c0b9@sha256:fef6fc765bbf465797b1aa22373b0f034ed2b92943f39ded6d91ab6a7704b84d
     user: "977:977"

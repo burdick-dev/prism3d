@@ -129,7 +129,7 @@ async function broadcast(page: Page, id: string) {
   await page.goto("/");
 }
 
-// Run against the isolated E2E workshop with compose.camera-test.yaml.
+// Run against the isolated E2E workshop with e2e/camera-test.compose.yaml.
 // No route mocks: exercise inventory, saving, FFmpeg and the JPEG relay.
 if (process.env["PRISM3D_E2E_USB_PATTERN"] === "true") {
   test("the host test pattern plays through the actual USB relay", async ({ page }) => {

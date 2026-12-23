@@ -42,7 +42,7 @@ Unset `SEARXNG_SETTINGS_TEMPLATE` and recreate SearXNG again to restore the bund
 To omit built-in search, use a current Docker Compose v2 with `!reset` support:
 
 ```sh
-docker compose -f compose.yaml -f compose.no-searxng.yaml up --build -d
+docker compose -f compose.yaml -f deploy/compose/no-searxng.yaml up --build -d
 ```
 
 Keep both `-f` arguments on subsequent commands. Include any other override files explicitly. If retiring an existing instance, first stop and remove just that disposable service with `docker compose rm -sf searxng`. The override also tells Projects not to offer SearXNG. Simply stopping the container leaves it listed as installed but unavailable. Projects starts independently; if search fails, check `docker compose ps searxng`, retry or explicitly select a different configured provider.
@@ -190,10 +190,10 @@ Treat the URL like a password. Anyone with it can see the selected information w
 
 Use a webcam connected to the **server**, not the phone or laptop displaying Prism3D. The default Compose stack has no camera devices. Choose one of the two optional setups below, not both. Keep any other Compose files your workshop normally uses in the command. Changing the printer service restarts monitoring, so do this between jobs.
 
-**Try it without a webcam.** The [test-pattern overlay](../../compose.camera-test.yaml) supplies moving color bars from FFmpeg without opening a camera. This also works on a Mac running Linux containers:
+**Try it without a webcam.** The [test-pattern overlay](../../e2e/camera-test.compose.yaml) supplies moving color bars from FFmpeg without opening a camera. This also works on a Mac running Linux containers:
 
 ```sh
-docker compose -f compose.yaml -f compose.camera-test.yaml up -d --build prism3d
+docker compose -f compose.yaml -f e2e/camera-test.compose.yaml up -d --build prism3d
 ```
 
 **Use a real USB webcam on Linux.** Connect a standard USB Video Class (UVC) camera to the Docker host. Find its primary capture device and substitute its actual name below. `stat -L` gets the device's group number, not the symlink owner's group.
@@ -202,10 +202,10 @@ docker compose -f compose.yaml -f compose.camera-test.yaml up -d --build prism3d
 ls -l /dev/v4l/by-id/*-video-index0
 export USB_CAMERA_DEVICE=/dev/v4l/by-id/usb-EXAMPLE-video-index0
 export USB_CAMERA_GID=$(stat -Lc '%g' "$USB_CAMERA_DEVICE")
-docker compose -f compose.yaml -f compose.usb-camera.yaml up -d --build prism3d
+docker compose -f compose.yaml -f deploy/compose/usb-camera.yaml up -d --build prism3d
 ```
 
-The [USB overlay](../../compose.usb-camera.yaml) grants the non-root printer service access to that one device. For more cameras, map each additional capture device to a distinct `/dev/videoN` in the container and add its group if needed. Do not mount all of `/dev` or enable privileged mode. On macOS and Windows a webcam must first be available as a Linux video device in Docker's VM. Otherwise use a [network camera URL](#shared-camera-and-snapshot-urls).
+The [USB overlay](../../deploy/compose/usb-camera.yaml) grants the non-root printer service access to that one device. For more cameras, map each additional capture device to a distinct `/dev/videoN` in the container and add its group if needed. Do not mount all of `/dev` or enable privileged mode. On macOS and Windows a webcam must first be available as a Linux video device in Docker's VM. Otherwise use a [network camera URL](#shared-camera-and-snapshot-urls).
 
 **Choose the camera.** As an admin, open **Add printer** or **Printers → … → Edit printer** on a shared Moonraker, PrusaLink or Bambu printer. Choose **USB camera** and select a **USB device** (or **USB test pattern**). Save, then open the camera on the printer card. This replaces the printer's own camera. Anyone who can view the printer can see this feed and finish photos. A separate **Snapshot URL** overrides USB for stills and finish photos only.
 

@@ -18,7 +18,7 @@ This needs Docker Engine on Linux, with `/dev/net/tun`. Docker Desktop and rootl
 3. Start Prism3D with both Compose files:
 
    ```sh
-   docker compose -f compose.yaml -f compose.tailscale.yaml up -d
+   docker compose -f compose.yaml -f deploy/compose/tailscale.yaml up -d
    ```
 
 Tailscale keeps the machine's identity on the `tailscale_state` volume, so you can remove the key from `.env` once the machine has joined. Prism3D never stores the key. The workshop still answers at `http://localhost:8080` on the machine itself.

@@ -368,7 +368,7 @@ def check() -> None:
     image = proxy_image(default)
 
     env["PRISM3D_DATABASE_URL"] = "postgres://workshop.example.org/prism3d"
-    external = "compose.filament.external-db.yaml"
+    external = "deploy/compose/filament.external-db.yaml"
     missing = {**env, "FILAMENT_STANDALONE_DATABASE_URL": ""}
     require(label, [] if refused(missing, external) else [Problem(Rule.MISSING_DATABASE_URL_ACCEPTED)])
     env["FILAMENT_STANDALONE_DATABASE_URL"] = DATABASE_URL

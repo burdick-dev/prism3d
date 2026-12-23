@@ -1,5 +1,5 @@
 # Puts the workshop on your tailnet (ADR 0025, docs/guides/tailscale.md). Use it with compose.yaml:
-#   docker compose -f compose.yaml -f compose.tailscale.yaml up -d
+#   docker compose -f compose.yaml -f deploy/compose/tailscale.yaml up -d
 # The auth key comes from your environment or an .env file that is never committed. Tailscale keeps
 # the machine's identity on the tailscale_state volume, so the key is needed only on the first start.
 services:

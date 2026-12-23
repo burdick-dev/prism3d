@@ -120,6 +120,11 @@ async fn has_migration_history(pool: &sqlx::PgPool) -> bool {
 
 fn storage_data() -> tempfile::TempDir {
     let storage = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(storage.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
     std::fs::create_dir(storage.path().join("library")).unwrap();
     storage
 }

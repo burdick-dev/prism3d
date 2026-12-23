@@ -4,6 +4,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::get;
 use axum::{Json, Router};
+use prism3d_contracts::host::identity_v1::{Admission, IdentityError};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -131,11 +132,53 @@ async fn observed_print_caller(
         machine: printer.into(),
         job: JobControl::Observed,
     };
-    match caller.check(permit).await {
-        Ok(_) => Ok(caller),
-        Err(prism3d_contracts::host::identity_v1::IdentityError::Unavailable) => Err(
-            ApiError::internal("recovery permission", "Host unavailable"),
-        ),
-        Err(_) => Err(ApiError::Status(StatusCode::FORBIDDEN)),
+    check_permission(caller.check(permit).await)?;
+    Ok(caller)
+}
+
+fn check_permission(decision: Result<Admission, IdentityError>) -> ApiResult<()> {
+    match decision {
+        Ok(Admission::Profile(_)) => Ok(()),
+        Err(IdentityError::Unavailable) => Err(ApiError::internal(
+            "recovery permission",
+            "Host unavailable",
+        )),
+        Ok(Admission::Guest) | Err(IdentityError::NotAdmitted | IdentityError::Forbidden) => {
+            Err(ApiError::Status(StatusCode::FORBIDDEN))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::response::IntoResponse;
+
+    use super::*;
+
+    #[test]
+    fn recovery_distinguishes_denied_authority_from_host_unavailability() {
+        for (decision, status) in [
+            (Ok(Admission::Guest), StatusCode::FORBIDDEN),
+            (Err(IdentityError::Forbidden), StatusCode::FORBIDDEN),
+            (Err(IdentityError::NotAdmitted), StatusCode::FORBIDDEN),
+            (
+                Err(IdentityError::Unavailable),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+        ] {
+            let response = check_permission(decision).unwrap_err().into_response();
+            assert_eq!(response.status(), status);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_dispatch_fence_reports_unavailable_permissions() {
+        let response = api_error(Error::Database).into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let bytes = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"], "permissions_unavailable");
     }
 }

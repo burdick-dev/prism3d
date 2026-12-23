@@ -112,8 +112,9 @@ impl<C: Continuation> Queued for Transfer<C> {
 impl<C: Continuation> Transfer<C> {
     fn device<'a>(&self, printer: &'a Connection) -> Result<moonraker::FileTransfer<'a>, Error> {
         if self.reply.is_closed()
-            || self.request.revision != Some(printer.revision)
-            || self.request.model.as_deref() != Some(printer.model.id)
+            || !self
+                .request
+                .matches_binding(printer.revision, printer.model.id)
         {
             return Err(Error::Conflict);
         }

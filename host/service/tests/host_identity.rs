@@ -287,6 +287,26 @@ async fn an_unavailable_database_is_not_an_open_guest_decision() {
 }
 
 #[tokio::test]
+async fn anonymous_workshop_admission_does_not_hold_a_session_grant() {
+    let database = database().await;
+    let identity = LocalIdentity::new(host(&database.pool).await);
+    let guest = identity.verified_guest().await.unwrap().unwrap();
+    let action = Action::ViewWorkshop;
+    assert_eq!(
+        identity.authorize(&guest, action).await,
+        Ok(Admission::Guest)
+    );
+
+    let mut tx = database.pool.begin().await.unwrap();
+    assert!(
+        !identity
+            .recheck(&HeaderMap::new(), &mut tx, action)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
 async fn bundle_recheck_uses_the_callers_sole_database_connection() {
     let database = database().await;
     member(&database.pool, &[PRINTER]).await;

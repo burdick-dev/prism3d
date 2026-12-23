@@ -18,6 +18,14 @@ pub struct Request {
     pub reviewed: u1::Reviewed,
 }
 
+impl Request {
+    /// The session can be replaced while a transfer is waiting in the queue.
+    /// Both the binding revision and model must still match before probing.
+    pub(super) fn matches_binding(&self, revision: Uuid, model: &str) -> bool {
+        self.revision == Some(revision) && self.model.as_deref() == Some(model)
+    }
+}
+
 /// Evidence about bytes only. Neither result is a dispatch authorization.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Staged {
@@ -127,4 +135,27 @@ pub trait StartAttempt: Send + Sync {
         guard: Self::Guard,
         expected_job: &str,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reviewed_bytes_cannot_cross_a_replaced_binding_or_model() {
+        let revision = Uuid::new_v4();
+        let request = Request {
+            bytes: Bytes::new(),
+            checksum: String::new(),
+            revision: Some(revision),
+            model: Some("snapmaker-u1".into()),
+            reviewed: u1::Reviewed {
+                nozzle_microns: None,
+                materials: vec![],
+            },
+        };
+        assert!(request.matches_binding(revision, "snapmaker-u1"));
+        assert!(!request.matches_binding(Uuid::new_v4(), "snapmaker-u1"));
+        assert!(!request.matches_binding(revision, "another-model"));
+    }
 }

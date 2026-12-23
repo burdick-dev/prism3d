@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { fakeApi, resetFakeApi } from "../../../../../shared/web/__tests__/fake-api";
-import { accessTransport, type FailureStatus, trackAccess } from "../release-access";
+import { accessTransport, type FailureStatus, trackAccess } from "../../release-access";
 
 const member = { role: "member", profile: "ada", version: 0, printer_ids: null } as const;
 const prefix = "/api/hassio_ingress/opaque";

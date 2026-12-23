@@ -1,5 +1,5 @@
 import { html, render } from "lit";
-import type { FailureStatus } from "./release-access";
+import type { FailureStatus } from "../release-access";
 
 const ingressFailures = {
   401: {

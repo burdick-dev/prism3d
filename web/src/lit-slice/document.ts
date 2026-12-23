@@ -30,7 +30,6 @@ export function setLitSession(next: Session | null) {
   loadedRuntime?.setSession(next);
 }
 
-/** Runtime stays lazy on React-only routes. All Lit placements in this document share this instance. */
 function start(declarations: ReleaseManifest) {
   const place = elementLoader(modules.element);
   const ingressPath = appHref("/").slice(0, -1);
@@ -51,10 +50,14 @@ function start(declarations: ReleaseManifest) {
   });
 }
 
+export function releaseRuntime() {
+  runtime ??= start(config);
+  return runtime;
+}
+
 export async function placePublished(owner: string, tag: string) {
   if (!publishedElement(config, owner, tag)) {
     throw new Error(`No publication for ${tag}`);
   }
-  runtime ??= start(config);
-  return (await runtime).place(owner, tag);
+  return (await releaseRuntime()).place(owner, tag);
 }

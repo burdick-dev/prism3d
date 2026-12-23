@@ -1,5 +1,5 @@
 import { type Access, type BrowserRuntime, type FetchApi, readAccess } from "@prism3d/shared/runtime";
-import { appHref, appPath, isIngress, loginPath } from "../app-path";
+import { appHref, appPath, isIngress, loginPath } from "./app-path";
 
 export type FailureStatus = 401 | 403 | 503;
 
@@ -27,7 +27,7 @@ export function accessTransport(denied: (status: FailureStatus) => void, access:
 
 export function trackAccess(
   runtime: BrowserRuntime,
-  view: { show(access: Access): void; failed(status: FailureStatus, retry: () => void): void },
+  view: { show(access: Access): void; failed(status: FailureStatus, retry: () => void): void; replaced?(): void },
   profileRequired: boolean,
 ) {
   let active: AbortController | undefined;
@@ -47,6 +47,7 @@ export function trackAccess(
     const identity = JSON.stringify(access);
     if (last !== undefined && identity !== last) {
       runtime.setSession(null);
+      view.replaced?.();
       location.reload();
       return;
     }

@@ -1,12 +1,8 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
 import { mountSignIn } from "../../host/web/src/sign-in/mount";
-import { App } from "./App";
-import { WorkshopAccess } from "./access";
 import { appPath } from "./app-path";
 import { startAppearance } from "./appearance";
-import { initializeLitSlice } from "./lit-slice/document";
-import { placePrintersRoute } from "./lit-slice/printers-route";
+import { initializeLitSlice, placePublished } from "./lit-slice/document";
+import { mountWorkshopRelease } from "./workshop-release";
 import "@fontsource-variable/figtree";
 import "./tokens.css";
 import "./styles.css";
@@ -19,7 +15,7 @@ initializeLitSlice();
 if (path === "/login") mountSignIn(root);
 else if (path === "/overlay") {
   document.documentElement.dataset["overlay"] = "";
-  void placePrintersRoute("/overlay").then(
+  void placePublished("printers", "printers-overlay").then(
     (element) => root.append(element),
     () => {
       const message = document.createElement("p");
@@ -29,11 +25,10 @@ else if (path === "/overlay") {
     },
   );
 } else {
-  createRoot(root).render(
-    <StrictMode>
-      <WorkshopAccess requireProfile={path === "/settings" || path === "/production"}>
-        <App />
-      </WorkshopAccess>
-    </StrictMode>,
-  );
+  void mountWorkshopRelease(root, path).catch(() => {
+    const notice = document.createElement("p");
+    notice.setAttribute("role", "alert");
+    notice.textContent = "The Workshop could not load. Reload the page to try again.";
+    root.replaceChildren(notice);
+  });
 }

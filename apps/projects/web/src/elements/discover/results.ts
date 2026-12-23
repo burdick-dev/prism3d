@@ -25,6 +25,8 @@ interface Results {
   readonly titlePrefix: string;
   readonly details: ModelDetails;
   readonly importAction: ImportAction;
+  readonly failedThumbnails: ReadonlySet<string>;
+  readonly thumbnailFailed: (src: string) => void;
   readonly recovery: Recovery;
   readonly edit: () => void;
   readonly broaden: () => void;
@@ -63,12 +65,20 @@ function gallery(view: Results, state: SearchState, matches: DiscoverMatches) {
       }
     </header>
     <div class="projects-discover-view-gallery">
-      ${results.map((result, index) =>
-        resultCard(result, `${titlePrefix}-${index}`, importAction, (trigger) => {
-          const community = communities.find(({ domain }) => domain === result.domain)?.name ?? result.domain;
-          details.open(result, provider, community, trigger);
-        }),
-      )}
+      ${results.map((result, index) => {
+        const thumbnail = result.thumbnail_url;
+        return resultCard({
+          result,
+          titleId: `${titlePrefix}-${index}`,
+          action: importAction,
+          thumbnail: thumbnail && !view.failedThumbnails.has(thumbnail) ? thumbnail : undefined,
+          thumbnailFailed: view.thumbnailFailed,
+          preview: (trigger) => {
+            const community = communities.find(({ domain }) => domain === result.domain)?.name ?? result.domain;
+            details.open(result, provider, community, trigger);
+          },
+        });
+      })}
     </div>
     ${continuation(view, state, matches)}
   </section>`;

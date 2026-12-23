@@ -29,8 +29,22 @@ test("only trusted previews and credential-free web listing links reach the gall
   expect(source.getAttribute("href")).toBe(first.url);
   expect(source.getAttribute("rel")).toBe("noopener noreferrer");
   fireEvent.error(thumb);
-  expect(thumb.hidden).toBe(true);
+  await waitFor(() => expect(within(card).queryByAltText("")).toBeNull());
   expect(within(card).getByRole("button", { name: first.title })).toHaveProperty("disabled", false);
+  expect(within(card).getByRole("link", { name: "Open on site" }).getAttribute("href")).toBe(first.url);
+});
+
+test("a replacement result can show a new preview in a card position that had a failed thumbnail", async () => {
+  const view = mount({ [`POST ${searchPath}`]: page([{ ...first, thumbnail_url: preview }]) });
+  await submit("guide");
+  const card = within(await screen.findByRole("article", { name: first.title }));
+  fireEvent.error(card.getByAltText(""));
+  await view.tagged.updateComplete;
+  expect(card.queryByAltText("")).toBeNull();
+  view.route(`POST ${searchPath}`, page([{ ...first, thumbnail_url: secondPreview }]));
+  await submit("replacement");
+  const updated = within(await screen.findByRole("article", { name: first.title }));
+  await waitFor(() => expect(updated.getByAltText("").getAttribute("src")).toBe(secondPreview));
 });
 
 test("model details skip broken previews, preserve the query, and return focus to the opener", async () => {

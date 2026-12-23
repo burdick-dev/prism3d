@@ -38,6 +38,7 @@ class ProjectsDiscover extends LitElement {
   private input = "";
   private selected: string | undefined;
   private readonly excluded = new Set<string>();
+  private readonly failedThumbnails = new Set<string>();
   private signInRequested = false;
 
   constructor() {
@@ -75,6 +76,7 @@ class ProjectsDiscover extends LitElement {
     this.input = "";
     this.selected = undefined;
     this.excluded.clear();
+    this.failedThumbnails.clear();
     this.search.reset();
     this.details.reset();
     this.signInRequested = false;
@@ -217,6 +219,11 @@ class ProjectsDiscover extends LitElement {
       titlePrefix: this.titlePrefix,
       details: this.details,
       importAction,
+      failedThumbnails: this.failedThumbnails,
+      thumbnailFailed: (src) => {
+        this.failedThumbnails.add(src);
+        this.requestUpdate();
+      },
       recovery,
       edit: () => this.focusControl("input[type=search]"),
       broaden: () => {

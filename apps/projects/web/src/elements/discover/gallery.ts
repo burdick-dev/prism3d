@@ -5,15 +5,19 @@ import { projectLink, WORKSPACE } from "../../screen/navigation";
 
 export type ImportAction = (result: SearchResult) => TemplateResult | typeof nothing;
 
-export function resultCard(
-  result: SearchResult,
-  titleId: string,
-  action: ImportAction,
-  preview: (trigger: HTMLButtonElement) => void,
-) {
+type Card = {
+  result: SearchResult;
+  titleId: string;
+  action: ImportAction;
+  thumbnail: string | undefined;
+  thumbnailFailed: (src: string) => void;
+  preview: (trigger: HTMLButtonElement) => void;
+};
+
+export function resultCard({ result, titleId, action, thumbnail, thumbnailFailed, preview }: Card) {
   return html`<article class="projects-discover-view-card" aria-labelledby=${titleId}>
     <div class="projects-discover-view-card-main">
-      ${thumbnail(result.thumbnail_url)}
+      ${previewImage(thumbnail, thumbnailFailed)}
       <p class="projects-discover-view-label">${sourceLabel(result)}</p>
       <h3 class="projects-discover-view-card-title" id=${titleId}>
         <button class="projects-discover-view-card-preview" type="button" aria-haspopup="dialog" @click=${(
@@ -32,13 +36,10 @@ function sourceLabel({ domain, engine_count = 1 }: SearchResult) {
   return engine_count > 1 ? `${domain} · Found by ${engine_count} engines` : domain;
 }
 
-function thumbnail(src?: string) {
+function previewImage(src: string | undefined, failed: (src: string) => void) {
   if (!src) return nothing;
   return html`<img class="projects-discover-view-thumbnail" src=${src} alt="" width="96" height="96" loading="lazy" decoding="async"
-      referrerpolicy="no-referrer" @error=${(event: Event) => {
-        // Leave even a failed node under Lit's ownership so a later search can reuse the card safely.
-        if (event.currentTarget instanceof HTMLImageElement) event.currentTarget.hidden = true;
-      }}>`;
+      referrerpolicy="no-referrer" @error=${() => failed(src)}>`;
 }
 
 export function resultActions(result: SearchResult, importAction: ImportAction, surface: "card" | "details") {

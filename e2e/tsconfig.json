@@ -18,5 +18,5 @@
       "vite": ["../shared/web/node_modules/vite/dist/node/index"]
     }
   },
-  "include": ["*.ts", "benchmarks/*.ts", "fixtures/viewport/**/*.ts"]
+  "include": ["*.ts", "apps/**/*.ts", "benchmarks/*.ts", "contracts/**/*.ts", "fixtures/viewport/**/*.ts"]
 }

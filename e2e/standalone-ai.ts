@@ -1,13 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
+import { receiptPhoto as photo } from "./invoice-files";
 
 const providers = "/api/ai/providers";
 const choices = "/api/ai/models/invoice";
 const preferred = "/api/ai/invoices/read?model=preferred";
-const photo = {
-  name: "receipt.png",
-  mimeType: "image/png",
-  buffer: Buffer.from("\x89PNG\r\n\x1a\n an invented receipt", "binary"),
-};
 
 export async function deniedAi(page: Page, headers: Record<string, string>) {
   const options = { headers, maxRedirects: 0 };

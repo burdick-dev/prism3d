@@ -165,7 +165,7 @@ test("a filesystem becomes the default, then an explicit move enables external e
   const storage = page.getByRole("region", { name: "Storage locations" });
   await storage.getByRole("button", { name: "Add location" }).click();
   const add = page.getByRole("dialog", { name: "Connect a storage location" });
-  await add.getByRole("button", { name: "Filesystem" }).click();
+  // Fresh local installations have no S3 choice until deployment opts in.
   await add.getByRole("textbox", { name: "Name", exact: true }).fill("Design Archive");
   await add.getByRole("combobox", { name: "Server folder" }).selectOption("Test drive");
   await add.getByRole("button", { name: "Test and save" }).click();

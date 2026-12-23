@@ -116,6 +116,54 @@ fn rotate(storage: &Rustfs, id: Uuid, current: &Value) -> Value {
 }
 
 #[tokio::test]
+async fn removing_an_empty_location_is_retryable_after_the_storage_commit() {
+    let f = FreshLibrary::fresh().await;
+    let (initial, remote) = f.enroll().await;
+    // Replay the interruption after Storage committed removal but before
+    // Projects committed its projection. The bucket marker is left alone.
+    sqlx::query("delete from storage_locations where id=$1")
+        .bind(remote)
+        .execute(&f._db.pool)
+        .await
+        .unwrap();
+    let destinations = f.api.endpoint.replace("/library", "/storage/destinations");
+    let picker = f
+        .api
+        .client
+        .get(destinations)
+        .header("X-Prism3D-Profile", f.admin.to_string())
+        .send()
+        .await
+        .unwrap();
+    let picker = response_json(picker, 200).await;
+    assert_eq!(location(&picker, remote)["available"], false);
+
+    let removed = f.save(edit("remove", remote, &initial), 200).await;
+    assert_eq!(removed["locations"].as_array().unwrap().len(), 1);
+    assert_eq!(location(&removed, f.local)["is_default"], true);
+}
+
+#[tokio::test]
+async fn the_release_bootstrap_location_cannot_be_removed_even_after_changing_the_default() {
+    let f = FreshLibrary::fresh().await;
+    let (initial, remote) = f.enroll().await;
+    let changed = f.save(edit("make_default", remote, &initial), 200).await;
+    assert_eq!(location(&changed, f.local)["is_default"], false);
+    f.save(edit("remove", f.local, &changed), 409).await;
+    let same = f.settings().await;
+    assert_eq!(location(&same, f.local)["available"], true);
+    assert_eq!(location(&same, remote)["is_default"], true);
+}
+
+#[tokio::test]
+async fn an_invalid_location_name_does_not_change_the_current_settings_revision() {
+    let f = FreshLibrary::fresh().await;
+    let (initial, remote) = f.enroll().await;
+    f.save(rename(remote, &initial, "   "), 422).await;
+    assert_eq!(f.settings().await, initial);
+}
+
+#[tokio::test]
 async fn fresh_projects_lists_local_as_the_default_and_uses_it_for_an_implicit_import() {
     let f = FreshLibrary::fresh().await;
     let url = f.api.endpoint.replace("/library", "/storage/destinations");

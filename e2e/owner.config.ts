@@ -7,6 +7,7 @@ const { owner, baseURL } = ownerSandbox();
 // standalone runner starts the service and its disposable database.
 export default defineConfig({
   testMatch: [`${owner}-owner.browser.ts`, `${owner}-*.owner.browser.ts`],
+  testIgnore: "**/contracts/**",
   globalSetup: "./owner-session.config.ts",
   workers: 1,
   forbidOnly: true,

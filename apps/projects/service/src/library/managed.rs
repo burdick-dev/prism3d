@@ -2,6 +2,8 @@
 
 mod reader;
 mod store;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

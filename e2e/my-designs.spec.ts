@@ -56,8 +56,6 @@ test("a phone idea survives reload, keyboard reordering and completion without a
   const list = page.getByRole("article");
   await expect(list.first()).toHaveAccessibleName(first);
   const card = page.getByRole("article", { name: second });
-  await expect(card).toContainText("High");
-  await expect(card).toContainText("Ready");
   const move = card.getByRole("button", { name: "Reorder" });
   await move.press("Enter");
   await expect(page.getByText("Position 2 of 2", { exact: false })).toBeVisible();
@@ -67,6 +65,10 @@ test("a phone idea survives reload, keyboard reordering and completion without a
   await expect(move).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await card.getByRole("button", { name: "Resume" }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await expect(page.getByLabel("Priority")).toHaveValue("high");
+  await expect(page.getByLabel("Stage")).toHaveValue("ready");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: "Complete" }).click();
   await expect(page.getByRole("heading", { name: "Complete this design?" })).toBeVisible();
   await page.getByRole("button", { name: "Complete" }).click();

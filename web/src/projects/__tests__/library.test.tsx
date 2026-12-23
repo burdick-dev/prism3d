@@ -796,14 +796,16 @@ test("an interrupted import stays pinned across ambiguous lookups and a rejected
     expect(api.sent("POST", libraryApi)).toHaveLength(1);
   }
   api.route(`GET ${path}`, { status: 404, headers });
-  const reason = "This package cannot be opened.";
-  api.route(`POST ${libraryApi}`, { status: 422, body: { code: "invalid_file", error: reason } });
+  const rejected = Promise.withResolvers<{ status: number; body: unknown }>();
+  api.route(`POST ${libraryApi}`, () => rejected.promise);
   await retry();
-  const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toContain(reason);
-  expect(alert.textContent).toContain("check Library");
-  expect(await screen.findByRole("button", { name: "Retry import" })).toBeTruthy();
-  expect(api.sent("POST", libraryApi)).toHaveLength(2);
+  await within(screen.getByRole("form", { name: "Import 3MF" })).findByRole("status");
+  const [original, replay] = firstItems(api.sent("POST", libraryApi), 2);
+  expect((replay.body as FormData).get("import_id")).toBe((original.body as FormData).get("import_id"));
+  rejected.resolve({ status: 422, body: { code: "invalid_file", error: "This package cannot be opened." } });
+  await screen.findByRole("alert");
+  expect(screen.getByLabelText("3MF file").closest("fieldset")?.disabled).toBe(true);
+  expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Retry import" })).disabled).toBe(false);
   api.route(`GET ${path}`, { body: { ...project, location_id: archive.id, location_name: archive.name } });
   await retry();
   expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();

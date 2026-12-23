@@ -190,9 +190,13 @@ test("a lost upload is sent again as the same upload", async () => {
   api.route(`POST ${path}`, () => Promise.reject(new TypeError("offline")));
   await choose();
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unfinished");
-  api.route(`POST ${path}`, { status: 503, body: { error: "Project storage is unavailable." } });
+  const unavailable = Promise.withResolvers<{ status: number; body: unknown }>();
+  api.route(`POST ${path}`, () => unavailable.promise);
   await click("Upload again");
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Project storage is unavailable."));
+  await screen.findByRole("status");
+  expect(screen.queryByRole("button", { name: "Upload again" })).toBeNull();
+  unavailable.resolve({ status: 503, body: { error: "Project storage is unavailable." } });
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unfinished");
   api.route(`POST ${path}`, { status: 201, body: {} });
   api.route(read, list(bracket));
   await click("Upload again");

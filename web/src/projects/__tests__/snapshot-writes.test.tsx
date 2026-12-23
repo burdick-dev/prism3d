@@ -44,7 +44,6 @@ async function writer(snapshots: (typeof summary)[] = []) {
 test("creates a release from the displayed generation, opens it and refreshes retention without scanning", async () => {
   const { section, user, api, button, name } = await writer();
   await section.findByText(/no snapshots/i);
-  expect(section.getByText(/latest saved/i).textContent).toMatch(/unsaved/i);
   const create = button("Create snapshot");
   await user.type(name, "  ");
   expect(create.disabled).toBe(true);

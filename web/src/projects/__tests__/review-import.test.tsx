@@ -300,7 +300,7 @@ test("a lost reply checks the receipt and only a confirmed miss enables explicit
   expect(screen.queryByRole("button", { name: "Save to Library" })).toBeNull();
 });
 
-test("a storage error remains visible after a scoped miss without an automatic resend", async () => {
+test("a storage error with a scoped miss keeps the selection locked for an explicit retry", async () => {
   const { api, user } = open();
   api.route(`POST ${grouped}`, ({ body }) => {
     const plan = JSON.parse(String((body as FormData).get("plan")));
@@ -314,7 +314,8 @@ test("a storage error remains visible after a scoped miss without an automatic r
   await screen.findByLabelText("Save to");
   await user.click(save());
   await screen.findByRole("button", { name: "Retry import" });
-  expect(screen.getByRole("alert").textContent).toContain("Check temporary storage.");
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("unconfirmed");
+  expect(screen.getByLabelText("Project name").closest("fieldset")?.disabled).toBe(true);
   expect(api.sent("POST", grouped)).toHaveLength(1);
 });
 

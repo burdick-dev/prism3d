@@ -1,4 +1,5 @@
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { required } from "./required";
 import { signIn } from "./sign-in";
 
@@ -14,16 +15,15 @@ async function edit(page: Page) {
 for (const width of [390, 1356]) {
   test(`USB selection is explicit and an unplugged camera stays selected at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    const printer = {
+    const cameraChoices = { cameras: [], automatic: null };
+    const printer = printerFixture({
       id: "usb-fixture",
       name: "USB fixture",
-      address: "http://printer.invalid",
       status: "connected",
-      model: { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" },
+      model: snapmakerU1,
       job_state: "standby",
-      toolheads: [],
-      camera_choices: { source: "disabled", cameras: [], automatic: null },
-    };
+      camera_choices: { ...cameraChoices, source: "disabled" },
+    });
     const saves: Record<string, unknown>[] = [];
     let connected = false;
     const connections: WebSocketRoute[] = [];
@@ -32,11 +32,9 @@ for (const width of [390, 1356]) {
     await page.route(`**${inventory}`, (route) => route.fulfill({ json: { devices: connected ? [device] : [] } }));
     await page.route("**/api/printers/usb-fixture", (route) => {
       saves.push(route.request().postDataJSON());
-      Object.assign(printer, {
-        camera: { kind: "usb", shown: "USB camera", revision: "first" },
-        camera_config: { custom: false, kind: "auto", usb_id: device.id },
-        camera_choices: { ...printer.camera_choices, source },
-      });
+      printer.camera = { kind: "usb", shown: "USB camera", revision: "first" };
+      printer.camera_config = { custom: false, kind: "auto", usb_id: device.id };
+      printer.camera_choices = { ...cameraChoices, source };
       return route.fulfill({ status: 204 });
     });
     await page.routeWebSocket("**/api/printers/usb-fixture/camera/stream", (socket) => {

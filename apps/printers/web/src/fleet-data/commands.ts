@@ -1,7 +1,14 @@
 import type { BrowserRuntime, Mutation, RequestContext } from "@prism3d/shared/runtime";
 import { availableControls, type Control, type Printer } from "./printers";
 import {
-  airDuctOutcome, controlOutcome, fanOutcome, jogOutcome, notices, type Outcome, removedOutcome, temperatureOutcome,
+  airDuctOutcome,
+  controlOutcome,
+  fanOutcome,
+  jogOutcome,
+  notices,
+  type Outcome,
+  removedOutcome,
+  temperatureOutcome,
 } from "./requests";
 import { printersOwner, printersResource } from "./resources";
 import { record, text } from "./wire";
@@ -23,7 +30,9 @@ const lost: Outcome = { ok: false, notice: notices.lost };
 function setup(request: Request): RequestInit {
   return {
     method: request.method,
-    headers: request.body ? { Accept: "application/json", "Content-Type": "application/json" } : { Accept: "application/json" },
+    headers: request.body
+      ? { Accept: "application/json", "Content-Type": "application/json" }
+      : { Accept: "application/json" },
     ...(request.body ? { body: JSON.stringify(request.body) } : {}),
     ...(request.keepalive === undefined ? {} : { keepalive: request.keepalive }),
   };
@@ -52,7 +61,10 @@ function request(runtime: BrowserRuntime, options: Request) {
 }
 
 function control(
-  runtime: BrowserRuntime, printer: Printer, body: object, decode: Decode,
+  runtime: BrowserRuntime,
+  printer: Printer,
+  body: object,
+  decode: Decode,
   options: { keepalive?: boolean; stillCurrent?: () => boolean } = {},
 ) {
   const automatic = options.stillCurrent !== undefined;
@@ -82,14 +94,23 @@ function cameraLightBinding(printer: Printer) {
 type CameraLight = "light_on" | "light_off";
 
 export function controlCameraLight(
-  runtime: BrowserRuntime, printer: Printer, which: CameraLight, keepalive: boolean, current: () => Printer | undefined,
+  runtime: BrowserRuntime,
+  printer: Printer,
+  which: CameraLight,
+  keepalive: boolean,
+  current: () => Printer | undefined,
 ) {
   const bound = cameraLightBinding(printer);
   const session = runtime.session;
   function stillCurrent() {
     const next = current();
-    return !!bound && !!next && session === runtime.session && cameraLightBinding(next) === bound &&
-      availableControls(next).automatic;
+    return (
+      !!bound &&
+      !!next &&
+      session === runtime.session &&
+      cameraLightBinding(next) === bound &&
+      availableControls(next).automatic
+    );
   }
   return stillCurrent()
     ? control(runtime, printer, { control: which }, controlOutcome, { keepalive, stillCurrent })
@@ -111,7 +132,11 @@ export function setAirDuct(runtime: BrowserRuntime, printer: Printer, mode: numb
 /** The job's end time prevents a delayed request from clearing a different print. */
 export function clearPlate(runtime: BrowserRuntime, printer: Printer) {
   return request(runtime, {
-    printer, path: "/plate-cleared", method: "POST", body: { ended_at: printer.job_ended_at ?? null }, decode: controlOutcome,
+    printer,
+    path: "/plate-cleared",
+    method: "POST",
+    body: { ended_at: printer.job_ended_at ?? null },
+    decode: controlOutcome,
   });
 }
 

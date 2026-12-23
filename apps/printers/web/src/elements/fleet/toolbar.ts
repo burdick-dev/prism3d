@@ -15,10 +15,16 @@ const statuses = [
   ["offline", "Offline"],
 ] as const;
 
-export function statusFilters(printers: readonly FleetPrinter[], selected: StatusFilter, searching: boolean, change: ChangeFleet) {
+export function statusFilters(
+  printers: readonly FleetPrinter[],
+  selected: StatusFilter,
+  searching: boolean,
+  change: ChangeFleet,
+) {
   const counts = { all: printers.length, ...fleetCounts(printers) };
   return html`<section class="printers-fleet-counts" aria-label="Fleet">
-    ${statuses.map(([status, label, short]) => html`<button class="printers-fleet-count ${status}"
+    ${statuses.map(
+      ([status, label, short]) => html`<button class="printers-fleet-count ${status}"
       type="button" aria-label=${`${label}: ${counts[status]}`} aria-pressed=${!searching && selected === status}
       ?disabled=${searching} @click=${() => change({ status })}>
       <span class="printers-fleet-count-label">
@@ -26,7 +32,8 @@ export function statusFilters(printers: readonly FleetPrinter[], selected: Statu
         <span class="printers-fleet-long">${label}</span><span class="printers-fleet-short">${short ?? label}</span>
       </span>
       <strong class="printers-fleet-count-value">${counts[status]}</strong>
-    </button>`)}
+    </button>`,
+    )}
   </section>`;
 }
 
@@ -55,13 +62,15 @@ function count(shown: number, searching: boolean, hidden: number) {
 
 function layoutSwitch({ layout, selectLayout }: Toolbar) {
   return html`<fieldset class="printers-fleet-layout-switch fleet-layout-switch" data-layout=${layout} aria-label="Fleet view">
-    ${(["cards", "compact", "cameras"] as const).map((key) => html`<button type="button" class="printers-fleet-layout-button" aria-pressed=${layout === key}
+    ${(["cards", "compact", "cameras"] as const).map(
+      (key) => html`<button type="button" class="printers-fleet-layout-button" aria-pressed=${layout === key}
       data-fleet-layout=${key} @click=${(event: Event) => {
         if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true });
         selectLayout(key);
       }}>
       <svg class="printers-fleet-layout-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d=${icons[key]}></path></svg>${fleetLayouts[key]}
-    </button>`)}
+    </button>`,
+    )}
   </fieldset>`;
 }
 
@@ -71,10 +80,14 @@ export function toolbar(options: Toolbar) {
     <div class="printers-fleet-toolbar">
       ${search(options)}
       <div class="printers-fleet-result-line">
-        ${hasPrinters ? html`<div class="printers-fleet-results">
+        ${
+          hasPrinters
+            ? html`<div class="printers-fleet-results">
           <h2 class="printers-fleet-result-count" aria-live="polite">${count(results.shown.length, results.searching, hidden)}</h2>
           ${results.searching && !results.shown.length ? html`<p>Try another printer name or model.</p>` : nothing}
-        </div>` : nothing}
+        </div>`
+            : nothing
+        }
         ${layoutSwitch(options)}
       </div>
       ${hasPrinters ? controls(options) : nothing}
@@ -89,14 +102,21 @@ function search({ id, view, results, change }: Toolbar) {
       <input id=${id} class="printers-fleet-search-input" .value=${live(view.query)} @input=${(event: Event) => {
         if (event.currentTarget instanceof HTMLInputElement) change({ query: event.currentTarget.value });
       }} placeholder="Find a printer" aria-label="Find a printer" aria-describedby=${`${id}-hint`}>
-      ${view.query ? html`<button type="button" class="printers-fleet-clear" @click=${(event: Event) => {
-        change({ query: "" });
-        if (event.currentTarget instanceof HTMLElement) event.currentTarget.ownerDocument.getElementById(id)?.focus();
-      }}>Clear search</button>` : nothing}
+      ${
+        view.query
+          ? html`<button type="button" class="printers-fleet-clear" @click=${(event: Event) => {
+              change({ query: "" });
+              if (event.currentTarget instanceof HTMLElement)
+                event.currentTarget.ownerDocument.getElementById(id)?.focus();
+            }}>Clear search</button>`
+          : nothing
+      }
     </div>
-    <p id=${`${id}-hint`} class="hint">${results.searching
-      ? "Searches the whole fleet. Clear to restore filters."
-      : "Search by name or model, including offline."}</p>
+    <p id=${`${id}-hint`} class="hint">${
+      results.searching
+        ? "Searches the whole fleet. Clear to restore filters."
+        : "Search by name or model, including offline."
+    }</p>
   </div>`;
 }
 
@@ -109,15 +129,23 @@ function controls({ view, results, hidden, change }: Toolbar) {
   if (!canGroup && !singleScope && !printing && !all) return nothing;
   return html`<div class="printers-fleet-controls">
     ${canGroup ? groupBy(view, results, change) : nothing}
-    ${singleScope ? html`<div class="printers-fleet-scope">
+    ${
+      singleScope
+        ? html`<div class="printers-fleet-scope">
       <span class="hint">Only show: ${singleScope.label}</span>
       <button type="button" class="link" @click=${() => change({ only: null })}>Show all groups</button>
-    </div>` : nothing}
+    </div>`
+        : nothing
+    }
     ${printing ? sort(view.printOrder, change) : nothing}
-    ${all ? html`<label class="toggle printers-fleet-toggle"><input type="checkbox" .checked=${live(view.hideOffline)}
+    ${
+      all
+        ? html`<label class="toggle printers-fleet-toggle"><input type="checkbox" .checked=${live(view.hideOffline)}
       @change=${(event: Event) => {
         if (event.currentTarget instanceof HTMLInputElement) change({ hideOffline: event.currentTarget.checked });
-      }}>Hide offline</label>` : nothing}
+      }}>Hide offline</label>`
+        : nothing
+    }
   </div>`;
 }
 
@@ -125,7 +153,9 @@ const groups = { none: "None", model: "Printer model", brand: "Brand", location:
 
 function groupBy(view: FleetView, results: FleetResults, change: ChangeFleet) {
   return html`<label class="printers-fleet-select-label">Group by
-    <select aria-label="Group by" class="printers-fleet-select" .value=${live(view.groupBy)} @change=${(event: Event) => {
+    <select aria-label="Group by" class="printers-fleet-select" .value=${live(view.groupBy)} @change=${(
+      event: Event,
+    ) => {
       const value = selection(event);
       if (value === "none" || value === "model" || value === "brand" || value === "location") {
         change({ groupBy: value, only: null });
@@ -134,8 +164,12 @@ function groupBy(view: FleetView, results: FleetResults, change: ChangeFleet) {
       ${Object.entries(groups).map(([key, label]) => html`<option value=${key}>${label}</option>`)}
     </select>
   </label>
-  ${view.groupBy !== "none" ? html`<label class="printers-fleet-select-label">Only show
-    <select aria-label="Only show" class="printers-fleet-select" .value=${live(results.only?.key ?? "")} @change=${(event: Event) => {
+  ${
+    view.groupBy !== "none"
+      ? html`<label class="printers-fleet-select-label">Only show
+    <select aria-label="Only show" class="printers-fleet-select" .value=${live(results.only?.key ?? "")} @change=${(
+      event: Event,
+    ) => {
       const group = results.choices.find((choice) => choice.key === selection(event));
       const personal = group?.printers.every((printer) => "snapshot" in printer);
       change({ only: group ? { key: group.key, label: personal ? "this group" : group.label } : null });
@@ -143,14 +177,19 @@ function groupBy(view: FleetView, results: FleetResults, change: ChangeFleet) {
       <option value="">All groups</option>
       ${results.choices.map(({ key, label }) => html`<option value=${key}>${label}</option>`)}
     </select>
-  </label>` : nothing}`;
+  </label>`
+      : nothing
+  }`;
 }
 
 function sort(order: FleetView["printOrder"], change: ChangeFleet) {
   return html`<label class="printers-fleet-select-label printers-fleet-sort-label">Sort printing jobs
-    <select aria-label="Sort printing jobs" class="printers-fleet-sort printers-fleet-select" .value=${live(order)} @change=${(event: Event) => {
+    <select aria-label="Sort printing jobs" class="printers-fleet-sort printers-fleet-select" .value=${live(order)} @change=${(
+      event: Event,
+    ) => {
       const value = selection(event);
-      if (value === "soonest" || value === "latest" || value === "shortest" || value === "longest") change({ printOrder: value });
+      if (value === "soonest" || value === "latest" || value === "shortest" || value === "longest")
+        change({ printOrder: value });
     }}>
       <optgroup label="Remaining print time">
         <option value="soonest">Finishing soonest</option><option value="latest">Finishing latest</option>

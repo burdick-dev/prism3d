@@ -13,21 +13,18 @@ import { publication } from "../../fleet-data/publication";
 import { printersResource } from "../../fleet-data/resources";
 import type { FleetLayout } from "../../settings/preferences";
 import { cameraHeader, cameraReturn, cardCamera } from "./camera-view";
-import { accessMessage, cardHeader, type CardMenuView, menu } from "./card-menu";
+import { accessMessage, type CardMenuView, cardHeader, disclosure, menu, viewOnly } from "./card-menu";
+import { ConnectionPill } from "./connection-pill";
 import { cardFacts } from "./facts";
-import { cloudJob, prusaSources } from "./prusa-summary";
-import { cardControls, cardFilament, cardReadings, prusaDetails, prusaSnapshot } from "./sections";
+import { prusaSources } from "./prusa-summary";
+import { cardControls, cardFilament, cardJob, cardReadings, confirmRemove, prusaDetails, prusaSnapshot } from "./sections";
+import { u1Connection } from "./u1-connection";
 import "./card.css";
 
 let instances = 0;
 const guest: Access = { role: "guest" };
 
-type Controls = HTMLElement & { confirmRemove: (opener?: HTMLElement) => void };
 type CardView = { row: FleetPrinter; local: Printer | undefined; access: Access; operable: boolean };
-
-function controls(value: Element | null): value is Controls {
-  return value instanceof HTMLElement && "confirmRemove" in value && typeof value.confirmRemove === "function";
-}
 
 class PrintersCard extends LitElement {
   static override properties = {
@@ -60,7 +57,9 @@ class PrintersCard extends LitElement {
   declare printTotal: string | undefined;
   private readonly readingsId = `printers-readings-${++instances}`;
   private readonly record = new ResourceController<Printer[]>(this);
+  private readonly connectionPill = new ConnectionPill(this);
   private menuOpen = false;
+  private controlsNode: HTMLElement | undefined;
   private noticesOpen = false;
   private privateEditor: "edit" | "remove" | undefined;
 
@@ -104,12 +103,15 @@ class PrintersCard extends LitElement {
 
   private cameraAction = (action: "toggle" | "return") => {
     const row = this.row;
-    if (row) this.event("printers-camera-action", { printerId: row.id, action });
+    if (row)
+      this.event("printers-camera-action", {
+        printerId: row.id,
+        action,
+        ...(action === "toggle" ? { waiting: this.cameraOpen && this.playback === "pause" } : {}),
+      });
   };
 
-  private openEditor = (mode: "edit" | "link", id: string) => {
-    this.event("printer-editor-open", { mode, id });
-  };
+  private openEditor = (mode: "edit" | "link", id: string) => this.event("printer-editor-open", { mode, id });
 
   private editReading = (event: Event) => {
     const id = event instanceof CustomEvent ? event.detail?.printerId : undefined;
@@ -122,14 +124,14 @@ class PrintersCard extends LitElement {
     this.requestUpdate();
   };
 
-  private removeLocal = () => {
-    const part = this.querySelector("printers-controls");
-    const opener = this.querySelector<HTMLElement>("[data-card-menu]");
-    if (controls(part)) part.confirmRemove(opener ?? undefined);
+  private setPrivate = (mode?: "edit" | "remove") => {
+    this.privateEditor = mode;
+    this.requestUpdate();
   };
 
-  private setPrivate = (mode: "edit" | "remove" | undefined) => {
-    this.privateEditor = mode;
+  private useControls = (node: HTMLElement) => {
+    if (this.controlsNode === node) return;
+    this.controlsNode = node;
     this.requestUpdate();
   };
 
@@ -150,7 +152,7 @@ class PrintersCard extends LitElement {
     const access = this.access ?? runtimeFor(this.ownerDocument).session?.access ?? guest;
     const operable = !!local && !("snapshot" in row) && canOperate(access, local);
     if (this.layout === "cameras" && this.mode !== "card")
-      return cardCamera(this, row, this.link, this.cameraOptions(), local, operable);
+      return cardCamera(this, row, this.link, this, local, operable);
     return this.fullCard({ row, local, access, operable });
   }
 
@@ -159,17 +161,18 @@ class PrintersCard extends LitElement {
     const admin = access.role === "admin";
     const tone = "snapshot" in row ? row.reading.tone : reach(row);
     return html`<article class="card printers-card-box ${tone}" aria-label=${row.name}
-      @printers-readings-edit=${this.editReading} @printers-prusa-close=${() => this.setPrivate(undefined)}>
+      @printers-readings-edit=${this.editReading} @printers-prusa-close=${() => this.setPrivate()}>
       ${this.header(row, local, admin)}
-      ${prusaSources(this.link)}
-      ${this.cameraOpen && row.camera ? cardCamera(this, row, this.link, this.cameraOptions(), local, operable) : nothing}
+      ${prusaSources(this.link, this.connectionPill)}
+      ${u1Connection(local, this.expanded, this.connectionPill)}
+      ${this.cameraOpen && row.camera ? cardCamera(this, row, this.link, this, local, operable) : nothing}
       ${prusaSnapshot(this, row, this.link)}
       ${this.machineState(view)}
-      ${this.job(row, local, operable)}
+      ${cardJob(this, view, this.link, this.printTotal)}
       <div id=${this.readingsId} class="printers-card-readings" ?hidden=${!this.expanded}>
         ${this.expanded ? this.readings(row, local, admin, operable) : nothing}
       </div>
-      ${local ? cardControls(this, local, operable) : nothing}
+      ${local ? cardControls(this, local, operable, this.useControls) : nothing}
       ${"snapshot" in row ? prusaDetails(this, row, this.link, this.expanded) : nothing}
       ${this.privateDialog(row)}
     </article>`;
@@ -192,23 +195,24 @@ class PrintersCard extends LitElement {
       open: this.menuOpen,
       setOpen: this.setMenu,
       editor: this.openEditor,
-      remove: this.removeLocal,
+      remove: () => confirmRemove(this),
+      removeReady: this.controlsNode?.isConnected === true,
       manage: this.setPrivate,
     };
-    return cardHeader(row, html`
+    return cardHeader(
+      row,
+      html`
       ${cameraHeader(row, this.cameraOpen && this.playback !== "pause", this.cameraAction)}
       ${menu(this, view)}
-      ${this.layout === "cameras" ? cameraReturn(row.name, this.cameraAction) : this.disclosure(row)}
-    `);
-  }
-
-  private disclosure({ id, name }: FleetPrinter) {
-    const expanded = this.expanded;
-    return html`<button type="button" class="card-details-toggle printers-card-disclosure"
-      aria-label=${`${expanded ? "Hide" : "Show"} details, ${name}`} aria-controls=${this.readingsId}
-      aria-expanded=${expanded} @click=${() => this.event("printers-card-disclosure", { printerId: id })}>
-      <span><svg class=${`printers-card-disclosure-icon${expanded ? " expanded" : ""}`} viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m3 6 5 5 5-5"></path></svg></span>
-    </button>`;
+      ${
+        this.layout === "cameras"
+          ? cameraReturn(row.name, this.cameraAction)
+          : disclosure(row, this.readingsId, this.expanded, () =>
+              this.event("printers-card-disclosure", { printerId: row.id }),
+            )
+      }
+    `,
+    );
   }
 
   private facts(printer: Printer) {
@@ -229,16 +233,6 @@ class PrintersCard extends LitElement {
       ${local ? cardFilament(this, local, "snapshot" in row, admin) : nothing}`;
   }
 
-  private job(row: FleetPrinter, local: Printer | undefined, operable: boolean) {
-    if ("snapshot" in row && (!this.link || this.link.fresh || this.link.lastCloud != null))
-      return cloudJob(row, this.link);
-    return local
-      ? publication(this, "printers-job", {
-          properties: { printer: local, link: this.link, printTotal: this.printTotal, canOperate: operable },
-        })
-      : nothing;
-  }
-
   private privateDialog(row: FleetPrinter) {
     const snapshot = this.link?.cloud.snapshot ?? ("snapshot" in row ? row.snapshot : undefined);
     return this.privateEditor && snapshot
@@ -248,21 +242,6 @@ class PrintersCard extends LitElement {
         )
       : nothing;
   }
-
-  private cameraOptions() {
-    return {
-      layout: this.layout,
-      mode: this.mode,
-      playback: this.playback,
-      interval: this.interval,
-      maxFps: this.maxFps,
-    };
-  }
-}
-
-function viewOnly(access: Extract<Access, { role: "member" }>, printer: Printer) {
-  const restricted = access.printer_ids !== null && !access.printer_ids.includes(printer.id);
-  return html`<p class="quiet">${restricted ? "View only · Printer access restricted" : "View only · No verified print owner"}</p>`;
 }
 
 export { PrintersCard as element };

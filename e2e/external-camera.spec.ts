@@ -1,31 +1,32 @@
 import { expect, type Page, test } from "@playwright/test";
+import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { required } from "./required";
 import { signIn } from "./sign-in";
 
 async function workshop(page: Page) {
-  const printer = {
+  const cameraChoices = { cameras: [], automatic: null };
+  const printer = printerFixture({
     id: "external-jpeg",
     name: "Bench",
-    address: "http://printer.invalid",
     status: "connected",
-    model: { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" },
+    model: snapmakerU1,
     job_state: "standby",
-    toolheads: [],
-    camera_choices: { source: "disabled", cameras: [], automatic: null },
-  };
+    camera_choices: { ...cameraChoices, source: "disabled" },
+  });
   const saves: Record<string, unknown>[] = [];
   const external: string[] = [];
   let opens = 0;
   await page.route("**/api/printers/events", (route) => route.abort());
   await page.route("**/api/printers", (route) => route.fulfill({ json: [printer] }));
   await page.route("**/api/printers/external-jpeg", (route) => {
-    const body = route.request().postDataJSON();
+    const body: unknown = route.request().postDataJSON();
+    if (!body || typeof body !== "object" || !("camera_kind" in body)) throw new Error("Missing fixture camera format");
+    const kind = body.camera_kind;
+    if (kind !== "mjpeg" && kind !== "snapshot") throw new Error("Unexpected fixture camera format");
     saves.push(body);
-    Object.assign(printer, {
-      camera: { kind: body.camera_kind, shown: "https://camera.invalid" },
-      camera_config: { custom: true, kind: body.camera_kind },
-      camera_choices: { ...printer.camera_choices, source: "custom" },
-    });
+    printer.camera = { kind, shown: "https://camera.invalid" };
+    printer.camera_config = { custom: true, kind };
+    printer.camera_choices = { ...cameraChoices, source: "custom" };
     return route.fulfill({ status: 204 });
   });
   await page.route("https://camera.invalid/**", (route) => {
@@ -66,7 +67,12 @@ for (const width of [390, 1356]) {
     expect(fixture.saves[0]).toMatchObject({ camera_source: "custom", camera: address, camera_kind: "snapshot" });
     const picture = page.getByRole("img", { name: "Camera snapshots" });
     await expect(picture).toBeVisible();
-    await expect(picture).toHaveAttribute("src", "/api/printers/external-jpeg/camera/mjpeg");
+    expect(
+      await picture.evaluate((image: HTMLImageElement) => {
+        const url = new URL(image.src);
+        return { origin: url.origin, path: url.pathname };
+      }),
+    ).toEqual({ origin: new URL(page.url()).origin, path: "/api/printers/external-jpeg/camera/mjpeg" });
     await expect(page.getByText("Snapshots · ~1 s")).toBeVisible();
     await expect(page.getByText("Live", { exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

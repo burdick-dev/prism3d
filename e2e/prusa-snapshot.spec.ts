@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { printerFixture, prusaCoreOneL } from "./printer-fixture";
 import { required } from "./required";
 import { signIn } from "./sign-in";
 
@@ -9,16 +10,14 @@ const target = {
   revision: "31255b1d-385f-4989-b7da-8c399f2dcef2",
 };
 const labels = { name: "Personal Core", location: null };
-const local = {
+const local = printerFixture({
   id: "2d39d32b-8467-4ce7-a226-28c3fdd033b1",
   connection_revision: "f944c13e-8cda-4a05-8f37-462de50d6bd8",
   name: "Workshop Core",
-  model: { id: "prusa-core-one-l", name: "Prusa CORE One L", protocol: "prusalink", drawing: "enclosed" },
+  model: prusaCoreOneL,
   status: "connected",
   job_state: "standby",
-  toolheads: [],
-  light_on: null,
-};
+});
 
 async function setup(page: Page, camera?: "buddy" | "prusalink") {
   const linked = camera !== undefined;
@@ -46,7 +45,9 @@ async function setup(page: Page, camera?: "buddy" | "prusalink") {
   });
   let requests = 0;
   const shared =
-    camera === "prusalink" ? { ...local, camera: { kind: "mjpeg", shown: "http://camera.local/stream" } } : local;
+    camera === "prusalink"
+      ? printerFixture({ ...local, camera: { kind: "mjpeg", shown: "http://camera.local/stream" } })
+      : local;
   await page.route("**/api/printers", (route) => route.fulfill({ json: linked ? [shared] : [] }));
   await page.route("**/api/printers/events", (route) => route.abort());
   await page.route("**/api/printers/{display-preference,camera-preferences}", (route) =>

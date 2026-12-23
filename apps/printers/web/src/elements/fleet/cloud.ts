@@ -1,6 +1,6 @@
 import type { BrowserRuntime, Mutation, Resource } from "@prism3d/shared/runtime";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
-import { prusaFleetResource, type PrusaPrinter } from "../../fleet-data/prusa-fleet";
+import { type PrusaPrinter, prusaFleetResource } from "../../fleet-data/prusa-fleet";
 
 type Demand = Pick<PrusaPrinter, "account_id" | "revision">;
 
@@ -33,6 +33,10 @@ export function cloudForVisit(visit: number): Resource<PrusaPrinter[] | null> {
   return { ...prusaFleetResource, key: [...prusaFleetResource.key, visit] };
 }
 
+export function readingExpiry(at: number, update: () => void) {
+  return Number.isFinite(at) ? setTimeout(update, Math.max(0, at - Date.now())) : undefined;
+}
+
 /** One provider demand per currently visible account, never per card. */
 export class CloudDemand {
   private generation = 0;
@@ -54,7 +58,9 @@ export class CloudDemand {
     const generation = this.generation;
     const check = async () => {
       if (this.page.hidden || generation !== this.generation) return;
-      const statuses = await Promise.all([...demands.values()].map((target) => runtime.mutate(poll, target).catch(() => 0)));
+      const statuses = await Promise.all(
+        [...demands.values()].map((target) => runtime.mutate(poll, target).catch(() => 0)),
+      );
       if (generation !== this.generation) return;
       const denied = statuses.some((status) => status === 401 || status === 403 || status === 409);
       this.refresh(!denied && statuses.some((status) => status !== 204), denied);

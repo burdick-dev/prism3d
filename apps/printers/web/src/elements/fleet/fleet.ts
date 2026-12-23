@@ -1,4 +1,4 @@
-import { type Access, type ReadValue, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
+import { type ReadValue, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement } from "lit";
 import { type FleetView, fleetResults } from "../../fleet-data/fleet";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
@@ -15,15 +15,15 @@ import {
   fleetPreference,
 } from "../../settings/preferences";
 import { CameraState, cameraPlacement, floatingCamera } from "./camera-state";
-import { CloudDemand, cloudForVisit } from "./cloud";
+import { CloudDemand, cloudForVisit, readingExpiry } from "./cloud";
 import { Masonry } from "./masonry";
 import { fleetHeading, fleetNotices } from "./notices";
 import { fleetCards } from "./placement";
 import { statusFilters, toolbar } from "./toolbar";
 import { FleetVisit } from "./visit";
+import { listenToFleet } from "./visit-events";
 import "./fleet.css";
 
-const guest: Access = { role: "guest" };
 const emptyPersonal: PrusaPrinter[] = [];
 let instances = 0;
 function answer<T>(read: ReadValue<T> | undefined) {
@@ -64,10 +64,6 @@ class PrintersFleet extends LitElement {
     return runtimeFor(this.ownerDocument);
   }
 
-  private get access() {
-    return this.runtime.session?.access ?? guest;
-  }
-
   private get layout() {
     return this.visit.layout ?? answer(this.viewPreference.value)?.layout ?? "cards";
   }
@@ -84,11 +80,10 @@ class PrintersFleet extends LitElement {
     this.cameras.connect(this.runtime);
     this.demand = new CloudDemand((failed, denied) => {
       this.pollFailed = failed;
-      if (denied) this.refreshPrivate();
+      if (denied) this.recheck();
       else this.personal.retry();
       this.requestUpdate();
     }, this.ownerDocument);
-    this.refreshPrivate();
     this.bindEvents();
   }
 
@@ -104,54 +99,42 @@ class PrintersFleet extends LitElement {
   }
 
   private bindEvents() {
-    const listeners = new AbortController();
-    this.listeners = listeners;
-    const options = { signal: listeners.signal };
-    const window = this.ownerDocument.defaultView;
-    this.addEventListener("printers-fleet-return", this.returned, options);
-    this.addEventListener("printers-prusa-recheck", this.refreshPrivate, options);
-    this.addEventListener("printers-card-disclosure", this.disclose, options);
-    this.addEventListener("printers-camera-action", this.cameraAction, options);
-    this.addEventListener("focusin", this.keepLayout, options);
-    this.addEventListener("pointerdown", this.keepLayout, options);
-    window?.addEventListener("focus", this.refreshPrivate, options);
-    window?.addEventListener("pagehide", this.leave, options);
-    window?.addEventListener("pageshow", this.restored, options);
-    this.ownerDocument.addEventListener("visibilitychange", this.refreshPrivate, options);
+    this.listeners = new AbortController();
+    listenToFleet(this, this, this.listeners.signal);
     this.privatePoll = setInterval(() => {
       if (!this.ownerDocument.hidden && this.personal.value?.status === "ready" && this.personal.value.data !== null)
         this.personal.retry();
     }, 10_000);
   }
 
-  private returned = (event: Event) => {
+  returned = (event: Event) => {
     if (event instanceof CustomEvent) this.notice = event.detail?.notice;
-    this.refreshPrivate();
-    this.requestUpdate();
+    this.recheck();
   };
 
-  private refreshPrivate = () => {
+  recheck = () => {
     this.demand?.stop();
     this.pollFailed = false;
-    const visible = !this.ownerDocument.hidden && this.access.role !== "guest";
+    const access = this.runtime.session?.access;
+    const visible = !this.ownerDocument.hidden && access && access.role !== "guest";
     this.personal.use(this.runtime, visible ? cloudForVisit(++this.privateVisit) : undefined);
     this.requestUpdate();
   };
 
-  private leave = () => {
+  leave = () => {
     this.cameras.release(true);
     this.demand?.stop();
     this.personal.use(undefined, undefined);
   };
 
-  private restored = (event: PageTransitionEvent) => {
+  restored = (event: PageTransitionEvent) => {
     if (!event.persisted) return;
-    this.visit = new FleetVisit();
+    this.visit = this.visit.restored();
     this.viewPreference.retry();
-    this.refreshPrivate();
+    this.recheck();
   };
 
-  private keepLayout = () => {
+  interaction = () => {
     if (!this.visit.layout && this.viewPreference.value?.status === "loading") this.visit.layout = this.layout;
   };
 
@@ -172,19 +155,18 @@ class PrintersFleet extends LitElement {
     );
   };
 
-  private disclose = (event: Event) => {
+  disclose = (event: Event) => {
     const id = event instanceof CustomEvent ? event.detail?.printerId : undefined;
     const layout = this.layout;
     if (typeof id !== "string" || layout === "cameras") return;
-    this.keepLayout();
     this.visit.toggleDetails(id, layout);
     this.requestUpdate();
   };
 
-  private cameraAction = (event: Event) => {
+  camera = (event: Event) => {
     if (!(event instanceof CustomEvent)) return;
     const printer = this.combined.fleet.find(({ id }) => id === event.detail?.printerId);
-    if (printer) this.cameras.change(printer, event.detail.action, this.layout);
+    if (printer) this.cameras.change(printer, event.detail.action, this.layout, event.detail.waiting === true);
   };
 
   private current(id: string) {
@@ -200,14 +182,15 @@ class PrintersFleet extends LitElement {
         this.notice = undefined;
       }
       this.session = this.runtime.session;
-      this.refreshPrivate();
+      this.recheck();
     }
     const personal =
       this.personal.value?.status === "ready" ? (this.personal.value.data ?? emptyPersonal) : emptyPersonal;
     const rows = answer(this.fleet.value) ?? null;
     this.combined = combineFleet(rows, personal, answer(this.models.value) ?? null);
     this.bindCameras(this.combined.fleet);
-    this.scheduleExpiry(this.combined.expires);
+    clearTimeout(this.expiryTimer);
+    this.expiryTimer = readingExpiry(this.combined.expires, () => this.requestUpdate());
     this.demand?.use(this.runtime, this.combined.fleet, personal);
   }
 
@@ -221,11 +204,6 @@ class PrintersFleet extends LitElement {
     if (floating && !rows.find(({ id }) => id === floating.id)?.camera) this.visit.floating = undefined;
   }
 
-  private scheduleExpiry(at: number) {
-    clearTimeout(this.expiryTimer);
-    if (Number.isFinite(at)) this.expiryTimer = setTimeout(() => this.requestUpdate(), Math.max(0, at - Date.now()));
-  }
-
   protected override updated() {
     this.masonry.use(this);
   }
@@ -235,10 +213,15 @@ class PrintersFleet extends LitElement {
     if (!this.session) return html`<p role="status">Checking workshop access…</p>`;
     const filters = this.visit.filters;
     const layout = this.layout;
-    const raw = fleetResults(fleet, filters);
-    const camera = cameraPlacement(fleet, raw, links, layout, this.visit, this.cameraPreference.value);
-    const { results, hidden, playback, maxFps, interval, floating } = camera;
-    const access = this.access;
+    const { results, hidden, playback, maxFps, interval, floating } = cameraPlacement(
+      fleet,
+      fleetResults(fleet, filters),
+      links,
+      layout,
+      this.visit,
+      this.cameraPreference.value,
+    );
+    const access = this.session.access;
     const cloudAvailable = this.personal.value?.status === "ready" && this.personal.value.data !== null;
     const loading = !fleet.length && (!answer(this.fleet.value) || this.personal.value?.status === "loading");
     return html`${fleetHeading(access.role === "admin", printerHref(this.ownerDocument, "/timelapses"), this.add)}
@@ -249,7 +232,7 @@ class PrintersFleet extends LitElement {
         pollFailed: this.pollFailed,
         camera: this.cameraPreference.value,
         maxFps,
-        retryPrivate: this.refreshPrivate,
+        retryPrivate: this.recheck,
         retryCamera: () => this.cameraPreference.retry(),
       })}
       ${statusFilters(fleet, filters.status, results.searching, this.change)}

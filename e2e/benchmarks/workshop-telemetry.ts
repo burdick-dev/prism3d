@@ -2,7 +2,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { setTimeout } from "node:timers/promises";
 import { type CDPSession, expect, type Page } from "@playwright/test";
 import { required } from "../required";
-import { showSpool, verifyFleet } from "./workshop-browser";
+import { firstCard, showSpool, verifyFleet } from "./workshop-browser";
 import { FLEET_SIZE } from "./workshop-fixture";
 import { observeUpdates, verifyTick } from "./workshop-update-scope";
 
@@ -112,6 +112,9 @@ export async function measureTelemetry(
     await page.goto("/");
     await verifyFleet(page);
     await showSpool(page);
+    const slot = firstCard(page).getByRole("button", { name: "Ext 1 PLA", exact: true });
+    await slot.focus();
+    await expect(slot).toBeFocused();
     await expect.poll(fixture.opened).toBe(true);
     const scope = await observeUpdates(page);
     await cdp.send("Performance.enable");

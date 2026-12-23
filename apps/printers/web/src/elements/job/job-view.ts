@@ -68,7 +68,7 @@ function headlineLine(title: string, time: string | undefined) {
 }
 
 function cloudEstimate(left: number | null, end: string | null) {
-  return html`<p class="printers-job-headline printers-job-cloud-estimate">
+  return html`<p class="prusa-estimate printers-job-headline printers-job-cloud-estimate">
     ${left != null ? html`<strong class="printers-job-headline-title">${snapshotTimeLeft(left)}</strong>` : nothing}
     ${
       end

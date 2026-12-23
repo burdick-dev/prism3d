@@ -39,7 +39,7 @@ class PrintersControls extends LitElement {
 
   /** The card menu passes its persistent trigger, not the menu item it removes. */
   confirmRemove(returnFocus?: HTMLElement) {
-    if (this.isConnected && this.printer && this.admin && this.operable) this.ask({ kind: "remove" }, returnFocus);
+    if (this.isConnected && this.printer && this.admin) this.ask({ kind: "remove" }, returnFocus);
   }
 
   protected override createRenderRoot() {
@@ -172,8 +172,8 @@ class PrintersControls extends LitElement {
   }
 
   private validPrompt(prompt: Prompt, printer: Printer) {
-    if (!this.canOperate) return false;
     if (prompt.kind === "remove") return this.admin;
+    if (!this.canOperate) return false;
     if (prompt.kind === "power") {
       const target = this.power.forPrinter(printer.id)?.target;
       return (
@@ -186,8 +186,8 @@ class PrintersControls extends LitElement {
   }
 
   private available(action: Action, printer: Printer) {
-    if (!this.canOperate) return false;
     if (action.kind === "remove") return this.admin;
+    if (!this.canOperate) return false;
     if (action.kind === "power") {
       const target = this.power.forPrinter(printer.id)?.target;
       return this.admin && target?.revision === action.revision && target.state !== action.state;

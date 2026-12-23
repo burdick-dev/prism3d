@@ -13,9 +13,12 @@ export function number(value: unknown): value is number {
 }
 
 const boolean = (value: unknown) => typeof value === "boolean";
+const oneOf = (value: unknown, choices: readonly (string | number)[]) => choices.some((choice) => choice === value);
 const nullable = (value: unknown, test: (input: unknown) => boolean) => value === null || test(value);
 const optional = (value: unknown, test: (input: unknown) => boolean) => value === undefined || test(value);
 const listOf = (value: unknown, test: (input: unknown) => boolean) => Array.isArray(value) && value.every(test);
+const fields = (value: Record<string, unknown>, keys: readonly string[], test: (input: unknown) => boolean) =>
+  keys.every((key) => test(value[key]));
 
 export function isPrinterModel(value: unknown): value is PrinterModel {
   if (!record(value)) return false;
@@ -80,13 +83,17 @@ function isCamera(value: unknown) {
   if (!record(value)) return false;
   const { kind, shown, revision, still_revision, orientation, buddy, mjpeg_fallback } = value;
   return (
-    ["rtsp", "mjpeg", "webrtc", "usb", "snapshot", "unsupported"].some((item) => item === kind) &&
+    isCameraKind(kind) &&
     text(shown) &&
     [revision, still_revision].every((item) => optional(item, text)) &&
     optional(orientation, isOrientation) &&
     optional(buddy, (item) => record(item) && text(item["printerId"]) && text(item["cameraId"])) &&
     optional(mjpeg_fallback, boolean)
   );
+}
+
+function isCameraKind(value: unknown) {
+  return oneOf(value, ["rtsp", "mjpeg", "webrtc", "usb", "snapshot", "unsupported"]);
 }
 
 function isOrientation(value: unknown) {
@@ -101,61 +108,121 @@ function isOrientation(value: unknown) {
   );
 }
 
-function hasReadings(value: Record<string, unknown>) {
-  const {
-    status,
-    job_state,
-    job_name,
-    job_progress,
-    nozzle_temp,
-    bed_temp,
-    chamber_temp,
-    print_duration,
-    remaining_seconds,
-    settable,
-    light_on,
-    details,
-    errors,
-    plate_cleared,
-  } = value;
+function isCameraConfig(value: unknown) {
+  if (!record(value)) return false;
+  const { custom, kind, usb_id, snapshot, auto_snapshot } = value;
   return (
-    [status, job_state, job_name].every((item) => nullable(item, text)) &&
-    [job_progress, nozzle_temp, bed_temp, chamber_temp, print_duration, remaining_seconds].every((item) =>
-      nullable(item, number),
-    ) &&
-    nullable(light_on, boolean) &&
-    optional(plate_cleared, boolean) &&
-    optional(details, isDetails) &&
-    optional(errors, (item) => listOf(item, record)) &&
-    optional(settable, (item) => listOf(item, text))
+    boolean(custom) &&
+    oneOf(kind, ["auto", "mjpeg", "snapshot"]) &&
+    optional(usb_id, text) &&
+    optional(snapshot, text) &&
+    optional(auto_snapshot, boolean)
   );
+}
+
+function isCameraChoice(value: unknown) {
+  if (!record(value)) return false;
+  const { uid, name, service, enabled, kind, mjpeg_fallback } = value;
+  return (
+    [uid, name, service].every(text) &&
+    boolean(enabled) &&
+    nullable(kind, isCameraKind) &&
+    optional(mjpeg_fallback, boolean)
+  );
+}
+
+function isCameraChoices(value: unknown) {
+  if (!record(value)) return false;
+  const { revision, source, automatic, cameras } = value;
+  return optional(revision, text) && text(source) && nullable(automatic, text) && listOf(cameras, isCameraChoice);
+}
+
+function isSlotPlace(value: unknown) {
+  return record(value) && number(value["unit"]) && number(value["index"]);
+}
+
+function isError(value: unknown) {
+  if (!record(value)) return false;
+  const { message, category, level, place, title, detail, code, link, link_label, said, slot, unit, heater } = value;
+  return (
+    [message, category, title, detail].every(text) &&
+    oneOf(level, ["info", "check", "act", "stop"]) &&
+    oneOf(place, ["job", "slot", "unit", "heater", "camera", "door", "printer"]) &&
+    [code, link, link_label, said, heater].every((item) => optional(item, text)) &&
+    optional(slot, isSlotPlace) &&
+    optional(unit, number)
+  );
+}
+
+function hasReadings(value: Record<string, unknown>) {
+  const numeric = ["job_progress", "nozzle_temp", "bed_temp", "chamber_temp", "print_duration", "remaining_seconds"];
+  return (
+    fields(value, ["status", "job_state", "job_name"], (item) => nullable(item, text)) &&
+    fields(value, numeric, (item) => nullable(item, number)) &&
+    nullable(value["light_on"], boolean) &&
+    optional(value["plate_cleared"], boolean) &&
+    optional(value["details"], isDetails) &&
+    optional(value["errors"], (item) => listOf(item, isError)) &&
+    optional(value["settable"], (item) => listOf(item, text))
+  );
+}
+
+function isFan(value: unknown) {
+  return record(value) && text(value["label"]) && number(value["percent"]) && optional(value["id"], text);
+}
+
+function isRackNozzle(value: unknown) {
+  if (!record(value)) return false;
+  const { label, diameter, color, active, status, info } = value;
+  return (
+    text(label) &&
+    nullable(diameter, number) &&
+    nullable(color, text) &&
+    boolean(active) &&
+    optional(status, text) &&
+    optional(info, isNozzleInfo)
+  );
+}
+
+function isUnit(value: unknown) {
+  if (!record(value)) return false;
+  const { name, id, humidity, temperature } = value;
+  return text(name) && optional(id, number) && nullable(humidity, number) && nullable(temperature, number);
+}
+
+function isMotion(value: unknown) {
+  if (!record(value)) return false;
+  const { homed, can_extrude, extrude_from, steps } = value;
+  return (
+    text(homed) &&
+    boolean(can_extrude) &&
+    optional(extrude_from, (item) => nullable(item, number)) &&
+    listOf(steps, number)
+  );
+}
+
+function isAirDuct(value: unknown) {
+  return record(value) && number(value["mode"]) && listOf(value["modes"], number);
 }
 
 function isDetails(value: unknown) {
   if (!record(value)) return false;
-  const { preparing, layer, total_layers, fans, nozzles, units } = value;
+  const numeric = ["layer", "total_layers", "plate", "bed_target", "wifi_dbm"];
   return (
-    optional(preparing, (item) => nullable(item, text)) &&
-    [layer, total_layers].every((item) => optional(item, (entry) => nullable(entry, number))) &&
-    [fans, nozzles, units].every((items) => listOf(items, record))
+    optional(value["preparing"], (item) => nullable(item, text)) &&
+    fields(value, numeric, (item) => optional(item, (entry) => nullable(entry, number))) &&
+    optional(value["door_open"], (item) => nullable(item, boolean)) &&
+    listOf(value["fans"], isFan) &&
+    listOf(value["nozzles"], isRackNozzle) &&
+    listOf(value["units"], isUnit) &&
+    optional(value["motion"], (item) => nullable(item, isMotion)) &&
+    optional(value["air_duct"], (item) => nullable(item, isAirDuct))
   );
 }
 
 export function isPrinter(value: unknown): value is Printer {
   if (!record(value)) return false;
-  const {
-    id,
-    model,
-    name,
-    address,
-    toolheads,
-    slots,
-    has_token,
-    camera,
-    camera_choices,
-    camera_config,
-    overlay_revision,
-  } = value;
+  const { id, model, name, address, toolheads, slots } = value;
   return (
     text(id) &&
     id.length > 0 &&
@@ -164,11 +231,11 @@ export function isPrinter(value: unknown): value is Printer {
     isPrinterModel(model) &&
     listOf(toolheads, isToolhead) &&
     nullable(slots, (item) => listOf(item, isSlot)) &&
-    boolean(has_token) &&
-    optional(camera, (item) => nullable(item, isCamera)) &&
-    optional(camera_choices, record) &&
-    optional(camera_config, record) &&
-    optional(overlay_revision, (item) => listOf(item, text)) &&
+    boolean(value["has_token"]) &&
+    optional(value["camera"], (item) => nullable(item, isCamera)) &&
+    optional(value["camera_choices"], isCameraChoices) &&
+    optional(value["camera_config"], isCameraConfig) &&
+    optional(value["overlay_revision"], (item) => listOf(item, text)) &&
     hasReadings(value)
   );
 }

@@ -135,10 +135,10 @@ function holderContent(slot: Slot, spool: HeldSpool | null) {
   const label = filamentTitle(slot);
   return html`<span class="printers-filament-index">${swatch(slot.color)}Ext ${slot.index}</span><strong
     class=${`printers-filament-label holder${slot.loaded ? "" : " empty-slot"}`} title=${label}>${label}</strong>${
-    spool
-      ? html`<small class="printers-filament-held-spool">${[spool.color && material, `${Math.round(spool.grams)} g`, spool.code].filter(Boolean).join(" · ")}</small>`
-      : nothing
-  }`;
+      spool
+        ? html`<small class="printers-filament-held-spool">${[spool.color && material, `${Math.round(spool.grams)} g`, spool.code].filter(Boolean).join(" · ")}</small>`
+        : nothing
+    }`;
 }
 
 function unreadHolder(index: number, checking: boolean, reload: () => void) {

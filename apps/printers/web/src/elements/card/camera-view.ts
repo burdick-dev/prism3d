@@ -66,6 +66,6 @@ export function cardCamera(
         properties: { printer, playback, interval, maxFps, light, hasSnapshot },
       }),
     )}
-    ${presentation === "card" ? nothing : prusaSnapshot(host, printer, link)}
+    ${presentation === "card" || (mode === "row" && printer.camera) ? nothing : prusaSnapshot(host, printer, link)}
   </div>`;
 }

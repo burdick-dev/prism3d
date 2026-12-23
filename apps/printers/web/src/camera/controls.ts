@@ -1,5 +1,4 @@
 import { html, nothing, svg } from "lit";
-import type { FleetPrinter } from "../fleet-data/fleet-printer";
 import type { CameraAction, FeedLight } from "./types";
 
 const paths = {
@@ -55,11 +54,6 @@ export function cameraTileAction({
     title=${label} ?disabled=${disabled} @click=${onClick}>
     <span class="printers-camera-tile-icon">${feedIcon(icon)}</span>
   </button>`;
-}
-
-/** Properties for the runtime placement of a collapsed or camera-less row. */
-export function cameraRow(printer: FleetPrinter, hasSnapshot = false) {
-  return { presentation: "row", printerId: printer.id, printer, hasSnapshot };
 }
 
 export function cameraLight(light: FeedLight, overlay = false) {

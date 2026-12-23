@@ -82,7 +82,12 @@ class PrintersStreamingOverlays extends SettingsElement {
   }
 
   private checkAuth(error: unknown) {
-    if (!(error instanceof OverlayError || error instanceof FleetReadError) || error.status !== 401 || this.authReported) return;
+    if (
+      !(error instanceof OverlayError || error instanceof FleetReadError) ||
+      error.status !== 401 ||
+      this.authReported
+    )
+      return;
     this.authReported = true;
     this.signIn();
   }

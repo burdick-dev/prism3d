@@ -80,7 +80,9 @@ export function cameraPresentation(input: Surface) {
     return html`<section class="printers-camera-floating" style=${placement.style}
       aria-label=${`${name} camera`}>${feed}</section>`;
   }
-  if (presentation === "preview") return feed;
+  if (presentation === "preview")
+    return html`${feed}
+    ${playback === "live" && fps !== null ? cameraFooter(camera, media.kind ?? camera.kind, fps) : nothing}`;
   return html`<section class="printers-camera-card" aria-label=${`${name} camera`}>
     <h3 class="printers-camera-heading">Camera</h3>${feed}
     ${playback === "live" && fps !== null ? cameraFooter(camera, media.kind ?? camera.kind, fps) : nothing}

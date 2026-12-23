@@ -143,7 +143,7 @@ test("an edit refusal keeps the draft, but replacing the binding starts a new dr
   expect(mounted.screen.queryByRole("alert")).toBeNull();
 });
 
-test("Add local connection closes the private dialog and requests the shared editor with just the binding ID", async () => {
+test("Add local connection closes the private dialog and requests the private binding editor", async () => {
   const host = fixture();
   const edit = host.mount("edit", { ...printer, can_add_local: true });
   const event = Promise.withResolvers<unknown>();
@@ -155,7 +155,10 @@ test("Add local connection closes the private dialog and requests the shared edi
     { once: true },
   );
   await edit.click("Add local connection");
-  expect(await event.promise).toEqual({ mode: "link", id: target.id });
+  expect(await event.promise).toEqual({
+    mode: "link",
+    id: "prusa:e025628b-35c3-48f5-aaf4-e13c8f2c9f7e:52038799-aa3a-45ca-ad08-125850ea35a2:d3298caf-16ca-46af-9776-84d5e4e59dcd:",
+  });
   await edit.view.updateComplete;
   expect(edit.screen.queryByRole("dialog")).toBeNull();
   expect(host.calls).toEqual([]);

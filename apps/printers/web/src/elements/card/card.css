@@ -1,3 +1,5 @@
+@import "./connection.css";
+
 /* The fleet packs, measures and observes each direct grid child, so the host needs a box. */
 printers-card {
   display: block;

@@ -1,4 +1,4 @@
-import { type BrowserRuntime, type ReadValue } from "@prism3d/shared/runtime";
+import type { BrowserRuntime, ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { CameraLights } from "../../camera/lights";
 import { watchCameraViewport } from "../../camera/viewport";
@@ -37,11 +37,19 @@ export function cameraPlacement(
   const loading = !value || value.status === "loading";
   const shown = enabled ? cameraResults(results, preferences.showWithoutCamera, links) : results;
   const source = fleet.find((printer) => printer.id === visit.floating?.id);
-  const floating = source?.camera && !cameraOffline(source) && source.camera.kind !== "unsupported" ? source : undefined;
-  const playback = enabled ? cameraPlayback({
-    results: shown, preferences, floating: floating?.id ?? null,
-    loading, unavailable: value?.status === "failed", isHidden: visit.hidden, isPlayed: visit.hasPlayed,
-  }) : new Map();
+  const floating =
+    source?.camera && !cameraOffline(source) && source.camera.kind !== "unsupported" ? source : undefined;
+  const playback = enabled
+    ? cameraPlayback({
+        results: shown,
+        preferences,
+        floating: floating?.id ?? null,
+        loading,
+        unavailable: value?.status === "failed",
+        isHidden: visit.hidden,
+        isPlayed: visit.hasPlayed,
+      })
+    : new Map();
   return {
     results: shown,
     hidden: results.shown.length - shown.shown.length,
@@ -77,10 +85,11 @@ export class CameraState {
       return outcome?.ok === true;
     });
     const view = this.host.ownerDocument.defaultView;
-    if (view) this.viewport = watchCameraViewport(view, (canFloat) => {
-      this.canFloat = canFloat;
-      if (!canFloat && this.visit().floating) this.dock();
-    });
+    if (view)
+      this.viewport = watchCameraViewport(view, (canFloat) => {
+        this.canFloat = canFloat;
+        if (!canFloat && this.visit().floating) this.dock();
+      });
   }
 
   disconnect() {
@@ -101,12 +110,13 @@ export class CameraState {
     this.focus(floating.id, "float");
   }
 
-  change(printer: FleetPrinter, action: CameraAction, layout: FleetLayout) {
+  change(printer: FleetPrinter, action: CameraAction, layout: FleetLayout, waiting = false) {
     const id = printer.id;
     const visit = this.visit();
     switch (action) {
       case "toggle":
-        this.toggle(printer, layout);
+        if (layout === "cameras") this.toggleTile(id, waiting);
+        else this.toggleCard(printer);
         break;
       case "play":
         visit.played.add(id);
@@ -140,17 +150,19 @@ export class CameraState {
     this.update();
   }
 
-  private toggle(printer: FleetPrinter, layout: FleetLayout) {
+  private toggleTile(id: string, waiting: boolean) {
     const visit = this.visit();
-    const id = printer.id;
-    if (layout === "cameras") {
-      if (!visit.played.has(id) && !visit.muted.has(id)) visit.played.add(id);
-      else {
-        toggle(visit.muted, id);
-        if (visit.floating?.id === id) this.dock();
-      }
+    if (waiting) {
+      visit.played.add(id);
       return;
     }
+    toggle(visit.muted, id);
+    if (visit.floating?.id === id) this.dock();
+  }
+
+  private toggleCard(printer: FleetPrinter) {
+    const visit = this.visit();
+    const id = printer.id;
     if (toggle(visit.open, id)) {
       const local = this.current(id);
       if (local && !printer.camera?.buddy) this.lights?.turnOn(local);
@@ -162,7 +174,9 @@ export class CameraState {
 
   private focus(id: string, action: string) {
     this.host.ownerDocument.defaultView?.requestAnimationFrame(() => {
-      const card = Array.from(this.host.querySelectorAll<HTMLElement>("printers-card")).find((node) => node.getAttribute("printer-id") === id);
+      const card = Array.from(this.host.querySelectorAll<HTMLElement>("printers-card")).find(
+        (node) => node.getAttribute("printer-id") === id,
+      );
       const viewer = this.host.querySelector<HTMLElement>(".printers-fleet-floating");
       const root = action === "dock" ? viewer : card;
       const focus = root?.querySelector<HTMLElement>(`[data-camera-focus="${action}"]`);
@@ -171,15 +185,13 @@ export class CameraState {
   }
 }
 
-export function floatingCamera(
-  host: HTMLElement,
-  printer: FleetPrinter | undefined,
-  maxFps: number | null,
-) {
-  return printer ? html`<div class="printers-fleet-floating">
+export function floatingCamera(host: HTMLElement, printer: FleetPrinter | undefined, maxFps: number | null) {
+  return printer
+    ? html`<div class="printers-fleet-floating">
     ${publication(host, "printers-camera", {
       attributes: { "printer-id": printer.id, presentation: "floating" },
       properties: { printer, playback: "live", maxFps },
     })}
-  </div>` : nothing;
+  </div>`
+    : nothing;
 }

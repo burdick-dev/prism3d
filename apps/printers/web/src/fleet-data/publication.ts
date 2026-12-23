@@ -1,6 +1,6 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, noChange, nothing } from "lit";
-import { AsyncDirective, directive, PartType, type PartInfo } from "lit/async-directive.js";
+import { AsyncDirective, directive, type PartInfo, PartType } from "lit/async-directive.js";
 
 type PlacementProperties = {
   readonly attributes?: Readonly<Record<string, string | boolean | undefined>>;

@@ -88,10 +88,13 @@ test("admin options expose the plate check and dispatch editing with the actual 
 
 test("guests see the door and Wi-Fi readings without an administrative menu", async () => {
   const { screen } = card(printerFixture({ details: { ...noDetails, wifi_dbm: -42, door_open: false } }), {
-    epoch: 1, access: { role: "guest" },
+    epoch: 1,
+    access: { role: "guest" },
   });
   const facts = within(await screen.findByRole("list", { name: "Printer facts" }));
-  expect(facts.getByRole("listitem", { name: "Wi-Fi signal −42 dBm" }).getAttribute("aria-label")).toBe("Wi-Fi signal −42 dBm");
+  expect(facts.getByRole("listitem", { name: "Wi-Fi signal −42 dBm" }).getAttribute("aria-label")).toBe(
+    "Wi-Fi signal −42 dBm",
+  );
   expect(facts.getByRole("listitem", { name: "Door closed" }).getAttribute("aria-label")).toBe("Door closed");
   expect(screen.queryByRole("button", { name: "Actions for Atlas" })).toBeNull();
 });

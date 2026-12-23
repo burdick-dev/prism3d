@@ -26,6 +26,10 @@ export const releaseFetch: FetchApi = async (address, init) => {
 };
 
 function lostWorkshopAccess(path: string, method?: string) {
-  return path === "/api/printers" || (method !== undefined &&
-    (method === "DELETE" || method === "POST") && /^\/api\/printers\/[^/]+\/(?:controls|plate-cleared)$/.test(path));
+  return (
+    path === "/api/printers" ||
+    (method !== undefined &&
+      (method === "DELETE" || method === "POST") &&
+      /^\/api\/printers\/[^/]+\/(?:controls|plate-cleared)$/.test(path))
+  );
 }

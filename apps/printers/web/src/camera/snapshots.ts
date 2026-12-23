@@ -46,24 +46,16 @@ export function showSnapshots(
       show({ state: "loading" });
       return;
     }
-    switch (value.data.state) {
-      case "picture":
-        discard();
-        picture = { url: URL.createObjectURL(value.data.image), receivedAt: value.data.receivedAt };
-        agePicture();
-        return;
-      case "certificate":
-        discard();
-        show({ state: "certificate" });
-        return;
-      case "unavailable":
-        unavailable();
-        return;
-      default: {
-        const unexpected: never = value.data;
-        return unexpected;
-      }
+    const { data } = value;
+    if (data.state === "picture") {
+      discard();
+      picture = { url: URL.createObjectURL(data.image), receivedAt: data.receivedAt };
+      agePicture();
+      return;
     }
+    if (data.state === "unavailable") return unavailable();
+    discard();
+    show(data);
   });
   const stopRefresh = schedule(seen.retry, Math.max(1, interval) * 1000);
   const stopClock = schedule(agePicture, 1000);

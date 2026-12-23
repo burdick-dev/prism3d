@@ -1,27 +1,29 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { Rotation } from "../apps/printers/web/src/fleet-data/camera";
+import type { Camera } from "../apps/printers/web/src/fleet-data/printers";
+import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { signIn } from "./sign-in";
 
 const frame =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#655851"/><rect x="28" y="24" width="104" height="42" fill="#e1944d"/></svg>';
-const camera = { kind: "mjpeg", shown: "http://printer.example/camera" };
+const camera: Camera = { kind: "mjpeg", shown: "http://printer.example/camera" };
 
-async function useCameraFleet(page: Page, liveFeeds: "limited" | "paused" = "limited", rotation?: number) {
-  const model = { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" };
-  const printer = { model, toolheads: [], bed_temp: 60, light_on: false, status: "connected", job_state: "standby" };
+async function useCameraFleet(page: Page, liveFeeds: "limited" | "paused" = "limited", rotation?: Rotation) {
+  const printer = { model: snapmakerU1, bed_temp: 60, light_on: false, status: "connected", job_state: "standby" };
   await page.route("**/api/printers", (route) =>
     route.fulfill({
       json: [
-        { ...printer, id: "atlas", name: "Atlas", camera, job_state: "printing", job_progress: 0.62 },
-        {
+        printerFixture({ ...printer, id: "atlas", name: "Atlas", camera, job_state: "printing", job_progress: 0.62 }),
+        printerFixture({
           ...printer,
           id: "lab",
           name: "Lab",
           camera,
-          camera_rotation: rotation,
+          ...(rotation === undefined ? {} : { camera_rotation: rotation }),
           job_state: "printing",
           job_progress: 0.41,
-        },
-        { ...printer, id: "core", name: "Core One", camera: null },
+        }),
+        printerFixture({ ...printer, id: "core", name: "Core One", camera: null }),
       ],
     }),
   );

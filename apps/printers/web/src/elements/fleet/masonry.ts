@@ -25,7 +25,8 @@ function cards(grid: Element) {
 /** Observe the direct children, including publications that arrive after the fleet is placed. */
 export class Masonry {
   private resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(this.onResize.bind(this));
-  private membership = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(this.onChildren.bind(this));
+  private membership =
+    typeof MutationObserver === "undefined" ? undefined : new MutationObserver(this.onChildren.bind(this));
   private readonly grids = new Map<HTMLElement, ReadonlySet<HTMLElement>>();
 
   use(fleet: HTMLElement) {

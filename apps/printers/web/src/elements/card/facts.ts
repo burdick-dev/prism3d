@@ -27,9 +27,15 @@ function message(error: PrinterError) {
     <p><strong>${error.title}</strong> · ${levelLabel[error.level]}</p>
     <p>${error.detail}</p>
     ${error.said ? html`<p>${error.said}</p>` : nothing}
-    ${error.code ? html`<p>${error.link
-      ? html`<a href=${error.link} target="_blank" rel="noreferrer">${error.link_label ?? error.code}<span aria-hidden="true"> ↗</span></a>`
-      : error.code}</p>` : nothing}
+    ${
+      error.code
+        ? html`<p>${
+            error.link
+              ? html`<a href=${error.link} target="_blank" rel="noreferrer">${error.link_label ?? error.code}<span aria-hidden="true"> ↗</span></a>`
+              : error.code
+          }</p>`
+        : nothing
+    }
   </section>`;
 }
 
@@ -44,14 +50,24 @@ type Facts = {
 
 export function cardFacts(view: Facts) {
   const all = facts(view.details, view.door, view.notices.length);
-  const shown = view.warningsOnly ? all.filter((fact) => fact.kind === "notices" || (fact.kind === "door" && fact.open)) : all;
+  const shown = view.warningsOnly
+    ? all.filter((fact) => fact.kind === "notices" || (fact.kind === "door" && fact.open))
+    : all;
   if (!shown.length) return nothing;
   return html`<ul class="facts printers-card-facts" aria-label="Printer facts">
-    ${repeat(shown, (fact) => fact.kind, (fact) => fact.kind !== "notices" ? passive(fact) : html`
+    ${repeat(
+      shown,
+      (fact) => fact.kind,
+      (fact) =>
+        fact.kind !== "notices"
+          ? passive(fact)
+          : html`
       <li class="printers-card-notices">
         <button type="button" aria-label=${fact.label} aria-haspopup="dialog" aria-expanded=${view.open}
           data-notices-trigger @click=${view.toggle}>${fact.text}</button>
-        ${view.open ? html`<div role="dialog" aria-label="Notices" tabindex="-1" class="printers-card-notices-panel"
+        ${
+          view.open
+            ? html`<div role="dialog" aria-label="Notices" tabindex="-1" class="printers-card-notices-panel"
           @keydown=${(event: KeyboardEvent) => {
             if (event.key === "Escape") {
               event.stopPropagation();
@@ -60,7 +76,10 @@ export function cardFacts(view: Facts) {
           }}>
           <header><h3>Notices</h3><button type="button" aria-label="Close Notices" @click=${view.toggle}>×</button></header>
           ${view.notices.map(message)}
-        </div>` : nothing}
-      </li>`)}
+        </div>`
+            : nothing
+        }
+      </li>`,
+    )}
   </ul>`;
 }

@@ -3,6 +3,7 @@ import { clockAt } from "../../fleet-data/card-text";
 import { type PersonalPrinter, snapshotTimeLeft } from "../../fleet-data/fleet-printer";
 import type { PrusaLink } from "../../fleet-data/prusa-links";
 import { enclosureReadings, toolheadReadings } from "../../fleet-data/readings";
+import { type ConnectionPill, connectionDetails } from "./connection-pill";
 import { glyph } from "./facts";
 
 function syncLabel(link: PrusaLink) {
@@ -21,6 +22,13 @@ function localFields({ local, extra }: PrusaLink) {
     if (local.job_progress != null) fields.push("Progress");
     if (local.remaining_seconds != null) fields.push("Time left");
   }
+  fields.push(...heaterFields({ local, extra }));
+  if (local.toolheads.some((tool) => tool.nozzle?.diameter != null)) fields.push("Nozzle diameter");
+  return fields.join(" · ");
+}
+
+function heaterFields({ local, extra }: Pick<PrusaLink, "local" | "extra">) {
+  const fields: string[] = [];
   for (const reading of [...toolheadReadings(local), ...enclosureReadings(local)]) {
     fields.push(`${reading.label} temperature`);
     if (reading.target != null) fields.push(`${reading.label} target`);
@@ -28,8 +36,7 @@ function localFields({ local, extra }: PrusaLink) {
   for (const reading of extra?.missing ?? []) {
     if (reading.target != null && !extra?.targets.has(reading.label)) fields.push(`${reading.label} target`);
   }
-  if (local.toolheads.some((tool) => tool.nozzle?.diameter != null)) fields.push("Nozzle diameter");
-  return fields.join(" · ");
+  return fields;
 }
 
 function cloudFields({ local, extra, fresh }: PrusaLink) {
@@ -38,14 +45,20 @@ function cloudFields({ local, extra, fresh }: PrusaLink) {
   return fresh ? "No additional readings" : "No current readings";
 }
 
-export function prusaSources(link: PrusaLink | undefined) {
+export function prusaSources(link: PrusaLink | undefined, pill: ConnectionPill) {
   if (!link) return nothing;
   const fallback = link.local.status !== "connected" && link.fresh;
   return html`<div class="printers-card-prusa-route">
-    <details class="printers-card-prusa-sources" data-state=${fallback ? "fallback" : link.fresh ? "fresh" : "stale"}>
-      <summary class="printers-card-prusa-sources-label" aria-label="Reading sources">${glyph("cloud")} <span>${syncLabel(link)}</span></summary>
-      <dl><dt>PrusaLink</dt><dd>${localFields(link)}</dd><dt>Prusa Connect</dt><dd>${cloudFields(link)}</dd></dl>
-    </details>
+    ${pill.render({
+      key: link.cloud.id,
+      state: fallback ? "fallback" : link.fresh ? "fresh" : "stale",
+      title: "Reading sources",
+      label: html`${glyph("cloud")} <span>${syncLabel(link)}</span>`,
+      body: connectionDetails([
+        ["PrusaLink", localFields(link)],
+        ["Prusa Connect", cloudFields(link)],
+      ]),
+    })}
     ${fallback ? html`<p class="job-detail">PrusaLink isn't answering on your network. These readings come from Prusa Connect, and controls are off until the local connection is back.</p>` : nothing}
     ${link.extra?.hardware.length ? html`<p class="job-detail">${link.extra.hardware.join(" · ")}</p>` : nothing}
   </div>`;
@@ -55,9 +68,16 @@ function estimate(remaining: number | null, estimatedEnd: string | null) {
   if (remaining === null && !estimatedEnd) return nothing;
   return html`<p class="job-left prusa-estimate">
     ${remaining === null ? nothing : html`<strong>${snapshotTimeLeft(remaining)}</strong>`}
-    ${estimatedEnd ? html`<span>Est. finish <time datetime=${estimatedEnd}>${new Date(estimatedEnd).toLocaleString(undefined, {
-      month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-    })}</time></span>` : nothing}
+    ${
+      estimatedEnd
+        ? html`<span>Est. finish <time datetime=${estimatedEnd}>${new Date(estimatedEnd).toLocaleString(undefined, {
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          })}</time></span>`
+        : nothing
+    }
   </p>`;
 }
 
@@ -70,9 +90,16 @@ export function cloudJob(printer: PersonalPrinter, link: PrusaLink | undefined) 
       ${progress === null ? nothing : html`<strong>${progress}%</strong>`}
     </p>
     ${estimate(remaining, estimatedEnd)}
-    ${progress === null ? nothing : html`<div class="printers-card-cloud-bar" role="progressbar" aria-label="Job progress"
-      aria-valuenow=${progress} aria-valuemin="0" aria-valuemax="100"><span class="printers-card-cloud-fill" style=${`width:${progress}%`}></span></div>`}
-    ${link && !link.fresh && link.lastCloud != null
-      ? html`<p class="job-detail">Trying to reconnect · last seen ${clockAt(link.lastCloud)}</p>` : nothing}
+    ${
+      progress === null
+        ? nothing
+        : html`<div class="printers-card-cloud-bar" role="progressbar" aria-label="Job progress"
+      aria-valuenow=${progress} aria-valuemin="0" aria-valuemax="100"><span class="printers-card-cloud-fill" style=${`width:${progress}%`}></span></div>`
+    }
+    ${
+      link && !link.fresh && link.lastCloud != null
+        ? html`<p class="job-detail">Trying to reconnect · last seen ${clockAt(link.lastCloud)}</p>`
+        : nothing
+    }
   </section>`;
 }

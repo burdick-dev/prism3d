@@ -1,6 +1,6 @@
-import type { FleetLayout } from "../../settings/preferences";
 import type { CameraCardMode } from "../../fleet-data/camera-fleet";
 import { initialFleetView } from "../../fleet-data/fleet";
+import type { FleetLayout } from "../../settings/preferences";
 
 type CardLayout = Exclude<FleetLayout, "cameras">;
 
@@ -14,6 +14,12 @@ export class FleetVisit {
   readonly muted = new Set<string>();
   readonly modes = new Map<string, CameraCardMode>();
   floating: { id: string; layout: FleetLayout } | undefined;
+
+  restored() {
+    const next = new FleetVisit();
+    next.filters = this.filters;
+    return next;
+  }
 
   details(id: string, layout: CardLayout) {
     return this.expanded[layout].has(id) !== (layout === "cards");

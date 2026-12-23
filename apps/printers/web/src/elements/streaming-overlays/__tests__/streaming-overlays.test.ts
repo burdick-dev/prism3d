@@ -164,7 +164,13 @@ test("keyboard moves to tokens; a confirmed revocation may be retried on failure
 
 test("private Buddy cameras cannot enter the preview or confirmed sharing scope", async () => {
   const view = mount({
-    [fleetRoute]: () => Response.json([{ ...printer, camera: { kind: "mjpeg", shown: "Private", buddy: { printerId: "private", cameraId: "private-camera" } } }]),
+    [fleetRoute]: () =>
+      Response.json([
+        {
+          ...printer,
+          camera: { kind: "mjpeg", shown: "Private", buddy: { printerId: "private", cameraId: "private-camera" } },
+        },
+      ]),
   });
   const video = await view.screen.findByRole<HTMLInputElement>("checkbox", { name: "Include camera video" });
   expect(video.checked).toBe(false);

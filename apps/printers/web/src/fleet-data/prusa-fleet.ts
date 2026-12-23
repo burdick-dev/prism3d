@@ -44,25 +44,29 @@ const uuidValue = (value: unknown) => text(value) && uuid.test(value);
 const isDate = (value: unknown) => text(value) && Number.isFinite(Date.parse(value));
 
 function validCamera({ camera, id, can_manage_camera }: Record<string, unknown>) {
-  return camera == null || (
-    record(camera) && can_manage_camera === true && camera["kind"] === "rtsp" &&
-    text(camera["shown"]) && uuidValue(camera["id"]) && uuidValue(id)
+  return (
+    camera == null ||
+    (record(camera) &&
+      can_manage_camera === true &&
+      camera["kind"] === "rtsp" &&
+      text(camera["shown"]) &&
+      uuidValue(camera["id"]) &&
+      uuidValue(id))
   );
 }
 
 function validLink({ local_id, local_revision }: Record<string, unknown>) {
-  return (
-    (local_id === undefined && local_revision === undefined) ||
-    (uuidValue(local_id) && uuidValue(local_revision))
-  );
+  return (local_id === undefined && local_revision === undefined) || (uuidValue(local_id) && uuidValue(local_revision));
 }
 
 function isTelemetry(value: unknown) {
   if (value == null) return true;
   if (!record(value)) return false;
   const { firmware, estimated_end, ...numbers } = value;
-  return [firmware, estimated_end].every((item) => item == null || text(item)) &&
-    Object.values(numbers).every((item) => item == null || number(item));
+  return (
+    [firmware, estimated_end].every((item) => item == null || text(item)) &&
+    Object.values(numbers).every((item) => item == null || number(item))
+  );
 }
 
 function validSnapshot(value: unknown): value is PrusaPrinter {

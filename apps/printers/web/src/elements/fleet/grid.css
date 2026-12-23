@@ -1,0 +1,37 @@
+printers-fleet .printers-fleet-cards,
+printers-fleet .printers-fleet-camera-grid {
+  --columns: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  align-items: start;
+  gap: 1.25rem;
+}
+
+printers-fleet .printers-fleet-camera-grid {
+  gap: 0.75rem;
+}
+
+printers-fleet .printers-fleet-cards[data-packed],
+printers-fleet .printers-fleet-camera-grid[data-packed] {
+  grid-auto-rows: 1px;
+  row-gap: 0;
+}
+
+@media (width >= 720px) {
+  printers-fleet .printers-fleet-cards {
+    --columns: 2;
+  }
+}
+
+@media (width >= 900px) {
+  printers-fleet .printers-fleet-camera-grid {
+    --columns: 2;
+    column-gap: 1.25rem;
+  }
+}
+
+@media (width >= 1800px) {
+  printers-fleet .printers-fleet-cards {
+    --columns: 3;
+  }
+}

@@ -40,8 +40,10 @@ export function slotDetails(options: DetailOptions) {
     ${header(slot, placeLine)}
     ${message ? placeMessage(message, "slot") : nothing}
     <dl class="printers-filament-rows">
-      ${filamentRows(slot).map(([label, value]) => html`<div class="printers-filament-row">
-        <dt class="printers-filament-term">${label}</dt><dd class="printers-filament-value">${value}</dd></div>`)}
+      ${filamentRows(slot).map(
+        ([label, value]) => html`<div class="printers-filament-row">
+        <dt class="printers-filament-term">${label}</dt><dd class="printers-filament-value">${value}</dd></div>`,
+      )}
       ${slot.remaining != null ? remaining(slot.remaining) : nothing}
     </dl>
     ${source(slot.filament)}

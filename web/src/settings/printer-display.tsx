@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Banner, Button } from "../ui";
+import { useSectionAvailability } from "./availability";
+import { SettingsHeading } from "./heading";
 import {
   type FleetLayout,
   type FleetPreference,
@@ -7,8 +9,6 @@ import {
   saveFleetPreference,
   useFleetPreference,
 } from "./legacy-printers/fleet-preference";
-import { useSectionAvailability } from "./availability";
-import { SettingsHeading } from "./heading";
 import { SettingsDialog } from "./settings-dialog";
 import "./printer-display.css";
 

@@ -50,6 +50,21 @@ function lockViewport(document: Document) {
   };
 }
 
+interface NativeScreen {
+  current(document: Document): Element | null;
+  supports(document: Document): boolean;
+  request(node: HTMLElement): Promise<boolean>;
+  exit(document: Document): Promise<void>;
+}
+
+const browserScreen: NativeScreen = {
+  current: (document) => document.fullscreenElement,
+  supports: (document) =>
+    typeof HTMLElement.prototype.requestFullscreen === "function" && document.fullscreenEnabled !== false,
+  request: requestNative,
+  exit: (document) => document.exitFullscreen(),
+};
+
 export class CameraScreen {
   private target: HTMLElement | undefined;
   private fallback: (() => void) | undefined;
@@ -57,19 +72,22 @@ export class CameraScreen {
   private sequence = 0;
   private native = false;
 
-  constructor(private readonly changed: () => void) {}
+  constructor(
+    private readonly changed: () => void,
+    private readonly api = browserScreen,
+  ) {}
 
   get full() {
     return this.native || this.fallback !== undefined;
   }
 
   supportsNative(document: Document) {
-    return typeof HTMLElement.prototype.requestFullscreen === "function" && document.fullscreenEnabled !== false;
+    return this.api.supports(document);
   }
 
   private nativeChanged = () => {
     const target = this.target;
-    const next = target !== undefined && target.ownerDocument.fullscreenElement === target;
+    const next = target !== undefined && this.api.current(target.ownerDocument) === target;
     if (next === this.native) return;
     this.native = next;
     if (!next) this.restoreFocus();
@@ -98,7 +116,7 @@ export class CameraScreen {
     target.ownerDocument.removeEventListener("fullscreenchange", this.nativeChanged);
     this.target = undefined;
     this.native = false;
-    if (target.ownerDocument.fullscreenElement === target) void this.exit(target.ownerDocument);
+    if (this.api.current(target.ownerDocument) === target) void this.exit(target.ownerDocument);
   }
 
   async toggle(opener: EventTarget | null, allowFallback: boolean) {
@@ -109,14 +127,14 @@ export class CameraScreen {
       return;
     }
     const { ownerDocument: document } = target;
-    if (document.fullscreenElement === target) {
+    if (this.api.current(document) === target) {
       await this.exit(document);
       return;
     }
     this.opener = opener instanceof HTMLElement ? opener : undefined;
     const attempt = ++this.sequence;
-    if (this.supportsNative(document) && (await requestNative(target))) {
-      if (target !== this.target && document.fullscreenElement === target) await this.exit(document);
+    if (this.supportsNative(document) && (await this.api.request(target))) {
+      if (target !== this.target && this.api.current(document) === target) await this.exit(document);
       return;
     }
     if (!allowFallback || !target.isConnected || attempt !== this.sequence) return;
@@ -133,7 +151,7 @@ export class CameraScreen {
 
   private async exit(document: Document) {
     try {
-      await document.exitFullscreen();
+      await this.api.exit(document);
     } catch {
       // Fullscreen may already have closed through the browser's own controls.
     }

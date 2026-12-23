@@ -16,7 +16,13 @@ const atlas = printerFixture({
     shown: "Bench camera",
     mjpeg_fallback: true,
     revision: "camera",
-    orientation: { rotation: 90, flip_horizontal: false, flip_vertical: false, revision: "discovery", aspect_ratio: null },
+    orientation: {
+      rotation: 90,
+      flip_horizontal: false,
+      flip_vertical: false,
+      revision: "discovery",
+      aspect_ratio: null,
+    },
   },
   overlay_revision: ["connection", "camera", "still", "discovery"],
 });

@@ -10,7 +10,11 @@ export function App() {
   const path = appPath();
   if (path === "/login") return <SignIn />;
   const printerId = access.role === "admin" ? /^\/plate-check\/([\w-]+)$/.exec(path)?.[1] : undefined;
-  const route: PrintersRoute = printerId ? "/plate-check/{id}" : path === "/timelapses" && access.role === "admin" ? path : "/";
+  const route: PrintersRoute = printerId
+    ? "/plate-check/{id}"
+    : path === "/timelapses" && access.role === "admin"
+      ? path
+      : "/";
   const settings = path === "/settings";
   return (
     <Shell current={settings ? "Settings" : "Printers"}>

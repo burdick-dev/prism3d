@@ -1,7 +1,7 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { LitElement, nothing } from "lit";
 import { createRef } from "lit/directives/ref.js";
-import type { PersonalPrinter } from "../../fleet-data/fleet-printer";
+import { type PersonalPrinter, personalPrinter } from "../../fleet-data/fleet-printer";
 import type { PrusaEdit, PrusaPrinter } from "../../fleet-data/prusa-fleet";
 import type { PrusaLink } from "../../fleet-data/prusa-links";
 import { BorrowedBinding, type Mode, targetOf } from "./binding";
@@ -165,7 +165,7 @@ class PrintersPrusa extends LitElement {
   private addLocal = () => {
     const source = this.source;
     if (this.feedback.state === "busy" || source?.can_add_local !== true || source.local_id) return;
-    const { id } = source;
+    const { id } = personalPrinter(source, null);
     this.close();
     this.emit("printer-editor-open", { mode: "link", id });
   };

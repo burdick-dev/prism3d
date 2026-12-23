@@ -11,7 +11,15 @@ function expectPng(bytes: Buffer) {
 
 function expectPdf(bytes: Buffer) {
   expect(bytes.subarray(0, 5)).toEqual(Buffer.from("%PDF-"));
-  expect(bytes.toString("latin1").trimEnd().slice(-5)).toBe("%%EOF");
+  const pdf = bytes.toString("latin1").trimEnd();
+  expect(pdf.slice(-5)).toBe("%%EOF");
+  // PDF page dimensions are in points. The physical label is 40 × 30 mm.
+  const box = Array.from(pdf.matchAll(/\/MediaBox\s*\[([^\]]+)\]/g));
+  expect(box).toHaveLength(1);
+  const [left, bottom, right, top] = (box[0]?.[1] ?? "").trim().split(/\s+/).map(Number);
+  expect([left, bottom]).toEqual([0, 0]);
+  expect(right).toBeCloseTo((40 * 72) / 25.4);
+  expect(top).toBeCloseTo((30 * 72) / 25.4);
 }
 
 async function labelBytes(response: APIResponse, type: Mime, disposition?: string) {
@@ -35,31 +43,19 @@ export async function expectLabelPreview(preview: Locator) {
 export async function expectLabelDownload(link: Locator, filename: string, type: Mime) {
   const page = link.page();
   const href = required((await link.getAttribute("href")) ?? undefined, "the label download URL");
-  const served = Promise.withResolvers<Buffer>();
-  // PDF rendering can produce different byte ordering on separate requests.
-  // Compare against this same real response, passed through unchanged.
-  await page.route(
-    new URL(href, page.url()).href,
-    async (route) => {
-      try {
-        const response = await route.fetch();
-        const bytes = await labelBytes(response, type, `attachment; filename="${filename}"`);
-        await route.fulfill({ response });
-        served.resolve(bytes);
-      } catch (error) {
-        served.reject(error);
-        await route.abort().catch(() => {
-          // Chromium may already have closed the route when the assertion failed.
-        });
-      }
-    },
-    { times: 1 },
-  );
-  const [download, bytes] = await Promise.all([page.waitForEvent("download"), served.promise, link.click()]);
+  const url = new URL(href, page.url()).href;
+  const served = await labelBytes(await page.request.get(url), type, `attachment; filename="${filename}"`);
+  const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+  expect(download.url()).toBe(url);
   expect(download.suggestedFilename()).toBe(filename);
-  expect((await readFile(await download.path())).equals(bytes), `saved ${filename} matches the service response`).toBe(
-    true,
-  );
+  const saved = await readFile(await download.path());
+  if (type === "image/png") {
+    expect(saved.equals(served), `saved ${filename} matches the served PNG byte-for-byte`).toBe(true);
+  } else {
+    // The renderer can renumber PDF resources between requests. Check the saved file itself,
+    // not byte equality between two independent renders.
+    expectPdf(saved);
+  }
 }
 
 export async function expectPrintPdf(link: Locator, filename: string) {

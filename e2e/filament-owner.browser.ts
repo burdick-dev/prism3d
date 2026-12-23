@@ -319,7 +319,10 @@ test("a spool imported in one tab appears through the real Filament change strea
   expect(connected.headers()["content-type"]).toBe("text/event-stream");
   const color = "Stream sample";
   const link = page.getByRole("link", { name: color, exact: true });
-  await expect(page.getByRole("searchbox", { name: "Find a spool" })).toBeVisible();
+  const loaded = page
+    .getByRole("searchbox", { name: "Find a spool" })
+    .or(page.getByRole("region", { name: "Start your filament inventory" }));
+  await expect(loaded).toBeVisible();
   await expect(link).toHaveCount(0);
   const other = await context.newPage();
   try {

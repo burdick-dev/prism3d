@@ -1,0 +1,44 @@
+projects-page {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+
+projects-page > .project-page-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+projects-page > .project-page-heading h1 {
+  margin: 0;
+  font: var(--type-page-title);
+}
+
+projects-page > .project-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+projects-page > .project-chips > .project-chip {
+  padding: 6px 12px;
+  border: 1px solid var(--field);
+  border-radius: 999px;
+  color: var(--ink);
+  background: var(--surface);
+  font: var(--type-body);
+  text-decoration: none;
+}
+
+projects-page > .project-chips > .project-chip[aria-current="page"] {
+  border-color: var(--ink);
+  background: var(--sunken);
+  font: var(--type-body-strong);
+}
+
+projects-page > .projects-outlet {
+  min-width: 0;
+}

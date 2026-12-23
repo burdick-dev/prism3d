@@ -115,6 +115,30 @@ fn only(page: &ChangePage) -> &UsageRevision {
 }
 
 #[tokio::test]
+async fn an_invalid_progress_sample_does_not_erase_valid_usage_evidence() {
+    let w = Workshop::new().await;
+    let mut jobs = Jobs::new(w.printer);
+    let start = w.page(None).await.next();
+    w.observe(&mut jobs, &status("RUNNING", 80, TAG_A), 100)
+        .await;
+    let mut later = status("RUNNING", 76, TAG_A);
+    later.job_progress = Some(2.0);
+    w.observe(&mut jobs, &later, 110).await;
+    let running = w.page(Some(start)).await;
+    let usage = only(&running);
+    let measured = usage.percentages.unwrap();
+    assert_eq!(
+        (f64::from(measured.at_start), f64::from(measured.latest)),
+        (80.0, 76.0)
+    );
+    let summary = job_records::material_job_summary(&w.db.pool, usage.job_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.reported_progress.map(f64::from), Some(0.4));
+}
+
+#[tokio::test]
 async fn a_tagged_drop_and_terminal_correction_replay_after_restart() {
     let w = Workshop::new().await;
     let mut jobs = Jobs::new(w.printer);

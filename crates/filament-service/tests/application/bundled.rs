@@ -193,6 +193,26 @@ async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
 }
 
 #[tokio::test]
+async fn a_bundled_document_does_not_redirect_when_host_admission_is_unavailable() {
+    let bundle = Bundle::start().await;
+    sqlx::query("alter table sign_in_policy rename to unavailable_sign_in_policy")
+        .execute(&bundle.host.pool)
+        .await
+        .unwrap();
+    let response = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .get(format!("{}/filament/catalog", bundle.proxy))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(!response.headers().contains_key("location"));
+    assert!(!response.headers().contains_key("x-prism3d-document"));
+}
+
+#[tokio::test]
 async fn the_direct_listener_cannot_assert_the_trusted_proxy_address() {
     let bundle = Bundle::start().await;
     sqlx::query("insert into spoolman_addresses (id, network, name) values (gen_random_uuid(), '192.0.2.4', 'fixture')")

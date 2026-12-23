@@ -263,6 +263,30 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
 }
 
 #[tokio::test]
+async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database() {
+    let (workshop, wrong_owner) = tokio::join!(test_support::postgres(), test_support::postgres());
+    filament_service::migrate_standalone(&wrong_owner.pool)
+        .await
+        .unwrap();
+    let folder = tempfile::tempdir_in(".").unwrap();
+    let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
+    for database in ["not-a-postgres-url", wrong_owner.url.as_str()] {
+        let output = tokio::time::timeout(
+            Duration::from_secs(15),
+            workshop_command(&workshop.url, database, &socket).output(),
+        )
+        .await
+        .expect("an unusable Filament store must not start serving")
+        .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(!socket.exists());
+    }
+    filament_service::migrate_standalone(&wrong_owner.pool)
+        .await
+        .expect("the incorrectly selected inventory remains a valid standalone database");
+}
+
+#[tokio::test]
 async fn a_shared_workshop_is_refused_before_startup_changes_either_store() {
     let (legacy, filament) = tokio::join!(test_support::postgres(), test_support::postgres());
     sqlx::migrate!("./migration-history")

@@ -6,7 +6,9 @@ use axum::Router;
 use filament_service::place_climate::{Sensors, Sources};
 use filament_service::{BundlePorts, Mode, Settings};
 use prism3d_contracts::host::{
-    configuration_v1::bind_source_configuration, source_bindings_v1::bind_source_bindings,
+    configuration_v1::bind_source_configuration,
+    source_bindings_v1::bind_source_bindings,
+    source_bindings_v1::{BindingPresence, BindingReadError, SourceBindings},
 };
 use prism3d_home_assistant::{HomeAssistantMonitor, manual_routes};
 use prism3d_host::{LocalConfig, LocalIdentity, PostgresSourceConfiguration, Product};
@@ -268,6 +270,27 @@ async fn split_place_meter_publishes_bound_watts_and_outages_to_automatic_drying
     expect_sample(&mut listener, None).await;
     sensors.online.store(true, Ordering::SeqCst);
     expect_sample(&mut listener, Some(59.0)).await;
+}
+
+#[tokio::test]
+async fn an_unreadable_filament_store_cannot_confirm_that_a_source_is_clear() {
+    let filament = test_support::postgres().await;
+    filament_service::migrate(&filament.pool).await.unwrap();
+    let (grant, access) = bind_source_bindings();
+    let sensors = Sensors::new(filament.pool.clone(), access);
+    let source = Uuid::new_v4().into();
+    assert_eq!(
+        sensors.binding_presence(&grant, source).await,
+        Ok(BindingPresence::Clear)
+    );
+    sqlx::query("alter table place_climate_bindings rename to unavailable_bindings")
+        .execute(&filament.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        sensors.binding_presence(&grant, source).await,
+        Err(BindingReadError::Unavailable)
+    );
 }
 
 #[tokio::test]

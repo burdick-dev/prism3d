@@ -180,6 +180,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_proxy_cannot_create_its_socket_under_a_missing_or_non_directory_parent() {
+        let folder = tempfile::tempdir_in(".").unwrap();
+        let parent = PathBuf::from(folder.path().file_name().unwrap()).join("parent");
+        let socket = parent.join("workshop.sock");
+        assert!(Proxy::bind(Some(socket.clone())).await.is_err());
+        assert!(!parent.exists());
+        tokio::fs::write(&parent, b"keep").await.unwrap();
+        assert!(Proxy::bind(Some(socket)).await.is_err());
+        assert_eq!(tokio::fs::read(parent).await.unwrap(), b"keep");
+    }
+
+    #[tokio::test]
     async fn a_non_socket_is_not_removed() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("workshop.sock");
